@@ -487,9 +487,13 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
 
 extension GeometryService {
     public func surfaceDesign(_ p: SurfaceDesign, id: CADID) async throws -> Solid {
+        try await runSolid(surfaceBuilder(p, id: id))
+    }
+
+    func surfaceBuilder(_ p: SurfaceDesign, id: CADID) throws -> SolidBuilder {
         try p.validate()
         try p.checkNormalDepth()
-        return try await runSolid { result in
+        return { result in
             if let cage=p.cage {
                 return cage.bound(p) { mcg_nurbs_solid($0,p.depth,id.description,result) }
             }

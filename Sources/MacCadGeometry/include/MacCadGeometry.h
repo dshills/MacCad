@@ -141,7 +141,9 @@ typedef struct {
     size_t count;
 } MCGByteView;
 
-/* All calls, including release, use the same serial geometry worker.
+/* Configuration, published shapes and release use the serial geometry worker.
+ * A joined batch may construct and mesh independent new solids on private
+ * lanes. No lane borrows any input handle or shares its unpublished output.
  * Passing a handle borrows it for that call. Successful output handles
  * transfer one ownership to the caller. Views borrow from their owner. */
 MCGStatus mcg_configure_resources(const char *directory);

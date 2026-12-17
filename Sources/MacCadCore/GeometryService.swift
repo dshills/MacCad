@@ -1217,11 +1217,23 @@ public final class GeometryService: Sendable {
     func extrude(_ draft: SketchDraft, frame: SketchFrame, start: Double,
                  distance: Double, mode: ExtrudeParameters.Mode, extent: ExtrudeParameters.Extent,
                  outputs: [FeatureOutput] = [], draftAngle: Double = 0) async throws -> [ExtrudedBody] {
+        let job = try extrusionJob(draft, frame: frame, start: start, distance: distance, mode: mode,
+                                   extent: extent, outputs: outputs, draftAngle: draftAngle)
+        return try await run(job)
+    }
+
+    typealias BodyJob = @Sendable () throws -> [ExtrudedBody]
+    typealias BuiltBody = (key: String, scene: SolidScene, sweepCaps: SweepCapKeys?)
+    typealias BuildResult = Result<[BuiltBody], Error>
+
+    func extrusionJob(_ draft: SketchDraft, frame: SketchFrame, start: Double, distance: Double,
+                      mode: ExtrudeParameters.Mode, extent: ExtrudeParameters.Extent,
+                      outputs: [FeatureOutput], draftAngle: Double) throws -> BodyJob {
         guard extent != .toFace else {
             throw GeometryFailure(.missingInput, "Choose a planar termination face.", fields: .support)
         }
         let sweepMode = extent == .throughAll ? MCG_SWEEP_THROUGH_CUT : mode.nativeSweepMode
-        return try await profileSweep(draft, outputs: outputs) { curves, count, out in
+        return profileJob(draft, outputs: outputs) { curves, count, out in
             if draftAngle == 0 { return mcg_extrude(curves, count, frame.native, start, distance, sweepMode, out) }
             return mcg_extrude_tapered(curves, count, frame.native, start, distance, draftAngle, sweepMode, out)
         }
@@ -1303,7 +1315,16 @@ public final class GeometryService: Sendable {
 
     func revolve(_ draft: SketchDraft, frame: SketchFrame, axis: (start: Point2, end: Point2), angle: Double,
                  mode: ExtrudeParameters.Mode, outputs: [FeatureOutput]) async throws -> [ExtrudedBody] {
-        try await profileSweep(draft, outputs: outputs) { curves, count, out in
+        try await executeProfile(revolutionJob(draft, frame: frame, axis: axis, angle: angle, mode: mode, outputs: outputs))
+    }
+
+    func executeProfile(_ job: @escaping BodyJob) async throws -> [ExtrudedBody] {
+        try await run(job)
+    }
+
+    func revolutionJob(_ draft: SketchDraft, frame: SketchFrame, axis: (start: Point2, end: Point2), angle: Double,
+                       mode: ExtrudeParameters.Mode, outputs: [FeatureOutput]) -> BodyJob {
+        profileJob(draft, outputs: outputs) { curves, count, out in
             mcg_revolve(curves, count, frame.native, MCGPoint2(axis.start), MCGPoint2(axis.end), angle, mode.nativeSweepMode, out)
         }
     }
@@ -1447,7 +1468,13 @@ public final class GeometryService: Sendable {
     private func profileSweep(_ draft: SketchDraft, outputs: [FeatureOutput], fixedCaps: SweepCapKeys? = nil,
                               make: @escaping @Sendable (UnsafePointer<MCGCurve>?, Int, UnsafeMutablePointer<OpaquePointer?>) -> MCGStatus)
         async throws -> [ExtrudedBody] {
-        try await run {
+        try await run(profileJob(draft, outputs: outputs, fixedCaps: fixedCaps, make: make))
+    }
+
+    private func profileJob(_ draft: SketchDraft, outputs: [FeatureOutput], fixedCaps: SweepCapKeys? = nil,
+                            make: @escaping @Sendable (UnsafePointer<MCGCurve>?, Int, UnsafeMutablePointer<OpaquePointer?>) -> MCGStatus)
+        -> BodyJob {
+        return {
             let curves = draft.entities.compactMap(\.nativeProfileCurve)
             var group: OpaquePointer?
             try curves.withUnsafeBufferPointer {
@@ -1670,12 +1697,14 @@ public final class GeometryService: Sendable {
     }
 
     public func cut(_ target: Solid, with tools: [Solid], joining: Bool = false) async throws -> Solid {
-        try await run {
-            try Self.withSolidPointers(tools) { buffer in
-                try self.makeSolid {
-                    joining ? mcg_join(target.pointer, buffer.baseAddress, buffer.count, $0)
-                            : mcg_cut(target.pointer, buffer.baseAddress, buffer.count, $0)
-                }
+        try await run { try self.boolean(target, tools: tools, joining: joining) }
+    }
+
+    private func boolean(_ target: Solid, tools: [Solid], joining: Bool = false) throws -> Solid {
+        try Self.withSolidPointers(tools) { buffer in
+            try self.makeSolid {
+                joining ? mcg_join(target.pointer, buffer.baseAddress, buffer.count, $0)
+                        : mcg_cut(target.pointer, buffer.baseAddress, buffer.count, $0)
             }
         }
     }
@@ -2320,7 +2349,22 @@ public final class GeometryService: Sendable {
     }
 
     func spurGear(_ parameters: SpurGearParameters, id: CADID) async throws -> Solid {
-        var gear = try await gearSolid(parameters.profile(id: id), width: parameters.faceWidth,
+        try await run { try self.makeGear(parameters, id: id) }
+    }
+
+    func gearJob(_ parameters: SpurGearParameters, id: CADID) -> BodyJob {
+        { [self] in
+            [ExtrudedBody(profileKey: Feature.spurGearOutputKey(for: id),
+                          solid: try makeGear(parameters, id: id), sweepCaps: nil)]
+        }
+    }
+
+    private func makeGear(_ parameters: SpurGearParameters, id: CADID) throws -> Solid {
+        func tool(_ sketch: SketchDraft, start: Double, distance: Double) throws -> [ExtrudedBody] {
+            try extrusionJob(sketch, frame: SketchFrame(.xy), start: start, distance: distance,
+                             mode: .newBody, extent: .distance, outputs: [], draftAngle: 0)()
+        }
+        var gear = try gearSolid(parameters.profile(id: id), width: parameters.faceWidth,
                                        keyPrefix: Feature.spurGearOutputKey(for: id),
                                        path: .rotate(parameters.spanTwist), herringbone: parameters.herringbone)
         if let hub = parameters.hub {
@@ -2331,17 +2375,15 @@ public final class GeometryService: Sendable {
                 return SketchEntity(.circle(center: .zero, radius: diameter / 2),
                                     id: .derived(from: "org.maccad.spur-gear/\(id)/hub/\(index)"))
             }
-            let stock = try await extrude(SketchDraft(entities: curves), frame: SketchFrame(.xy), start: -hub.start,
-                                          distance: parameters.overallWidth)
-            gear = try await cut(gear, with: stock.map(\.solid), joining: true)
+            let stock = try tool(SketchDraft(entities: curves), start: -hub.start, distance: parameters.overallWidth)
+            gear = try boolean(gear, tools: stock.map(\.solid), joining: true)
         }
         if let spokes = parameters.spokes {
-            let windows = try await extrude(spokes.windows(id: id), frame: SketchFrame(.xy), start: -1,
-                                            distance: parameters.faceWidth + 2)
+            let windows = try tool(spokes.windows(id: id), start: -1, distance: parameters.faceWidth + 2)
             guard windows.count == spokes.count else {
                 throw GeometryFailure(.invalidShape, "Each spoke needs one separate window.", fields: .gearSpokeCount)
             }
-            gear = try await cut(gear, with: windows.map(\.solid))
+            gear = try boolean(gear, tools: windows.map(\.solid))
         }
         guard let key = parameters.keyway else { return gear }
         // Cut after the sweep so even helical and herringbone teeth have a
@@ -2354,14 +2396,16 @@ public final class GeometryService: Sendable {
             SketchEntity(.line(corners[index], corners[(index + 1) % 4]),
                          id: .derived(from: "org.maccad.spur-gear/\(id)/keyway/\(index)"))
         })
-        let tools = try await extrude(profile, frame: SketchFrame(.xy), start: -(parameters.hub?.start ?? 0) - 1,
-                                      distance: parameters.overallWidth + 2)
-        return try await cut(gear, with: tools.map(\.solid))
+        let tools = try tool(profile, start: -(parameters.hub?.start ?? 0) - 1, distance: parameters.overallWidth + 2)
+        return try boolean(gear, tools: tools.map(\.solid))
     }
 
     func gearRack(_ parameters: GearRackParameters, id: CADID) async throws -> Solid {
-        try await gearSolid(parameters.profile(id: id), width: parameters.faceWidth, keyPrefix: Feature.gearRackOutputKey(for: id),
-                            path: .translate(parameters.spanShift), herringbone: parameters.herringbone)
+        try await run {
+            try self.gearSolid(parameters.profile(id: id), width: parameters.faceWidth,
+                               keyPrefix: Feature.gearRackOutputKey(for: id),
+                               path: .translate(parameters.spanShift), herringbone: parameters.herringbone)
+        }
     }
 
     private enum ToothPath: Sendable {
@@ -2373,7 +2417,7 @@ public final class GeometryService: Sendable {
     }
 
     private func gearSolid(_ profile: SketchDraft, width: Double, keyPrefix: String, path: ToothPath,
-                           herringbone: Bool) async throws -> Solid {
+                           herringbone: Bool) throws -> Solid {
         // A tooth-count edit changes the profile hash. Key the two end faces
         // by feature so attachments still resolve when the number of teeth changes.
         func key(_ side: String) -> String {
@@ -2382,25 +2426,23 @@ public final class GeometryService: Sendable {
         }
         let caps = SweepCapKeys(start: key("start"), end: key("end"))
         if !path.isStraight {
-            return try await run {
-                let curves = profile.entities.compactMap(\.nativeProfileCurve)
-                return try caps.start.withCString { start in
-                    try caps.end.withCString { end in
-                        try self.makeSolid { out in
-                            switch path {
-                            case .rotate(let angle):
-                                mcg_helical_gear(curves, curves.count, width, angle, herringbone ? 1 : 0, start, end, out)
-                            case .translate(let shift):
-                                mcg_helical_rack(curves, curves.count, width, shift, herringbone ? 1 : 0, start, end, out)
-                            }
+            let curves = profile.entities.compactMap(\.nativeProfileCurve)
+            return try caps.start.withCString { start in
+                try caps.end.withCString { end in
+                    try self.makeSolid { out in
+                        switch path {
+                        case .rotate(let angle):
+                            mcg_helical_gear(curves, curves.count, width, angle, herringbone ? 1 : 0, start, end, out)
+                        case .translate(let shift):
+                            mcg_helical_rack(curves, curves.count, width, shift, herringbone ? 1 : 0, start, end, out)
                         }
                     }
                 }
             }
         }
-        let bodies = try await profileSweep(profile, outputs: [], fixedCaps: caps) { curves, count, out in
+        let bodies = try profileJob(profile, outputs: [], fixedCaps: caps) { curves, count, out in
             mcg_extrude(curves, count, SketchFrame(.xy).native, 0, width, MCG_SWEEP_NEW_BODY, out)
-        }
+        }()
         guard bodies.count == 1, let gear = bodies.first else {
             throw GeometryFailure(.invalidShape, "The gear profile must form one solid.", fields: .gearModule)
         }
@@ -3809,7 +3851,41 @@ public final class GeometryService: Sendable {
         }
     }
 
-    func runSolid(_ make: @escaping @Sendable (UnsafeMutablePointer<OpaquePointer?>) -> MCGStatus) async throws -> Solid {
+    typealias SolidBuilder = @Sendable (UnsafeMutablePointer<OpaquePointer?>) -> MCGStatus
+
+    func generatedJob(key: String, make: @escaping SolidBuilder) -> BodyJob {
+        { [self] in [ExtrudedBody(profileKey: key, solid: try makeSolid(make), sweepCaps: nil)] }
+    }
+
+    /// Only fresh, independent solids. The parent queue holds the resource configuration
+    /// stable and joins every lane before any handle is published or released.
+    func buildIndependent(_ jobs: [BodyJob]) async throws -> [BuildResult] {
+        try await runCancellable { cancellation in
+            let next = OSAllocatedUnfairLock(initialState: 0)
+            let completed = OSAllocatedUnfairLock(initialState: [Int: BuildResult]())
+            let lanes = min(jobs.count, 4, max(1, ProcessInfo.processInfo.activeProcessorCount / 2))
+            DispatchQueue.concurrentPerform(iterations: lanes) { _ in
+                while !cancellation.isCancelled {
+                    let index = next.withLock { i in
+                        defer { i += 1 }
+                        return i
+                    }
+                    guard index < jobs.count else { return }
+                    let result = BuildResult {
+                        try jobs[index]().map { body in
+                            try cancellation()
+                            return (body.profileKey, try self.buildScene(for: body.solid), body.sweepCaps)
+                        }
+                    }
+                    completed.withLock { $0[index] = result }
+                }
+            }
+            try cancellation()
+            return completed.withLock { results in jobs.indices.map { results[$0]! } }
+        }
+    }
+
+    func runSolid(_ make: @escaping SolidBuilder) async throws -> Solid {
         try await run { try self.makeSolid(make) }
     }
 

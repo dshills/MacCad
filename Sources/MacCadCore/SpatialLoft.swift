@@ -378,14 +378,18 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
 
 extension GeometryService {
     func spatialLoft(_ p:SpatialLoft, paths:[SpatialSketch], id:CADID) async throws -> Solid {
+        try await runSolid(loftBuilder(p, paths: paths, id: id))
+    }
+
+    func loftBuilder(_ p: SpatialLoft, paths: [SpatialSketch], id: CADID) throws -> SolidBuilder {
         if p.profile == .pipe {
             try p.validate(count:paths.count)
-            return try await routedPipe(p,sketch:paths[0],id:id)
+            return try routedPipe(p,sketch:paths[0],id:id)
         }
         let rings=try p.sections(paths)
         let points=rings.flatMap { $0 }
         let kind: Int32 = p.cubic == true ? 4 : p.profile == .circle ? 1 : p.profile == .ellipse ? 2 : p.profile == .rectangle && p.wall>0 ? 3 : 0
-        return try await runSolid { result in
+        return { result in
             points.map { MCGPoint(x:$0.x,y:$0.y,z:$0.z) }.withUnsafeBufferPointer { buffer in
                 id.description.withCString { seed in
                     mcg_spatial_loft(buffer.baseAddress,rings.count,rings[0].count,kind,
@@ -418,9 +422,9 @@ extension SpatialSketch {
 }
 
 extension GeometryService {
-    private func routedPipe(_ design: SpatialLoft, sketch: SpatialSketch, id: CADID) async throws -> Solid {
+    private func routedPipe(_ design: SpatialLoft, sketch: SpatialSketch, id: CADID) throws -> SolidBuilder {
         let route = try sketch.pipeSchedule(diameter:design.width)
-        return try await runSolid { result in
+        return { result in
             func point(_ p: SIMD3<Double>) -> MCGPoint { MCGPoint(x:p.x, y:p.y, z:p.z) }
             let edges = route.legs.map { leg in
                 MCGRouteEdge(start:point(leg.start), end:point(leg.end),

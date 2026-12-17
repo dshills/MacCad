@@ -584,3 +584,37 @@ extension SpatialSketchTests {
         }
     }
 }
+
+extension SpatialSketchTests {
+    func testIndependentRebuildPreservesOrderAndIsolatesMissingSources() async throws {
+        let evaluator = PartEvaluator(geometry: geometry)
+        let empty = PartPackage(manifest: PartManifest(occt: geometry.version))
+        var package = empty
+        var valid = [CADID]()
+        for i in 1...6 {
+            let length = Double(i) * 10
+            let path = SpatialSketch([.init(.zero), .init([0,0,length])], smooth: false)
+            var source = Feature(.spatial(.path(path)), inputs: [])
+            source.enabled = i != 3
+            let loft = Feature(.spatial(.loft(SpatialLoft(width: 10, wall: 1))), inputs: [.featureSource(source.id)])
+            if source.enabled { valid.append(loft.id) }
+            package.manifest.features += [source, loft]
+        }
+        let cold = try await evaluator.evaluate(package)
+        XCTAssertEqual(cold.states[package.manifest.features[4].id], .suppressed)
+        guard case .blocked = cold.states[package.manifest.features[5].id] else {
+            return XCTFail("A suppressed profile must block only its consumer")
+        }
+        XCTAssertEqual(cold.bodies.map(\.version.featureId), valid)
+        // An empty predecessor forces ordinary incremental evaluation with no reusable models.
+        let prior = try await evaluator.evaluate(empty)
+        let replay = try await evaluator.evaluate(cold.package, reusing: prior)
+        XCTAssertEqual(replay.states, cold.states)
+        XCTAssertEqual(replay.bodies.map(\.version), cold.bodies.map(\.version))
+        for (a, b) in zip(replay.bodies, cold.bodies) {
+            XCTAssertEqual(a.scene.properties.volume, b.scene.properties.volume, accuracy: 1e-8)
+            XCTAssertEqual(a.scene.mesh.faceReferences, b.scene.mesh.faceReferences)
+            XCTAssertEqual(a.scene.mesh.indices, b.scene.mesh.indices)
+        }
+    }
+}

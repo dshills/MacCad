@@ -1250,6 +1250,89 @@ public struct PartEvaluator: Sendable {
         for (id, message) in result.assembly.fittedDiagnostics { result.states[id] = .blocked(message) }
     }
 
+    /// A cold rebuild often has long runs of independent sketch/body pairs.
+    /// Solve just those sketches first. Keep all body publication in file order,
+    /// with a barrier before projections, updates, patterns and other dependencies.
+    private struct BuildPlan {
+        var order: [Int] = []
+        var batches: [Int: [Int]] = [:]
+
+        init(_ features: [Feature], batch: Bool) {
+            guard batch, features.count >= 8 else { order = Array(features.indices); return }
+            var bodies: [Int] = []
+            func flush() {
+                if bodies.count >= 2 { batches[bodies[0]] = bodies }
+                order.append(contentsOf: bodies)
+                bodies.removeAll(keepingCapacity: true)
+            }
+            var i = 0
+            while i < features.count {
+                let source = features[i]
+                if bodies.count >= 512 { flush() }
+                if source.inputs.isEmpty {
+                    switch source.parameters {
+                    case .spatial(.surface), .spurGear:
+                        bodies.append(i)
+                        i += 1
+                        continue
+                    default: break
+                    }
+                }
+                if i + 1 < features.count, Self.isPair(source, features[i+1]) {
+                    order.append(i)
+                    bodies.append(i+1)
+                    i += 2
+                } else {
+                    flush()
+                    order.append(i)
+                    i += 1
+                }
+            }
+            flush()
+        }
+
+        static func isPair(_ source: Feature, _ output: Feature) -> Bool {
+            guard output.inputs.count == 1, output.inputs.first?.producer == source.id else { return false }
+            switch (source.parameters, output.parameters) {
+            case (.sketch, .extrude(let p)):
+                guard source.inputs.count == 1, case .datum = source.inputs[0],
+                      case .profile = output.inputs[0] else { return false }
+                return p.mode == .newBody && !p.multipleTargets && p.extent != .toFace && p.pattern == nil
+            case (.sketch, .revolve(let p)):
+                guard source.inputs.count == 1, case .datum = source.inputs[0],
+                      case .profile = output.inputs[0], p.axis != .referenceEdge else { return false }
+                return p.mode == .newBody && !p.multipleTargets && p.pattern == nil
+            case (.spatial(.path(let path)), .spatial(.loft)):
+                guard case .featureSource = output.inputs[0] else { return false }
+                return source.inputs.isEmpty && path.pinSources.isEmpty
+            default: return false
+            }
+        }
+    }
+
+    private func independentJob(_ feature: Feature, in result: PartEvaluation) async throws -> GeometryService.BodyJob? {
+        switch feature.parameters {
+        case .extrude(let p):
+            let (draft, frame) = try extrudeProfile(for: feature, parameters: p, in: result)
+            let range = p.sweepRange(frame: frame, targets: [])
+            return try geometry.extrusionJob(draft, frame: frame, start: range.start, distance: range.distance,
+                                             mode: p.mode, extent: p.extent, outputs: feature.outputs, draftAngle: p.draftAngle ?? 0)
+        case .spurGear(let p):
+            return geometry.gearJob(p, id: feature.id)
+        case .revolve(let p):
+            return try await revolveProfileJob(for: feature, parameters: p, in: result).job
+        case .spatial(.loft(let design)):
+            guard case .featureSource(let id) = feature.inputs.first, result.states[id] == .valid,
+                  case .spatial(.path(let path)) = result.feature(id: id)?.parameters,
+                  let key = feature.parameters.generatedBodyKey(for: feature.id) else { return nil }
+            return try geometry.generatedJob(key: key, make: geometry.loftBuilder(design, paths: [path], id: feature.id))
+        case .spatial(.surface(let design)):
+            guard let key = feature.parameters.generatedBodyKey(for: feature.id) else { return nil }
+            return try geometry.generatedJob(key: key, make: geometry.surfaceBuilder(design, id: feature.id))
+        default: return nil
+        }
+    }
+
     func evaluate(_ package: PartPackage, reusing previous: PartEvaluation?,
                   validatingRequiredImports: Bool = false, resolvedParameterBlocks: [CADID: GeometryFailure]? = nil,
                   includingAssembly: Bool = true) async throws -> PartEvaluation {
@@ -1287,8 +1370,42 @@ public struct PartEvaluator: Sendable {
             }
         }
         var reused: Set<CADID> = [], result = PartEvaluation(package: package)
-        for index in package.manifest.features.indices {
+        let plan = BuildPlan(package.manifest.features, batch: previous == nil)
+        var prepared: [Int: GeometryService.BuildResult] = [:]
+        for index in plan.order {
             try Task.checkCancellation()
+            if let indices = plan.batches[index] {
+                // A missing or invalid sketch follows the ordinary diagnostic path.
+                var jobs: [GeometryService.BodyJob] = [], slots: [Int] = []
+                // Schedule variable-section sweeps and long routed profiles early
+                // so their tessellation overlaps the simpler members of the run.
+                let first = indices.filter { i in
+                    if case .spurGear = package.manifest.features[i].parameters { return true }
+                    guard case .spatial(.loft(let p)) = package.manifest.features[i].parameters,
+                          case .spatial(.path(let path)) = package.manifest.features[i-1].parameters else { return false }
+                    return p.controls?.isEmpty == false || path.stations.count > 8
+                }
+                let priority = Set(first)
+                for i in first + indices.filter({ !priority.contains($0) }) {
+                    try Task.checkCancellation()
+                    let body = result.package.manifest.features[i]
+                    guard body.enabled, parameterBlocks[body.id] == nil,
+                          let job = try? await independentJob(body, in: result) else { continue }
+                    jobs.append(job)
+                    slots.append(i)
+                }
+                if !jobs.isEmpty {
+                    do {
+                        let built = try await geometry.buildIndependent(jobs)
+                        prepared = Dictionary(uniqueKeysWithValues: zip(slots, built))
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        // A worker setup error must still yield per-feature diagnostics.
+                        prepared.removeAll()
+                    }
+                }
+            }
             let feature = result.package.manifest.features[index]
             guard feature.enabled else { result.states[feature.id] = .suppressed; continue }
             if let failure = parameterBlocks[feature.id] {
@@ -1309,7 +1426,12 @@ public struct PartEvaluator: Sendable {
                    result.reuse(feature, from: previous) {
                     reused.insert(feature.id); continue
                 }
-                try await evaluate(feature, index: index, result: &result, decodedImports: decodedImports, importedScenes: &importedScenes)
+                if let built = prepared.removeValue(forKey: index) {
+                    let name = feature.parameters.generatedBodyKey(for: feature.id) == nil ? nil : feature.parameters.title
+                    try publishBodies(built.get(), initialName: name, for: feature, at: index, result: &result)
+                } else {
+                    try await evaluate(feature, index: index, result: &result, decodedImports: decodedImports, importedScenes: &importedScenes)
+                }
                 result.states[feature.id] = .valid
                 result.recordAuthoredPlacements(for: feature.id)
             } catch is CancellationError { throw CancellationError() }
@@ -2457,6 +2579,12 @@ public struct PartEvaluator: Sendable {
 
     private func revolveProfileTools(for feature: Feature, parameters: RevolveParameters, in result: PartEvaluation) async throws
         -> (solids: [GeometryService.ExtrudedBody], frame: SketchFrame) {
+        let (job, frame) = try await revolveProfileJob(for: feature, parameters: parameters, in: result)
+        return (try await geometry.executeProfile(job), frame)
+    }
+
+    private func revolveProfileJob(for feature: Feature, parameters: RevolveParameters, in result: PartEvaluation) async throws
+        -> (job: GeometryService.BodyJob, frame: SketchFrame) {
         let (producer, sketch) = try profile(feature, in: result)
         do {
             try parameters.validatePattern(in: sketch.solution.sketch.coordinateSpace)
@@ -2470,9 +2598,9 @@ public struct PartEvaluator: Sendable {
             try thinWallProfile(of: source, thickness: $0, placement: parameters.thinWallPlacement, anchor: parameters.thinWallAnchor)
         } ?? source
         let sweep = try parameters.sweep(from: sketch.frame, about: axis)
-        let solids = try await geometry.revolve(draft, frame: sweep.frame, axis: axis, angle: sweep.angle,
-                                               mode: parameters.mode, outputs: parameters.mode == .newBody ? feature.outputs : [])
-        return (solids, sketch.frame)
+        let job = geometry.revolutionJob(draft, frame: sweep.frame, axis: axis, angle: sweep.angle,
+                                         mode: parameters.mode, outputs: parameters.mode == .newBody ? feature.outputs : [])
+        return (job, sketch.frame)
     }
 
     private typealias ScopedTarget = (body: EvaluatedBody, label: String)
