@@ -6,6 +6,100 @@ import MacCadSketch
 @testable import MacCadCore
 
 final class WrapTests: XCTestCase {
+    @MainActor func testStaggeredDiamondsInterlockAndSeamContactFailsWithoutEditing() async throws {
+        let history = makeHistory()
+        let disk = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20))]))
+        try await append([disk, .extrude(disk.id, distance: 14)], to: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        let stock = try doc.firstBody(), mesh = stock.scene.mesh
+        let key = try XCTUnwrap(mesh.cylindricalFaceKeys.first.flatMap { mesh.faceReferences[$0] })
+        var mark = WrapEdit(version: stock.version, key: key, source: .loops,
+                            loops: [[[-3,0],[0,-2],[3,0],[0,2]]], angle: 359, depth: 0.4)
+        mark.layout.copies = 3
+        mark.pattern.pitchDegrees = -20
+        mark.pattern.rows = 3
+        mark.pattern.rowStep = 2.5
+        mark.pattern.stagger = true
+        mark.pattern.omitted = [1,8]
+        // Neighboring rows' bounding boxes intersect, but the actual diamonds are separate.
+        let applied = try await mark.run(in: doc, revision: doc.part.package.manifest.revision, preview: false)
+        XCTAssertEqual(applied.change, 7 * 12 * 0.4 * 1.01, accuracy: 0.0001)
+        let saved = doc.part.package.manifest
+        mark = try XCTUnwrap(WrapEdit.existing(mark.id, in: doc.part))
+        XCTAssertEqual(mark.pattern.omitted, [1,8])
+        XCTAssertEqual(mark.pattern.pitchDegrees, -20)
+        mark.pattern.stagger = false
+        mark.pattern.rowPhase = 360
+        for step in [2.5, 4.0] {
+            mark.pattern.rowStep = step
+            do {
+                _ = try await mark.run(in: doc, revision: saved.revision, preview: false)
+                XCTFail("Aligned diamonds overlap or touch across one complete turn.")
+            } catch {
+                XCTAssertTrue(error.localizedDescription.contains("overlap"), error.localizedDescription)
+                XCTAssertEqual(doc.part.package.manifest, saved)
+            }
+        }
+    }
+
+    @MainActor func testHelicalConicalRowsUseEachAnchorRadiusAndPreserveLayoutAfterSave() async throws {
+        let history = makeHistory()
+        let profile = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20))]))
+        let taper = atan(0.25)
+        let stockFeature = Feature(.extrude(.init(distance: 20, draftAngle: taper)), inputs: [.profile(profile.id)])
+        try await append([profile, stockFeature], to: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        let stock = try doc.firstBody(), mesh = stock.scene.mesh
+        let key = try XCTUnwrap(mesh.conicalFaceKeys.first.flatMap { mesh.faceReferences[$0] })
+        var mark = WrapEdit(version: stock.version, key: key, source: .loops,
+                            loops: [[[-2,-1],[2,-1],[2,1],[-2,1]]], angle: 0, depth: 0.6, raised: false)
+        mark.layout.copies = 3
+        mark.layout.normalDepth = true
+        mark.pattern.rows = 3
+        mark.pattern.rowStep = -6
+        mark.pattern.rowPhase = 35
+        mark.pattern.rowRotation = 45
+        mark.pattern.omitted = [1, 2, 4]
+        let applied = try await mark.run(in: doc, revision: doc.part.package.manifest.revision, preview: false)
+        var expected = 0.0
+        for (index, radius) in [16.0, 17.5, 19.0].enumerated() {
+            expected -= Double(index + 1) * 8 * 0.6 * (1 - 0.3 * cos(taper) / radius)
+        }
+        XCTAssertEqual(applied.change, expected, accuracy: 0.0001)
+        let file = try temporaryFolder().appendingPathComponent("Spiral.maccad")
+        try await NativePackage.save(doc.part.package, to: file)
+        let restored = try await history.prepareOpen(NativePackage.open(file))
+        let reopened = try XCTUnwrap(WrapEdit.existing(mark.id, in: restored))
+        XCTAssertEqual(reopened.pattern, mark.pattern)
+    }
+
+    func testPatternLimitsAndLegacyLayout() throws {
+        var relief = WrappedRelief(loops: [[[0,0],[1,0],[0,1]]])
+        let legacy = #"{"copies":4,"scale":1,"mirrored":false,"reverseAxis":false,"normalDepth":false,"alignment":"origin","zeroReference":"automatic"}"#
+        var layout = try JSONDecoder().decode(WrappedRelief.Layout.self, from: Data(legacy.utf8))
+        XCTAssertNil(layout.pattern)
+        XCTAssertEqual(layout.pitchDegrees, 90)
+        var pattern = WrappedRelief.Layout.Pattern()
+        pattern.rows = 30
+        pattern.omitted = [64, 65, 120]
+        layout.pattern = pattern
+        relief.layout = layout
+        XCTAssertNoThrow(try relief.validate())
+        XCTAssertEqual(layout.instanceCount, 117)
+        for cells in [[0], [121], [4,4], Array(1...120)] {
+            relief.layout?.pattern?.omitted = cells
+            XCTAssertThrowsError(try relief.validate())
+        }
+        relief.layout = layout
+        relief.layout?.pattern?.rows = Int.max
+        XCTAssertThrowsError(try relief.validate())
+        relief.layout = layout
+        relief.layout?.pattern?.pitchDegrees = -120
+        XCTAssertThrowsError(try relief.validate())
+    }
+
     @MainActor func testConicalPatternKeepsNormalDepthAndRegistrationThroughEdits() async throws {
         let history = makeHistory()
         let disk = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20))]))
