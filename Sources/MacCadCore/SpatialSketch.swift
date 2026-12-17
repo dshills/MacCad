@@ -9,7 +9,61 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
     public enum Relation: String, CaseIterable, Codable, Sendable {
         case free, x, y, z, xy, xz, yz, parallel, perpendicular, angle
     }
+    /// One-based station references. A linked station's point is the
+    /// translation after the construction, in component coordinates.
+    public struct Link: Codable, Equatable, Sendable {
+        public enum Kind: String, Codable, CaseIterable, Sendable { case offset, between, mirror, rotate }
+        public enum Axis: String, Codable, CaseIterable, Sendable {
+            case x,y,z
+            public var direction: Point {
+                switch self { case .x: [1,0,0]; case .y: [0,1,0]; case .z: [0,0,1] }
+            }
+        }
+        public var kind: Kind
+        public var source: Int
+        public var pivot: Int?
+        public var axis: Axis?
+        public var degrees: Double?
+        public var fraction: Double?
+
+        public init(_ kind: Kind, source: Int, pivot: Int? = nil, axis: Axis? = nil,
+                    degrees: Double? = nil, fraction: Double? = nil) {
+            self.kind = kind; self.source = source; self.pivot = pivot
+            self.axis = axis; self.degrees = degrees; self.fraction = fraction
+        }
+
+        func origin(_ points: [Point]) throws -> Point {
+            let number = points.count + 1
+            guard source > 0, source <= points.count,
+                  pivot.map({ $0 > 0 && $0 <= points.count && $0 != source }) ?? true,
+                  (kind == .rotate) == (degrees != nil),
+                  (kind == .between) == (fraction != nil),
+                  (kind == .mirror || kind == .rotate) == (axis != nil),
+                  kind != .offset || pivot == nil else {
+                throw SketchError.invalid("Check the link at station \(number). Choose distinct earlier stations and only the fields for this construction.")
+            }
+            let start = points[source-1], center = pivot.map { points[$0-1] } ?? .zero
+            switch kind {
+            case .offset: return start
+            case .between:
+                guard let fraction, pivot != nil, (0...1).contains(fraction) else {
+                    throw SketchError.invalid("Station \(number) needs a second station and a fraction from 0 to 1.")
+                }
+                return start + (center-start)*fraction
+            case .mirror:
+                let normal = axis!.direction
+                return start - 2 * simd_dot(start-center,normal) * normal
+            case .rotate:
+                guard let degrees, abs(degrees) <= 360 else {
+                    throw SketchError.invalid("Station \(number) needs a rotation within ±360°.")
+                }
+                return center + simd_quatd(angle: degrees * .pi / 180, axis: axis!.direction).act(start-center)
+            }
+        }
+    }
+
     public struct Station: Codable, Equatable, Sendable {
+        public var link: Link?
         public var point: Point
         public var relation: Relation?
         public var length: Double?
@@ -19,7 +73,9 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
         public var equalLength: Bool?
         public var angleDegrees: Double?
         public init(_ p: Point, relation: Relation? = nil, length: Double? = nil, tangent: Point? = nil,
-                    bendRadius: Double? = nil, reference: Int? = nil, equalLength: Bool? = nil, angleDegrees: Double? = nil) {
+                    bendRadius: Double? = nil, reference: Int? = nil, equalLength: Bool? = nil, angleDegrees: Double? = nil,
+                    link: Link? = nil) {
+            self.link = link
             self.bendRadius = bendRadius; self.reference = reference
             self.equalLength = equalLength; self.angleDegrees = angleDegrees
             point = p; self.relation = relation; self.length = length; self.tangent = tangent
@@ -47,6 +103,12 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
                 }
             }
             let relation = station.relation ?? .free
+            if let link = station.link {
+                guard relation == .free, station.length == nil, station.equalLength != true else {
+                    throw SketchError.invalid("Station \(i+1) is driven by a link. Remove the chord constraint or unlink it.")
+                }
+                p += try link.origin(result)
+            }
             let needsReference = [.angle, .parallel, .perpendicular].contains(relation) || station.equalLength == true
             guard (station.bendRadius == nil || !smooth), (relation == .angle) == (station.angleDegrees != nil),
                   station.reference == nil || needsReference, station.equalLength != true || station.length == nil else {
@@ -117,9 +179,57 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
         public let bend: Bend?
     }
 
+    /// Feed between tangent points. Roll is about the incoming direction
+    /// from the preceding bend plane. The first bend establishes zero.
+    public struct Feed: Codable, Equatable, Sendable {
+        public let station: Int
+        public let feedMM, rollDegrees, turnDegrees, radiusMM, developedMM: Double
+    }
+    public struct Layout: Codable, Equatable, Sendable {
+        public let rows: [Feed]
+        public let tailMM: Double
+        public var csv: String {
+            func n(_ v: Double) -> String { String(format:"%.6f",locale:Locale(identifier:"en_US_POSIX"),v) }
+            var lines = ["Station,Feed mm,Roll deg,Bend deg,CLR mm,Developed mm"]
+            for row in rows {
+                let values = [row.feedMM,row.rollDegrees,row.turnDegrees,row.radiusMM,row.developedMM]
+                lines.append(([String(row.station)] + values.map(n)).joined(separator:","))
+            }
+            lines.append("Tail,\(n(tailMM)),,,,\(n((rows.last?.developedMM ?? 0)+tailMM))")
+            return lines.joined(separator:"\n") + "\n"
+        }
+    }
+
     public struct BendSchedule: Codable, Equatable, Sendable {
         public let legs: [Leg]
         public let lengthMM: Double
+
+        /// Sharp turns have no defined tool radius. Do not issue misleading
+        /// roll values or a partial layout when such a corner is present.
+        public var layout: Layout? {
+            var feed = 0.0, developed = 0.0
+            var plane: Point?
+            var rows = [Feed]()
+            let closed = legs.last?.toStation == legs.first?.fromStation
+            for (i,leg) in legs.enumerated() {
+                let travel = simd_normalize(leg.end-leg.start)
+                feed += leg.straightMM
+                guard let bend = leg.bend else {
+                    if i+1 < legs.count || closed {
+                        let next = legs[(i+1)%legs.count]
+                        guard simd_distance(travel,simd_normalize(next.end-next.start)) < 1e-7 else { return nil }
+                    }
+                    continue
+                }
+                let roll = plane.map { atan2(simd_dot(travel,simd_cross($0,bend.normal)),simd_dot($0,bend.normal)) } ?? 0
+                developed += feed + bend.arcLengthMM
+                rows.append(Feed(station:bend.station,feedMM:feed,rollDegrees:roll*180 / .pi,
+                                 turnDegrees:bend.turnDegrees,radiusMM:bend.radiusMM,developedMM:developed))
+                feed = 0
+                plane = bend.normal
+            }
+            return Layout(rows:rows,tailMM:feed)
+        }
     }
 
     /// Points are the theoretical sharp intersections. Trim both neighboring
@@ -169,6 +279,17 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
         }
         var changed = stations
         for j in stations.indices where inserting || i != j {
+            func remap(_ number: Int) throws -> Int {
+                if !inserting && number == i+1 {
+                    throw SketchError.invalid("Station \(j+1) depends on this point. Unlink it before deleting the point.")
+                }
+                return number > i ? number + (inserting ? 1 : -1) : number
+            }
+            if var link = stations[j].link {
+                link.source = try remap(link.source)
+                link.pivot = try link.pivot.map(remap)
+                changed[j].link = link
+            }
             guard let end = stations[j].reference else { continue }
             guard end != i+1 && (inserting || end != i+2) else {
                 throw SketchError.invalid("Station \(j+1) references this leg. Change its reference before splitting or deleting it.")

@@ -274,3 +274,55 @@ extension SpatialSketchTests {
         XCTAssertGreaterThan(volume,15000)
     }
 }
+
+extension SpatialSketchTests {
+    func testLinkedStationsFollowAnchorEditsAndSurviveInsertion() throws {
+        var path = SpatialSketch([
+            .init([10,0,0]), .init([8,0,0],link:.init(.offset,source:1)),
+            .init([0,0,2],link:.init(.rotate,source:2,pivot:1,axis:.z,degrees:90)),
+            .init(.zero,link:.init(.mirror,source:2,pivot:1,axis:.x)),
+            .init([0,0,4],link:.init(.between,source:2,pivot:4,fraction:0.25))
+        ],smooth:false)
+        let first = try path.solved()
+        XCTAssertEqual(first[1],[18,0,0])
+        XCTAssertEqual(simd_distance(first[2],[10,8,2]),0,accuracy:1e-8)
+        XCTAssertEqual(first[3],[2,0,0])
+        XCTAssertEqual(first[4],[14,0,4])
+        path.stations[0].point += [2,3,5]
+        try path.changeStation(at:1,inserting:.init([13,3,5]))
+        let changed = try path.solved()
+        for i in 1..<first.count {
+            XCTAssertEqual(simd_distance(first[i]+[2,3,5],changed[i+1]),0,accuracy:1e-8)
+        }
+        let saved = try JSONDecoder().decode(SpatialSketch.self,from:JSONEncoder().encode(path))
+        XCTAssertThrowsError(try path.changeStation(at:2,inserting:nil))
+        XCTAssertThrowsError(try path.changeStation(at:0,inserting:nil))
+        XCTAssertEqual(path,saved)
+        try path.changeStation(at:1,inserting:nil)
+        XCTAssertEqual(path.stations[4].link?.pivot,4)
+        path.stations[4].link?.source = Int.min
+        XCTAssertThrowsError(try path.solved())
+        path.stations[4].link?.source = 5
+        XCTAssertThrowsError(try path.solved())
+        path.stations[4].link?.source = 2
+        path.stations[4].length = 8
+        XCTAssertThrowsError(try path.solved())
+    }
+
+    func testLayoutTracksSignedRollCollinearFeedsAndSharpCorners() throws {
+        var path = SpatialSketch([.init([0,0,0]),.init([4,0,0]),.init([20,0,0],bendRadius:3),
+                                  .init([20,20,0],bendRadius:5),.init([20,20,30],bendRadius:2),
+                                  .init([10,20,30])],smooth:false)
+        let route = try path.schedule()
+        let layout = try XCTUnwrap(route.layout)
+        XCTAssertEqual(layout.rows.map(\.station),[3,4,5])
+        XCTAssertEqual(layout.rows.map(\.rollDegrees),[0,90,-90])
+        XCTAssertEqual(layout.rows.map(\.feedMM),[17,12,23])
+        XCTAssertEqual(layout.tailMM,8,accuracy:1e-8)
+        XCTAssertEqual(layout.rows[2].developedMM+layout.tailMM,route.lengthMM,accuracy:1e-8)
+        XCTAssertEqual(layout.csv.split(separator:"\n").count,5)
+        XCTAssertTrue(layout.csv.contains("5,23.000000,-90.000000,90.000000,2.000000,"))
+        path.stations[3].bendRadius = nil
+        XCTAssertNil(try path.schedule().layout)
+    }
+}

@@ -62,7 +62,10 @@ extension MacCadMCP {
     private static let spatialStation = modelingObject([
         "point":spatialPoint, "length":number, "equalLength":boolean, "reference":integer,
         "relation":choice(SpatialSketch.Relation.allCases.map(\.rawValue)), "angleDegrees":number,
-        "bendRadius":number, "tangent":spatialPoint
+        "bendRadius":number, "tangent":spatialPoint,
+        "link":modelingObject(["kind":choice(SpatialSketch.Link.Kind.allCases.map(\.rawValue)),
+            "source":integer,"pivot":integer,"axis":choice(["x","y","z"]),"degrees":number,"fraction":number],
+            requiring:["kind","source"])
     ], requiring:["point"])
     static let sketch3DTool = tool("sketch_3d", """
     Create with stations in component mm. Omit a duplicate endpoint on closed loops. Smooth uses Hermite tangents.
@@ -71,9 +74,13 @@ extension MacCadMCP {
     for parallel, perpendicular, angle with angleDegrees, or equalLength. Length is the incoming sharp chord.
     Supply featureID alone with document and revision to inspect. Supply stations to replace, or stationNumber and
     station for one complete replacement station. Unspecified smooth and closed settings are preserved on edits.
+    For a link, point is a translation after applying offset from source, between source and pivot by fraction,
+    rotate by degrees about axis or mirror normal to axis. Optional pivot defaults to origin for rotate and mirror.
+    Use earlier 1-based station numbers. Use stationAction insert before stationNumber (count+1 appends) or remove
+    without station. Fully radiused routes return layout rows and layoutCSV with feed, signed roll and bend.
     Preview checks dependent solids without changing history.
     """, ["revision":integer,"name":string,"featureID":string,"preview":boolean,"smooth":boolean,"closed":boolean,
-           "station":spatialStation,"stationNumber":integer,
+           "station":spatialStation,"stationNumber":integer,"stationAction":choice(["replace","insert","remove"]),
            "stations":["type":"array","minItems":2,"maxItems":64,"items":spatialStation] as Object],
         requiring:["revision"])
 
@@ -90,25 +97,42 @@ extension MacCadMCP {
         var sketch = try SpatialSketch(stations ?? existing?.stations ?? [],
                                        smooth: args.optional("smooth") ?? existing?.smooth ?? true,
                                        closed: args.optional("closed") ?? existing?.closed ?? false)
-        if args.values["station"] != nil || args.values["stationNumber"] != nil {
+        let single = ["station","stationNumber","stationAction"].contains { args.values[$0] != nil }
+        if single {
             let number: Int = try args.required("stationNumber")
-            guard existing != nil, stations == nil, number > 0, number <= sketch.stations.count else {
-                throw MCPFailure("Use an existing 1-based station number, without a second station list.")
+            let action: String = try args.optional("stationAction") ?? "replace"
+            guard existing != nil, stations == nil, number > 0,
+                  number <= sketch.stations.count + (action == "insert" ? 1 : 0) else {
+                throw MCPFailure("Use a valid 1-based station number without a second station list.")
             }
-            sketch.stations[number-1] = try args.required("station")
+            switch action {
+            case "insert": try sketch.changeStation(at:number-1,inserting:args.required("station") as SpatialSketch.Station)
+            case "replace": sketch.stations[number-1] = try args.required("station")
+            case "remove":
+                guard args.values["station"] == nil else { throw MCPFailure("Omit station when removing a point.") }
+                try sketch.changeStation(at:number-1,inserting:nil)
+            default: throw MCPFailure("Choose insert, replace or remove.")
+            }
         }
         let edit = try SpatialEdit(.path(sketch), editing:id, name:args.optional("name"))
         let preview = try args.optional("preview") ?? false
         let points = try sketch.solved(), samples = try sketch.samples(subdivisions:40)
         let length = zip(samples,samples.dropFirst()).reduce(0.0) { $0 + simd_distance($1.0,$1.1) }
-        let inspect = existing != nil && !["station","stations","name","closed","smooth"].contains { args.values[$0] != nil }
+        let inspect = existing != nil && !single && !["stations","name","closed","smooth"].contains { args.values[$0] != nil }
         if !inspect {
             _ = try await edit.apply(document,revision:args.required("revision"),preview:preview)
         }
         var result: Object = ["revision":document.part.package.manifest.revision, "featureID":edit.id.description,
                              "preview":preview, "sketch":try json(sketch), "stationsMM":points.map(vector),
                              "sampledLengthMM":length]
-        if !sketch.smooth { result["schedule"] = try json(sketch.schedule()) }
+        if !sketch.smooth {
+            let schedule = try sketch.schedule()
+            result["schedule"] = try json(schedule)
+            if let layout = schedule.layout {
+                result["layout"] = try json(layout)
+                result["layoutCSV"] = layout.csv
+            }
+        }
         return result
     }
 
@@ -176,9 +200,10 @@ struct SpatialEditor: View {
                 Button { changeStation(inserting:false) } label:{ Image(systemName:"minus") }
                     .disabled(draft.stations.count <= (draft.closed ? 3 : 2)).help("Delete station")
             }
-            Text("Position · mm").font(.headline)
+            if index > 0 { construction }
+            Text(draft.stations[index].link == nil ? "Position · mm" : "Offset · mm").font(.headline)
             vector(Binding(get:{draft.stations[index].point}, set:{draft.stations[index].point=$0}))
-            if index>0 { incoming }
+            if index>0, draft.stations[index].link == nil { incoming }
             if !draft.smooth, canBend { bendControls }
             if draft.smooth {
                 Toggle("Set tangent",isOn:Binding(get:{draft.stations[index].tangent != nil},set:{draft.stations[index].tangent = $0 ? [15,0,0] : nil}))
@@ -199,12 +224,75 @@ struct SpatialEditor: View {
 
     private func changeStation(inserting: Bool) {
         do {
-            let p = draft.stations[index].point
-            let next = index+1 < draft.stations.count ? draft.stations[index+1].point : p + [20,20,0]
+            let points = (try? draft.solved()) ?? draft.stations.map(\.point)
+            let p = points[index]
+            let next = index+1 < points.count ? points[index+1] : p + [20,20,0]
             try draft.changeStation(at:index + (inserting ? 1 : 0), inserting:inserting ? .init((p+next)/2) : nil)
             index = inserting ? index+1 : max(0,index-1)
             error = ""
         } catch { self.error = error.localizedDescription }
+    }
+
+    private var construction: some View {
+        let link = draft.stations[index].link
+        return VStack(alignment:.leading,spacing:8) {
+            Picker("Position",selection:Binding(get:{draft.stations[index].link?.kind},set:{ place($0) })) {
+                Text("Coordinates").tag(SpatialSketch.Link.Kind?.none)
+                ForEach(SpatialSketch.Link.Kind.allCases,id:\.self) { kind in
+                    if index > 1 || kind != .between { Text(kind.rawValue.capitalized).tag(Optional(kind)) }
+                }
+            }
+            if let link {
+                Picker("Source",selection:linkField(\.source,link.source)) {
+                    ForEach(1...max(index,1),id:\.self) { Text("Station \($0)").tag($0) }
+                }
+                if link.kind != .offset {
+                    Picker(link.kind == .between ? "Toward" : "Through",selection:linkField(\.pivot,link.pivot)) {
+                        if link.kind != .between { Text("Origin").tag(Int?.none) }
+                        ForEach(1...max(index,1),id:\.self) { Text("Station \($0)").tag(Optional($0)) }
+                    }
+                }
+                if let axis = link.axis {
+                    Picker(link.kind == .rotate ? "Axis" : "Plane normal",selection:linkField(\.axis,axis)) {
+                        ForEach(SpatialSketch.Link.Axis.allCases,id:\.self) { Text($0.rawValue.uppercased()).tag(Optional($0)) }
+                    }.pickerStyle(.segmented)
+                }
+                if link.kind == .rotate {
+                    LabeledContent("Rotation °") { TextField("Degrees",value:linkField(\.degrees,link.degrees),format:.number) }
+                }
+                if link.kind == .between {
+                    LabeledContent("Fraction") { TextField("0–1",value:linkField(\.fraction,link.fraction),format:.number) }
+                }
+                Button("Zero offset") { draft.stations[index].point = .zero }
+            }
+        }
+    }
+    private func linkField<T>(_ key:WritableKeyPath<SpatialSketch.Link,T>,_ fallback:T) -> Binding<T> {
+        Binding(get:{draft.stations[index].link?[keyPath:key] ?? fallback},
+                set:{draft.stations[index].link?[keyPath:key] = $0})
+    }
+    private func place(_ kind: SpatialSketch.Link.Kind?) {
+        guard index > 0 else { return }
+        var s = draft.stations[index]
+        let points = (try? draft.solved()) ?? draft.stations.map(\.point)
+        s.point = points[index]
+        s.relation = nil; s.reference = nil; s.length = nil; s.equalLength = nil; s.angleDegrees = nil
+        switch kind {
+        case .none: s.link = nil
+        case .offset:
+            s.link = .init(.offset,source:index)
+            s.point -= points[index-1]
+        case .between:
+            s.link = .init(.between,source:1,pivot:index,fraction:0.5)
+            s.point = .zero
+        case .rotate:
+            s.link = .init(.rotate,source:index,axis:.z,degrees:90)
+            s.point = .zero
+        case .mirror:
+            s.link = .init(.mirror,source:index,axis:.x)
+            s.point = .zero
+        }
+        draft.stations[index] = s
     }
 
     private var incoming: some View {
@@ -284,6 +372,27 @@ struct SpatialEditor: View {
         if let route = try? draft.schedule() {
             Divider()
             Text(String(format:"Centerline   %.3f mm",route.lengthMM)).font(.headline.monospacedDigit())
+            if let layout = route.layout, !layout.rows.isEmpty {
+                DisclosureGroup("Tube layout") {
+                    Grid(alignment:.trailing,horizontalSpacing:9) {
+                        GridRow { Text("Point"); Text("Feed mm"); Text("Roll °"); Text("Bend °") }
+                        ForEach(layout.rows,id:\.station) { row in
+                            GridRow {
+                                Button("\(row.station)") { index = row.station-1 }.buttonStyle(.link)
+                                Text(String(format:"%.2f",row.feedMM))
+                                Text(String(format:"%.2f",row.rollDegrees))
+                                Text(String(format:"%.2f",row.turnDegrees))
+                            }
+                        }
+                    }.font(.caption.monospacedDigit())
+                    Text(String(format:"Tail %.2f mm · First bend sets zero roll.",layout.tailMM)).font(.caption)
+                    Button("Copy layout as CSV") {
+                        let board = NSPasteboard.general
+                        board.clearContents()
+                        board.setString(layout.csv,forType:.string)
+                    }
+                }
+            }
             DisclosureGroup("Bend schedule") {
                 Grid(alignment:.trailing,horizontalSpacing:9) {
                     GridRow { Text("Leg"); Text("Run mm"); Text("Turn °"); Text("Arc mm") }
@@ -365,6 +474,12 @@ private struct SpatialCanvas: View {
                         line([o+delta*b-radius*a,o+delta*b+radius*a],.white.opacity(0.1),1)
                     }
                     line(points,.white.opacity(0.3),1)
+                    if let link = sketch.stations[index].link, link.source > 0, link.source <= points.count {
+                        line([points[link.source-1],points[index]],.mint,1.5)
+                        if let pivot = link.pivot, pivot > 0, pivot <= points.count {
+                            line([points[pivot-1],points[index]],.mint.opacity(0.65),1)
+                        }
+                    }
                     line(path,.cyan,2.5)
                     if let bend = (try? sketch.schedule())?.legs.first(where:{ $0.toStation == index+1 })?.bend {
                         line([bend.start,bend.center,bend.end],.orange.opacity(0.85),1.5)
@@ -400,7 +515,9 @@ private struct SpatialCanvas: View {
                             point[a] = (point[a]/pitchMM).rounded()*pitchMM
                             point[b] = (point[b]/pitchMM).rounded()*pitchMM
                         }
-                        sketch.stations[index].point=point
+                        if sketch.stations[index].link != nil {
+                            sketch.stations[index].point += point - points[index]
+                        } else { sketch.stations[index].point=point }
                     }
                 }.onEnded { _ in drag=nil;orbit=nil })
                 VStack {
