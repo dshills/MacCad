@@ -39,6 +39,11 @@ public struct SuspensionStudy: Codable, Sendable, Equatable {
         public var obstacleCenter: P?
         public var obstacleRadius = 0.0
         public var minimumGap = 3.0
+        /// Omitted by earlier packages. These dimensions affect the anti-dive estimate only.
+        public var wheelbaseMM, cgHeightMM, frontBrakePercent: Double?
+        public var wheelbase: Double { wheelbaseMM ?? 3200 }
+        public var cgHeight: Double { cgHeightMM ?? 320 }
+        public var brakeShare: Double { frontBrakePercent ?? 58 }
         public init() {}
     }
     /// The neutral positions of the actual solids, retained across edits to the study.
@@ -69,6 +74,8 @@ public struct SuspensionStudy: Codable, Sendable, Equatable {
               [p.springNPerMM,p.preloadN,p.dampingNsPerMM,p.obstacleRadius,p.minimumGap,p.chassisHalfWidth]
                 .allSatisfy({(0...1e7).contains($0)}),
               p.obstacleCenter.map({ simd_length($0) < 1e5 }) ?? (p.obstacleRadius == 0),
+              (1...100_000).contains(p.wheelbase), (1...100_000).contains(p.cgHeight),
+              (0...100).contains(p.brakeShare),
               h.wheelCenter.x > 0 else { throw SketchError.invalid("Check suspension dimensions, spring rates and distinct pivot points.") }
         var seen = Set<CADID>()
         guard bindings.count <= Member.allCases.count*2,
@@ -81,7 +88,7 @@ public struct SuspensionStudy: Codable, Sendable, Equatable {
         public let side: Int
         public let travelMM, toeDegrees, camberDegrees, casterDegrees, rockerDegrees: Double
         public let damperLengthMM, compressionMM, motionRatio, springN, dampingN, wheelForceN: Double
-        public let tireGapMM: Double
+        public let tireGapMM, camberGainDegreesPerMM, wheelRateNPerMM: Double
         public let wheelCenter, normal, lowerBall, upperBall, rack, steeringArm, pushrodFoot, rockerInput, damperEye: P
 
         fileprivate var reflected: Corner {
@@ -89,7 +96,8 @@ public struct SuspensionStudy: Codable, Sendable, Equatable {
             return Corner(side: -side, travelMM: travelMM, toeDegrees: toeDegrees, camberDegrees: camberDegrees,
                           casterDegrees: casterDegrees, rockerDegrees: rockerDegrees, damperLengthMM: damperLengthMM,
                           compressionMM: compressionMM, motionRatio: motionRatio, springN: springN, dampingN: dampingN,
-                          wheelForceN: wheelForceN, tireGapMM: tireGapMM, wheelCenter: mirror(wheelCenter),
+                          wheelForceN: wheelForceN, tireGapMM: tireGapMM, camberGainDegreesPerMM: camberGainDegreesPerMM,
+                          wheelRateNPerMM: wheelRateNPerMM, wheelCenter: mirror(wheelCenter),
                           normal: mirror(normal), lowerBall: mirror(lowerBall), upperBall: mirror(upperBall),
                           rack: mirror(rack), steeringArm: mirror(steeringArm), pushrodFoot: mirror(pushrodFoot),
                           rockerInput: mirror(rockerInput), damperEye: mirror(damperEye))
@@ -98,11 +106,65 @@ public struct SuspensionStudy: Codable, Sendable, Equatable {
     public struct Pose: Sendable {
         public let positive, negative: Corner
         public let motion: [CADID:MotorDrive.Motion]
+        public let geometry: AxleGeometry
         public var minimumGap: Double { min(positive.tireGapMM,negative.tireGapMM) }
     }
     public struct Sample: Encodable, Sendable {
         public let positive, negative: Corner
     }
+    /// Contact patches are points on the wheel center plane, ignoring tire deflection.
+    /// Instant centers are homogeneous, so parallel projected arms still define a direction.
+    public struct AxleGeometry: Encodable, Sendable {
+        public let positivePatch, negativePatch: P
+        public let rollCenter: P?
+        public let rollHeightMM, positiveAntiDivePercent, negativeAntiDivePercent: Double?
+    }
+
+    public func axleGeometry(_ a: Corner, _ b: Corner) -> AxleGeometry {
+        func references(_ c: Corner) -> (patch: P, ray: P?, anti: Double?) {
+            let vertical = P(0, 0, 1)
+            let radial = vertical - c.normal * c.normal.z
+            let wheel = c.wheelCenter
+            let patch = simd_length(radial) > 1e-9 ? wheel - setup.tireRadius * simd_normalize(radial) : wheel
+            guard simd_length(radial) > 1e-9 else { return (patch, nil, nil) }
+            let flip = P(Double(c.side), 1, 1)
+            let lower = simd_cross(flip * (points.lowerRear - points.lowerFront), c.lowerBall - flip * points.lowerFront)
+            let upper = simd_cross(flip * (points.upperRear - points.upperFront), c.upperBall - flip * points.upperFront)
+            // Slice both wishbone planes through the patch. In each projection,
+            // center coordinates at the patch to obtain the force line directly.
+            func direction(_ index: Int) -> P? {
+                func line(_ n: P, _ ball: P) -> P {
+                    let row = P(n[index], n.z, simd_dot(n, patch - ball))
+                    return row / max(hypot(row.x, row.y), 1e-16)
+                }
+                let d = simd_cross(line(lower, c.lowerBall), line(upper, c.upperBall))
+                let length = hypot(d.x, d.y)
+                return length > 1e-9 ? d / length : nil
+            }
+            let front = direction(0).map { d in P(-d.y, d.x, d.y * patch.x - d.x * patch.z) }
+            let side = direction(1)
+            var brake: Double?
+            if let d = side, abs(d.x) > 1e-9 {
+                brake = setup.brakeShare * setup.wheelbase / setup.cgHeight * d.y / d.x
+            }
+            return (patch, front, brake)
+        }
+        let right = references(a), left = references(b)
+        var center: P?, height: Double?
+        let track = right.patch.x - left.patch.x
+        if let r = right.ray, let l = left.ray, track > 1e-8 {
+            let cross = simd_cross(r, l)
+            if abs(cross.z) > 1e-9 {
+                let x = cross.x / cross.z, z = cross.y / cross.z
+                let axle = left.patch + (right.patch - left.patch) * ((x - left.patch.x) / track)
+                center = P(x, axle.y, z)
+                height = z - axle.z
+            }
+        }
+        return AxleGeometry(positivePatch: right.patch, negativePatch: left.patch, rollCenter: center,
+                            rollHeightMM: height, positiveAntiDivePercent: right.anti, negativeAntiDivePercent: left.anti)
+    }
+
     private struct Frame {
         let low, high, upright, rocker: simd_quatd
         let wheel, normal, bottom, top, tie, steer, foot, input, eye: P
@@ -200,10 +262,13 @@ public struct SuspensionStudy: Codable, Sendable, Equatable {
                 }
                 func mirror(_ v:P) -> P { [s*v.x,v.y,v.z] }
                 let deg = 180/Double.pi
+                let camber = -atan2(n.z, hypot(n.x, n.y)) * deg
+                let nextCamber = -atan2(next.normal.z, hypot(next.normal.x, next.normal.y)) * deg
                 let sample = Corner(side:side,travelMM:travel,toeDegrees:-atan2(n.y,n.x)*deg,
-                    camberDegrees:-atan2(n.z,hypot(n.x,n.y))*deg,casterDegrees:atan2(king.y,king.z)*deg,
+                    camberDegrees:camber,casterDegrees:atan2(king.y,king.z)*deg,
                     rockerDegrees:f.rockerAngle*deg,damperLengthMM:length,compressionMM:compression,
                     motionRatio:ratio,springN:spring,dampingN:damping,wheelForceN:(spring+damping)*ratio,tireGapMM:gap,
+                    camberGainDegreesPerMM:(nextCamber-camber)/dz, wheelRateNPerMM:spring > 0 ? p.springNPerMM*ratio*ratio : 0,
                     wheelCenter:mirror(f.wheel),normal:mirror(n),lowerBall:mirror(f.bottom),upperBall:mirror(f.top),
                     rack:mirror(f.tie),steeringArm:mirror(f.steer),pushrodFoot:mirror(f.foot),
                     rockerInput:mirror(f.input),damperEye:mirror(f.eye))
@@ -270,7 +335,7 @@ public struct SuspensionStudy: Codable, Sendable, Equatable {
             let value = MotorDrive.Motion(pivot:reflect(pivot),axis:axis,angle:q.angle,translation:target-reflect(pivot),carrierPivot:nil)
             for body in group.bodies { motion[body] = value }
         }
-        return Pose(positive:right.1,negative:left.1,motion:motion)
+        return Pose(positive:right.1,negative:left.1,motion:motion,geometry:axleGeometry(right.1,left.1))
     }
 
     public func sweep(travel:Double = 25, rack:Double = 0, count:Int = 41, speed:Double = 0) throws -> [Sample] {

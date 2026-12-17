@@ -193,6 +193,7 @@ struct SuspensionTrailOverlay: View {
             guard let pose, !sweep.isEmpty, size.width > 1, size.height > 1 else { return }
             let matrix = lens.matrix(aspect: Float(size.width / size.height), relativeTo: lens.center)
             let ink = Color(red: 0.045, green: 0.074, blue: 0.109)
+            drawAxle(pose, context: &context, lens: lens, matrix: matrix, size: size, ink: ink)
             for right in [true, false] {
                 let color = right ? Color.mint : Color.orange
                 let current = right ? pose.positive : pose.negative
@@ -220,5 +221,42 @@ struct SuspensionTrailOverlay: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private func drawAxle(_ pose: SuspensionStudy.Pose, context: inout GraphicsContext, lens: Camera,
+                          matrix: simd_float4x4, size: CGSize, ink: Color) {
+        let g = pose.geometry
+        let center = g.rollCenter.flatMap { lens.screenPoint($0, matrix: matrix, size: size) }
+        let maxForce = max(1, abs(pose.positive.wheelForceN), abs(pose.negative.wheelForceN))
+        for (patch, corner, color) in [(g.positivePatch, pose.positive, Color.mint), (g.negativePatch, pose.negative, Color.orange)] {
+            guard let start = lens.screenPoint(patch, matrix: matrix, size: size) else { continue }
+            if let center, abs(center.x) < size.width * 4, abs(center.y) < size.height * 4 {
+                var line = Path()
+                line.move(to: start)
+                line.addLine(to: center)
+                context.stroke(line, with: .color(ink.opacity(0.75)), lineWidth: 3)
+                context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            }
+            let length = simd_distance(patch, corner.wheelCenter) * corner.wheelForceN / maxForce
+            guard let tip = lens.screenPoint(patch + SIMD3(0, 0, length), matrix: matrix, size: size) else { continue }
+            let dx = tip.x - start.x, dy = tip.y - start.y
+            let span = hypot(dx,dy)
+            guard span >= 4 else { continue }
+            let u = min(8, span * 0.6) / span
+            var vector = Path()
+            vector.move(to: start)
+            vector.addLine(to: tip)
+            for side: CGFloat in [-0.5, 0.5] {
+                vector.move(to: tip)
+                vector.addLine(to: CGPoint(x: tip.x - u * (dx + side * dy), y: tip.y - u * (dy - side * dx)))
+            }
+            context.stroke(vector, with: .color(ink), lineWidth: 5)
+            context.stroke(vector, with: .color(color), lineWidth: 2.5)
+        }
+        if let c = center, CGRect(origin: .zero, size: size).contains(c) {
+            let dot = Path(ellipseIn: CGRect(x: c.x-5, y: c.y-5, width: 10, height: 10))
+            context.fill(dot, with: .color(ink))
+            context.stroke(dot, with: .color(.white), lineWidth: 2)
+        }
     }
 }

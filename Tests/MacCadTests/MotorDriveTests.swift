@@ -858,6 +858,8 @@ extension MotorDriveTests {
         let pair = ids.map(\.description)
         let result = try await call("sweep",["pair":pair,"count":3,"rack":1.5])
         let exact = try XCTUnwrap(result["pairClearance"] as? MacCadMCP.Object)
+        let geometry = try XCTUnwrap(result["axleGeometry"] as? [MacCadMCP.Object])
+        XCTAssertEqual(geometry.count, 3)
         let rows = try XCTUnwrap(exact["samples"] as? [MacCadMCP.Object])
         XCTAssertEqual(rows.count,3)
         let one = try await call("pose",["pair":pair,"rack":1.5])
@@ -951,5 +953,35 @@ extension MotorDriveTests {
         let samples = try study.sweep(travel: 25, count: 6)
         XCTAssertEqual(baseline.peakToeChangeDegrees,
                        samples.map { abs($0.positive.toeDegrees) }.max() ?? 0, accuracy: 1e-8)
+    }
+}
+
+extension MotorDriveTests {
+    func testSuspensionProjectedGeometryAndWheelRates() throws {
+        var study = SuspensionStudy()
+        let straight = try study.pose()
+        let c = straight.positive
+        // Intersect the two front-view arm lines and continue from the contact
+        // patch at (800, 0) to determine height on the car's centerline.
+        let lower = -10.0 / 465, upper = 35.0 / 410
+        let x = (470 - upper * 240 - 220 + lower * 215) / (lower - upper)
+        let z = 220 + lower * (x - 215)
+        XCTAssertEqual(try XCTUnwrap(straight.geometry.rollHeightMM), 800*z/(800-x), accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(straight.geometry.rollCenter).x, 0, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(straight.geometry.positiveAntiDivePercent), 0, accuracy: 1e-7)
+        let a = try study.pose(positive:0.01).positive
+        let b = try study.pose(positive:-0.01).positive
+        XCTAssertEqual(c.camberGainDegreesPerMM, (a.camberDegrees-b.camberDegrees)/0.02, accuracy: 1e-6)
+        XCTAssertEqual(c.wheelRateNPerMM, c.motionRatio*(a.springN-b.springN)/0.02, accuracy: 0.001)
+        study.setup.preloadN = 0
+        XCTAssertEqual(try study.pose(positive:-1).positive.wheelRateNPerMM, 0)
+        study.points.lowerRear.z += 12
+        study.points.upperRear.z += 9.2
+        let tilt = try study.pose()
+        XCTAssertEqual(try XCTUnwrap(tilt.geometry.negativeAntiDivePercent), 14.5, accuracy: 1e-6)
+        study.setup.cgHeightMM = 640
+        XCTAssertEqual(try XCTUnwrap(study.pose().geometry.positiveAntiDivePercent), 7.25, accuracy: 1e-6)
+        study.setup.cgHeightMM = 0
+        XCTAssertThrowsError(try study.pose())
     }
 }

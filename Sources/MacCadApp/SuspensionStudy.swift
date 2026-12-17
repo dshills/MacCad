@@ -54,6 +54,7 @@ extension MacCadMCP {
     static let suspensionTool: Tool = {
         let point = modelingObject(Dictionary(uniqueKeysWithValues:SuspensionStudy.Hardpoints.controls.map { ($0.0,spatialPoint) }),requiring:[])
         let setup = modelingObject(["tireRadius":number,"tireWidth":number,"chassisHalfWidth":number,
+            "wheelbaseMM":number,"cgHeightMM":number,"frontBrakePercent":number,
             "springNPerMM":number,"preloadN":number,"dampingNsPerMM":number,
             "obstacleCenter":spatialPoint,"obstacleRadius":number,"minimumGap":number],requiring:[])
         let bodies:Object = ["type":"array","items":string,"minItems":1]
@@ -72,6 +73,9 @@ extension MacCadMCP {
             returning keep best by peak absolute toe change. Minimum gap is sampled tire cylinder to lateral chassis planes
             and optional mirrored sphere. Each tieRod follows the rack, tieRodOuter follows the steering arm.
             Hardpoint edits do not resize solids. Use rebase on save after matching the neutral solids to the new points.
+            Pose returns geometry with contact patches, roll center, height above the road and side-view anti-dive.
+            Sweep returns axleGeometry in sample order. Undefined intersections omit the corresponding fields.
+            Setup defaults to 3200 mm wheelbase, 320 mm CG height, 58 percent front braking with outboard brakes.
             Compare named candidate points or spring settings over comparison.racks (default [0]) and odd sweep count.
             Goals bound both sides at all samples. Score sums each target's largest absolute deviation divided by scale.
             Returns ranked extremes, score and disqualifying violations, including Baseline. Trails toggles paths on show/play.
@@ -169,6 +173,7 @@ extension MacCadMCP {
                 result["active"] = true
                 result["playing"] = controls.playing
             }
+            result["geometry"] = try json(pose.geometry)
             result["positive"] = try json(pose.positive)
             result["negative"] = try json(pose.negative)
             result["poses"] = pose.motion.keys.sorted().compactMap { id -> Object? in
@@ -192,6 +197,7 @@ extension MacCadMCP {
             if action == "sweep" {
                 let samples = try study.sweep(travel:travel,rack:controls.rack,count:count,speed:controls.speed)
                 result["samples"] = try json(samples)
+                result["axleGeometry"] = try json(samples.map { study.axleGeometry($0.positive, $0.negative) })
                 result["minimumGapMM"] = samples.map { min($0.positive.tireGapMM,$0.negative.tireGapMM) }.min()
                 if let pair:[CADID] = try args.optional("pair") {
                     guard count <= 41 else { throw MCPFailure("Use at most 41 samples for solid pair clearance.") }
@@ -230,6 +236,7 @@ extension MacCadMCP {
 
 private enum SuspensionMetric: String, CaseIterable {
     case toe = "Toe °", camber = "Camber °", caster = "Caster °", ratio = "Motion ratio"
+    case gain = "Camber gain °/mm", wheelRate = "Wheel rate N/mm"
     case spring = "Spring N", load = "Wheel force N", gap = "Tire gap mm", stroke = "Compression mm"
     func read(_ corner:SuspensionStudy.Corner) -> Double {
         switch self {
@@ -237,6 +244,8 @@ private enum SuspensionMetric: String, CaseIterable {
         case .camber: corner.camberDegrees
         case .caster: corner.casterDegrees
         case .ratio: corner.motionRatio
+        case .gain: corner.camberGainDegreesPerMM
+        case .wheelRate: corner.wheelRateNPerMM
         case .spring: corner.springN
         case .load: corner.wheelForceN
         case .gap: corner.tireGapMM
@@ -508,10 +517,13 @@ struct SuspensionInspector: View {
             row("Camber °",p,\.camberDegrees)
             row("Caster °",p,\.casterDegrees)
             row("Ratio",p,\.motionRatio)
+            row("Gain °/mm",p,\.camberGainDegreesPerMM)
+            row("Rate N/mm",p,\.wheelRateNPerMM)
             row("Stroke mm",p,\.compressionMM)
             row("Spring N",p,\.springN)
             row("Wheel N",p,\.wheelForceN)
             row("Tire gap mm",p,\.tireGapMM)
+            geometryReadout(p.geometry)
         }
         Text("Gap uses a tire cylinder against chassis sides and optional sphere at each sampled pose.").font(.caption).foregroundStyle(.secondary)
         DisclosureGroup("Measure solids at this pose",isExpanded:$exact) {
@@ -530,6 +542,24 @@ struct SuspensionInspector: View {
             }.disabled(playing || first == nil || second == nil || first == second || current == nil)
             Text(measured).font(.caption)
         }
+    }
+
+    private func geometryReadout(_ g: SuspensionStudy.AxleGeometry) -> some View {
+        func value(_ v: Double?) -> String { v.map { String(format:"%.2f", $0) } ?? "—" }
+        return VStack(alignment: .leading, spacing: 6) {
+            Label("Roll center", systemImage: "scope").font(.headline)
+            LabeledContent("Height above road", value: value(g.rollHeightMM) + " mm")
+            LabeledContent("Lateral offset", value: value(g.rollCenter?.x) + " mm")
+            HStack {
+                Text("Anti-dive %")
+                Spacer()
+                Text(value(g.positiveAntiDivePercent)).foregroundStyle(Color.mint)
+                Text(value(g.negativeAntiDivePercent)).foregroundStyle(Color.orange).frame(width:68,alignment:.trailing)
+            }
+            Text("Trails show the roll center and relative wheel loads. A dash means the projection is undefined.")
+                .foregroundStyle(.secondary)
+        }.font(.caption.monospacedDigit()).padding(9)
+         .background(Color.accentColor.opacity(0.08),in:RoundedRectangle(cornerRadius:8))
     }
 
     private func bodyPicker(_ name:String,_ selection:Binding<CADID?>) -> some View {
@@ -606,6 +636,13 @@ struct SuspensionInspector: View {
             field("Damping N·s/mm",$study.setup.dampingNsPerMM)
             field("Test speed mm/s",$document.suspensionControls.speed)
             Text("Positive speed means compression. Force is evaluated at the entered speed, independent of playback rate.").font(.caption)
+        }
+        DisclosureGroup("Vehicle and braking") {
+            field("Wheelbase mm", Binding(get: { study.setup.wheelbase }, set: { study.setup.wheelbaseMM = $0 }))
+            field("CG height mm", Binding(get: { study.setup.cgHeight }, set: { study.setup.cgHeightMM = $0 }))
+            field("Front braking %", Binding(get: { study.setup.brakeShare }, set: { study.setup.frontBrakePercent = $0 }))
+            Text("Anti-dive assumes outboard front brakes. Wheel rate uses spring rate × motion ratio squared while compressed.")
+                .font(.caption).foregroundStyle(.secondary)
         }
         Divider()
         Text("Tire envelope").font(.headline)

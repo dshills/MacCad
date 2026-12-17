@@ -5,9 +5,12 @@ import MacCadCore
 // Every target has an explicit scale so that force in N cannot swamp an angle in degrees.
 private struct AxleComparison: Sendable {
     enum Metric: String, CaseIterable, Codable, Sendable {
+        case wheelRateNPerMM, camberGainDegreesPerMM
         case toeChangeDegrees, camberDegrees, casterDegrees, compressionMM, motionRatio, wheelForceN, tireGapMM
         func measure(_ corner: SuspensionStudy.Corner, neutral: SuspensionStudy.Corner) -> Double {
             switch self {
+            case .wheelRateNPerMM: corner.wheelRateNPerMM
+            case .camberGainDegreesPerMM: corner.camberGainDegreesPerMM
             case .toeChangeDegrees: abs(corner.toeDegrees - neutral.toeDegrees)
             case .camberDegrees: corner.camberDegrees
             case .casterDegrees: corner.casterDegrees
