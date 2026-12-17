@@ -1,19 +1,16 @@
 <h1 align="center">MacCad · Make Beautiful Things</h1>
 
 <p align="center">
-  <a href="Examples/videos/247-regent.mp4">
+  <a href="https://github.com/dshills/MacCad/raw/refs/heads/main/docs/assets/maccad-film.mp4">
     <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/247-regent.png">
-      <img width="100%" src="docs/assets/maccad-regent.gif" alt="Regent Automatic feeds a brass bar and indexes its six-station turret. The emerald housings turn transparent to reveal the spindle and Geneva drive.">
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/maccad-film.jpg">
+      <img width="100%" src="docs/assets/maccad-film.webp" alt="Make Beautiful Things — MacCad takes apart a 325-part Tourbillon, simulates a working screw machine and checks whether a larger servo can slide out of its housing. Download the film with sound.">
     </picture>
   </a>
 </p>
 
 <p align="center">
-  <strong><a href="Examples/README.md#247-regent-automatic">Regent Automatic</a></strong> ·
-  <a href="Examples/videos/247-regent.mp4">1080p</a> ·
-  <a href="docs/assets/maccad-regent-cutaway.png">Cutaway</a> ·
-  <a href="Examples/screenshots/247-simulation.png">Simulation</a>
+  <strong><a href="https://github.com/dshills/MacCad/raw/refs/heads/main/docs/assets/maccad-film.mp4">Download the film with sound</a></strong> &nbsp; · &nbsp; 40 seconds &nbsp; · &nbsp; 1080p
 </p>
 
 <p align="center">
@@ -28,7 +25,7 @@
 
 ## One turn of the camshaft
 
-The collet opens. A brass bar advances **22 mm**. Two cams drive the tool slides, the [Imperial turret](Examples/README.md#245-imperial-turret) turns **60°** and a brass part drops as the counter ticks up. [Regent Automatic](Examples/README.md#247-regent-automatic) brings **659 bodies** together in one editable screw machine.
+[Watch the cycle](Examples/videos/247-regent.mp4). The collet opens. A brass bar advances **22 mm**. Two cams drive the tool slides, the [Imperial turret](Examples/README.md#245-imperial-turret) turns **60°** and a brass part drops as the counter ticks up. [Regent Automatic](Examples/README.md#247-regent-automatic) brings **659 bodies** together in one editable screw machine.
 
 <table>
   <tr>
