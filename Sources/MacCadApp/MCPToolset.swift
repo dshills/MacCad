@@ -73,7 +73,8 @@ extension MacCadMCP {
         guard !groups.isEmpty else { return tools }
         let active = Set(groups.flatMap(\.names).map { "maccad_" + $0 })
         return tools.filter { active.contains($0.name) }.map {
-            $0.name == "maccad_preview_plan" ? previewPlanTool(allowed: active) : $0
+            if groups == [.inspect], let reader = inspectionLearningTool($0) { return reader }
+            return $0.name == "maccad_preview_plan" ? previewPlanTool(allowed: active) : $0
         }
     }
 }

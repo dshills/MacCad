@@ -47,7 +47,7 @@ enum LearningTour: String, CaseIterable, Codable, Sendable {
             .init("Count the spokes", "Recall Open web in Saved Views. Follow one brass spoke from the keyed hub to the rim. Count six openings.", .view("Open web")),
             .init("Change one number", "Choose Modify → Parameters. Set arms to 8 and preview. Only the center wheel should change. Apply the preview to keep the eight spokes in this copy.", .parameters),
             .init("Check the mesh", "After closing Parameters, recall Meshing teeth. Orbit the drive to see where the steel pinion meets the brass wheel. The tooth spacing stayed the same.", .view("Meshing teeth")),
-            .init("Reframe the assembly", "Recall Denebola. Compare the outer wheels with the new center wheel. Use File → Save As to keep your version.", .view("Denebola"))
+            .init("Reframe the assembly", "Recall Denebola. Compare the outer wheels with the new center wheel. Use File → Save to keep your version.", .view("Denebola"))
         ]
         case .ascari: [
             .init("Find the steering linkage", "Recall Parabolica. From above, trace the tie rods from the steering rack to each wheel.", .view("Parabolica")),

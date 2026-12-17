@@ -76,6 +76,20 @@ final class LearningCenterTests: XCTestCase {
         let manifest = d.part.package.manifest
         d.showSection(true)
         let tours = LearningTours.shared
+        let window = try XCTUnwrap(copy.window)
+        window.setContentSize(NSSize(width: 790, height: 510))
+        await Task.yield()
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertLessThanOrEqual(try XCTUnwrap(window.contentView).bounds.height, 540)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(window.contentView).bounds.width, 810)
+        try await capture(window, name: "Exploration", document: d)
+        try tours.control("follow", in: d)
+        try tours.control("back", in: d)
+        XCTAssertEqual(tours.status(in: d)["step"] as? Int, 1)
+        XCTAssertThrowsError(try tours.control("jump", in: d, step: 0))
+        try tours.control("jump", in: d, step: 4)
+        XCTAssertEqual(tours.status(in: d)["returnStep"] as? Int, 1)
+        try tours.control("back", in: d)
         try tours.control("follow", in: d)
         XCTAssertEqual(tours.status(in: d)["step"] as? Int, 2)
         XCTAssertTrue(try XCTUnwrap(tours.status(in: d)["complete"] as? Bool))
@@ -110,13 +124,28 @@ final class LearningCenterTests: XCTestCase {
         window.sendEvent(event)
     }
 
-    @MainActor private func capture(_ window: NSWindow, name: String) async throws {
+    @MainActor private func capture(_ window: NSWindow, name: String, document: SceneDocument? = nil) async throws {
         guard let path = ProcessInfo.processInfo.environment["MACCAD_LEARNING_CAPTURE"] else { return }
         window.appearance = NSAppearance(named: .darkAqua)
-        window.setContentSize(NSSize(width: 980, height: 664))
+        window.setContentSize(document == nil ? NSSize(width: 980, height: 664) : NSSize(width: 1250, height: 780))
         try await Task.sleep(for: .milliseconds(350))
         let view = try XCTUnwrap(window.contentView)
         view.layoutSubtreeIfNeeded()
+        var frame: NSImageView?
+        defer { frame?.removeFromSuperview() }
+        if let document {
+            // AppKit does not include the Metal layer in cacheDisplay.
+            let viewport = try XCTUnwrap(document.solidViewport)
+            // Keep the live section geometry supplied by the workspace.
+            try await waitUntil(iterations: 600) { (try? viewport.pngSnapshot()) != nil }
+            let snapshot = try viewport.pngSnapshot()
+            let native = try await ViewportPNG.image(snapshot, resolution: .viewport)
+            let image = NSImageView(frame: viewport.frame)
+            image.imageScaling = .scaleAxesIndependently
+            image.image = NSImage(cgImage: native, size: viewport.bounds.size)
+            viewport.superview?.addSubview(image, positioned: .above, relativeTo: viewport)
+            frame = image
+        }
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))

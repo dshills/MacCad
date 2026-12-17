@@ -728,7 +728,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private var current: DocumentWindow? {
-        if libraryHasFocus || workspaceSettings?.window?.isKeyWindow == true { return nil }
+        if libraryHasFocus || workspaceSettings?.window?.isKeyWindow == true || learning.window?.isKeyWindow == true { return nil }
         return windows.first { $0.window === NSApp.keyWindow || $0.activeDocumentPanel != nil }
             ?? windows.first { $0.window === NSApp.mainWindow }
     }
@@ -1079,8 +1079,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if welcome, !quitting, offers.isEmpty, windows.count == 1, let document = windows.first?.sceneDocument,
            document.url == nil, !document.dirty, document.canStartFeature, learning.window == nil {
             // First launch is a one-time invitation. The user can explicitly opt back in.
-            if UserDefaults.standard.object(forKey: LearningCenter.launchKey) == nil {
-                UserDefaults.standard.set(false, forKey: LearningCenter.launchKey)
+            if LearningCenter.preferences.object(forKey: LearningCenter.launchKey) == nil {
+                LearningCenter.preferences.set(false, forKey: LearningCenter.launchKey)
             }
             showWelcome()
         }
@@ -1168,7 +1168,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func cancelCommand() {
+        if learning.window?.isKeyWindow == true { learning.close(); return }
         guard let current else { return }
+        if current.window?.isKeyWindow == true, current.window?.attachedSheet == nil,
+           LearningTours.shared.dismiss(in: current.sceneDocument) { return }
         if let dependencyPanel = current.dependencyInspectorPanel, dependencyPanel === NSApp.keyWindow {
             dependencyPanel.performClose(nil); return
         }
@@ -1588,7 +1591,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             menuItem.title = label
             return NSApp.target(forAction: textAction, to: nil, from: menuItem) != nil
-        case #selector(cancelCommand), #selector(fit): return current != nil
+        case #selector(cancelCommand): return learning.window?.isKeyWindow == true || current != nil
+        case #selector(fit): return current != nil
         case #selector(exportCurrent), #selector(exportSTL), #selector(exportGLB), #selector(exportUSDZ):
             return doc?.canChooseExport == true && current?.window?.attachedSheet == nil
         case #selector(exportViewportPNG): return doc?.canExportImage(.viewport) == true && current?.window?.attachedSheet == nil

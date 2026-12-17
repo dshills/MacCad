@@ -11,6 +11,7 @@ struct LearningExample: Identifiable, Codable, Hashable, Sendable {
 
 struct LearningGallery: Sendable {
     static let shared = LearningGallery()
+    static let featured = [273, 245, 258, 218]
     static let difficulties = ["Beginner", "Intermediate", "Advanced"]
 
     private let root: URL
@@ -114,6 +115,21 @@ struct LearningGalleryView: View {
                     }
                 } else {
                     ScrollView {
+                        if matches.count == gallery.examples.count {
+                            HStack(spacing: 14) {
+                                ForEach(LearningGallery.featured.compactMap(gallery.example)) { item in
+                                    Button { selection = item.id } label: {
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            preview(item).frame(height: 135)
+                                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                            Label(item.title, systemImage: "arrow.up.right.circle")
+                                                .lineLimit(1).font(.headline).minimumScaleFactor(0.75)
+                                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                                    }.buttonStyle(.plain).help("Explore \(item.title)")
+                                }
+                            }.padding(.horizontal, 22).padding(.bottom, 12)
+                            Divider().padding(.horizontal, 22).padding(.bottom, 8)
+                        }
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 14)], spacing: 14) {
                             ForEach(matches) { item in
                                 Button { selection = item.id } label: { card(item) }

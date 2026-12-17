@@ -437,7 +437,17 @@ final class DesignStudyTests: XCTestCase {
             }
             for tool in catalog where tool.name != "maccad_preview_plan" {
                 let original = try XCTUnwrap(all.first { $0.name == tool.name })
-                XCTAssertEqual(tool.schema as NSDictionary, original.schema as NSDictionary)
+                let readActions = ["maccad_help": ["search", "read", "context"],
+                                   "maccad_examples": ["list", "read"], "maccad_tour": ["list", "read", "status"]]
+                if group == .inspect, let actions = readActions[tool.name] {
+                    XCTAssertTrue(tool.readOnly)
+                    let schema = try XCTUnwrap(tool.properties["action"] as? MacCadMCP.Object)
+                    XCTAssertEqual(schema["enum"] as? [String], actions)
+                    XCTAssertTrue(actions.allSatisfy { tool.accepts(["action": $0]) })
+                    XCTAssertFalse(tool.accepts(["action": "perform"]))
+                } else {
+                    XCTAssertEqual(tool.schema as NSDictionary, original.schema as NSDictionary)
+                }
             }
         }
         let combined = try Catalog.parse(["--mcp", "--mcp-tools", "studies,studio"])

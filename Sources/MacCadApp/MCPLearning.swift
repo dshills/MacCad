@@ -20,13 +20,34 @@ extension MacCadMCP {
 
     static let tourTool = Tool("maccad_tour", """
         List guided tours, read steps, start a new practice copy or resume by tour ID. For a live document use status, back, next,
-        skip, follow (take the suggested detour, back returns to returnStep), pause, resume, restart or exit. Only perform runs the offered operation.
+        skip, jump (provide a one-based step), follow (take the suggested detour, back returns to returnStep), pause, resume, restart or exit. Only perform runs the offered operation.
         It requires document and current revision. Poll status after each operation. Use the indicated MCP tools for studies and file exports.
         Exit hides guidance and keeps edits. Step numbers start at 1.
-        """, ["action": choice(["list", "read", "start", "resume", "status", "back", "next", "skip", "follow",
+        """, ["action": choice(["list", "read", "start", "resume", "status", "back", "next", "skip", "jump", "follow",
                                "pause", "exit", "restart", "perform"]),
-              "tour": choice(LearningTour.allCases.map(\.rawValue)), "document": string, "revision": integer],
+              "tour": choice(LearningTour.allCases.map(\.rawValue)), "document": string, "revision": integer, "step": integer],
               requiring: ["action"])
+
+    // An inspection-only session can read lessons without changing preferences,
+    // starting commands, creating documents or writing files.
+    static func inspectionLearningTool(_ tool: Tool) -> Tool? {
+        let actions: [String]
+        switch tool.name {
+        case "maccad_help": actions = ["search", "read", "context"]
+        case "maccad_examples": actions = ["list", "read"]
+        case "maccad_tour": actions = ["list", "read", "status"]
+        default: return nil
+        }
+        var fields = tool.properties
+        fields["action"] = choice(actions)
+        fields["directory"] = nil
+        fields["revision"] = nil
+        fields["step"] = nil
+        fields["page"] = nil
+        fields["showOnLaunch"] = nil
+        return Tool(tool.name, "Inspect offline learning resources. Available actions include " + actions.joined(separator: ", ") + ".",
+                    fields, requiring: ["action"], readOnly: true)
+    }
 
     private func learningWindow(_ args: Arguments) throws -> DocumentWindow {
         let handle: String = try args.required("document")
@@ -78,7 +99,7 @@ extension MacCadMCP {
             article = item
         case "preferences":
             if let value: Bool = try args.optional("showOnLaunch") {
-                UserDefaults.standard.set(value, forKey: LearningCenter.launchKey)
+                LearningCenter.preferences.set(value, forKey: LearningCenter.launchKey)
             }
             return ["showOnLaunch": LearningCenter.shouldWelcome(), "visible": center.window != nil]
         case "show":
@@ -113,7 +134,8 @@ extension MacCadMCP {
             let rows: [Object] = hits.dropFirst(offset).prefix(limit).map {
                 ["id": $0.id, "title": $0.title, "difficulty": $0.difficulty, "tags": $0.tags, "bodyCount": $0.bodyCount]
             }
-            return ["examples": rows, "total": hits.count, "tags": gallery.tags, "offset": offset]
+            return ["examples": rows, "total": hits.count, "tags": gallery.tags, "offset": offset,
+                    "featured": LearningGallery.featured.filter { id in hits.contains { $0.id == id } }]
         }
         guard let item = gallery.example(try args.required("example")) else { throw MCPFailure("Unknown example number.") }
         switch action {
@@ -142,6 +164,10 @@ extension MacCadMCP {
         var status = LearningTours.shared.status(in: window.sceneDocument)
         if case .tour(let session) = LearningTours.shared.content(in: window.sceneDocument) {
             status["tools"] = session.step.relatedTools
+            if session.step.requiresToolInputs {
+                status["actionTitle"] = nil
+                status["useToolsDirectly"] = true
+            }
         }
         return ["model": compactSummary(window), "status": status]
     }
@@ -172,25 +198,31 @@ extension MacCadMCP {
         }
         let window = try learningWindow(args)
         let doc = window.sceneDocument
+        let hadMotor = doc.motorEditorID != nil
         if action == "perform" {
             let revision: UInt64 = try args.required("revision")
             guard revision == doc.part.package.manifest.revision, !doc.saving else {
                 throw MCPFailure("Read the current practice revision before performing a step.")
             }
-            if case .tour(let session) = tours.content(in: doc) {
-                switch session.step.action {
-                case .drawing, .render, .study:
-                    throw MCPFailure("Use \(session.step.relatedTools.joined(separator: ", ")) with explicit inputs for this step.")
-                default: break
-                }
+            if case .tour(let session) = tours.content(in: doc), session.step.requiresToolInputs {
+                throw MCPFailure("Use \(session.step.relatedTools.joined(separator: ", ")) with explicit inputs for this step.")
             }
         }
-        if action != "status" { try tours.control(action, in: doc) }
+        if action != "status" { try tours.control(action, in: doc, step: args.optional("step")) }
+        if action == "perform", !hadMotor, doc.playbackDrive != nil { doc.automatedMotor = true }
         return learningReceipt(window)
     }
 }
 
 private extension LearningTourStep {
+    // A remote client needs explicit inputs to complete these steps without a dialog.
+    var requiresToolInputs: Bool {
+        switch action {
+        case .drawing, .render, .study, .parameters, .motor, .editBlade: true
+        default: false
+        }
+    }
+
     var relatedTools: [String] {
         let names: [String]
         switch action {

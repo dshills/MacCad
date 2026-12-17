@@ -17,8 +17,21 @@ final class LearningCenter: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
+    // CFFIXED_USER_HOME alone does not isolate cfprefsd on a hosted Mac.
+    static let preferences: UserDefaults = {
+        guard Application.backgroundTests || NSClassFromString("XCTestCase") != nil else { return .standard }
+        let name = "org.maccad.learning-tests.\(ProcessInfo.processInfo.processIdentifier)"
+        let store = UserDefaults(suiteName: name)!
+        store.removePersistentDomain(forName: name)
+        _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
+                                               object: nil, queue: .main) { _ in
+            UserDefaults(suiteName: name)?.removePersistentDomain(forName: name)
+        }
+        return store
+    }()
+
     static let launchKey = "MacCad.showWelcomeOnLaunch"
-    static func shouldWelcome(_ preferences: UserDefaults = .standard) -> Bool {
+    static func shouldWelcome(_ preferences: UserDefaults = LearningCenter.preferences) -> Bool {
         preferences.object(forKey: launchKey) == nil || preferences.bool(forKey: launchKey)
     }
 
@@ -106,7 +119,7 @@ private final class LearningWindow: NSWindow {
 struct LearningCenterView: View {
     @ObservedObject var center: LearningCenter
     @CurrentWorkspaceStyle private var style
-    @AppStorage(LearningCenter.launchKey) private var showOnLaunch = false
+    @AppStorage(LearningCenter.launchKey, store: LearningCenter.preferences) private var showOnLaunch = false
     @ObservedObject private var tours = LearningTours.shared
 
     var body: some View {
@@ -169,7 +182,10 @@ struct LearningCenterView: View {
                     }.controlSize(.large)
                     Button("Start Designing →") { center.application?.startDesigning() }.buttonStyle(.link)
                 }.frame(width: 253, alignment: .leading)
-                LearningShowcase()
+                LearningShowcase { id in
+                    center.exampleID = id
+                    center.page = .gallery
+                }
             }.frame(maxHeight: .infinity)
             HStack {
                 Toggle("Show on launch", isOn: $showOnLaunch)
@@ -184,7 +200,7 @@ struct LearningCenterView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Guided Tours").font(.largeTitle.bold())
-                Text("Work in an editable copy. Press Esc to leave, then resume from Help → Guided Tours.")
+                Text("Try your own approach. Follow a suggestion or stay on your path. Esc hides the tour. Resume here anytime.")
                     .foregroundStyle(style.secondary)
                 LazyVGrid(columns: [.init(.adaptive(minimum: 340), spacing: 12)], spacing: 12) {
                     ForEach(LearningTour.allCases, id: \.rawValue) { tour in
@@ -197,7 +213,7 @@ struct LearningCenterView: View {
                                 } else {
                                     Image(systemName: "cube").font(.largeTitle)
                                 }
-                            }.frame(width: 112, height: 102).clipShape(RoundedRectangle(cornerRadius: 9))
+                            }.frame(width: 112, height: 88).clipShape(RoundedRectangle(cornerRadius: 9))
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(tour.title).font(.headline).fixedSize(horizontal: false, vertical: true)
                                 Text(saved.map { "Step \($0 + 1) of \(tour.steps.count)" } ?? "\(tour.steps.count) steps  ·  \(tour.minutes) min")
@@ -209,7 +225,7 @@ struct LearningCenterView: View {
                                 }
                             }
                             Spacer(minLength: 0)
-                        }.padding(12).background(style.paper, in: RoundedRectangle(cornerRadius: 14))
+                        }.padding(10).background(style.paper, in: RoundedRectangle(cornerRadius: 14))
                     }
                 }
             }.padding(22)
@@ -218,9 +234,10 @@ struct LearningCenterView: View {
 }
 
 private struct LearningShowcase: View {
-    static let slides = [("273-maranello.webp", "Maranello", "Formula car"),
-                         ("maccad-imperial.gif", "Imperial", "Indexing turret"),
-                         ("218-aurelia.gif", "Aurelia", "Chronograph")]
+    let explore: (Int) -> Void
+    static let slides = [("273-maranello.webp", "Maranello", "Formula car", 273),
+                         ("maccad-imperial.gif", "Imperial", "Indexing turret", 245),
+                         ("218-aurelia.gif", "Aurelia", "Chronograph", 218)]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var index = 0
     @State private var paused = false
@@ -232,10 +249,12 @@ private struct LearningShowcase: View {
             LearningMedia(file: slide.0, animates: !reduceMotion && !paused)
                 .id(index).transition(.opacity).padding(.bottom, 34)
             HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(slide.1).font(.title2.bold())
-                    Text(slide.2).foregroundStyle(.white.opacity(0.8))
-                }
+                Button { explore(slide.3) } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(slide.1).font(.title2.bold())
+                        Text("Explore the \(slide.2.lowercased()) →").foregroundStyle(.white.opacity(0.85))
+                    }.contentShape(Rectangle())
+                }.help("See the model and its exercise in the gallery")
                 Spacer()
                 ForEach(Self.slides.indices, id: \.self) { i in
                     Button { index = i } label: {

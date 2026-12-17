@@ -103,6 +103,9 @@ def first_part(client, directory):
     else:
         raise AssertionError("A stale tour action changed the practice document")
     assert not control("status")["complete"]
+    jumped = client.call("tour", action="jump", document=document, step=5)["status"]
+    assert jumped["step"] == 5 and jumped["returnStep"] == 1
+    assert control("back")["step"] == 1
     status = control("skip")
     assert status["step"] == 2
     assert control("pause")["paused"]
@@ -144,6 +147,31 @@ def model_tours(client, directory):
         perform(client, document)
         assert client.call("tour", action="next", document=document)["status"]["step"] == 2
         assert client.call("tour", action="back", document=document)["status"]["step"] == 1
+        def explore(step):
+            client.call("tour", action="jump", document=document, step=step)
+            state = perform(client, document)
+            assert state["complete"] and state["step"] == step, state
+
+        if name in ("regent", "imperial"):
+            explore(2)
+            explore(3)
+            client.call("motor", action="close", document=document)
+            if name == "imperial":
+                for step in (5, 6, 7):
+                    explore(step)
+        elif name == "ascari":
+            explore(2)
+            explore(3)
+            client.call("suspension", action="close", document=document, revision=model["revision"])
+        elif name == "maranello":
+            explore(2)
+            explore(3)
+        elif name == "spindle":
+            explore(2)
+        elif name == "lesmo":
+            explore(2)
+        elif name == "denebola":
+            explore(3)
         assert not client.call("tour", action="exit", document=document)["status"]["active"]
         close(client, document, directory)
         print(name, title, "verified", flush=True)

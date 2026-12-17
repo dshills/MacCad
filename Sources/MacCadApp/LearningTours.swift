@@ -3,7 +3,7 @@ import Combine
 
 @MainActor
 final class LearningTours: ObservableObject {
-    static let shared = LearningTours()
+    static let shared = LearningTours(defaults: LearningCenter.preferences)
     private let defaults: UserDefaults
 
     struct Session {
@@ -97,7 +97,7 @@ final class LearningTours: ObservableObject {
         return true
     }
 
-    func control(_ action: String, in document: SceneDocument) throws {
+    func control(_ action: String, in document: SceneDocument, step: Int? = nil) throws {
         if action == "exit" { dismiss(in: document); return }
         guard case .tour(var session) = content(in: document) else {
             throw MCPFailure("Open a guided tour in this window first.")
@@ -127,6 +127,13 @@ final class LearningTours: ObservableObject {
             }
             session.returnIndex = nil
             session.index += 1
+        case "jump":
+            guard let step, (1...session.steps.count).contains(step) else {
+                throw MCPFailure("Choose a step between 1 and \(session.steps.count).")
+            }
+            guard step != session.index + 1 else { return }
+            session.returnIndex = session.index
+            session.index = step - 1
         case "follow":
             let guidance = LearningGuidance.evaluate(session.tour, step: session.index, in: document)
             guard let index = guidance.suggestedStep, session.steps.indices.contains(index), index != session.index else {
@@ -149,7 +156,9 @@ final class LearningTours: ObservableObject {
         switch content(in: document) {
         case nil: return ["active": false, "paused": false]
         case .exercise(let id, let title, let instruction):
-            return ["active": true, "paused": false, "exerciseID": id, "title": title, "instruction": instruction]
+            let article = LearningHelp.context(document)
+            return ["active": true, "paused": false, "exerciseID": id, "title": title,
+                    "instruction": instruction, "articleID": article.id, "hint": article.summary]
         case .tour(let session):
             let step = session.step
             var result: [String: Any] = [

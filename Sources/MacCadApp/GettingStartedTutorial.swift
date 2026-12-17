@@ -1,6 +1,7 @@
 import MacCadCore
 import MacCadSketch
 import SwiftUI
+import Combine
 
 enum TutorialStep: Int, CaseIterable {
     case sketch, outline, opening, extrude, blueprint, section
@@ -145,6 +146,7 @@ struct GettingStartedTutorial: View {
     @ObservedObject private var tours = LearningTours.shared
     @State private var fitAfterRectangle = false
     @State private var copiedPrompt: String?
+    @State private var settledCamera: Camera?
 
     var body: some View {
         if let content = tours.content(in: document) {
@@ -161,7 +163,9 @@ struct GettingStartedTutorial: View {
                         }
                         .padding(.horizontal, 16).padding(.vertical, 6)
                     } else {
-                        lesson(session)
+                        // NSHostingController also probes at zero width to compute
+                        // window minima. Keep that pass within the workspace width.
+                        lesson(session).frame(minWidth: 740)
                     }
                     Divider()
                 }
@@ -170,10 +174,18 @@ struct GettingStartedTutorial: View {
                     Image(systemName: "graduationcap").font(.title2).foregroundStyle(.tint)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(title).font(.headline)
-                        Text(instruction).font(.callout).textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
+                        ViewThatFits(in: .vertical) {
+                            Text(instruction).font(.callout).textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                            ScrollView { Text(instruction).font(.callout).textSelection(.enabled) }
+                        }.frame(maxHeight: 78)
                     }
                     Spacer()
+                    let topic = LearningHelp.context(document)
+                    Button {
+                        NotificationCenter.default.post(name: .learningHelpRequested, object: topic.id)
+                    } label: { Image(systemName: "questionmark.circle") }
+                        .help(topic.title).accessibilityLabel(topic.title)
                     closeButton
                 }
                 .padding(.horizontal, 16).padding(.vertical, 10)
@@ -191,6 +203,7 @@ struct GettingStartedTutorial: View {
     }
 
     private func lesson(_ session: LearningTours.Session) -> some View {
+        let _ = settledCamera
         let step = session.step
         let guidance = LearningGuidance.evaluate(session.tour, step: session.index, in: document)
         let offer = step.offer(in: document)
@@ -212,14 +225,26 @@ struct GettingStartedTutorial: View {
                     Spacer()
                     Text("Step \(session.index + 1) of \(session.steps.count)")
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Menu("Explore") {
+                        ForEach(session.steps.indices, id: \.self) { i in
+                            Button("\(i + 1) · \(session.steps[i].title)") {
+                                do { try tours.control("jump", in: document, step: i + 1) }
+                                catch { document.report(error) }
+                            }.disabled(i == session.index)
+                        }
+                        Divider()
+                        Button("Help for Current Tool") {
+                            NotificationCenter.default.post(name: .learningHelpRequested, object: LearningHelp.context(document).id)
+                        }
+                    }.fixedSize().help("Jump to any step without changing the model.")
                     Button("Pause", systemImage: "pause.fill") { run("pause") }
                         .buttonStyle(.borderless).help("Minimize the tour and keep working")
                     closeButton
                 }
-                Text(step.instruction).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(step.instruction).font(.callout).lineLimit(4).fixedSize(horizontal: false, vertical: true)
                 if let hint = guidance.hint {
                     Label(hint, systemImage: guidance.exploring ? "safari" : "lightbulb")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 10) {
@@ -242,8 +267,12 @@ struct GettingStartedTutorial: View {
                     }
                     if let index = guidance.suggestedStep, session.steps.indices.contains(index), index != session.index {
                         let next = session.steps[index].title
-                        Button("Follow · \(next)") { run("follow") }
-                            .lineLimit(1).help("Follow your work to step \(index + 1) · \(next)")
+                        Button { run("follow") } label: {
+                            ViewThatFits(in: .horizontal) {
+                                Text("Follow · \(next)").fixedSize()
+                                Text("Follow step \(index + 1)")
+                            }
+                        }.lineLimit(1).help("Follow your work to step \(index + 1) · \(next)")
                     }
                     if let article = guidance.articleID {
                         Button {
@@ -265,6 +294,10 @@ struct GettingStartedTutorial: View {
         .overlay(alignment: .bottom) {
             ProgressView(value: Double(session.index + 1), total: Double(session.steps.count))
                 .progressViewStyle(.linear).controlSize(.mini).accessibilityHidden(true)
+        }
+        .onReceive(document.viewportCamera.$value.removeDuplicates().debounce(for: .milliseconds(120), scheduler: RunLoop.main)) { camera in
+            // Observe settled framing without re-evaluating the guide on every orbit frame.
+            if case .view = session.step.action { settledCamera = camera }
         }
         .onChange(of: session.index) { _, _ in copiedPrompt = nil }
         .onChange(of: fitAfterRectangle && TutorialStep.outline.isComplete(in: document)) { _, ready in
