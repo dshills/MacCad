@@ -1,0 +1,149 @@
+"""Bundle editable examples, compact thumbnails and lessons from Examples/README.md."""
+import concurrent.futures
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "Examples"
+CACHE = ROOT / ".build" / "LearningGallery"
+FEATURES = {
+    "sketch": "Sketch", "extrude": "Extrude", "revolve": "Revolve", "hole": "Holes",
+    "bodyPattern": "Patterns", "pointPattern": "Patterns", "pathPattern": "Patterns",
+    "repeatFeature": "Patterns", "bodyMirror": "Mirror", "bodySplit": "Split",
+    "loft": "Loft", "sweep": "Sweep", "sheetMetal": "Sheet metal", "shell": "Shell",
+    "leadScrew": "Lead screw", "matchingNut": "Threads", "thread": "Threads",
+    "gearRack": "Gears", "spurGear": "Gears", "socketHeadFastener": "Fasteners",
+    "helicalCoil": "Coils", "fillet": "Fillet", "boolean": "Boolean", "draft": "Draft",
+    "localFace": "Direct modeling", "importSTEP": "STEP",
+}
+DOCUMENT = {
+    "motorDrive": "Motion", "mechanism": "Mechanisms", "assemblyJoints": "Joints",
+    "components": "Assembly", "dimensionLinks": "Linked dimensions", "suspension": "Suspension",
+    "explodedView": "Exploded view", "configurations": "Configurations", "assemblyDrawing": "Drawings",
+    "shopDrawings": "Drawings", "designRequirements": "Design checks", "screwDrives": "Motion",
+}
+TOPICS = {
+    "Blueprint": "blueprint", "Section": "section", "Constraints": "constraint",
+    "Freeform": "freeform", "Studio": "studio", "Clearance": "clearance",
+    "Structural analysis": "structural study", "Simulation": "simulat", "Motion": "motor drive",
+    "3D sketch": "3d sketch", "MCP": "mcp", "CAM": "toolpath", "Drawings": "drawing",
+}
+
+
+def plain(text):
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    return text.replace("**", "").replace("`", "").strip()
+
+
+def lessons():
+    guide = (EXAMPLES / "README.md").read_text(encoding="utf8")
+    for row in re.finditer(r"^\| \[(\d+) [^\n]+\.maccad\).*?src=\"screenshots/([^\"]+)\".*?\| (.*?) \| (.*?) \|$", guide, re.M):
+        number, image, level, exercise = row.groups()
+        yield int(number), (image, level.replace("Very complex", "Advanced"), plain(exercise))
+
+    for section in re.split(r"^##+ ", guide, flags=re.M):
+        if not re.match(r"\d+ ", section):
+            continue
+        number = int(section.split()[0])
+        image = re.search(r'(?:!\[.*?\]\(|<img src=")screenshots/([^")]+)', section)[1]
+        # Stop at the first complete exercise, leaving extended variations in the guide.
+        lines = [plain(line) for line in section.splitlines()[1:] if line and line[0] not in "|[<!"]
+        if number in (19, 234):
+            lines = lines[1:]  # PDF references and compatibility notes
+        exercise = []
+        for line in lines:
+            if exercise and sum(map(len, exercise)) > 520 and not re.match(r"^\d+\. ", line):
+                break
+            exercise.append(line)
+        yield number, (image, None, "\n\n".join(exercise))
+
+
+def metadata(model, lesson, document_ids):
+    number, title = model.stem.split(" ", 1)
+    image, level, exercise = lesson
+    raw = (model / "manifest.json").read_text(encoding="utf8")
+    design = json.loads(raw)
+    features, bodies = design["features"], design["bodies"]
+    links = sorted({document_ids[key.lower()] for key in re.findall(r'"(?:sourceDocumentID|documentID)"\s*:\s*"([^"]+)"', raw)})
+    tags = {tag for key, tag in DOCUMENT.items() if design.get(key)}
+    tags.update(tag for key, tag in FEATURES.items() if any(f["type"] == key for f in features))
+    tags.update(tag for tag, term in TOPICS.items() if term in exercise.lower())
+    if links:
+        tags.add("Linked designs")
+    for feature in features:
+        if feature["type"] == "spatial":
+            tags.update(tag for key, tag in (("path", "3D sketch"), ("loft", "Loft"), ("surface", "Freeform"))
+                        if key in feature["parameters"])
+    if not level:
+        if len(features) >= 25 or len(bodies) >= 10 or tags.intersection(("Motion", "Freeform", "Suspension", "Linked designs")):
+            level = "Advanced"
+        elif len(features) <= 5 and len(bodies) == 1 and "Sheet metal" not in tags:
+            level = "Beginner"
+        else:
+            level = "Intermediate"
+    if not exercise or not tags:
+        raise ValueError(f"Missing gallery content for {model.name}")
+    return dict(id=int(number), title=title, difficulty=level, fileName=model.name, tags=sorted(tags),
+                exercise=exercise, bodyCount=len(bodies), featureCount=len(features), linkedIDs=links)
+
+
+def thumbnail(image):
+    # Digest keys allow independent Xcode builds to share the converted previews.
+    source = EXAMPLES / "screenshots" / image
+    cached = CACHE / (hashlib.sha256(source.read_bytes()).hexdigest() + ".jpg")
+    if not cached.is_file():
+        with tempfile.TemporaryDirectory(dir=CACHE) as scratch:
+            temp = Path(scratch) / "preview.jpg"
+            subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", "78",
+                            "-Z", "460", str(source), "--out", str(temp)], stdout=subprocess.DEVNULL, check=True)
+            temp.replace(cached)
+    return cached
+
+
+def build(output):
+    if output.name != "LearningGallery" or output.resolve() == CACHE.resolve():
+        raise ValueError("Expected an output LearningGallery folder separate from the thumbnail cache")
+    CACHE.mkdir(parents=True, exist_ok=True)
+    output.mkdir(parents=True, exist_ok=True)
+    models = sorted(EXAMPLES.glob("*.maccad"), key=lambda path: int(path.stem.split()[0]))
+    document_ids = {}
+    for model in models:
+        manifest = json.loads((model / "manifest.json").read_text(encoding="utf8"))
+        document_ids[manifest["documentId"].lower()] = int(model.stem.split()[0])
+    guide = dict(lessons())
+    if set(guide) != {int(model.stem.split()[0]) for model in models} or len(guide) != len(models):
+        raise ValueError("Each example needs a unique number and exercise in Examples/README.md")
+    index = [metadata(model, guide[int(model.stem.split()[0])], document_ids) for model in models]
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as workers:
+        previews = workers.map(thumbnail, [guide[row["id"]][0] for row in index])
+        for model, row, preview in zip(models, index, previews):
+            key = str(row["id"])
+            target = output / (key + ".jpg")
+            if not target.exists() or target.read_bytes() != preview.read_bytes():
+                shutil.copyfile(preview, target)
+            # Include the complete native package, including STEP and linked BRep payloads.
+            package = output / key
+            for source in model.rglob("*"):
+                if not source.is_file() or source.name.startswith("."):
+                    continue
+                destination = package / source.relative_to(model)
+                if not destination.exists() or destination.read_bytes() != source.read_bytes():
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source, destination)
+
+    catalog = output / "index.json"
+    data = json.dumps(index, ensure_ascii=False, separators=(",", ":")).encode()
+    if not catalog.exists() or catalog.read_bytes() != data:
+        catalog.write_bytes(data)
+    print(f"Bundled {len(index)} examples in {output}")
+
+
+if __name__ == "__main__":
+    build(Path(sys.argv[1]))

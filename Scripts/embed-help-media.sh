@@ -1,0 +1,21 @@
+#!/bin/bash
+# Bundle the local illustrations with the app. Reuse unchanged files on incremental builds.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dest="${1:?Expected the HelpMedia destination directory}"
+mkdir -p "$dest"
+for source in \
+    docs/assets/{maccad-imperial,218-aurelia}.gif \
+    docs/screenshots/{workspace-monarch,workspace-compact-search,direct-preview,saros-smart-joint,cyclone-blueprint-section,cyclone-exploded,cyclone-engineering,spindle-cartridge-drawing,planetary-mass,janus-repair,kraz-linked-dimensions,steel-flange}.png \
+    docs/screenshots/driving-sketch.jpg \
+    Examples/screenshots/{01-first-plate,04-rounded-aluminum-enclosure,05-hollow-tube-elbow,08-split-transition-duct,10-metric-thread-pair,247-simulation,269-freeform,270-study,273-displacement}.png \
+    Examples/screenshots/{01-copy-four,12-drafted-housing,16-spindle-cartridge,18-meridian-raised,150-arcturus,201-monarch-stepped-shaft,213-denebola-spoked-drive,217-capella-cinema,221-grus-flat,253-lira,258-bellini,273-maranello}.webp
+do
+    target="$dest/${source##*/}"
+    if [[ ! -f "$target" || "$source" -nt "$target" || "$0" -nt "$target" ]]; then
+        case "$source" in
+            *.png|*.jpg) /usr/bin/sips -Z 950 "$source" --out "$target" >/dev/null ;;
+            *) cp "$source" "$target" ;;
+        esac
+    fi
+done
