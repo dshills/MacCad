@@ -1163,6 +1163,10 @@ struct WorkspaceView: View {
                         Button("Motor Drive…", action: document.beginMotor).disabled(!document.canBeginMotor)
                         Button("Assembly Constraints…") { document.mechanismOpen = true }
                             .disabled(!document.canStartFeature || document.part.active.isEmpty)
+                        Button("Structural Study…", action: document.openStructuralStudy)
+                            .disabled(!document.canStartFeature || document.part.active.isEmpty)
+                        Button("Optimize Under Load…", action: document.openLoadOptimization)
+                            .disabled(!document.canOptimizeLoads)
                         Button("Suspension Study…", action: document.openSuspension).disabled(!document.canStartFeature)
                         Button("Assembly Motion…", action: document.beginAssemblyMotion).disabled(!document.canEditAssemblyMotion)
                         Button("Manufacturing Checks…", action: document.beginManufacturingChecks).disabled(!document.canBeginManufacturingChecks)

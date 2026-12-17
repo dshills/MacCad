@@ -332,7 +332,7 @@ extension ParameterValue {
         return try Self.adjusted(base, axes: axes, values: grid[index])
     }
 
-    fileprivate static func adjusted(_ base: PartManifest, axes: [Axis], values: [Double]) throws -> PartManifest {
+    static func adjusted(_ base: PartManifest, axes: [Axis], values: [Double]) throws -> PartManifest {
         var proposed = base
         let input = Dictionary(uniqueKeysWithValues: zip(axes.map(\.name), values))
         let prior = try base.parameterValues()

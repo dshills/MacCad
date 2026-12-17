@@ -1328,6 +1328,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func editMotor() { current?.sceneDocument.beginMotor() }
     @objc private func exportMotionMovie() { current?.sceneDocument.chooseMovie() }
     @objc private func editMechanism() { current?.sceneDocument.mechanismOpen = true }
+    @objc private func editStructural() { current?.sceneDocument.openStructuralStudy() }
+    @objc private func optimizeLoads() { current?.sceneDocument.openLoadOptimization() }
     @objc private func editSuspension() { current?.sceneDocument.openSuspension() }
     @objc private func moveJoint() { current?.sceneDocument.beginMovingJoint() }
     @objc private func editAssemblyMotion() { current?.sceneDocument.beginAssemblyMotion() }
@@ -1543,6 +1545,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(editMotor): return doc?.canBeginMotor == true
         case #selector(exportMotionMovie): return doc?.canExportMovie == true
         case #selector(editMechanism): return doc?.canStartFeature == true && doc?.part.active.isEmpty == false
+        case #selector(editStructural): return doc?.canStartFeature == true && doc?.part.active.isEmpty == false
+        case #selector(optimizeLoads): return doc?.canOptimizeLoads == true
         case #selector(editSuspension): return doc?.canStartFeature == true
         case #selector(moveJoint): return doc?.canMoveJoint == true
         case #selector(editAssemblyMotion): return doc?.canEditAssemblyMotion == true
@@ -1681,6 +1685,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add("Make Independent…", #selector(makeInstanceIndependent), to: modeling)
         add("Motor Drive…", #selector(editMotor), to: modeling)
         add("Assembly Constraints…", #selector(editMechanism), to: modeling)
+        add("Structural Study…", #selector(editStructural), to: modeling)
+        add("Optimize Under Load…", #selector(optimizeLoads), to: modeling)
         add("Suspension Study…", #selector(editSuspension), to: modeling)
         add("Assembly Motion…", #selector(editAssemblyMotion), to: modeling)
         add("Move Joint", #selector(moveJoint), to: modeling)

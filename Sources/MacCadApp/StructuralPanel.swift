@@ -1,3 +1,4 @@
+import MacCadSketch
 import UniformTypeIdentifiers
 import SwiftUI
 import AppKit

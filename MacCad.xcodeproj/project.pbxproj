@@ -92,6 +92,8 @@
 		B47E677002ED48838DB20602 /* NativeInsertionResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20601 /* NativeInsertionResources.swift */; };
 		B47E677002ED48838DB20402 /* AssemblyMotionEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20401 /* AssemblyMotionEditor.swift */; };
 		C391522A2F21A28E46062970 /* SuspensionStudy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3F305635477895597E07010 /* SuspensionStudy.swift */; };
+		98E413628BA58C20E0772CC3 /* LoadOptimization.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2E23CCB9B36A13531528759 /* LoadOptimization.swift */; };
+		908379966836697A176E61EC /* StructuralPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEA7210BB2163C70D0935E27 /* StructuralPanel.swift */; };
 		F84F73DC1ABE4784452170F4 /* SuspensionComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5C68217D83B7FD3579457DB /* SuspensionComparison.swift */; };
 		B5B6FFEDFBC8711B2E39471E /* AssemblyMechanismEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9590C72D411E73C34E59B87A /* AssemblyMechanismEditor.swift */; };
 		C0F160010000000000000006 /* ProductConfigurationsEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F160010000000000000005 /* ProductConfigurationsEditor.swift */; };
@@ -110,6 +112,7 @@
 		B47E677002ED48838DB20302 /* AssemblyInterference.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20301 /* AssemblyInterference.swift */; };
 		B47E677002ED48838DB20202 /* AssemblyJoints.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20201 /* AssemblyJoints.swift */; };
 		CDE10F02283BF635E05A6889 /* Suspension.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD8858BED561583E0B2AA003 /* Suspension.swift */; };
+		A5BF9313DFDD7590E2027DC1 /* StructuralStudy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C86F2CE143C03C1A4CFDC29 /* StructuralStudy.swift */; };
 		5247B07D38E5DEFFC8A30D64 /* AssemblyMechanism.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5342931DEA15D2D95F64713F /* AssemblyMechanism.swift */; };
 		06FA53D07E8A419C8FB039A2 /* AssemblyConstraints.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06FA53D07E8A419C8FB039A1 /* AssemblyConstraints.swift */; };
 		29E29078687548AAA6EB8B5C /* InteractiveMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C4B76A09134A47BF5E6EE7 /* InteractiveMotion.swift */; };
@@ -268,6 +271,7 @@
 		04A211130104801C42738277 /* SheetMetalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 087506C1070FF30A7364FF72 /* SheetMetalTests.swift */; };
 		F1C2CB644174427FB1429136 /* SheetNestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 605D43CD76C647898A068C54 /* SheetNestTests.swift */; };
 		42C218A4747D4AC38E5C8934 /* DesignStudyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F99D2607FE434CE393EBBC82 /* DesignStudyTests.swift */; };
+		6A3C1D6E0668AE5080E3BC11 /* StructuralStudyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10A716048C72F50A480A6869 /* StructuralStudyTests.swift */; };
 		503BBDE7C7324F0CB5BDBBE1 /* AssemblyGPU.swift in Sources */ = {isa = PBXBuildFile; fileRef = 112B635824414770B5C70DA5 /* AssemblyGPU.swift */; };
 		F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000003 /* HardwareCatalogTests.swift */; };
 		A5C108A50000000000000006 /* ManufacturingChecksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000005 /* ManufacturingChecksTests.swift */; };
@@ -544,6 +548,8 @@
 		B47E677002ED48838DB20601 /* NativeInsertionResources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeInsertionResources.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20401 /* AssemblyMotionEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyMotionEditor.swift; sourceTree = "<group>"; };
 		C3F305635477895597E07010 /* SuspensionStudy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuspensionStudy.swift; sourceTree = "<group>"; };
+		F2E23CCB9B36A13531528759 /* LoadOptimization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadOptimization.swift; sourceTree = "<group>"; };
+		AEA7210BB2163C70D0935E27 /* StructuralPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StructuralPanel.swift; sourceTree = "<group>"; };
 		B5C68217D83B7FD3579457DB /* SuspensionComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuspensionComparison.swift; sourceTree = "<group>"; };
 		9590C72D411E73C34E59B87A /* AssemblyMechanismEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyMechanismEditor.swift; sourceTree = "<group>"; };
 		C0F160010000000000000005 /* ProductConfigurationsEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductConfigurationsEditor.swift; sourceTree = "<group>"; };
@@ -562,6 +568,7 @@
 		B47E677002ED48838DB20301 /* AssemblyInterference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyInterference.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20201 /* AssemblyJoints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyJoints.swift; sourceTree = "<group>"; };
 		BD8858BED561583E0B2AA003 /* Suspension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Suspension.swift; sourceTree = "<group>"; };
+		3C86F2CE143C03C1A4CFDC29 /* StructuralStudy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StructuralStudy.swift; sourceTree = "<group>"; };
 		5342931DEA15D2D95F64713F /* AssemblyMechanism.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyMechanism.swift; sourceTree = "<group>"; };
 		06FA53D07E8A419C8FB039A1 /* AssemblyConstraints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyConstraints.swift; sourceTree = "<group>"; };
 		A1C4B76A09134A47BF5E6EE7 /* InteractiveMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractiveMotion.swift; sourceTree = "<group>"; };
@@ -762,6 +769,7 @@
 		087506C1070FF30A7364FF72 /* SheetMetalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetMetalTests.swift; sourceTree = "<group>"; };
 		605D43CD76C647898A068C54 /* SheetNestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetNestTests.swift; sourceTree = "<group>"; };
 		F99D2607FE434CE393EBBC82 /* DesignStudyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignStudyTests.swift; sourceTree = "<group>"; };
+		10A716048C72F50A480A6869 /* StructuralStudyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StructuralStudyTests.swift; sourceTree = "<group>"; };
 		112B635824414770B5C70DA5 /* AssemblyGPU.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyGPU.swift; sourceTree = "<group>"; };
 		F457E5010000000000000003 /* HardwareCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareCatalogTests.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000005 /* ManufacturingChecksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingChecksTests.swift; sourceTree = "<group>"; };
@@ -936,6 +944,7 @@
 				087506C1070FF30A7364FF72 /* SheetMetalTests.swift */,
 				605D43CD76C647898A068C54 /* SheetNestTests.swift */,
 				F99D2607FE434CE393EBBC82 /* DesignStudyTests.swift */,
+				10A716048C72F50A480A6869 /* StructuralStudyTests.swift */,
 				112B635824414770B5C70DA5 /* AssemblyGPU.swift */,
 				F457E5010000000000000003 /* HardwareCatalogTests.swift */,
 				A5C108A50000000000000005 /* ManufacturingChecksTests.swift */,
@@ -1086,6 +1095,7 @@
 				B47E677002ED48838DB20301 /* AssemblyInterference.swift */,
 				B47E677002ED48838DB20201 /* AssemblyJoints.swift */,
 				BD8858BED561583E0B2AA003 /* Suspension.swift */,
+				3C86F2CE143C03C1A4CFDC29 /* StructuralStudy.swift */,
 				5342931DEA15D2D95F64713F /* AssemblyMechanism.swift */,
 				06FA53D07E8A419C8FB039A1 /* AssemblyConstraints.swift */,
 				A1C4B76A09134A47BF5E6EE7 /* InteractiveMotion.swift */,
@@ -1171,6 +1181,8 @@
 				35B87FFB591C4852962E2042 /* ExplodedViewEditor.swift */,
 				B47E677002ED48838DB20401 /* AssemblyMotionEditor.swift */,
 				C3F305635477895597E07010 /* SuspensionStudy.swift */,
+				F2E23CCB9B36A13531528759 /* LoadOptimization.swift */,
+				AEA7210BB2163C70D0935E27 /* StructuralPanel.swift */,
 				B5C68217D83B7FD3579457DB /* SuspensionComparison.swift */,
 				9590C72D411E73C34E59B87A /* AssemblyMechanismEditor.swift */,
 				C0F160010000000000000005 /* ProductConfigurationsEditor.swift */,
@@ -1660,6 +1672,8 @@
 				35B87FFB591C4852962E2041 /* ExplodedViewEditor.swift in Sources */,
 				B47E677002ED48838DB20402 /* AssemblyMotionEditor.swift in Sources */,
 				C391522A2F21A28E46062970 /* SuspensionStudy.swift in Sources */,
+				98E413628BA58C20E0772CC3 /* LoadOptimization.swift in Sources */,
+				908379966836697A176E61EC /* StructuralPanel.swift in Sources */,
 				F84F73DC1ABE4784452170F4 /* SuspensionComparison.swift in Sources */,
 				B5B6FFEDFBC8711B2E39471E /* AssemblyMechanismEditor.swift in Sources */,
 				C0F160010000000000000006 /* ProductConfigurationsEditor.swift in Sources */,
@@ -1860,6 +1874,7 @@
 				B47E677002ED48838DB20302 /* AssemblyInterference.swift in Sources */,
 				B47E677002ED48838DB20202 /* AssemblyJoints.swift in Sources */,
 				CDE10F02283BF635E05A6889 /* Suspension.swift in Sources */,
+				A5BF9313DFDD7590E2027DC1 /* StructuralStudy.swift in Sources */,
 				5247B07D38E5DEFFC8A30D64 /* AssemblyMechanism.swift in Sources */,
 				06FA53D07E8A419C8FB039A2 /* AssemblyConstraints.swift in Sources */,
 				29E29078687548AAA6EB8B5C /* InteractiveMotion.swift in Sources */,
@@ -1925,6 +1940,7 @@
 				04A211130104801C42738277 /* SheetMetalTests.swift in Sources */,
 				F1C2CB644174427FB1429136 /* SheetNestTests.swift in Sources */,
 				42C218A4747D4AC38E5C8934 /* DesignStudyTests.swift in Sources */,
+				6A3C1D6E0668AE5080E3BC11 /* StructuralStudyTests.swift in Sources */,
 				503BBDE7C7324F0CB5BDBBE1 /* AssemblyGPU.swift in Sources */,
 				F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */,
 				A5C108A50000000000000006 /* ManufacturingChecksTests.swift in Sources */,
@@ -2169,6 +2185,7 @@
 					"$(MACCAD_OCCT)/lib",
 				);
 				OTHER_LDFLAGS = (
+					"-lTKShHealing",
 					"-lTKPrim",
 					"-lTKBO",
 					"-lTKBool",
@@ -2229,6 +2246,7 @@
 					"$(MACCAD_OCCT)/lib",
 				);
 				OTHER_LDFLAGS = (
+					"-lTKShHealing",
 					"-lTKPrim",
 					"-lTKBO",
 					"-lTKBool",

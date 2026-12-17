@@ -48,7 +48,7 @@ struct CommandSearch: View {
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges, moveBodies, addComponent, startNamedPart, moveComponent
         case thinExtrude, thinRevolve, symmetricRevolve, twoSidedRevolve, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
-        case vertexPlaneSketch, explodedView, assemblyMotion, mechanism, suspension, moveJoint, screwDrive, motorDrive, playDrive, playExplosion, exportAnimation
+        case vertexPlaneSketch, explodedView, assemblyMotion, mechanism, suspension, structural, loadOptimization, moveJoint, screwDrive, motorDrive, playDrive, playExplosion, exportAnimation
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, zebraStripes, draftAnalysis, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
@@ -174,6 +174,12 @@ struct CommandSearch: View {
             case .mechanism: Spec("Assembly Constraints", "closed loop linkage solver degree freedom spherical universal", {
                 $0.part.active.isEmpty ? "Create or import a body" : nil
             }) { $0.mechanismOpen = true }
+            case .structural: Spec("Structural Study", "stress strain displacement safety factor yield FEA force", {
+                $0.part.active.isEmpty ? "Create or import a body" : nil
+            }) { $0.openStructuralStudy() }
+            case .loadOptimization: Spec("Optimize Under Load", "structural mass weight deflection Pareto design study", {
+                $0.canOptimizeLoads ? nil : "Create a body and a length parameter"
+            }) { $0.openLoadOptimization() }
             case .suspension: Spec("Suspension Study", "steering wishbone toe camber caster bump steer damper rocker", { _ in nil }) {
                 $0.openSuspension()
             }
@@ -351,6 +357,8 @@ struct CommandSearch: View {
             case .saveOrExport: "square.and.arrow.up"
             case .moveJoint: "hand.draw"
             case .mechanism: "point.3.connected.trianglepath.dotted"
+            case .structural: "arrow.down.to.line.compact"
+            case .loadOptimization: "chart.dots.scatter"
             case .suspension: "chart.xyaxis.line"
             case .assemblyMotion: "gearshape.2"
             case .motorDrive, .playDrive, .playExplosion: "play.circle"
@@ -425,7 +433,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measureSketchPointDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .playDrive, .playExplosion, .explodedView,
-                       .assemblyMotion, .mechanism, .suspension, .moveJoint, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
+                       .assemblyMotion, .mechanism, .suspension, .structural, .loadOptimization, .moveJoint, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
                        .savedViews, .studio, .zebraStripes, .draftAnalysis, .blueprint, .section, .focusMode,
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]

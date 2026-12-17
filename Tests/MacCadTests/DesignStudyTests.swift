@@ -732,3 +732,32 @@ extension DesignStudyTests {
         XCTAssertFalse(doc.canUndo)
     }
 }
+
+extension DesignStudyTests {
+    func testLoadGridAndParetoFrontRequireEveryLoadToPass() throws {
+        typealias Study = LoadOptimization
+        var s = Study.Settings(body: CADID(), drivers: [
+            .init(name:"height",low:20,high:30,steps:3),.init(name:"depth",low:40,high:45,steps:2)
+        ])
+        XCTAssertEqual(try s.grid(), [[20,40],[20,45],[25,40],[25,45],[30,40],[30,45]])
+        func reading(_ mass:Double, _ deflection:Double, _ margin:Double = 3) -> Study.Reading {
+            .init(massG:mass,cases:[
+                .init(stressMPa:10,displacementMM:0.05,safetyFactor:10,gridVolumeError:0),
+                .init(stressMPa:25,displacementMM:deflection,safetyFactor:margin,gridVolumeError:0)
+            ])
+        }
+        let samples = [reading(100,0.3),reading(60,0.45),reading(80,0.5),reading(40,0.1,1),reading(55,0.6)]
+        let rows = samples.enumerated().map { Study.Row(id:$0.offset,dimensions:[],reading:$0.element) }
+        let ranked = Study.rank(rows,against:samples[0],settings:s)
+        XCTAssertEqual(ranked.first?.id,1)
+        XCTAssertEqual(ranked.filter(\.pareto).map(\.id),[1,0])
+        XCTAssertEqual(ranked.filter { $0.score == nil }.map(\.id),[3,4])
+        s.massWeight = 0
+        XCTAssertEqual(Study.rank(rows,against:samples[0],settings:s).first?.id,0)
+        s.drivers[1].name = "height"
+        XCTAssertThrowsError(try s.grid())
+        s.drivers.removeLast()
+        s.loads = [.zero]
+        XCTAssertThrowsError(try s.grid())
+    }
+}
