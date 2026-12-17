@@ -17,11 +17,13 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">272&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">274&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0180">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
+
+**In development** · [Maranello Grand Prix](Examples/README.md#273-maranello-grand-prix) brings 895 bodies together in one open-wheel racer. [Test a lighter rear wing spar](docs/inspection-and-exchange.md#optimize-the-drs-spar) or [reshape the Lesmo aero cascade](Examples/README.md#274-lesmo-aero-cascade) in a local build.
 
 ## Take apart a race car’s front suspension
 

@@ -103,7 +103,7 @@ Open a copy of **273 Maranello Grand Prix** and return to Model. The gold **DRS 
 
 [![Deformation of Maranello’s DRS spar under a 500 N downward load. The dashed outline shows the unloaded shape.](../Examples/screenshots/273-displacement.png)](../Examples/screenshots/273-displacement.png)
 
-1. Choose **Model → Structural Study**. Pick **DRS spar**, choose axis **X** and fix **Min**. MacCad clamps all nodes at the lower X end and spreads the total force across the opposite end. Directions follow the model’s world axes.
+1. Choose **Model → Structural Study**. Type **spar** in **Filter bodies**, pick **DRS spar**, choose axis **X** and fix **Min**. MacCad clamps all nodes at the lower X end and spreads the total force across the opposite end. Directions follow the model’s world axes.
 2. Set **X** and **Y** to **0 N**, **Z** to **−500 N**, material to **Aluminum** and divisions to **24**. Click **Solve**. Expect approximately **15.02 MPa** peak von Mises stress and **0.347 mm** maximum displacement. The yield factor is about **18.38** for the preset’s 276 MPa yield strength.
 3. Switch to **Displacement**. Drag to orbit and move the scale slider to zero to see the original shape. **Animate load** cycles between zero and the entered load. The dashed outline stays at rest. **Full load** restores the entered force. **Export PNG** saves a full-load map at the selected angle and shape scale.
 4. Change **Z** to **−1000 N** and solve again. Stress and travel double and the yield factor halves. Close the study, increase `spar_height` under **Model → Parameters** and repeat the same load. Compare the deflection of the deeper beam.
@@ -135,6 +135,22 @@ Call `maccad_get_model` and find **DRS spar** in `manifest.bodies`. Pass its ID,
 Expect `reactionN` near `[0, 0, 500]`. The response includes full-load `maxStressMPa`, `maxDisplacementMM`, `minSafetyFactor`, grid spacing in `pitchMM` and signed fractional `volumeError`. Use `detail: true` for world-space node positions and displacements in millimeters, zero-based cell connectivity, per-cell stresses, fixed nodes and loaded nodes.
 
 Choose `stress`, `displacement` or `safety` for the inline PNG. Set `azimuth` and `elevation` in degrees, `scale` for shape magnification and `fraction` from 0 to 1 for a partial-load image. These options affect only the image. Repeat the call with different fractions to build a sequence. Omit the image options for numerical comparisons. To supply material properties, set `material` to `custom` and pass `youngMPa`, `poisson` and `yieldMPa`.
+
+## Optimize the DRS spar
+
+Try to take weight out of [Maranello](../Examples/README.md#273-maranello-grand-prix) while limiting movement in two directions. Start with an unmodified copy. Close the static study after checking the original spar.
+
+1. Choose **Model → Optimize Under Load**. Filter for **spar**, select **DRS spar** and choose **Aluminum**, axis **X**, fixed end **Min** and **24 grid divisions**.
+2. Choose `spar_width` from **30** to **50 mm**. Click **Add second driver** and use `spar_height` from **22.5** to **37.5 mm**. Set both to **5 sizes**.
+3. Keep the first force at **0, 0, −500 N**. Click **Add case** for **0, 250, 0 N**. MacCad checks the forces independently. Set **Max deflection** to **0.5 mm**, **Min yield factor** to **2** and **Mass** to **80%**. Choose **Compare**.
+4. Of 25 candidates, 17 meet both limits. Select **30 × 33.75 mm**. At this mesh resolution the mass falls from **777.6 to 656.1 g** and the largest deflection falls from **0.347 to 0.330 mm**. The smallest yield factor also falls, from **18.38 to 17.15**. Use **Export PNG** to keep the comparison.
+5. Choose **Preview** to rebuild and recheck the selected dimensions. Review the changed bodies before applying. Undo restores the original dimensions. For the same exercise in a script, [use MCP](mcp.md#optimize-maranello-under-load).
+
+[![Mass versus worst deflection for 25 spar sizes, with the current and selected designs identified](../Examples/screenshots/273-comparison.png)](../Examples/screenshots/273-comparison.png)
+
+The square marks the original design. Mint points form the Pareto frontier. Among the feasible sizes tested, no other size improves one of those points in mass or deflection without worsening the other measure. Blue points also meet the limits. Select an orange point or a row with a warning to see why it failed. A failed rebuild or mesh has no point.
+
+Mass uses the selected solid’s exact volume and the chosen density. MacCad divides each objective by its original value and sorts by the weighted sum, lowest first. The mass slider changes that ranking. Only the chosen body is loaded, even when a parameter changes other parts. Recheck close results with another grid density and check fit in the assembly.
 
 ## Measure and check interference
 

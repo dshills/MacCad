@@ -4,6 +4,8 @@
 
 [Get the source ZIP matching your version](https://github.com/dshills/MacCad/releases) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
+**Development build** · [Load the wing spar on Maranello](#273-maranello-grand-prix) or [trim a blade on Lesmo](#274-lesmo-aero-cascade). For **273–274**, build from this checkout. The 0.18.0 download predates these studies and trims.
+
 **New in 0.18.0** · [Tune Ascari’s suspension](#270-ascari-front-suspension), [drag Rivola’s four-bar linkage](#271-rivola-four-bar) or [sculpt Mugello’s rear wing](#272-mugello-rear-wing). Examples **270–272** require MacCad 0.18.0 or later.
 
 **New in 0.17.0** · [Reshape Imola](#269-imola-front-wing), [route the copper lines in Bellini](#258-bellini-espresso-machine) or [move a bore pattern on Como](#265-como-index-plate). Examples **253–269** need MacCad 0.17.0 or later. [See the visual tour](../docs/whats-new.md#maccad-0170).
@@ -3594,3 +3596,21 @@ Recall **Rivola** and return to Model. In **Assembly Constraints…**, drag the 
 [![Mugello's red return flap above a carbon wing with vented endplates](screenshots/272-mugello.webp)](screenshots/272-mugello.webp)
 
 Recall **Mugello** on a copy and return to Model. In History, edit **Overhanging flap**. In [Freeform](../docs/solid-modeling.md#shape-an-overhanging-wing), select column **2**, row **3**. Turn on **Zebra** and set **Z** to **174 mm** and **Weight** to **1.25**. The stripes bend toward that pole. Preview and apply. The center of the flap rises about **2.59 mm**. The decorative bands are separate bodies.
+
+### 273 Maranello Grand Prix
+
+[Open Maranello](273%20Maranello%20Grand%20Prix.maccad) · [Scuderia overhead](screenshots/273-scuderia.webp) · [Rettifilo profile](screenshots/273-rettifilo.webp) · [Monza rear](screenshots/273-monza.webp) · [Officina exploded](screenshots/273-officina.webp) · [Run the study with MCP](../docs/mcp.md#optimize-maranello-under-load)
+
+[![Maranello No. 27 in red, black and gold with a carbon halo, undercut sidepods and swept front wing](screenshots/273-maranello.webp)](screenshots/273-maranello.webp)
+
+Recall **Maranello** on a copy, then **Officina** to lift the bodywork away from the floor. Return to Model. In **Model → Suspension Study**, center the rack and set both front wheels to **+25 mm**. The [front roll center](../docs/assembly-motion.md#read-roll-center-wheel-rate-and-anti-dive) drops to about **38 mm** above the tire patches. Try the [continuous clearance check](../docs/assembly-motion.md#check-the-gap-between-suspension-poses) between the right slick and the front wing. The rear suspension is fixed in this study.
+
+Reset and close the study. In **Model → Structural Study**, filter for **spar** and choose **DRS spar**. [Clamp the low X end](../docs/inspection-and-exchange.md#solve-a-static-load) and load the other end downward with **500 N** at **24 divisions**. Double the load to see tip displacement rise from **0.347 to 0.694 mm**. Then [compare 25 sizes](../docs/inspection-and-exchange.md#optimize-the-drs-spar) under two loads and preview a lighter spar.
+
+### 274 Lesmo Aero Cascade
+
+[Open Lesmo](274%20Lesmo%20Aero%20Cascade.maccad) · [Cascade close-up](screenshots/274-cascade.webp) · [Try the operations through MCP](../docs/solid-modeling.md#repeat-in-mcp)
+
+[![Lesmo's three trimmed blades, gold edging and vented endplates](screenshots/274-lesmo.webp)](screenshots/274-lesmo.webp)
+
+Recall **Cascade** on a copy. In Model, edit **Blade 1** in History. Under **Freeform → Kept region**, move the probe to **U 0.50, V 0.05** and choose **Keep at probe → Preview**. The blade switches to the [opposite side of the intersection](../docs/solid-modeling.md#trim-a-blade-at-an-intersection), reducing volume from about **22,652 to 10,082 mm³**. Cancel, then try [blending two different rims](../docs/solid-modeling.md#blend-across-different-axes) on the splitter.

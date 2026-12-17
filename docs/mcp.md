@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load all 234 tools in MacCad 0.18.0, including [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp). To help a client concentrate on a specific job, change only the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load all 234 tools in MacCad 0.18.0, including [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp). The local development build offers 236 tools, including [structural checks and load optimization](#optimize-maranello-under-load). To help a client concentrate on a specific job, change only the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -2718,6 +2718,10 @@ To create a NURBS wall, send `design` with `depth` and a `cage` instead of Bézi
 
 To preview a longer return lip on the unchanged **Overhanging flap**, pass `extend: {"edge":"vEnd","fraction":0.1}` and `preview: true`. Choose `uStart`, `uEnd`, `vStart` or `vEnd`. The edge must be untrimmed. The fraction accepts 0.001–1 of the adjacent knot span. The existing span stays exact. At this V-end extension, compare the old midpoint with `atU: 0.5`, `atV: 0.45454545454545453` on the new domain. The flap volume rises from **122,211.58 to 136,846.45 mm³**. Reduce the fraction if the extension would invalidate a weight.
 
+### Trim and blend Lesmo
+
+Use `maccad_surface` in the full or spatial catalog on [Lesmo](../Examples/README.md#274-lesmo-aero-cascade). Preview the other half of **Blade 1** with `keepUV: [0.5,0.05]`. Use `intersect` to inspect the crossing and `trimBy` to store a snapshot of the cutting face. For a curvature bridge between different axes, specify `join.fromEdge`, `toEdge`, `reach` and `endReach`. See [the complete arguments and expected volumes](solid-modeling.md#repeat-in-mcp).
+
 ### Solve and release a flap stay
 
 On a copy of [Imola](../Examples/README.md#269-imola-front-wing), [reduce the sweep](#edit-freeform-poles-and-wing-planform) to 22 mm and apply. Inspect **Stay 01** with `maccad_sketch_3d` using its `featureID`, `document` and the new `revision`. Add the following fields to change the distance without modifying the file.
@@ -4699,6 +4703,30 @@ The point belongs to the left floating pin in the original assembly. The solutio
 
 To replace the graph, supply `mechanism` with `groups` and `constraints`. Each group has a `name`, a list of `bodies` and an optional `pose`. Each constraint has a `kind` and two anchors, `a` and `b`. An anchor has a `point`, a member `body` (omit for ground) and when needed an `axis`. Use `spherical`, `fixed`, `hinge`, `universal`, `parallel`, `slider`, `distance` or `offset`. Hinge, universal and parallel need axes at both ends. Slider and offset use the first axis. Distance takes a positive `value`, offset a signed `value`, both in mm. Supply `constraintNumber` (starting at 1) and `constraint` to replace one row. Use `clear: true` to remove the entire graph and restore original placements. Preview before applying changes. The limit is 32 moving groups and 128 constraints. [See the editor](assembly-motion.md#close-a-four-bar-linkage).
 
+### Optimize Maranello under load
+
+Open a copy of [273 Maranello Grand Prix](../Examples/README.md#273-maranello-grand-prix) with the full, motion or studies catalog. In `maccad_get_model`, find **DRS spar** in `manifest.bodies`. First [run a static case](inspection-and-exchange.md#reproduce-the-load-through-mcp) with `maccad_structural`, also available in inspect. Use `field: "displacement"` and `image: true` for a PNG. The full-load tip displacement should be about **0.347 mm**.
+
+Call `maccad_optimize_loads` with `document`, the current `revision`, the spar ID in `body` and these fields.
+
+```json
+{
+  "drivers": [
+    {"name":"spar_width","low":30,"high":50,"steps":5},
+    {"name":"spar_height","low":22.5,"high":37.5,"steps":5}
+  ],
+  "axis":"x", "fixed":"min", "material":"aluminum", "divisions":24,
+  "loadsN":[[0,0,-500],[0,250,0]],
+  "minSafetyFactor":2, "maxDeflectionMM":0.5, "massWeight":0.8, "image":true
+}
+```
+
+The first call leaves the model unchanged and returns a comparison PNG alongside `baseline` and ranked `rows`. Each `reading.cases` follows load order. Expect 17 feasible sizes and `bestIndex` equal to **3**, the **30 × 33.75 mm** row. This is the row’s original grid ID. Use `pareto` for the [mass and stiffness tradeoff](inspection-and-exchange.md#optimize-the-drs-spar). Inspect `problem` on rejected rows. If none qualify, there is no `bestIndex`.
+
+To try that size, repeat the request with `previewIndex: 3`. MacCad reruns the search and starts a modeling plan to check the chosen edit. Poll `maccad_plan_status` until ready and verify the returned `planId` and changes. Call `maccad_apply_plan` with that ID and `allowedBodyIDs` containing only the spar ID. Use the new revision for another static check. The spar now occupies **243,000 mm³**. [Run the complete exercise](../Scripts/verify-maranello.py) on a temporary copy.
+
+Use one or two different length parameters with 2–9 steps each and one to four nonzero force vectors. Choose aluminum, titanium or steel and 6–28 grid divisions. Check [the mesh limitations](inspection-and-exchange.md#read-the-map) before comparing designs.
+
 ### Study bump steer through MCP
 
 Open a copy of [Ascari](../Examples/README.md#270-ascari-front-suspension). Use `maccad_suspension` in the full or motion catalog with `document`, the current `revision` and `action: "inspect"`. The response includes study points, settings and body assignments. Use `defaults` for a fresh starting setup.
@@ -4706,6 +4734,8 @@ Open a copy of [Ascari](../Examples/README.md#270-ascari-front-suspension). Use 
 - Use `pose` with `positive: 25`, `negative: -25`, `rack: 20` (mm) and optional `speed` in mm/s. Read both corners and the per-body transforms. To measure an exact posed gap and overlap volume, add `pair` with two active body IDs.
 - Use `show` to preview a pose on the saved study, `play` to cycle opposing travel and `close` to return to neutral. Changes in the inspector should be saved or reverted before remote playback.
 - Use `sweep` with `travel: 25`, `rack: 0` and `count: 21`. The graph spans −25 to +25 mm of simultaneous travel. With `pair`, use at most 41 samples and inspect `pairClearance.worst`. A zero gap can indicate contact or overlap. Read `overlapMM3` to distinguish them. A sweep only reports the positions tested.
+
+For [roll center and wheel rate](assembly-motion.md#read-roll-center-wheel-rate-and-anti-dive), read `geometry` in a pose or `axleGeometry` in a sweep. To [check between keys](assembly-motion.md#check-the-gap-between-suspension-poses), use `action: "continuous"`, a solid pair, `clearanceMM` and a probe `budget`. Treat `unresolved` as incomplete.
 
 Preview a rack placement search by adding these fields to the document and revision.
 
