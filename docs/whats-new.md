@@ -1,6 +1,16 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.20.0
+
+**Development preview** · [Try a detour](getting-started.md#try-a-detour) · [Follow a tour over MCP](mcp.md#learn-with-maccad)
+
+[![The offline gallery features Maranello, Imperial, Bellini and Aurelia above the introductory models](screenshots/learning-gallery.png)](screenshots/learning-gallery.png)
+
+Choose **Help → Guided Tours** to work through eight real designs and workflows. Start with a sketch, tune a race car or light the Imperial turret. When you explore a different tool, the guide can suggest a matching step. Press Esc to keep the design and hide the guide.
+
+All 274 examples now include a thumbnail and exercise in the app. **F1** opens illustrated help for your current work. Search, practice copies, saved progress and tour controls are also available to MCP clients.
 
 ## MacCad 0.19.0
 

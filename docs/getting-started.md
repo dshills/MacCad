@@ -8,6 +8,44 @@
 2. Double-click the ZIP in Finder and drag **MacCad.app** to **Applications**. Open it from there. To keep it in the Dock, Control-click its running icon and choose **Options → Keep in Dock**.
 3. For a guided first part, choose **Help → Start MacCad Tutorial**. For a ready-made design, follow the example below. You can also start with a [plate or box template](#start-from-a-part-template).
 
+## Explore at your own pace
+
+In the 0.20.0 development build, open **Help → Welcome to MacCad**. A new installation offers this window once on an ordinary launch. Press **Esc**, click **Done** or choose **Start Designing** to go straight to your work. Turn on **Show on launch** if you want to see it again at startup.
+
+[![MacCad welcome window offering a tour, a first part or an example alongside the Maranello formula car](screenshots/learning-welcome.png)](screenshots/learning-welcome.png)
+
+### Try a detour
+
+1. Choose **Help → Guided Tours** and start **Make your first part**. Start a sketch, then try drawing a circle instead of a rectangle. A closed circle can become a disk.
+2. Choose **Follow** to jump to extrusion, or open **Explore** and choose any step. **Return to step** takes you back without reversing the sketch. Try adding a smaller circle inside the first to make a ring.
+3. Use the ordinary tools or the guide’s action button. **Next** advances after the requested change in the first lesson. **Skip** moves past an optional step. In the model tours, use **Next** when you have finished inspecting the result.
+4. **Pause** collapses the guide. The **×** or **Esc** hides it and keeps your geometry. If you have a dialog open, finish that dialog first. Open **Help → Guided Tours → Resume** to rejoin the same open practice window. **Start Over** opens a fresh copy.
+
+[![In the spindle cartridge lesson, opening Section early offers a detour to Measure the fit](screenshots/learning-exploration.png)](screenshots/learning-exploration.png)
+
+In the spindle lesson, try opening **Section** before selecting a body. Choose **Follow · Measure the fit** to jump to the cutaway exercise. Choose **Return to step 1** to go back. Both actions leave the section plane in place.
+
+MacCad remembers your step between launches. Save the design with **⌘S** to keep edits. After the practice window closes, resuming starts at the saved step on a new copy. The guide can offer earlier actions if the new copy needs them. It never replays your edits automatically.
+
+[See all eight tours](screenshots/learning-tours.png)
+
+| Tour | Try this |
+| --- | --- |
+| First part | Change a closed profile, extrude it and inspect the cut in Section. |
+| Denebola | Set `arms` to 8 and inspect the meshing teeth. |
+| Ascari | Cycle the suspension and compare the two dampers at +25 mm. |
+| Regent | Scrub the feed drive and try a torque limit that stalls it. |
+| Lesmo | Preview the other side of a trim on Blade 1. |
+| Maranello | Compare wing spar displacement at 500 N and 1,000 N. |
+| Imperial | Index the turret, try metallic reflections and export a Studio image. |
+| Spindle | [Ask an MCP client](mcp.md#learn-with-maccad) to check the fit before and after a bolt-circle edit. |
+
+### Find help while you work
+
+Press **F1** (or **fn F1** on a keyboard that controls brightness) for the current tool. The **?** buttons in inspectors also open illustrated instructions. Try [**Help → MacCad Help Center**](screenshots/learning-help.png) and search for *hollow out a solid* to find Shell, or *shortcuts* to see keyboard controls. The articles and images work offline.
+
+Open [**Help → Example Gallery**](screenshots/learning-gallery.png). Filter by skill level or topic, then choose a thumbnail. **Teach Me** opens a tour where available or a short exercise beside the model. **Open a Copy** opens an untitled editable document. **Save Project…** creates a new folder with the model and its linked sources. Use this for assemblies such as Regent when you want to edit a source and refresh its parent.
+
 ## Open an example
 
 Start with **Almach Twin Helix**. One dimension changes the silhouette of both windings. The copper and silver tubes keep the same bore and height as they flare outward.
@@ -16,9 +54,9 @@ Start with **Almach Twin Helix**. One dimension changes the silhouette of both w
 | --- | --- |
 | ![Copper and silver tubes taper inward around a central spindle](../Examples/screenshots/163-almach.webp) | ![The same tubes flare outward above the blue base](../Examples/screenshots/163-almach-flared.webp) |
 
-The example models come separately. From [Releases](https://github.com/dshills/MacCad/releases), download the source ZIP for the version shown in **MacCad → About MacCad**. Unzip it and open **Examples**. If you have the checkout, use its **Examples** folder. The [0.19.0 project ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.19.0.zip) includes 274 examples. [Lighten Maranello’s rear wing](user-guide.md#lighten-maranellos-rear-wing) or [trim a blade on Lesmo](solid-modeling.md#trim-a-blade-at-an-intersection). [Tune Ascari’s suspension](user-guide.md#tune-ascaris-steering), [route Bellini’s copper pipes](../Examples/README.md#258-bellini-espresso-machine) or [reshape Imola’s wing](user-guide.md#reshape-a-racing-wing).
+In 0.20.0, search for **Almach** in **Help → Example Gallery**. Earlier builds use the **Examples** folder in the matching [project archive](https://github.com/dshills/MacCad/releases).
 
-1. In Finder, select **163 Almach Twin Helix.maccad** and press **⌘D**. Keep the whole package together. In MacCad, choose **File → Open** and select the duplicate.
+1. Choose **Open a Copy**. With a downloaded example, duplicate **163 Almach Twin Helix.maccad** in Finder with **⌘D** and open the duplicate in MacCad.
 2. Choose **Model → Parameters…**. Set `crown` to **80 mm** and choose **Preview**. The tubes now wind around a cylinder. Choose **Apply**.
 3. Repeat with **108 mm**. Compare the shape with the image on the right. [See how the tube length changes](whats-new.md#wind-a-spring-or-tube).
 4. Press **⌘Z** to return to the cylinder, or **⌘S** to keep the current shape in your copy. The original model remains available for another run.

@@ -18,7 +18,7 @@
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">274&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0190">What’s&nbsp;new</a>
+  <a href="docs/whats-new.md#maccad-0200">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
@@ -160,7 +160,7 @@ The same model drives [associative shop drawings](docs/shop-drawings.md), [secti
 
 [Download the signed, notarized app](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip) for **Apple silicon with macOS 15 or later**. Unzip it, drag MacCad to Applications and choose **Help → Start MacCad Tutorial**. [Tabs and themes](docs/getting-started.md#choose-tabs-and-a-theme) · [Release notes](https://github.com/dshills/MacCad/releases/latest) · [Checksums](https://github.com/dshills/MacCad/releases/latest/download/SHA256SUMS)
 
-**[Browse the editable examples](Examples/README.md)** · Open a copy from the **Examples** folder in the matching project archive. Start with [Regent](docs/assembly-motion.md#run-regent) or [build your first bracket](docs/getting-started.md#build-an-editable-bracket).
+**[Take a guided tour](docs/getting-started.md#explore-at-your-own-pace)** · In the 0.20.0 development build, start with a blank sketch or jump straight into a race car. Change a gear, run a lathe or load a wing. Take a detour and MacCad can follow along. All [274 examples](Examples/README.md) are available offline.
 
 ## Guides
 

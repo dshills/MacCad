@@ -13,7 +13,7 @@ Start with a plate and one hole. Widen the plate and the hole follows its center
 
 ## Set up your workbench
 
-You can make the first part with the app alone. For the other lessons, get the matching examples so your dimensions, feature names and saved views agree with the guide.
+In the 0.20.0 development build, use [Guided Tours and the offline Example Gallery](getting-started.md#explore-at-your-own-pace). Search for **Almach**, choose **Open a Copy** and go to step 4. For 0.19.0, use the matching examples below.
 
 1. On an Apple Silicon Mac running macOS 15 or later, [download MacCad](https://github.com/dshills/MacCad/releases). Open the ZIP, move **MacCad.app** to **Applications** and launch it.
 2. [Get the matching source ZIP from Releases](https://github.com/dshills/MacCad/releases) and unzip it. If you already have this checkout, use its **Examples** folder.
