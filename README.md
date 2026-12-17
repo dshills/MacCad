@@ -25,7 +25,18 @@
 
 ## How much weight can you take out of a race car?
 
-[![Maranello No. 27 with its swept front wing, exposed pushrods and carbon halo in MacCad Photo Studio](Examples/screenshots/273-maranello.webp)](Examples/README.md#273-maranello-grand-prix)
+<p align="center">
+  <a href="https://github.com/dshills/MacCad/raw/refs/heads/main/docs/assets/maranello-film.mp4">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/273-maranello.webp">
+      <img width="100%" src="docs/assets/maranello-film.webp" alt="Maranello No. 27 comes apart in MacCad, revealing the chassis and a rear wing spar that bends under load. Download the film with sound.">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <strong><a href="https://github.com/dshills/MacCad/raw/refs/heads/main/docs/assets/maranello-film.mp4">Download Maranello with sound</a></strong> &nbsp; · &nbsp; 40 seconds &nbsp; · &nbsp; 1080p MP4
+</p>
 
 **New in 0.19.0** · [Maranello Grand Prix](Examples/README.md#273-maranello-grand-prix) puts **895 editable bodies** in your hands. [Lift off the bodywork](Examples/screenshots/273-officina.webp), cycle the front suspension or follow the load through the rear wing spar.
 
