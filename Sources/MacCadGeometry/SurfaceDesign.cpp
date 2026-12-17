@@ -9,22 +9,18 @@
 
 using namespace maccad;
 
-// Each span contributes two unapproximated Bézier faces and two ruled
-// skirts. Only the outside ends get caps. No hidden partitions or coincident
-// interior walls are left between adjacent patches.
-MCGStatus mcg_surface_design(const MCGPoint *net, size_t count, MCGPoint back, const char *seed, MCGShape **result) {
-    if (!net || !seed || !result || count < 16 || count > 128 || count % 16 != 0) {
-        return status(MCG_INVALID_INPUT, "Supply one 4 by 4 net for each span.");
-    }
+// Two exact bicubic skins joined by ruled skirts only at the outside edges.
+// Both control nets use the same row-major patch order, U varying fastest.
+MCGStatus mcg_surface_design(const MCGPoint *net, const MCGPoint *rear, size_t count, size_t columns, const char *seed, MCGShape **result) {
+    if (!result) { return status(MCG_INVALID_INPUT, "Missing surface output."); }
     *result = nullptr;
+    if (!net || !rear || !seed || !*seed || columns < 1 || columns > 8 || count < 16 ||
+        count > 128 * columns || count % (16 * columns) != 0) {
+        return status(MCG_INVALID_INPUT, "Supply a 4 by 4 net for each side of each patch.");
+    }
     return guarded([&] {
-        const gp_Vec offset(back.x,back.y,back.z);
-        if (!std::isfinite(offset.Magnitude()) || offset.Magnitude() < Precision::Confusion()) {
-            return status(MCG_INVALID_INPUT, "Choose a positive surface depth.");
-        }
         for (size_t i = 0; i < count; ++i) {
-            if (!(std::abs(net[i].x) <= kEnvelopeLimit && std::abs(net[i].y) <= kEnvelopeLimit &&
-                  std::abs(net[i].z) <= kEnvelopeLimit)) {
+            if (!isFinite(net[i]) || !inEnvelope(net[i]) || !isFinite(rear[i]) || !inEnvelope(rear[i])) {
                 return status(MCG_INVALID_INPUT, "A surface pole exceeds the modeling envelope.");
             }
         }
@@ -35,11 +31,11 @@ MCGStatus mcg_surface_design(const MCGPoint *net, size_t count, MCGPoint back, c
             sewing.Add(face.Face());
         };
         for (size_t base = 0; base < count; base += 16) {
-            for (int side = 0; side < 2; ++side) {
+            for (auto side : {net, rear}) {
                 NCollection_Array2<gp_Pnt> poles(1,4,1,4);
                 for (int i = 0; i < 4; ++i) {
                     for (int j = 0; j < 4; ++j) {
-                        poles(i+1,j+1) = toPnt(net[base+4*i+j]).Translated(offset * side);
+                        poles(i+1,j+1) = toPnt(side[base+4*i+j]);
                     }
                 }
                 add(poles);
@@ -48,14 +44,15 @@ MCGStatus mcg_surface_design(const MCGPoint *net, size_t count, MCGPoint back, c
                 NCollection_Array2<gp_Pnt> poles(1,4,1,2);
                 for (int i = 0; i < 4; ++i) {
                     poles(i+1,1) = toPnt(net[base+first+i*stride]);
-                    poles(i+1,2) = poles(i+1,1).Translated(offset);
+                    poles(i+1,2) = toPnt(rear[base+first+i*stride]);
                 }
                 add(poles);
             };
-            skirt(0,4);
-            skirt(3,4);
-            if (base == 0) { skirt(0,1); }
-            if (base+16 == count) { skirt(12,1); }
+            const size_t stride = columns * 16;
+            if (base < stride) { skirt(0,4); }
+            if (base >= count - stride) { skirt(3,4); }
+            if (base % stride == 0) { skirt(0,1); }
+            if ((base + 16) % stride == 0) { skirt(12,1); }
         }
         sewing.Perform();
         const auto &shell = sewing.SewedShape();
@@ -74,7 +71,8 @@ MCGStatus mcg_surface_design(const MCGPoint *net, size_t count, MCGPoint back, c
         shape->solid = solid;
         shape->remember(props);
         // Changing span count changes topology. Do not reuse old face IDs.
-        const auto key = std::string("surface/") + seed + "/" + std::to_string(count);
+        auto key = std::string("surface/") + seed + "/" + std::to_string(count);
+        if (count != 16 * columns) { key += "/" + std::to_string(columns); }
         tagImportedShape(*shape, reinterpret_cast<const uint8_t *>(key.data()), key.size());
         *result = shape.release();
         return status();

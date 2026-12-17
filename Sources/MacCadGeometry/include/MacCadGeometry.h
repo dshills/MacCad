@@ -411,7 +411,7 @@ MCGStatus mcg_local_face(const MCGShape *target, const char *key, double distanc
                          const char *seed, MCGShape **out);
 MCGStatus mcg_spatial_loft(const MCGPoint *points, size_t count, size_t stride, int32_t circular,
                            double boreWall, int32_t ruled, const char *seed, MCGShape **out);
-MCGStatus mcg_surface_design(const MCGPoint *net, size_t count, MCGPoint back, const char *seed, MCGShape **result);
+MCGStatus mcg_surface_design(const MCGPoint *net, const MCGPoint *rear, size_t count, size_t columns, const char *seed, MCGShape **result);
 // Signed radial relief on a developed cylinder. Angles in degrees.
 MCGStatus mcg_wrap(const MCGShape *target, const char *key, const MCGPoint2 *points, size_t pointCount,
                    const uint32_t *lengths, size_t loopCount, double angle, double offset, double rotation,
