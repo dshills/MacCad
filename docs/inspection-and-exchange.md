@@ -2,7 +2,7 @@
 
 [MacCad README](../README.md)
 
-[Blueprint detail](#inspect-small-features-in-blueprint) · [Section properties](#blueprint-and-section) · [Exploded views](#exploded-views) · [Measurements](#measure-and-check-interference) · [Clearance groups](#compare-groups-of-bodies) · [Studio presentations](#illustrate-and-present-a-bearing) · [Studio lighting](#reflections-and-shadows) · [Image framing](#frame-a-studio-image) · [STEP and STL](#open-export-and-recover-files)
+[Blueprint detail](#inspect-small-features-in-blueprint) · [Section properties](#blueprint-and-section) · [Exploded views](#exploded-views) · [Structural study](#solve-a-static-load) · [Measurements](#measure-and-check-interference) · [Clearance groups](#compare-groups-of-bodies) · [Studio presentations](#illustrate-and-present-a-bearing) · [Studio lighting](#reflections-and-shadows) · [Image framing](#frame-a-studio-image) · [STEP and STL](#open-export-and-recover-files)
 
 ## Inspect the same part three ways
 
@@ -96,6 +96,45 @@ Open a copy of the Cyclone Reducer and choose **View → Show Exploded View**. I
 ![Cyclone’s native Presentation sheet with six labeled exploded groups and an assembled inset](screenshots/cyclone-presentation.png)
 
 [Engineering PDF](../Examples/drawings/cyclone-engineering.pdf) · [Presentation PDF](../Examples/drawings/cyclone-presentation.pdf)
+
+## Solve a static load
+
+Open a copy of **273 Maranello Grand Prix** and return to Model. The gold **DRS spar** is a rectangular 240 × 40 × 30 mm beam. Treat it as a cantilever for this exercise. You can see how the displacement increases along its length while the greatest bending stress occurs near the clamp.
+
+[![Deformation of Maranello’s DRS spar under a 500 N downward load. The dashed outline shows the unloaded shape.](../Examples/screenshots/273-displacement.png)](../Examples/screenshots/273-displacement.png)
+
+1. Choose **Model → Structural Study**. Pick **DRS spar**, choose axis **X** and fix **Min**. MacCad clamps all nodes at the lower X end and spreads the total force across the opposite end. Directions follow the model’s world axes.
+2. Set **X** and **Y** to **0 N**, **Z** to **−500 N**, material to **Aluminum** and divisions to **24**. Click **Solve**. Expect approximately **15.02 MPa** peak von Mises stress and **0.347 mm** maximum displacement. The yield factor is about **18.38** for the preset’s 276 MPa yield strength.
+3. Switch to **Displacement**. Drag to orbit and move the scale slider to zero to see the original shape. **Animate load** cycles between zero and the entered load. The dashed outline stays at rest. **Full load** restores the entered force. **Export PNG** saves a full-load map at the selected angle and shape scale.
+4. Change **Z** to **−1000 N** and solve again. Stress and travel double and the yield factor halves. Close the study, increase `spar_height` under **Model → Parameters** and repeat the same load. Compare the deflection of the deeper beam.
+
+### Read the map
+
+The arrow shows the resultant force. The cyan points mark fixed nodes. **Shape ×** magnifies displacement for display only. Stress colors show each brick’s highest von Mises value at its eight integration points. Displacement colors show the average displacement magnitude across each exposed facet. The reported maximum uses all nodes. The yield factor divides material yield strength by stress. A factor below one indicates that the elastic estimate has exceeded yield. The top of the factor color scale groups larger values together.
+
+The calculation uses one closed solid, a uniform isotropic material and small-strain linear elasticity. **Custom** accepts Young’s modulus and yield strength in MPa and a dimensionless Poisson ratio. Presets are illustrative and independent of the surface finish. The animation scales one static solution. It does not model inertia, contact, buckling, composite layups, permanent deformation or fatigue. Loads, supports and results last for the current study session.
+
+Divisions apply along the longest bounding-box side. Each other direction has at least three cells. MacCad fills eight-node bricks whose centers lie inside the tessellated solid. **Grid volume Δ** compares occupied volume to exact solid volume. The solver rejects disconnected grids, missing end supports, more than 4,096 occupied cells and volume differences above 15%. A small difference can still conceal a missing hole or thin wall. Check the grid visually and repeat at higher resolution. Coarse grids can understate bending travel, and peak stresses at fixed edges may be sensitive to the mesh. Use the results to compare designs under the same assumptions.
+
+### Reproduce the load through MCP
+
+Call `maccad_get_model` and find **DRS spar** in `manifest.bodies`. Pass its ID, the document ID and current revision to `maccad_structural` with these additional arguments.
+
+```json
+{
+  "axis": "x",
+  "fixed": "min",
+  "forceN": [0, 0, -500],
+  "material": "aluminum",
+  "divisions": 24,
+  "image": true,
+  "field": "displacement"
+}
+```
+
+Expect `reactionN` near `[0, 0, 500]`. The response includes full-load `maxStressMPa`, `maxDisplacementMM`, `minSafetyFactor`, grid spacing in `pitchMM` and signed fractional `volumeError`. Use `detail: true` for world-space node positions and displacements in millimeters, zero-based cell connectivity, per-cell stresses, fixed nodes and loaded nodes.
+
+Choose `stress`, `displacement` or `safety` for the inline PNG. Set `azimuth` and `elevation` in degrees, `scale` for shape magnification and `fraction` from 0 to 1 for a partial-load image. These options affect only the image. Repeat the call with different fractions to build a sequence. Omit the image options for numerical comparisons. To supply material properties, set `material` to `custom` and pass `youngMPa`, `poisson` and `yieldMPa`.
 
 ## Measure and check interference
 
