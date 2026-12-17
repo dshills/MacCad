@@ -4,6 +4,8 @@
 
 [Download the 252 models for 0.16.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
+**In the local development build** · [Bellini Espresso Machine](#258-bellini-espresso-machine) brings together the new modeling tools. Use the same build to open examples **253–258**. The release archive above covers examples 1–252.
+
 **New in 0.16.0** · [Run Regent](#247-regent-automatic), explore [16 mechanisms](#248-solara-actuators), [build an indexer](#251-lyra-indexer) or [tune a spring](#252-vesta-spring-bench). [See what changed](../docs/whats-new.md#maccad-0160).
 
 **New in 0.15.0** · [Imperial Turret](#245-imperial-turret) indexes six stations. [Open its cartridge](#246-imperial-cartridge) to change all six toolholders at once. [Watch the film](videos/245-imperial.mp4) or [try the new workflows](../docs/whats-new.md#maccad-0150).
@@ -28,6 +30,8 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Route a hollow tube through space | [Lira Spatial Routes](#253-lira-spatial-routes) | [Twist a vane](../docs/solid-modeling.md#sweep-a-profile-along-a-3d-sketch) |
+| Shape a grip around two fixed ends | [Bellini Espresso Machine](#258-bellini-espresso-machine) | [Edit the drive path](../docs/sketching.md#draw-a-3d-sketch) |
 | Extend the curved edge of a canopy | [Zephyr Canopy](#254-zephyr-canopy) | [Sculpt a panel](../docs/solid-modeling.md#sculpt-a-panel-from-boundary-curves) |
 | Remove a crease between two patches | [Maris Continuity Study](#255-maris-continuity-study) | [Check the curvature comb](../docs/solid-modeling.md#compare-curvature-across-a-join) |
 | Move a hub with its rim | [Siena Diffuser](#256-siena-diffuser) | [Link two faces](../docs/inspection-and-exchange.md#rework-a-step-solid) |
@@ -3399,6 +3403,14 @@ Choose **Motion → Edit Motor Drive**. Reduce the speed from **50** to **25 rpm
 
 Recall **Twin indicators** and play the drive. At 0.6 seconds the 3 N spring force cannot overcome 4 N of dry friction. In **Motion → Edit Motor Drive → Stages**, select **Load carriage** and change **Spring · N/mm** from **2** to **3**. In **Simulate**, scrub to 3 seconds. The force rises from 20 to 30 N and the carriage stays at the 30 mm stop. Separate moving discs illustrate compression.
 
+### 253 Lira Spatial Routes
+
+[Open the routes](253%20Lira%20Spatial%20Routes.maccad) · [Draw a 3D sketch](../docs/sketching.md#draw-a-3d-sketch) · [Sweep and loft](../docs/solid-modeling.md#sweep-a-profile-along-a-3d-sketch)
+
+[![A hollow copper pipe, a twisted gold vane and a blue transition loft with two guide rails](screenshots/253-lira.webp)](screenshots/253-lira.webp)
+
+Recall **Flow** and return to Model. In History, select **Supply · 3D route** and choose **Edit Feature**. Set station 4 to **[52, 24, 57] mm** and apply. The copper elbow moves while both ends stay put. Edit **Twist vane** and reduce **Twist** from **125° to 60°**. The gold vane unwinds. The blue **Riser** keeps its [two rails and tilted sections](../docs/solid-modeling.md#loft-between-tilted-sections).
+
 ### 254 Zephyr Canopy
 
 [Open the canopy](254%20Zephyr%20Canopy.maccad) · [Sculpt a panel](../docs/solid-modeling.md#sculpt-a-panel-from-boundary-curves) · [Build through MCP](../docs/mcp.md#surface-design-through-mcp)
@@ -3430,3 +3442,21 @@ Recall **Siena** on a copy. Select **Move Face → Edit Feature** and change **O
 [![Verona’s raised brass lettering and engraved emerald scale](screenshots/257-verona.webp)](screenshots/257-verona.webp)
 
 Edit the first of the two **Wrap** features at the end of the history. Switch **Emboss** to **Deboss**, change **Depth** from **0.65** to **0.35 mm**, then choose **Preview** and **Apply**. The letters sink into the brass. The 71 recessed scale marks on the green band stay put.
+
+### 258 Bellini Espresso Machine
+
+[Open Bellini](258%20Bellini%20Espresso%20Machine.maccad) · [Shape the handle](../docs/sketching.md#draw-a-3d-sketch) · [Try the same edit through MCP](../docs/mcp.md#reshape-bellini-through-mcp)
+
+[![The Bellini espresso machine with an emerald jacket, raised brass collar, copper lines and a porcelain demitasse](screenshots/258-bellini.webp)](screenshots/258-bellini.webp)
+
+Recall **Torino** for the assembled machine, **Lungo** for the opposite side or **Officina** for the exploded view. Open **View → Exploded View…** to adjust the ten groups. The copper vessel stays in place while the jacket slides back.
+
+| Officina | Glass jacket | Section through the vessel |
+| --- | --- | --- |
+| [![The detached lid, boiler, pump and group head](screenshots/258-officina.webp)](screenshots/258-officina.webp) | [![Glass reveals the heat exchanger](screenshots/258-vetro.webp)](screenshots/258-vetro.webp) | [![Section at X = 2 mm](screenshots/258-section.webp)](screenshots/258-section.webp) |
+
+1. On a copy, return to Model. In History, edit **Walnut grip · Spine**. Raise station 3 from **Z = 138** to **145 mm**. The grip arches upward by 7 mm at that station while both ferrules stay in place.
+2. Select **Wrap** in History. Choose **Edit Feature** and change **Emboss** to **Deboss** with a depth of **0.55 mm**. The name now cuts into the collar. Undo to restore the raised letters.
+3. To reproduce the glass studies, recall **Torino**, return to Model and assign **Glass** to **Jacket**, **Left · fairing** and **Right · fairing**. Orbit to the right to see the heat exchanger. Add a section at **X = 2 mm** to look inside the vessel. These two images use temporary edits on a copy.
+
+Bellini is a design study with 232 editable bodies. Its pipes, vessel and fittings illustrate shape and placement. It has no pressure or thermal rating.

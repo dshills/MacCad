@@ -10,11 +10,13 @@ https://github.com/user-attachments/assets/cfeaac2a-ad04-444e-a570-036d2dfe3aab
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">252&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">258&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0160">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
+
+**In development** · [Open Bellini](Examples/README.md#258-bellini-espresso-machine) to trace the copper plumbing, reshape a grip and lift the espresso machine apart. [Run the same edits through MCP](docs/mcp.md#reshape-bellini-through-mcp). Examples 253–258 need the local build.
 
 ## One turn of the camshaft
 
@@ -37,7 +39,7 @@ https://github.com/user-attachments/assets/cfeaac2a-ad04-444e-a570-036d2dfe3aab
 
 ## Give your AI a CAD workbench
 
-MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [228 tools](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Preview the result in 3D before you apply it.
+MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [232 tools in the development build](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Preview the result in 3D before you apply it.
 
 Through [MCP](docs/mcp.md#run-regent-through-mcp), your AI can also [compare designs under load](docs/mechanical-design.md#rank-designs-across-operating-conditions), [simulate stock removal](docs/solid-modeling.md#simulate-stock-removal) and [direct a Studio movie](docs/inspection-and-exchange.md#animate-the-camera-and-exploded-groups).
 

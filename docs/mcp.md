@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load all 228 tools in MacCad 0.16.0. To help a client concentrate on a specific job, change only the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load all 232 tools in the development build (228 in MacCad 0.16.0). To help a client concentrate on a specific job, change only the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -33,6 +33,7 @@ Leave `args` as `["--mcp"]` to load all 228 tools in MacCad 0.16.0. To help a cl
 
 | Catalog | Use it to |
 | --- | --- |
+| `spatial` | Draw 3D routes, sweep, loft, sculpt and analyze surfaces, edit faces, wrap lettering and render the result |
 | `studies` | Find a driving dimension, run experiments, measure fit, preview edits, review changes, save and export results |
 | `inspect` | Open an existing model, pick geometry, trace dependencies, measure and check clearances |
 | `studio` | Set materials, lighting and saved views, render images and export motion |
@@ -2528,6 +2529,46 @@ Use `maccad_create_sketch_geometry` with a plane or support, a `boundaryFace` se
 On [Eclipse](../Examples/README.md#30-eclipse-aperture-stack), use the ID of **Upper linked outline** as `sketch`. Send a `replaceFaceBoundary` edit with all 25 projected IDs in `entities` and the **Base aperture plate** body's `start` cap as `face`. The order of the IDs is immaterial. Check the preview before Apply. Missing curves, extra openings, duplicate links and changes to the projected outline fail before the model changes.
 
 Send `detachProjections` with the same IDs to release the whole outline in one plan. After Apply the guide's [parameter exercise](sketching.md#replace-or-detach-a-linked-boundary) leaves the upper aperture unchanged.
+
+### Build a spatial sweep
+
+Use the full catalog or launch the development build with `--mcp --mcp-tools spatial`. Call `maccad_new_document`. Supply the open `document` and current `revision` alongside the fields in each example. These are individual tool calls. To check a result first, add `preview: true`. A preview leaves the revision unchanged. Use the committed response’s revision for the next edit.
+
+Call `maccad_sketch_3d` with the [Lira supply route](../Examples/README.md#253-lira-spatial-routes).
+
+```json
+{
+  "name": "Supply · 3D route",
+  "smooth": true,
+  "stations": [
+    {"point":[0,0,0]}, {"point":[25,0,0],"relation":"x","length":25},
+    {"point":[51,0,18]}, {"point":[52,18,55]}, {"point":[58,49,76]},
+    {"point":[89,72,80]}, {"point":[126,72,80]}
+  ]
+}
+```
+
+Read `stationsMM` and `sampledLengthMM`. A station accepts an XYZ `point`, optional Hermite `tangent` and an incoming chord `length` in millimeters. The `relation` values are `free`, `x`, `y`, `z`, `xy`, `xz`, `yz`, `parallel` and `perpendicular`. For an edit, supply the same `featureID` and the complete station list and settings.
+
+Call `maccad_spatial_loft` with the returned sketch feature ID in place of `PATH_ID`.
+
+```json
+{"name":"Water pipe","sources":["PATH_ID"],"profile":"circle","width":10,"wall":1.1}
+```
+
+Expect a `bodyID`, a separate sweep `featureID` and about **6,592 mm³** in `volumeMM3`. Use the body ID with `maccad_set_body` to give it the `copper` appearance. Use the sweep ID to replace its full definition. Replacing the sketch instead rebuilds the dependent tube.
+
+- For a vane, use `profile: "rectangle"`, `width: 17`, `height: 5`, `endScale: 0.65` and `twistDegrees: 125`. For a custom section use `profile: "polygon"` and a `polygon` array of XY pairs. Optional `up` is the initial transverse vector in XYZ.
+- For a [guided loft](solid-modeling.md#loft-between-tilted-sections), create matching planar sections with `closed: true` and `smooth: false`. Set `profile: "sections"`, list section IDs first in `sources`, append up to two smooth rail IDs and specify `railCount`. Leave `ruled` off when using rails.
+
+### Reshape Bellini through MCP
+
+Open a copy of [Bellini](../Examples/README.md#258-bellini-espresso-machine) with `maccad_open_document`. Read `manifest.features` from `maccad_get_model`.
+
+1. Find **Walnut grip · Spine**. Pass its ID as `featureID` to `maccad_sketch_3d` with these five station points in order, each in a `point` object as above. Use **[64, −99, 138]**, **[89, −99, 138]**, **[121, −99, 145]**, **[143, −99, 138]**, **[153, −99, 138]**. The third Z coordinate was **138**. Preview should report about **91.044 mm** of sampled length. Repeat without preview.
+2. Check the rebuilt handle with `maccad_spatial_loft`. Supply the **Walnut grip** feature ID, spine ID in `sources`, `profile: "circle"`, `width: 23.6`, `endScale: 1.19` and `preview: true`. Expect about **47,872 mm³**.
+3. Pass the **Wrap** feature ID, `mode: "deboss"` and `depth: 0.55` to `maccad_wrap`. The new inscription removes about **278.817 mm³** relative to the blank collar. Save the copy with `maccad_save_document`.
+4. Recall **Officina** with `maccad_saved_view` and its view ID. Use `maccad_export_image` with `subject: "studio"` and an absolute PNG path. For the [transparent study](../Examples/screenshots/258-vetro.webp), return to Model, use `maccad_set_body` on **Jacket** with both fairing IDs in `additionalBodies` and `appearance: "glass"`. Show Cinema at −36° azimuth, 18° elevation and `settings.explodedPercent` of zero.
 
 ### Surface design through MCP
 

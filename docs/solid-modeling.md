@@ -10,6 +10,8 @@ Press **⌘K** in the Solid workspace to find a command. For an existing part, s
 
 | Design task | Start here | Decide what moves or stays fixed |
 | --- | --- | --- |
+| Bend a tube or twist a blade | [Spatial Sweep & Loft](#sweep-a-profile-along-a-3d-sketch) | Define a [3D route](sketching.md#draw-a-3d-sketch) and choose the starting orientation. |
+| Join sections on inclined planes | [Loft sections](#loft-between-tilted-sections) | Match corners and optionally guide two edges. |
 | Sculpt a curved panel | [Surface](#sculpt-a-panel-from-boundary-curves) | Fill from the edges or move individual controls. Check the [curvature at each join](#compare-curvature-across-a-join). |
 | Raise lettering on a dial | [Wrap on Cylinder](#wrap-on-a-cylinder) | Use text or link a sketch, then raise or recess it. |
 | Reshape a solid without its sketches | [Edit faces](inspection-and-exchange.md#rework-a-step-solid) | Move a plane, link it to a guide face, or heal a group of openings. |
@@ -1680,6 +1682,31 @@ In **Blueprint**, the callout shows the chamfer dimensions on a visible bevel fa
 After Preview, **Pick Walls** shows the input solid. Escape restores the previous wall selection. If those walls and the other inputs match the preview, it is ready to apply immediately. If you finish picking with an invalid selection, MacCad shows the last valid solid and disables **Apply** until you correct the inputs.
 
 If an earlier edit makes a wall ineligible, choose **Replace Reference**. Keep the neutral face assigned, remove the unavailable wall, and choose an eligible replacement before previewing again.
+
+## Sweep a profile along a 3D sketch
+
+In [Lira Spatial Routes](../Examples/README.md#253-lira-spatial-routes), select **Twist vane** in History and choose **Edit Feature**. Change **Twist** to **60°**. Preview the gold vane and check its volume, then apply. The tip is still 65% of the root size.
+
+[![Lira's copper tube, twisted vane and tilted blue loft](../Examples/screenshots/253-lira.webp)](../Examples/253%20Lira%20Spatial%20Routes.maccad)
+
+To build your own, select an open [3D sketch](sketching.md#draw-a-3d-sketch) and choose **Model → Spatial Sweep & Loft…**. Pick a path and a profile.
+
+- **Circle** uses diameter. **Wall** of zero fills the section. For a tube, keep the wall smaller than the radius at the narrow end.
+- **Rectangle** uses width and height. **Polygon** takes 3–64 local XY corners in perimeter order. Leave out the repeated endpoint.
+- **End scale** changes profile size along the route. Rectangles and polygons can turn up to two revolutions in either direction. **Set start axis** aims the first local X direction across the path. Pick a vector that does not point along the spine.
+
+MacCad samples the route, carries the section frame along it and distributes scale and twist by the distance traveled. **Ruled between stations** connects successive sampled sections with straight spans. Preview tight turns and reduce the profile size if the inside folds back on itself.
+
+## Loft between tilted sections
+
+Edit **Riser** in [Lira](../Examples/README.md#253-lira-spatial-routes). Its three blue sections tilt away from the horizontal. Two smooth guides steer opposite corners between them.
+
+1. Draw 2–12 separate 3D sketches. For each one, turn **Smooth** off and **Close loop** on. Keep each loop planar. Use the same corner count, first corner and winding direction for every section.
+2. Choose **Model → Spatial Sweep & Loft… → Loft sections**. Use **Add section or rail** to list the sections in order.
+3. Optionally append one or two smooth open 3D sketches. Set **Trailing rails** to their count. Give each rail one station per section, coincident with the same corner each time. Use a different corner for the second rail.
+4. Preview and apply. Guided lofts use a smooth connection. The loft samples each guide at six intervals per span and blends the offsets across the section. When editing a guided corner, update its guide station to match.
+
+[Create routes and solids with MCP](mcp.md#build-a-spatial-sweep).
 
 ## Sculpt a panel from boundary curves
 

@@ -2,6 +2,17 @@
 
 [MacCad README](../README.md)
 
+## Draw a 3D sketch
+
+Open [Bellini](../Examples/README.md#258-bellini-espresso-machine) and edit **Walnut grip · Spine** in History. The white points mark stations. The orange point is the one you are editing. Set station 3 to **[121, −99, 145] mm**. Apply to see the handle bow upward between its ferrules.
+
+To make a route from scratch, choose **Model → 3D Sketch…** in the Solid workspace.
+
+1. Drag the background to orbit. Pick **XY**, **XZ** or **YZ** to move a station in that plane. Orbit again if you are looking across the plane edge-on. Enter XYZ below **Position** for precise placement in the component’s coordinates.
+2. Press **+** to insert a station after the selected one. The first station anchors the path. Each following station can constrain its incoming segment to an axis or plane. From station 3, **Parallel** and **Perpendicular** use the preceding segment. **Length** sets the straight chord between points. Check **Solved** for the resulting coordinates.
+3. Turn **Smooth** on for a cubic Hermite curve. **Set tangent** specifies the tangent vector at that point. With Smooth off, straight segments connect the stations. Use **Close loop** to join the ends without repeating the first point. A path takes 2–64 stations and a loop needs at least three.
+4. Choose **Apply**. Select a route to see its stations over the solid and use **Fit Selection** to center it. Reopen it from History to change the route and rebuild its [sweep or loft](solid-modeling.md#sweep-a-profile-along-a-3d-sketch).
+
 ## Choose a precision profile
 
 In MacCad 0.8.0, click **Sketch** and choose a plane. In 0.7.0, choose a plane and click **New Sketch**. Open **Precision tools** or press **⌘K** and search for the command. Enter a [named dimension](solid-modeling.md#dimensions-and-parameters) in place of a number when several features should change together.
