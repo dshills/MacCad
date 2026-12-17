@@ -875,6 +875,12 @@ public struct PartEvaluation: Sendable {
             default: break
             }
         }
+        // A spatial path stores its solved inputs in the feature itself.
+        // It has no solid output, but is still a reusable dependency.
+        if case .spatial(.path) = feature.parameters {
+            states[feature.id] = .valid
+            return true
+        }
         if case .sketch = feature.parameters {
             guard let solved = previous.sketches[feature.id] else { return false }
             sketches[feature.id] = solved

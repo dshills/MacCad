@@ -17,17 +17,20 @@
 #include <TopoDS_Solid.hxx>
 #include <TopoDS_Wire.hxx>
 #include <gp_Circ.hxx>
+#include <gp_Elips.hxx>
 
 using namespace maccad;
 
 // Sections use the authored vertex order as correspondence. Never auto-rotate
 // the seam: a rotation between consecutive profiles is intentional.
-MCGStatus mcg_spatial_loft(const MCGPoint *points, size_t count, size_t stride, int32_t circular,
+MCGStatus mcg_spatial_loft(const MCGPoint *points, size_t count, size_t stride, int32_t profile,
                            double boreWall, int32_t ruled, const char *seed, MCGShape **out) {
     if (!out) return status(MCG_INVALID_INPUT, "Missing loft output.");
     *out = nullptr;
-    if (!points || !seed || !*seed || stride < 3 || stride > 64 || count < 2 || count > 224 ||
-        (circular && stride != 3) || !std::isfinite(boreWall) || boreWall < 0 || (boreWall && !circular)) {
+    if (!points || !seed || !*seed || stride < 3 || stride > 64 || count < 2 || count > 280 ||
+        profile < 0 || profile > 3 || ((profile == 1 || profile == 2) && stride != 3) ||
+        (profile == 3 && stride != 4) || !std::isfinite(boreWall) || boreWall < 0 ||
+        (boreWall && profile != 1 && profile != 3)) {
         return status(MCG_INVALID_INPUT, "Invalid loft stations or wall.");
     }
     for (size_t i = 0; i < count * stride; ++i) {
@@ -43,16 +46,27 @@ MCGStatus mcg_spatial_loft(const MCGPoint *points, size_t count, size_t stride, 
                     const auto p = points[i*stride+j];
                     return gp_Pnt(p.x,p.y,p.z);
                 };
-                if (circular) {
+                if (profile == 1 || profile == 2) {
                     const gp_Vec x(at(0),at(1)), y(at(0),at(2));
                     const double radius = x.Magnitude()-inset;
                     if (radius <= 1.e-5 || x.Crossed(y).Magnitude() <= 1.e-12)
                         throw std::invalid_argument("The wall consumes a round section.");
-                    gp_Circ circle(gp_Ax2(at(0),gp_Dir(x.Crossed(y)),gp_Dir(x)),radius);
-                    loft.AddWire(BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(circle).Edge()).Wire());
+                    gp_Ax2 frame(at(0),gp_Dir(x.Crossed(y)),gp_Dir(x));
+                    auto edge = profile == 1 ? BRepBuilderAPI_MakeEdge(gp_Circ(frame,radius)).Edge()
+                                             : BRepBuilderAPI_MakeEdge(gp_Elips(frame,radius,y.Magnitude())).Edge();
+                    loft.AddWire(BRepBuilderAPI_MakeWire(edge).Wire());
                 } else {
                     BRepBuilderAPI_MakePolygon poly;
-                    for (size_t j=0; j<stride; ++j) poly.Add(at(j));
+                    for (size_t j=0; j<stride; ++j) {
+                        auto point = at(j);
+                        if (profile == 3 && inset > 0) {
+                            const gp_Vec u(point,at((j+1)%4)), v(point,at((j+3)%4));
+                            if (std::min(u.Magnitude(),v.Magnitude()) <= inset*2)
+                                throw std::invalid_argument("The wall closes a rectangular section.");
+                            point.Translate((u.Normalized()+v.Normalized()) * inset);
+                        }
+                        poly.Add(point);
+                    }
                     poly.Close();
                     if (!poly.IsDone() || shapeCount(poly.Wire(),TopAbs_EDGE)!=int(stride))
                         throw std::invalid_argument("The profile contains a collapsed edge.");
@@ -80,7 +94,7 @@ MCGStatus mcg_spatial_loft(const MCGPoint *points, size_t count, size_t stride, 
         body->solid=solid;
         body->remember(props);
         const std::string key=std::string("spatial/")+seed+"/"+std::to_string(stride)+"/"+
-            std::to_string(circular)+"/"+std::to_string(boreWall>0)+"/"+std::to_string(ruled?count:0);
+            std::to_string(profile)+"/"+std::to_string(boreWall>0)+"/"+std::to_string(ruled?count:0);
         tagImportedShape(*body,reinterpret_cast<const uint8_t *>(key.data()),key.size());
         *out=body.release();
         return status();

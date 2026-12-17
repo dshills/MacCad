@@ -88,12 +88,18 @@ extension SpatialSketchTests {
         try await append([source,tube], to:history)
         let original = try XCTUnwrap(history.current.versions.values.first)
         XCTAssertEqual(original.scene.properties.volume,180 * .pi,accuracy:1e-4)
+        var unrelated = history.current.package
+        let other = Feature(.spatial(.path(path)), inputs:[])
+        unrelated.manifest.features.append(other)
+        let addition = try await history.prepare(unrelated,editing:other.id)
+        XCTAssertTrue(addition.result.versions[original.version]?.scene.solid === original.scene.solid)
         path.stations[1].length = 40
         var package = history.current.package
         package.manifest.features[0].parameters = .spatial(.path(path))
         let edit = try await history.prepare(package, editing:source.id)
         let proposed = try XCTUnwrap(edit.result.versions.values.first)
         XCTAssertEqual(original.id, proposed.id)
+        XCTAssertFalse(proposed.scene.solid === original.scene.solid)
         XCTAssertEqual(proposed.scene.properties.volume,360 * .pi,accuracy:1e-4)
         XCTAssertEqual(history.current.versions.values.first?.scene.properties.volume, original.scene.properties.volume)
         try history.commit(edit)
@@ -203,5 +209,68 @@ extension SpatialSketchTests {
             _ = try await service.spatialLoft(pipe,paths:[crossed],id:CADID())
             XCTFail("Self-intersecting tube was accepted")
         } catch is GeometryFailure {}
+    }
+}
+
+extension SpatialSketchTests {
+    func testVariableSectionsPreserveIntermediateTwistAndNeckSize() throws {
+        let path = SpatialSketch([.init(.zero),.init([0,0,100])],smooth:false)
+        var sweep = SpatialLoft(profile:.rectangle,width:20,height:12,wall:1,controls:[
+            .init(fraction:0.4,scale:0.5,twistDegrees:180),.init(fraction:0.7,scale:1.2,twistDegrees:-90)
+        ])
+        let sections = try sweep.sections([path])
+        let neck = try XCTUnwrap(sections.first { abs($0[0].z-40)<1e-6 })
+        XCTAssertEqual(simd_distance(neck[0],[5,3,40]),0,accuracy:1e-8)
+        let reverse = try XCTUnwrap(sections.first { abs($0[0].z-70)<1e-6 })
+        XCTAssertEqual(simd_distance(reverse[0],[-7.2,12,70]),0,accuracy:1e-8)
+        sweep.wall = 3
+        XCTAssertThrowsError(try sweep.sections([path]))
+        sweep.wall = 1
+        sweep.controls?.reverse()
+        XCTAssertThrowsError(try sweep.sections([path]))
+        sweep.controls = nil
+        sweep.up = [0,0,1]; sweep.fixedUp = true
+        XCTAssertThrowsError(try sweep.sections([path]))
+    }
+
+    func testHollowRectangularDuctEllipseAndLinkedProfileVolumes() async throws {
+        let spine = SpatialSketch([.init(.zero),.init([0,0,50])],smooth:false)
+        let triangle = SpatialSketch([.init([5,2,1]),.init([5,14,1]),.init([5,2,9])],smooth:false,closed:true)
+        let service = geometry
+        for (design,expected) in [(SpatialLoft(profile:.rectangle,width:12,height:8,wall:1),1800.0),
+                                  (SpatialLoft(profile:.ellipse,width:12,height:8),1200 * Double.pi),
+                                  (SpatialLoft(profile:.sketch),2400.0)] {
+            let paths = design.profile == .sketch ? [spine,triangle] : [spine]
+            let body = try await service.spatialLoft(design,paths:paths,id:CADID())
+            let props = try await service.properties(of:body)
+            assertSolid(props,volume:expected,volumeAccuracy:0.01)
+        }
+    }
+
+    func testUnequalCornerMatchingAndIndependentFourRailLoft() async throws {
+        let bottom = SpatialSketch([.init([-10,-10,0]),.init([10,-10,0]),.init([10,10,0]),.init([-10,10,0])],smooth:false,closed:true)
+        let top = SpatialSketch([.init([-8,7,40]),.init([8,7,40]),.init([0,-9,40])],smooth:false,closed:true)
+        let transition = SpatialLoft(profile:.sections,matchCorners:true)
+        let matched = try transition.sections([bottom,top])
+        XCTAssertEqual(matched.map(\.count),[6,6])
+        let service = geometry
+        let body = try await service.spatialLoft(transition,paths:[bottom,top],id:CADID())
+        let props = try await service.properties(of:body)
+        XCTAssertGreaterThan(props.volume,4000)
+        var elevated = bottom
+        for i in elevated.stations.indices { elevated.stations[i].point.z = 50 }
+        let guides = (0..<4).map { i in
+            SpatialSketch([.init(bottom.stations[i].point,tangent:[Double(i),Double(-i),50]),elevated.stations[i]])
+        }
+        let loft = SpatialLoft(profile:.sections,railCount:4)
+        let paths = [bottom,elevated]+guides
+        let rings = try loft.sections(paths)
+        for i in 0..<4 {
+            let curve = try guides[i].samples(subdivisions:6)
+            XCTAssertEqual(simd_distance(rings[3][i],curve[3]),0,accuracy:1e-8)
+        }
+        let guided = try await service.spatialLoft(loft,paths:paths,id:CADID())
+        let volume = try await service.properties(of:guided).volume
+        XCTAssertGreaterThan(volume,15000)
     }
 }
