@@ -1814,7 +1814,39 @@ Open [Mugello](../Examples/README.md#272-mugello-rear-wing) and edit **Overhangi
 
 To extend the lip, reopen the unchanged flap. In **Extend**, choose **V end**, set the fraction to **0.1**, then click **Grow** and **Preview**. The final span continues 10% beyond its original parameter range and wraps farther forward. Existing geometry stays put. The coordinates along the extended axis are rescaled to 0–1. Use a full edge on the chosen side. Cancel after this experiment to retain the original fit.
 
-To recreate the red center strip, edit **Left plane**, set **Other face** to **Right plane**, choose **Curvature**, set **Reach** to **0.3287671** and choose **New from rims**. Preview the new bridge, then cancel to avoid duplicating **Curvature bridge**. **Tangent** matches the rim directions. **Curvature** also matches the bend. **Stitch** combines coincident rims with matching derivatives, weights, depth and U degree (at least 2). All three join the first high-U rim to the second low-U rim. Use full U ranges and matching V basis and trims in one component. Applying creates a separate editable copy. The two source bodies stay in place and later edits to them do not change the result.
+To recreate the red center strip, edit **Left plane**, set **Other face** to **Right plane**, choose **Curvature**, set **Reach** to **0.3287671** and choose **New from rims**. Preview the new bridge, then cancel to avoid duplicating **Curvature bridge**. **Tangent** matches the rim directions. **Curvature** also matches the bend. **Stitch** combines coincident rims with matching derivatives, weights, depth and U degree (at least 2). By default the first U end meets the second U start. For other orientations, [choose each rim](#blend-across-different-axes) in the same component. Applying creates a separate editable copy. The two source bodies stay in place and later edits to them do not change the result.
+
+### Trim a blade at an intersection
+
+Open a copy of [274 Lesmo Aero Cascade](../Examples/README.md#274-lesmo-aero-cascade). Recall **Cascade** to see the three curved blades. Each hidden cutting surface crosses its blade along a gold leading edge.
+
+[![Three blades with curved gold edges between vented endplates](../Examples/screenshots/274-cascade.webp)](../Examples/screenshots/274-lesmo.webp)
+
+1. Return to Model. In History, edit **Blade 1**. Scroll down in **Freeform** to **Kept region**. **Preview** shows the current wall, about **22,652 mm³**. Choose **Back to editing**.
+2. Set the sliders under the cage near **U 0.50, V 0.05**. Click **Keep at probe**, then **Preview**. The slender piece on the opposite side of the gold edge occupies about **10,082 mm³**. The gold piping is a separate solid.
+3. To recreate the cut, choose **Back to editing → Remove trim**. Select **Cutter 1** under **Other face**, then **Intersect**. A pink curve traces the crossing. Put the probe near **U 0.50, V 0.80**, select **Trim at probe** and preview again. Apply to store the retained region, or cancel to leave the example unchanged.
+
+Use a NURBS wall as the target. Its cutter can be a NURBS face without a region trim or one bicubic Bézier patch. The bounded cutter must cross the entire face or form a closed loop. A tangency, a partial crossing or a probe directly on the cut cannot choose a unique region. Move the probe well inside the desired piece.
+
+MacCad copies the cutting face into the feature. Subsequent edits to the target recompute the split and retain the connected region containing the stored U,V point. To pick up edits to the original cutter, select it again and use **Replace trim**. Projection and intersection follow the retained face. The cage, curvature comb, probe, maps and zebra stripes still show the supporting surface. Use **Preview** to check the actual thickened solid.
+
+### Blend across different axes
+
+In Lesmo, edit **Splitter lip** and select **Splitter deck** under **Other face**. Choose **Curvature**, **From V end** and **To U start**. Disable **Equal**. Enter **0.42** for the first reach and **0.35** for the second. Choose **New from rims → Preview**. The gold **G2 reveal** already occupies this gap, so cancel after comparing the preview.
+
+The two ends can use different reaches from **0.001 to 10**. Larger values carry the tangent farther into the blend. Use **Reverse second rim** if the corners pair in the wrong order. Check the normals and reduce the reach if the preview folds. Either U or V start or end can serve as a rim. Use full ranges across the rims and matching degrees and trims along them. MacCad refines compatible knot sequences up to 32 controls per axis. Remove region trims before joining entire rims.
+
+#### Repeat in MCP
+
+Use the full or spatial catalog. Call `maccad_surface` with the open document, current revision and **Blade 1** feature ID. Include `preview: true` when testing these edits. The result reports `volumeMM3`.
+
+| Operation | Additional arguments |
+| --- | --- |
+| Keep the offcut | `"keepUV": [0.5, 0.05]` |
+| Restore the full blade and inspect the cut | `"clearRegion": true, "intersect": "<Cutter 1 ID>"` |
+| Copy the cutter and keep the wider part | `"trimBy": "<Cutter 1 ID>", "keepUV": [0.5, 0.8]` |
+
+For the blend, change the source to **Splitter lip**. Include `"join": {"featureID": "<Splitter deck ID>", "kind": "curvature", "fromEdge": "vEnd", "toEdge": "uStart", "reach": 0.42, "endReach": 0.35}`. The preview matches **G2 reveal** at about **5,626 mm³**. Add `"reverse": true` inside `join` to reverse the second rim. [Run the complete exercise on a disposable copy](../Scripts/verify-lesmo.py).
 
 ### Sculpt a surface and inspect its bends
 
