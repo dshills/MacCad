@@ -78,10 +78,21 @@ func enumPicker<V: Hashable & CaseIterable & RawRepresentable>(_ title: String, 
 struct ErrorBanner: View {
     let message: String
     var icon = "exclamationmark.circle", tint: Color = .red, prefix = "", accessibilityID: String? = nil
+    var helpTopic: String?
 
     var body: some View {
         let label = Label(prefix + message, systemImage: icon).foregroundStyle(tint).fixedSize(horizontal: false, vertical: true)
         if let accessibilityID { label.accessibilityIdentifier(accessibilityID) } else { label }
+        if let helpTopic, let article = LearningHelp.article(helpTopic), let hint = LearningHelp.suggestion(article, for: message) {
+            DisclosureGroup("What can I try?") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(hint).fixedSize(horizontal: false, vertical: true)
+                    Button(article.title) {
+                        NotificationCenter.default.post(name: .learningHelpRequested, object: helpTopic)
+                    }.buttonStyle(.link)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+            }.font(.callout)
+        }
     }
 }
 
@@ -559,7 +570,8 @@ struct WorkspaceView: View {
         document.viewportSection != nil && !document.editing && !document.showsSketchCanvas
             && document.measurementMode == nil && !document.visibleGeometry.isEmpty
     }
-    @State private var tutorialDismissed = false
+    @State private var startedTutorial = false
+    @ObservedObject private var tours = LearningTours.shared
     @State private var featureName = ""
     @State private var bodyRename = BodyRenameDraft()
     @FocusState private var renameFocus: RenameField?
@@ -594,16 +606,19 @@ struct WorkspaceView: View {
                 actions
                 Divider()
             }
-            if startsTutorial, !tutorialDismissed {
-                GettingStartedTutorial(document: document) { tutorialDismissed = true }
-                Divider()
-            }
+            GettingStartedTutorial(document: document)
             if let insertion = document.featureInsertion {
                 insertionBar(anchor: insertion.anchor, continuingBody: insertion.continuingBody)
                 Divider()
             }
             GeometryReader { geometry in
                 workspaceColumns(width: geometry.size.width)
+            }
+        }
+        .onAppear {
+            if startsTutorial, !startedTutorial {
+                startedTutorial = true
+                if tours.content(in: document) == nil { tours.start(.firstPart, in: document) }
             }
         }
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { contentWidth = $0 }
@@ -825,7 +840,7 @@ struct WorkspaceView: View {
             viewport.frame(minWidth: 365, maxWidth: .infinity, maxHeight: .infinity)
                 .onGeometryChange(for: CGSize.self, of: { $0.size }, action: document.resizeModelCanvas)
                 .overlay(alignment: .bottom) {
-                    if let motion = document.playbackDrive { DriveTransport(document: document, motion: motion) }
+                    if let motion = document.playbackDrive { DriveTransport(document: document, motion: motion).overlay { spotlight("Motion") } }
                 }
             if right && !compact {
                 ledger.frame(minWidth: 300, idealWidth: wide ? 420 : 320, maxWidth: wide ? 460 : 360)
@@ -867,6 +882,7 @@ struct WorkspaceView: View {
         VStack(spacing: 0) {
             HStack {
                 Text("Navigator").font(.headline)
+                    .overlay { spotlight("Navigator", alternative: "History") }
                 Spacer()
                 Button("Parameters", systemImage: "function", action: document.beginParameterEditing)
                     .disabled(!document.canEditParameters).help("Parameters")
@@ -896,6 +912,7 @@ struct WorkspaceView: View {
                 ScrollView {
                     StudioPanel(document: document, export: { chooseImageExport(.studio) })
                     Button("Saved Views", systemImage: "bookmark", action: document.showSavedCameraViews)
+                        .overlay { spotlight("Saved Views") }
                         .disabled(!document.canManageSavedCameraViews)
                         .popover(isPresented: $document.showsSavedCameraViews) { SavedCameraViews(document: document) }
                     if let error = document.error { ErrorBanner(message: error).padding() }
@@ -1054,6 +1071,16 @@ struct WorkspaceView: View {
         }.padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
     }
 
+    private func spotlight(_ target: String, alternative: String? = nil) -> some View {
+        let active = tours.target(in: document)
+        return RoundedRectangle(cornerRadius: 7)
+            .strokeBorder(Color.accentColor, lineWidth: 2)
+            .padding(-3)
+            .opacity(active != nil && (active == target || active == alternative) ? 1 : 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
     private var workspaceModes: some View {
         let studio = document.effectiveStudioSettings != nil
         let inspect = !studio && (document.blueprintSplit != nil || document.viewportSection != nil)
@@ -1087,6 +1114,7 @@ struct WorkspaceView: View {
     private func modeLabel(_ title: String, _ symbol: String, _ active: Bool) -> some View {
         Label(title, systemImage: symbol).padding(.horizontal, 10).padding(.vertical, 6)
             .background(active ? Color.accentColor.opacity(0.34) : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .overlay { spotlight(title) }
             .contentShape(Rectangle()).accessibilityAddTraits(active ? .isSelected : [])
     }
 
@@ -1146,7 +1174,9 @@ struct WorkspaceView: View {
                     .fixedSize().disabled(!document.canStartFeature)
                     .modifier(CompactToolLabel(compact: contentWidth < 970))
                     .help("Sketch on a face or choose a plane")
+                    .overlay { spotlight("Sketch") }
                     SolidOperationToolButton(tool: .extrude, document: document)
+                        .overlay { spotlight("Extrude") }
                     Button("Hole", systemImage: "circle.circle") { document.beginCommand(.hole) }.disabled(!document.canBegin(.hole)).help("Select one planar face to place a hole")
                         .modifier(CompactToolLabel(compact: contentWidth < 970))
                     SolidOperationToolButton(tool: .fillet, document: document)
@@ -1177,6 +1207,7 @@ struct WorkspaceView: View {
                             Button(kind.rawValue) { document.beginCommand(kind) }.disabled(!document.canBegin(kind))
                         }
                     }.fixedSize()
+                    .overlay { spotlight("Modify") }
                     Button {
                         if document.measurementMode == nil { document.measure() } else { document.finishMeasurement() }
                     } label: { Label("Measure", systemImage: "ruler").foregroundStyle(document.measurementMode == nil ? Color.primary : style.linear) }
@@ -1188,21 +1219,22 @@ struct WorkspaceView: View {
                     if compactTools {
                         if !document.editing && document.effectiveStudioSettings == nil &&
                             document.viewportSection == nil && document.blueprintSplit == nil {
-                            MotionControls(document: document)
+                            MotionControls(document: document).overlay { spotlight("Motion") }
                         }
-                        viewsMenu
+                        viewsMenu.overlay { spotlight("Saved Views") }
                         Button("Fit", action: document.fit)
                     } else if document.effectiveStudioSettings == nil && document.viewportSection == nil && document.blueprintSplit == nil {
                         Button("Saved Views", systemImage: "bookmark", action: document.showSavedCameraViews)
+                            .overlay { spotlight("Saved Views") }
                             .fixedSize().disabled(!document.canManageSavedCameraViews)
                             .popover(isPresented: $document.showsSavedCameraViews) { SavedCameraViews(document: document) }
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 8) {
-                                if !document.editing { MotionControls(document: document) }
+                                if !document.editing { MotionControls(document: document).overlay { spotlight("Motion") } }
                                 solidViewControls
                             }.fixedSize()
                             HStack(spacing: 6) {
-                                if !document.editing { MotionControls(document: document) }
+                                if !document.editing { MotionControls(document: document).overlay { spotlight("Motion") } }
                                 viewsMenu
                                 Button("Fit", action: document.fit)
                             }.fixedSize()
@@ -1325,7 +1357,7 @@ struct WorkspaceView: View {
         } else if let motorID = document.motorEditorID {
             MotorEditor(document: document).id(motorID)
         } else if document.suspensionOpen {
-            SuspensionInspector(document: document)
+            SuspensionInspector(document: document).overlay { spotlight("Suspension") }
         } else if let motionEditorID = document.assemblyMotionEditorID {
             if let playback = document.jointPlayback {
                 JointPlaybackInspector(document: document, playback: playback).id(motionEditorID)
@@ -1367,6 +1399,7 @@ struct WorkspaceView: View {
             let showsSketchInspector = projection == nil && (!document.hasSketchPreviewCommand || document.isReviewingSketchClosingEdge)
             ZStack(alignment: .topLeading) {
                 SketchInspector(document: document, tools: document.sketchTools, session: session, planeOffsetFocus: offsetFocus).id(session.id)
+                    .overlay { spotlight("Precision") }
                     .opacity(showsSketchInspector ? 1 : 0).allowsHitTesting(showsSketchInspector)
                     .disabled(!showsSketchInspector || document.sketchProjectionVisit != nil).accessibilityHidden(!showsSketchInspector)
                 if let projection { SketchEdgeProjectionInspector(document: document, projection: projection, style: style) }
@@ -4377,9 +4410,13 @@ private struct ModelingInspectorView: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(document.editingGear == nil ? command.kind.rawValue : "Edit Gear")
-                            .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                            .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
+                        HStack {
+                            Text(document.editingGear == nil ? command.kind.rawValue : "Edit Gear")
+                                .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                                .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
+                            Spacer(minLength: 2)
+                            LearningHelpButton(LearningHelp.topic(for: command.kind))
+                        }
                         if document.editingGear != nil, let name = command.name {
                             Text(name).foregroundStyle(.secondary)
                         }
@@ -4495,7 +4532,8 @@ private struct ModelingInspectorView: View {
             if let error = document.error ?? document.inputIssue?.message,
                !(command.kind == .spurGear && document.inputIssue?.fields.first == .gearSpokeCount && gearSections.contains(.web)) {
                 ErrorBanner(message: error, icon: "exclamationmark.circle.fill",
-                            tint: contrast == .increased ? Color.primary : Color.red, prefix: "Error: ", accessibilityID: "command-error")
+                            tint: contrast == .increased ? Color.primary : Color.red, prefix: "Error: ", accessibilityID: "command-error",
+                            helpTopic: LearningHelp.topic(for: command.kind))
             }
             let tangentCount = document.missingTangentEdgeCount
             if tangentCount > 0 {

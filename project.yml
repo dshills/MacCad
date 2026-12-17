@@ -85,6 +85,8 @@ targets:
     info:
       path: Config/Info.plist
       properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleDocumentTypes:
           - CFBundleTypeName: MacCad Part
             CFBundleTypeIconFile: AppIcon.icns
@@ -103,6 +105,14 @@ targets:
             UTTypeConformsTo: [com.apple.package, public.content]
             UTTypeTagSpecification:
               public.filename-extension: [maccad]
+          - UTTypeIdentifier: org.maccad.part-library-pack
+            UTTypeDescription: MacCad Part Library Pack
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [maccadlib]
+          - UTTypeIdentifier: org.maccad.part-library-entry
+            UTTypeDescription: MacCad Saved Part Reference
+            UTTypeConformsTo: [public.data]
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: org.maccad.step-exchange
             UTTypeDescription: STEP Model
@@ -120,8 +130,8 @@ targets:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: org.maccad.app
-        MARKETING_VERSION: "0.19.0"
-        CURRENT_PROJECT_VERSION: "22"
+        MARKETING_VERSION: "0.20.0"
+        CURRENT_PROJECT_VERSION: "23"
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.graphics-design
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
         SWIFT_INCLUDE_PATHS: ['$(MACCAD_GEOMETRY_HEADERS)']
@@ -136,6 +146,13 @@ targets:
           - "$(BUILT_PRODUCTS_DIR)/libMacCadGeometry.dylib"
         outputFiles:
           - "$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/libMacCadGeometry.dylib"
+        basedOnDependencyAnalysis: false
+      - name: Bundle offline examples and Help
+        script: |
+          set -eu
+          resources="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+          python3 "$SRCROOT/Scripts/build-learning-gallery.py" "$resources/LearningGallery"
+          "$SRCROOT/Scripts/embed-help-media.sh" "$resources/HelpMedia"
         basedOnDependencyAnalysis: false
   MacCadTests:
     type: bundle.unit-test

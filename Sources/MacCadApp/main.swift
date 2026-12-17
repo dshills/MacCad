@@ -90,6 +90,7 @@ final class MacCadWindow: NSWindow, NSDraggingDestination {
         if event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1b}",
            event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
            attachedSheet == nil, let document = sceneDocument {
+            if LearningTours.shared.dismiss(in: document) { return }
             if document.canInspectTimelineChange, document.timelineBuildStory.dismiss() { return }
             if document.sketch != nil || document.command != nil || document.modelingPlan?.isActive == true
                 || document.isPreparingBodyGroupMove || (document.confirmation?.bodyGroupMoveCount ?? 0) > 0
@@ -148,6 +149,13 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     private var modelingWorkflowsPanel: NSPanel?
     private(set) var dependencyInspectorPanel: NSPanel?
     private(set) var dependencyBrowser: DependencyInspectorBrowser?
+    var currentHelpArticle: LearningHelpArticle {
+        if drawingPanel?.isKeyWindow == true, let topic = LearningHelp.article("drawing") { return topic }
+        if assemblyDrawingPanel?.isKeyWindow == true, let topic = LearningHelp.article("assembly-drawing") { return topic }
+        if explodedDrawingPanel?.isKeyWindow == true, let topic = LearningHelp.article("exploded") { return topic }
+        return LearningHelp.context(sceneDocument)
+    }
+
     var activeDocumentPanel: NSPanel? {
         [drawingPanel, assemblyDrawingPanel, explodedDrawingPanel, partsListPanel, modelingWorkflowsPanel, dependencyInspectorPanel]
             .compactMap { $0 }.first { $0 === NSApp.keyWindow }
@@ -354,6 +362,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         partsListPanel?.close()
         modelingWorkflowsPanel?.close()
         dependencyInspectorPanel?.close()
+        LearningTours.shared.remove(in: sceneDocument)
         sceneDocument.cancelOperations()
         didClose?()
     }
@@ -553,6 +562,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private var windows: [DocumentWindow] = []
     private let documentTabIdentifier = "org.maccad.part." + UUID().uuidString
+    private(set) lazy var learning = LearningCenter(application: self)
     private var workspaceSettings: WorkspaceSettingsController?
     private var quitting = false
     private var opening: [URL: (location: NativeDocumentLocation, window: DocumentWindow)] = [:]
@@ -616,6 +626,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationDidFinishLaunching(_ notification: Notification) {
         WorkspaceTheme.current.applyAppearance()
         buildMenus()
+        NotificationCenter.default.addObserver(self, selector: #selector(requestHelp(_:)),
+                                               name: .learningHelpRequested, object: nil)
         if let output = mcpOutput {
             let tools = MacCadMCP(application: self)
             MCPServer(tools: MacCadMCP.catalog(mcpToolsets), invoke: tools.call).start(output: output) { [weak self] in
@@ -649,9 +661,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             return
         }
+        let firstLaunch = windows.isEmpty && NSClassFromString("XCTestCase") == nil && LearningCenter.shouldWelcome()
         if windows.isEmpty { _ = createWindow() }
         NSApp.activate(ignoringOtherApps: true)
-        Task { await self.presentRecovery(automatically: true) }
+        Task { await self.presentRecovery(automatically: true, welcome: firstLaunch) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -808,7 +821,53 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard !quitting, let title = sender.representedObject as? String, let template = PartTemplate(rawValue: title) else { return }
         createWindow(templateName: title).sceneDocument.openTemplate(template)
     }
-    @objc private func startTutorial() { if !quitting { _ = createWindow(startsTutorial: true) } }
+    @objc private func startTutorial() { if !quitting { learning.begin(tour: .firstPart) } }
+    @objc private func showWelcome() { learning.show(.welcome) }
+    @objc private func showTours() { learning.show(.tours) }
+    @objc private func showGallery() { learning.show(.gallery) }
+    @objc private func showHelpCenter() { learning.show(.help) }
+    @objc private func explainCurrentTool() {
+        learning.show(.help, article: current?.currentHelpArticle.id ?? LearningHelp.context(nil).id)
+    }
+    @objc private func requestHelp(_ note: Notification) {
+        guard !quitting, let id = note.object as? String else { return }
+        learning.show(.help, article: id)
+    }
+
+    func startDesigning() {
+        learning.close()
+        if windows.isEmpty && !quitting { _ = createWindow() }
+    }
+
+    /// Start in a fresh, independent document. Resume prefers the live practice
+    /// copy so any edits made while the guide was hidden remain in place.
+    func openLearning(tour requested: LearningTour? = nil, example: LearningExample? = nil,
+                      teach: Bool = false, resume: Bool = false) async throws -> DocumentWindow {
+        guard !quitting else { throw MCPFailure("MacCad is closing.") }
+        let tours = LearningTours.shared
+        let tour = requested ?? (teach ? LearningTour.allCases.first { $0.exampleNumber == example?.id } : nil)
+        if resume, let tour, let existing = windows.last(where: { tours.canResume(tour, in: $0.sceneDocument) }) {
+            try tours.control("resume", in: existing.sceneDocument)
+            if !Self.backgroundTests { existing.focusDocument() }
+            return existing
+        }
+        let model = example ?? tour?.exampleNumber.flatMap { LearningGallery.shared.example($0) }
+        guard model != nil || tour == .firstPart else { throw MCPFailure("This example is unavailable.") }
+        let controller = createWindow(templateName: model?.title ?? "Tutorial Plate")
+        let document = controller.sceneDocument
+        if let model {
+            await document.openLearningExample(model).value
+            guard windows.contains(where: { $0 === controller }) else { throw MCPFailure("Practice window closed.") }
+            if let error = document.error {
+                controller.window?.close()
+                throw MCPFailure(error)
+            }
+        }
+        if let tour { tours.start(tour, in: document, resume: resume) }
+        else if teach, let model { tours.exercise(model, in: document) }
+        return controller
+    }
+
     @objc private func openFilePanel() {
         if !quitting, let url = chooseOpenURL(types: [.macCadPart] + stepFileTypes, treatsPackagesAsDirectories: false) { openFile(at: url) }
     }
@@ -917,6 +976,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func closeDocument() {
+        if learning.window?.isKeyWindow == true { learning.close(); return }
         if let window = workspaceSettings?.window, window.isKeyWindow {
             window.performClose(nil)
             return
@@ -1013,9 +1073,17 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return document.openPart(url, replacing: true)
     }
 
-    private func presentRecovery(automatically: Bool) async {
+    private func presentRecovery(automatically: Bool, welcome: Bool = false) async {
         guard !quitting else { return }
         let offers = await RecoveryStore.offers(in: documentRecoveryRoot)
+        if welcome, !quitting, offers.isEmpty, windows.count == 1, let document = windows.first?.sceneDocument,
+           document.url == nil, !document.dirty, document.canStartFeature, learning.window == nil {
+            // First launch is a one-time invitation. The user can explicitly opt back in.
+            if UserDefaults.standard.object(forKey: LearningCenter.launchKey) == nil {
+                UserDefaults.standard.set(false, forKey: LearningCenter.launchKey)
+            }
+            showWelcome()
+        }
         guard !quitting, !automatically || !offers.isEmpty else { return }
         guard !offers.isEmpty else {
             NSAlert.configured("No documents to recover.", buttons: [.init("OK")]).runModal()
@@ -1461,7 +1529,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let doc = current?.sceneDocument
         switch menuItem.action {
         case #selector(closeDocument):
-            if workspaceSettings?.window?.isKeyWindow == true { return true }
+            if learning.window?.isKeyWindow == true || workspaceSettings?.window?.isKeyWindow == true { return true }
             if libraryHasFocus { return partLibraryWindow.canClose }
             if let panel = current?.activeDocumentPanel { return panel.attachedSheet == nil }
             return closeTarget?.canRequestClose == true
@@ -1734,6 +1802,12 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add("Merge All Windows", #selector(NSWindow.mergeAllWindows(_:)), target: nil, to: windowMenu)
         NSApp.windowsMenu = windowMenu
         let help = menu("Help")
+        add("MacCad Help Center", #selector(showHelpCenter), key: "?", to: help)
+        add("Help for Current Tool", #selector(explainCurrentTool), key: "\u{F704}", modifiers: [], to: help)
+        help.addItem(.separator())
+        add("Welcome to MacCad", #selector(showWelcome), to: help)
+        add("Guided Tours", #selector(showTours), to: help)
+        add("Example Gallery", #selector(showGallery), to: help)
         add("Start MacCad Tutorial", #selector(startTutorial), to: help)
         NSApp.helpMenu = help
         NSApp.mainMenu = main

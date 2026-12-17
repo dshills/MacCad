@@ -5115,7 +5115,12 @@ final class SceneDocument: ObservableObject {
         openCopy(requiringValidFeatures: true) { [geometry] in try await template.makePackage(using: geometry) }
     }
 
-    private func openCopy(claim: RecoveryStore.Claim? = nil, requiringValidFeatures: Bool = false,
+    func openLearningExample(_ example: LearningExample) -> Task<Void, Never> {
+        // Untitled and clean until the first edit. Save always asks for a destination.
+        openCopy(clean: true) { try await NativePackage.load(LearningGallery.shared.modelURL(example)).package }
+    }
+
+    private func openCopy(claim: RecoveryStore.Claim? = nil, requiringValidFeatures: Bool = false, clean: Bool = false,
                           source: @escaping () async throws -> PartPackage) -> Task<Void, Never> {
         if configurationArchiveRequest != nil { cancelExport() }
         if manufacturingChecksEditorID != nil { cancelManufacturingChecks() }
@@ -5129,6 +5134,7 @@ final class SceneDocument: ObservableObject {
             }
             if document.productConfigurationEditorID != nil || document.sketchSubEditor != nil { document.closeEditor() }
             document.recoveryClaim = claim; document.history.open(evaluated)
+            if clean { document.savedRevision = package.manifest.revision }
             document.discardWorkflowRecording()
             document.resetComponentView()
             document.bodyIsolation = nil; document.resetStudio(); document.refresh(); document.fit()

@@ -184,6 +184,7 @@ struct MacCadMCP {
     }
 
     static let tools: [Tool] = [
+        helpTool, examplesTool, tourTool,
         sketch3DTool, spatialLoftTool, mechanismTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry.", ["compact": boolean], readOnly: true),
         .init("maccad_new_document", "Create an untitled document. Omit template for an empty part or choose an editable File → New from Template design.",
@@ -452,6 +453,9 @@ struct MacCadMCP {
     private func dispatch(_ name: String, _ values: Object, pngs: inout [Data]) async throws -> Object {
         let args = Arguments(values: values)
         switch name {
+        case "maccad_help": return try helpCall(args, pngs: &pngs)
+        case "maccad_examples": return try await examplesCall(args, pngs: &pngs)
+        case "maccad_tour": return try await tourCall(args)
         case "maccad_list_library_parts", "maccad_rename_library_part", "maccad_remove_library_part",
              "maccad_remove_damaged_library_part", "maccad_reset_library",
              "maccad_export_library_part", "maccad_export_library_pack", "maccad_preview_library_import",

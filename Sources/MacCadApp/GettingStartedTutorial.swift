@@ -38,12 +38,7 @@ enum TutorialStep: Int, CaseIterable {
         let hasSolid = !document.part.bodies.isEmpty
         return switch self {
         case .sketch: document.sketch != nil || Self.firstSketch(in: document) != nil
-        case .outline: Self.draft(in: document)?.dimensionedRectangleDiagonal != nil
-        case .opening:
-            Self.draft(in: document)?.entities.contains {
-                guard !$0.construction, case .circle = $0.curve else { return false }
-                return true
-            } == true
+        case .outline, .opening: Self.recognizes(Self.draft(in: document), opening: self == .opening)
         case .extrude: hasSolid
         case .blueprint: hasSolid && document.blueprintSplit != nil
         case .section: hasSolid && document.viewportSection != nil
@@ -147,69 +142,139 @@ enum TutorialAction: Equatable {
 
 struct GettingStartedTutorial: View {
     @ObservedObject var document: SceneDocument
-    let dismiss: () -> Void
-    @State private var chosenStep = TutorialStep.sketch
+    @ObservedObject private var tours = LearningTours.shared
     @State private var fitAfterRectangle = false
+    @State private var copiedPrompt: String?
 
     var body: some View {
-        let steps = TutorialStep.allCases
-        let last = steps[steps.count - 1]
-        let firstUnfinished = steps.first(where: { !$0.isComplete(in: document) }) ?? last
-        let step = steps[min(chosenStep.rawValue, firstUnfinished.rawValue)]
-        let action = step.action(in: document)
-        HStack(alignment: .center, spacing: 16) {
-            TutorialIllustration(step: step)
-                .frame(width: 112, height: 76)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
+        if let content = tours.content(in: document) {
+            switch content {
+            case .tour(let session):
+                if !session.hidden {
+                    if session.paused {
+                        HStack {
+                            Text(session.tour.title).fontWeight(.medium)
+                            Text("Step \(session.index + 1) of \(session.steps.count)").foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Resume Tour") { run("resume") }
+                            closeButton
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 6)
+                    } else {
+                        lesson(session)
+                    }
+                    Divider()
+                }
+            case .exercise(_, let title, let instruction):
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "graduationcap").font(.title2).foregroundStyle(.tint)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(title).font(.headline)
+                        Text(instruction).font(.callout).textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    closeButton
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                Divider()
+            }
+        }
+    }
+
+    private var closeButton: some View {
+        Button { tours.dismiss(in: document) } label: { Image(systemName: "xmark") }
+            .buttonStyle(.borderless)
+            .help("Exit (Esc) · Find tours in Help → Guided Tours")
+            .accessibilityLabel("Exit Tutorial")
+            .accessibilityIdentifier("tutorial-exit")
+    }
+
+    private func lesson(_ session: LearningTours.Session) -> some View {
+        let step = session.step
+        let guidance = LearningGuidance.evaluate(session.tour, step: session.index, in: document)
+        let offer = step.offer(in: document)
+        return HStack(spacing: 16) {
+            if case .plate(let plate) = step.action {
+                TutorialIllustration(step: plate)
+                    .frame(width: 112, height: 76)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
+                    if guidance.complete {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                            .accessibilityLabel("Complete")
+                    }
                     Text(step.title).font(.headline)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("tutorial-step")
                     Spacer()
-                    Text("Step \(step.rawValue + 1) of \(steps.count)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    Button(action: dismiss) { Image(systemName: "xmark") }
-                        .buttonStyle(.borderless)
-                        .help("Exit Tutorial")
-                        .accessibilityLabel("Exit Tutorial")
+                    Text("Step \(session.index + 1) of \(session.steps.count)")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Button("Pause", systemImage: "pause.fill") { run("pause") }
+                        .buttonStyle(.borderless).help("Minimize the tour and keep working")
+                    closeButton
                 }
-                Text(step.instruction)
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(step.instruction).font(.callout).fixedSize(horizontal: false, vertical: true)
+                if let hint = guidance.hint {
+                    Label(hint, systemImage: guidance.exploring ? "safari" : "lightbulb")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 10) {
-                    Button("Back") { chosenStep = steps[step.rawValue - 1] }
-                        .disabled(step == .sketch)
-                    if let action {
-                        Button(action.title) {
-                            fitAfterRectangle = action == .addRectangle
-                            action.perform(in: document)
+                    Button(session.returnIndex.map { "Return to step \($0 + 1)" } ?? "Back") { run("back") }
+                        .disabled(session.index == 0 && session.returnIndex == nil)
+                    if let offer {
+                        Button(offer.title) {
+                            fitAfterRectangle = offer.title == TutorialAction.addRectangle.title
+                            run("perform")
                         }
-                            .accessibilityIdentifier("tutorial-action")
+                        .accessibilityIdentifier("tutorial-action")
                     } else if document.isWorking || document.isSolvingSketchDraft {
                         ProgressView().controlSize(.small).accessibilityLabel("Updating tutorial part")
                     }
-                    Spacer()
-                    Button(step == last ? "Finish Tutorial" : "Continue") {
-                        if step == last { dismiss() }
-                        else { chosenStep = steps[step.rawValue + 1] }
+                    if let prompt = step.prompt {
+                        Button(copiedPrompt == prompt ? "Copied" : "Copy MCP Prompt") {
+                            NSPasteboard.general.clearContents()
+                            if NSPasteboard.general.setString(prompt, forType: .string) { copiedPrompt = prompt }
+                        }.help(prompt)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!step.isComplete(in: document))
-                    .accessibilityIdentifier("tutorial-continue")
+                    if let index = guidance.suggestedStep, session.steps.indices.contains(index), index != session.index {
+                        let next = session.steps[index].title
+                        Button("Follow · \(next)") { run("follow") }
+                            .lineLimit(1).help("Follow your work to step \(index + 1) · \(next)")
+                    }
+                    if let article = guidance.articleID {
+                        Button {
+                            NotificationCenter.default.post(name: .learningHelpRequested, object: article)
+                        } label: { Image(systemName: "questionmark.circle") }
+                        .buttonStyle(.borderless).accessibilityLabel("Related help").help("Related help")
+                    }
+                    Spacer(minLength: 0)
+                    Button("Skip") { run("skip") }.buttonStyle(.borderless)
+                    Button(session.isLast ? "Finish Tour" : "Next") { run("next") }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(session.tour == .firstPart && !guidance.complete)
+                        .accessibilityIdentifier("tutorial-continue")
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 16).padding(.vertical, 10)
         .background(.regularMaterial)
-        .onChange(of: TutorialStep.outline.isComplete(in: document)) { _, completed in
-            if completed, fitAfterRectangle {
-                fitAfterRectangle = false
-                document.fit()
-            }
+        .overlay(alignment: .bottom) {
+            ProgressView(value: Double(session.index + 1), total: Double(session.steps.count))
+                .progressViewStyle(.linear).controlSize(.mini).accessibilityHidden(true)
         }
+        .onChange(of: session.index) { _, _ in copiedPrompt = nil }
+        .onChange(of: fitAfterRectangle && TutorialStep.outline.isComplete(in: document)) { _, ready in
+            if ready { fitAfterRectangle = false; document.fit() }
+        }
+    }
+
+    private func run(_ action: String) {
+        do { try tours.control(action, in: document) }
+        catch { document.report(error) }
     }
 }
 
