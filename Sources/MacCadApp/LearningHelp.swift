@@ -269,6 +269,27 @@ enum LearningHelp {
                 "Press Cycle, then pause and reset. Under Travel, set Rack to 0 mm.",
                 "Drag the toe graph to +25 mm. Compare the two wheels with the rack held still."
               ], ["Reset before comparing runs so the starting wheel and rack positions agree."]),
+        .init("nautilus", "Steer a working thruster", "Assemblies",
+              "Turn the pod while the propeller spins and change the pitch of all five blades.",
+              "275-nautilus.png", 275, "nautilus thruster compound motion steer rotate trunnion propeller throttle pitch", [
+                "Open Nautilus and choose Run Compound Motion. Set Speed to 6 rpm.",
+                "Set Steer to 90° and Pitch to −45°. Pause, then drag Drive to look inside the pod.",
+                "Choose Done and recall Sun gear in Photo Studio to lift the gearbox deck."
+              ], ["Use Model → Compound Motion to reopen the controls. Finish other edits first."]),
+        .init("transmission", "Trace a drive under load", "Assemblies",
+              "Follow a 1,200 rpm input through two spiral bevel pairs and a planetary reduction.",
+              "275-planetary.png", 275, "drive engineering gear bevel worm differential torque backlash preload bearing shaft deflection optimize", [
+                "In Nautilus, choose Model → Drive Engineering. The independent preset predicts 125 rpm at the propeller.",
+                "In Shaft, increase Pair preload from 250 N to 1,000 N. The lighter bearing retains about 262 N.",
+                "In Search, select Mass and choose Compare Options. Review the estimated life and deflection before choosing a shaft."
+              ], ["Use Model → Right-Angle Drive in an empty part to preview a new gear pair."]),
+        .init("precision", "Inspect a bore and check tool access", "Inspection",
+              "Check a measured offset and explore tilted approaches on a twisted blade.",
+              "275-propeller.png", 275, "precision GD&T datum runout inspection machining cutter tool access tilt holder", [
+                "In Nautilus, choose Model → Precision Inspection and select Hub race 3 and a Ø70 rim.",
+                "Compare measurements with near offsets of 0.036 and 0.048 mm. The diametrical position error is 0.12 mm.",
+                "Switch to cutter access and select Blade 1 · swept foil. Try a 28° tilt limit."
+              ], ["The access estimate covers one body. Check the toolpath, stock, neighbors and fixtures separately."]),
         .init("structural", "Inspect a loaded wing spar", "Inspection",
               "Compare displacement under different load directions.",
               "273-displacement.png", 273, "maranello formula f1 car structural study stress strain displacement finite element analysis deflection optimize load", [
@@ -388,6 +409,7 @@ enum LearningHelp {
             if d.inlineSolidDimensionDraft != nil || d.localFaceEditor != nil { return "direct" }
             if d.isEditingParameters { return "parameters" }
             if d.nativeInsertion != nil || d.componentPlacementDraft != nil { return "assembly" }
+            if d.compoundState != nil { return "nautilus" }
             if d.suspensionOpen { return "suspension" }
             if d.simulationDrive != nil { return "simulation" }
             if d.motorEditorID != nil || d.playbackDrive != nil || d.handCrank != nil { return "motion" }

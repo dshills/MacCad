@@ -609,6 +609,7 @@ struct WorkspaceView: View {
                 Divider()
             }
             GettingStartedTutorial(document: document)
+            CompoundMotionPanel(document: document)
             if let insertion = document.featureInsertion {
                 insertionBar(anchor: insertion.anchor, continuingBody: insertion.continuingBody)
                 Divider()
@@ -759,7 +760,11 @@ struct WorkspaceView: View {
     }
 
     private func openRequestedPartCommand() {
-        if document.takeSaveOrExportRequest() { document.showSaveOrExport() }
+        if let action = document.studyAfterCommandSearch {
+            document.studyAfterCommandSearch = nil
+            NSApp.sendAction(action, to: NSApp.delegate, from: nil)
+        }
+        else if document.takeSaveOrExportRequest() { document.showSaveOrExport() }
         else if document.takeBodyGroupMoveRequest() { openBodyGroupMove() }
         else if document.takeComponentCreationRequest() { openAddComponent() }
         else if document.takeNamedPartCreationRequest() { openStartNamedPart() }

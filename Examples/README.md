@@ -4,6 +4,8 @@
 
 [Get the source ZIP matching your version](https://github.com/dshills/MacCad/releases) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
+**Development preview · 0.21.0** · [Steer Nautilus](#275-nautilus-azimuth-thruster), trace the power through two spiral bevel pairs and inspect the propeller. Example **275** requires the development build.
+
 **New in 0.19.0** · [Load the wing spar on Maranello](#273-maranello-grand-prix) or [trim a blade on Lesmo](#274-lesmo-aero-cascade). Examples **273–274** require MacCad 0.19.0 or later. [Follow the spar study](../docs/user-guide.md#lighten-maranellos-rear-wing).
 
 **New in 0.18.0** · [Tune Ascari’s suspension](#270-ascari-front-suspension), [drag Rivola’s four-bar linkage](#271-rivola-four-bar) or [sculpt Mugello’s rear wing](#272-mugello-rear-wing). Examples **270–272** require MacCad 0.18.0 or later.
@@ -3614,3 +3616,13 @@ Reset and close the study. In **Model → Structural Study**, filter for **spar*
 [![Lesmo's three trimmed blades, gold edging and vented endplates](screenshots/274-lesmo.webp)](screenshots/274-lesmo.webp)
 
 Recall **Cascade** on a copy. In Model, edit **Blade 1** in History. Under **Freeform → Kept region**, move the probe to **U 0.50, V 0.05** and choose **Keep at probe → Preview**. The blade switches to the [opposite side of the intersection](../docs/solid-modeling.md#trim-a-blade-at-an-intersection), reducing volume from about **22,652 to 10,082 mm³**. Cancel, then try [blending two different rims](../docs/solid-modeling.md#blend-across-different-axes) on the splitter.
+
+### 275 Nautilus Azimuth Thruster
+
+[Open Nautilus](275%20Nautilus%20Azimuth%20Thruster.maccad) · [Propeller](screenshots/275-propeller.png) · [Spiral pair](screenshots/275-spiral.png) · [Planetary stage](screenshots/275-planetary.png) · [Drive study](../docs/drive-engineering.md) · [Precision inspection](../docs/precision-inspection.md)
+
+[![Nautilus with a five-blade bronze propeller, split navy gearbox and copper oil lines](screenshots/275-nautilus.png)](screenshots/275-nautilus.png)
+
+Choose **Run Compound Motion**. Set **Speed** to **6 rpm**, **Steer** to **90°** and **Pitch** to **−45°**. The lower pod swings around the vertical shaft while all five blades twist together. Pause, drag **Drive**, then choose **Done**. Recall **Sun gear** in Studio to see the four planets beneath the lifted crown.
+
+Choose **Model → Drive Engineering…** and increase pair preload from **250 N** to **1,000 N**. The lighter bearing regains about **262 N** of axial contact. In **Model → Precision Inspection…**, check **Hub race 3**, then compare indexed and tilted cutter access to **Blade 1 · swept foil**. [Repeat through MCP](../docs/nautilus.md).

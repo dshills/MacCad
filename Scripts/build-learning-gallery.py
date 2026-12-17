@@ -23,7 +23,7 @@ FEATURES = {
     "localFace": "Direct modeling", "importSTEP": "STEP",
 }
 DOCUMENT = {
-    "motorDrive": "Motion", "mechanism": "Mechanisms", "assemblyJoints": "Joints",
+    "compoundMotion": "Motion", "motorDrive": "Motion", "mechanism": "Mechanisms", "assemblyJoints": "Joints",
     "components": "Assembly", "dimensionLinks": "Linked dimensions", "suspension": "Suspension",
     "explodedView": "Exploded view", "configurations": "Configurations", "assemblyDrawing": "Drawings",
     "shopDrawings": "Drawings", "designRequirements": "Design checks", "screwDrives": "Motion",

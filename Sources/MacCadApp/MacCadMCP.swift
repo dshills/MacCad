@@ -184,7 +184,7 @@ struct MacCadMCP {
     }
 
     static let tools: [Tool] = [
-        driveEngineeringTool, precisionTool, cutterAccessTool,
+        driveEngineeringTool, precisionTool, cutterAccessTool, compoundMotionTool,
         gearDriveTool, helpTool, examplesTool, tourTool,
         sketch3DTool, spatialLoftTool, mechanismTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry.", ["compact": boolean], readOnly: true),
@@ -552,6 +552,7 @@ struct MacCadMCP {
         switch name {
         case "maccad_precision", "maccad_cutter_access":
             return try await precisionCall(name, args: args, in: doc, pngs: &pngs)
+        case "maccad_compound_motion": return try await compoundMotion(args, in: doc)
         case "maccad_focus_document":
             guard !Application.backgroundTests else { throw MCPFailure("Window focus is unavailable in background tests.") }
             window.focusDocument()

@@ -48,6 +48,7 @@ struct CommandSearch: View {
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges, moveBodies, addComponent, startNamedPart, moveComponent
         case thinExtrude, thinRevolve, symmetricRevolve, twoSidedRevolve, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
+        case rightAngleDrive, driveEngineering, precisionInspection, compoundMotion
         case vertexPlaneSketch, explodedView, assemblyMotion, mechanism, suspension, structural, loadOptimization, moveJoint, screwDrive, motorDrive, playDrive, playExplosion, exportAnimation
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, zebraStripes, draftAnalysis, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
@@ -174,6 +175,18 @@ struct CommandSearch: View {
             case .mechanism: Spec("Assembly Constraints", "closed loop linkage solver degree freedom spherical universal", {
                 $0.part.active.isEmpty ? "Create or import a body" : nil
             }) { $0.mechanismOpen = true }
+            case .rightAngleDrive: Spec("Right-Angle Drive", "bevel pair differential worm set spiral", {
+                $0.part.package.manifest.features.isEmpty ? nil : "Open a blank part first"
+            }) { $0.studyAfterCommandSearch = #selector(Application.rightAngleDrive) }
+            case .driveEngineering: Spec("Drive Engineering", "torque power backlash bearing shaft preload loss optimization") {
+                $0.studyAfterCommandSearch = #selector(Application.driveEngineering)
+            }
+            case .precisionInspection: Spec("Precision Inspection", "GD&T datum position tolerance cutter tool access setup", {
+                $0.part.active.isEmpty ? "Create or import a body" : nil
+            }) { $0.studyAfterCommandSearch = #selector(Application.precisionInspection) }
+            case .compoundMotion: Spec("Compound Motion", "nautilus steer propeller pitch", {
+                $0.canOpenCompound ? nil : "Open a rigged assembly in Model"
+            }) { $0.showCompound(.init()) }
             case .structural: Spec("Structural Study", "stress strain displacement safety factor yield FEA force", {
                 $0.part.active.isEmpty ? "Create or import a body" : nil
             }) { $0.openStructuralStudy() }
@@ -357,6 +370,10 @@ struct CommandSearch: View {
             case .saveOrExport: "square.and.arrow.up"
             case .moveJoint: "hand.draw"
             case .mechanism: "point.3.connected.trianglepath.dotted"
+            case .rightAngleDrive: "gearshape.2"
+            case .driveEngineering: "chart.xyaxis.line"
+            case .precisionInspection: "scope"
+            case .compoundMotion: "play.circle"
             case .structural: "arrow.down.to.line.compact"
             case .loadOptimization: "chart.dots.scatter"
             case .suspension: "chart.xyaxis.line"
@@ -433,6 +450,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measureSketchPointDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .playDrive, .playExplosion, .explodedView,
+                       .rightAngleDrive, .driveEngineering, .precisionInspection, .compoundMotion,
                        .assemblyMotion, .mechanism, .suspension, .structural, .loadOptimization, .moveJoint, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
                        .savedViews, .studio, .zebraStripes, .draftAnalysis, .blueprint, .section, .focusMode,
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []

@@ -445,6 +445,9 @@ final class SceneDocument: ObservableObject {
     var movieTicket: ShopDrawingExportTicket?
     var movieTask: Task<Void, Never>?
     @Published var mechanismOpen = false
+    @Published var compoundState: CompoundControls?
+    var compoundTask: Task<Void, Never>?
+    var compoundPose: [CADID: MotorDrive.Motion] = [:]
     @Published var suspensionOpen = false
     @Published var suspensionShowsTrails = true
     @Published var suspensionSweep: [SuspensionStudy.Sample] = []
@@ -608,6 +611,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var variableFilletContour: (start: VariableFilletEndpoint, end: VariableFilletEndpoint, edgeCount: Int)?
     @Published private(set) var isCheckingVariableFilletEndpoints = false
     @Published private(set) var variableFilletEndpointIssue: String?
+    var studyAfterCommandSearch: Selector?
     @Published var commandSearch = false
     var recentCommands: [CommandSearch.Command] = []
     @Published var focusMode = false
@@ -1651,14 +1655,14 @@ final class SceneDocument: ObservableObject {
     var canStartFeature: Bool {
         if case .none = editingMode {
             return !isWorking && confirmation == nil && pendingImport == nil && !fileFinalizing
-                && explodedEditorID == nil && !isShowingExplodedView && !suspensionOpen && assemblyMotionEditorID == nil && motorEditorID == nil
+                && explodedEditorID == nil && !isShowingExplodedView && compoundState == nil && !suspensionOpen && assemblyMotionEditorID == nil && motorEditorID == nil
                 && modelingPlan?.isActive != true
         }
         return false
     }
     var canInspectTimelineChange: Bool { !editing && workspace == .solid && !showsStudio && !commandSearch }
     var editing: Bool { featureInsertion != nil || !canStartFeature }
-    var hasCloseableDraft: Bool { editing && (explodedEditorID != nil || !isShowingExplodedView) }
+    var hasCloseableDraft: Bool { editing && compoundState == nil && (explodedEditorID != nil || !isShowingExplodedView) }
     private var canTraverseSketchHistory: Bool {
         showsSketchCanvas && !isWorking && !fileFinalizing && !commandSearch && solveDraft == nil && !hasSketchPreviewCommand
     }
@@ -5041,6 +5045,7 @@ final class SceneDocument: ObservableObject {
     var studioBatchJob: StudioBatchJob?
 
     func cancelOperations() {
+        closeCompound()
         designStudy?.cancel()
         studioBatchJob?.task?.cancel()
         closeMotor()
@@ -12530,6 +12535,7 @@ final class SceneDocument: ObservableObject {
         if cancelCurrentModelingPlan() { return }
         if commandSearch { commandSearch = false; return }
         if motorEditorID != nil { closeMotor(); return }
+        if compoundState != nil { closeCompound(); return }
         if suspensionOpen { closeSuspension(); return }
         if assemblyMotionEditorID != nil { cancelAssemblyMotion(); return }
         if productConfigurationEditorID != nil { cancelProductConfigurations(); return }
@@ -12660,6 +12666,7 @@ final class SceneDocument: ObservableObject {
 
     /// Exact candidates already contain the transforms. Never draw them twice.
     var viewportMotion: [CADID: MotorDrive.Motion] {
+        if compoundState != nil { return compoundPose }
         if suspensionOpen { return suspensionPose }
         if let jointPlayback { return assemblyMotionCandidate == nil ? jointPlayback.pose : [:] }
         return motorPose

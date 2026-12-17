@@ -1043,6 +1043,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     private var explodedLayout: ExplodedViewLayout?
     public var mechanism: AssemblyMechanism?
     public var suspension: SuspensionStudy?
+    public var compoundMotion: CompoundMotion?
     private var savedAssemblyJoints: [AssemblyJoint]?
     public var assemblyJoints: [AssemblyJoint] { savedAssemblyJoints ?? [] }
     private var savedScrewDrives: [ScrewDrive]?
@@ -1062,7 +1063,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case motorDrive, designRequirements
         case savedDimensionLinks = "dimensionLinks"
         case explodedLayout = "explodedView"
-        case mechanism, suspension
+        case mechanism, suspension, compoundMotion
         case savedAssemblyJoints = "assemblyJoints"
         case savedScrewDrives = "screwDrives"
         case savedParameterIdentities = "parameterIdentities"
@@ -1190,7 +1191,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
                                                            "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
-                                                           "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "dimensionLinks", "explodedView", "mechanism", "suspension", "assemblyJoints", "screwDrives",
+                                                           "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "dimensionLinks", "explodedView", "mechanism", "suspension", "compoundMotion", "assemblyJoints", "screwDrives",
                                                            "parameterIdentities", "lockedParameterIds", "configurations", "configurationRules", "savedCameraViews",
                                                            "components"])
         guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
@@ -1223,6 +1224,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         explodedView = layout
         mechanism = try object.getPresent("mechanism")
         suspension = try object.getPresent("suspension")
+        compoundMotion = try object.getPresent("compoundMotion")
         let joints: [AssemblyJoint]? = try object.getPresent("assemblyJoints")
         let drives: [ScrewDrive]? = try object.getPresent("screwDrives")
         savedAssemblyJoints = nil; savedScrewDrives = nil
@@ -1928,6 +1930,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let jointBodyIDs = Set(assemblyJoints.flatMap { [$0.parent.bodyID, $0.child.bodyID] }
                                + screwDrives.flatMap { [$0.shaft.bodyID, $0.nut.bodyID] })
         try suspension?.validate()
+        try compoundMotion?.validate(members: bodyIds)
         if let mechanism {
             try mechanism.validate()
             guard mechanism.members.isSubset(of:bodyIds) else {

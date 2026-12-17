@@ -166,7 +166,8 @@ extension SceneDocument {
     }
 }
 
-private struct PrecisionPanel: View {
+struct PrecisionPanel: View {
+    @CurrentWorkspaceStyle private var style
     typealias PI = PrecisionInspection
     @ObservedObject var document: SceneDocument
     @State var choice: CADID
@@ -384,6 +385,7 @@ private struct PrecisionPanel: View {
         .onChange(of:settings) { invalidate() }
         .onChange(of:tool) { invalidate() }
         .onChange(of:access) { invalidate() }
+        .background(style.window).tint(style.controlTint)
         .task(id:job) { await solve() }
     }
 

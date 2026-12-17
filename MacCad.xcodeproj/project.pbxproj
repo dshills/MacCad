@@ -132,6 +132,7 @@
 		ADFE3A0017854B47A04F4795 /* SheetNest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4663AEF0F8794D85A3FC11E7 /* SheetNest.swift */; };
 		5C4E0D410000000000000002 /* ScrewDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4E0D410000000000000001 /* ScrewDrive.swift */; };
 		58428627DEE7CBD567C93DFB /* GearDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0434CB27F45DE787B6F6A8CB /* GearDrive.swift */; };
+		37502AE1910596C742D9F042 /* CompoundMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA96067BD28D6066834B36C0 /* CompoundMotion.swift */; };
 		DE17A1610200000000000002 /* SpurGear.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610200000000000001 /* SpurGear.swift */; };
 		DE17A1610300000000000002 /* GearRack.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610300000000000001 /* GearRack.swift */; };
 		DE17A1610700000000000002 /* HelicalCoil.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610700000000000001 /* HelicalCoil.swift */; };
@@ -202,6 +203,9 @@
 		9F05724277371C60C35EACEC /* PrecisionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 643FC4A007D58238600CD08B /* PrecisionPanel.swift */; };
 		956BF917144D50BF9344A0C6 /* MCPPrecision.swift in Sources */ = {isa = PBXBuildFile; fileRef = 371834830FFE090ADED670A9 /* MCPPrecision.swift */; };
 		47793774B874D9AA5479032C /* PrecisionInspection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A223F33590306097EA97DE9 /* PrecisionInspection.swift */; };
+		C067BD3944C69C488B92F05D /* CompoundMotionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 931F01DFA00BBB18E967D12F /* CompoundMotionPanel.swift */; };
+		98AC2E30C384B7C27BF09B03 /* MCPCompoundMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36A9EAA815AA89B449EA2FC4 /* MCPCompoundMotion.swift */; };
+		8D0895E06A969DA72FA645AE /* RightAngleDriveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C93983524B9ADDE217549F3 /* RightAngleDriveView.swift */; };
 		69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */; };
 		6AE1D7E9F3727167EBC9F20F /* SketchAnnotations.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE0E560956063CCB285C03C /* SketchAnnotations.swift */; };
 		6AF787B588440C12D8FF3965 /* CutWorkflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B57A8C742542DE0B35FD6B6C /* CutWorkflowTests.swift */; };
@@ -276,6 +280,7 @@
 		878588549127DF7BA1EE2183 /* AdvancedGearTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3CBF60331030703DA63DD0F /* AdvancedGearTests.swift */; };
 		431F761E145BD5F19BB90E02 /* DriveEngineeringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80EB461802B12F85228BAF7E /* DriveEngineeringTests.swift */; };
 		D1E8758BAE0B04D7A167CD54 /* PrecisionInspectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20130DA96924814C7D0CBB02 /* PrecisionInspectionTests.swift */; };
+		D0FA31263D5B89AC06EA267D /* CompoundMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6034885E02D8039B91972B7E /* CompoundMotionTests.swift */; };
 		6EFFD6E9E33F408B92316F14 /* TutorialTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36248757049640418BBED964 /* TutorialTests.swift */; };
 		036FF309462E4583BC325F34 /* InteractiveMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79D69B22E0914202AF2CD0D9 /* InteractiveMotionTests.swift */; };
 		60A38D80021C48B398409959 /* DesignHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */; };
@@ -611,6 +616,7 @@
 		4663AEF0F8794D85A3FC11E7 /* SheetNest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetNest.swift; sourceTree = "<group>"; };
 		5C4E0D410000000000000001 /* ScrewDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrewDrive.swift; sourceTree = "<group>"; };
 		0434CB27F45DE787B6F6A8CB /* GearDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GearDrive.swift; sourceTree = "<group>"; };
+		EA96067BD28D6066834B36C0 /* CompoundMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompoundMotion.swift; sourceTree = "<group>"; };
 		DE17A1610200000000000001 /* SpurGear.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpurGear.swift; sourceTree = "<group>"; };
 		DE17A1610300000000000001 /* GearRack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GearRack.swift; sourceTree = "<group>"; };
 		DE17A1610700000000000001 /* HelicalCoil.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelicalCoil.swift; sourceTree = "<group>"; };
@@ -656,6 +662,9 @@
 		643FC4A007D58238600CD08B /* PrecisionPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrecisionPanel.swift; sourceTree = "<group>"; };
 		371834830FFE090ADED670A9 /* MCPPrecision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPPrecision.swift; sourceTree = "<group>"; };
 		9A223F33590306097EA97DE9 /* PrecisionInspection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrecisionInspection.swift; sourceTree = "<group>"; };
+		931F01DFA00BBB18E967D12F /* CompoundMotionPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompoundMotionPanel.swift; sourceTree = "<group>"; };
+		36A9EAA815AA89B449EA2FC4 /* MCPCompoundMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPCompoundMotion.swift; sourceTree = "<group>"; };
+		1C93983524B9ADDE217549F3 /* RightAngleDriveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightAngleDriveView.swift; sourceTree = "<group>"; };
 		176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDocument.swift; sourceTree = "<group>"; };
 		19EEC064F8C7C909971E87EB /* SketchRectangularPattern.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchRectangularPattern.swift; sourceTree = "<group>"; };
 		1B9694E7E58B3A8598A93090 /* PartManifest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartManifest.swift; sourceTree = "<group>"; };
@@ -797,6 +806,7 @@
 		A3CBF60331030703DA63DD0F /* AdvancedGearTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedGearTests.swift; sourceTree = "<group>"; };
 		80EB461802B12F85228BAF7E /* DriveEngineeringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveEngineeringTests.swift; sourceTree = "<group>"; };
 		20130DA96924814C7D0CBB02 /* PrecisionInspectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrecisionInspectionTests.swift; sourceTree = "<group>"; };
+		6034885E02D8039B91972B7E /* CompoundMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompoundMotionTests.swift; sourceTree = "<group>"; };
 		36248757049640418BBED964 /* TutorialTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TutorialTests.swift; sourceTree = "<group>"; };
 		79D69B22E0914202AF2CD0D9 /* InteractiveMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractiveMotionTests.swift; sourceTree = "<group>"; };
 		1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignHistoryTests.swift; sourceTree = "<group>"; };
@@ -979,6 +989,7 @@
 				A3CBF60331030703DA63DD0F /* AdvancedGearTests.swift */,
 				80EB461802B12F85228BAF7E /* DriveEngineeringTests.swift */,
 				20130DA96924814C7D0CBB02 /* PrecisionInspectionTests.swift */,
+				6034885E02D8039B91972B7E /* CompoundMotionTests.swift */,
 				36248757049640418BBED964 /* TutorialTests.swift */,
 				79D69B22E0914202AF2CD0D9 /* InteractiveMotionTests.swift */,
 				1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */,
@@ -1170,6 +1181,7 @@
 				4663AEF0F8794D85A3FC11E7 /* SheetNest.swift */,
 				5C4E0D410000000000000001 /* ScrewDrive.swift */,
 				0434CB27F45DE787B6F6A8CB /* GearDrive.swift */,
+				EA96067BD28D6066834B36C0 /* CompoundMotion.swift */,
 				DE17A1610200000000000001 /* SpurGear.swift */,
 				DE17A1610300000000000001 /* GearRack.swift */,
 				DE17A1610700000000000001 /* HelicalCoil.swift */,
@@ -1398,6 +1410,9 @@
 				643FC4A007D58238600CD08B /* PrecisionPanel.swift */,
 				371834830FFE090ADED670A9 /* MCPPrecision.swift */,
 				9A223F33590306097EA97DE9 /* PrecisionInspection.swift */,
+				931F01DFA00BBB18E967D12F /* CompoundMotionPanel.swift */,
+				36A9EAA815AA89B449EA2FC4 /* MCPCompoundMotion.swift */,
+				1C93983524B9ADDE217549F3 /* RightAngleDriveView.swift */,
 				176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */,
 				84C1AF1B05C5E2B308542333 /* SectionControls.swift */,
 				84D91FC2A3859B7475E88647 /* ShopDrawingDimensionEditor.swift */,
@@ -1875,6 +1890,9 @@
 				9F05724277371C60C35EACEC /* PrecisionPanel.swift in Sources */,
 				956BF917144D50BF9344A0C6 /* MCPPrecision.swift in Sources */,
 				47793774B874D9AA5479032C /* PrecisionInspection.swift in Sources */,
+				C067BD3944C69C488B92F05D /* CompoundMotionPanel.swift in Sources */,
+				98AC2E30C384B7C27BF09B03 /* MCPCompoundMotion.swift in Sources */,
+				8D0895E06A969DA72FA645AE /* RightAngleDriveView.swift in Sources */,
 				69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */,
 				ED51A3481F77A6B8080E7576 /* SectionControls.swift in Sources */,
 				44D91C3F9DA5F86ACD51CCCA /* ShopDrawingDimensionEditor.swift in Sources */,
@@ -2000,6 +2018,7 @@
 				ADFE3A0017854B47A04F4795 /* SheetNest.swift in Sources */,
 				5C4E0D410000000000000002 /* ScrewDrive.swift in Sources */,
 				58428627DEE7CBD567C93DFB /* GearDrive.swift in Sources */,
+				37502AE1910596C742D9F042 /* CompoundMotion.swift in Sources */,
 				DE17A1610200000000000002 /* SpurGear.swift in Sources */,
 				DE17A1610300000000000002 /* GearRack.swift in Sources */,
 				DE17A1610700000000000002 /* HelicalCoil.swift in Sources */,
@@ -2034,6 +2053,7 @@
 				878588549127DF7BA1EE2183 /* AdvancedGearTests.swift in Sources */,
 				431F761E145BD5F19BB90E02 /* DriveEngineeringTests.swift in Sources */,
 				D1E8758BAE0B04D7A167CD54 /* PrecisionInspectionTests.swift in Sources */,
+				D0FA31263D5B89AC06EA267D /* CompoundMotionTests.swift in Sources */,
 				6EFFD6E9E33F408B92316F14 /* TutorialTests.swift in Sources */,
 				036FF309462E4583BC325F34 /* InteractiveMotionTests.swift in Sources */,
 				60A38D80021C48B398409959 /* DesignHistoryTests.swift in Sources */,

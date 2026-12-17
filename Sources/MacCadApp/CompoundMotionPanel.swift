@@ -1,0 +1,110 @@
+import SwiftUI
+import MacCadCore
+import MacCadSketch
+import simd
+
+struct CompoundControls {
+    var angle = 0.0, steering = 0.0, pitch = 0.0, rpm = 6.0
+    var playing = false
+    var channels: SIMD3<Double> { .init(angle, steering, pitch) }
+}
+
+extension SceneDocument {
+    var canOpenCompound: Bool {
+        guard canStartFeature, viewportSection == nil, blueprintSplit == nil, let rig = part.package.manifest.compoundMotion else { return false }
+        let members = Set(part.assembledBodies.map(\.id))
+        return rig.joints.allSatisfy { members.isSuperset(of: $0.bodies) }
+    }
+
+    func showCompound(_ controls: CompoundControls) {
+        guard let rig = part.package.manifest.compoundMotion, compoundState != nil || canOpenCompound else { return }
+        compoundPose = rig.pose(controls.channels)
+        compoundState = controls
+        if !controls.playing {
+            compoundTask?.cancel()
+            compoundTask = nil
+        } else if compoundTask == nil {
+            compoundTask = Task { @MainActor [weak self] in
+                var last = ProcessInfo.processInfo.systemUptime
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .milliseconds(33)) } catch { return }
+                    guard let self, var state = self.compoundState, state.playing else { return }
+                    let now = ProcessInfo.processInfo.systemUptime
+                    state.angle += (now - last) * state.rpm * 6
+                    last = now
+                    self.showCompound(state)
+                }
+            }
+        }
+    }
+
+    func closeCompound() {
+        compoundTask?.cancel()
+        compoundTask = nil
+        compoundPose = [:]
+        compoundState = nil
+    }
+}
+
+struct CompoundMotionPanel: View {
+    @CurrentWorkspaceStyle private var style
+    @ObservedObject var document: SceneDocument
+
+    private func value(_ key: WritableKeyPath<CompoundControls, Double>) -> Binding<Double> {
+        Binding(get: {
+            let input = document.compoundState?[keyPath: key] ?? 0
+            return key == \.angle ? input.remainder(dividingBy: 360) : input
+        }, set: { new in
+            guard var state = document.compoundState else { return }
+            if key == \.angle {
+                state.playing = false
+                state.angle += new - state.angle.remainder(dividingBy: 360)
+            } else { state[keyPath: key] = new }
+            document.showCompound(state)
+        })
+    }
+
+    private func control(_ name: String, _ key: WritableKeyPath<CompoundControls, Double>,
+                         _ range: ClosedRange<Double>, suffix: String = "°") -> some View {
+        let binding = value(key)
+        return HStack(spacing: 6) {
+            Text(name)
+            Slider(value: binding, in: range).accessibilityLabel(name)
+            Text("\(Int(binding.wrappedValue.rounded()))\(suffix)").monospacedDigit().frame(minWidth: 42, alignment: .trailing)
+        }
+    }
+
+    var body: some View {
+        if let current = document.compoundState {
+            VStack(spacing: 7) {
+                HStack {
+                    Button {
+                        var next = current
+                        next.playing.toggle()
+                        document.showCompound(next)
+                    } label: {
+                        Label(current.playing ? "Pause" : "Play", systemImage: current.playing ? "pause.fill" : "play.fill")
+                    }.buttonStyle(.borderedProminent)
+                    control("Speed", \.rpm, -30...30, suffix: " rpm")
+                    Button("Reset") { document.showCompound(.init()) }
+                    Button("Done") { document.closeCompound() }
+                }
+                HStack(spacing: 16) {
+                    control("Drive", \.angle, -180...180)
+                    control("Steer", \.steering, -180...180)
+                    control("Pitch", \.pitch, -65...45)
+                }
+            }.font(.callout).padding(.horizontal, 14).padding(.vertical, 8).background(style.ledger).tint(style.controlTint)
+            Divider()
+        } else if document.canOpenCompound {
+            HStack {
+                Button { document.showCompound(.init(playing: true)) } label: {
+                    Label("Run Compound Motion", systemImage: "play.circle.fill")
+                }.buttonStyle(.borderedProminent)
+                Text("Drive, steer and adjust pitch").foregroundStyle(.secondary)
+                Spacer()
+            }.padding(.horizontal, 14).padding(.vertical, 6).background(style.ledger).tint(style.controlTint)
+            Divider()
+        }
+    }
+}

@@ -44,7 +44,7 @@ extension MacCadMCP {
                                      "trace_dependencies", "compare_feature", "compare_configurations", "parts_list",
                                      "shaft_fit", "iso_fit", "tolerance_stack", "get_sheet_metal", "list_joints", "list_motions", "check_travel", "check_drive", "check_assembly", "plan_removal", "inspect_pull", "motion_envelope", "drive_envelope"])
             case .studio:
-                return editable.union(["studio", "studio_batch", "studio_batch_job", "set_body", "visual_pick", "probe_stack", "exploded_view",
+                return editable.union(["compound_motion", "studio", "studio_batch", "studio_batch_job", "set_body", "visual_pick", "probe_stack", "exploded_view",
                                        "motor", "export_animation", "plan_removal", "list_motions", "list_joints", "joint_playback"])
             case .drawings:
                 return editable.union(["shop_drawing", "assembly_drawing", "exploded_view", "export_exploded_pdf", "export_drive_pdf",
@@ -61,7 +61,7 @@ extension MacCadMCP {
                                     "capture_configuration", "edit_configuration", "compare_configurations", "preview_configuration", "set_requirements", "probe_stack",
                                     "repair_design", "study_status", "cancel_study", "preview_study", "render_study", "export_study"])
             case .motion:
-                return plans.union(["design_indexer", "design_gear_train", "design_planetary", "new_document", "create_sketch_geometry", "extrude", "spur_gear", "set_body", "move_body", "motor", "export_animation", "list_motions", "set_motion", "list_joints", "suggest_joints",
+                return plans.union(["compound_motion", "design_indexer", "design_gear_train", "design_planetary", "new_document", "create_sketch_geometry", "extrude", "spur_gear", "set_body", "move_body", "motor", "export_animation", "list_motions", "set_motion", "list_joints", "suggest_joints",
                                     "assembly_mechanism", "suspension", "structural", "optimize_loads", "get_joint_edges", "create_joint", "edit_joint", "remove_joint", "joint_playback",
                                     "list_screw_drives", "create_screw_drive", "edit_screw_drive", "remove_screw_drive",
                                     "check_travel", "check_drive", "check_assembly", "plan_removal", "inspect_pull", "motion_envelope", "drive_envelope", "get_topology", "measure", "check_clearances", "inspect_clearance"])
