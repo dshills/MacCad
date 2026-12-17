@@ -1251,7 +1251,7 @@ public struct PartEvaluator: Sendable {
     }
 
     /// A cold rebuild often has long runs of independent sketch/body pairs.
-    /// Solve just those sketches first. Keep all body publication in file order,
+    /// Solve independent sketches and paths first. Keep body publication in file order,
     /// with a barrier before projections, updates, patterns and other dependencies.
     private struct BuildPlan {
         var order: [Int] = []
@@ -1260,33 +1260,45 @@ public struct PartEvaluator: Sendable {
         init(_ features: [Feature], batch: Bool) {
             guard batch, features.count >= 8 else { order = Array(features.indices); return }
             var bodies: [Int] = []
+            var earlierPaths = Set<CADID>()
+            var pendingSurfaces = Set<CADID>()
             func flush() {
                 if bodies.count >= 2 { batches[bodies[0]] = bodies }
                 order.append(contentsOf: bodies)
                 bodies.removeAll(keepingCapacity: true)
+                pendingSurfaces.removeAll(keepingCapacity: true)
             }
             var i = 0
             while i < features.count {
                 let source = features[i]
-                if bodies.count >= 512 { flush() }
-                if source.inputs.isEmpty {
-                    switch source.parameters {
-                    case .spatial(.surface), .spurGear:
-                        bodies.append(i)
+                if bodies.count >= 1024 { flush() }
+                switch source.parameters {
+                case .spatial(.surface) where source.inputs.isEmpty:
+                    pendingSurfaces.insert(source.id)
+                    bodies.append(i)
+                case .spurGear where source.inputs.isEmpty:
+                    bodies.append(i)
+                case .spatial(.path(let path)):
+                    // A pin must see the final state of its supporting surface.
+                    if !pendingSurfaces.isDisjoint(with: path.pinSources) { flush() }
+                    earlierPaths.insert(source.id)
+                    order.append(i)
+                case .spatial(.loft) where !source.inputs.isEmpty && source.inputs.allSatisfy({
+                    guard case .featureSource(let id) = $0 else { return false }
+                    return earlierPaths.contains(id)
+                }):
+                    bodies.append(i)
+                default:
+                    if i + 1 < features.count, Self.isPair(source, features[i+1]) {
+                        order.append(i)
                         i += 1
-                        continue
-                    default: break
+                        bodies.append(i)
+                    } else {
+                        flush()
+                        order.append(i)
                     }
                 }
-                if i + 1 < features.count, Self.isPair(source, features[i+1]) {
-                    order.append(i)
-                    bodies.append(i+1)
-                    i += 2
-                } else {
-                    flush()
-                    order.append(i)
-                    i += 1
-                }
+                i += 1
             }
             flush()
         }
@@ -1302,11 +1314,18 @@ public struct PartEvaluator: Sendable {
                 guard source.inputs.count == 1, case .datum = source.inputs[0],
                       case .profile = output.inputs[0], p.axis != .referenceEdge else { return false }
                 return p.mode == .newBody && !p.multipleTargets && p.pattern == nil
-            case (.spatial(.path(let path)), .spatial(.loft)):
-                guard case .featureSource = output.inputs[0] else { return false }
-                return source.inputs.isEmpty && path.pinSources.isEmpty
             default: return false
             }
+        }
+    }
+
+    private func loftPaths(for feature: Feature, in result: PartEvaluation) throws -> [SpatialSketch] {
+        try feature.inputs.map { input -> SpatialSketch in
+            guard case .featureSource(let id) = input, result.states[id] == .valid,
+                  case .spatial(.path(let path)) = result.feature(id: id)?.parameters else {
+                throw GeometryFailure(.reference, "Select an available earlier 3D sketch.", fields: .path)
+            }
+            return path
         }
     }
 
@@ -1322,10 +1341,9 @@ public struct PartEvaluator: Sendable {
         case .revolve(let p):
             return try await revolveProfileJob(for: feature, parameters: p, in: result).job
         case .spatial(.loft(let design)):
-            guard case .featureSource(let id) = feature.inputs.first, result.states[id] == .valid,
-                  case .spatial(.path(let path)) = result.feature(id: id)?.parameters,
-                  let key = feature.parameters.generatedBodyKey(for: feature.id) else { return nil }
-            return try geometry.generatedJob(key: key, make: geometry.loftBuilder(design, paths: [path], id: feature.id))
+            guard let key = feature.parameters.generatedBodyKey(for: feature.id) else { return nil }
+            let paths = try loftPaths(for: feature, in: result)
+            return try geometry.generatedJob(key: key, make: geometry.loftBuilder(design, paths: paths, id: feature.id))
         case .spatial(.surface(let design)):
             guard let key = feature.parameters.generatedBodyKey(for: feature.id) else { return nil }
             return try geometry.generatedJob(key: key, make: geometry.surfaceBuilder(design, id: feature.id))
@@ -1377,16 +1395,28 @@ public struct PartEvaluator: Sendable {
             if let indices = plan.batches[index] {
                 // A missing or invalid sketch follows the ordinary diagnostic path.
                 var jobs: [GeometryService.BodyJob] = [], slots: [Int] = []
-                // Schedule variable-section sweeps and long routed profiles early
-                // so their tessellation overlaps the simpler members of the run.
-                let first = indices.filter { i in
-                    if case .spurGear = package.manifest.features[i].parameters { return true }
-                    guard case .spatial(.loft(let p)) = package.manifest.features[i].parameters,
-                          case .spatial(.path(let path)) = package.manifest.features[i-1].parameters else { return false }
-                    return p.controls?.isEmpty == false || path.stations.count > 8
+                // Start curved sweeps early. Even a short smooth spine can
+                // generate many more sections than a straight two-point route.
+                var curved: [Int] = [], complex: [Int] = [], simple: [Int] = []
+                for i in indices {
+                    let body = package.manifest.features[i]
+                    switch body.parameters {
+                    case .spurGear, .spatial(.surface):
+                        complex.append(i)
+                    case .spatial(.loft(let p)):
+                        if body.inputs.count > 1 || p.controls?.isEmpty == false {
+                            complex.append(i)
+                        } else if let id = body.inputs.first?.producer,
+                                  case .spatial(.path(let path)) = result.feature(id: id)?.parameters,
+                                  path.stations.count > 8 || (path.smooth && path.stations.count > 2) {
+                            curved.append(i)
+                        } else {
+                            simple.append(i)
+                        }
+                    default: simple.append(i)
+                    }
                 }
-                let priority = Set(first)
-                for i in first + indices.filter({ !priority.contains($0) }) {
+                for i in curved + complex + simple {
                     try Task.checkCancellation()
                     let body = result.package.manifest.features[i]
                     guard body.enabled, parameterBlocks[body.id] == nil,
@@ -1837,13 +1867,7 @@ public struct PartEvaluator: Sendable {
                 result.package.manifest.features[index].parameters = .spatial(.path(driven))
             }
         case .spatial(.loft(let design)):
-            let paths = try feature.inputs.map { input -> SpatialSketch in
-                guard case .featureSource(let id) = input, result.states[id] == .valid,
-                      case .spatial(.path(let path)) = result.feature(id:id)?.parameters else {
-                    throw GeometryFailure(.reference, "Select an available earlier 3D sketch.", fields:.path)
-                }
-                return path
-            }
+            let paths = try loftPaths(for: feature, in: result)
             try await publishGeneratedBody(geometry.spatialLoft(design, paths:paths, id:feature.id), feature, index, &result)
         case .spatial(.surface(let design)):
             try await publishGeneratedBody(geometry.surfaceDesign(design, id: feature.id), feature, index, &result)

@@ -600,7 +600,33 @@ extension SpatialSketchTests {
             if source.enabled { valid.append(loft.id) }
             package.manifest.features += [source, loft]
         }
+        // A pinned path must wait for its surface, and its consumer can be
+        // separated from it by other independent profiles in the same batch.
+        let panel = SurfaceDesign(width: 100, height: 40, depth: 3,
+                                  patches: [.init(heights: Array(repeating: 0, count: 16))])
+        let surface = Feature(.spatial(.surface(panel)), inputs: [])
+        let pin = SpatialSketch.Pin(source: surface.id, u: 0.75, v: 0.5, offset: 3)
+        let path = SpatialSketch([.init([75,20,0]), .init([75,20,40])], smooth: false, constraints: [
+            .init(.fixed, stations: [1], pin: pin), .init(.fixed, stations: [2], point: [75,20,40])
+        ])
+        let spine = Feature(.spatial(.path(path)), inputs: [.featureSource(surface.id)])
+        let sweep = Feature(.spatial(.loft(SpatialLoft(width: 4))), inputs: [.featureSource(spine.id)])
+        func section(_ z: Double) -> Feature {
+            let loop = SpatialSketch([.init([0,0,z]), .init([4,0,z]), .init([4,5,z]), .init([0,5,z])],
+                                     smooth: false, closed: true)
+            return Feature(.spatial(.path(loop)), inputs: [])
+        }
+        let bottom = section(0), top = section(10)
+        let inputs: [FeatureInput] = [.featureSource(bottom.id), .featureSource(top.id)]
+        let early = Feature(.spatial(.loft(SpatialLoft(profile: .sections))), inputs: inputs)
+        let joined = Feature(.spatial(.loft(SpatialLoft(profile: .sections))), inputs: inputs)
+        package.manifest.features += [surface, spine, bottom, early, top, joined, sweep]
+        valid += [surface.id, joined.id, sweep.id]
         let cold = try await evaluator.evaluate(package)
+        guard case .blocked = cold.states[early.id] else { return XCTFail("A later section cannot satisfy an earlier loft") }
+        let volumes = cold.bodies.suffix(2).map { $0.scene.properties.volume }
+        XCTAssertEqual(try XCTUnwrap(volumes.first), 200, accuracy: 1e-5)
+        XCTAssertEqual(try XCTUnwrap(volumes.last), 4 * .pi * 37, accuracy: 1e-5)
         XCTAssertEqual(cold.states[package.manifest.features[4].id], .suppressed)
         guard case .blocked = cold.states[package.manifest.features[5].id] else {
             return XCTFail("A suppressed profile must block only its consumer")

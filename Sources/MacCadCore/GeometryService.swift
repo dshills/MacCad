@@ -3870,7 +3870,10 @@ public final class GeometryService: Sendable {
         try await runCancellable { cancellation in
             let next = OSAllocatedUnfairLock(initialState: 0)
             let completed = OSAllocatedUnfairLock(initialState: [Int: BuildResult]())
-            let lanes = min(jobs.count, 4, max(1, ProcessInfo.processInfo.activeProcessorCount / 2))
+            // Large assemblies can keep more workers busy. Bound concurrent kernel
+            // scratch space and leave CPU headroom for the rest of the application.
+            let processors = ProcessInfo.processInfo.activeProcessorCount
+            let lanes = min(jobs.count, jobs.count >= 64 ? 12 : 4, max(1, processors - 2))
             DispatchQueue.concurrentPerform(iterations: lanes) { _ in
                 while !cancellation.isCancelled {
                     let index = next.withLock { i in
