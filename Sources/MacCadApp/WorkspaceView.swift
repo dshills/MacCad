@@ -1931,7 +1931,7 @@ struct WorkspaceView: View {
             }
             if case .importSTEP = feature.parameters {} else {
                 let blocked = part.states[feature.id]?.title == "Blocked"
-                if blocked || document.selectedLocalEdit?.acceptsOffset != false {
+                if blocked || document.selectedLocalEdit?.editable != false {
                     Button(blocked ? "Replace Reference" : "Edit Feature", action: document.editSelected)
                         .buttonStyle(.borderedProminent).disabled(document.editing)
                 }
@@ -2619,6 +2619,11 @@ struct WorkspaceView: View {
         case .boolean(let op, let keep): return [.init("Operation", .text(op.title)), .init("Keep Tools", .text(keep ? "On" : "Off"))]
         case .localFace(let p):
             if let r = p.relief { return [.init("Relief", .length(r.depth))] }
+            if let diameter = p.diameter { return [.init("Diameter", .length(diameter))] }
+            if let tilt = p.tilt {
+                return [.init("Tilt", .angle(tilt.angle)), .init("Heading", .angle(tilt.heading)),
+                        .init("Pivot offset", .length(tilt.pivotOffset))]
+            }
             if p.operation == .remove { return [.init("Faces removed", .text(String(feature.inputs.count - 1)))] }
             if p.operation == .replace { return [.init("Plane offset", .length(p.distance ?? 0))] }
             return p.distance.map { [.init("Face offset", .length($0))] } ?? [.init("Repair", .text("Through-hole"))]

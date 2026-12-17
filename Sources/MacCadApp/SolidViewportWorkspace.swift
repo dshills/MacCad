@@ -2924,6 +2924,8 @@ extension Feature.Parameters {
         case .sweep: "point.topleft.down.to.point.bottomright.curvepath"
         case .fillet, .variableFillet: "link"
         case .localFace(let edit) where edit.operation == .wrap: "textformat"
+        case .localFace(let edit) where edit.operation == .diameter: "circle.dashed"
+        case .localFace(let edit) where edit.operation == .tilt: "angle"
         case .localFace(let edit): edit.operation == .move ? "arrow.up.and.down.square" : "bandage"
         case .importSTEP: "square.and.arrow.down"
         }

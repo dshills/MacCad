@@ -1475,7 +1475,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(makeSurface): return doc?.canStartFeature == true && current?.window?.attachedSheet == nil
         case #selector(editLocalFace):
             let edit = doc?.localFaceSelection
-            menuItem.title = edit.map { $0.canRemoveInstead ? $0.operation.title + " or Delete and Heal…" : $0.operation.title + "…" } ?? "Edit Faces…"
+            menuItem.title = edit?.menuTitle ?? "Edit Faces…"
             return doc?.canStartFeature == true && edit != nil
         case #selector(inspectSTL): return doc?.editing == false && current?.window?.attachedSheet == nil
         case #selector(importSTEP), #selector(measure): return doc?.editing == false

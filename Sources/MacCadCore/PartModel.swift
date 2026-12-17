@@ -1379,7 +1379,7 @@ extension ShellParameters {
 
 public struct LocalFaceParameters: Codable, Equatable, Sendable {
     public enum Operation: String, Codable, Sendable {
-        case move, heal, remove, replace, wrap
+        case move, heal, remove, replace, wrap, diameter, tilt
         public var title: String {
             switch self {
             case .move: "Move Face"
@@ -1387,16 +1387,41 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
             case .remove: "Delete and Heal"
             case .replace: "Replace Face"
             case .wrap: "Wrap"
+            case .diameter: "Change Diameter"
+            case .tilt: "Tilt Face"
             }
         }
     }
+    public struct Tilt: Codable, Equatable, Sendable {
+        /// Angle and heading are in radians. Offset is measured from the face centroid in mm.
+        public let angle, heading, pivotOffset: Double
+        public init(angle: Double, heading: Double = 0, pivotOffset: Double = 0) {
+            self.angle = angle; self.heading = heading; self.pivotOffset = pivotOffset
+        }
+    }
+    public let tilt: Tilt?
+    public let diameter: Double?
     public let relief: WrappedRelief?
     public let operation: Operation
     public let distance: Double?
-    public init(operation: Operation, distance: Double? = nil, relief: WrappedRelief? = nil) throws {
+    public init(operation: Operation, distance: Double? = nil, relief: WrappedRelief? = nil,
+                diameter: Double? = nil, tilt: Tilt? = nil) throws {
+        guard (operation == .diameter) == (diameter != nil), (operation == .tilt) == (tilt != nil) else {
+            throw SketchError.invalid("Use diameter only for Change Diameter and angle settings only for Tilt Face.")
+        }
+        self.diameter = diameter; self.tilt = tilt
         guard operation == .wrap || relief == nil else { throw SketchError.invalid("Only Wrap accepts a relief.") }
         self.relief = relief
         switch operation {
+        case .diameter:
+            guard let diameter, distance == nil, (0.001...100_000).contains(diameter) else {
+                throw ModelInputError("Enter a diameter from 0.001 to 100,000 mm.", fields: .amount)
+            }
+        case .tilt:
+            guard let tilt, distance == nil, (1e-6...(Double.pi / 3)).contains(abs(tilt.angle)),
+                  abs(tilt.heading) <= 2 * .pi, abs(tilt.pivotOffset) <= 100_000 else {
+                throw ModelInputError("Enter a nonzero tilt up to 60°, heading within ±360° and pivot offset within ±100,000 mm.", fields: .amount)
+            }
         case .wrap:
             guard let relief, distance == nil else { throw SketchError.invalid("Wrap requires a relief and no face offset.") }
             try relief.validate()
@@ -1415,8 +1440,9 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
         self.distance = distance
     }
     public init(from decoder: Decoder) throws {
-        let input = try decoder.wireContainer(requiring: ["operation", "distance", "relief"])
-        try self.init(operation: input.get("operation"), distance: input.getPresent("distance"), relief: input.getPresent("relief"))
+        let input = try decoder.wireContainer(requiring: ["operation", "distance", "relief", "diameter", "tilt"])
+        try self.init(operation: input.get("operation"), distance: input.getPresent("distance"), relief: input.getPresent("relief"),
+                      diameter: input.getPresent("diameter"), tilt: input.getPresent("tilt"))
     }
 }
 

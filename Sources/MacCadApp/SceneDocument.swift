@@ -2578,6 +2578,10 @@ final class SceneDocument: ObservableObject {
             self.resolvedFaceEdit = edit
             if open {
                 if let edit, self.beginInlineSolidDimension(edit.dimension) { return }
+                if edit == nil, let local = self.localFaceSelection, local.operation == .diameter {
+                    self.localFaceEditor = local
+                    return
+                }
                 _ = self.runCanvasPartAction(.editBaseFeature, on: target)
             }
         }

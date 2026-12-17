@@ -2588,6 +2588,12 @@ public final class GeometryService: Sendable {
                         return mcg_wrap(solid.pointer, reference, points, points.count, lengths, lengths.count,
                                         relief.angle, relief.offset, relief.rotation, relief.depth, options, seed, $0)
                     }
+                    if let diameter = parameters.diameter {
+                        return mcg_size_cylinder(solid.pointer, reference, diameter, seed, $0)
+                    }
+                    if let tilt = parameters.tilt {
+                        return mcg_tilt_face(solid.pointer, reference, tilt.angle, tilt.heading, tilt.pivotOffset, seed, $0)
+                    }
                     if parameters.operation == .remove {
                         let output = $0
                         return Self.withCStrings([key] + additional) { keys in

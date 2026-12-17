@@ -688,3 +688,83 @@ extension SurfaceShellTests {
         } catch let error as GeometryFailure { XCTAssertEqual(error.kind, .invalidInput) }
     }
 }
+
+extension SurfaceShellTests {
+    @MainActor func testImportedCylinderSizePreservesOppositeWallAndDownstreamEdit() async throws {
+        let history = makeHistory()
+        let ring = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20)),
+                                                        SketchEntity(.circle(center: .zero, radius: 10))]))
+        try await append([ring, .extrude(ring.id, distance: 12)], to: history)
+        let file = try temporaryFolder().appendingPathComponent("Sleeve.step")
+        try await geometry.writeSTEP(firstBody(in: history).scene.solid, to: file)
+        let doc = try await openSTEPDocument(at: file)
+        defer { doc.cancelOperations() }
+        let source = try doc.firstBody()
+        let mesh = source.scene.mesh
+        var walls: [Int: String] = [:]
+        for ordinal in mesh.cylindricalFaceKeys {
+            let key = try XCTUnwrap(mesh.faceReferences[ordinal])
+            let size = try await geometry.diameter(of: source.scene.solid, key: key, source: .face)
+            walls[Int(size.rounded())] = key
+        }
+        let rev = doc.part.package.manifest.revision
+        var outer = LocalFaceEdit(id: CADID(), version: source.version, key: try XCTUnwrap(walls[40]),
+                                  operation: .diameter, editing: false, diameter: 44)
+        let preview = try await outer.run(in: doc, revision: rev, preview: true)
+        XCTAssertEqual(preview.change, 84 * 12 * .pi, accuracy: 1e-5)
+        XCTAssertEqual(try doc.firstBody().version, source.version)
+        outer.diameter = 18
+        do {
+            _ = try await outer.run(in: doc, revision: rev, preview: false)
+            XCTFail("The new boss diameter crosses the existing bore.")
+        } catch { XCTAssertEqual(doc.part.package.manifest.revision, rev) }
+        outer.diameter = 36
+        let resized = try await outer.run(in: doc, revision: rev, preview: false).body
+        XCTAssertEqual(resized.scene.properties.volume, 224 * 12 * .pi, accuracy: 1e-5)
+        let size = try await geometry.diameter(of: resized.scene.solid, key: outer.key, source: .face)
+        XCTAssertEqual(size, 36, accuracy: 1e-6)
+        var inner = LocalFaceEdit(id: CADID(), version: resized.version, key: try XCTUnwrap(walls[20]),
+                                  operation: .diameter, editing: false, diameter: 16)
+        let smaller = try await inner.run(in: doc, revision: doc.part.package.manifest.revision, preview: true)
+        XCTAssertEqual(smaller.change, 36 * 12 * .pi, accuracy: 1e-5)
+        inner.diameter = 24
+        let larger = try await inner.run(in: doc, revision: doc.part.package.manifest.revision, preview: false)
+        XCTAssertEqual(larger.body.scene.properties.volume, 180 * 12 * .pi, accuracy: 1e-5)
+        let reopened = try await openDocument(copyOf: doc.part.package)
+        defer { reopened.cancelOperations() }
+        var revise = try XCTUnwrap(LocalFaceEdit.existing(outer.id, in: reopened.part))
+        revise.diameter = 42
+        _ = try await revise.run(in: reopened, revision: reopened.part.package.manifest.revision, preview: false)
+        XCTAssertEqual(try reopened.firstBody().scene.properties.volume, 297 * 12 * .pi, accuracy: 1e-5)
+        reopened.undo()
+        await reopened.waitUntilIdle()
+        XCTAssertEqual(try reopened.firstBody().scene.properties.volume, 180 * 12 * .pi, accuracy: 1e-5)
+    }
+
+    @MainActor func testTiltFaceAboutCentroidOrOffsetWithArbitraryHeading() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 10)
+        let top = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let rev = document.part.package.manifest.revision
+        var edit = LocalFaceEdit(id: CADID(), version: stock.version, key: top, operation: .tilt,
+                                 editing: false, tilt: .init(angle: atan(0.1)))
+        let center = try await edit.run(in: document, revision: rev, preview: true)
+        XCTAssertEqual(center.change, 0, accuracy: 1e-5)
+        XCTAssertEqual(center.body.scene.properties.maximum.z, 13, accuracy: 1e-5)
+        edit.tilt = .init(angle: atan(0.1), heading: .pi / 2, pivotOffset: -20)
+        let side = try await edit.run(in: document, revision: rev, preview: false)
+        XCTAssertEqual(side.change, -4_800, accuracy: 1e-5)
+        XCTAssertEqual(side.body.scene.properties.maximum.z, 10, accuracy: 1e-5)
+        let reopened = try await openDocument(copyOf: document.part.package)
+        defer { reopened.cancelOperations() }
+        var revised = try XCTUnwrap(LocalFaceEdit.existing(edit.id, in: reopened.part))
+        XCTAssertEqual(revised.tilt, edit.tilt)
+        revised.tilt = .init(angle: -atan(0.1), heading: .pi / 2, pivotOffset: -20)
+        let reversed = try await revised.run(in: reopened, revision: reopened.part.package.manifest.revision, preview: false)
+        XCTAssertEqual(reversed.change, 4_800, accuracy: 1e-5)
+        XCTAssertEqual(reversed.body.scene.properties.maximum.z, 14, accuracy: 1e-5)
+        XCTAssertThrowsError(try LocalFaceParameters(operation: .tilt, tilt: .init(angle: .pi / 2)))
+        XCTAssertThrowsError(try LocalFaceParameters(operation: .diameter, diameter: -2))
+    }
+}

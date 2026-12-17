@@ -10563,8 +10563,11 @@ MCGStatus taperExtrudedSolid(MCGShape &prism, const TaperedProfile &profile, dou
     return status();
 }
 
+struct TiltHinge { double heading, offset; };
+
 MCGStatus draftBody(const MCGShape &target, const char *neutralKey, const char *const *wallKeys,
-                    size_t count, double angle, const std::string &feature, MCGShape **out) {
+                    size_t count, double angle, const std::string &feature, MCGShape **out,
+                    std::optional<TiltHinge> tilt = std::nullopt) {
     MCGProperties before{};
     auto valid = oneValidSolid(target, before);
     if (valid.code != MCG_OK) { valid.input = MCG_INPUT_TARGET; return valid; }
@@ -10580,8 +10583,25 @@ MCGStatus draftBody(const MCGShape &target, const char *neutralKey, const char *
 
     const auto faces = mapShapes(stock.solid, TopAbs_FACE);
     TopoDS_Face neutral; gp_Pln plane;
-    if (const auto support = draftNeutral(&stock, neutralKey, faces, neutral, plane); support.code != MCG_OK) { return support; }
-    const auto candidates = draftCandidates(faces, neutral, plane);
+    std::vector<uint32_t> candidates;
+    if (tilt) {
+        TopoDS_Face face;
+        gp_Pln source;
+        if (auto support = resolvePlanarFace(&stock, wallKeys[0], face, source, true); support.code != MCG_OK) { return support; }
+        // Define the heading in the face plane independently of STEP UV axes.
+        const gp_Dir normal = source.Axis().Direction();
+        const gp_Dir zero = std::abs(normal.X()) > 0.999 ? gp_Dir(0, 1, 0) : gp_Dir(1, 0, 0);
+        GProp_GProps area;
+        BRepGProp::SurfaceProperties(face, area, 1e-12);
+        const gp_Ax2 basis(area.CentreOfMass(), normal, zero);
+        const auto heading = gp_Vec(basis.XDirection()) * std::cos(tilt->heading)
+                           + gp_Vec(basis.YDirection()) * std::sin(tilt->heading);
+        plane = gp_Pln(basis.Location().Translated(heading * tilt->offset), gp_Dir(-heading));
+        candidates.push_back(static_cast<uint32_t>(faces.FindIndex(face)));
+    } else {
+        if (const auto support = draftNeutral(&stock, neutralKey, faces, neutral, plane); support.code != MCG_OK) { return support; }
+        candidates = draftCandidates(faces, neutral, plane);
+    }
     ShapeMap selected;
     for (size_t i = 0; i < count; ++i) {
         const auto *wall = resolve(&stock, TopAbs_FACE, wallKeys[i]);
@@ -10631,12 +10651,13 @@ MCGStatus draftBody(const MCGShape &target, const char *neutralKey, const char *
     }
     if (valid.code != MCG_OK) { valid.input = MCG_INPUT_AMOUNT; return valid; }
     auto result = makeResultShape(soleSolid(operation.Shape()), target.bodyKey);
-    const auto invalid = status(MCG_INVALID_SHAPE, "Draft must leave one closed solid with the neutral face fixed.", MCG_INPUT_AMOUNT);
+    const auto invalid = status(MCG_INVALID_SHAPE, tilt ? "Tilt must keep every boundary intact. Try a smaller angle."
+                                                       : "Draft must leave one closed solid with the neutral face fixed.", MCG_INPUT_AMOUNT);
     for (TopExp_Explorer shell(result->solid, TopAbs_SHELL); shell.More(); shell.Next()) {
         if (!BRep_Tool::IsClosed(shell.Current())) { return invalid; }
     }
     const double removal = before.volume - after.volume;
-    if (!(angle > 0 ? removal > 0 : removal < 0)) {
+    if (!tilt && !(angle > 0 ? removal > 0 : removal < 0)) {
         return status(MCG_NO_MATERIAL_EFFECT, "This angle does not taper material in the specified direction.", MCG_INPUT_AMOUNT);
     }
 
@@ -10648,7 +10669,11 @@ MCGStatus draftBody(const MCGShape &target, const char *neutralKey, const char *
         const auto ordinal = finished.FindIndex(operation.ModifiedShape(source));
         if (!ordinal || descendants.Add(finished(ordinal)) != i) { return invalid; }
         const auto &face = TopoDS::Face(descendants(i));
-        if (source.IsSame(neutral) && !fixedDraftNeutral(neutral, face, plane)) { return invalid; }
+        if (!tilt && source.IsSame(neutral) && !fixedDraftNeutral(neutral, face, plane)) { return invalid; }
+        if (tilt && selected.Contains(source)) {
+            gp_Pln end;
+            if (!supportPlane(face, end) || end.Distance(plane.Location()) > tolerance) { return invalid; }
+        }
         if (selected.Contains(source) && !matchesDraftWall(TopoDS::Face(source), face, pull, angle)) {
             return status(MCG_INVALID_SHAPE, "A selected wall collapsed or could not retain this angle.", MCG_INPUT_AMOUNT);
         }
@@ -10660,7 +10685,7 @@ MCGStatus draftBody(const MCGShape &target, const char *neutralKey, const char *
         if (!source) { continue; }
         const auto &face = descendants(i);
         publishSemanticFaceKey(*result, face,
-            selected.Contains(faces(i)) ? subshapeKey("history", "draft-wall", {feature, source}) : std::string(source));
+            selected.Contains(faces(i)) ? subshapeKey("history", tilt ? "tilted-face" : "draft-wall", {feature, source}) : std::string(source));
         result->referenceAliases.push_back({face, source, static_cast<uint32_t>(finished.FindIndex(face))});
     }
 
@@ -15310,6 +15335,107 @@ MCGStatus mcg_measure(const MCGShape *shape, MCGSubshape kind, const char *key, 
             if (position) { *position = toPoint(properties.CentreOfMass()); }
         }
         return status();
+    });
+}
+
+MCGStatus mcg_tilt_face(const MCGShape *target, const char *key, double angle, double heading, double pivotOffset,
+                        const char *seed, MCGShape **out) {
+    if (!out || !target || !key || !seed) { return status(MCG_INVALID_INPUT, "Choose a planar face to tilt."); }
+    *out = nullptr;
+    if (!std::isfinite(angle) || std::abs(angle) < 1e-6 || std::abs(angle) > kPi / 3
+        || !std::isfinite(heading) || !std::isfinite(pivotOffset) || std::abs(pivotOffset) > kEnvelopeLimit) {
+        return status(MCG_INVALID_INPUT, "Enter a nonzero tilt up to 60° and a valid hinge position.", MCG_INPUT_AMOUNT);
+    }
+    return guarded([&] {
+        return draftBody(*target, nullptr, &key, 1, angle, seed, out, TiltHinge{heading, pivotOffset});
+    });
+}
+
+MCGStatus mcg_size_cylinder(const MCGShape *target, const char *key, double diameter, const char *seed, MCGShape **out) {
+    if (!out || !target || !key || !seed) { return status(MCG_INVALID_INPUT, "Select a bore or boss."); }
+    *out = nullptr;
+    if (!std::isfinite(diameter) || diameter < 0.001 || diameter > kEnvelopeLimit) {
+        return status(MCG_INVALID_INPUT, "Enter a positive diameter in the modeling range.", MCG_INPUT_AMOUNT);
+    }
+    return guarded([&] {
+        ThreadWall wall;
+        const auto *original = resolve(target, TopAbs_FACE, key);
+        if (!original) { return status(MCG_REFERENCE_ERROR, "The cylinder is missing or ambiguous.", MCG_INPUT_SUPPORT); }
+        const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY,
+            "Select one complete cylindrical wall with circular rims and flat shoulders. Split walls and blends cannot be resized.",
+            MCG_INPUT_SUPPORT);
+        if (inspectThreadWall(TopoDS::Face(*original), wall).code != MCG_OK) { return unsupported; }
+        const double oldRadius = wall.cylinder.Radius(), radius = diameter / 2;
+        if (std::abs(radius - oldRadius) < tolerance) {
+            return status(MCG_NO_MATERIAL_EFFECT, "Enter a diameter different from the current size.", MCG_INPUT_AMOUNT);
+        }
+        const gp_Dir axis(gp_Vec(wall.centers[0], wall.centers[1]));
+        const ShellTopology topology(target->solid);
+        for (const auto &rim : wall.rims) {
+            const auto *pair = topology.incident.Seek(rim);
+            gp_Pln shoulder;
+            if (!pair || pair->Size() != 2
+                || !supportPlane(TopoDS::Face(pair->First().IsSame(*original) ? pair->Last() : pair->First()), shoulder)
+                || !axis.IsParallel(shoulder.Axis().Direction(), 1e-8)) { return unsupported; }
+        }
+        // Sweep just the radial difference over the original axial interval.
+        // A solid plug would also erase concentric bores, shoulders and islands.
+        const auto failure = status(MCG_UNSUPPORTED_TOPOLOGY,
+            "The diameter would cross another feature or remove a shoulder. Try a smaller change.", MCG_INPUT_AMOUNT);
+        const gp_Ax2 frame(wall.centers[0], axis, wall.cylinder.XAxis().Direction());
+        auto wire = [&](double r) {
+            return BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Circ(frame, r)).Edge()).Wire();
+        };
+        BRepBuilderAPI_MakeFace section(gp_Pln(gp_Ax3(frame)), wire(std::max(radius, oldRadius)), true);
+        auto inner = wire(std::min(radius, oldRadius));
+        inner.Reverse();
+        section.Add(inner);
+        if (!section.IsDone()) { return failure; }
+        BRepPrimAPI_MakePrism prism(section.Face(), gp_Vec(axis) * wall.length);
+        if (!prism.IsDone()) { return failure; }
+        const double delta = (wall.internal ? -1 : 1) * kPi * wall.length * (radius - oldRadius) * (radius + oldRadius);
+        MCGProperties before{};
+        if (oneValidSolid(*target, before).code != MCG_OK) { return failure; }
+        auto finish = [&](auto &op) {
+            if (!runBoolean(op, target->solid, prism.Shape(), true) || op.HasWarnings()) { return failure; }
+            op.SimplifyResult();
+            MCGProperties after{};
+            if (oneValidSolid(op.Shape(), after).code != MCG_OK
+                || std::abs(after.volume - before.volume - delta) > std::max(1e-7, std::abs(delta) * 1e-7)) { return failure; }
+            auto result = makeResultShape(soleSolid(op.Shape()), target->bodyKey);
+            const auto faces = mapShapes(result->solid, TopAbs_FACE);
+            if (faces.Extent() != topology.faces.Extent()) { return failure; }
+            ShapeMap retained;
+            mapHistory(*result, op, {target});
+            for (int i = 1; i <= topology.faces.Extent(); ++i) {
+                const auto &source = topology.faces(i);
+                if (source.IsSame(*original)) { continue; }
+                const auto &images = op.Modified(source);
+                const auto &image = images.IsEmpty() ? source : images.First();
+                if (images.Size() > 1 || !faces.Contains(image) || retained.Contains(image)) { return failure; }
+                retained.Add(image);
+                if (const char *name = mcg_subshape_key(target, MCG_FACE, static_cast<uint32_t>(i))) {
+                    publishSemanticFaceKey(*result, image, name);
+                }
+            }
+            for (const auto &candidate : faces) {
+                if (retained.Contains(candidate)) { continue; }
+                ThreadWall changed;
+                if (inspectThreadWall(TopoDS::Face(candidate), changed).code != MCG_OK || wall.internal != changed.internal
+                    || std::abs(changed.cylinder.Radius() - radius) > tolerance) { return failure; }
+                for (const auto &center : wall.centers) {
+                    if (std::min(center.Distance(changed.centers[0]), center.Distance(changed.centers[1])) > tolerance) { return failure; }
+                }
+                tagSplitCap(*result, faces, candidate, subshapeKey("history", "cylinder-wall", {seed, key}));
+                result->referenceAliases.push_back({candidate, key, static_cast<uint32_t>(faces.FindIndex(candidate))});
+                *out = result.release();
+                return status();
+            }
+            return failure;
+        };
+        if (delta > 0) { BRepAlgoAPI_Fuse add; return finish(add); }
+        BRepAlgoAPI_Cut trim;
+        return finish(trim);
     });
 }
 
