@@ -15439,6 +15439,71 @@ MCGStatus mcg_size_cylinder(const MCGShape *target, const char *key, double diam
     });
 }
 
+// Walk only the two rims of each complete internal cylinder. A planar mouth is
+// left in place. Only an annulus between coaxial internal walls or a circular
+// blind floor belongs to the bore. A concentric exterior boss is never followed.
+MCGStatus mcg_connected_bore_faces(const MCGShape *target, const char *key,
+                                   uint32_t *ordinals, size_t capacity, size_t *count) {
+    if (!target || !key || !count || (!ordinals && capacity)) { return status(MCG_INVALID_INPUT, "Select a bore wall."); }
+    *count = 0;
+    return guarded([&] {
+        const ShellTopology topology(target->solid);
+        const auto *seed = resolve(target, TopAbs_FACE, key);
+        if (!seed || !topology.faces.Contains(*seed)) {
+            return status(MCG_REFERENCE_ERROR, "The selected bore is missing or ambiguous.", MCG_INPUT_SUPPORT);
+        }
+        const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY,
+            "Select an uninterrupted bore with flat steps or a flat bottom. Select intersecting walls and blends manually.",
+            MCG_INPUT_SUPPORT);
+        auto otherFace = [&](const TopoDS_Shape &edge, const TopoDS_Shape &face) -> TopoDS_Face {
+            const auto *pair = topology.incident.Seek(edge);
+            if (!pair || pair->Size() != 2) { return {}; }
+            return TopoDS::Face(pair->First().IsSame(face) ? pair->Last() : pair->First());
+        };
+        ShapeMap selected;
+        selected.Add(*seed);
+        std::vector<TopoDS_Face> pending{TopoDS::Face(*seed)};
+        int mouths = 0;
+        while (!pending.empty()) {
+            const auto face = pending.back();
+            pending.pop_back();
+            ThreadWall wall;
+            if (inspectThreadWall(face, wall).code != MCG_OK || !wall.internal) { return unsupported; }
+            for (const auto &rim : wall.rims) {
+                const auto cap = otherFace(rim, face);
+                gp_Pln plane;
+                if (cap.IsNull() || !supportPlane(cap, plane)
+                    || !plane.Axis().Direction().IsParallel(wall.cylinder.Axis().Direction(), 1e-8)) { return unsupported; }
+                if (selected.Contains(cap)) { continue; }
+                const bool outer = mapShapes(BRepTools::OuterWire(cap), TopAbs_EDGE).Contains(rim);
+                const auto edges = mapShapes(cap, TopAbs_EDGE);
+                if (outer && edges.Extent() == 1) {
+                    selected.Add(cap);
+                    continue;
+                }
+                if (edges.Extent() == 2 && shapeCount(cap, TopAbs_WIRE) == 2) {
+                    const auto next = otherFace(edges(1).IsSame(rim) ? edges(2) : edges(1), cap);
+                    ThreadWall neighbor;
+                    if (!next.IsNull() && inspectThreadWall(next, neighbor).code == MCG_OK && neighbor.internal
+                        && neighbor.cylinder.Axis().Direction().IsParallel(wall.cylinder.Axis().Direction(), 1e-8)
+                        && gp_Lin(wall.cylinder.Axis()).Distance(neighbor.centers[0]) <= tolerance) {
+                        selected.Add(cap);
+                        if (!selected.Contains(next)) { selected.Add(next); pending.push_back(next); }
+                        continue;
+                    }
+                }
+                if (outer) { return unsupported; }
+                ++mouths;
+            }
+            if (selected.Extent() > 32) { return status(MCG_INVALID_INPUT, "The bore exceeds 32 faces.", MCG_INPUT_SUPPORT); }
+        }
+        if (mouths < 1 || mouths > 2) { return unsupported; }
+        std::vector<uint32_t> result;
+        for (const auto &face : selected) { result.push_back(static_cast<uint32_t>(topology.faces.FindIndex(face))); }
+        return writeBuffer(result, ordinals, capacity, count, "The bore face buffer is too small.");
+    });
+}
+
 MCGStatus mcg_remove_faces(const MCGShape *target, const char *const *keys, size_t count, MCGShape **out) {
     if (!out || !target || !keys || !count || count > 32) {
         return status(MCG_INVALID_INPUT, "Select 1–32 faces to remove.", MCG_INPUT_SUPPORT);

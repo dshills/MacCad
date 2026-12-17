@@ -39,6 +39,26 @@ struct LocalFaceEdit: Identifiable {
                     additional: input.additional, reference: input.reference, diameter: p.diameter, tilt: p.tilt)
     }
 
+    /// Freeze the exact repair set in history so later topology changes cannot
+    /// silently remove a new shoulder that was never part of this preview.
+    @MainActor func includingConnectedBore(in document: SceneDocument) async throws -> Self {
+        guard operation == .remove, !editing, additional.isEmpty,
+              let stock = document.part.versions[version] else {
+            throw MCPFailure("Use connectedBore with one cylinder and operation remove.")
+        }
+        let ordinals = try await document.geometry.connectedBoreFaces(of: stock.scene.solid, wall: key)
+        let mesh = stock.scene.mesh
+        guard let source = mesh.faceOrdinal(for: key), ordinals.contains(source) else {
+            throw MCPFailure("Refresh the selected bore face.")
+        }
+        var edit = self
+        edit.additional = try ordinals.filter { $0 != source }.map { ordinal in
+            guard let name = mesh.faceReferences[ordinal] else { throw MCPFailure("A connected bore face is ambiguous.") }
+            return mesh.preferredFaceReference(name)
+        }
+        return edit
+    }
+
     @MainActor func run(in document: SceneDocument, revision: UInt64, preview: Bool) async throws -> (body: EvaluatedBody, change: Double) {
         let part = document.part
         guard document.canStartFeature, !document.isExporting, let stock = part.versions[version] else {
@@ -96,10 +116,11 @@ extension SceneDocument {
 
 extension MacCadMCP {
     static let localFaceTool = tool("edit_face", """
-        Edit authored get_topology face selectors on STEP or native solids. Move a plane by signed distance, replace it up to another plane with optional distance, heal a through-hole or remove faces by extending neighbors. Size one complete cylindrical wall with operation diameter and either diameter or radius in mm. Tilt a plane with angleDegrees (±60). Positive angles lower the face along headingDegrees from projected +X (+Y near X normals), right-handed around its outward normal. pivotOffset shifts the hinge from the area centroid along that heading in mm. Supply featureID and changed dimensions to revise an edit. Preview without committing.
+        Edit authored get_topology face selectors on STEP or native solids. Move a plane by signed distance, replace it up to another plane with optional distance, heal a through-hole or remove faces by extending neighbors. With remove, connectedBore true follows a single bore wall to its coaxial steps and flat bottom. Size one complete cylindrical wall with operation diameter and either diameter or radius in mm. Tilt a plane with angleDegrees (±60). Positive angles lower the face along headingDegrees from projected +X (+Y near X normals), right-handed around its outward normal. pivotOffset shifts the hinge from the area centroid along that heading in mm. Supply featureID and changed dimensions to revise an edit. Preview without committing.
         """,
         ["revision": integer, "support": faceSelector, "operation": choice(["move", "heal", "remove", "replace", "diameter", "tilt"]),
          "distance": number, "diameter": number, "radius": number, "angleDegrees": number, "headingDegrees": number, "pivotOffset": number,
+         "connectedBore": boolean,
          "additionalFaces": ["type": "array", "items": faceSelector, "minItems": 1, "maxItems": 31] as Object,
          "replacement": faceSelector, "featureID": string, "preview": boolean], requiring: ["revision"])
 
@@ -157,10 +178,12 @@ extension MacCadMCP {
             item.tilt = .init(angle: radians, heading: heading.map { $0 * .pi / 180 } ?? item.tilt?.heading ?? 0,
                               pivotOffset: offset ?? item.tilt?.pivotOffset ?? 0)
         } else if item.editing && distance == nil { throw MCPFailure("Supply the new face offset.") }
+        if try args.optional("connectedBore") ?? false { item = try await item.includingConnectedBore(in: doc) }
         let result = try await item.run(in: doc, revision: revision, preview: preview)
         var receipt: Object = ["revision": doc.part.package.manifest.revision, "preview": preview, "operation": item.operation.rawValue,
                 "featureID": item.id.description, "bodyID": item.version.bodyId.description,
                 "volumeChangeMM3": result.change, "volumeMM3": result.body.scene.properties.volume]
+        if item.operation == .remove { receipt["facesRemoved"] = 1 + item.additional.count }
         if let diameter = item.diameter { receipt["diameterMM"] = diameter }
         if let tilt = item.tilt {
             receipt["angleDegrees"] = tilt.angle * 180 / .pi
@@ -178,6 +201,7 @@ struct LocalFaceEditor: View {
     @State private var size = ""
     @State private var initialDiameter: Double?
     @State private var radius = false
+    @State private var connectedBore = false
     @State private var angle = "5"
     @State private var heading = "0"
     @State private var offset = "0"
@@ -223,6 +247,10 @@ struct LocalFaceEditor: View {
                 Text("Positive tilt lowers the face along the heading. Measure heading from projected +X (+Y near X normals) around the outward normal. Offset the hinge from the face center along this heading.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if operation == .remove {
+                if item.operation == .diameter {
+                    Toggle("Include connected bore steps and flat bottom", isOn: $connectedBore)
+                        .disabled(task != nil).onChange(of: connectedBore) { _, _ in invalidate() }
+                }
                 Text("Extend neighboring faces to close the gap. For a pocket, select the walls and floor together.").foregroundStyle(.secondary)
             } else if operation == .move || operation == .replace {
                 field("Offset (mm)", $distance)
@@ -293,10 +321,12 @@ struct LocalFaceEditor: View {
         task = Task { @MainActor in
             defer { task = nil }
             do {
+                if edit.operation == .remove && connectedBore { edit = try await edit.includingConnectedBore(in: document) }
                 let result = try await edit.run(in: document, revision: revision, preview: checking)
                 if !checking { dismiss(); return }
                 preview = result.body.scene.mesh
-                report = "Gold shows the proposed solid. Volume change \(result.change.formatted(.number.precision(.fractionLength(0...3)))) mm³."
+                let summary = edit.operation == .remove ? "Faces removed: \(edit.additional.count + 1)." : "Gold shows the proposed solid."
+                report = "\(summary) Volume change \(result.change.formatted(.number.precision(.fractionLength(0...3)))) mm³."
             } catch { preview = nil; report = error.localizedDescription }
         }
     }

@@ -2244,6 +2244,12 @@ public final class GeometryService: Sendable {
         }
     }
 
+    public func connectedBoreFaces(of solid: Solid, wall: String) async throws -> [UInt32] {
+        try await runWithCString(wall) { key in
+            try Self.queryOrdinals { mcg_connected_bore_faces(solid.pointer, key, $0, $1, $2) }
+        }
+    }
+
     public func draftWallOrdinals(of solid: Solid, neutral: String) async throws -> [UInt32] {
         try await runWithCString(neutral) { key in
             try Self.queryOrdinals { mcg_draft_wall_faces(solid.pointer, key, $0, $1, $2) }

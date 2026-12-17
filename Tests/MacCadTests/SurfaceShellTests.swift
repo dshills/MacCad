@@ -768,3 +768,34 @@ extension SurfaceShellTests {
         XCTAssertThrowsError(try LocalFaceParameters(operation: .diameter, diameter: -2))
     }
 }
+
+extension SurfaceShellTests {
+    @MainActor func testConnectedBoreRepairStopsAtPlateAndPersistsExactStepSet() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 12)
+        let pilot = Feature.sketch(try .circle(center: Point2(30, 20), radius: 3))
+        try await append([pilot, .extrude(pilot.id, distance: 8, mode: .cut, extraInputs: [.target(stock.version)])], to: history)
+        let shoulder = Feature.sketch(try .circle(center: Point2(30, 20), radius: 6))
+        let previous = try firstBody(in: history)
+        try await append([shoulder, .extrude(shoulder.id, distance: 3, mode: .cut, extraInputs: [.target(previous.version)])], to: history)
+        let file = try temporaryFolder().appendingPathComponent("Seat.step")
+        try await geometry.writeSTEP(firstBody(in: history).scene.solid, to: file)
+        let doc = try await openSTEPDocument(at: file)
+        defer { doc.cancelOperations() }
+        let seat = try doc.firstBody(), mesh = seat.scene.mesh
+        let keys = mesh.cylindricalFaceKeys.compactMap { mesh.faceReferences[$0] }
+        XCTAssertEqual(keys.count, 2)
+        let rev = doc.part.package.manifest.revision
+        for (index, key) in keys.enumerated() {
+            let single = LocalFaceEdit(id: CADID(), version: seat.version, key: key, operation: .remove, editing: false)
+            let full = try await single.includingConnectedBore(in: doc)
+            XCTAssertEqual(full.additional.count, 3)
+            let result = try await full.run(in: doc, revision: rev, preview: index == 0)
+            XCTAssertEqual(result.change, 153 * .pi, accuracy: 1e-5)
+            if index == 0 { XCTAssertEqual(doc.part.package.manifest.revision, rev) }
+        }
+        let reopened = try await openDocument(copyOf: doc.part.package)
+        defer { reopened.cancelOperations() }
+        XCTAssertEqual(reopened.part.package.manifest.features.last?.inputs.count, 5)
+        XCTAssertEqual(try reopened.firstBody().scene.properties.volume, 28_800, accuracy: 1e-5)
+    }
+}
