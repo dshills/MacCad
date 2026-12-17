@@ -27,7 +27,9 @@ extension SceneDocument {
         suspensionOpen = true
     }
     func checkBindings(_ study: SuspensionStudy) throws {
-        guard study.members.isSubset(of:Set(part.assembledBodies.map(\.id))) else {
+        guard study.bindings.allSatisfy({ binding in
+            binding.bodies.allSatisfy { part.active[$0].flatMap(part.assembledBody) != nil }
+        }) else {
             throw MCPFailure("A suspension body is unavailable. Replace or remove its assignment in Setup.")
         }
     }
@@ -39,9 +41,11 @@ extension SceneDocument {
     }
 
     func suspensionClearance(_ pair:[CADID], pose:SuspensionStudy.Pose) async throws -> BodyClearance {
-        let bodies = part.assembledBodies
-        guard pair.count == 2, pair[0] != pair[1], let a = bodies.first(where:{$0.id == pair[0]}),
-              let b = bodies.first(where:{$0.id == pair[1]}) else { throw MCPFailure("Choose two distinct active bodies.") }
+        guard pair.count == 2, pair[0] != pair[1],
+              let a = part.active[pair[0]].flatMap(part.assembledBody),
+              let b = part.active[pair[1]].flatMap(part.assembledBody) else {
+            throw MCPFailure("Choose two distinct active bodies.")
+        }
         return try await geometry.clearance(between:a,and:b,in:pose.motion)
     }
 }

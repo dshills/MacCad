@@ -83,6 +83,17 @@ public struct SuspensionStudy: Codable, Sendable, Equatable {
         public let damperLengthMM, compressionMM, motionRatio, springN, dampingN, wheelForceN: Double
         public let tireGapMM: Double
         public let wheelCenter, normal, lowerBall, upperBall, rack, steeringArm, pushrodFoot, rockerInput, damperEye: P
+
+        fileprivate var reflected: Corner {
+            func mirror(_ v: P) -> P { [-v.x, v.y, v.z] }
+            return Corner(side: -side, travelMM: travelMM, toeDegrees: toeDegrees, camberDegrees: camberDegrees,
+                          casterDegrees: casterDegrees, rockerDegrees: rockerDegrees, damperLengthMM: damperLengthMM,
+                          compressionMM: compressionMM, motionRatio: motionRatio, springN: springN, dampingN: dampingN,
+                          wheelForceN: wheelForceN, tireGapMM: tireGapMM, wheelCenter: mirror(wheelCenter),
+                          normal: mirror(normal), lowerBall: mirror(lowerBall), upperBall: mirror(upperBall),
+                          rack: mirror(rack), steeringArm: mirror(steeringArm), pushrodFoot: mirror(pushrodFoot),
+                          rockerInput: mirror(rockerInput), damperEye: mirror(damperEye))
+        }
     }
     public struct Pose: Sendable {
         public let positive, negative: Corner
@@ -146,16 +157,26 @@ public struct SuspensionStudy: Codable, Sendable, Equatable {
                      input:h.rocker+rocker.act(h.rockerInput-h.rocker),eye:eye,rockerAngle:rockerAngle)
     }
 
-    private func solve(side:Int,travel:Double,rack:Double,speed:Double) throws -> (Frame, Corner) {
+    // Each Newton solve starts on the authored branch. For a sweep the first
+    // position and finite-difference probe depend on steering alone.
+    private static let step = 1e-6
+    private func solve(side:Int,travel:Double,rack:Double,speed:Double,
+                       initial: (Frame, Frame)? = nil) throws -> (Frame, Corner) {
         guard abs(travel) <= 500, abs(rack) <= 500, abs(speed) <= 1e5 else {
             throw SketchError.invalid("Use travel and rack inputs within ±500 mm, and a finite wheel speed.")
         }
         let h = points, s = Double(side), rackX = s*rack, p = setup
         let target = h.wheelCenter.z + travel
         var angle = 0.0
-        for _ in 0..<16 {
-            let f = try frame(lower:angle,rack:rackX)
-            let step = 1e-6, next = try frame(lower:angle+step,rack:rackX)
+        let step = Self.step
+        for iteration in 0..<16 {
+            let f: Frame, next: Frame
+            if iteration == 0, let initial {
+                (f, next) = initial
+            } else {
+                f = try frame(lower:angle,rack:rackX)
+                next = try frame(lower:angle+step,rack:rackX)
+            }
             let dz = next.wheel.z-f.wheel.z
             guard abs(dz) > 1e-10 else { throw SketchError.invalid("The wheel is at a vertical travel limit.") }
             if abs(f.wheel.z-target) < 1e-7 {
@@ -168,9 +189,14 @@ public struct SuspensionStudy: Codable, Sendable, Equatable {
                 let lateralExtent = abs(n.x)*p.tireWidth/2 + hypot(n.y,n.z)*p.tireRadius
                 var gap = f.wheel.x-lateralExtent-p.chassisHalfWidth
                 if let obstacle = p.obstacleCenter {
-                    let d = obstacle-f.wheel, x = simd_dot(d,n)
-                    let a = abs(x)-p.tireWidth/2, b = simd_length(d-x*n)-p.tireRadius
-                    gap = min(gap,hypot(max(a,0),max(b,0))+min(max(a,b),0)-p.obstacleRadius)
+                    // Both tires are solved in the +X frame. Test the complete mirrored
+                    // pair even if the user supplied the sphere on the -X side.
+                    func sphereGap(_ center: P) -> Double {
+                        let d = center-f.wheel, x = simd_dot(d,n)
+                        let a = abs(x)-p.tireWidth/2, b = simd_length(d-x*n)-p.tireRadius
+                        return hypot(max(a,0),max(b,0))+min(max(a,b),0)-p.obstacleRadius
+                    }
+                    gap = min(gap, sphereGap(obstacle), sphereGap([-obstacle.x, obstacle.y, obstacle.z]))
                 }
                 func mirror(_ v:P) -> P { [s*v.x,v.y,v.z] }
                 let deg = 180/Double.pi
@@ -252,11 +278,17 @@ public struct SuspensionStudy: Codable, Sendable, Equatable {
             throw SketchError.invalid("Choose 3–201 samples over 0.01–500 mm of bump and droop.")
         }
         try validate()
+        guard abs(rack) <= 500, abs(speed) <= 1e5 else {
+            throw SketchError.invalid("Use rack inputs within ±500 mm and a wheel speed within ±100,000 mm/s.")
+        }
+        let right = try (frame(lower: 0, rack: rack), frame(lower: Self.step, rack: rack))
+        let left = try rack == 0 ? right : (frame(lower: 0, rack: -rack), frame(lower: Self.step, rack: -rack))
         return try (0..<count).map { i in
             try Task.checkCancellation()
             let dz = travel * (2*Double(i)/Double(count-1)-1)
-            return try Sample(positive:solve(side:1,travel:dz,rack:rack,speed:speed).1,
-                              negative:solve(side:-1,travel:dz,rack:rack,speed:speed).1)
+            let a = try solve(side:1, travel:dz, rack:rack, speed:speed, initial:right).1
+            let b = try rack == 0 ? a.reflected : solve(side:-1, travel:dz, rack:rack, speed:speed, initial:left).1
+            return Sample(positive:a, negative:b)
         }
     }
 
@@ -286,16 +318,28 @@ public struct SuspensionStudy: Codable, Sendable, Equatable {
         }
         var best = [Candidate](), fail = 0, clearance = 0, evaluated = 0
         var baseline: Candidate?
+        // Scoring requires corner data only. Do not build the same per-body
+        // transform dictionary and validate hundreds of bindings at each grid point.
+        var unbound = self
+        unbound.bindings = []
+        unbound.authored = nil
+        let zs = offsets(rangeZ)
         for y in offsets(rangeY) {
-            for z in offsets(rangeZ) {
+            for z in zs {
                 try Task.checkCancellation()
-                var candidate = self
+                var candidate = unbound
                 candidate.points.rack += P(0,y,z)
                 evaluated += 1
                 do {
-                    let zero = try candidate.pose(rack:rack)
                     let samples = try candidate.sweep(travel:travel,rack:rack,count:count)
-                    var gap = zero.minimumGap, peak = 0.0
+                    let zero: Sample
+                    if count.isMultiple(of: 2) {
+                        let neutral = try candidate.pose(rack:rack)
+                        zero = Sample(positive: neutral.positive, negative: neutral.negative)
+                    } else {
+                        zero = samples[count / 2]
+                    }
+                    var gap = min(zero.positive.tireGapMM, zero.negative.tireGapMM), peak = 0.0
                     for sample in samples {
                         gap = min(gap,sample.positive.tireGapMM,sample.negative.tireGapMM)
                         peak = max(peak,abs(sample.positive.toeDegrees-zero.positive.toeDegrees),

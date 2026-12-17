@@ -822,6 +822,11 @@ extension MotorDriveTests {
         study.setup.obstacleRadius = 4
         XCTAssertEqual(try study.pose().minimumGap,-1.5,accuracy:1e-7)
         XCTAssertEqual(try study.optimize().clearanceRejected,49)
+        study.setup.obstacleCenter = [-645,0,360]
+        let mirrored = try study.pose()
+        XCTAssertEqual(mirrored.positive.tireGapMM, -1.5, accuracy: 1e-7)
+        XCTAssertEqual(mirrored.negative.tireGapMM, -1.5, accuracy: 1e-7)
+        XCTAssertEqual(try study.optimize().clearanceRejected, 49)
         XCTAssertThrowsError(try study.optimize(divisions:4097))
         XCTAssertThrowsError(try study.pose(positive:500))
         study.points.upperRear = study.points.upperFront
@@ -923,5 +928,28 @@ extension MotorDriveTests {
         }
         XCTAssertLessThan(simd_length(try XCTUnwrap(hit.location)),2)
         XCTAssertNil(ViewportPick.findSelection(point:[300,200],size:size,camera:camera,bodies:[shape],kind:.face,radius:0))
+    }
+}
+
+extension MotorDriveTests {
+    func testBatchedSweepMatchesIndependentCornerSolutionsAtSteeringAndCenter() throws {
+        var study = SuspensionStudy()
+        study.setup.obstacleCenter = [610, 180, 350]
+        study.setup.obstacleRadius = 14
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        for rack in [-9.0, 0, 12] {
+            for sample in try study.sweep(travel: 22, rack: rack, count: 6, speed: 14) {
+                let travel = sample.positive.travelMM
+                let reference = try study.pose(positive: travel, negative: travel, rack: rack, speed: 14)
+                XCTAssertEqual(try encoder.encode(sample.positive), try encoder.encode(reference.positive))
+                XCTAssertEqual(try encoder.encode(sample.negative), try encoder.encode(reference.negative))
+            }
+        }
+        let search = try study.optimize(count: 6, divisions: 3)
+        let baseline = try XCTUnwrap(search.baseline)
+        let samples = try study.sweep(travel: 25, count: 6)
+        XCTAssertEqual(baseline.peakToeChangeDegrees,
+                       samples.map { abs($0.positive.toeDegrees) }.max() ?? 0, accuracy: 1e-8)
     }
 }
