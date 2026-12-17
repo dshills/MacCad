@@ -75,7 +75,8 @@ struct MacCadMCP {
                                            requiring: ["run", "along", "across", "diameter"])
     static let customFinish = modelingObject([
         "hex": string, "metallic": range(0...1), "roughness": range(0.01...1),
-        "texture": choice(BodyFinish.Texture.allCases.map(\.rawValue)), "grainScale": range(0.25...8)
+        "texture": choice(BodyFinish.Texture.allCases.map(\.rawValue)), "grainScale": range(0.25...8),
+        "grainAngleDegrees": range(-180...180)
     ], requiring: ["hex", "metallic", "roughness"])
     static let coordinates: Object = ["type": "array", "items": number]
 
@@ -183,7 +184,7 @@ struct MacCadMCP {
     }
 
     static let tools: [Tool] = [
-        sketch3DTool, spatialLoftTool, simulateStockTool,
+        sketch3DTool, spatialLoftTool, mechanismTool, suspensionTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry.", ["compact": boolean], readOnly: true),
         .init("maccad_new_document", "Create an untitled document. Omit template for an empty part or choose an editable File → New from Template design.",
               ["template": choice(PartTemplate.allCases.map(\.rawValue))]),
@@ -322,7 +323,7 @@ struct MacCadMCP {
              requiring: ["revision", "featureID", "distance"]),
         tool("set_parameters", "Replace the document's named parameter definitions using native {name, kind, formula} records. Read the manifest before changing a subset. \(formulaFunctionHelp)",
              ["revision": integer, "parameters": ["type": "array", "items": object]], requiring: ["revision", "parameters"]),
-        tool("set_body", "Set a body's name, appearance, visibility or density as one undoable edit. Supply positive densityKgM3 or clearDensity:true independently of the finish. Choose a preset in appearance, customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), optionally texture and grainScale (0.25–8), or copyAppearanceFrom a body ID. additionalBodies receives only the finish. Use appearance default to clear it. Plan steps report appearance and densityKgM3. Read them in get_model under manifest.bodies.",
+        tool("set_body", "Set a body's name, appearance, visibility or density as one undoable edit. Supply positive densityKgM3 or clearDensity:true independently of the finish. Choose a preset in appearance, customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), optionally texture and grainScale (0.25–8), with grainAngleDegrees (−180 to 180) for twill and milled, or copyAppearanceFrom a body ID. additionalBodies receives only the finish. Use appearance default to clear it. Plan steps report appearance and densityKgM3. Read them in get_model under manifest.bodies.",
              ["revision": integer, "body": string, "name": string, "visible": boolean,
               "densityKgM3": densitySchema, "clearDensity": boolean,
               "appearance": choice(BodyAppearancePreset.allCases.map(\.rawValue)), "customFinish": customFinish,
@@ -873,6 +874,8 @@ struct MacCadMCP {
             return result
         case "maccad_inspect_stl": return try await inspectSTL(args)
         case "maccad_spatial_loft": return try await spatialLoft(args, in: doc)
+        case "maccad_assembly_mechanism": return try await mechanism(args, in: doc)
+        case "maccad_suspension": return try await suspension(args, in: doc)
         case "maccad_sketch_3d": return try await sketch3D(args, in: doc)
         case "maccad_surface": return try await surface(args, in: doc)
         case "maccad_edit_face": return try await editFace(args, in: doc)

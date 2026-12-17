@@ -1327,6 +1327,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func editExplodedView() { current?.sceneDocument.beginExplodedView() }
     @objc private func editMotor() { current?.sceneDocument.beginMotor() }
     @objc private func exportMotionMovie() { current?.sceneDocument.chooseMovie() }
+    @objc private func editMechanism() { current?.sceneDocument.mechanismOpen = true }
+    @objc private func editSuspension() { current?.sceneDocument.openSuspension() }
     @objc private func moveJoint() { current?.sceneDocument.beginMovingJoint() }
     @objc private func editAssemblyMotion() { current?.sceneDocument.beginAssemblyMotion() }
     @objc private func toggleExplodedView() { current?.sceneDocument.toggleSavedExplodedView() }
@@ -1540,6 +1542,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(editExplodedView): return doc?.canEditExplodedView == true
         case #selector(editMotor): return doc?.canBeginMotor == true
         case #selector(exportMotionMovie): return doc?.canExportMovie == true
+        case #selector(editMechanism): return doc?.canStartFeature == true && doc?.part.active.isEmpty == false
+        case #selector(editSuspension): return doc?.canStartFeature == true
         case #selector(moveJoint): return doc?.canMoveJoint == true
         case #selector(editAssemblyMotion): return doc?.canEditAssemblyMotion == true
         case #selector(toggleExplodedView):
@@ -1676,6 +1680,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add("Capture Intersecting Targets", #selector(captureIntersectingProfileTargets), to: modeling)
         add("Make Independent…", #selector(makeInstanceIndependent), to: modeling)
         add("Motor Drive…", #selector(editMotor), to: modeling)
+        add("Assembly Constraints…", #selector(editMechanism), to: modeling)
+        add("Suspension Study…", #selector(editSuspension), to: modeling)
         add("Assembly Motion…", #selector(editAssemblyMotion), to: modeling)
         add("Move Joint", #selector(moveJoint), to: modeling)
         add("Recover Turning…", #selector(recoverTurning), to: modeling)

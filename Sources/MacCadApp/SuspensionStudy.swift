@@ -16,6 +16,8 @@ struct SuspensionControls: Equatable {
 extension SceneDocument {
     func closeSuspension() {
         suspensionPose = [:]
+        suspensionSweep = []
+        suspensionMarkers = nil
         suspensionOpen = false
         suspensionControls = .init()
     }
@@ -66,10 +68,14 @@ extension MacCadMCP {
             returning keep best by peak absolute toe change. Minimum gap is sampled tire cylinder to lateral chassis planes
             and optional mirrored sphere. Each tieRod follows the rack, tieRodOuter follows the steering arm.
             Hardpoint edits do not resize solids. Use rebase on save after matching the neutral solids to the new points.
-            """,["revision":integer,"action":choice(["inspect","defaults","save","clear","pose","sweep","optimize","show","play","close"]),
+            Compare named candidate points or spring settings over comparison.racks (default [0]) and odd sweep count.
+            Goals bound both sides at all samples. Score sums each target's largest absolute deviation divided by scale.
+            Returns ranked extremes, score and disqualifying violations, including Baseline. Trails toggles paths on show/play.
+            """,["revision":integer,"action":choice(["inspect","defaults","save","clear","pose","sweep","optimize","compare","show","play","close"]),
                  "points":point,"setup":setup,"bindings":bindings,"clearObstacle":boolean,"preview":boolean,"rebase":boolean,
                  "positive":number,"negative":number,"rack":number,"speed":number,"pair":bodies,
-                 "travel":number,"count":integer,"rangeY":number,"rangeZ":number,"divisions":integer,"keep":integer],
+                 "travel":number,"count":integer,"rangeY":number,"rangeZ":number,"divisions":integer,"keep":integer,
+                 "comparison":comparisonSchema(point),"trails":boolean],
             requiring:["revision","action"])
     }()
 
@@ -88,6 +94,8 @@ extension MacCadMCP {
         var study = action == "defaults" ? SuspensionStudy() : manifest.suspension ?? SuspensionStudy()
         let editing = ["points","setup","bindings","clearObstacle"].contains { args.values[$0] != nil }
         let allowed = ["save","pose","sweep","optimize"]
+        if args.values["comparison"] != nil && action != "compare" { throw MCPFailure("Use comparison with compare.") }
+        if args.values["trails"] != nil && !["show","play"].contains(action) { throw MCPFailure("Set trails with show or play.") }
         guard !editing || allowed.contains(action) else { throw MCPFailure("Save hardpoint and body changes before playback.") }
         guard ["save","clear"].contains(action) || args.values["preview"] == nil else { throw MCPFailure("Preview applies to save and clear.") }
         if args.values["pair"] != nil && !["pose","sweep"].contains(action) { throw MCPFailure("Use pair with pose or sweep.") }
@@ -122,7 +130,12 @@ extension MacCadMCP {
                                           rack:try args.optional("rack") ?? 0,speed:try args.optional("speed") ?? 0,
                                           playing:action == "play")
         switch action {
+        case "compare":
+            guard args.values["rack"] == nil else { throw MCPFailure("Pass steering positions in comparison.racks.") }
+            result["ranked"] = try await compareAxle(args, study: study)
+            result["clearanceScope"] = "Sampled tire envelope to chassis sides and optional sphere"
         case "inspect","defaults":
+            result["trails"] = doc.suspensionShowsTrails
             result["unavailable"] = study.members.subtracting(doc.part.assembledBodies.map(\.id)).map(\.description).sorted()
         case "save","clear":
             guard doc.canStartFeature else { throw MCPFailure("Close the active editor before saving a suspension study.") }
@@ -143,7 +156,10 @@ extension MacCadMCP {
                 }
                 try doc.checkBindings(study)
                 if pose.minimumGap < study.setup.minimumGap { throw MCPFailure("The tire envelope is below its minimum gap.") }
+                let trails: Bool = try args.optional("trails") ?? doc.suspensionShowsTrails
                 if !doc.suspensionOpen { doc.openSuspension() }
+                doc.suspensionShowsTrails = trails
+                result["trails"] = trails
                 doc.suspensionControls = controls
                 doc.suspensionPose = pose.motion
                 result["active"] = true
@@ -381,6 +397,7 @@ struct SuspensionInspector: View {
             }
             try document.checkBindings(study)
             current=pose
+            document.suspensionMarkers=pose
             document.suspensionPose=pose.motion
             error=""
         } catch {
@@ -392,6 +409,7 @@ struct SuspensionInspector: View {
             } else {
                 current=nil
                 document.suspensionControls.playing=false
+                document.suspensionMarkers=nil
                 document.suspensionPose=[:]
             }
         }
@@ -402,6 +420,7 @@ struct SuspensionInspector: View {
         if restoring { return }
         do { sweep=try study.sweep(travel:extent,rack:controls.rack,count:41,speed:controls.speed) }
         catch { sweep=[];self.error=error.localizedDescription }
+        document.suspensionSweep = sweep
     }
     private func save(_ draft:SuspensionStudy?) {
         do {
@@ -443,6 +462,8 @@ struct SuspensionInspector: View {
             }
             Button("Reset") { document.suspensionControls = .init(staged:controls.staged) }
             Spacer()
+            Toggle("Trails",isOn:$document.suspensionShowsTrails)
+                .help("Show the wheel, steering arm, rocker and damper paths through the travel range")
             Toggle("Stop",isOn:$stop).onChange(of:stop) { _,_ in refresh() }.help("Stop at a sampled tire envelope shortfall")
         }
         if study.bindings.isEmpty { Text("Use Setup to assign moving solids. These readings use the study hardpoints.").font(.caption) }

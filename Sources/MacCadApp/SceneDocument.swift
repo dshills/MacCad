@@ -441,6 +441,13 @@ final class SceneDocument: ObservableObject {
     @Published var movieProgress: Double?
     var movieTicket: ShopDrawingExportTicket?
     var movieTask: Task<Void, Never>?
+    @Published var mechanismOpen = false
+    @Published var suspensionOpen = false
+    @Published var suspensionShowsTrails = true
+    @Published var suspensionSweep: [SuspensionStudy.Sample] = []
+    @Published var suspensionMarkers: SuspensionStudy.Pose?
+    @Published var suspensionPose: [CADID: MotorDrive.Motion] = [:]
+    @Published var suspensionControls = SuspensionControls()
     @Published private(set) var assemblyMotionEditorID: UUID?
     @Published private(set) var jointPlayback: JointPlayback?
     private(set) var automatedJointSession: UUID?
@@ -1640,7 +1647,7 @@ final class SceneDocument: ObservableObject {
     var canStartFeature: Bool {
         if case .none = editingMode {
             return !isWorking && confirmation == nil && pendingImport == nil && !fileFinalizing
-                && explodedEditorID == nil && !isShowingExplodedView && assemblyMotionEditorID == nil && motorEditorID == nil
+                && explodedEditorID == nil && !isShowingExplodedView && !suspensionOpen && assemblyMotionEditorID == nil && motorEditorID == nil
                 && modelingPlan?.isActive != true
         }
         return false
@@ -12513,6 +12520,7 @@ final class SceneDocument: ObservableObject {
         if cancelCurrentModelingPlan() { return }
         if commandSearch { commandSearch = false; return }
         if motorEditorID != nil { closeMotor(); return }
+        if suspensionOpen { closeSuspension(); return }
         if assemblyMotionEditorID != nil { cancelAssemblyMotion(); return }
         if productConfigurationEditorID != nil { cancelProductConfigurations(); return }
         if manufacturingChecksEditorID != nil { cancelManufacturingChecks(); return }
@@ -12642,6 +12650,7 @@ final class SceneDocument: ObservableObject {
 
     /// Exact candidates already contain the transforms. Never draw them twice.
     var viewportMotion: [CADID: MotorDrive.Motion] {
+        if suspensionOpen { return suspensionPose }
         if let jointPlayback { return assemblyMotionCandidate == nil ? jointPlayback.pose : [:] }
         return motorPose
     }

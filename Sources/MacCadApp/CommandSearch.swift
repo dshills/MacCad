@@ -48,7 +48,7 @@ struct CommandSearch: View {
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges, moveBodies, addComponent, startNamedPart, moveComponent
         case thinExtrude, thinRevolve, symmetricRevolve, twoSidedRevolve, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
-        case vertexPlaneSketch, explodedView, assemblyMotion, moveJoint, screwDrive, motorDrive, playDrive, playExplosion, exportAnimation
+        case vertexPlaneSketch, explodedView, assemblyMotion, mechanism, suspension, moveJoint, screwDrive, motorDrive, playDrive, playExplosion, exportAnimation
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, zebraStripes, draftAnalysis, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
@@ -171,6 +171,12 @@ struct CommandSearch: View {
                 guard !$0.part.bodies.isEmpty else { return "Create or import a solid first" }
                 return $0.viewportSection != nil || $0.blueprintSplit != nil ? "Close Section and Blueprint" : nil
             }) { $0.beginMotor() }
+            case .mechanism: Spec("Assembly Constraints", "closed loop linkage solver degree freedom spherical universal", {
+                $0.part.active.isEmpty ? "Create or import a body" : nil
+            }) { $0.mechanismOpen = true }
+            case .suspension: Spec("Suspension Study", "steering wishbone toe camber caster bump steer damper rocker", { _ in nil }) {
+                $0.openSuspension()
+            }
             case .assemblyMotion: Spec("Assembly Motion", "joint mate fixed hinge slider helical cylindrical pin-slot planar ball lead drive travel interference", {
                 $0.part.active.count >= 2 || !$0.assemblyMotionJoints.isEmpty || !$0.assemblyMotionScrewDrives.isEmpty
                     ? nil : "Create or import two bodies"
@@ -344,6 +350,8 @@ struct CommandSearch: View {
             case .imageExport: "photo"
             case .saveOrExport: "square.and.arrow.up"
             case .moveJoint: "hand.draw"
+            case .mechanism: "point.3.connected.trianglepath.dotted"
+            case .suspension: "chart.xyaxis.line"
             case .assemblyMotion: "gearshape.2"
             case .motorDrive, .playDrive, .playExplosion: "play.circle"
             case .exportAnimation: "film"
@@ -417,7 +425,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measureSketchPointDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .playDrive, .playExplosion, .explodedView,
-                       .assemblyMotion, .moveJoint, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
+                       .assemblyMotion, .mechanism, .suspension, .moveJoint, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
                        .savedViews, .studio, .zebraStripes, .draftAnalysis, .blueprint, .section, .focusMode,
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]

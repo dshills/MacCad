@@ -62,7 +62,7 @@ extension MacCadMCP {
                                     "repair_design", "study_status", "cancel_study", "preview_study", "render_study", "export_study"])
             case .motion:
                 return plans.union(["design_indexer", "design_gear_train", "design_planetary", "new_document", "create_sketch_geometry", "extrude", "spur_gear", "set_body", "move_body", "motor", "export_animation", "list_motions", "set_motion", "list_joints", "suggest_joints",
-                                    "get_joint_edges", "create_joint", "edit_joint", "remove_joint", "joint_playback",
+                                    "assembly_mechanism", "suspension", "get_joint_edges", "create_joint", "edit_joint", "remove_joint", "joint_playback",
                                     "list_screw_drives", "create_screw_drive", "edit_screw_drive", "remove_screw_drive",
                                     "check_travel", "check_drive", "check_assembly", "plan_removal", "inspect_pull", "motion_envelope", "drive_envelope", "get_topology", "measure", "check_clearances", "inspect_clearance"])
             }

@@ -660,6 +660,7 @@ struct WorkspaceView: View {
         .sheet(item: $document.meshInspection) { MeshReferencePanel(request: $0) }
         .sheet(item: $document.localFaceEditor) { LocalFaceEditor(document: document, item: $0) }
         .sheet(item: $document.surfaceEditor) { SurfaceEditor(document: document, item: $0) }
+        .sheet(isPresented: $document.mechanismOpen) { AssemblyMechanismEditor(document: document) }
         .sheet(item: $document.spatialEditor) { item in
             if case .loft(let loft) = item.value { SpatialLoftEditor(document: document, edit: item, loft: loft) }
             else { SpatialEditor(document: document, edit: item) }
@@ -792,7 +793,7 @@ struct WorkspaceView: View {
             || document.independentInstance != nil || document.nativeInsertion != nil || document.productConfigurationEditorID != nil
             || document.isPreparingBodyGroupMove || document.componentPlacementDraft != nil
             || document.manufacturingChecksEditorID != nil
-            || document.motorEditorID != nil || document.explodedEditorID != nil || document.assemblyMotionEditorID != nil || !document.importIssues.isEmpty
+            || document.motorEditorID != nil || document.explodedEditorID != nil || document.assemblyMotionEditorID != nil || document.suspensionOpen || !document.importIssues.isEmpty
     }
 
     private var needsInspector: Bool {
@@ -1160,6 +1161,9 @@ struct WorkspaceView: View {
                         Button("Product Configurations…", action: document.beginProductConfigurations).disabled(!document.canEditProductConfigurations)
                         Button("Move Bodies…", action: openBodyGroupMove).disabled(!document.canBeginBodyGroupMove)
                         Button("Motor Drive…", action: document.beginMotor).disabled(!document.canBeginMotor)
+                        Button("Assembly Constraints…") { document.mechanismOpen = true }
+                            .disabled(!document.canStartFeature || document.part.active.isEmpty)
+                        Button("Suspension Study…", action: document.openSuspension).disabled(!document.canStartFeature)
                         Button("Assembly Motion…", action: document.beginAssemblyMotion).disabled(!document.canEditAssemblyMotion)
                         Button("Manufacturing Checks…", action: document.beginManufacturingChecks).disabled(!document.canBeginManufacturingChecks)
                         Button("Make Independent…", action: document.beginMakeInstanceIndependent)
@@ -1316,6 +1320,8 @@ struct WorkspaceView: View {
             ManufacturingChecksEditor(document: document).id(checksEditorID)
         } else if let motorID = document.motorEditorID {
             MotorEditor(document: document).id(motorID)
+        } else if document.suspensionOpen {
+            SuspensionInspector(document: document)
         } else if let motionEditorID = document.assemblyMotionEditorID {
             if let playback = document.jointPlayback {
                 JointPlaybackInspector(document: document, playback: playback).id(motionEditorID)
@@ -3070,6 +3076,7 @@ enum BodyFinishPalette {
         Family(id: "Knurled Metals", presets: [.knurledSteel, .knurledBrass]),
         Family(id: "Transparent", presets: [.glass, .acrylic, .frostedGlass, .amberGrease]),
         Family(id: "Clearcoat Paint", presets: [.cobaltMetallic, .garnetMetallic, .pearlWhite]),
+        Family(id: "Motorsport", presets: [.carbonTwill, .slickRubber, .anodizedTitanium, .forgedMagnesium, .auroraPearl, .milledAluminum, .rossoMetallic]),
         Family(id: "Anodized", presets: [.anodizedBlack, .anodizedBlue, .anodizedRed]),
         Family(id: "Ceramic & Enamel", presets: [.ceramicIvory, .racingEnamel]),
         Family(id: "Polymers", presets: [.plastic, .texturedNylon, .rubber])
@@ -3149,11 +3156,13 @@ private struct BodyFinishInspector: View {
     @State private var roughness = 0.3
     @State private var texture: BodyFinish.Texture?
     @State private var grainScale = 1.0
+    @State private var grainAngle = 0.0
 
     private var current: BodyAppearancePreset { document.bodyAppearance(for: bodyID) }
     private var finish: BodyFinish? {
         try? BodyFinish(hex: hex.trimmingCharacters(in: .whitespacesAndNewlines), metallic: metallic, roughness: roughness,
-                        texture: texture, grainScale: texture == nil ? nil : grainScale)
+                        texture: texture, grainScale: texture == nil ? nil : grainScale,
+                        grainAngleDegrees: texture == .twill || texture == .milled ? grainAngle : nil)
     }
 
     private func setColor(_ r: Double, _ g: Double, _ b: Double) {
@@ -3168,9 +3177,15 @@ private struct BodyFinishInspector: View {
             roughness = saved.roughness
             texture = saved.texture
             grainScale = saved.grainScale ?? 1
+            grainAngle = saved.grainAngleDegrees ?? (saved.texture == .twill ? 45 : 0)
         } else {
             grainScale = 1
+            grainAngle = current == .carbonTwill ? 45 : 0
             texture = switch current {
+            case .carbonTwill: .twill
+            case .milledAluminum: .milled
+            case .auroraPearl: .pearl
+            case .rossoMetallic: .metallicFlake
             case .brushedAluminum, .brushedTitanium: .brushed
             case .turnedSteel, .turnedBrass, .turnedAluminum: .turned
             case .cobaltMetallic, .garnetMetallic, .pearlWhite: .metallicFlake
@@ -3237,6 +3252,14 @@ private struct BodyFinishInspector: View {
                         ForEach(BodyFinish.Texture.allCases, id: \.self) { pattern in
                             Text(pattern == .metallicFlake ? "Metallic flake" : pattern.rawValue.capitalized).tag(Optional(pattern))
                         }
+                    }
+                    if texture == .twill || texture == .milled {
+                        HStack {
+                            Text(texture == .twill ? "Weave angle" : "Cut direction")
+                            Spacer()
+                            Text("\(grainAngle, specifier: "%.0f")°").monospacedDigit()
+                        }
+                        Slider(value: $grainAngle, in: -180...180, step: 1).accessibilityLabel("Grain direction")
                     }
                     if texture != nil {
                         HStack {

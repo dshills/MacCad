@@ -1015,6 +1015,12 @@ private struct MotionChoices: View {
                 row("Move Joint", "hand.draw", "Drag a part, turn a shaft or cycle a joint between its limits.",
                     document.canMoveJoint, document.beginMovingJoint)
             }
+            row("Assembly Constraints", "point.3.connected.trianglepath.dotted",
+                "Solve a linkage, check its freedom and drag a connected part.",
+                document.canStartFeature && !document.part.active.isEmpty, { document.mechanismOpen = true })
+            row("Suspension Study", "chart.xyaxis.line",
+                "Steer, compress the suspension and compare toe and camber.",
+                document.canStartFeature, document.openSuspension)
             row("Assembly Motion", "link",
                 document.canEditAssemblyMotion ? "Preview a hinge, slider or screw drive and check its travel." : "Add a second body to connect parts with a joint.",
                 document.canEditAssemblyMotion, document.beginAssemblyMotion)

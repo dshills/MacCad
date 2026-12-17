@@ -179,3 +179,46 @@ struct MotionTrailOverlay: View {
         func location(_ pose: MotorDrive.Motion) -> V { Self.transform(anchor,by:pose) }
     }
 }
+
+/// Reproject the inspector's cached travel sweep without resolving it as the camera moves.
+struct SuspensionTrailOverlay: View {
+    @ObservedObject var document: SceneDocument
+    @ObservedObject var camera: ViewportCamera
+
+    var body: some View {
+        let lens = camera.value
+        let sweep = document.suspensionSweep
+        let pose = document.suspensionMarkers
+        Canvas { context, size in
+            guard let pose, !sweep.isEmpty, size.width > 1, size.height > 1 else { return }
+            let matrix = lens.matrix(aspect: Float(size.width / size.height), relativeTo: lens.center)
+            let ink = Color(red: 0.045, green: 0.074, blue: 0.109)
+            for right in [true, false] {
+                let color = right ? Color.mint : Color.orange
+                let current = right ? pose.positive : pose.negative
+                for key in [\SuspensionStudy.Corner.wheelCenter, \.steeringArm, \.damperEye, \.rockerInput] {
+                    var line = Path()
+                    var start = true
+                    for sample in sweep {
+                        let corner = right ? sample.positive : sample.negative
+                        guard let p = lens.screenPoint(corner[keyPath: key], matrix: matrix, size: size) else {
+                            start = true
+                            continue
+                        }
+                        if start { line.move(to: p) } else { line.addLine(to: p) }
+                        start = false
+                    }
+                    context.stroke(line, with: .color(ink.opacity(0.85)), lineWidth: 4)
+                    context.stroke(line, with: .color(color), lineWidth: 2)
+                    if let p = lens.screenPoint(current[keyPath: key], matrix: matrix, size: size) {
+                        let dot = Path(ellipseIn: CGRect(x: p.x - 3.5, y: p.y - 3.5, width: 7, height: 7))
+                        context.fill(dot, with: .color(color))
+                        context.stroke(dot, with: .color(ink), lineWidth: 1.5)
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}

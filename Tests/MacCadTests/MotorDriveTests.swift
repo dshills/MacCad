@@ -858,7 +858,23 @@ extension MotorDriveTests {
         let one = try await call("pose",["pair":pair,"rack":1.5])
         XCTAssertEqual(try XCTUnwrap(exact["minimumGapMM"] as? Double),try XCTUnwrap(one["pairGapMM"] as? Double),accuracy:1e-6)
         XCTAssertEqual(exact["continuous"] as? Bool,false)
-        _ = try await call("show",["rack":1.5])
+        let comparison: MacCadMCP.Object = [
+            "candidates": [
+                ["name": "Reduced toe", "points": ["rack": [196,117,310]]] as MacCadMCP.Object,
+                ["name": "Collapsed arm", "points": ["upperRear": [240,-174,470]]] as MacCadMCP.Object
+            ],
+            "goals": [["metric": "toeChangeDegrees", "maximum": 0.1, "target": 0, "scale": 0.1] as MacCadMCP.Object]
+        ]
+        let report = try await call("compare", ["comparison": comparison])
+        let ranked = try XCTUnwrap(report["ranked"] as? [MacCadMCP.Object])
+        XCTAssertEqual(ranked.compactMap { $0["name"] as? String }, ["Reduced toe", "Baseline", "Collapsed arm"])
+        XCTAssertEqual(try XCTUnwrap(ranked.first?["score"] as? Double), 0.68677, accuracy: 0.0001)
+        for row in ranked.dropFirst() {
+            XCTAssertNil(row["score"])
+            XCTAssertFalse(try XCTUnwrap(row["violations"] as? [String]).isEmpty)
+        }
+        _ = try await call("show",["rack":1.5,"trails":false])
+        XCTAssertFalse(doc.suspensionShowsTrails)
         XCTAssertEqual(doc.viewportMotion[ids[0]]?.translation.x,1.5)
         _ = try await call("show",["rack":2.5])
         XCTAssertEqual(doc.viewportMotion[ids[0]]?.translation.x,2.5)
