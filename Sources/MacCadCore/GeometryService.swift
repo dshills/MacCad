@@ -2609,11 +2609,16 @@ public final class GeometryService: Sendable {
                     if let tilt = parameters.tilt {
                         return mcg_tilt_face(solid.pointer, reference, tilt.angle, tilt.heading, tilt.pivotOffset, seed, $0)
                     }
-                    if parameters.operation == .remove {
+                    if parameters.operation == .remove || parameters.bore != nil {
                         let output = $0
                         return Self.withCStrings([key] + additional) { keys in
                             keys.withUnsafeBufferPointer { buffer in
-                                mcg_remove_faces(solid.pointer, buffer.baseAddress, buffer.count, output)
+                                if let bore = parameters.bore {
+                                    return mcg_bore_layout(solid.pointer, buffer.baseAddress, buffer.count,
+                                                           MCGPoint(bore.offset), UInt32(bore.copies), MCGPoint(bore.pitch),
+                                                           MCGPoint(bore.pivot), bore.sweep, seed, output)
+                                }
+                                return mcg_remove_faces(solid.pointer, buffer.baseAddress, buffer.count, output)
                             }
                         }
                     }

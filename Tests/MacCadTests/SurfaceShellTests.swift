@@ -770,7 +770,7 @@ extension SurfaceShellTests {
 }
 
 extension SurfaceShellTests {
-    @MainActor func testConnectedBoreRepairStopsAtPlateAndPersistsExactStepSet() async throws {
+    @MainActor private func importedBlindSeat() async throws -> SceneDocument {
         let (history, stock, _) = try await makeStockHistory(thickness: 12)
         let pilot = Feature.sketch(try .circle(center: Point2(30, 20), radius: 3))
         try await append([pilot, .extrude(pilot.id, distance: 8, mode: .cut, extraInputs: [.target(stock.version)])], to: history)
@@ -779,7 +779,11 @@ extension SurfaceShellTests {
         try await append([shoulder, .extrude(shoulder.id, distance: 3, mode: .cut, extraInputs: [.target(previous.version)])], to: history)
         let file = try temporaryFolder().appendingPathComponent("Seat.step")
         try await geometry.writeSTEP(firstBody(in: history).scene.solid, to: file)
-        let doc = try await openSTEPDocument(at: file)
+        return try await openSTEPDocument(at: file)
+    }
+
+    @MainActor func testConnectedBoreRepairStopsAtPlateAndPersistsExactStepSet() async throws {
+        let doc = try await importedBlindSeat()
         defer { doc.cancelOperations() }
         let seat = try doc.firstBody(), mesh = seat.scene.mesh
         let keys = mesh.cylindricalFaceKeys.compactMap { mesh.faceReferences[$0] }
@@ -797,5 +801,78 @@ extension SurfaceShellTests {
         defer { reopened.cancelOperations() }
         XCTAssertEqual(reopened.part.package.manifest.features.last?.inputs.count, 5)
         XCTAssertEqual(try reopened.firstBody().scene.properties.volume, 28_800, accuracy: 1e-5)
+    }
+}
+
+extension SurfaceShellTests {
+    @MainActor func testMoveAndPatternOneImportedStepSelectionPreservesDepthsAndFaceReferences() async throws {
+        let doc = try await importedBlindSeat()
+        defer { doc.cancelOperations() }
+        let body = try doc.firstBody(), mesh = body.scene.mesh
+        let key = try XCTUnwrap(mesh.cylindricalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        let rev = doc.part.package.manifest.revision
+        var edit = try await LocalFaceEdit(id: CADID(), version: body.version, key: key, operation: .boreLayout,
+                                           editing: false).includingConnectedBore(in: doc)
+        let stacked = edit.additional
+        edit.bore = .init(offset: [2, -3, 0])
+        let moved = try await edit.run(in: doc, revision: rev, preview: true)
+        XCTAssertEqual(moved.change, 0, accuracy: 1e-5)
+        let before = try await geometry.measure(body.scene.solid, key: key, kind: .area).1
+        let after = try await geometry.measure(moved.body.scene.solid, key: key, kind: .area).1
+        XCTAssertLessThan(simd_distance(after - before, SIMD3(2, -3, 0)), 1e-6)
+        for invalid: LocalFaceParameters.BoreLayout in [.init(offset: [0, 0, 1]), .init(offset: [25, 0, 0]),
+                                                         .init(copies: 3, pitch: [11, 0, 0])] {
+            edit.bore = invalid
+            do {
+                _ = try await edit.run(in: doc, revision: rev, preview: false)
+                XCTFail("An axial shift, breakout or overlapping counterbore must not commit")
+            } catch { XCTAssertEqual(doc.part.package.manifest.revision, rev) }
+        }
+        edit.bore = .init(offset: [-16, 0, 0], copies: 3, pitch: [16, 0, 0])
+        edit.additional = []
+        do {
+            _ = try await edit.run(in: doc, revision: rev, preview: false)
+            XCTFail("Do not silently rediscover a different set of bore steps")
+        } catch { XCTAssertEqual(doc.part.package.manifest.revision, rev) }
+        edit.additional = stacked
+        let row = try await edit.run(in: doc, revision: rev, preview: false)
+        XCTAssertEqual(row.change, -306 * .pi, accuracy: 1e-5)
+        XCTAssertEqual(row.body.scene.mesh.cylindricalFaceKeys.count, 6)
+        let reopened = try await openDocument(copyOf: doc.part.package)
+        defer { reopened.cancelOperations() }
+        var revise = try XCTUnwrap(LocalFaceEdit.existing(edit.id, in: reopened.part))
+        XCTAssertEqual(revise.bore, edit.bore)
+        revise.bore?.copies = 2
+        let updated = try await revise.run(in: reopened, revision: reopened.part.package.manifest.revision, preview: false)
+        XCTAssertEqual(updated.change, -153 * .pi, accuracy: 1e-5)
+    }
+
+    @MainActor func testFullCircleAndPartialBoreLayoutOnThroughHole() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let pilot = Feature.sketch(try .circle(center: Point2(43, 20), radius: 2))
+        try await append([pilot, .extrude(pilot.id, distance: 9, mode: .cut, extraInputs: [.target(stock.version)])], to: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        let body = try doc.firstBody(), mesh = body.scene.mesh
+        let key = try XCTUnwrap(mesh.cylindricalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        var edit = LocalFaceEdit(id: CADID(), version: body.version, key: key, operation: .boreLayout, editing: false)
+        let rev = doc.part.package.manifest.revision
+        for (count, angle) in [(4, 2 * Double.pi), (3, -Double.pi)] {
+            edit.bore = .init(copies: count, pivot: [30, 20, 0], sweep: angle)
+            let array = try await edit.run(in: doc, revision: rev, preview: count == 4)
+            XCTAssertEqual(array.change, -Double(count - 1) * 32 * .pi, accuracy: 1e-5)
+            let faces = array.body.scene.mesh
+            var centers: [SIMD3<Double>] = []
+            for ordinal in faces.cylindricalFaceKeys {
+                let face = try XCTUnwrap(faces.faceReferences[ordinal])
+                centers.append(try await geometry.measure(array.body.scene.solid, key: face, kind: .area).1)
+            }
+            XCTAssertEqual(centers.count, count)
+            for point: SIMD3<Double> in [[43,20,4], [30,7,4], [17,20,4]] {
+                XCTAssertTrue(centers.contains { simd_distance($0, point) < 1e-6 })
+            }
+        }
+        XCTAssertThrowsError(try LocalFaceParameters(operation: .boreLayout, bore: .init(copies: 33, sweep: .pi)))
+        XCTAssertThrowsError(try LocalFaceParameters(operation: .boreLayout, bore: .init(copies: 2, pitch: [8,0,0], sweep: .pi)))
     }
 }

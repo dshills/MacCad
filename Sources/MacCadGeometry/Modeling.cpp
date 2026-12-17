@@ -15545,6 +15545,139 @@ MCGStatus mcg_remove_faces(const MCGShape *target, const char *const *keys, size
     });
 }
 
+// Recover the exact negative of a connected bore by subtracting the original
+// solid from the healed one. Keep the original cylindrical seams and shoulder
+// depths, including blind floors, without inferring drill lengths from bounds.
+MCGStatus mcg_bore_layout(const MCGShape *target, const char *const *keys, size_t count,
+                          MCGPoint offset, uint32_t copies, MCGPoint pitch, MCGPoint pivot, double sweep,
+                          const char *seed, MCGShape **out) {
+    if (!target || !out || !keys || !count || count > 32 || !seed || !copies || copies > 32
+        || !inEnvelope(offset) || !inEnvelope(pitch) || !inEnvelope(pivot) || !std::isfinite(sweep)
+        || std::abs(sweep) > kTwoPi || (copies == 1 && (sweep || toVec(pitch).Magnitude() > tolerance))
+        || (sweep && toVec(pitch).Magnitude() > tolerance)) {
+        return status(MCG_INVALID_INPUT, "Choose one bore and a valid layout of up to 32 positions.", MCG_INPUT_AMOUNT);
+    }
+    *out = nullptr;
+    return guarded([&] {
+        std::array<uint32_t, 32> ordinals{};
+        size_t size = 0;
+        if (auto check = mcg_connected_bore_faces(target, keys[0], ordinals.data(), ordinals.size(), &size);
+            check.code != MCG_OK) { return check; }
+        const auto source = mapShapes(target->solid, TopAbs_FACE);
+        ShapeMap chosen;
+        double radius = 0, volume = 0;
+        const auto stale = status(MCG_REFERENCE_ERROR, "The connected bore changed. Reselect one of its cylindrical walls.", MCG_INPUT_SUPPORT);
+        if (count != size) { return stale; }
+        for (size_t i = 0; i < count; ++i) {
+            const auto *face = keys[i] ? resolve(target, TopAbs_FACE, keys[i]) : nullptr;
+            if (!face || chosen.Contains(*face)) { return stale; }
+            chosen.Add(*face);
+            ThreadWall step;
+            if (inspectThreadWall(TopoDS::Face(*face), step).code == MCG_OK) {
+                const auto r = step.cylinder.Radius();
+                volume += kPi * r * r * step.length;
+                radius = std::max(radius, r);
+            }
+        }
+        for (size_t i = 0; i < size; ++i) { if (!chosen.Contains(source(static_cast<int>(ordinals[i])))) { return stale; } }
+        ThreadWall wall;
+        if (inspectThreadWall(TopoDS::Face(chosen(1)), wall).code != MCG_OK) { return stale; }
+        // STEP may reverse the underlying cylinder parameterization. Choose a
+        // consistent positive direction even when the user picks a different step.
+        gp_Dir axis = wall.cylinder.Axis().Direction();
+        int dominant = 1;
+        for (int i : {2, 3}) { if (std::abs(axis.Coord(i)) > std::abs(axis.Coord(dominant)) + 1e-10) { dominant = i; } }
+        if (axis.Coord(dominant) < 0) { axis.Reverse(); }
+        if (std::abs(toVec(offset).Dot(axis)) > 1e-8 || std::abs(toVec(pitch).Dot(axis)) > 1e-8) {
+            return status(MCG_INVALID_INPUT, "Keep offset and pitch perpendicular to the bore axis.", MCG_INPUT_AMOUNT);
+        }
+        if (copies == 1 && toVec(offset).Magnitude() < 0.001) {
+            return status(MCG_NO_MATERIAL_EFFECT, "Move the bore at least 0.001 mm.", MCG_INPUT_AMOUNT);
+        }
+        const auto failure = status(MCG_UNSUPPORTED_TOPOLOGY,
+            "Keep each bore clear of edges and other features, on the original flat support.", MCG_INPUT_AMOUNT);
+        std::vector<gp_Vec> shifts;
+        const auto center = wall.centers[0];
+        const auto start = center.Translated(toVec(offset));
+        const bool full = std::abs(std::abs(sweep) - kTwoPi) <= 1e-10;
+        for (uint32_t i = 0; i < copies; ++i) {
+            const auto point = sweep
+                ? start.Rotated(gp_Ax1(toPnt(pivot), axis), i * sweep / (full ? copies : copies - 1))
+                : start.Translated(toVec(pitch) * i);
+            const gp_Vec shift(center, point);
+            for (const auto &prior : shifts) {
+                if ((shift - prior).Magnitude() <= radius * 2 + tolerance) {
+                    return status(MCG_INVALID_INPUT, "The bore positions overlap. Increase pitch or reduce the number of positions.", MCG_INPUT_AMOUNT);
+                }
+            }
+            if (!inEnvelope(toPoint(point))) { return failure; }
+            shifts.push_back(shift);
+        }
+
+        MCGShape *filled = nullptr;
+        if (auto check = mcg_remove_faces(target, keys, count, &filled); check.code != MCG_OK) { return check; }
+        std::unique_ptr<MCGShape> healed(filled);
+        BRepAlgoAPI_Cut recover;
+        if (!runBoolean(recover, healed->solid, target->solid) || recover.HasWarnings()) { return failure; }
+        MCGProperties cavity{}, before{}, after{};
+        const auto matches = [&](double delta, uint32_t instances) {
+            return std::abs(delta - instances * volume) <= std::max(1e-7, 1e-7 * volume);
+        };
+        if (oneValidSolid(recover.Shape(), cavity).code != MCG_OK || !matches(cavity.volume, 1)
+            || oneValidSolid(*target, before).code != MCG_OK) { return failure; }
+        const auto tool = soleSolid(recover.Shape());
+        NCollection_List<TopoDS_Shape> stock, tools;
+        stock.Append(healed->solid);
+        for (const auto &shift : shifts) {
+            gp_Trsf transform;
+            transform.SetTranslation(shift);
+            tools.Append(tool.Moved(TopLoc_Location(transform)));
+        }
+        BRepAlgoAPI_Cut cut;
+        if (!runBoolean(cut, stock, tools, true) || cut.HasWarnings()
+            || oneValidSolid(cut.Shape(), after).code != MCG_OK
+            || !matches(before.volume - after.volume, copies - 1)) { return failure; }
+        auto result = makeResultShape(soleSolid(cut.Shape()), target->bodyKey);
+        const auto faces = mapShapes(result->solid, TopAbs_FACE);
+        if (faces.Extent() != source.Extent() + static_cast<int>((copies - 1) * count)) { return failure; }
+        mapHistory(*result, cut, {healed.get()});
+        ShapeMap retained;
+        for (const auto &face : mapShapes(healed->solid, TopAbs_FACE)) {
+            const auto &images = cut.Modified(face);
+            const auto &image = images.IsEmpty() ? face : images.First();
+            if (images.Size() > 1 || !faces.Contains(image) || retained.Contains(image)) { return failure; }
+            retained.Add(image);
+        }
+
+        // Match each translated wall, shoulder and floor by area and centroid.
+        // Independent keys per position let a later edit follow just that copy.
+        struct Patch { TopoDS_Shape face; gp_Pnt center; double area; };
+        auto patch = [](const TopoDS_Shape &face) {
+            GProp_GProps data;
+            BRepGProp::SurfaceProperties(face, data, 1e-12);
+            return Patch{face, data.CentreOfMass(), data.Mass()};
+        };
+        std::vector<Patch> candidates;
+        for (const auto &face : faces) { if (!retained.Contains(face)) { candidates.push_back(patch(face)); } }
+        for (size_t f = 0; f < size; ++f) {
+            const auto original = patch(chosen(static_cast<int>(f) + 1));
+            for (uint32_t i = 0; i < copies; ++i) {
+                const auto expected = original.center.Translated(shifts[i]);
+                const auto found = std::find_if(candidates.begin(), candidates.end(), [&](const auto &p) {
+                    return p.center.Distance(expected) <= tolerance && std::abs(p.area - original.area) <= 1e-7 * original.area;
+                });
+                if (found == candidates.end()) { return failure; }
+                const auto name = subshapeKey("history", "bore-layout", {seed, keys[f], std::to_string(i)});
+                tagSplitCap(*result, faces, found->face, name);
+                if (!i) { result->referenceAliases.push_back({found->face, keys[f], static_cast<uint32_t>(faces.FindIndex(found->face))}); }
+                candidates.erase(found);
+            }
+        }
+        *out = result.release();
+        return status();
+    });
+}
+
 namespace {
 // Sweep only the selected footprint, including its inner wires. The cutter
 // or addition must fit in full, so an interrupted move cannot silently cut a

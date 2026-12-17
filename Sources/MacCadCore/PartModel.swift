@@ -1379,7 +1379,7 @@ extension ShellParameters {
 
 public struct LocalFaceParameters: Codable, Equatable, Sendable {
     public enum Operation: String, Codable, Sendable {
-        case move, heal, remove, replace, wrap, diameter, tilt
+        case move, heal, remove, replace, wrap, diameter, tilt, boreLayout
         public var title: String {
             switch self {
             case .move: "Move Face"
@@ -1389,6 +1389,7 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
             case .wrap: "Wrap"
             case .diameter: "Change Diameter"
             case .tilt: "Tilt Face"
+            case .boreLayout: "Bore Layout"
             }
         }
     }
@@ -1399,13 +1400,26 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
             self.angle = angle; self.heading = heading; self.pivotOffset = pivotOffset
         }
     }
+    public struct BoreLayout: Codable, Equatable, Sendable {
+        /// Authored XYZ millimeters. A nonzero sweep in radians selects a circular array.
+        public var offset, pitch, pivot: SIMD3<Double>
+        public var copies: Int
+        public var sweep: Double
+        public init(offset: SIMD3<Double> = .zero, copies: Int = 1, pitch: SIMD3<Double> = .zero,
+                    pivot: SIMD3<Double> = .zero, sweep: Double = 0) {
+            self.offset = offset; self.copies = copies; self.pitch = pitch; self.pivot = pivot; self.sweep = sweep
+        }
+    }
+    public let bore: BoreLayout?
     public let tilt: Tilt?
     public let diameter: Double?
     public let relief: WrappedRelief?
     public let operation: Operation
     public let distance: Double?
     public init(operation: Operation, distance: Double? = nil, relief: WrappedRelief? = nil,
-                diameter: Double? = nil, tilt: Tilt? = nil) throws {
+                diameter: Double? = nil, tilt: Tilt? = nil, bore: BoreLayout? = nil) throws {
+        guard (operation == .boreLayout) == (bore != nil) else { throw SketchError.invalid("Only Bore Layout takes a bore pattern.") }
+        self.bore = bore
         guard (operation == .diameter) == (diameter != nil), (operation == .tilt) == (tilt != nil) else {
             throw SketchError.invalid("Use diameter only for Change Diameter and angle settings only for Tilt Face.")
         }
@@ -1413,6 +1427,22 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
         guard operation == .wrap || relief == nil else { throw SketchError.invalid("Only Wrap accepts a relief.") }
         self.relief = relief
         switch operation {
+        case .boreLayout:
+            guard let bore, distance == nil, (1...32).contains(bore.copies),
+                  [bore.offset, bore.pitch, bore.pivot].allSatisfy({ p in
+                      [p.x, p.y, p.z].allSatisfy { abs($0) <= 100_000 }
+                  }) else { throw ModelInputError("Enter 1–32 positions and XYZ values within ±100,000 mm.", fields: .amount) }
+            if bore.copies == 1 {
+                guard bore.sweep == 0, bore.pivot == .zero, bore.pitch == .zero, simd_length(bore.offset) >= 0.001 else {
+                    throw ModelInputError("Move a single bore by at least 0.001 mm without an array.", fields: .amount)
+                }
+            } else if bore.sweep == 0 {
+                guard bore.pivot == .zero, simd_length(bore.pitch) >= 0.001 else {
+                    throw ModelInputError("Enter a nonzero linear pitch, or use a circular sweep.", fields: .amount)
+                }
+            } else if !(1e-6...(2 * Double.pi)).contains(abs(bore.sweep)) || bore.pitch != .zero {
+                throw ModelInputError("Use a circular sweep up to ±360° without a linear pitch.", fields: .amount)
+            }
         case .diameter:
             guard let diameter, distance == nil, (0.001...100_000).contains(diameter) else {
                 throw ModelInputError("Enter a diameter from 0.001 to 100,000 mm.", fields: .amount)
@@ -1440,9 +1470,9 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
         self.distance = distance
     }
     public init(from decoder: Decoder) throws {
-        let input = try decoder.wireContainer(requiring: ["operation", "distance", "relief", "diameter", "tilt"])
+        let input = try decoder.wireContainer(requiring: ["operation", "distance", "relief", "diameter", "tilt", "bore"])
         try self.init(operation: input.get("operation"), distance: input.getPresent("distance"), relief: input.getPresent("relief"),
-                      diameter: input.getPresent("diameter"), tilt: input.getPresent("tilt"))
+                      diameter: input.getPresent("diameter"), tilt: input.getPresent("tilt"), bore: input.getPresent("bore"))
     }
 }
 
@@ -3416,9 +3446,9 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         }
         var seen: Set<String> = [key]
         let additional = try inputs.dropFirst(2).map { input in
-            guard p.operation == .remove, case .face(let source, let face) = input,
+            guard p.operation == .remove || p.operation == .boreLayout, case .face(let source, let face) = input,
                   source == owner, face.isProvenanceKey, seen.insert(face).inserted else {
-                throw GeometryFailure(.invalidInput, "Only Delete and Heal takes multiple distinct faces on one body.", fields: .support)
+                throw GeometryFailure(.invalidInput, "Delete and Heal and Bore Layout require distinct faces on one body.", fields: .support)
             }
             return face
         }

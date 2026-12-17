@@ -14,11 +14,12 @@ struct LocalFaceEdit: Identifiable {
     var reference: BodyVersion?
     var diameter: Double?
     var tilt: LocalFaceParameters.Tilt?
-    var editable: Bool { [.move, .replace, .diameter, .tilt].contains(operation) }
+    var bore: LocalFaceParameters.BoreLayout?
+    var editable: Bool { [.move, .replace, .diameter, .tilt, .boreLayout].contains(operation) }
     var options: [LocalFaceParameters.Operation] {
         guard !editing else { return [operation] }
         switch operation {
-        case .diameter: return [.diameter, .heal, .remove]
+        case .diameter: return [.diameter, .boreLayout, .heal, .remove]
         case .move: return [.move, .tilt, .remove]
         case .replace where reference == version: return [.replace, .remove]
         default: return [operation]
@@ -26,7 +27,7 @@ struct LocalFaceEdit: Identifiable {
     }
     var menuTitle: String {
         switch operation {
-        case .diameter: "Change Diameter, Heal Hole or Delete…"
+        case .diameter: "Change Diameter, Lay Out Bores or Heal…"
         case .move: "Move, Tilt or Delete Face…"
         default: options.count > 1 ? operation.title + " or Delete and Heal…" : operation.title + "…"
         }
@@ -36,13 +37,13 @@ struct LocalFaceEdit: Identifiable {
         guard let feature = part.package.manifest.features.first(where: { $0.id == id && $0.enabled }),
               case .localFace(let p) = feature.parameters, p.operation != .wrap, let input = try? feature.validatedLocalFaceInputs() else { return nil }
         return Self(id: id, version: input.target, key: input.key, operation: p.operation, editing: true, distance: p.distance,
-                    additional: input.additional, reference: input.reference, diameter: p.diameter, tilt: p.tilt)
+                    additional: input.additional, reference: input.reference, diameter: p.diameter, tilt: p.tilt, bore: p.bore)
     }
 
     /// Freeze the exact repair set in history so later topology changes cannot
     /// silently remove a new shoulder that was never part of this preview.
     @MainActor func includingConnectedBore(in document: SceneDocument) async throws -> Self {
-        guard operation == .remove, !editing, additional.isEmpty,
+        guard operation == .remove || operation == .boreLayout, !editing, additional.isEmpty,
               let stock = document.part.versions[version] else {
             throw MCPFailure("Use connectedBore with one cylinder and operation remove.")
         }
@@ -64,7 +65,7 @@ struct LocalFaceEdit: Identifiable {
         guard document.canStartFeature, !document.isExporting, let stock = part.versions[version] else {
             throw MCPFailure("Finish the current operation and select the face again.")
         }
-        let params = Feature.Parameters.localFace(try .init(operation: operation, distance: distance, diameter: diameter, tilt: tilt))
+        let params = Feature.Parameters.localFace(try .init(operation: operation, distance: distance, diameter: diameter, tilt: tilt, bore: bore))
         var package = part.package
         if editing {
             guard let index = package.manifest.features.firstIndex(where: { $0.id == id }),
@@ -115,14 +116,25 @@ extension SceneDocument {
 }
 
 extension MacCadMCP {
+    private static let boreXYZ: Object = ["type": "array", "items": number, "minItems": 3, "maxItems": 3]
     static let localFaceTool = tool("edit_face", """
-        Edit authored get_topology face selectors on STEP or native solids. Move a plane by signed distance, replace it up to another plane with optional distance, heal a through-hole or remove faces by extending neighbors. With remove, connectedBore true follows a single bore wall to its coaxial steps and flat bottom. Size one complete cylindrical wall with operation diameter and either diameter or radius in mm. Tilt a plane with angleDegrees (±60). Positive angles lower the face along headingDegrees from projected +X (+Y near X normals), right-handed around its outward normal. pivotOffset shifts the hinge from the area centroid along that heading in mm. Supply featureID and changed dimensions to revise an edit. Preview without committing.
+        Edit authored get_topology face selectors on STEP or native solids. Move a plane by signed distance, replace it up to another plane with optional distance, heal a through-hole or remove faces by extending neighbors. With remove, connectedBore true follows a single bore wall to its coaxial steps and flat bottom. With boreLayout, pick one cylinder to move or pattern its entire connected bore. Set offsetMM in authored XYZ perpendicular to the axis. For 2–32 copies including the first, use pitchMM for a row or sweepDegrees and pivotMM for a circular array (right hand about the bore axis with dominant coordinate positive, ties X then Y). Full circles omit the duplicate endpoint. A partial sweep includes both ends. Size one complete cylindrical wall with operation diameter and either diameter or radius in mm. Tilt a plane with angleDegrees (±60). Positive angles lower the face along headingDegrees from projected +X (+Y near X normals), right-handed around its outward normal. pivotOffset shifts the hinge from the area centroid along that heading in mm. Supply featureID and changed dimensions to revise an edit. Preview without committing.
         """,
-        ["revision": integer, "support": faceSelector, "operation": choice(["move", "heal", "remove", "replace", "diameter", "tilt"]),
+        ["revision": integer, "support": faceSelector, "operation": choice(["move", "heal", "remove", "replace", "diameter", "tilt", "boreLayout"]),
          "distance": number, "diameter": number, "radius": number, "angleDegrees": number, "headingDegrees": number, "pivotOffset": number,
-         "connectedBore": boolean,
+         "connectedBore": boolean, "offsetMM": boreXYZ, "copies": integer,
+         "pitchMM": boreXYZ, "pivotMM": boreXYZ, "sweepDegrees": number,
          "additionalFaces": ["type": "array", "items": faceSelector, "minItems": 1, "maxItems": 31] as Object,
          "replacement": faceSelector, "featureID": string, "preview": boolean], requiring: ["revision"])
+
+    private func boreReceipt(_ layout: LocalFaceParameters.BoreLayout, faces: Int) -> Object {
+        var result: Object = ["copies": layout.copies, "offsetMM": vector(layout.offset), "facesPerBore": faces]
+        if layout.sweep != 0 {
+            result["pivotMM"] = vector(layout.pivot)
+            result["sweepDegrees"] = layout.sweep * 180 / .pi
+        } else if layout.copies > 1 { result["pitchMM"] = vector(layout.pitch) }
+        return result
+    }
 
     func editFace(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         try requireRevision(args, in: doc)
@@ -144,7 +156,7 @@ extension MacCadMCP {
                 throw MCPFailure("Only replace requires a replacement face. Only remove accepts additionalFaces.")
             }
             let support = Arguments(values: try args.object("support"))
-            let face = try supportFace(support, in: doc.part, shellMethod: operation == .remove ? .thickenInward : [.diameter, .heal].contains(operation) ? .offset : nil)
+            let face = try supportFace(support, in: doc.part, shellMethod: operation == .remove ? .thickenInward : [.diameter, .heal, .boreLayout].contains(operation) ? .offset : nil)
             var edit = LocalFaceEdit(id: CADID(), version: face.body.version, key: face.key, operation: operation, editing: false, distance: distance)
             if operation == .replace {
                 let other = try planarFace(Arguments(values: args.object("replacement")), in: doc.part)
@@ -169,8 +181,37 @@ extension MacCadMCP {
               item.operation == .tilt || (angle == nil && heading == nil && offset == nil) else {
             throw MCPFailure("Supply either diameter or radius for a cylinder. Only Tilt Face takes angle, heading and pivot offset.")
         }
+        let layoutFields = ["offsetMM", "copies", "pitchMM", "pivotMM", "sweepDegrees"]
+        let hasLayout = layoutFields.contains { args.values[$0] != nil }
+        guard item.operation == .boreLayout || !hasLayout else {
+            throw MCPFailure("Only Bore Layout accepts offsetMM, copies, pitchMM, pivotMM and sweepDegrees.")
+        }
         item.distance = distance
-        if item.operation == .diameter {
+        if item.operation == .boreLayout {
+            guard args.values["connectedBore"] == nil, distance == nil else {
+                throw MCPFailure("Bore Layout follows connected steps automatically. Use offsetMM to move them.")
+            }
+            if item.editing && !hasLayout, let bore = item.bore {
+                return ["revision": revision, "featureID": item.id.description, "bodyID": item.version.bodyId.description,
+                        "operation": item.operation.rawValue, "layout": boreReceipt(bore, faces: item.additional.count + 1)]
+            }
+            var layout = item.bore ?? .init()
+            if let point: SIMD3<Double> = try args.optional("offsetMM") { layout.offset = point }
+            if let count: Int = try args.optional("copies") {
+                layout.copies = count
+                if count == 1 { layout.pitch = .zero; layout.pivot = .zero; layout.sweep = 0 }
+            }
+            if let pitch: SIMD3<Double> = try args.optional("pitchMM") {
+                layout.pitch = pitch; layout.pivot = .zero; layout.sweep = 0
+            }
+            if let point: SIMD3<Double> = try args.optional("pivotMM") { layout.pivot = point }
+            if let sweep: Double = try args.optional("sweepDegrees") {
+                guard args.values["pitchMM"] == nil, sweep != 0 else { throw MCPFailure("Use a nonzero sweep instead of linear pitch.") }
+                layout.sweep = sweep * .pi / 180; layout.pitch = .zero
+            }
+            item.bore = layout
+            if !item.editing { item = try await item.includingConnectedBore(in: doc) }
+        } else if item.operation == .diameter {
             item.diameter = diameter ?? radius.map { $0 * 2 }
         } else if item.operation == .tilt {
             guard let radians = angle.map({ $0 * .pi / 180 }) ?? item.tilt?.angle,
@@ -185,6 +226,9 @@ extension MacCadMCP {
                 "volumeChangeMM3": result.change, "volumeMM3": result.body.scene.properties.volume]
         if item.operation == .remove { receipt["facesRemoved"] = 1 + item.additional.count }
         if let diameter = item.diameter { receipt["diameterMM"] = diameter }
+        if let bore = item.bore {
+            receipt["layout"] = boreReceipt(bore, faces: item.additional.count + 1)
+        }
         if let tilt = item.tilt {
             receipt["angleDegrees"] = tilt.angle * 180 / .pi
             receipt["headingDegrees"] = tilt.heading * 180 / .pi
@@ -202,6 +246,13 @@ struct LocalFaceEditor: View {
     @State private var initialDiameter: Double?
     @State private var radius = false
     @State private var connectedBore = false
+    private enum LayoutMode: String, CaseIterable { case move = "Move", row = "Linear", ring = "Circular" }
+    @State private var layoutMode = LayoutMode.move
+    @State private var displacement = ["0", "0", "0"]
+    @State private var pitch = ["15", "0", "0"]
+    @State private var pivot = ["0", "0", "0"]
+    @State private var copies = 4
+    @State private var sweep = "360"
     @State private var angle = "5"
     @State private var heading = "0"
     @State private var offset = "0"
@@ -218,7 +269,7 @@ struct LocalFaceEditor: View {
             Label("Edit Faces", systemImage: "cube.transparent").font(.title2.bold())
             if item.options.count > 1 {
                 Picker("Operation", selection: Binding(get: { operation }, set: { selected = $0; invalidate() })) {
-                    ForEach(item.options, id: \.rawValue) { Text($0.title).tag($0) }
+                    ForEach(item.options, id: \.rawValue) { Text($0 == .diameter ? "Diameter" : $0.title).tag($0) }
                 }.pickerStyle(.segmented).disabled(task != nil)
             } else {
                 Text(item.operation.title).font(.headline)
@@ -240,6 +291,8 @@ struct LocalFaceEditor: View {
                     field("mm", $size)
                 }
                 if let initialDiameter { Text("Original Ø \(formatted(initialDiameter)) mm · Axis and shoulder positions stay fixed.").foregroundStyle(.secondary) }
+            } else if operation == .boreLayout {
+                layoutControls
             } else if operation == .tilt {
                 field("Tilt (°)", $angle)
                 field("Heading (°)", $heading)
@@ -274,6 +327,20 @@ struct LocalFaceEditor: View {
             revision = document.part.package.manifest.revision
             distance = formatted(item.distance ?? 0)
             if let diameter = item.diameter { size = formatted(diameter) }
+            if let bore = item.bore {
+                displacement = strings(bore.offset)
+                if bore.copies > 1 {
+                    copies = bore.copies
+                    if bore.sweep != 0 {
+                        layoutMode = .ring
+                        sweep = formatted(bore.sweep * 180 / .pi)
+                        pivot = strings(bore.pivot)
+                    } else {
+                        layoutMode = .row
+                        pitch = strings(bore.pitch)
+                    }
+                }
+            }
             if let tilt = item.tilt {
                 angle = formatted(tilt.angle * 180 / .pi)
                 heading = formatted(tilt.heading * 180 / .pi)
@@ -287,6 +354,48 @@ struct LocalFaceEditor: View {
             if size.isEmpty { size = formatted(radius ? value / 2 : value) }
         }
         .onDisappear { task?.cancel() }
+    }
+
+    private var layoutControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Pattern", selection: $layoutMode) {
+                ForEach(LayoutMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).onChange(of: layoutMode) { _, _ in invalidate() }
+            if layoutMode != .move {
+                Stepper("Positions including first · \(copies)", value: $copies, in: 2...32)
+                    .onChange(of: copies) { _, _ in invalidate() }
+            }
+            xyz("Offset", $displacement)
+            if layoutMode == .row { xyz("Pitch", $pitch) }
+            if layoutMode == .ring {
+                xyz("Pivot", $pivot)
+                field("Sweep (°)", $sweep)
+            }
+            Text(layoutMode == .ring
+                 ? "Offset the first bore, then rotate around the axis through the pivot. A full circle spaces all positions evenly. Partial arcs include both ends."
+                 : "Move all connected steps and the flat bottom together. Enter authored XYZ distances in mm perpendicular to the bore. Keep all positions on the original surface.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }.disabled(task != nil)
+    }
+
+    private func xyz(_ label: String, _ values: Binding<[String]>) -> some View {
+        HStack {
+            Text(label + " (mm)").frame(width: 96, alignment: .leading)
+            ForEach(0..<3, id: \.self) { index in
+                let axis = ["X", "Y", "Z"][index]
+                Text(axis).foregroundStyle(.secondary)
+                TextField(axis, text: values[index]).labelsHidden().accessibilityLabel(label + " " + axis)
+            }
+        }.onChange(of: values.wrappedValue) { _, _ in invalidate() }
+    }
+
+    private func strings(_ value: SIMD3<Double>) -> [String] {
+        [value.x, value.y, value.z].map(formatted)
+    }
+
+    private func xyzValue(_ values: [String]) -> SIMD3<Double>? {
+        let coordinates = values.compactMap(number)
+        return coordinates.count == 3 ? SIMD3<Double>(coordinates) : nil
     }
 
     private func formatted(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...8))) }
@@ -316,12 +425,23 @@ struct LocalFaceEditor: View {
         case .move, .replace:
             guard let value = number(distance) else { report = "Enter an offset in millimeters."; return }
             edit.distance = value
+        case .boreLayout:
+            guard let offset = xyzValue(displacement),
+                  let step = layoutMode == .row ? xyzValue(pitch) : .zero,
+                  let center = layoutMode == .ring ? xyzValue(pivot) : .zero,
+                  let arc = layoutMode == .ring ? number(sweep) : 0 else {
+                report = "Enter numeric distances and angles."; return
+            }
+            edit.bore = .init(offset: offset, copies: layoutMode == .move ? 1 : copies,
+                              pitch: step, pivot: center, sweep: arc * .pi / 180)
         case .heal, .wrap: break
         }
         task = Task { @MainActor in
             defer { task = nil }
             do {
-                if edit.operation == .remove && connectedBore { edit = try await edit.includingConnectedBore(in: document) }
+                if !item.editing && (edit.operation == .boreLayout || (edit.operation == .remove && connectedBore)) {
+                    edit = try await edit.includingConnectedBore(in: document)
+                }
                 let result = try await edit.run(in: document, revision: revision, preview: checking)
                 if !checking { dismiss(); return }
                 preview = result.body.scene.mesh
