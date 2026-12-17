@@ -1,9 +1,16 @@
 <h1 align="center">MacCad · Make Beautiful Things</h1>
 
-https://github.com/user-attachments/assets/cfeaac2a-ad04-444e-a570-036d2dfe3aab
+<p align="center">
+  <a href="https://github.com/user-attachments/assets/cfeaac2a-ad04-444e-a570-036d2dfe3aab">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/maccad-film.jpg">
+      <img width="100%" src="docs/assets/maccad-film.webp" alt="MacCad takes apart a tourbillon, simulates a screw machine and checks servo clearance. Open the film with sound.">
+    </picture>
+  </a>
+</p>
 
 <p align="center">
-  <strong>Press play and unmute for the soundtrack.</strong> &nbsp; · &nbsp; 40 seconds &nbsp; · &nbsp; <a href="https://github.com/dshills/MacCad/raw/refs/heads/main/docs/assets/maccad-film.mp4">Download 1080p MP4</a>
+  <strong><a href="https://github.com/user-attachments/assets/cfeaac2a-ad04-444e-a570-036d2dfe3aab">Watch with sound</a></strong> &nbsp; · &nbsp; 40 seconds &nbsp; · &nbsp; <a href="https://github.com/dshills/MacCad/raw/refs/heads/main/docs/assets/maccad-film.mp4">Download 1080p MP4</a>
 </p>
 
 <p align="center">
