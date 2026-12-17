@@ -1470,7 +1470,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(showDesignHistory): return doc?.canReviewDesign == true && current?.window?.attachedSheet == nil
         case #selector(editLocalFace):
             let edit = doc?.localFaceSelection
-            menuItem.title = edit.map { $0.operation == .move ? "Move Face…" : "Heal Hole…" } ?? "Move Face or Heal Hole…"
+            menuItem.title = edit.map { $0.canRemoveInstead ? $0.operation.title + " or Delete and Heal…" : $0.operation.title + "…" } ?? "Edit Faces…"
             return doc?.canStartFeature == true && edit != nil
         case #selector(inspectSTL): return doc?.editing == false && current?.window?.attachedSheet == nil
         case #selector(importSTEP), #selector(measure): return doc?.editing == false
@@ -1658,7 +1658,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Modeling Workflows…", #selector(showModelingWorkflows), ""),
                   ("Product Configurations…", #selector(editProductConfigurations), ""),
                   ("New Sketch", #selector(newSketch), ""), ("Engrave Text…", #selector(engraveText), ""),
-                  ("Move Face or Heal Hole…", #selector(editLocalFace), ""), nil], to: modeling)
+                  ("Edit Faces…", #selector(editLocalFace), ""), nil], to: modeling)
         for (index, kind) in ModelCommand.Kind.allCases.enumerated() {
             add(kind.rawValue + "…", #selector(model(_:)), tag: index, to: modeling)
             if kind == .hole { add("Hole from Sketch Plane…", #selector(sketchPlaneHole), to: modeling) }

@@ -398,7 +398,9 @@ MCGStatus mcg_shell_from_face(const MCGShape *target, const char *openingKey, do
 // Pass NULL and zero capacity to query the number of selectable wall ordinals.
 MCGStatus mcg_draft_wall_faces(const MCGShape *target, const char *neutralKey,
                                uint32_t *ordinals, size_t capacity, size_t *count);
-// A positive angle in radians tapers material inward away from the neutral face.
+MCGStatus mcg_remove_faces(const MCGShape *target, const char *const *keys, size_t count, MCGShape **out);
+MCGStatus mcg_replace_face(const MCGShape *target, const char *key, const MCGShape *reference, const char *planeKey,
+                           double offset, const char *seed, MCGShape **out);
 MCGStatus mcg_local_face(const MCGShape *target, const char *key, double distance, int heal,
                          const char *seed, MCGShape **out);
 MCGStatus mcg_draft_faces(const MCGShape *target, const char *neutralKey, const char *const *wallKeys,

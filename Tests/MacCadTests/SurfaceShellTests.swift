@@ -600,3 +600,91 @@ extension SurfaceShellTests {
         XCTAssertEqual(boundary.map { simd_distance($0.a, $0.b) }.sorted(), [3, 3, 4, 4])
     }
 }
+
+extension SurfaceShellTests {
+    @MainActor func testDeleteImportedFilletsAndKeepSourceImmutable() async throws {
+        let (_, blank, _) = try await makeStockHistory(thickness: 8)
+        let sides = blank.edgeKeys { points in
+            points.allSatisfy { abs($0.z - 8) < 1e-4 } && abs(points.first!.x - points.last!.x) < 1e-4
+        }
+        XCTAssertEqual(sides.count, 2)
+        let rounded = try await geometry.fillet(blank.scene.solid, edges: sides, radius: 2)
+        let url = try temporaryFolder().appendingPathComponent("Blend.step")
+        try await geometry.writeSTEP(rounded, to: url)
+        let doc = try await openSTEPDocument(at: url)
+        defer { doc.cancelOperations() }
+        let source = try doc.firstBody(), mesh = source.scene.mesh
+        let faces = mesh.cylindricalFaceKeys.compactMap { mesh.faceReferences[$0] }
+        XCTAssertEqual(faces.count, 2)
+        let rev = doc.part.package.manifest.revision
+        var edit = LocalFaceEdit(id: CADID(), version: source.version, key: try XCTUnwrap(faces.first),
+                                 operation: .remove, editing: false, additional: Array(faces.dropFirst()))
+        let preview = try await edit.run(in: doc, revision: rev, preview: true)
+        XCTAssertEqual(preview.body.scene.properties.volume, 60 * 40 * 8, accuracy: 1e-5)
+        XCTAssertEqual(try doc.firstBody().version, source.version)
+        edit.additional = [edit.key]
+        do {
+            _ = try await edit.run(in: doc, revision: rev, preview: false)
+            XCTFail("Repeated face keys cannot remove two fillets")
+        } catch { XCTAssertEqual(doc.part.package.manifest.revision, rev) }
+        edit.additional = Array(faces.dropFirst())
+        let applied = try await edit.run(in: doc, revision: rev, preview: false)
+        XCTAssertEqual(applied.change, 2 * 40 * (4 - .pi), accuracy: 1e-4)
+        let reopened = try await openDocument(copyOf: doc.part.package)
+        defer { reopened.cancelOperations() }
+        XCTAssertTrue(try reopened.firstBody().scene.mesh.cylindricalFaceKeys.isEmpty)
+    }
+
+    @MainActor func testMoveStepAndReplaceWithLinkedPlane() async throws {
+        let (history, blank, _) = try await makeStockHistory(thickness: 8)
+        let step = try Feature.rectSketch(Point2(10, 10), Point2(30, 20))
+        try await append([step, .extrude(step.id, distance: 11, mode: .join, extraInputs: [.target(blank.version)])], to: history)
+        let stock = try firstBody(in: history)
+        let top = try await stock.topFace(at: 11, geometry: geometry).key
+        let move = Feature(.localFace(try .init(operation: .move, distance: 2)),
+                           inputs: [.target(stock.version), .face(stock.version, top)])
+        try await append([move], to: history)
+        let moved = try firstBody(in: history)
+        XCTAssertEqual(moved.scene.properties.volume - stock.scene.properties.volume, 400, accuracy: 1e-5)
+        let raised = try await moved.topFace(at: 13, geometry: geometry).key
+        let plane = try Feature.rectSketch(Point2(80, 0), Point2(90, 12))
+        let other = Feature.extrude(plane.id, distance: 16)
+        try await append([plane, other], to: history)
+        let reference = try bodyFor(other.id, in: history)
+        let guide = try await reference.topFace(at: 16, geometry: geometry).key
+        let replace = Feature(.localFace(try .init(operation: .replace, distance: -1)),
+                              inputs: [.target(moved.version), .face(moved.version, raised), .face(reference.version, guide)])
+        try await append([replace], to: history)
+        let checked = try await roundTrip(history)
+        let edited = try bodyFor(replace.id, in: checked)
+        XCTAssertEqual(edited.scene.properties.maximum.z, 15, accuracy: 1e-5)
+        XCTAssertEqual(edited.scene.properties.volume, 60 * 40 * 8 + 20 * 10 * 7, accuracy: 1e-5)
+        try await editFeature(other.id, in: history, checkDownstream: true) {
+            $0.parameters = .extrude(.init(distance: 11))
+        }
+        let trimmed = try bodyFor(replace.id, in: history)
+        XCTAssertEqual(trimmed.scene.properties.maximum.z, 10, accuracy: 1e-5)
+        XCTAssertEqual(trimmed.scene.properties.volume, 60 * 40 * 8 + 20 * 10 * 2, accuracy: 1e-5)
+    }
+}
+
+extension SurfaceShellTests {
+    @MainActor func testInclinedFaceReplacementRejectsAnIntersectingPlane() async throws {
+        let (_, stock, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 10)
+        let top = try await stock.topFace(at: 10, geometry: geometry).key
+        let guide = try await geometry.rotate(stock.scene.solid, origin: SIMD3(10, 0, 10), normal: SIMD3(0, 1, 0), angle: atan(0.2))
+        let offset = 3 / sqrt(1.04)
+        let result = try await geometry.localFace(stock.scene.solid, key: top,
+                                                  parameters: .init(operation: .replace, distance: offset),
+                                                  additional: [top], reference: guide, id: CADID())
+        let properties = try await geometry.properties(of: result)
+        XCTAssertEqual(properties.maximum.z, 15, accuracy: 1e-5)
+        XCTAssertEqual(properties.volume, 20 * 10 * 13, accuracy: 1e-5)
+        do {
+            _ = try await geometry.localFace(stock.scene.solid, key: top,
+                                             parameters: .init(operation: .replace),
+                                             additional: [top], reference: guide, id: CADID())
+            XCTFail("A plane crossing the target must not produce a partial replacement.")
+        } catch let error as GeometryFailure { XCTAssertEqual(error.kind, .invalidInput) }
+    }
+}

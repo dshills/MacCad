@@ -1648,8 +1648,10 @@ public struct PartEvaluator: Sendable {
             try await publishUpdate(solid, of: target.version, feature, index, &result)
         case .localFace(let parameters):
             let input = try feature.validatedLocalFaceInputs(), target = try result.target(input.target)
+            let reference = try input.reference.map { try result.targetBody($0, role: .support, inputIndex: 2).scene.solid }
             let solid = try await resolvingReference(from: input.target.featureId, role: .support) {
-                try await geometry.localFace(target, key: input.key, parameters: parameters, id: feature.id)
+                try await geometry.localFace(target, key: input.key, parameters: parameters,
+                                             additional: input.additional, reference: reference, id: feature.id)
             }
             try await publishUpdate(solid, of: input.target, feature, index, &result)
         case .draft(let parameters):

@@ -1378,7 +1378,17 @@ extension ShellParameters {
 
 
 public struct LocalFaceParameters: Codable, Equatable, Sendable {
-    public enum Operation: String, Codable, Sendable { case move, heal }
+    public enum Operation: String, Codable, Sendable {
+        case move, heal, remove, replace
+        public var title: String {
+            switch self {
+            case .move: "Move Face"
+            case .heal: "Heal Hole"
+            case .remove: "Delete and Heal"
+            case .replace: "Replace Face"
+            }
+        }
+    }
     public let operation: Operation
     public let distance: Double?
     public init(operation: Operation, distance: Double? = nil) throws {
@@ -1387,8 +1397,12 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
             guard let distance, (0.001...100_000).contains(abs(distance)) else {
                 throw ModelInputError("Enter a signed move of 0.001 to 100,000 mm.", fields: .amount)
             }
-        case .heal:
-            guard distance == nil else { throw ModelInputError("Heal Hole takes no distance.", fields: .amount) }
+        case .heal, .remove:
+            guard distance == nil else { throw ModelInputError("\(operation.title) takes no distance.", fields: .amount) }
+        case .replace:
+            guard abs(distance ?? 0) <= 100_000 else {
+                throw ModelInputError("Enter a replacement offset within ±100,000 mm.", fields: .amount)
+            }
         }
         self.operation = operation
         self.distance = distance
@@ -2934,7 +2948,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .boolean(let operation, _): "Boolean \(operation.title)"
             case .fillet, .variableFillet: "Fillet"
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "Chamfer"
-            case .localFace(let p): p.operation == .move ? "Move Face" : "Heal Hole"
+            case .localFace(let p): p.operation.title
             case .shell: "Shell"; case .draft: "Draft Faces"; case .transform: "Move / Rotate"
             case .pathPattern: "Path Pattern"
             case .pointPattern: "Sketch Point Pattern"
@@ -3348,12 +3362,28 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         return (target, openings)
     }
 
-    public func validatedLocalFaceInputs() throws -> (target: BodyVersion, key: String) {
-        guard inputs.count == 2, case .target(let version) = inputs[0], case .face(let owner, let key) = inputs[1],
+    public func validatedLocalFaceInputs() throws -> (target: BodyVersion, key: String, additional: [String], reference: BodyVersion?) {
+        guard case .localFace(let p) = parameters, (2...33).contains(inputs.count),
+              case .target(let version) = inputs[0], case .face(let owner, let key) = inputs[1],
               owner == version, key.isProvenanceKey else {
             throw GeometryFailure(.invalidInput, "Select a persistent face on the target solid.", fields: .support)
         }
-        return (version, key)
+        if p.operation == .replace {
+            guard inputs.count == 3, case .face(let source, let plane) = inputs[2],
+                  (source != owner || plane != key), plane.isProvenanceKey else {
+                throw GeometryFailure(.invalidInput, "Select a different replacement plane.", fields: .support)
+            }
+            return (version, key, [plane], source)
+        }
+        var seen: Set<String> = [key]
+        let additional = try inputs.dropFirst(2).map { input in
+            guard p.operation == .remove, case .face(let source, let face) = input,
+                  source == owner, face.isProvenanceKey, seen.insert(face).inserted else {
+                throw GeometryFailure(.invalidInput, "Only Delete and Heal takes multiple distinct faces on one body.", fields: .support)
+            }
+            return face
+        }
+        return (version, key, additional, nil)
     }
 
     func validatedDraftInputs() throws -> (target: BodyVersion, neutral: String, walls: [String]) {

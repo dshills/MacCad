@@ -7,6 +7,7 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Check.hxx>
+#include <BRepAlgoAPI_Defeaturing.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAlgoAPI_Common.hxx>
@@ -15312,8 +15313,121 @@ MCGStatus mcg_measure(const MCGShape *shape, MCGSubshape kind, const char *key, 
     });
 }
 
-// Local edits are limited to a straight extrusion of the selected boundary
-// or a complete cylindrical void between two parallel, planar mouth faces.
+MCGStatus mcg_remove_faces(const MCGShape *target, const char *const *keys, size_t count, MCGShape **out) {
+    if (!out || !target || !keys || !count || count > 32) {
+        return status(MCG_INVALID_INPUT, "Select 1–32 faces to remove.", MCG_INPUT_SUPPORT);
+    }
+    *out = nullptr;
+    return guarded([&] {
+        const auto faces = mapShapes(target->solid, TopAbs_FACE);
+        if (count >= static_cast<size_t>(faces.Extent())) {
+            return status(MCG_INVALID_INPUT, "Leave surrounding faces to extend into the gap.", MCG_INPUT_SUPPORT);
+        }
+        ShapeMap chosen;
+        BRepAlgoAPI_Defeaturing edit;
+        edit.SetShape(target->solid);
+        edit.SetRunParallel(false);
+        edit.SetToFillHistory(true);
+        for (size_t i = 0; i < count; ++i) {
+            const auto *selection = keys[i] ? resolve(target, TopAbs_FACE, keys[i]) : nullptr;
+            if (!selection || !faces.Contains(*selection) || chosen.Contains(*selection)) {
+                return status(MCG_REFERENCE_ERROR, "Choose distinct persistent faces on the same solid.", MCG_INPUT_SUPPORT);
+            }
+            chosen.Add(*selection);
+            edit.AddFaceToRemove(*selection);
+        }
+        const auto failure = status(MCG_UNSUPPORTED_TOPOLOGY,
+            "The neighboring faces cannot close the gap. Include all walls and the floor of a pocket or the full blend.", MCG_INPUT_SUPPORT);
+        edit.Build();
+        // Defeaturing may succeed for only a subset and still report IsDone.
+        if (!edit.IsDone() || edit.HasErrors() || edit.HasWarnings()) { return failure; }
+        MCGProperties after{};
+        if (oneValidSolid(edit.Shape(), after).code != MCG_OK) { return failure; }
+        auto result = makeResultShape(soleSolid(edit.Shape()), target->bodyKey);
+        const auto retained = mapShapes(result->solid, TopAbs_FACE);
+        for (const auto &selection : chosen) {
+            if (retained.Contains(selection) || !edit.IsDeleted(selection)) { return failure; }
+        }
+        mapHistory(*result, edit, {target});
+        *out = result.release();
+        return status();
+    });
+}
+
+namespace {
+// Sweep only the selected footprint, including its inner wires. The cutter
+// or addition must fit in full, so an interrupted move cannot silently cut a
+// second pocket or absorb another feature partway along its travel.
+MCGStatus pushPlanarFace(const MCGShape *target, const TopoDS_Face &face, const gp_Pln &start,
+                         const gp_Pln &stop, const char *seed, MCGShape **out) {
+    const gp_Dir normal = start.Axis().Direction();
+    const double slope = normal.Dot(stop.Axis().Direction());
+    if (std::abs(slope) < 1e-5) {
+        return status(MCG_INVALID_INPUT, "The replacement plane is perpendicular to the selected face.", MCG_INPUT_SUPPORT);
+    }
+    gp_Trsf local;
+    local.SetTransformation(stop.Position());
+    const auto bounds = inPlaneCoordinates(face, TopLoc_Location(local));
+    const auto failure = status(MCG_UNSUPPORTED_TOPOLOGY,
+        "The face cannot reach that plane without crossing another feature. Try a smaller move.", MCG_INPUT_SUPPORT);
+    if (bounds.IsVoid() || bounds.IsOpen()) { return failure; }
+    const double a = -bounds.CornerMin().Z() / slope, b = -bounds.CornerMax().Z() / slope;
+    if (a * b <= 0 || std::min(std::abs(a), std::abs(b)) < tolerance) {
+        return status(MCG_INVALID_INPUT, "The entire replacement plane must lie on one side of the selected face.", MCG_INPUT_SUPPORT);
+    }
+    const bool tilted = !normal.IsParallel(stop.Axis().Direction(), 1e-9);
+    const double travel = tilted ? std::copysign(std::max(std::abs(a), std::abs(b)) + 1, a) : (a + b) / 2;
+    if (std::abs(travel) > kEnvelopeLimit) { return failure; }
+    BRepPrimAPI_MakePrism prism(face, gp_Vec(normal) * travel, true);
+    if (!prism.IsDone()) { return failure; }
+    auto tool = prism.Shape(), end = prism.LastShape();
+    if (tilted) {
+        BRepAlgoAPI_Splitter split;
+        try { std::tie(tool, end) = trimSweep(split, tool, prism.FirstShape(), stop); }
+        catch (const ProfileError &error) { return error.diagnostic(); }
+    }
+    MCGProperties before{}, toolProps{};
+    if (oneValidSolid(*target, before).code != MCG_OK || oneValidSolid(tool, toolProps).code != MCG_OK) { return failure; }
+    auto finish = [&](auto &op) {
+        if (!runBoolean(op, target->solid, tool, true) || op.HasWarnings()) { return failure; }
+        op.SimplifyResult();
+        MCGProperties after{};
+        const auto delta = std::copysign(toolProps.volume, travel);
+        if (oneValidSolid(op.Shape(), after).code != MCG_OK
+            || std::abs(after.volume - before.volume - delta) > std::max(1e-7, toolProps.volume * 1e-7)) { return failure; }
+        auto result = makeResultShape(soleSolid(op.Shape()), target->bodyKey);
+        const auto faces = mapShapes(result->solid, TopAbs_FACE);
+        const auto &images = op.Modified(end);
+        const auto &cap = images.IsEmpty() ? end : images.First();
+        if (images.Size() > 1 || !faces.Contains(cap)) { return failure; }
+        mapHistory(*result, op, {target});
+        tagSplitCap(*result, faces, cap, subshapeKey("history", "local-plane", seed));
+        *out = result.release();
+        return status();
+    };
+    if (travel > 0) { BRepAlgoAPI_Fuse add; return finish(add); }
+    BRepAlgoAPI_Cut trim;
+    return finish(trim);
+}
+}
+
+MCGStatus mcg_replace_face(const MCGShape *target, const char *key, const MCGShape *reference, const char *planeKey,
+                           double offset, const char *seed, MCGShape **out) {
+    if (!out || !target || !key || !reference || !planeKey || !seed || !std::isfinite(offset) || std::abs(offset) > kEnvelopeLimit) {
+        return status(MCG_INVALID_INPUT, "Select a target face, a replacement face and a valid offset.");
+    }
+    *out = nullptr;
+    return guarded([&] {
+        TopoDS_Face face, guide;
+        gp_Pln start, stop;
+        if (auto check = resolvePlanarFace(target, key, face, start, true); check.code != MCG_OK) { return check; }
+        if (auto check = resolvePlanarFace(reference, planeKey, guide, stop, true); check.code != MCG_OK) { return check; }
+        if (face.IsSame(guide)) { return status(MCG_INVALID_INPUT, "Select a different replacement face.", MCG_INPUT_SUPPORT); }
+        stop.Translate(gp_Vec(stop.Axis().Direction()) * offset);
+        return pushPlanarFace(target, face, start, stop, seed, out);
+    });
+}
+
 MCGStatus mcg_local_face(const MCGShape *target, const char *key, double distance, int heal,
                          const char *seed, MCGShape **out) {
     if (!out || !target || !key || !seed) { return status(MCG_INVALID_INPUT, "Select a face on a solid."); }
@@ -15370,7 +15484,11 @@ MCGStatus mcg_local_face(const MCGShape *target, const char *key, double distanc
             const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY,
                 "Move Face needs a straight prism with two parallel ends and uninterrupted sides. Drafts, steps, cross holes and blends are unsupported.",
                 MCG_INPUT_SUPPORT);
-            if (!prism) { return unsupported; }
+            if (!prism) {
+                auto stop = plane;
+                stop.Translate(gp_Vec(normal) * distance);
+                return pushPlanarFace(target, face, plane, stop, seed, out);
+            }
             const double depth = prism->depth + distance;
             if (depth < 0.001) { return status(MCG_INVALID_INPUT, "The move would consume the solid. Reduce the inward distance.", MCG_INPUT_AMOUNT); }
 
