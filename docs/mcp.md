@@ -2597,7 +2597,7 @@ Use `controls: []` to remove intermediate sections. For a new blade choose `prof
 
 ### Replay the modeling exercises
 
-From the repository root, run the [example check](../Scripts/verify-spatial-examples.py) against a local Debug build. It edits disposable copies of examples 259–268, checks the geometry and verifies that edits and body IDs survive saving and reopening. Append individual numbers such as `259 263` to run a subset.
+From the repository root, run the [example check](../Scripts/verify-spatial-examples.py) against a local Debug build. It edits disposable copies of examples 259–269, checks the geometry and verifies that edits and body IDs survive saving and reopening. Append individual numbers such as `259 263` to run a subset.
 
 ```sh
 python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-spatial-examples.py .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
@@ -2679,6 +2679,50 @@ For a grid, set `design.rows` from 1 to 8 and supply up to eight patches per row
 Read [Ondine](../Examples/README.md#260-ondine-wave-panel) with `maccad_surface` using the first Surface’s `featureID`, `document`, `revision`, `atU: 0.5` and `atV: 0.5`. The response includes `section` along U, `crossSection` along V, and `probe` at their intersection. For each seam compare `normalTurnDegrees` and `curvatureJumpPerMM`. The probe gives `positionMM`, `normal`, `depthMM`, `minimumCurvaturePerMM`, `maximumCurvaturePerMM` and `gaussianPerMM2`. Leave out `design` and `subdivide` for a read-only call.
 
 Repeat with `subdivide: "V"` and `preview: true`. The 12 patches become 24 without changing the measured volume. Repeat without preview to commit. To change the taper on a copy, send the returned `design` with `endDepths: [5,7,13]` and the new revision. Omit `subdivide` this time. Midpoint depth rises from 6 to 7 mm.
+
+### Edit freeform poles and wing planform
+
+On [Imola](../Examples/README.md#269-imola-front-wing), pass the first Surface feature ID, document and revision to `maccad_surface`. Add these fields to preview a 10 mm sweep reduction.
+
+```json
+{"wing":{"sweepMM":22,"riseMM":9,"tipScale":0.72,"twistDegrees":-8,"symmetric":true},"preview":true}
+```
+
+Supply a complete `wing` object on creation in `design.wing` or patch an existing feature with top-level `wing`. Use `clearWing: true` alone with the feature ID to remove the modifier. With `symmetric: false`, U=0 remains fixed. With `true`, U=0.5 remains fixed. Tip scale ranges from 0.01 to 10 and twist must be strictly between −90° and 90°.
+
+On a copy of [Monza](../Examples/README.md#264-monza-aerofoil), preview the following edit to its first Surface. Compare `probe.positionMM` in component coordinates with the last entry of `resolvedPolesMM` in the local frame. Expect **[133,13,30.5]** and **[269,57,4.5]** respectively. Repeat without preview to apply.
+
+```json
+{"atU":1,"atV":1,"pole":{"patch":32,"column":4,"row":4,"deltaMM":[-3,-1,1.5]},"preview":true}
+```
+
+Patch, column and row start at 1. A pole delta moves an independent control along local U, V and the working-frame normal. It applies after optional subdivision and before sculpting. For multiple edits supply a replacement design. Each patch accepts `offsets`, an array of 16 `[U,V]` displacements in the same order as `heights`. `resolvedHeights` gives the seam-resolved camber before wing deformation. `resolvedPolesMM` includes all deformations. [Inspect the wing in the workspace](solid-modeling.md#shape-a-freeform-wing).
+
+### Solve and release a flap stay
+
+On a copy of [Imola](../Examples/README.md#269-imola-front-wing), [reduce the sweep](#edit-freeform-poles-and-wing-planform) to 22 mm and apply. Inspect **Stay 01** with `maccad_sketch_3d` using its `featureID`, `document` and the new `revision`. Add the following fields to change the distance without modifying the file.
+
+```json
+{"constraintNumber":1,"constraint":{"kind":"distance","stations":[1,2],"value":20},"preview":true}
+```
+
+Compare `solution.points` to the original `stationsMM`. Expect station 2 to rise from about 44.47 to 46.50 mm in Z. The first and last stations stay fixed. Both chords measure 20 mm and `solution.degreesOfFreedom` stays zero. Repeat without `preview` to apply. Use the returned revision for subsequent calls.
+
+Preview releasing that dimension with `{"constraintAction":"remove","constraintNumber":1,"preview":true}`. The current pose stays put and motion becomes possible. After applying the removal, try `{"drag":{"station":2,"to":[-119,1,45]},"preview":true}`. The target is a request. Read the solved position to see where the remaining constraints allowed the point to go.
+
+Use `constraints` for a complete list or `[]` to clear it. To edit one row, use `constraintAction` of `append`, `replace` (default) or `remove`. Omit `constraintNumber` for append and omit `constraint` for remove. Station and row numbers start at 1. Use up to 64 stations and 128 explicit constraints.
+
+| `kind` | `stations` | Data |
+|---|---|---|
+| `fixed` | A | `point` in component mm or `pin` with an earlier surface feature ID in `source`, normalized `u`, `v` and signed normal `offset` in mm |
+| `fixX`, `fixY`, `fixZ` | A | Coordinate in `value` |
+| `distance`, `deltaX`, `deltaY`, `deltaZ` | A, B | Positive chord length or signed axis displacement B − A in `value` |
+| `coincident` | A, B | Two nonadjacent points |
+| `midpoint`, `pointOnLine` | A, B, C | Place A midway between B and C or on their line |
+| `equalLength`, `parallel`, `perpendicular`, `angle` | A, B, C, D | Compare AB with CD. Only `angle` needs `value`, strictly between 0 and 180 degrees |
+| `coplanar` | A, B, C, D | Place D in the plane of A, B and C |
+
+`solution.rank` counts independent scalar conditions at the current pose. `mobility` lists the number of free directions per station. `redundant` lists row numbers that contribute no independent condition. `maxResidual` is the largest scaled equation error, including length-scaled angular terms. If constraints conflict, inspect the numbered rows in the error. [See the editor](sketching.md#solve-a-3d-sketch).
 
 ### Sculpt and scan a panel through MCP
 

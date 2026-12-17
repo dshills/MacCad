@@ -4,7 +4,7 @@
 
 [Download the 252 models for 0.16.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**In the local development build** · [Bellini Espresso Machine](#258-bellini-espresso-machine) brings together the new modeling tools. Use the same build to open examples **253–268**. The release archive above covers examples 1–252.
+**In the local development build** · [Bellini Espresso Machine](#258-bellini-espresso-machine) brings together the new modeling tools. Use the same build to open examples **253–269**. The release archive above covers examples 1–252.
 
 **New in 0.16.0** · [Run Regent](#247-regent-automatic), explore [16 mechanisms](#248-solara-actuators), [build an indexer](#251-lyra-indexer) or [tune a spring](#252-vesta-spring-bench). [See what changed](../docs/whats-new.md#maccad-0160).
 
@@ -32,6 +32,7 @@
 | --- | --- | --- |
 | Set a tube bend radius | [Savona Intercooler](#259-savona-intercooler) | [Read the bend schedule](../docs/sketching.md#dimension-a-tube-route) |
 | Route a hollow tube through space | [Lira Spatial Routes](#253-lira-spatial-routes) | [Twist a vane](../docs/solid-modeling.md#sweep-a-profile-along-a-3d-sketch) |
+| Sweep a racing wing and constrain its flap stays | [Imola Front Wing](#269-imola-front-wing) | [Freeform](../docs/solid-modeling.md#shape-a-freeform-wing) · [3D constraints](../docs/sketching.md#solve-a-3d-sketch) |
 | Sculpt a wing and measure the sharpest bend | [Monza Aerofoil](#264-monza-aerofoil) | [Read a surface map](../docs/solid-modeling.md#sculpt-a-surface-and-inspect-its-bends) |
 | Pattern a stepped bore | [Como Index Plate](#265-como-index-plate) | [Lay out a bore](../docs/inspection-and-exchange.md#lay-out-a-bore) |
 | Program a pinned drum | [Orfeo Music Box](#266-orfeo-music-box) | [Wrap a pattern](../docs/solid-modeling.md#program-a-wrapped-pattern) |
@@ -3513,7 +3514,7 @@ Recall **Vento** or **Crown** on a copy, then return to Model. All twelve blades
 
 ### 264 Monza Aerofoil
 
-[Open Monza](264%20Monza%20Aerofoil.maccad) · [Surface map](screenshots/264-map.png) · [Sculpt and inspect](../docs/solid-modeling.md#sculpt-a-surface-and-inspect-its-bends) · [Run with MCP](../docs/mcp.md#sculpt-and-scan-a-panel-through-mcp)
+[Open Monza](264%20Monza%20Aerofoil.maccad) · [Surface map](screenshots/264-map.png) · [Move a pole](../docs/solid-modeling.md#shape-a-freeform-wing) · [Sculpt and inspect](../docs/solid-modeling.md#sculpt-a-surface-and-inspect-its-bends) · [Run with MCP](../docs/mcp.md#sculpt-and-scan-a-panel-through-mcp)
 
 [![Three sculpted foils on the Monza wing](screenshots/264-monza.webp)](screenshots/264-monza.webp)
 
@@ -3550,3 +3551,13 @@ On a copy, edit **Winding**. Change station 1 from **46, −46, 16** to **49, �
 [![Sixteen cubic petals and hollow cooling ducts on the Scirocco nozzle](screenshots/268-scirocco.webp)](screenshots/268-scirocco.webp)
 
 Recall **Scirocco** and return to Model. Edit **Petal 01** and increase **Start normal** from **0.48** to **0.94**. Its skirt stays straighter near the flange. Now edit **Jacket 01**. Under **Section height and offset**, change the independent end height scale from **1.14** to **1.9**. The duct outlet grows from **3.42 to 5.70 mm** high without growing wider. Preview and apply each change on a copy.
+
+### 269 Imola Front Wing
+
+[Open Imola](269%20Imola%20Front%20Wing.maccad) · [Grid](screenshots/269-grid.webp) · [Apex](screenshots/269-apex.webp) · [Freeform cage](screenshots/269-freeform.png) · [Flap stay](screenshots/269-constraints.png) · [Run with MCP](../docs/mcp.md#solve-and-release-a-flap-stay)
+
+[![Imola No. 27 with four swept elements, vented endplates and silver flap stays](screenshots/269-imola.webp)](screenshots/269-imola.webp)
+
+Recall **Imola** on a copy and return to Model. In History, edit the first **Surface**. In [Freeform](../docs/solid-modeling.md#shape-a-freeform-wing), reduce **Sweep** from **32 to 22 mm** and apply. Both tips shift 10 mm along the chord. The center stays put and the gold leading edge follows the panel.
+
+Edit **Stay 01**. In [Constraints](../docs/sketching.md#solve-a-3d-sketch), change **#1 Distance** from **18 to 20 mm**. Both chords lengthen together. The middle station rises about 2 mm while the two ends remain pinned to separate elements.

@@ -1773,6 +1773,27 @@ A panel holds up to eight rows and eight columns of bicubic Bézier patches. Eac
 
 Try [Ondine Wave Panel](../Examples/README.md#260-ondine-wave-panel) to see how a taper changes the back of a surface. The back follows the front along the negative frame normal. Depth measures that direction, so the thickness measured perpendicular to the skin varies with slope. Turn on **Vary corner depths** for a taper. **Depth** controls the start corner. **U end**, **V end** and **U + V end** control the three remaining corners. MacCad interpolates the four values along both directions. Check the extended corners too. Depth must stay between 0.05 mm and 10,000 mm. Preview stitches both skins and closes the outer edges into one solid. The surface stays editable in feature history.
 
+### Shape a freeform wing
+
+Open a copy of [Imola](../Examples/README.md#269-imola-front-wing) and edit the first **Surface** in History. Choose **Freeform → Plan** to look down on the control cage. U follows the span and V follows the chord.
+
+[See the freeform cage](../Examples/screenshots/269-freeform.png) · [Inspect one patch](../Examples/screenshots/269-fit.png)
+
+1. Under **Wing planform**, change **Sweep** from **32 to 22 mm**. Both tips move 10 mm in the negative V direction while the center stays put. Keep **Rise 9 mm**, **Tip scale 0.72**, **Twist −8°** and **Symmetric tips**.
+2. Switch to **3D**. Sweep and rise shift the tip mid-chord along V and the working-frame normal. Tip scale sets chord length relative to the original chord. Twist rotates that chord around U at its midpoint. The original camber and local pole edits remain additive. Preview the solid and apply.
+3. For a single half-wing, turn off **Symmetric tips**. Deformation now increases linearly from the low-U edge to the high-U edge. Symmetric tips use a quadratic blend about the center. Tip settings refer to the full untrimmed span.
+4. To shape a local region, select a patch, choose **Fit patch** to enlarge its cage and pick an orange pole. Drag along **Span**, **Chord** or **Lift** in 3D, or choose **Plane** to move both horizontal coordinates in plan view. Cyan points follow a neighboring patch or a boundary fill. A move that could fold the projected grid is rejected.
+
+Compare the two views after [lengthening Stay 01](sketching.md#solve-a-3d-sketch). Follow the gold leading edge from the fixed center toward either endplate.
+
+| 32 mm sweep · 18 mm stay chords | 22 mm sweep · 20 mm stay chords |
+|---|---|
+| [![Imola before the edit](../Examples/screenshots/269-before.webp)](../Examples/screenshots/269-before.webp) | [![Imola after reducing the sweep and lengthening the first stay](../Examples/screenshots/269-after.webp)](../Examples/screenshots/269-after.webp) |
+
+Try a precise edit on [Monza](../Examples/README.md#264-monza-aerofoil). On a copy, return to Model and edit the first **Surface → Freeform**. Select patch **U 8 · V 4**, pole **Column 4 · Row 4**. Change **Span U / Chord V / Lift** from **272 / 58 / 3** to **269 / 57 / 4.5 mm**. Preview and apply. The right trailing corner moves inward 3 mm, forward 1 mm and up 1.5 mm. Coordinates are local to the working frame and include the wing deformation.
+
+MacCad maintains the selected seam continuity across all three coordinates. Use **Split all** for more controls without changing the shape. The panel must remain a single sheet over its working plane. Depth is measured along the frame normal. The curvature map uses the deformed surface derivatives, while the comb shows section curvature over the projected section.
+
 ### Sculpt a surface and inspect its bends
 
 [Monza](../Examples/README.md#264-monza-aerofoil) uses three curved foils. The main plane has two raised shoulders and a flat mounting edge. Use **Map & Sculpt** in the Surface editor to lower both shoulders with one edit.

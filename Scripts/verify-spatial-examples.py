@@ -80,6 +80,9 @@ def replay(client, number, directory):
         neighbor = call("spatial_loft", featureID=feature("Blade 02"))
         near(neighbor["volumeMM3"], before["volumeMM3"])
     elif number == 264:
+        corner = call("surface", featureID=feature("Surface"), atU=1, atV=1, preview=True,
+                      pole=dict(patch=32, column=4, row=4, deltaMM=[-3, -1, 1.5]))
+        near(math.dist(corner["probe"]["positionMM"], [133, 13, 30.5]), 0)
         request = dict(featureID=feature("Surface"), atU=0.24, atV=0.46, map="bend", intervals=8)
         before = call("surface", **request)
         near(before["analysis"]["maximumBendPerMM"]["value"], 0.100415, 0.00001)
@@ -122,6 +125,61 @@ def replay(client, number, directory):
             for preview in (True, False):
                 changed = call("spatial_loft", featureID=feature(name), preview=preview, **fields)
                 near(changed["volumeMM3"], expected, 0.01)
+    elif number == 269:
+        stay = feature("Stay 01")
+        rail = feature("Leading edge · pins")
+        surface = feature("Surface")
+        start = call("sketch_3d", featureID=rail)["stationsMM"]
+        original = call("surface", featureID=surface, atU=0, atV=0.033)
+        wing = dict(original["design"]["wing"], sweepMM=22)
+        for preview in (True, False):
+            adjusted = call("surface", featureID=surface, wing=wing, atU=0, atV=0.033, preview=preview)
+            near(adjusted["probe"]["positionMM"][1], original["probe"]["positionMM"][1] - 10)
+            points = call("sketch_3d", featureID=rail)["stationsMM"]
+            near(math.dist(points[6], start[6]), 0)
+            if preview:
+                near(math.dist(points[0], start[0]), 0)
+        probe = adjusted["probe"]
+        pinned = [x + 0.36 * n for x, n in zip(probe["positionMM"], probe["normal"])]
+        near(math.dist(points[0], pinned), 0)
+        target = call("sketch_3d", featureID=stay)["stationsMM"]
+        distance = dict(kind="distance", stations=[1, 2], value=20)
+        for preview in (True, False):
+            solution = call("sketch_3d", featureID=stay, constraintNumber=1,
+                            constraint=distance, preview=preview)["solution"]
+            near(solution["degreesOfFreedom"], 0)
+            near(solution["maxResidual"], 0, 1e-6)
+            a, b, c = solution["points"]
+            near(math.dist(a, target[0]), 0)
+            near(math.dist(c, target[2]), 0)
+            near(math.dist(a, b), 20)
+            near(math.dist(b, c), 20)
+        redundant = call("sketch_3d", featureID=stay, constraintAction="append",
+                         constraint=distance, preview=True)["solution"]["redundant"]
+        if 6 not in redundant:
+            raise AssertionError("The redundant distance should be marked")
+        prior = revision
+        try:
+            call("sketch_3d", featureID=stay, constraintAction="append", constraint=dict(distance, value=24))
+        except RuntimeError as error:
+            if "#" not in str(error):
+                raise
+        else:
+            raise AssertionError("A contradictory distance was accepted")
+        near(call("sketch_3d", featureID=stay)["revision"], prior)
+        for fields in (dict(constraintAction="remove", constraintNumber=1), dict(constraints=[])):
+            released = call("sketch_3d", featureID=stay, preview=True, **fields)["solution"]
+            if not released["degreesOfFreedom"]:
+                raise AssertionError("The stay should be free to move after releasing its length")
+            for actual, expected in zip(released["points"], (a, b, c)):
+                near(math.dist(actual, expected), 0)
+        dragged = call("sketch_3d", featureID=stay, constraintAction="remove", constraintNumber=1,
+                       drag=dict(station=2, to=[-119, 1, 45]), preview=True)["stationsMM"]
+        near(math.dist(dragged[0], a), 0)
+        near(math.dist(dragged[2], c), 0)
+        near(math.dist(a, dragged[1]), math.dist(dragged[1], c))
+        if math.dist(dragged[1], b) < 0.1:
+            raise AssertionError("The released station did not move")
     if revision <= doc["revision"]:
         raise AssertionError("Expected a committed edit")
     client.call("save_document", document=doc["id"])
@@ -132,6 +190,11 @@ def replay(client, number, directory):
         raise AssertionError(f"Edits did not survive reopening {source.stem}")
     if {b["id"] for b in model["bodies"]} != {b["id"] for b in after["bodies"]}:
         raise AssertionError(f"Body identity changed in {source.stem}")
+    if number == 269:
+        doc = reopened
+        final = call("sketch_3d", featureID=stay)
+        near(math.dist(final["stationsMM"][1], b), 0)
+        near(math.dist(call("sketch_3d", featureID=rail)["stationsMM"][0], pinned), 0)
     client.call("close_document", document=reopened["id"])
     print(f"{source.stem} passed at revision {revision}", flush=True)
 
@@ -139,15 +202,15 @@ def replay(client, number, directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
-    parser.add_argument("numbers", type=int, nargs="*", help="Example numbers 259 through 268")
+    parser.add_argument("numbers", type=int, nargs="*", help="Example numbers 259 through 269")
     args = parser.parse_args()
-    if any(n not in range(259, 269) for n in args.numbers):
-        parser.error("Choose example numbers 259 through 268.")
+    if any(n not in range(259, 270) for n in args.numbers):
+        parser.error("Choose example numbers 259 through 269.")
     with tempfile.TemporaryDirectory() as temp:
         env = dict(os.environ, HOME=temp, CFFIXED_USER_HOME=temp, MACCAD_BACKGROUND_TESTS="1")
         with Client(str(args.executable.resolve()), sys.stderr, "--mcp-tools", "spatial", env=env, timeout=300) as client:
             client.initialize("Spatial examples")
-            for number in dict.fromkeys(args.numbers or range(259, 269)):
+            for number in dict.fromkeys(args.numbers or range(259, 270)):
                 replay(client, number, Path(temp))
 
 

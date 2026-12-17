@@ -39,6 +39,24 @@ Choose a station after the first and change **Position**. Each link reads solved
 
 Expand **Tube layout** on a straight-leg route with all turns radiused. Click a station number to inspect its bend. **Feed** measures straight travel between tangent points and combines collinear legs. **Roll** measures the signed change of bending plane around the direction of travel. The first bend sets zero. **Bend** is the turn angle. **Copy layout as CSV** includes the centerline radius (CLR), cumulative developed length and final straight tail. Use these geometric values for layout. They exclude tooling offsets, material stretch and springback.
 
+### Solve a 3D sketch
+
+Open a copy of [Imola](../Examples/README.md#269-imola-front-wing). In Model, edit **Stay 01** in History. The stay bridges two separately shaped wing elements. Its silver strip follows a smooth three-station path.
+
+![Imola's constrained flap stay with the first chord selected](../Examples/screenshots/269-constraints.png)
+
+1. Choose **Constraints → #1 Distance**. Change **18** to **20 mm**. The dashed line measures the straight chord between stations 1 and 2. **#2 Equal length** makes the second chord follow. The curve itself is longer than the two chords together.
+2. Select **#3 Surface pin** and **#4 Surface pin** in turn. Each locates one end on a different panel. The last constraint keeps the middle station at the first station’s X coordinate. The sketch remains **Fully constrained** as its shape changes. **Apply** rebuilds the strip.
+3. To explore the remaining movement, remove the distance with the trash button. The stay keeps its shape until you drag station 2. Both ends stay pinned. **Cancel** discards the experiment.
+
+To make your own constraint, select a station, choose a type and click **Add**. Set the numbered points in the card. For **Midpoint** or **Point on line**, A is the moving point and B and C define the line. To relate two segments, choose A → B and C → D. They can share an endpoint. **Coplanar** uses three noncollinear points to define a plane for the fourth.
+
+To attach a station to an earlier [freeform surface](solid-modeling.md#shape-a-freeform-wing) in the same component, add **Fix position** and change **Target** from **Coordinates** to the surface. Set U and V from 0 to 1. **Offset** moves the point along the local surface normal in millimeters. A negative offset puts it on the opposite side.
+
+The header counts independent movements of the whole sketch at this pose. The selected station shows how many directions it can move. Dragging respects the dimensions. A redundant constraint repeats a condition already met. If the solver reports a conflict, select the numbered rows and check their points and values before applying. A straight or folded linkage can have several solutions. Start it near the bend you want.
+
+[Try the same edit through MCP](mcp.md#solve-and-release-a-flap-stay).
+
 ## Choose a precision profile
 
 In MacCad 0.8.0, click **Sketch** and choose a plane. In 0.7.0, choose a plane and click **New Sketch**. Open **Precision tools** or press **⌘K** and search for the command. Enter a [named dimension](solid-modeling.md#dimensions-and-parameters) in place of a number when several features should change together.
