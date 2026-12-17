@@ -673,6 +673,7 @@ struct ShopDrawingPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 bodyPicker
+                LearningHelpButton("drawing")
                 Spacer()
                 if document.editing {
                     Text("Showing committed geometry").font(.callout).foregroundStyle(.secondary).lineLimit(1)

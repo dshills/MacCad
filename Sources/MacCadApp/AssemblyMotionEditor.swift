@@ -334,7 +334,11 @@ struct AssemblyMotionEditor: View {
         let hasChanges = layout != document.assemblyMotionConfiguration
         let canApply = layout.map { hasChanges && document.canApplyAssemblyMotion($0) } ?? false
         return VStack(alignment: .leading, spacing: 10) {
-            Text("Assembly Motion").font(.headline).accessibilityAddTraits(.isHeader)
+            HStack {
+                Text("Assembly Motion").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                LearningHelpButton("joint")
+            }
             jointPicker
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {

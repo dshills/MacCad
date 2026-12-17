@@ -26,6 +26,7 @@ struct StudioPanel: View {
             HStack {
                 Label("Photo Studio", systemImage: "camera.aperture").font(.headline)
                     .accessibilityAddTraits(.isHeader)
+                LearningHelpButton("studio")
                 Spacer(minLength: 10)
                 Button("Model", systemImage: "cube", action: document.toggleStudio)
                     .help("Return to the modeling view")

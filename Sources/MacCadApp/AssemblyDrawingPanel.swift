@@ -54,6 +54,7 @@ struct AssemblyDrawingPanel: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Label("Assembly Drawing", systemImage: "square.stack.3d.up").font(.headline)
+                LearningHelpButton("assembly-drawing")
                 Text("A3  ·  \(document.part.package.manifest.displayLengthUnit.rawValue)").foregroundStyle(.secondary)
                 Spacer()
                 Button("Revert") { layout = saved ?? Layout() }.disabled(layout == (saved ?? Layout()))

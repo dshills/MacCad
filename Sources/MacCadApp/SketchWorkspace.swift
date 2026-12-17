@@ -124,7 +124,11 @@ struct SketchRelationInspector: View {
     var body: some View {
         let current = tools.selectionRevision == relation.scope.selection && document.sketchRelationIsCurrent
         VStack(alignment: .leading, spacing: 12) {
-            Text(relation.kind.title).font(.headline).accessibilityAddTraits(.isHeader)
+            HStack {
+                Text(relation.kind.title).font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                LearningHelpButton("constraints")
+            }
             if relation.constraints.count > 1 {
                 LabeledContent("Lines to constrain", value: relation.constraints.count.formatted())
             }
@@ -3617,7 +3621,11 @@ struct SketchInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text("Edit Sketch").font(.headline)
+            HStack {
+                Text("Edit Sketch").font(.headline)
+                Spacer()
+                LearningHelpButton("sketch")
+            }
             if document.sketchClosingEdgeProposal != nil { closingEdgeAction }
             if !document.isReviewingSketchClosingEdge, let deletion = document.sketchSelectionDeletion {
                 selectedCurveDeletion(deletion)
