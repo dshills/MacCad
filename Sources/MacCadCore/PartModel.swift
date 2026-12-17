@@ -3747,14 +3747,19 @@ public struct BodyFinish: Hashable, Codable, Sendable {
     public var hex: String { color.hex }
     public let metallic, roughness: Double
     public enum Texture: String, Codable, CaseIterable, Sendable {
-        case brushed, turned, textured, oxidized, anodized, polished, metallicFlake
+        case brushed, turned, textured, oxidized, anodized, polished, metallicFlake, twill, milled, pearl
     }
     public let texture: Texture?
     public let grainScale: Double?
-    private enum CodingKeys: String, CodingKey { case color = "hex", metallic, roughness, texture, grainScale }
+    public let grainAngleDegrees: Double?
+    private enum CodingKeys: String, CodingKey { case color = "hex", metallic, roughness, texture, grainScale, grainAngleDegrees }
 
     public init(hex: String, metallic: Double, roughness: Double,
-                texture: Texture? = nil, grainScale: Double? = nil) throws {
+                texture: Texture? = nil, grainScale: Double? = nil, grainAngleDegrees: Double? = nil) throws {
+        if let angle = grainAngleDegrees, !(texture == .twill || texture == .milled) || !(-180...180).contains(angle) {
+            throw SketchError.invalid("Use a grain direction from −180° to 180° for twill or milled surfaces.")
+        }
+        self.grainAngleDegrees = grainAngleDegrees
         if let grainScale, texture == nil || !(0.25...8).contains(grainScale) {
             throw SketchError.invalid("Choose a surface texture and a grain scale from 0.25 to 8.")
         }
@@ -3770,9 +3775,10 @@ public struct BodyFinish: Hashable, Codable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let values = try decoder.wireContainer(requiring: ["hex", "metallic", "roughness", "texture", "grainScale"])
+        let values = try decoder.wireContainer(requiring: ["hex", "metallic", "roughness", "texture", "grainScale", "grainAngleDegrees"])
         try self.init(hex: values.get("hex"), metallic: values.get("metallic"), roughness: values.get("roughness"),
-                      texture: values.getPresent("texture"), grainScale: values.getPresent("grainScale"))
+                      texture: values.getPresent("texture"), grainScale: values.getPresent("grainScale"),
+                      grainAngleDegrees: values.getPresent("grainAngleDegrees"))
     }
 
     public var rgb: SIMD3<Float> {
@@ -3788,6 +3794,7 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
     case cobaltMetallic, garnetMetallic, pearlWhite
     case glass, acrylic, knurledSteel, knurledBrass, groundSteel, amberGrease, frostedGlass
     case oilFilm, wornSteel, flyCutAluminum, engravedBrass
+    case carbonTwill, slickRubber, anodizedTitanium, forgedMagnesium, auroraPearl, milledAluminum, rossoMetallic
     case custom(BodyFinish)
 
     // Keep the existing strings for the fixed palette. Custom finishes
@@ -3798,7 +3805,8 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
         .turnedAluminum, .turnedSteel, .turnedBrass,
         .cobaltMetallic, .garnetMetallic, .pearlWhite,
         .glass, .acrylic, .knurledSteel, .knurledBrass, .groundSteel, .amberGrease, .frostedGlass,
-        .oilFilm, .wornSteel, .flyCutAluminum, .engravedBrass
+        .oilFilm, .wornSteel, .flyCutAluminum, .engravedBrass,
+        .carbonTwill, .slickRubber, .anodizedTitanium, .forgedMagnesium, .auroraPearl, .milledAluminum, .rossoMetallic
     ]
 
     public var rawValue: String {
@@ -3839,6 +3847,13 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
         case .wornSteel: "wornSteel"
         case .flyCutAluminum: "flyCutAluminum"
         case .engravedBrass: "engravedBrass"
+        case .carbonTwill: "carbonTwill"
+        case .slickRubber: "slickRubber"
+        case .anodizedTitanium: "anodizedTitanium"
+        case .forgedMagnesium: "forgedMagnesium"
+        case .auroraPearl: "auroraPearl"
+        case .milledAluminum: "milledAluminum"
+        case .rossoMetallic: "rossoMetallic"
         case .custom: "custom"
         }
     }

@@ -792,6 +792,33 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(returned.bytes, legacy.bytes)
     }
 
+    @MainActor func testDirectionalFinishRotatesInStudioAndSurvivesCoding() async throws {
+        let scene = try await box()
+        var camera = Camera()
+        camera.angles = Camera.Orientation.front.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        func sample(_ texture: BodyFinish.Texture, _ angle: Double) async throws -> [UInt8] {
+            let material = try BodyFinish(hex: "#455469", metallic: 0.47, roughness: 0.35,
+                                          texture: texture, grainScale: 1.5, grainAngleDegrees: angle)
+            let saved = try JSONEncoder().encode(material)
+            let decoded = try JSONDecoder().decode(BodyFinish.self, from: saved)
+            XCTAssertEqual(decoded, material)
+            let body = ViewportPNG.Body(mesh: scene.mesh, preset: .custom(decoded))
+            let shot = ViewportPNG.Snapshot(bodies: [body], camera: camera, viewportSize: CGSize(width: 224, height: 192),
+                                            studio: StudioSettings.Preset.showcase.settings)
+            return try await Array(Raster(ViewportPNG.image(shot, resolution: .viewport)).bytes)
+        }
+        for detail in [BodyFinish.Texture.twill, .milled] {
+            let along = try await sample(detail, 0)
+            let angled = try await sample(detail, 45)
+            let opposite = try await sample(detail, -135)
+            XCTAssertTrue(angled == opposite)
+            XCTAssertGreaterThan(zip(along, angled).filter { $0 != $1 }.count, 100)
+        }
+        XCTAssertThrowsError(try BodyFinish(hex:"#AAAAAA", metallic:0.2, roughness:0.4, texture:.pearl, grainAngleDegrees:1))
+        XCTAssertThrowsError(try BodyFinish(hex:"#AAAAAA", metallic:0.2, roughness:0.4, texture:.twill, grainAngleDegrees:181))
+    }
+
     @MainActor func testMaterialPaletteProducesDistinctStudioFinishes() async throws {
         let scene = try await box()
         var camera = Camera()

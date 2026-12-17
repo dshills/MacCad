@@ -138,6 +138,13 @@ static float3 studioRadiance(float3 color, float3 normal, float3 eye, float4 res
                              float3 cameraRelative, texture2d<half> probe, float3 indirect = float3(0)) {
     const float2 surface = response.xy;
     float3 base = linearFromSRGB(saturate(color));
+    if (response.w == 29.0 || response.w == 27.0) {
+        // Interference color varies with the viewing angle. The broad lobe
+        // keeps the tint stable across small changes of camera direction.
+        const float rim = smoothstep(0.06, 0.93, 1.0 - saturate(dot(normal, eye)));
+        const float3 shift = response.w == 29.0 ? float3(0.32, 0.025, 0.48) : float3(0.22, 0.48, 0.51);
+        base = mix(base, shift * max(0.15, max3(base.r, base.g, base.b)) * 2.1, rim * 0.88);
+    }
     if (response.w == 5.0) {
         // Face-on flakes return more light than those seen edge-on.
         // Pearl mica shifts from warm to cool through the shoulder.
@@ -180,7 +187,7 @@ static float3 studioRadiance(float3 color, float3 normal, float3 eye, float4 res
             environment += polish * (fresnel * room * visibility.w - shaded * (0.94 - metalFill));
         }
         shaded += lighting.reflections * mix(environment, reflectedScene.rgb * fresnel - shaded, reflectedScene.a * gloss);
-        if (response.w == 5.0) {
+        if (response.w == 5.0 || response.w == 29.0 || floor(response.w) == 24.0) {
             shaded = clearcoat(shaded, ray, grazing, local, lighting, visibility, reflectedScene);
         }
     }
@@ -546,13 +553,53 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
                           + 0.55 * sin(52.0 * across) * (1.0 - smoothstep(0.02, 0.06, footprint));
         color *= 1.0 + 0.098 * grain;
         surface.y -= 0.043 * grain;
-    } else if (style.response.w == 5.0) {
+    } else if (style.response.w == 5.0 || style.response.w == 29.0) {
         // Irregular flakes beneath the smooth coat. Fade them at distance
         // without broadening the distinct outer reflection.
         const float flake = 0.42 * volumeGrain(grainPoint * 4.0)
                           + 0.88 * volumeGrain(grainPoint * 11.0);
         color *= 1.0 + 0.16 * flake;
         surface.y -= 0.10 * flake;
+    }
+    if (floor(style.response.w) == 24.0 || floor(style.response.w) == 30.0) {
+        const float3 axis = abs(cross(dfdx(grainPoint), dfdy(grainPoint)));
+        const float2 panel = axis.z >= max(axis.x, axis.y) ? grainPoint.xy
+                           : axis.x >= axis.y ? grainPoint.yz : grainPoint.xz;
+        const float angle = fract(style.response.w) * M_PI_F;
+        const float2 dir = float2(cos(angle), sin(angle));
+        const float2 uv = float2(dot(panel, dir), dot(panel, float2(-dir.y, dir.x)));
+        if (style.response.w < 25.0) {
+            // Two over, two under. The ridge crosses one tow on each row.
+            // Filter at the yarn and fibre scales separately.
+            const float2 texel = uv / 3.15;
+            const float footprint = max(fwidth(texel.x), fwidth(texel.y));
+            const float weight = 1.0 - smoothstep(0.25, 0.94, footprint);
+            const float2 cell = floor(texel);
+            const bool warp = fract((cell.x - cell.y) * 0.25) < 0.5;
+            const float crosswise = warp ? texel.x : texel.y;
+            const float crown = sin(M_PI_F * fract(crosswise));
+            const float filament = cos(crosswise * 44.0) * (1.0 - smoothstep(0.04, 0.16, footprint));
+            const float sheen = (warp ? 0.26 : -0.20) + 0.38 * (crown - 0.65) + 0.09 * filament;
+            color *= 1.0 + weight * sheen;
+            surface.y -= 0.12 * weight * sheen;
+            normal = relief(v.color.rgb, normal, 0.043 * weight * crown);
+        } else {
+            // Parallel, subtly scalloped cutter tracks in local millimetres.
+            const float t = uv.y * 1.7 + 0.032 * sin(uv.x * 0.6);
+            const float cut = cos(2.0 * M_PI_F * t) * (1.0 - smoothstep(0.2, 0.58, fwidth(t)));
+            surface.y += 0.077 * cut;
+            normal = relief(v.color.rgb, normal, 0.011 * cut);
+        }
+    } else if (style.response.w == 26.0) {
+        const float scuff = volumeGrain(grainPoint * float3(0.62, 0.11, 0.11));
+        const float fleck = volumeGrain(grainPoint * 2.2);
+        color *= 1.0 + 0.17 * scuff + 0.09 * fleck;
+        surface.y += 0.09 * scuff;
+        normal = relief(v.color.rgb, normal, 0.021 * fleck);
+    } else if (style.response.w == 28.0) {
+        const float forging = volumeGrain(grainPoint * 1.8) + 0.56 * volumeGrain(grainPoint * 6.1);
+        surface.y += 0.09 * forging;
+        normal = relief(v.color.rgb, normal, 0.016 * forging);
     }
     if (style.response.w == 14.0) {
         // A weathered oxide layer interrupts the conductive substrate.
@@ -1016,17 +1063,24 @@ fragment float4 studioFocusFragment(float4 position [[position]], texture2d<floa
     float total = 1.0;
     // Sample a disk rather than a square kernel. The depth test stops sharp
     // near silhouettes from bleeding into an out-of-focus rear surface.
-    for (int i = 0; i < 36; ++i) {
+    // Preserve small bright highlights with a luminance-weighted disk.
+    // Keep the near-focus pass inexpensive and concentrate taps at wide apertures.
+    const int taps = radius > 4.0 ? 60 : 36;
+    for (int i = 0; i < taps; ++i) {
         const float angle = i * 2.39996323;
-        const float distance = max(radius, lens.z * 0.25) * sqrt((i + 0.5) / 36.0);
+        const float distance = max(radius, lens.z * 0.25) * sqrt((i + 0.5) / float(taps));
         const uint2 p = uint2(clamp(position.xy + distance * float2(cos(angle), sin(angle)),
                                     float2(0), float2(size) - 1.0));
         const float d = depth.read(p);
         const float other = studioDefocus(d, projection, lens);
         float reach = d < center - 0.0001 ? other : radius;
         const float weight = smoothstep(distance - 0.6, distance + 0.6, reach) * smoothstep(0.25, 1.0, reach);
-        accumulated += image.read(p) * weight;
-        total += weight;
+        const float4 sampleColor = image.read(p);
+        const float luma = dot(sampleColor.rgb, float3(0.2126, 0.7152, 0.0722));
+        const float highlight = smoothstep(0.74, 1.0, luma) * smoothstep(1.0, 5.0, reach);
+        const float contribution = weight * (1.0 + 1.25 * highlight);
+        accumulated += sampleColor * contribution;
+        total += contribution;
     }
     return accumulated / total;
 }
@@ -1276,8 +1330,10 @@ fragment float4 studioAOSampleFragment(float4 position [[position]],
     const float phase = float((pixel.x + 2 * pixel.y) & 3) * 0.18;
     float occlusion = 0.0;
     for (int i = 0; i < 12; ++i) {
-        const float angle = float(i) * 2.399963 + phase;
-        const float distanceInPixels = reach * sqrt((float(i) + 0.5) / 12.0);
+        const float angle = i < 4 ? float(i) * (M_PI_F * 0.5) + phase : float(i) * 2.399963 + phase;
+        // Reserve the inner ring for contact shadows at a broad AO radius.
+        const float distanceInPixels = i < 4 ? min(reach, 3.5) * (0.35 + 0.19 * i)
+                                             : reach * sqrt((float(i) - 3.5) / 8.0);
         const int2 neighbor = int2(floor(float2(pixel) + 0.5 + float2(cos(angle), sin(angle)) * distanceInPixels));
         if (any(neighbor < 0) || any(neighbor >= size) || normals.read(uint2(neighbor)).a < 0.5) { continue; }
         const float depth = depths.read(uint2(neighbor));

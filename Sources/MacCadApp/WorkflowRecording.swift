@@ -45,6 +45,7 @@ struct WorkflowRecording {
                 var custom: Object = ["hex": finish.hex, "metallic": finish.metallic, "roughness": finish.roughness]
                 custom["texture"] = finish.texture?.rawValue
                 custom["grainScale"] = finish.grainScale
+                custom["grainAngleDegrees"] = finish.grainAngleDegrees
                 args["customFinish"] = custom
             } else { args["appearance"] = preset.rawValue }
         }

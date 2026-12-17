@@ -427,12 +427,26 @@ final class ViewportRenderer {
             case .wornSteel: 21
             case .flyCutAluminum: 22
             case .engravedBrass: 23
+            case .carbonTwill: 24.25
+            case .slickRubber: 26
+            case .anodizedTitanium: 27
+            case .forgedMagnesium: 28
+            case .auroraPearl: 29
+            case .milledAluminum: 30
+            case .rossoMetallic: 5
             case .custom(let finish):
                 switch finish.texture {
                 case .brushed: 2
                 case .textured: 3
                 case .turned: 4
                 case .metallicFlake: 5
+                case .pearl: 29
+                // The integral part selects the finish, the fractional part
+                // encodes a half turn. Both grain patterns repeat after 180°.
+                case .twill, .milled:
+                    (finish.texture == .twill ? Float(24) : Float(30))
+                        + min(Float(0.999998), Float(((finish.grainAngleDegrees ?? (finish.texture == .twill ? 45 : 0)) + 180)
+                            .truncatingRemainder(dividingBy: 180) / 180))
                 case .oxidized: 14
                 case .anodized: 15
                 case .polished: 16

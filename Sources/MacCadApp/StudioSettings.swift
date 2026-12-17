@@ -588,6 +588,13 @@ extension BodyAppearancePreset {
         case .cobaltMetallic: "Cobalt Metallic"
         case .garnetMetallic: "Garnet Metallic"
         case .pearlWhite: "Pearl White"
+        case .carbonTwill: "Carbon Twill"
+        case .slickRubber: "Slick Rubber"
+        case .anodizedTitanium: "Anodized Titanium"
+        case .forgedMagnesium: "Forged Magnesium"
+        case .auroraPearl: "Aurora Pearl"
+        case .milledAluminum: "Milled Aluminum"
+        case .rossoMetallic: "Rosso Metallic"
         case .knurledSteel: "Knurled Steel"
         case .knurledBrass: "Knurled Brass"
         case .groundSteel: "Ground Steel"
@@ -641,6 +648,13 @@ extension BodyAppearancePreset {
         case .cobaltMetallic: (OpaqueSRGB(14, 69, 159).rgb, 0.68, 0.38)
         case .garnetMetallic: (OpaqueSRGB(161, 16, 37).rgb, 0.64, 0.36)
         case .pearlWhite: (OpaqueSRGB(230, 227, 216).rgb, 0.32, 0.42)
+        case .carbonTwill: (OpaqueSRGB(46, 52, 60).rgb, 0.42, 0.35)
+        case .slickRubber: (OpaqueSRGB(36, 37, 40).rgb, 0.04, 0.79)
+        case .anodizedTitanium: (OpaqueSRGB(98, 92, 168).rgb, 0.84, 0.27)
+        case .forgedMagnesium: (OpaqueSRGB(171, 142, 86).rgb, 0.83, 0.44)
+        case .auroraPearl: (OpaqueSRGB(15, 128, 138).rgb, 0.49, 0.3)
+        case .milledAluminum: (OpaqueSRGB(190, 202, 214).rgb, 0.95, 0.34)
+        case .rossoMetallic: (OpaqueSRGB(209, 17, 27).rgb, 0.57, 0.31)
         case .custom(let finish): (finish.rgb, Float(finish.metallic), Float(finish.roughness))
         }
     }
