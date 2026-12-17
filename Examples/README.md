@@ -1,12 +1,12 @@
 # MacCad examples
 
-[MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Download MacCad 0.16.0](https://github.com/dshills/MacCad/releases/download/v0.16.0/MacCad.zip)
+[MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Published releases](https://github.com/dshills/MacCad/releases)
 
-[Download the 252 models for 0.16.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
+[Get the source ZIP matching your version](https://github.com/dshills/MacCad/releases) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**In the local development build** · [Bellini Espresso Machine](#258-bellini-espresso-machine) brings together the new modeling tools. Use the same build to open examples **253–269**. The release archive above covers examples 1–252.
+**New in 0.17.0** · [Reshape Imola](#269-imola-front-wing), [route the copper lines in Bellini](#258-bellini-espresso-machine) or [move a bore pattern on Como](#265-como-index-plate). Examples **253–269** need MacCad 0.17.0 or later. [See the visual tour](../docs/whats-new.md#maccad-0170).
 
-**New in 0.16.0** · [Run Regent](#247-regent-automatic), explore [16 mechanisms](#248-solara-actuators), [build an indexer](#251-lyra-indexer) or [tune a spring](#252-vesta-spring-bench). [See what changed](../docs/whats-new.md#maccad-0160).
+**Mechanical simulation** · [Run Regent](#247-regent-automatic), explore [16 mechanisms](#248-solara-actuators), [build an indexer](#251-lyra-indexer) or [tune a spring](#252-vesta-spring-bench). [See what changed](../docs/whats-new.md#maccad-0160).
 
 **New in 0.15.0** · [Imperial Turret](#245-imperial-turret) indexes six stations. [Open its cartridge](#246-imperial-cartridge) to change all six toolholders at once. [Watch the film](videos/245-imperial.mp4) or [try the new workflows](../docs/whats-new.md#maccad-0150).
 

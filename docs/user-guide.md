@@ -1,13 +1,13 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.16.0 · [Printable PDF](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.17.0 · [Printable PDF](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 ![Regent Automatic with the housings opened up to reveal the spindle, feed and turret drive](assets/maccad-regent-cutaway.png)
 
 Start with a plate and one hole. Widen the plate and the hole follows its center. The same idea carries through this guide, from two gears that share one dimension to the linked turret in the machine above.
 
 - **First project** · [Set up](#set-up-your-workbench) · [Navigate](#find-your-way-around) · [Sketch](#sketch-a-centered-hole) · [Make a solid](#turn-the-sketch-into-a-part) · [Draw it](#make-a-shop-drawing)
-- **Part design** · [Constraints](#control-what-can-move) · [Parameters](#link-width-and-thickness) · [Tools](#choose-a-modeling-tool) · [Direct edits](#edit-a-face) · [Gears](#drive-two-gears-with-one-dimension) · [Sheet metal](#unfold-a-tray) · [Inspection](#look-inside-an-engine)
+- **Part design** · [Constraints](#control-what-can-move) · [Parameters](#link-width-and-thickness) · [Tools](#choose-a-modeling-tool) · [Direct edits](#edit-a-face) · [Freeform wing](#reshape-a-racing-wing) · [Gears](#drive-two-gears-with-one-dimension) · [Sheet metal](#unfold-a-tray) · [Inspection](#look-inside-an-engine)
 - **Machines** · [Components](#reuse-a-part-in-six-places) · [Joints](#give-a-crank-one-rotation) · [Simulation](#find-out-why-a-machine-stalls) · [Assembly drawings](#draw-an-assembly) · [Exploded views](#separate-the-parts)
 - **Finish and share** · [Photo Studio](#light-a-bearing-carrier) · [MCP](#check-a-design-with-your-ai) · [Export](#choose-the-right-file) · [Troubleshooting](#get-unstuck)
 
@@ -15,8 +15,8 @@ Start with a plate and one hole. Widen the plate and the hole follows its center
 
 You can make the first part with the app alone. For the other lessons, get the matching examples so your dimensions, feature names and saved views agree with the guide.
 
-1. On an Apple Silicon Mac running macOS 15 or later, [download MacCad](https://github.com/dshills/MacCad/releases/download/v0.16.0/MacCad.zip). Open the ZIP, move **MacCad.app** to **Applications** and launch it.
-2. [Download the 0.16.0 project ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip) and unzip it. If you already have this checkout, use its **Examples** folder.
+1. On an Apple Silicon Mac running macOS 15 or later, [download MacCad](https://github.com/dshills/MacCad/releases). Open the ZIP, move **MacCad.app** to **Applications** and launch it.
+2. [Get the matching source ZIP from Releases](https://github.com/dshills/MacCad/releases) and unzip it. If you already have this checkout, use its **Examples** folder.
 3. Find **163 Almach Twin Helix.maccad** in Finder. Press **⌘D** to duplicate the entire package. Use **File → Open** in MacCad to open the copy. Use a fresh copy for each example in this guide.
 4. Choose **Model → Parameters…**. Set `crown` to **80 mm** and choose **Preview**. The tubes now wrap around a cylinder. Choose **Apply**, then try **108 mm**. Press **⌘Z** after applying to return to the cylinder.
 
@@ -148,6 +148,18 @@ Open **02 Counterbored Mounting Plate**. Each hole has a narrow through bore and
 ![The proposed 17 mm plate with its original thickness overlaid in amber](screenshots/direct-preview.png)
 
 **Why did four seats change?** One feature controls the pattern. If you expected one change, inspect the owning feature in **History** before applying. A face without an identifiable driver may have no direct dimension. [Supported face edits](solid-modeling.md#edit-a-face-on-the-model)
+
+## Reshape a racing wing
+
+Open a copy of [269 Imola Front Wing](../Examples/README.md#269-imola-front-wing). Recall **Grid** in Saved Views and return to Model. Watch the gold line at the front of the wing as you change the first panel.
+
+![Four wing elements and the silver stays on the Imola front wing](../Examples/screenshots/269-grid.webp)
+
+1. Edit the first **Surface** in History. Choose **Freeform → Plan** and change **Sweep** from **32 to 22 mm**. Preview and apply. Both tips move 10 mm along the chord. The center stays put and the leading trim follows the panel.
+2. Edit **Stay 01**. Under **Constraints**, set **#1 Distance** from **18 to 20 mm**. **Equal length** changes the second chord too. The middle station rises about 2 mm. The endpoints stay on two different wing elements.
+3. Remove the distance with the trash button. Drag station 2 to explore the movement left by the other constraints. Choose **Cancel** to leave the stay unchanged.
+
+[Move individual control points](solid-modeling.md#shape-a-freeform-wing) · [Read the solver](sketching.md#solve-a-3d-sketch) · [Repeat with MCP](mcp.md#solve-and-release-a-flap-stay)
 
 ## Drive two gears with one dimension
 

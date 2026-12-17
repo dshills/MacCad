@@ -16,7 +16,7 @@ Start with **Almach Twin Helix**. One dimension changes the silhouette of both w
 | --- | --- |
 | ![Copper and silver tubes taper inward around a central spindle](../Examples/screenshots/163-almach.webp) | ![The same tubes flare outward above the blue base](../Examples/screenshots/163-almach-flared.webp) |
 
-The models come separately from the app. For MacCad 0.16.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip), unzip it and open **Examples** for models 01–252, including [Regent Automatic](assembly-motion.md#run-regent). If you [built MacCad from source](development.md#build-and-test), use **Examples** in the same checkout.
+The example models come separately. From [Releases](https://github.com/dshills/MacCad/releases), download the source ZIP for the version shown in **MacCad → About MacCad**. Unzip it and open **Examples**. If you have the checkout, use its **Examples** folder. MacCad 0.17.0 includes support for all 269 examples, including [Bellini](../Examples/README.md#258-bellini-espresso-machine) and [Imola](user-guide.md#reshape-a-racing-wing).
 
 1. In Finder, select **163 Almach Twin Helix.maccad** and press **⌘D**. Keep the whole package together. In MacCad, choose **File → Open** and select the duplicate.
 2. Choose **Model → Parameters…**. Set `crown` to **80 mm** and choose **Preview**. The tubes now wind around a cylinder. Choose **Apply**.
@@ -27,7 +27,7 @@ The models come separately from the app. For MacCad 0.16.0, [download the matchi
 
 **Check an assembly.** Open a duplicate of [230 Janus](../Examples/README.md#230-janus-captive-slide) and choose [Model → Design Checks…](assembly-motion.md#review-design-checks). Select **Withdraw slide** to see how the key, pin and slide come out. To start with a supplier’s file, open [Proxima STEP](../Examples/exchange/231-proxima.step) using **File → Open STEP…** and follow [Recover Turning](solid-modeling.md#recover-a-turned-part-from-step).
 
-If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases/tag/v0.16.0) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
+If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
 
 ### Light the twin helix
 

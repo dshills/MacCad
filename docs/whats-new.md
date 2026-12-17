@@ -1,6 +1,24 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.17.0
+
+**Freeform surfaces and 3D constraints** · [Try the wing](user-guide.md#reshape-a-racing-wing) · [17 new examples](../Examples/README.md#253-lira-spatial-routes) · [Spatial MCP tools](mcp.md#reshape-bellini-through-mcp)
+
+[![Imola’s swept front wing and vented endplates](../Examples/screenshots/269-apex.webp)](../Examples/README.md#269-imola-front-wing)
+
+Reduce the sweep of [Imola](../Examples/README.md#269-imola-front-wing) from 32 to 22 mm. The gold leading edge stays attached and four silver stays adjust to the new geometry. Then change a single stay dimension and watch both chords lengthen.
+
+- **3D sketches** use [16 constraint types](sketching.md#solve-a-3d-sketch). Drag a station, check its remaining freedom and trace conflicting dimensions to numbered rows. Pin points to earlier surfaces.
+- **Freeform surfaces** let you [move control points](solid-modeling.md#shape-a-freeform-wing), taper a tip or twist a wing. Inspect the curvature across seams. The cage protects against folds over the working plane.
+- **Routes and lofts** let you [measure bend allowances on Savona](sketching.md#dimension-a-tube-route), vary sections through a sweep and [shape a nozzle with cubic spans](solid-modeling.md#shape-a-nozzle-with-cubic-spans).
+
+[![Bellini separated into its ten groups in the Officina view](../Examples/screenshots/258-officina.webp)](../Examples/README.md#258-bellini-espresso-machine)
+
+- **Direct editing** lets you [repair a STEP solid](inspection-and-exchange.md#rework-a-step-solid), tilt a planar face or [relocate a connected bore pattern](../Examples/README.md#265-como-index-plate).
+- **Wraps** follow cylinders and tapered walls. [Try a crown](../Examples/README.md#262-torino-crown) or [program a music box](../Examples/README.md#266-orfeo-music-box) with an editable pattern.
+- **MCP** offers 232 tools. Choose the [spatial catalog](mcp.md#load-a-smaller-tool-catalog) to work with routes, surfaces, sweeps, wraps and face edits. [Run the Bellini exercise](mcp.md#reshape-bellini-through-mcp) on a copy.
 
 ## MacCad 0.16.0
 
