@@ -1,0 +1,317 @@
+import Foundation
+import MacCadSketch
+import simd
+
+/// One symmetric axle. X spans the car, Y points aft, and Z points up.
+/// Hardpoints are supplied for +X, with the other side reflected in the YZ plane.
+/// A study is a preview over neutral solids. It never changes the authored bodies.
+public struct SuspensionStudy: Codable, Sendable, Equatable {
+    public typealias P = SIMD3<Double>
+    public enum Member: String, Codable, Sendable, CaseIterable {
+        case lower, upper, upright, tieRod, tieRodOuter, pushrod, rocker, damperCylinder, damperPiston, rack
+    }
+    public struct Binding: Codable, Sendable, Equatable {
+        public var side: Int
+        public var member: Member
+        public var bodies: [CADID]
+        public init(side:Int, member:Member, bodies:[CADID]) {
+            self.side=side; self.member=member; self.bodies=bodies
+        }
+    }
+    public struct Hardpoints: Codable, Sendable, Equatable {
+        public var lowerFront = P(215,-240,220), lowerRear = P(215,240,220), lowerBall = P(680,0,210)
+        public var upperFront = P(240,-174,470), upperRear = P(240,194,470), upperBall = P(650,30,505)
+        public var wheelCenter = P(800,0,360), rack = P(196,132,315), steeringArm = P(648,133,315)
+        public var pushrodFoot = P(593,0,211.8709677419355), rocker = P(179,0,577)
+        public var rockerInput = P(241,0,618), damperEye = P(142,0,643), damperMount = P(31,0,521)
+        public init() {}
+        public static var controls: [(String, WritableKeyPath<Self, P>)] { [
+            ("lowerFront",\.lowerFront), ("lowerRear",\.lowerRear), ("lowerBall",\.lowerBall),
+            ("upperFront",\.upperFront), ("upperRear",\.upperRear), ("upperBall",\.upperBall),
+            ("wheelCenter",\.wheelCenter), ("rack",\.rack), ("steeringArm",\.steeringArm),
+            ("pushrodFoot",\.pushrodFoot), ("rocker",\.rocker), ("rockerInput",\.rockerInput),
+            ("damperEye",\.damperEye), ("damperMount",\.damperMount)
+        ] }
+    }
+    public struct Setup: Codable, Sendable, Equatable {
+        public var tireRadius = 360.0, tireWidth = 305.0, chassisHalfWidth = 245.0
+        public var springNPerMM = 75.0, preloadN = 1800.0, dampingNsPerMM = 2.0
+        public var obstacleCenter: P?
+        public var obstacleRadius = 0.0
+        public var minimumGap = 3.0
+        public init() {}
+    }
+    /// The neutral positions of the actual solids, retained across edits to the study.
+    /// Nil means they are already modeled at the current hardpoints.
+    public var authored: Hardpoints?
+    public var points = Hardpoints()
+    public var tieRodLengthChangeMM: Double {
+        guard let authored else { return 0 }
+        return simd_distance(points.rack,points.steeringArm) - simd_distance(authored.rack,authored.steeringArm)
+    }
+    public var setup = Setup()
+    public var bindings: [Binding] = []
+    public init() {}
+    public var members: Set<CADID> { Set(bindings.flatMap(\.bodies)) }
+
+    public func validate() throws {
+        if let authored {
+            var reference = SuspensionStudy()
+            reference.points = authored
+            try reference.validate()
+        }
+        let h = points, p = setup
+        let validLengths = [(h.lowerFront,h.lowerRear),(h.upperFront,h.upperRear),(h.lowerBall,h.upperBall),
+                            (h.rack,h.steeringArm),(h.pushrodFoot,h.rockerInput),(h.damperMount,h.damperEye)]
+        guard Hardpoints.controls.allSatisfy({simd_length(h[keyPath:$0.1]) < 1e5}),
+              validLengths.allSatisfy({simd_distance($0.0,$0.1) > 1e-5}),
+              [p.tireRadius,p.tireWidth].allSatisfy({(0.01...100_000).contains($0)}),
+              [p.springNPerMM,p.preloadN,p.dampingNsPerMM,p.obstacleRadius,p.minimumGap,p.chassisHalfWidth]
+                .allSatisfy({(0...1e7).contains($0)}),
+              p.obstacleCenter.map({ simd_length($0) < 1e5 }) ?? (p.obstacleRadius == 0),
+              h.wheelCenter.x > 0 else { throw SketchError.invalid("Check suspension dimensions, spring rates and distinct pivot points.") }
+        var seen = Set<CADID>()
+        guard bindings.count <= Member.allCases.count*2,
+              bindings.allSatisfy({ ($0.side == 1 || $0.side == -1) && !$0.bodies.isEmpty && $0.bodies.allSatisfy { seen.insert($0).inserted } })
+        else { throw SketchError.invalid("Use side 1 or −1 and assign each moving body to just one suspension member.") }
+        _ = try frame(lower:0, rack:0)
+    }
+
+    public struct Corner: Encodable, Sendable {
+        public let side: Int
+        public let travelMM, toeDegrees, camberDegrees, casterDegrees, rockerDegrees: Double
+        public let damperLengthMM, compressionMM, motionRatio, springN, dampingN, wheelForceN: Double
+        public let tireGapMM: Double
+        public let wheelCenter, normal, lowerBall, upperBall, rack, steeringArm, pushrodFoot, rockerInput, damperEye: P
+    }
+    public struct Pose: Sendable {
+        public let positive, negative: Corner
+        public let motion: [CADID:MotorDrive.Motion]
+        public var minimumGap: Double { min(positive.tireGapMM,negative.tireGapMM) }
+    }
+    public struct Sample: Encodable, Sendable {
+        public let positive, negative: Corner
+    }
+    private struct Frame {
+        let low, high, upright, rocker: simd_quatd
+        let wheel, normal, bottom, top, tie, steer, foot, input, eye: P
+        let rockerAngle: Double
+    }
+    private var yAxis: P { [0,1,0] }
+
+    /// Intersect a pivot circle with a sphere about the opposite end of a link.
+    /// Choose the branch closest to the neutral orientation. A dead-center
+    /// toggle or inaccessible length is reported instead of projecting a pose.
+    private func arc(_ start:P, around center:P, axis:P, end:P, length:Double, label:String) throws -> Double {
+        let v = start-center, r = v-axis*simd_dot(axis,v)
+        let d = end-(start-r)
+        let a = simd_dot(d,r), b = simd_dot(d,simd_cross(axis,r))
+        let magnitude = hypot(a,b)
+        let k = (simd_length_squared(d) + simd_length_squared(r) - length*length)/2
+        guard magnitude > 1e-8, abs(k) < magnitude*(1-1e-12) else {
+            throw SketchError.invalid("The \(label) reaches a toggle or cannot close. Reduce the stroke or change its pivots.")
+        }
+        let middle = atan2(b,a), spread = acos(k/magnitude)
+        let first = (middle-spread).remainder(dividingBy: 2 * .pi)
+        let second = (middle+spread).remainder(dividingBy: 2 * .pi)
+        return abs(first) <= abs(second) ? first : second
+    }
+
+    private func frame(lower angle:Double, rack:Double) throws -> Frame {
+        let h = points
+        let low = simd_quatd(angle:angle,axis:simd_normalize(h.lowerRear-h.lowerFront))
+        let bottom = h.lowerFront + low.act(h.lowerBall-h.lowerFront)
+        let axis = simd_normalize(h.upperRear-h.upperFront)
+        let highAngle = try arc(h.upperBall,around:h.upperFront,axis:axis,end:bottom,
+                                length:simd_distance(h.lowerBall,h.upperBall),label:"upper arm")
+        let high = simd_quatd(angle:highAngle,axis:axis)
+        let top = h.upperFront + high.act(h.upperBall-h.upperFront)
+        let kingpin = simd_normalize(top-bottom)
+        let align = simd_quatd(from:simd_normalize(h.upperBall-h.lowerBall),to:kingpin)
+        let arm = bottom + align.act(h.steeringArm-h.lowerBall)
+        let tie = h.rack + P(rack,0,0)
+        let steerAngle = try arc(arm,around:bottom,axis:kingpin,end:tie,
+                                  length:simd_distance(h.rack,h.steeringArm),label:"steering tie rod")
+        let upright = simd_quatd(angle:steerAngle,axis:kingpin)*align
+        let steer = bottom + upright.act(h.steeringArm-h.lowerBall)
+        let wheel = bottom + upright.act(h.wheelCenter-h.lowerBall)
+        let foot = h.lowerFront + low.act(h.pushrodFoot-h.lowerFront)
+        let rockerAngle = try arc(h.rockerInput,around:h.rocker,axis:yAxis,end:foot,
+                                  length:simd_distance(h.pushrodFoot,h.rockerInput),label:"pushrod")
+        let rocker = simd_quatd(angle:rockerAngle,axis:yAxis)
+        let eye = h.rocker + rocker.act(h.damperEye-h.rocker)
+        guard simd_distance(eye,h.damperMount) > 1e-6 else { throw SketchError.invalid("The damper collapsed to zero length.") }
+        return Frame(low:low,high:high,upright:upright,rocker:rocker,wheel:wheel,normal:upright.act([1,0,0]),
+                     bottom:bottom,top:top,tie:tie,steer:steer,foot:foot,
+                     input:h.rocker+rocker.act(h.rockerInput-h.rocker),eye:eye,rockerAngle:rockerAngle)
+    }
+
+    private func solve(side:Int,travel:Double,rack:Double,speed:Double) throws -> (Frame, Corner) {
+        guard abs(travel) <= 500, abs(rack) <= 500, abs(speed) <= 1e5 else {
+            throw SketchError.invalid("Use travel and rack inputs within ±500 mm, and a finite wheel speed.")
+        }
+        let h = points, s = Double(side), rackX = s*rack, p = setup
+        let target = h.wheelCenter.z + travel
+        var angle = 0.0
+        for _ in 0..<16 {
+            let f = try frame(lower:angle,rack:rackX)
+            let step = 1e-6, next = try frame(lower:angle+step,rack:rackX)
+            let dz = next.wheel.z-f.wheel.z
+            guard abs(dz) > 1e-10 else { throw SketchError.invalid("The wheel is at a vertical travel limit.") }
+            if abs(f.wheel.z-target) < 1e-7 {
+                let length = simd_distance(f.eye,h.damperMount)
+                let compression = simd_distance(h.damperEye,h.damperMount)-length
+                let ratio = (length-simd_distance(next.eye,h.damperMount))/dz
+                let spring = max(0,p.preloadN+p.springNPerMM*compression)
+                let damping = p.dampingNsPerMM*ratio*speed
+                let n = f.normal, king = f.top-f.bottom
+                let lateralExtent = abs(n.x)*p.tireWidth/2 + hypot(n.y,n.z)*p.tireRadius
+                var gap = f.wheel.x-lateralExtent-p.chassisHalfWidth
+                if let obstacle = p.obstacleCenter {
+                    let d = obstacle-f.wheel, x = simd_dot(d,n)
+                    let a = abs(x)-p.tireWidth/2, b = simd_length(d-x*n)-p.tireRadius
+                    gap = min(gap,hypot(max(a,0),max(b,0))+min(max(a,b),0)-p.obstacleRadius)
+                }
+                func mirror(_ v:P) -> P { [s*v.x,v.y,v.z] }
+                let deg = 180/Double.pi
+                let sample = Corner(side:side,travelMM:travel,toeDegrees:-atan2(n.y,n.x)*deg,
+                    camberDegrees:-atan2(n.z,hypot(n.x,n.y))*deg,casterDegrees:atan2(king.y,king.z)*deg,
+                    rockerDegrees:f.rockerAngle*deg,damperLengthMM:length,compressionMM:compression,
+                    motionRatio:ratio,springN:spring,dampingN:damping,wheelForceN:(spring+damping)*ratio,tireGapMM:gap,
+                    wheelCenter:mirror(f.wheel),normal:mirror(n),lowerBall:mirror(f.bottom),upperBall:mirror(f.top),
+                    rack:mirror(f.tie),steeringArm:mirror(f.steer),pushrodFoot:mirror(f.foot),
+                    rockerInput:mirror(f.input),damperEye:mirror(f.eye))
+                return (f,sample)
+            }
+            let correction = (target-f.wheel.z)*step/dz
+            angle += max(-0.15,min(0.15,correction))
+            if abs(angle) > .pi/2 { break }
+        }
+        throw SketchError.invalid("Wheel travel cannot be reached on the neutral branch. Reduce travel or adjust the arm lengths.")
+    }
+
+    public func pose(positive:Double = 0, negative:Double = 0, rack:Double = 0, speed:Double = 0) throws -> Pose {
+        try validate()
+        let right = try solve(side:1,travel:positive,rack:rack,speed:speed)
+        let left = try solve(side:-1,travel:negative,rack:rack,speed:speed)
+        let h = authored ?? points
+        var motion = [CADID:MotorDrive.Motion]()
+        for group in bindings {
+            let (f,c) = group.side > 0 ? right : left
+            let sign = Double(group.side)
+            func reflect(_ v:P) -> P { [v.x*sign,v.y,v.z] }
+            func aim(_ a:P,_ b:P) -> simd_quatd { .init(from:simd_normalize(a),to:simd_normalize(b)) }
+            // Keep each wishbone rigid. Align the hinge line, then match the plane
+            // of the outer joint, even if the revised points need a new part length.
+            func arm(_ front:P,_ rear:P,_ ball:P,_ nextFront:P,_ nextRear:P,_ nextBall:P) -> simd_quatd {
+                let axis = simd_normalize(nextRear-nextFront)
+                let hinge = aim(rear-front,axis)
+                let original = simd_cross(axis,hinge.act(ball-front))
+                let next = simd_cross(axis,nextBall-nextFront)
+                guard simd_length(original)>1e-6, simd_length(next)>1e-6 else { return hinge }
+                let turn = atan2(simd_dot(axis,simd_cross(original,next)),simd_dot(original,next))
+                return simd_quatd(angle:turn,axis:axis)*hinge
+            }
+            let pivot:P, target:P, q:simd_quatd
+            switch group.member {
+            case .upper:
+                pivot=h.upperFront; target=reflect(points.upperFront)
+                q=f.high*arm(pivot,h.upperRear,h.upperBall,points.upperFront,points.upperRear,points.upperBall)
+            case .lower:
+                pivot=h.lowerFront; target=reflect(points.lowerFront)
+                q=f.low*arm(pivot,h.lowerRear,h.lowerBall,points.lowerFront,points.lowerRear,points.lowerBall)
+            case .upright:
+                pivot=h.lowerBall; target=c.lowerBall
+                q=f.upright*aim(h.upperBall-h.lowerBall,points.upperBall-points.lowerBall)
+            case .rack: pivot=h.rack; target=c.rack; q=simd_quatd(real:1,imag:.zero)
+            case .tieRod, .tieRodOuter:
+                let outer = group.member == .tieRodOuter
+                pivot = outer ? h.steeringArm : h.rack
+                target = outer ? c.steeringArm : c.rack
+                q = aim(h.steeringArm-h.rack,f.steer-f.tie)
+            case .pushrod: pivot=h.pushrodFoot; target=c.pushrodFoot; q=aim(h.rockerInput-pivot,f.input-f.foot)
+            case .rocker:
+                pivot=h.rocker; target=reflect(points.rocker)
+                q=f.rocker*aim(h.rockerInput-h.rocker,points.rockerInput-points.rocker)
+            case .damperCylinder, .damperPiston:
+                let stationary = group.member == .damperCylinder
+                pivot = stationary ? h.damperMount : h.damperEye
+                target = stationary ? reflect(points.damperMount) : c.damperEye
+                q = aim(h.damperEye-h.damperMount,f.eye-points.damperMount)
+            }
+            // Rotation axes are pseudovectors under reflection across the YZ plane.
+            let axis = simd_length(q.imag) < 1e-12 ? yAxis : reflect(simd_normalize(q.imag))*sign
+            let value = MotorDrive.Motion(pivot:reflect(pivot),axis:axis,angle:q.angle,translation:target-reflect(pivot),carrierPivot:nil)
+            for body in group.bodies { motion[body] = value }
+        }
+        return Pose(positive:right.1,negative:left.1,motion:motion)
+    }
+
+    public func sweep(travel:Double = 25, rack:Double = 0, count:Int = 41, speed:Double = 0) throws -> [Sample] {
+        guard (3...201).contains(count), (0.01...500).contains(travel) else {
+            throw SketchError.invalid("Choose 3–201 samples over 0.01–500 mm of bump and droop.")
+        }
+        try validate()
+        return try (0..<count).map { i in
+            try Task.checkCancellation()
+            let dz = travel * (2*Double(i)/Double(count-1)-1)
+            return try Sample(positive:solve(side:1,travel:dz,rack:rack,speed:speed).1,
+                              negative:solve(side:-1,travel:dz,rack:rack,speed:speed).1)
+        }
+    }
+
+    public struct Candidate: Encodable, Sendable {
+        public let rack:P
+        public let peakToeChangeDegrees, minimumGapMM:Double
+    }
+    public struct Search: Encodable, Sendable {
+        public let baseline: Candidate?
+        public let evaluated, unreachable, clearanceRejected: Int
+        public let best: [Candidate]
+    }
+
+    /// Optimize signed rack height and fore/aft location, holding both wheel
+    /// hardpoint sets fixed and resizing the tie rods at the straight-ahead pose.
+    public func optimize(travel:Double = 25, rack:Double = 0, count:Int = 21, rangeY:Double = 15,
+                         rangeZ:Double = 15, divisions:Int = 7, keep:Int = 5) throws -> Search {
+        try validate()
+        guard (1...20).contains(keep), (3...21).contains(divisions), !divisions.isMultiple(of:2),
+              (0...500).contains(rangeY), (0...500).contains(rangeZ), rangeY+rangeZ > 0,
+              (3...101).contains(count), (0.01...500).contains(travel), abs(rack) <= 500 else {
+            throw SketchError.invalid("Use 1–20 results, 3–21 odd grid divisions, 3–101 samples, and nonzero search bounds up to 500 mm.")
+        }
+        func offsets(_ half:Double) -> [Double] {
+            if half == 0 { return [0] }
+            return (0..<divisions).map { half * (2*Double($0)/Double(divisions-1)-1) }
+        }
+        var best = [Candidate](), fail = 0, clearance = 0, evaluated = 0
+        var baseline: Candidate?
+        for y in offsets(rangeY) {
+            for z in offsets(rangeZ) {
+                try Task.checkCancellation()
+                var candidate = self
+                candidate.points.rack += P(0,y,z)
+                evaluated += 1
+                do {
+                    let zero = try candidate.pose(rack:rack)
+                    let samples = try candidate.sweep(travel:travel,rack:rack,count:count)
+                    var gap = zero.minimumGap, peak = 0.0
+                    for sample in samples {
+                        gap = min(gap,sample.positive.tireGapMM,sample.negative.tireGapMM)
+                        peak = max(peak,abs(sample.positive.toeDegrees-zero.positive.toeDegrees),
+                                   abs(sample.negative.toeDegrees-zero.negative.toeDegrees))
+                    }
+                    let result = Candidate(rack:candidate.points.rack,peakToeChangeDegrees:peak,minimumGapMM:gap)
+                    if y == 0, z == 0 { baseline = result }
+                    if gap >= setup.minimumGap { best.append(result) } else { clearance += 1 }
+                } catch is CancellationError { throw CancellationError() }
+                catch { fail += 1 }
+            }
+        }
+        best.sort {
+            if $0.peakToeChangeDegrees != $1.peakToeChangeDegrees { return $0.peakToeChangeDegrees < $1.peakToeChangeDegrees }
+            return simd_distance_squared(points.rack,$0.rack) < simd_distance_squared(points.rack,$1.rack)
+        }
+        return Search(baseline:baseline,evaluated:evaluated,unreachable:fail,clearanceRejected:clearance,best:Array(best.prefix(keep)))
+    }
+}

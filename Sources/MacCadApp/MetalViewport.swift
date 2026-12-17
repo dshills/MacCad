@@ -280,6 +280,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var crankDragPoint: CGPoint?
     private var keyboardComponentHandle: (draft: UUID, handle: ComponentViewportHandle)?
     private var keyboardDepth: (command: CADID, field: ModelInputError.Field)?
+    private var wheelDrag: SuspensionWheelDrag?
     private var pendingPlacement: PendingPlacement?
     private var auxiliaryDrag: AuxiliaryGesture?
     private var didDrag = false, orbitOnly = false
@@ -905,6 +906,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     @discardableResult
     private func cancelViewportPlacementDrag() -> Bool {
+        if let drag = wheelDrag {
+            wheelDrag = nil
+            if document?.suspensionOpen == true { document?.suspensionControls = drag.start }
+            return true
+        }
         if let drag = jointDrag {
             jointDrag = nil
             if drag.matches(document?.jointPlayback) {
@@ -1077,6 +1083,21 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let point = convert(event.locationInWindow, from: nil)
         let cursor = viewportPoint(point)
         crankDragPoint = nil
+        if let document, document.suspensionOpen, !document.suspensionControls.staged,
+           !ViewportNavigation.spaceHeld, !renderingFailed,
+           event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
+           let face = faceAtCursor(cursor), let hit = face.location,
+           let side = document.part.package.manifest.suspension?.bindings.first(where: {
+               $0.member == .upright && $0.bodies.contains(face.version.bodyId)
+           })?.side,
+           let drag = SuspensionWheelDrag(controls: document.suspensionControls, side: side, origin: hit,
+                                          cursor: cursor, camera: document.camera, size: bounds.size) {
+            wheelDrag = drag
+            document.suspensionControls.playing = false
+            mouseDownPoint = nil
+            previousDragLocation = nil
+            return
+        }
         if let document, let state = document.jointPlayback, !ViewportNavigation.spaceHeld, !renderingFailed,
            event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
            let drag = JointPointerDrag(state: state, cursor: cursor, camera: document.camera, size: bounds.size,
@@ -1139,6 +1160,14 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         didDrag = false; orbitOnly = ViewportNavigation.spaceHeld
     }
 
+    private func updateWheelDrag(_ event: NSEvent, finishing: Bool) {
+        guard let drag = wheelDrag, let document, document.suspensionOpen,
+              !document.suspensionControls.staged else { wheelDrag = nil; return }
+        let point = viewportPoint(convert(event.locationInWindow, from: nil))
+        if finishing { wheelDrag = nil }
+        document.suspensionControls = drag.update(at: point)
+    }
+
     private func updateJointDrag(_ event: NSEvent, finishing: Bool) {
         guard var drag = jointDrag else { return }
         guard let document, drag.matches(document.jointPlayback) else { jointDrag = nil; return }
@@ -1162,7 +1191,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
               case .solid(let face)? = ViewportPick.findSelection(
                 point: SIMD2(Float(cursor.x), Float(bounds.height - cursor.y)), size: bounds.size,
                 camera: document.camera, bodies: displayedBodies, kind: .face, split: nil, section: nil,
-                sectionSurfaces: [], drawableSize: drawableSize, radius: 0
+                sectionSurfaces: [], drawableSize: drawableSize, radius: 0, motions: document.suspensionPose
               ) else { return nil }
         return face
     }
@@ -1193,6 +1222,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if wheelDrag != nil { updateWheelDrag(event, finishing: false); return }
         if jointDrag != nil { updateJointDrag(event, finishing: false); return }
         if faceDrag != nil { updateFaceDrag(event, finishing: false); return }
         if crankDragPoint != nil { updateCrank(event); return }
@@ -1209,6 +1239,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if wheelDrag != nil { updateWheelDrag(event, finishing: true); return }
         if jointDrag != nil { updateJointDrag(event, finishing: true); return }
         if faceDrag != nil {
             if faceDraftID != nil { updateFaceDrag(event, finishing: true) }

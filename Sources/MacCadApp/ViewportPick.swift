@@ -560,7 +560,7 @@ enum ViewportPick {
                               allowedEdges: Set<ModelCommand.EdgeSlot>? = nil,
                               excludingBody: BodyVersion? = nil,
                               showsTangentEdges: Bool = false, drawableSize: CGSize? = nil, radius requestedRadius: Double = 8,
-                              featureEdgesOnly: Bool = false) -> Selection? {
+                              featureEdgesOnly: Bool = false, motions: [CADID: MotorDrive.Motion] = [:]) -> Selection? {
         // Thickness is measured at the clicked point, even beside an edge at a different depth.
         let radius = analyticFilter == .wallThicknessFace ? 0 : requestedRadius
         let projectionSize = drawableSize ?? size
@@ -673,7 +673,15 @@ enum ViewportPick {
         var selectableMeshes: [(body: EvaluatedBody, transform: simd_double4x4, boundsPlanes: [SIMD4<Double>])] = []
         for (bodyIndex, body) in bodies.enumerated() {
             let eligible = isSelectable(body.version), mesh = body.scene.mesh
-            let transform = clipTransform(relativeTo: mesh.origin), boundsPlanes = localBoundsPlanes(transform)
+            let transform: simd_double4x4
+            if let motion = motions[body.id] {
+                let rotation = simd_quatd(angle: motion.angle, axis: motion.axis)
+                let origin = motion.pivot + motion.translation + rotation.act(mesh.origin - motion.pivot)
+                transform = clipTransform(relativeTo: origin) * simd_double4x4(rotation)
+            } else {
+                transform = clipTransform(relativeTo: mesh.origin)
+            }
+            let boundsPlanes = localBoundsPlanes(transform)
             guard mesh.pickIndex.bounds.intersects(boundsPlanes) else { continue }
             projectFaces(mesh, transform: transform, boundsPlanes: boundsPlanes, planes: modelPlanes,
                          selectable: eligible ? (bodyIndex, body.version) : nil)

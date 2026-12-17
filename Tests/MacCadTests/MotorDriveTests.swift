@@ -774,3 +774,138 @@ final class MotorDriveTests: XCTestCase {
         XCTAssertFalse(doc.isExporting)
     }
 }
+
+extension MotorDriveTests {
+    func testSuspensionClosesBothWheelLoopsAndMovesBoundSolids() throws {
+        var study = SuspensionStudy()
+        let h = study.points
+        let ids = [CADID(),CADID(),CADID()]
+        study.bindings = [.init(side:1,member:.tieRod,bodies:[ids[0]]),
+                          .init(side:-1,member:.upright,bodies:[ids[1]]),
+                          .init(side:-1,member:.rocker,bodies:[ids[2]])]
+        let pose = try study.pose(positive:25,negative:-25,rack:20,speed:5)
+        for sample in [pose.positive,pose.negative] {
+            let side = Double(sample.side)
+            XCTAssertEqual(sample.wheelCenter.z,h.wheelCenter.z+side*25,accuracy:1e-6)
+            XCTAssertEqual(simd_distance(sample.lowerBall,sample.upperBall),simd_distance(h.lowerBall,h.upperBall),accuracy:1e-7)
+            XCTAssertEqual(simd_distance(sample.pushrodFoot,sample.rockerInput),simd_distance(h.pushrodFoot,h.rockerInput),accuracy:1e-7)
+            XCTAssertEqual(simd_distance(sample.rack,sample.steeringArm),simd_distance(h.rack,h.steeringArm),accuracy:1e-7)
+            XCTAssertEqual(sample.rack.x,h.rack.x*side+20,accuracy:1e-9)
+            XCTAssertGreaterThan(sample.dampingN,0)
+        }
+        let sign = SIMD3<Double>(-1,1,1)
+        for (i,start,end) in [(0,h.steeringArm,pose.positive.steeringArm),
+                              (1,h.wheelCenter*sign,pose.negative.wheelCenter),
+                              (2,h.rockerInput*sign,pose.negative.rockerInput)] {
+            let m = try XCTUnwrap(pose.motion[ids[i]])
+            let moved = m.pivot + m.translation + simd_quatd(angle:m.angle,axis:m.axis).act(start-m.pivot)
+            XCTAssertEqual(simd_distance(moved,end),0,accuracy:1e-6)
+        }
+        XCTAssertEqual(try JSONDecoder().decode(SuspensionStudy.self,from:JSONEncoder().encode(study)),study)
+        study.bindings[0].bodies.append(ids[1])
+        XCTAssertThrowsError(try study.validate())
+    }
+
+    func testSuspensionSearchRejectsBlockageAndReportsRankedBumpSteer() throws {
+        var study = SuspensionStudy()
+        let baseline = try study.pose()
+        XCTAssertEqual(baseline.minimumGap,402.5,accuracy:1e-7)
+        XCTAssertEqual(baseline.positive.toeDegrees,0,accuracy:1e-7)
+        let sweep = try study.sweep()
+        XCTAssertEqual(sweep.count,41)
+        XCTAssertEqual(sweep.last?.positive.camberDegrees ?? 0,-0.52586,accuracy:1e-4)
+        let candidate = try study.optimize()
+        XCTAssertEqual(candidate.evaluated,49)
+        XCTAssertEqual(candidate.best.count,5)
+        XCTAssertLessThan(try XCTUnwrap(candidate.best.first).peakToeChangeDegrees,try XCTUnwrap(candidate.baseline).peakToeChangeDegrees)
+        study.setup.obstacleCenter = [645,0,360]
+        study.setup.obstacleRadius = 4
+        XCTAssertEqual(try study.pose().minimumGap,-1.5,accuracy:1e-7)
+        XCTAssertEqual(try study.optimize().clearanceRejected,49)
+        XCTAssertThrowsError(try study.optimize(divisions:4097))
+        XCTAssertThrowsError(try study.pose(positive:500))
+        study.points.upperRear = study.points.upperFront
+        XCTAssertThrowsError(try study.validate())
+    }
+}
+
+extension MotorDriveTests {
+    @MainActor func testSuspensionPreviewPairAndSaveRoundTrip() async throws {
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        await doc.openTemplate(.changeGearTrain).value
+        let ids = Array(doc.part.assembledBodies.prefix(2).map(\.id))
+        XCTAssertEqual(ids.count,2)
+        let mcp = MacCadMCP(application: Application())
+        func call(_ action:String, _ fields:MacCadMCP.Object = [:]) async throws -> MacCadMCP.Object {
+            var args = fields
+            args["action"] = action
+            args["revision"] = doc.part.package.manifest.revision
+            return try await mcp.suspension(.init(values:args),in:doc)
+        }
+        let saved = SuspensionStudy.Binding(side:1,member:.rack,bodies:[ids[0]])
+        let binding = try mcp.json([saved])
+        _ = try await call("save",["bindings":binding,"preview":true])
+        XCTAssertNil(doc.part.package.manifest.suspension)
+        _ = try await call("save",["bindings":binding])
+        XCTAssertEqual(doc.part.package.manifest.suspension?.bindings,[saved])
+        let before = doc.part.package.manifest.revision
+        let pair = ids.map(\.description)
+        let result = try await call("sweep",["pair":pair,"count":3,"rack":1.5])
+        let exact = try XCTUnwrap(result["pairClearance"] as? MacCadMCP.Object)
+        let rows = try XCTUnwrap(exact["samples"] as? [MacCadMCP.Object])
+        XCTAssertEqual(rows.count,3)
+        let one = try await call("pose",["pair":pair,"rack":1.5])
+        XCTAssertEqual(try XCTUnwrap(exact["minimumGapMM"] as? Double),try XCTUnwrap(one["pairGapMM"] as? Double),accuracy:1e-6)
+        XCTAssertEqual(exact["continuous"] as? Bool,false)
+        _ = try await call("show",["rack":1.5])
+        XCTAssertEqual(doc.viewportMotion[ids[0]]?.translation.x,1.5)
+        _ = try await call("show",["rack":2.5])
+        XCTAssertEqual(doc.viewportMotion[ids[0]]?.translation.x,2.5)
+        _ = try await call("close")
+        XCTAssertEqual(before,doc.part.package.manifest.revision)
+        XCTAssertTrue(doc.suspensionPose.isEmpty)
+        _ = try await call("save",["points":["rack":[196,117,310]]])
+        XCTAssertEqual(try doc.part.package.manifest.suspension?.pose().motion[ids[0]]?.translation,[0,-15,-5])
+        let (restored,_) = try await saveAndReopenDocument(doc,named:"Suspension.maccad")
+        defer { restored.cancelOperations() }
+        XCTAssertEqual(restored.part.package.manifest.suspension?.bindings,[saved])
+        _ = try await call("save",["rebase":true])
+        XCTAssertNil(doc.part.package.manifest.suspension?.authored)
+        _ = try await call("clear")
+        XCTAssertNil(doc.part.package.manifest.suspension)
+    }
+}
+
+extension MotorDriveTests {
+    func testSuspensionWheelDragFollowsVerticalRailWithoutMovingOppositeCorner() throws {
+        let size = CGSize(width:640,height:360)
+        var camera = Camera()
+        camera.projection = .perspective
+        let transform = ViewportClip.preciseTransform(camera.matrix(aspect: Float(size.width / size.height),relativeTo: camera.center))
+        func point(_ z:Double) throws -> CGPoint {
+            try XCTUnwrap(ViewportClip.screenPoint(transform * SIMD4(0,0,z,1),size:size,clipDepth:true))
+        }
+        let input = SuspensionControls(positive:8,negative:-2,rack:4,playing:true)
+        let drag = try XCTUnwrap(SuspensionWheelDrag(controls:input,side:-1,origin:.zero,cursor:try point(0),camera:camera,size:size))
+        let end = drag.update(at:try point(10))
+        XCTAssertEqual(end.negative,8,accuracy:1e-6)
+        XCTAssertEqual(end.positive,8)
+        XCTAssertEqual(end.rack,4)
+        XCTAssertFalse(end.playing)
+    }
+}
+
+extension MotorDriveTests {
+    func testSuspensionPicksThePosedSolidForTheNextDrag() async throws {
+        let shape = try await boxPlate(from:Point2(9,-1),to:Point2(11,1),start:-1,thickness:2)
+        let size = CGSize(width:600,height:400), camera = Camera()
+        let moved = MotorDrive.Motion(pivot:.zero,axis:[0,0,1],angle:.pi/2,translation:[0,-10,0],carrierPivot:nil)
+        guard case .solid(let hit)? = ViewportPick.findSelection(point:[300,200],size:size,camera:camera,
+                          bodies:[shape],kind:.face,radius:0,motions:[shape.id:moved]) else {
+            return XCTFail("A second drag must pick the moved wheel")
+        }
+        XCTAssertLessThan(simd_length(try XCTUnwrap(hit.location)),2)
+        XCTAssertNil(ViewportPick.findSelection(point:[300,200],size:size,camera:camera,bodies:[shape],kind:.face,radius:0))
+    }
+}
