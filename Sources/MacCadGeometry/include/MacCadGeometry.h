@@ -286,6 +286,12 @@ typedef struct { const char *start, *end; } MCGSweepCapKeys;
 size_t mcg_solid_count(const MCGSolids *solids);
 const char *mcg_profile_key(const MCGSolids *solids, size_t index);
 MCGStatus mcg_take_solid(MCGSolids *solids, size_t index, MCGSweepCapKeys capKeys, MCGShape **out);
+typedef struct {
+    MCGPoint start, end, midpoint, exitPoint;
+    int32_t hasBend;
+} MCGRouteEdge;
+MCGStatus mcg_routed_pipe(const MCGRouteEdge *legs, size_t count, double radius, double wall,
+                          double length, const char *seed, MCGShape **out);
 MCGSweepCapKeys mcg_sweep_cap_keys(const MCGShape *shape);
 void mcg_release_solids(MCGSolids *solids);
 const char *mcg_subshape_key(const MCGShape *shape, MCGSubshape type, uint32_t ordinal);
