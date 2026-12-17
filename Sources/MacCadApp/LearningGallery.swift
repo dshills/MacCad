@@ -1,0 +1,228 @@
+import SwiftUI
+
+struct LearningExample: Identifiable, Codable, Hashable, Sendable {
+    let id: Int
+    let title, difficulty, fileName: String
+    let tags: [String]
+    let exercise: String
+    let bodyCount, featureCount: Int
+    let linkedIDs: [Int]
+}
+
+struct LearningGallery: Sendable {
+    static let shared = LearningGallery()
+    static let difficulties = ["Beginner", "Intermediate", "Advanced"]
+
+    private let root: URL
+    let examples: [LearningExample]
+    let tags: [String]
+
+    private init() {
+        root = (Bundle.main.resourceURL ?? Bundle.main.bundleURL).appendingPathComponent("LearningGallery")
+        do {
+            let data = try Data(contentsOf: root.appendingPathComponent("index.json"))
+            examples = try JSONDecoder().decode([LearningExample].self, from: data)
+        } catch {
+            examples = []
+        }
+        tags = Set(examples.flatMap(\.tags)).sorted()
+    }
+
+    func example(_ id: Int) -> LearningExample? { examples.first { $0.id == id } }
+
+    func search(_ query: String, difficulty: String? = nil, tag: String? = nil) -> [LearningExample] {
+        let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        return examples.filter { item in
+            if let difficulty, item.difficulty.caseInsensitiveCompare(difficulty) != .orderedSame { return false }
+            if let tag, !item.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) { return false }
+            if terms.isEmpty { return true }
+            let keywords = item.fileName + " " + item.tags.joined(separator: " ")
+            return terms.allSatisfy { keywords.localizedStandardContains($0) }
+        }
+    }
+
+    func thumbnailURL(_ example: LearningExample) -> URL {
+        root.appendingPathComponent("\(example.id).jpg")
+    }
+
+    func modelURL(_ example: LearningExample) -> URL {
+        root.appendingPathComponent(String(example.id), isDirectory: true)
+    }
+
+    /// Each session gets its own folder, including the whole chain of upstream models.
+    /// Source document IDs are preserved so a linked assembly can refresh from those copies.
+    func makeCopy(_ item: LearningExample, in directory: URL) throws -> URL {
+        let manager = FileManager.default
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        guard let original = example(item.id) else { throw CocoaError(.fileNoSuchFile) }
+        let session = directory.appendingPathComponent("\(original.title) – \(UUID().uuidString.prefix(8))", isDirectory: true)
+        try manager.createDirectory(at: session, withIntermediateDirectories: false)
+        var copied = Set<Int>()
+        func copy(_ id: Int) throws -> URL {
+            guard let model = example(id) else { throw CocoaError(.fileNoSuchFile) }
+            let target = session.appendingPathComponent(model.fileName, isDirectory: true)
+            if copied.insert(id).inserted {
+                try manager.copyItem(at: modelURL(model), to: target)
+                for link in model.linkedIDs { _ = try copy(link) }
+            }
+            return target
+        }
+        do {
+            return try copy(item.id)
+        } catch {
+            try? manager.removeItem(at: session)
+            throw error
+        }
+    }
+}
+
+struct LearningGalleryView: View {
+    @CurrentWorkspaceStyle private var style
+    @State private var selection: Int?
+    @State private var query = ""
+    @State private var difficulty = ""
+    @State private var tag = ""
+    @State private var visibleID: Int?
+
+    private let gallery = LearningGallery.shared
+    private let open, teach: (LearningExample) -> Void
+    private let saveProject: ((LearningExample) -> Void)?
+
+    init(initialID: Int? = nil, open: @escaping (LearningExample) -> Void, teach: @escaping (LearningExample) -> Void,
+         saveProject: ((LearningExample) -> Void)? = nil) {
+        _selection = State(initialValue: initialID)
+        self.open = open
+        self.teach = teach
+        self.saveProject = saveProject
+    }
+
+    var body: some View {
+        if gallery.examples.isEmpty {
+            ContentUnavailableView("Examples unavailable", systemImage: "folder.badge.questionmark",
+                                   description: Text("The example catalog is missing from this copy of MacCad."))
+        } else if let selection, let item = gallery.example(selection) {
+            detail(item)
+        } else {
+            let matches = gallery.search(query, difficulty: difficulty.isEmpty ? nil : difficulty, tag: tag.isEmpty ? nil : tag)
+            VStack(spacing: 0) {
+                filters(matches.count)
+                if matches.isEmpty {
+                    ContentUnavailableView {
+                        Label("No matching examples", systemImage: "magnifyingglass")
+                    } actions: {
+                        Button("Clear Filters") { query = ""; difficulty = ""; tag = "" }
+                    }
+                } else {
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 14)], spacing: 14) {
+                            ForEach(matches) { item in
+                                Button { selection = item.id } label: { card(item) }
+                                    .buttonStyle(.plain)
+                                    .help("View \(item.title) and its practice exercise")
+                            }
+                        }
+                        .scrollTargetLayout()
+                        .padding(.horizontal, 22).padding(.bottom, 20)
+                    }.scrollPosition(id: $visibleID)
+                }
+            }
+        }
+    }
+
+    private func filters(_ count: Int) -> some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").foregroundStyle(style.secondary)
+                TextField("Search by name, number or feature", text: $query)
+                    .textFieldStyle(.plain)
+                if !query.isEmpty {
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain).accessibilityLabel("Clear search")
+                }
+            }.padding(8).background(style.paper, in: RoundedRectangle(cornerRadius: 8))
+            Picker("Difficulty", selection: $difficulty) {
+                Text("All levels").tag("")
+                ForEach(LearningGallery.difficulties, id: \.self) { Text($0).tag($0) }
+            }.labelsHidden().frame(width: 135)
+            Picker("Feature", selection: $tag) {
+                Text("All features").tag("")
+                ForEach(gallery.tags, id: \.self) { Text($0).tag($0) }
+            }.labelsHidden().frame(width: 170)
+            Text(count == 1 ? "1 model" : "\(count) models")
+                .monospacedDigit().foregroundStyle(style.secondary).frame(width: 80, alignment: .trailing)
+        }.padding(.horizontal, 22).padding(.vertical, 16)
+    }
+
+    private func preview(_ item: LearningExample) -> some View {
+        ZStack {
+            Color(red: 0.06, green: 0.08, blue: 0.10)
+            if let image = NSImage(contentsOf: gallery.thumbnailURL(item)) {
+                Image(nsImage: image).resizable().scaledToFit().accessibilityHidden(true)
+            } else {
+                Image(systemName: "cube").font(.largeTitle).foregroundStyle(.white)
+            }
+        }
+    }
+
+    private func card(_ item: LearningExample) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            preview(item).frame(height: 142)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(item.title).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                HStack {
+                    Text(item.difficulty)
+                    Spacer()
+                    Text("#\(item.id)").monospacedDigit()
+                }.font(.callout).foregroundStyle(style.secondary)
+            }.padding(12)
+        }.background(style.paper).clipShape(RoundedRectangle(cornerRadius: 13))
+            .contentShape(Rectangle())
+    }
+
+    private func detail(_ item: LearningExample) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Button { selection = nil } label: {
+                Label("Back to Examples", systemImage: "chevron.left")
+            }.buttonStyle(.link).keyboardShortcut("[", modifiers: .command)
+            HStack(alignment: .top, spacing: 24) {
+                VStack(alignment: .leading, spacing: 12) {
+                    preview(item).aspectRatio(1.6, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    Text(item.tags.joined(separator: "  ·  "))
+                        .foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+                    if let saveProject {
+                        Button("Save Project…") { saveProject(item) }
+                            .help("Save the editable model and any linked sources in a new folder.")
+                    }
+                    if !item.linkedIDs.isEmpty {
+                        Text("Save the project to include linked source models.")
+                            .font(.callout).foregroundStyle(style.secondary)
+                    }
+                }.frame(minWidth: 290, maxWidth: 400)
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(item.title).font(.title.bold())
+                    HStack {
+                        Text(item.difficulty)
+                        Text("·")
+                        Text(item.bodyCount == 1 ? "1 body" : "\(item.bodyCount) bodies")
+                        Text("·")
+                        Text(item.featureCount == 1 ? "1 feature" : "\(item.featureCount) features")
+                    }.foregroundStyle(style.secondary)
+                    Divider()
+                    Label("Try it yourself", systemImage: "pencil.and.ruler").font(.headline)
+                    ScrollView {
+                        Text(item.exercise).lineSpacing(3).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    HStack {
+                        Button { teach(item) } label: { Label("Teach Me", systemImage: "graduationcap") }
+                            .buttonStyle(.borderedProminent)
+                        Button("Open a Copy") { open(item) }
+                    }.controlSize(.large)
+                    Text("Both options open an editable copy. The original stays in the gallery.")
+                        .font(.callout).foregroundStyle(style.secondary)
+                }.frame(minWidth: 315, maxWidth: .infinity, alignment: .leading)
+            }
+        }.padding(22)
+    }
+}

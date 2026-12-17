@@ -45,6 +45,16 @@ def lessons():
     guide = (EXAMPLES / "README.md").read_text(encoding="utf8")
     for row in re.finditer(r"^\| \[(\d+) [^\n]+\.maccad\).*?src=\"screenshots/([^\"]+)\".*?\| (.*?) \| (.*?) \|$", guide, re.M):
         number, image, level, exercise = row.groups()
+        # The table appends links to extra online resources after the exercise.
+        exercise = re.sub(r" (?:\[[^\]]+\]\([^)]+\)\.?)(?: · .*)?$", "", exercise)
+        if number == "01":
+            exercise = ("In Model → Parameters…, change plate_thickness from 8 to 12 mm. "
+                        "Preview and apply. The plate grows by 4 mm and the 60 × 40 mm footprint stays the same.")
+        elif number == "17":
+            exercise = exercise.split("support. ")[-1]
+        elif number == "18":
+            meridian = guide.split("### Try the Meridian Screw Lift")[1].split("\n#")[0]
+            exercise = "\n\n".join(re.findall(r"^\d+\. .+", meridian, re.M))
         yield int(number), (image, level.replace("Very complex", "Advanced"), plain(exercise))
 
     for section in re.split(r"^##+ ", guide, flags=re.M):
@@ -54,8 +64,10 @@ def lessons():
         image = re.search(r'(?:!\[.*?\]\(|<img src=")screenshots/([^")]+)', section)[1]
         # Stop at the first complete exercise, leaving extended variations in the guide.
         lines = [plain(line) for line in section.splitlines()[1:] if line and line[0] not in "|[<!"]
-        if number in (19, 234):
-            lines = lines[1:]  # PDF references and compatibility notes
+        if number == 19:
+            lines = [line.split(" Page two of the supplied PDF")[0] for line in lines[1:]]
+        elif number == 234:
+            lines = lines[1:]  # Publisher compatibility note
         exercise = []
         for line in lines:
             if exercise and sum(map(len, exercise)) > 520 and not re.match(r"^\d+\. ", line):
@@ -64,33 +76,34 @@ def lessons():
         yield number, (image, None, "\n\n".join(exercise))
 
 
-def metadata(model, lesson, document_ids):
+def metadata(model, lesson, document_ids, linked_sources):
     number, title = model.stem.split(" ", 1)
-    image, level, exercise = lesson
+    _, level, exercise = lesson
     raw = (model / "manifest.json").read_text(encoding="utf8")
     design = json.loads(raw)
     features, bodies = design["features"], design["bodies"]
-    links = sorted({document_ids[key.lower()] for key in re.findall(r'"(?:sourceDocumentID|documentID)"\s*:\s*"([^"]+)"', raw)})
+    document_ids.setdefault(design["documentId"].lower(), []).append(int(number))
+    linked_sources[int(number)] = {key.lower() for key in re.findall(r'"(?:sourceDocumentID|documentID)"\s*:\s*"([^"]+)"', raw)}
     tags = {tag for key, tag in DOCUMENT.items() if design.get(key)}
-    tags.update(tag for key, tag in FEATURES.items() if any(f["type"] == key for f in features))
+    tags.update(FEATURES[f["type"]] for f in features if f["type"] in FEATURES)
     tags.update(tag for tag, term in TOPICS.items() if term in exercise.lower())
-    if links:
+    if linked_sources[int(number)]:
         tags.add("Linked designs")
     for feature in features:
         if feature["type"] == "spatial":
             tags.update(tag for key, tag in (("path", "3D sketch"), ("loft", "Loft"), ("surface", "Freeform"))
                         if key in feature["parameters"])
     if not level:
-        if len(features) >= 25 or len(bodies) >= 10 or tags.intersection(("Motion", "Freeform", "Suspension", "Linked designs")):
+        if len(features) >= 70 or len(bodies) >= 65 or tags.intersection(("Motion", "Freeform", "Suspension", "Linked designs")):
             level = "Advanced"
-        elif len(features) <= 5 and len(bodies) == 1 and "Sheet metal" not in tags:
+        elif len(features) <= 10 and len(bodies) <= 3 and "Sheet metal" not in tags:
             level = "Beginner"
         else:
             level = "Intermediate"
     if not exercise or not tags:
         raise ValueError(f"Missing gallery content for {model.name}")
     return dict(id=int(number), title=title, difficulty=level, fileName=model.name, tags=sorted(tags),
-                exercise=exercise, bodyCount=len(bodies), featureCount=len(features), linkedIDs=links)
+                exercise=exercise, bodyCount=len(bodies), featureCount=len(features), linkedIDs=[])
 
 
 def thumbnail(image):
@@ -112,14 +125,18 @@ def build(output):
     CACHE.mkdir(parents=True, exist_ok=True)
     output.mkdir(parents=True, exist_ok=True)
     models = sorted(EXAMPLES.glob("*.maccad"), key=lambda path: int(path.stem.split()[0]))
-    document_ids = {}
-    for model in models:
-        manifest = json.loads((model / "manifest.json").read_text(encoding="utf8"))
-        document_ids[manifest["documentId"].lower()] = int(model.stem.split()[0])
+    document_ids, linked_sources = {}, {}
     guide = dict(lessons())
     if set(guide) != {int(model.stem.split()[0]) for model in models} or len(guide) != len(models):
         raise ValueError("Each example needs a unique number and exercise in Examples/README.md")
-    index = [metadata(model, guide[int(model.stem.split()[0])], document_ids) for model in models]
+    index = [metadata(model, guide[int(model.stem.split()[0])], document_ids, linked_sources) for model in models]
+    for row in index:
+        # Some variations share document IDs. Never silently choose the wrong revision.
+        for source in linked_sources[row["id"]]:
+            if len(document_ids.get(source, [])) != 1:
+                raise ValueError(f"Missing or ambiguous linked model {source} for {row['title']}")
+            row["linkedIDs"].append(document_ids[source][0])
+        row["linkedIDs"].sort()
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as workers:
         previews = workers.map(thumbnail, [guide[row["id"]][0] for row in index])
@@ -130,13 +147,14 @@ def build(output):
                 shutil.copyfile(preview, target)
             # Include the complete native package, including STEP and linked BRep payloads.
             package = output / key
-            for source in model.rglob("*"):
-                if not source.is_file() or source.name.startswith("."):
-                    continue
+            for source in [model / "manifest.json", *(model / "geometry").glob("*.brep")]:
                 destination = package / source.relative_to(model)
                 if not destination.exists() or destination.read_bytes() != source.read_bytes():
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, destination)
+            for previous in (package / "geometry").glob("*.brep"):
+                if not (model / "geometry" / previous.name).is_file():
+                    previous.unlink()
 
     catalog = output / "index.json"
     data = json.dumps(index, ensure_ascii=False, separators=(",", ":")).encode()
