@@ -4,7 +4,7 @@
 
 [Download the 252 models for 0.16.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**In the local development build** · [Bellini Espresso Machine](#258-bellini-espresso-machine) brings together the new modeling tools. Use the same build to open examples **253–258**. The release archive above covers examples 1–252.
+**In the local development build** · [Bellini Espresso Machine](#258-bellini-espresso-machine) brings together the new modeling tools. Use the same build to open examples **253–263**. The release archive above covers examples 1–252.
 
 **New in 0.16.0** · [Run Regent](#247-regent-automatic), explore [16 mechanisms](#248-solara-actuators), [build an indexer](#251-lyra-indexer) or [tune a spring](#252-vesta-spring-bench). [See what changed](../docs/whats-new.md#maccad-0160).
 
@@ -32,6 +32,7 @@
 | --- | --- | --- |
 | Set a tube bend radius | [Savona Intercooler](#259-savona-intercooler) | [Read the bend schedule](../docs/sketching.md#dimension-a-tube-route) |
 | Route a hollow tube through space | [Lira Spatial Routes](#253-lira-spatial-routes) | [Twist a vane](../docs/solid-modeling.md#sweep-a-profile-along-a-3d-sketch) |
+| Vary the chord of one impeller blade | [Vento Impeller](#263-vento-impeller) | [Control a sweep](../docs/solid-modeling.md#vary-the-chord-and-twist-of-a-blade) |
 | Shape a grip around two fixed ends | [Bellini Espresso Machine](#258-bellini-espresso-machine) | [Edit the drive path](../docs/sketching.md#draw-a-3d-sketch) |
 | Refine a panel and vary corner depths | [Ondine Wave Panel](#260-ondine-wave-panel) | [Split a surface grid](../docs/solid-modeling.md#sculpt-a-panel-from-boundary-curves) |
 | Resize a bore and tilt a seat | [Ferrara Angle Fixture](#261-ferrara-angle-fixture) | [Set a hinge on an imported face](../docs/inspection-and-exchange.md#rework-a-step-solid) |
@@ -3496,3 +3497,11 @@ On a copy, recall **Ferrara** and return to Model. Select the **second Change Di
 [![Torino’s tapered brass crown with repeated reliefs and a garnet cap](screenshots/262-torino.webp)](screenshots/262-torino.webp)
 
 Choose the final **Wrap** feature and open **Model → Wrap on Cylinder or Cone…**. Change **Copies** from **18** to **12**. Choose **Preview** and **Apply**. The brass motifs spread from 20° to 30° apart and now line up with the twelve studs. The lettering on the blue band stays put.
+
+### 263 Vento Impeller
+
+[Open Vento](263%20Vento%20Impeller.maccad) · [Crown view](screenshots/263-crown.webp) · [Vary the blade section](../docs/solid-modeling.md#vary-the-chord-and-twist-of-a-blade) · [Run through MCP](../docs/mcp.md#adjust-a-blade-at-an-intermediate-section)
+
+[![Vento impeller with twelve swept blades around a machined hub](screenshots/263-vento.webp)](screenshots/263-vento.webp)
+
+Recall **Vento** or **Crown** on a copy, then return to Model. All twelve blades share the **Blade section** sketch. To change just one, edit **Blade 01** in History. Under **Intermediate sections**, reduce **Scale** at fraction **0.26** from **2.15** to **1.45**. Preview and apply. The blade narrows near the hub and its volume drops from **3,676.79 to 2,754.48 mm³**. The other eleven blades keep their shape.

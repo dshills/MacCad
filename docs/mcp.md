@@ -2554,7 +2554,7 @@ Call `maccad_sketch_3d` with the [Lira supply route](../Examples/README.md#253-l
 }
 ```
 
-Read `stationsMM` and `sampledLengthMM`. A station accepts an XYZ `point`, optional Hermite `tangent` and an incoming chord `length` in millimeters. The `relation` values are `free`, `x`, `y`, `z`, `xy`, `xz`, `yz`, `parallel` and `perpendicular`. For an edit, supply the same `featureID` and the complete station list and settings.
+Read `stationsMM` and `sampledLengthMM`. A station accepts an XYZ `point`, optional Hermite `tangent` and an incoming chord `length` in millimeters. The `relation` values are `free`, `x`, `y`, `z`, `xy`, `xz`, `yz`, `parallel`, `perpendicular` and `angle`. To replace one station, send the same `featureID`, a one-based `stationNumber` and the full replacement `station`. To replace the route, send the complete station list and settings.
 
 Call `maccad_spatial_loft` with the returned sketch feature ID in place of `PATH_ID`.
 
@@ -2562,10 +2562,34 @@ Call `maccad_spatial_loft` with the returned sketch feature ID in place of `PATH
 {"name":"Water pipe","sources":["PATH_ID"],"profile":"circle","width":10,"wall":1.1}
 ```
 
-Expect a `bodyID`, a separate sweep `featureID` and about **6,592 mm³** in `volumeMM3`. Use the body ID with `maccad_set_body` to give it the `copper` appearance. Use the sweep ID to replace its full definition. Replacing the sketch instead rebuilds the dependent tube.
+Expect a `bodyID`, a separate sweep `featureID` and about **6,592 mm³** in `volumeMM3`. Use the body ID with `maccad_set_body` to give it the `copper` appearance. Supply the sweep ID alone with document and revision to read its design and sources. Add individual values to change them. Switching profile resets the profile settings. Replacing the sketch instead rebuilds the dependent tube.
 
 - For a vane, use `profile: "rectangle"`, `width: 17`, `height: 5`, `endScale: 0.65` and `twistDegrees: 125`. For a custom section use `profile: "polygon"` and a `polygon` array of XY pairs. Optional `up` is the initial transverse vector in XYZ.
-- For a [guided loft](solid-modeling.md#loft-between-tilted-sections), create matching planar sections with `closed: true` and `smooth: false`. Set `profile: "sections"`, list section IDs first in `sources`, append up to two smooth rail IDs and specify `railCount`. Leave `ruled` off when using rails.
+- For a [guided loft](solid-modeling.md#loft-between-tilted-sections), create matching planar sections with `closed: true` and `smooth: false`. Set `profile: "sections"`, list section IDs first in `sources`, append up to eight smooth rail IDs and specify `railCount`. Leave `ruled` off when using rails. Without rails, `matchCorners: true` aligns the seam and matches unequal vertex counts by splitting edges.
+
+### Adjust a blade at an intermediate section
+
+On a copy of [Vento](../Examples/README.md#263-vento-impeller), get the **Blade 01** ID from `maccad_get_model`. Call `maccad_spatial_loft` with `document`, `revision` and `featureID`. In `design.controls`, change the first scale from **2.15** to **1.45**. Send the entire updated array alongside the same three fields. Compare the returned volume and repeat without preview to commit.
+
+```json
+{
+  "preview": true,
+  "controls": [
+    {"fraction": 0.26, "scale": 1.45, "twistDegrees": 12},
+    {"fraction": 0.68, "scale": 1.94, "twistDegrees": 35}
+  ]
+}
+```
+
+Use `controls: []` to remove intermediate sections. For a new blade choose `profile: "sketch"` and put the open path ID first in `sources`, followed by a closed straight-sided profile ID. Set `up` to an XYZ direction and `fixedUp: true` to hold its projection. Use `clearUp: true` to return to automatic orientation. The `ellipse` profile takes major and minor diameters in `width` and `height`. To make a hollow rectangular duct, set `profile: "rectangle"` with positive `wall`.
+
+### Replay the modeling exercises
+
+From the repository root, run the [example check](../Scripts/verify-spatial-examples.py) against a local Debug build. It edits disposable copies of examples 259–263, checks the geometry and verifies that edits and body IDs survive saving and reopening. Append individual numbers such as `259 263` to run a subset.
+
+```sh
+python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-spatial-examples.py .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
+```
 
 ### Inspect a bent tube
 

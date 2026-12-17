@@ -1700,22 +1700,32 @@ In [Lira Spatial Routes](../Examples/README.md#253-lira-spatial-routes), select 
 
 [![Lira's copper tube, twisted vane and tilted blue loft](../Examples/screenshots/253-lira.webp)](../Examples/253%20Lira%20Spatial%20Routes.maccad)
 
-To build your own, select an open [3D sketch](sketching.md#draw-a-3d-sketch) and choose **Model → Spatial Sweep & Loft…**. Pick a path and a profile.
+To build your own, select a [3D sketch](sketching.md#draw-a-3d-sketch) and choose **Model → Spatial Sweep & Loft…**. Pick a path and a profile.
 
-- **Circle** uses diameter. **Wall** of zero fills the section. For a tube, keep the wall smaller than the radius at the narrow end.
-- **Rectangle** uses width and height. **Polygon** takes 3–64 local XY corners in perimeter order. Leave out the repeated endpoint.
-- **End scale** changes profile size along the route. Rectangles and polygons can turn up to two revolutions in either direction. **Set start axis** aims the first local X direction across the path. Pick a vector that does not point along the spine.
+- **Pipe** follows the straight runs and tangent bends of an open or closed [dimensioned route](sketching.md#dimension-a-tube-route). Other sweep profiles use open paths without bend radii.
+- **Circle** uses diameter. **Wall** of zero fills the section. For a tube, keep the wall smaller than the radius at the narrowest section. **Ellipse** takes a major width and a smaller minor height.
+- **Rectangle** uses width and height. Enter a wall to make a hollow duct. **Polygon** takes 3–64 local XY corners in perimeter order. Leave out the repeated endpoint.
+- **Sketch** takes a second 3D sketch. Close the loop, turn off Smooth and keep every vertex in one plane. The first edge defines local X. The mean of all vertices sits on the path. Editing the profile changes every sweep that uses it.
+- **End scale** changes profile size along the route. Noncircular profiles can turn up to two revolutions in either direction. **Set start axis** aims the first local X direction across the path. Pick a vector that does not point along the spine. **Hold axis along path** projects the same direction at every section. Leave this off for a frame that follows the turn with minimal rotation.
 
 MacCad samples the route, carries the section frame along it and distributes scale and twist by the distance traveled. **Ruled between stations** connects successive sampled sections with straight spans. Preview tight turns and reduce the profile size if the inside folds back on itself.
+
+### Vary the chord and twist of a blade
+
+Open [Vento](../Examples/README.md#263-vento-impeller). Each blade follows a different path, but all twelve use the same asymmetric **Blade section**. Edit **Blade 01**. Under **Intermediate sections**, reduce **Scale** from **2.15** to **1.45** at fraction **0.26**. Preview. The first blade narrows near the hub, keeping the end section and the other eleven blades unchanged.
+
+Use **+** to insert a section halfway through the longest interval. Enter a fraction of the total sampled path length, a positive scale and, for noncircular profiles, an absolute twist in degrees. Use up to 12 intermediate sections in strictly increasing order. A positive twist followed by a negative one reverses the turn. The section dimensions interpolate between the specified values. The smooth skin between sections can overshoot, so inspect the result at tight bends.
 
 ## Loft between tilted sections
 
 Edit **Riser** in [Lira](../Examples/README.md#253-lira-spatial-routes). Its three blue sections tilt away from the horizontal. Two smooth guides steer opposite corners between them.
 
-1. Draw 2–12 separate 3D sketches. For each one, turn **Smooth** off and **Close loop** on. Keep each loop planar. Use the same corner count, first corner and winding direction for every section.
+1. Draw 2–12 separate 3D sketches. For each one, turn **Smooth** off and **Close loop** on. Keep each loop planar. For manual correspondence use the same corner count, first corner and winding direction for every section.
 2. Choose **Model → Spatial Sweep & Loft… → Loft sections**. Use **Add section or rail** to list the sections in order.
-3. Optionally append one or two smooth open 3D sketches. Set **Trailing rails** to their count. Give each rail one station per section, coincident with the same corner each time. Use a different corner for the second rail.
+3. Optionally append up to eight smooth open 3D sketches. Set **Trailing rails** to their count. Give each rail one station per section, coincident with the same corner each time. Use a distinct corner for each rail.
 4. Preview and apply. Guided lofts use a smooth connection. The loft samples each guide at six intervals per span and blends the offsets across the section. When editing a guided corner, update its guide station to match.
+
+Without rails, **Match corners** aligns the winding and chooses a starting corner that minimizes travel between centered sections. When corner counts differ, MacCad splits straight edges to retain each original corner. The common outline can have up to 64 vertices. For explicit control over a twist, match the vertices yourself and leave the option off.
 
 [Create routes and solids with MCP](mcp.md#build-a-spatial-sweep).
 

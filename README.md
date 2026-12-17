@@ -10,13 +10,13 @@ https://github.com/user-attachments/assets/cfeaac2a-ad04-444e-a570-036d2dfe3aab
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">258&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">263&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0160">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
 
-**In development** · [Open Bellini](Examples/README.md#258-bellini-espresso-machine) to trace the copper plumbing, reshape a grip and lift the espresso machine apart. [Run the same edits through MCP](docs/mcp.md#reshape-bellini-through-mcp). Examples 253–258 need the local build.
+**In development** · [Open Bellini](Examples/README.md#258-bellini-espresso-machine) to trace the copper plumbing, reshape a grip and lift the espresso machine apart. [Run the same edits through MCP](docs/mcp.md#reshape-bellini-through-mcp). Or [reshape a blade on Vento](Examples/README.md#263-vento-impeller). Examples 253–263 need the local build.
 
 ## One turn of the camshaft
 
