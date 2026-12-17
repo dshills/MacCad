@@ -47,6 +47,13 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
     public var patches: [Patch]
     public var wing: Wing?
     public var cage: Cage?
+    /// A cutter snapshot in component coordinates. A UV seed, rather than
+    /// the kernel's face order, selects the region on each rebuild.
+    public struct Region: Equatable, Codable, Sendable {
+        public var cutter: Cage
+        public var trimU, trimV, keepUV: SIMD2<Double>
+    }
+    public var region: Region?
     /// Row-major patch order, U first. Default to legacy single-row panels.
     public var rows: Int
     public var columns: Int { cage != nil ? 1 : (rows > 0 ? patches.count / rows : 0) }
@@ -78,7 +85,7 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
         self.trimV = trimV
     }
 
-    private enum CodingKeys: CodingKey { case origin, axisU, axisV, width, height, depth, patches, continuity, trimU, trimV, rows, seamsU, seamsV, endDepths, wing, cage }
+    private enum CodingKeys: CodingKey { case origin, axisU, axisV, width, height, depth, patches, continuity, trimU, trimV, rows, seamsU, seamsV, endDepths, wing, cage, region }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -99,10 +106,19 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
                   endDepths: try c.decodeIfPresent(SIMD3<Double>.self, forKey: .endDepths),
                   wing: try c.decodeIfPresent(Wing.self, forKey:.wing))
         self.cage=cage
+        region = try c.decodeIfPresent(Region.self, forKey: .region)
         try validate()
     }
 
     public func validate() throws {
+        if let region {
+            try region.cutter.validate()
+            let seed = region.keepUV
+            guard cage != nil, trimU.x < seed.x, seed.x < trimU.y, trimV.x < seed.y, seed.y < trimV.y,
+                  [region.trimU,region.trimV].allSatisfy({$0.x >= 0 && $0.y <= 1 && $0.y-$0.x >= 0.0001}) else {
+                throw SketchError.invalid("Choose a keep point inside the NURBS domain and ascending cutter trims inside 0–1.")
+            }
+        }
         if let cage {
             try cage.validate()
             guard rows == 1, patches.isEmpty, origin == .zero, axisU == [1,0,0], axisV == [0,1,0],
@@ -495,7 +511,7 @@ extension GeometryService {
         try p.checkNormalDepth()
         return { result in
             if let cage=p.cage {
-                return cage.bound(p) { mcg_nurbs_solid($0,p.depth,id.description,result) }
+                return cage.boundedFace(p) { mcg_nurbs_solid($0,p.depth,id.description,result) }
             }
             let nets = p.nets()
             return nets.front.withUnsafeBufferPointer { front in
@@ -896,6 +912,20 @@ extension SurfaceDesign {
             }
         }
 
+        fileprivate func boundedFace<T>(_ p: SurfaceDesign, _ action:(MCGTrimmedNurbs) -> T) -> T {
+            bound(p) { base in
+                guard let region = p.region else {
+                    return action(MCGTrimmedNurbs(base:base,cutter:nil,keepU:0,keepV:0))
+                }
+                let other = SurfaceDesign(cage:region.cutter,depth:p.depth,trimU:region.trimU,trimV:region.trimV)
+                return region.cutter.bound(other) { tool in
+                    withUnsafePointer(to:tool) { pointer in
+                        action(MCGTrimmedNurbs(base:base,cutter:pointer,keepU:region.keepUV.x,keepV:region.keepUV.y))
+                    }
+                }
+            }
+        }
+
         /// Boehm insertion in homogeneous coordinates keeps the same rational
         /// surface, even if the weights vary along both parameter axes.
         public func inserting(_ t:Double, alongU:Bool) throws -> Cage {
@@ -946,6 +976,28 @@ extension SurfaceDesign {
         return cage
     }
 
+    /// Use the exact front of a bounded NURBS wall or a single bicubic patch as a cutting tool.
+    public func cuttingFace() throws -> Self {
+        try validate()
+        if cage != nil { return self }
+        guard patches.count == 1 else {
+            throw SketchError.invalid("Use a NURBS cage or one bicubic patch as the cutter.")
+        }
+        let xyz = nets().front.map { Point($0.x,$0.y,$0.z) }
+        return Self(cage:Cage(degreeU:3,degreeV:3,columns:4,poles:xyz),depth:depth)
+    }
+
+    public func trimmed(by other: Self, keepUV: SIMD2<Double>) throws -> Self {
+        let tool = try other.cuttingFace()
+        guard let cutter = tool.cage, tool.region == nil else {
+            throw SketchError.invalid("Choose a cutter without a region trim.")
+        }
+        var copy = self
+        copy.region = Region(cutter:cutter, trimU:tool.trimU, trimV:tool.trimV, keepUV:keepUV)
+        try copy.validate()
+        return copy
+    }
+
     /// A negative normal offset becomes singular at a negative principal
     /// radius. A folded wall can still have a closed shell, so sample every
     /// visible span before the kernel checks for self-intersecting faces.
@@ -992,7 +1044,7 @@ extension SurfaceDesign {
         }
         var result=Array(repeating:0.0,count:2*points.count)
         let xyz=points.map { MCGPoint(x:$0.x,y:$0.y,z:$0.z) }
-        let status=cage.bound(self) { mcg_nurbs_project($0,xyz,points.count,&result) }
+        let status=cage.boundedFace(self) { mcg_nurbs_project($0,xyz,points.count,&result) }
         guard status.code == MCG_OK else { throw GeometryFailure(status) }
         let pairs=points.indices.map { SIMD2(result[2*$0],result[2*$0+1]) }
         return try zip(pairs,differentials(pairs)).map { probe($0.x,$0.y,$1) }
@@ -1001,12 +1053,15 @@ extension SurfaceDesign {
     /// Sample each OCCT section edge independently. Tangencies producing only
     /// a vertex do not yield a curve.
     public func intersections(with other:Self, steps:Int = 32) throws -> [[SIMD3<Double>]] {
+        if cage == nil || other.cage == nil {
+            return try cuttingFace().intersections(with:other.cuttingFace(),steps:steps)
+        }
         let a = try requireCage(), b = try other.requireCage()
         guard (4...128).contains(steps) else { throw SketchError.invalid("Choose 4–128 steps per edge.") }
         var count:Int32=0
         var result=Array(repeating:MCGPoint(),count:128*(steps+1))
-        let status=a.bound(self) { first in
-            b.bound(other) { mcg_nurbs_section(first,$0,Int32(steps),&result,128,&count) }
+        let status=a.boundedFace(self) { first in
+            b.boundedFace(other) { mcg_nurbs_section(first,$0,Int32(steps),&result,128,&count) }
         }
         guard status.code == MCG_OK else { throw GeometryFailure(status) }
         return (0..<Int(count)).map { i in
@@ -1036,12 +1091,71 @@ extension SurfaceDesign {
     /// The two U rims share the same V basis. Match in homogeneous space
     /// before dividing by the weights. This preserves the rational rims
     /// exactly and agrees in the mixed derivative along their full width.
-    public func joined(to other: Self, using join: Join, reach:Double = 0.4) throws -> Self {
-        let a = try requireCage(), b = try other.requireCage()
-        guard trimU == [0,1], other.trimU == [0,1], trimV == other.trimV,
-              a.rows == b.rows, a.degreeV == b.degreeV, a.knots(alongU:false) == b.knots(alongU:false),
-              (0.001...10).contains(reach) else {
-            throw SketchError.invalid("Use full U ranges, identical V trims and V knots, and reach from 0.001 to 10.")
+    public func joined(to other: Self, using join: Join, reach:Double = 0.4, endReach:Double? = nil,
+                       from edge:Edge = .uEnd, to otherEdge:Edge = .uStart, reverse:Bool = false) throws -> Self {
+        let left = try oriented(for:edge, atEnd:true, reverse:false)
+        let right = try other.oriented(for:otherEdge, atEnd:false, reverse:reverse)
+        return try left.joinCanonical(right,using:join,reach:reach,endReach:endReach ?? reach)
+    }
+
+    /// Rotate each parameter rectangle so the requested edge lies at the
+    /// canonical U end/start. Swap or reverse knots with the poles and weights.
+    /// By default preserve the surface normal via an even number of reflections.
+    private func oriented(for edge:Edge, atEnd:Bool, reverse:Bool) throws -> Self {
+        let c = try requireCage()
+        guard region == nil else { throw SketchError.invalid("Remove the region trim before joining a complete rim.") }
+        let swap = edge == .vStart || edge == .vEnd
+        let flipU = atEnd == (edge == .uStart || edge == .vStart)
+        let flipV = (flipU != swap) != reverse
+        if !swap && !flipU && !flipV { return self }
+        let n = swap ? c.rows : c.columns, m = swap ? c.columns : c.rows
+        var indices = [Int]()
+        for i in 0..<n {
+            for j in 0..<m {
+                let a = flipU ? n-1-i : i, b = flipV ? m-1-j : j
+                indices.append(swap ? b*c.rows+a : a*c.rows+b)
+            }
+        }
+        func knots(_ k:[Double]?, _ flip:Bool) -> [Double]? {
+            flip ? k?.reversed().map { 1-$0 } : k
+        }
+        func trim(_ t:SIMD2<Double>, _ flip:Bool) -> SIMD2<Double> {
+            flip ? [1-t.y,1-t.x] : t
+        }
+        let rotated = Cage(degreeU:swap ? c.degreeV : c.degreeU, degreeV:swap ? c.degreeU : c.degreeV,
+                           columns:n,poles:indices.map { c.poles[$0] },
+                           weights:c.weights.map { w in indices.map { w[$0] } },
+                           knotsU:knots(swap ? c.knotsV : c.knotsU,flipU),
+                           knotsV:knots(swap ? c.knotsU : c.knotsV,flipV))
+        return Self(cage:rotated,depth:depth,trimU:trim(swap ? trimV : trimU,flipU),
+                    trimV:trim(swap ? trimU : trimV,flipV))
+    }
+
+    private func joinCanonical(_ other:Self, using join:Join, reach:Double, endReach:Double) throws -> Self {
+        var a = try requireCage(), b = try other.requireCage()
+        guard trimU == [0,1], other.trimU == [0,1], simd_length(trimV-other.trimV)<1e-12,
+              a.degreeV == b.degreeV, (0.001...10).contains(reach), (0.001...10).contains(endReach) else {
+            throw SketchError.invalid("Use full cross-rim ranges, matching along-rim trims and degrees, and reach from 0.001 to 10.")
+        }
+        // Match the union of interior knots including multiplicity. Equal
+        // degree does not require equal row counts or uniform knot spacing.
+        let originalA = a.knots(alongU:false), originalB = b.knots(alongU:false)
+        var i = 0, j = 0
+        while i < originalA.count && j < originalB.count {
+            let x = originalA[i], y = originalB[j]
+            if abs(x-y) < 1e-12 {
+                i += 1
+                j += 1
+            } else if x < y {
+                b = try b.inserting(x,alongU:false)
+                i += 1
+            } else {
+                a = try a.inserting(y,alongU:false)
+                j += 1
+            }
+        }
+        guard i == originalA.count, j == originalB.count, a.rows == b.rows else {
+            throw SketchError.invalid("Could not align the rim knots.")
         }
         typealias H = SIMD4<Double>
         func point(_ c:Cage,_ i:Int,_ j:Int) -> H {
@@ -1077,6 +1191,7 @@ extension SurfaceDesign {
             degree=join == .curvature ? 5:3
             output=Array(repeating:.zero,count:(degree+1)*m)
             for start in [true,false] {
+                let reach = start ? reach : endReach
                 let c=start ? a:b
                 let k=c.knots(alongU:true), d=c.degreeU
                 let edge=start ? c.columns-1:0, direction=start ? -1:1
@@ -1188,6 +1303,11 @@ extension SurfaceDesign {
         if u {c.knotsU=next; result.trimU=visible}
         else {c.knotsV=next; result.trimV=visible}
         result.cage=c
+        if var region = self.region {
+            let axis = u ? 0 : 1
+            region.keepUV[axis] = normalize(region.keepUV[axis])
+            result.region = region
+        }
         try result.validate()
         return result
     }

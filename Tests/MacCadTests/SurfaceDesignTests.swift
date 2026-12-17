@@ -428,3 +428,84 @@ extension SurfaceDesignTests {
         XCTAssertThrowsError(try singular.extending(.uEnd,fraction:1))
     }
 }
+
+extension SurfaceDesignTests {
+    func testRegionTrimRetainsOneSideAndRebuildsOnRestore() async throws {
+        func plane(_ points:[SIMD3<Double>]) -> SurfaceDesign {
+            SurfaceDesign(cage:.init(degreeU:1,degreeV:1,columns:2,poles:points),depth:2)
+        }
+        let panel = plane([[0,0,0],[0,80,0],[100,0,0],[100,80,0]])
+        let cutter = plane([[30,-10,-20],[30,-10,20],[60,90,-20],[60,90,20]])
+        let left = try panel.trimmed(by:cutter,keepUV:[0.2,0.5])
+        let restored = try JSONDecoder().decode(SurfaceDesign.self,from:JSONEncoder().encode(left))
+        XCTAssertEqual(restored,left)
+        let right = try panel.trimmed(by:cutter,keepUV:[0.8,0.5])
+        for (design,volume) in [(restored,7200.0),(right,8800.0)] {
+            let solid = try await geometry.surfaceDesign(design,id:CADID())
+            let props = try await geometry.properties(of:solid)
+            assertSolid(props,volume:volume,volumeAccuracy:1e-5)
+        }
+        let point = try left.projecting([[66,40,9]])[0].positionMM
+        XCTAssertEqual(point.x,33+0.3*point.y,accuracy:1e-6)
+        XCTAssertEqual(try right.projecting([[66,40,9]])[0].positionMM.x,66,accuracy:1e-6)
+        let stop = plane([[90,-10,-5],[90,-10,5],[90,90,-5],[90,90,5]])
+        XCTAssertTrue(try left.intersections(with:stop).isEmpty)
+        XCTAssertFalse(try right.intersections(with:stop).isEmpty)
+        XCTAssertThrowsError(try panel.trimmed(by:cutter,keepUV:[-1,0.2]))
+        XCTAssertThrowsError(try left.joined(to:right,using:.tangent))
+        let onEdge = try panel.trimmed(by:cutter,keepUV:[0.45,0.5])
+        let inside = plane([[30,4,-10],[30,4,10],[50,70,-10],[50,70,10]])
+        for invalid in [onEdge,try panel.trimmed(by:inside,keepUV:[0.5,0.5])] {
+            do {
+                _ = try await geometry.surfaceDesign(invalid,id:CADID())
+                XCTFail("An ambiguous or incomplete split cannot identify a retained region")
+            } catch is GeometryFailure {}
+        }
+    }
+
+    func testCrossAxisCurvatureBlendRefinesUnequalRimsAndMatchesBothEnds() async throws {
+        var a = [SIMD3<Double>](), b = [SIMD3<Double>]()
+        for i in 0..<4 {
+            for j in 0..<4 {
+                a.append([Double(i)*10,Double(j)*10,i==1 ? 1:0])
+                b.append([Double(j)*10,Double(3-i)*10+48,2])
+            }
+        }
+        let c = SurfaceDesign.Cage(degreeU:3,degreeV:3,columns:4,poles:a)
+        let d = SurfaceDesign.Cage(degreeU:3,degreeV:3,columns:4,poles:b)
+        let first = SurfaceDesign(cage:try c.inserting(0.3,alongU:true),depth:1)
+        let second = SurfaceDesign(cage:try d.inserting(0.5,alongU:false),depth:1)
+        let bridge = try first.joined(to:second,using:.curvature,reach:0.5,endReach:0.6,from:.vEnd,to:.uEnd)
+        XCTAssertEqual(bridge.cage?.rows,6)
+        for v in [0.0,0.1,0.3,0.8,1] {
+            let from = try first.probe(atU:1-v,atV:1), to = try second.probe(atU:1,atV:1-v)
+            for (u,target) in [(0.0,from),(1.0,to)] {
+                let sample = try bridge.probe(atU:u,atV:v)
+                XCTAssertEqual(simd_distance(sample.positionMM,target.positionMM),0,accuracy:1e-8)
+                XCTAssertEqual(simd_distance(sample.normal,target.normal),0,accuracy:1e-8)
+                XCTAssertEqual(sample.minimumCurvaturePerMM,target.minimumCurvaturePerMM,accuracy:1e-8)
+            }
+        }
+        _ = try await geometry.surfaceDesign(bridge,id:CADID())
+        XCTAssertThrowsError(try first.joined(to:second,using:.curvature,endReach:0))
+    }
+}
+
+extension SurfaceDesignTests {
+    func testVerticalSplineCutterVolumeAgainstNormalOffsetIntegral() async throws {
+        // A vertical offset over y = 9 - 141u(1-u), x = 288u - 144.
+        // Neither curved skin contributes to a Z projection. The 1 mm
+        // inward offset has area arcLength - (total tangent turn)/2.
+        var poles = [SIMD3<Double>]()
+        for x in [-144.0,-48,48,144] {
+            for z in [-18.0,14,50,87] {
+                poles.append([x,abs(x)>100 ? 9 : -38,z])
+            }
+        }
+        let surface = SurfaceDesign(cage:.init(degreeU:3,degreeV:3,columns:4,poles:poles),depth:1)
+        let solid = try await geometry.surfaceDesign(surface,id:CADID())
+        let props = try await geometry.properties(of:solid)
+        let length = hypot(288.0,141.0)/2 + 288.0*288/282*asinh(141.0/288)
+        assertSolid(props,volume:105*(length-atan(141.0/288)),volumeAccuracy:0.001)
+    }
+}

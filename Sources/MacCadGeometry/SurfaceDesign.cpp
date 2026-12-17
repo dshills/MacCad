@@ -81,6 +81,11 @@ MCGStatus mcg_surface_design(const MCGPoint *net, const MCGPoint *rear, size_t c
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAlgoAPI_Check.hxx>
+#include <BRepAlgoAPI_Splitter.hxx>
+#include <BRepClass_FaceClassifier.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <ShapeAnalysis_Surface.hxx>
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <Geom_BSplineSurface.hxx>
@@ -140,16 +145,54 @@ TopoDS_Face skin(const MCGNurbs &c) {
     if (!face.IsDone()) throw Standard_Failure("Cannot trim the NURBS face.");
     return face.Face();
 }
+
+// Split bounded faces, not the sampled display polylines. OCCT retains
+// the argument surface and its UV coordinates, including inner wires.
+TopoDS_Face region(const MCGTrimmedNurbs &spec, int *index = nullptr) {
+    auto source = skin(spec.base);
+    if (!spec.cutter) return source;
+    auto cutter = skin(*spec.cutter);
+    NCollection_List<TopoDS_Shape> arguments, tools;
+    arguments.Append(source);
+    tools.Append(cutter);
+    BRepAlgoAPI_Splitter split;
+    split.SetArguments(arguments);
+    split.SetTools(tools);
+    split.SetNonDestructive(true);
+    split.SetRunParallel(false);
+    split.Build();
+    if (!split.IsDone() || split.HasErrors() || split.Shape().IsNull()) {
+        throw Standard_Failure("The two surfaces did not split. Check for tangency or overlapping rims.");
+    }
+    auto faces = mapShapes(split.Shape(),TopAbs_FACE);
+    if (faces.Extent() < 2) {
+        throw Standard_Failure("Extend the cutter across the entire surface or form a closed intersection.");
+    }
+    const gp_Pnt2d uv(spec.keepU, spec.keepV);
+    int selected = 0;
+    for (int i = 1; i <= faces.Extent(); ++i) {
+        const auto &face = TopoDS::Face(faces(i));
+        auto state = BRepClass_FaceClassifier(face,uv,Precision::Confusion()).State();
+        if (state == TopAbs_ON || (state == TopAbs_IN && selected)) {
+            throw Standard_Failure("Move the keep point away from the intersection or rim.");
+        }
+        if (state == TopAbs_IN) selected = i;
+    }
+    if (!selected) throw Standard_Failure("Pick a point inside the region to keep.");
+    if (index) *index = selected;
+    return TopoDS::Face(faces(selected));
+}
 }
 
-MCGStatus mcg_nurbs_solid(MCGNurbs cage, double distance, const char *seed, MCGShape **result) {
+MCGStatus mcg_nurbs_solid(MCGTrimmedNurbs cage, double distance, const char *seed, MCGShape **result) {
     if (!result || !seed || !*seed || !(distance >= 0.05 && distance <= 10000)) {
         return status(MCG_INVALID_INPUT,"Choose a normal depth of 0.05 to 10,000 mm.");
     }
     *result = nullptr;
     return guarded([&] {
         BRepOffsetAPI_MakeThickSolid offset;
-        offset.MakeThickSolidBySimple(skin(cage), -distance);
+        int selected = 0;
+        offset.MakeThickSolidBySimple(region(cage, &selected), -distance);
         if (!offset.IsDone() || offset.Shape().IsNull()) {
             return status(MCG_INVALID_SHAPE,"Cannot offset the NURBS face. Reduce the depth or soften the bend.");
         }
@@ -166,6 +209,7 @@ MCGStatus mcg_nurbs_solid(MCGNurbs cage, double distance, const char *seed, MCGS
         shape->solid = solid;
         shape->remember(props);
         auto key = std::string("nurbs/") + seed;
+        if (selected) key += "/region/" + std::to_string(selected) + "/" + std::to_string(mapShapes(solid,TopAbs_EDGE).Extent());
         tagImportedShape(*shape,reinterpret_cast<const uint8_t *>(key.data()),key.size());
         *result = shape.release();
         return status();
@@ -189,10 +233,30 @@ MCGStatus mcg_nurbs_sample(MCGNurbs cage, const double *uv, size_t count, MCGDif
     });
 }
 
-MCGStatus mcg_nurbs_project(MCGNurbs cage, const MCGPoint *points, size_t count, double *uv) {
+MCGStatus mcg_nurbs_project(MCGTrimmedNurbs spec, const MCGPoint *points, size_t count, double *uv) {
     if (!points || !uv || count > 1024) return status(MCG_INVALID_INPUT,"Invalid NURBS projection.");
     return guarded([&] {
+        const auto &cage = spec.base;
         const auto s = nurbs(cage);
+        if (spec.cutter) {
+            auto face = region(spec);
+            ShapeAnalysis_Surface analysis(s);
+            for (size_t i = 0; i < count; ++i) {
+                BRepExtrema_DistShapeShape dist(BRepBuilderAPI_MakeVertex(toPnt(points[i])).Vertex(), face);
+                if (!dist.IsDone() || dist.NbSolution() < 1) {
+                    return status(MCG_INVALID_SHAPE,"Could not project onto the retained surface.");
+                }
+                auto point = dist.PointOnShape2(1);
+                auto param = analysis.ValueOfUV(point,Precision::Confusion());
+                if (s->Value(param.X(),param.Y()).Distance(point) > 1e-5 ||
+                    BRepClass_FaceClassifier(face,param,1e-6).State() == TopAbs_OUT) {
+                    return status(MCG_INVALID_SHAPE,"Ambiguous projection on the intersection rim.");
+                }
+                uv[2*i] = std::clamp(param.X(),cage.u0,cage.u1);
+                uv[2*i+1] = std::clamp(param.Y(),cage.v0,cage.v1);
+            }
+            return status();
+        }
         for (size_t i = 0; i < count; ++i) {
             const auto p = toPnt(points[i]);
             // The closest point may lie on a trim edge, or even a corner.
@@ -221,12 +285,12 @@ MCGStatus mcg_nurbs_project(MCGNurbs cage, const MCGPoint *points, size_t count,
     });
 }
 
-MCGStatus mcg_nurbs_section(MCGNurbs first, MCGNurbs second, int32_t steps, MCGPoint *points, int32_t capacity, int32_t *count) {
+MCGStatus mcg_nurbs_section(MCGTrimmedNurbs first, MCGTrimmedNurbs second, int32_t steps, MCGPoint *points, int32_t capacity, int32_t *count) {
     if (!points || !count || steps < 2 || steps > 128 || capacity < 1 || capacity > 256) {
         return status(MCG_INVALID_INPUT,"Invalid NURBS section limits.");
     }
     return guarded([&] {
-        BRepAlgoAPI_Section section(skin(first),skin(second));
+        BRepAlgoAPI_Section section(region(first),region(second));
         if (!section.IsDone()) return status(MCG_INVALID_SHAPE,"Cannot intersect these two NURBS faces.");
         auto edges = mapShapes(section.Shape(),TopAbs_EDGE);
         if (edges.Extent() > capacity) return status(MCG_INVALID_INPUT,"Too many intersection edges. Tighten the trims.");

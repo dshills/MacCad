@@ -430,10 +430,17 @@ typedef struct {
     double u0,u1,v0,v1;
 } MCGNurbs;
 typedef struct { MCGPoint position, u, v, uu, uv, vv; } MCGDifferential;
-MCGStatus mcg_nurbs_solid(MCGNurbs cage, double distance, const char *seed, MCGShape **result);
+// Optional bounded cutter splits the supporting face. Keep the connected region
+// containing the interior (keepU,keepV) point. Pointers are borrowed for one call.
+typedef struct {
+    MCGNurbs base;
+    const MCGNurbs *cutter;
+    double keepU, keepV;
+} MCGTrimmedNurbs;
+MCGStatus mcg_nurbs_solid(MCGTrimmedNurbs cage, double distance, const char *seed, MCGShape **result);
 MCGStatus mcg_nurbs_sample(MCGNurbs cage, const double *uv, size_t count, MCGDifferential *samples);
-MCGStatus mcg_nurbs_project(MCGNurbs cage, const MCGPoint *points, size_t count, double *uv);
-MCGStatus mcg_nurbs_section(MCGNurbs first, MCGNurbs second, int32_t steps, MCGPoint *points, int32_t capacity, int32_t *count);
+MCGStatus mcg_nurbs_project(MCGTrimmedNurbs cage, const MCGPoint *points, size_t count, double *uv);
+MCGStatus mcg_nurbs_section(MCGTrimmedNurbs first, MCGTrimmedNurbs second, int32_t steps, MCGPoint *points, int32_t capacity, int32_t *count);
 MCGStatus mcg_surface_design(const MCGPoint *net, const MCGPoint *rear, size_t count, size_t columns, const char *seed, MCGShape **result);
 // Placement on a round or tapered wall. Zero reference projects automatic,
 // +X, +Y or +Z into its normal plane. Angles in degrees.

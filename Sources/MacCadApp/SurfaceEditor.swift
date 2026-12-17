@@ -80,10 +80,14 @@ extension MacCadMCP {
         let knot=modelingObject(["axis":choice(["U","V"]),"value":number],requiring:["axis","value"])
         let extend=modelingObject(["edge":choice(SurfaceDesign.Edge.allCases.map(\.rawValue)),
                                    "fraction":number],requiring:["edge","fraction"])
+        let region=modelingObject(["cutter":cage,"trimU":vector(2),"trimV":vector(2),"keepUV":vector(2)],
+                                  requiring:["cutter","trimU","trimV","keepUV"])
+        let rim=choice(SurfaceDesign.Edge.allCases.map(\.rawValue))
         let join=modelingObject(["featureID":string,"kind":choice(SurfaceDesign.Join.allCases.map(\.rawValue)),
-                                 "reach":number],requiring:["featureID","kind"])
+                                 "reach":number,"endReach":number,"fromEdge":rim,"toEdge":rim,
+                                 "reverse":boolean],requiring:["featureID","kind"])
         let seams: Object = ["type":"array", "maxItems":7, "items":choice(["G0","G1","G2"])]
-        let design = modelingObject(["cage":cage,"origin":vector(3),"axisU":vector(3),"axisV":vector(3),"width":number,"height":number,
+        let design = modelingObject(["cage":cage,"region":region,"origin":vector(3),"axisU":vector(3),"axisV":vector(3),"width":number,"height":number,
                                      "depth":number,"patches":patches,"wing":wing,"continuity":choice(["G0","G1","G2"]),
                                      "trimU":vector(2),"trimV":vector(2),"endDepths":vector(3),
                                      "rows":integer,"seamsU":seams,"seamsV":seams], requiring:[])
@@ -100,9 +104,14 @@ extension MacCadMCP {
             (uStart, uEnd, vStart, vEnd) by fraction 0.001–1 of its terminal knot span. Old geometry
             is retained in a renormalized domain. projectMM projects a point array onto the trimmed
             front. intersect returns sampled intersection edges with another NURBS surface feature ID.
-            join creates a new snapshot from this feature's high U rim to another's low U rim, same
-            V basis. Choose stitch for matching tangent rims, tangent or curvature for a bridge over a
-            gap with reach 0.001–10 (default 0.4). Use preview to check joins without creating a body.
+            trimBy takes a cutter feature ID (NURBS without region or one bicubic patch). Supply keepUV
+            [u,v] strictly inside the region to retain. The cutter is copied into design.region.
+            Use keepUV alone to reselect or clearRegion:true to restore the rectangular trim.
+            Intersect and project use retained faces. Comb, probe, map and zebra use the support surface.
+            join creates a snapshot between fromEdge and toEdge (uStart,uEnd,vStart,vEnd, default uEnd
+            and uStart). Match rim degrees. Set reverse:true to reverse the second rim. Choose stitch
+            for matching tangent rims, tangent or curvature for a bridge over a gap. Reach and optional
+            endReach are 0.001–10 (default 0.4, endReach defaults to reach). Use preview first.
             Stitch a rectangular grid of bicubic patches into one solid. Supply design to create,
             featureID and design to replace, or featureID alone to inspect. Use subdivide (U or V)
             to split each span exactly before building, including on an existing feature. Preview first.
@@ -126,6 +135,7 @@ extension MacCadMCP {
             """, ["revision":integer, "design":design, "featureID":string, "preview":boolean,
                   "wing":wing,"clearWing":boolean,"pole":pole,"sculpt":sculpt,"map":choice(SurfaceDesign.Field.allCases.map(\.rawValue)),"intervals":integer,
                   "zebra":choice(["3D","Plan"]),"insertKnot":knot,"extend":extend,"join":join,"projectMM":points,"intersect":string,
+                  "trimBy":string,"keepUV":vector(2),"clearRegion":boolean,
                   "atV":number,"atU":number,"steps":integer,"subdivide":choice(["U","V"])], requiring:["revision"])
     }()
 
@@ -157,15 +167,39 @@ extension MacCadMCP {
         struct Join:Decodable {
             let featureID:CADID
             let kind:SurfaceDesign.Join
-            let reach:Double?
+            let reach,endReach:Double?
+            let fromEdge,toEdge:SurfaceDesign.Edge?
+            let reverse:Bool?
         }
         let join:Join? = try args.optional("join")
+        let cutter:CADID? = try args.optional("trimBy")
+        let keep:SIMD2<Double>? = try args.optional("keepUV")
+        let clearRegion = try args.optional("clearRegion") ?? false
+        let changingRegion = cutter != nil || keep != nil || clearRegion
+        if changingRegion {
+            guard join == nil, !clearRegion || (cutter == nil && keep == nil) else {
+                throw MCPFailure("Choose only one of trim, clearRegion or join.")
+            }
+            if clearRegion {
+                guard edit.design.region != nil else { throw MCPFailure("This surface has no region trim.") }
+                edit.design.region = nil
+            } else if let cutter, let keep {
+                edit.design = try edit.design.trimmed(by:other(cutter),keepUV:keep)
+            } else if cutter == nil, let keep, edit.design.region != nil {
+                edit.design.region?.keepUV = keep
+                try edit.design.validate()
+            } else {
+                throw MCPFailure("Supply trimBy and keepUV, or keepUV alone on a region trim.")
+            }
+        }
         if let join {
             guard design == nil, (doc.part.package.manifest.features.first(where:{$0.id==edit.id})?.componentID ?? doc.part.package.manifest.components.first?.id)
                     == (doc.activeComponentID ?? doc.part.package.manifest.components.first?.id) else {
                 throw MCPFailure("To join, choose a source feature in the active component without a replacement design.")
             }
-            let result=try edit.design.joined(to:other(join.featureID),using:join.kind,reach:join.reach ?? 0.4)
+            let result=try edit.design.joined(to:other(join.featureID),using:join.kind,reach:join.reach ?? 0.4,
+                                               endReach:join.endReach,from:join.fromEdge ?? .uEnd,
+                                               to:join.toEdge ?? .uStart,reverse:join.reverse ?? false)
             edit=SurfaceEdit(design:result)
         }
         struct ExtensionRequest:Decodable {
@@ -245,7 +279,7 @@ extension MacCadMCP {
             return try edit.design.zebraGrid(intervals:72,plan:view=="Plan").bands
         }
         let body: EvaluatedBody
-        if join == nil && extend == nil && knot == nil && design == nil && subdivide == nil && brush == nil && wing == nil && !clear && pole == nil {
+        if !changingRegion && join == nil && extend == nil && knot == nil && design == nil && subdivide == nil && brush == nil && wing == nil && !clear && pole == nil {
             guard let existing = doc.part.versions.first(where: { $0.key.featureId == edit.id })?.value else {
                 throw MCPFailure("The Surface is unavailable.")
             }
@@ -258,6 +292,7 @@ extension MacCadMCP {
                 "resolvedPolesMM":try json(edit.design.localPoles()),
                 "design":try json(edit.design),"resolvedHeights":edit.design.controlHeights(),"section":try json(section),
                 "crossSection":try json(crossSection),"probe":try json(probe)]
+        if edit.design.region != nil { response["analysisDomain"] = "supportSurface" }
         if let analysis { response["analysis"] = try json(analysis) }
         if let reflections { response["zebraValues"] = reflections }
         if let projected { response["projected"] = try json(projected) }
@@ -302,6 +337,11 @@ struct SurfaceEditor: View {
     @State private var fraction = 0.25
     @State private var reference: CADID?
     @State private var reach = 0.4
+    @State private var endReach = 0.4
+    @State private var matchReach = true
+    @State private var fromRim = SurfaceDesign.Edge.uEnd
+    @State private var toRim = SurfaceDesign.Edge.uStart
+    @State private var reverseRim = false
     @State private var project = SIMD3<Double>(45,30,40)
     @State private var curves = [[SIMD3<Double>]]()
     @State private var zebra = false
@@ -345,7 +385,7 @@ struct SurfaceEditor: View {
         return p.package.manifest.features.filter { f in
             guard f.id != item.id, (f.componentID ?? root) == (document.activeComponentID ?? root),
                   p.states[f.id] == .valid, case .spatial(.surface(let other))=f.parameters else {return false}
-            return other.cage != nil
+            return other.cage != nil || other.patches.count == 1
         }
     }
 
@@ -461,10 +501,21 @@ struct SurfaceEditor: View {
                 } catch { message=error.localizedDescription }
             }
         }
+        if let region = item.design.region {
+            Divider()
+            Label("Kept region",systemImage:"scissors").bold()
+            Text(String(format:"U %.3f   V %.3f   ·   Cutter snapshot",region.keepUV.x,region.keepUV.y))
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            HStack {
+                Button("Keep at probe") { item.design.region?.keepUV = [atU,atV] }
+                Button("Remove trim") { item.design.region = nil }
+            }
+            Text("Preview shows the retained solid. The cage, comb, probe and zebra show the underlying surface.").font(.caption)
+        }
         if !nurbsSources.isEmpty {
             Divider()
             Picker("Other face",selection:$reference) {
-                Text("Select a NURBS surface").tag(CADID?.none)
+                Text("Select a surface").tag(CADID?.none)
                 ForEach(nurbsSources,id:\.id) { f in
                     Text("\(f.name) · \(f.id.description.prefix(6))").tag(Optional(f.id))
                 }
@@ -479,26 +530,59 @@ struct SurfaceEditor: View {
                             message="\(curves.count) intersection edge(s) in pink"
                         } catch {message=error.localizedDescription}
                     }
-                    Picker("Join",selection:$join) {
-                        Text("Stitch").tag(SurfaceDesign.Join.stitch)
-                        Text("Tangent").tag(SurfaceDesign.Join.tangent)
-                        Text("Curvature").tag(SurfaceDesign.Join.curvature)
-                    }
+                    Button(item.design.region == nil ? "Trim at probe" : "Replace trim") {
+                        do { item.design = try item.design.trimmed(by:target,keepUV:[atU,atV]) }
+                        catch { message = error.localizedDescription }
+                    }.disabled(target.region != nil)
                 }
-                HStack {
-                    if join != .stitch {Text("Reach");field("Reach",$reach)}
-                    Button("New from rims") {
-                        do {
-                            let merged=try item.design.joined(to:target,using:join,reach:reach)
-                            item=SurfaceEdit(design:merged)
-                            storedCage=merged
-                            pole=0; patch=0; reference=nil
-                        } catch {message=error.localizedDescription}
-                    }
+                Text("Set U and V below the model inside the region to keep. Trim copies the other face.").font(.caption)
+                if target.cage != nil && item.design.region == nil && target.region == nil {
+                    rimControls(target)
                 }
-                Text("Uses this U end and the other U start. Apply creates a separate surface.").font(.caption)
             }
         }
+    }
+
+    private func rimPicker(_ label:String, _ rim:Binding<SurfaceDesign.Edge>) -> some View {
+        Picker(label,selection:rim) {
+            Text("U start").tag(SurfaceDesign.Edge.uStart)
+            Text("U end").tag(SurfaceDesign.Edge.uEnd)
+            Text("V start").tag(SurfaceDesign.Edge.vStart)
+            Text("V end").tag(SurfaceDesign.Edge.vEnd)
+        }
+    }
+
+    @ViewBuilder private func rimControls(_ target:SurfaceDesign) -> some View {
+        Divider()
+        Picker("Join",selection:$join) {
+            Text("Stitch").tag(SurfaceDesign.Join.stitch)
+            Text("Tangent").tag(SurfaceDesign.Join.tangent)
+            Text("Curvature").tag(SurfaceDesign.Join.curvature)
+        }.pickerStyle(.segmented).labelsHidden()
+        HStack {
+            rimPicker("From",$fromRim)
+            rimPicker("To",$toRim)
+        }
+        Toggle("Reverse second rim",isOn:$reverseRim)
+        if join != .stitch {
+            HStack {
+                Text("Reach")
+                field("Start reach",$reach)
+                if !matchReach { field("End reach",$endReach) }
+                Toggle("Equal",isOn:$matchReach)
+            }
+        }
+        Button("New from rims") {
+            do {
+                let merged=try item.design.joined(to:target,using:join,reach:reach,
+                                                  endReach:matchReach ? nil : endReach,
+                                                  from:fromRim,to:toRim,reverse:reverseRim)
+                item=SurfaceEdit(design:merged)
+                storedCage=merged
+                pole=0; patch=0; reference=nil
+            } catch {message=error.localizedDescription}
+        }
+        Text("Apply creates a separate surface. Disable Equal to tune each end of the blend.").font(.caption)
     }
 
     init(document: SceneDocument, item: SurfaceEdit) {

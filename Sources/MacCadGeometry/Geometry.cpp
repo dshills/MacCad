@@ -38,6 +38,7 @@
 #include <Geom_BezierCurve.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <Geom_BSplineSurface.hxx>
+#include <Geom_OffsetSurface.hxx>
 #include <Geom_Circle.hxx>
 #include <Geom_Plane.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
@@ -730,6 +731,33 @@ bool guidedLoftPatch(const Surface &surface) {
     return true;
 }
 
+// A translated spline wall parallel to the integration axis has zero
+// projected flux on both offset skins. Kronrod can spend minutes refining
+// relative error on round-off there. Use OCCT's adaptive 2D Gauss integral
+// only when one complete pole direction follows that axis.
+bool axialOffset(const Geom_OffsetSurface &offset, const gp_Dir &axis) {
+    auto surface = occ::down_cast<Geom_BSplineSurface>(offset.BasisSurface());
+    if (surface.IsNull() || surface->IsURational() || surface->IsVRational()) return false;
+    const gp_Vec normal(axis);
+    for (bool alongU : {true, false}) {
+        bool parallel = true;
+        const int outer = alongU ? surface->NbVPoles() : surface->NbUPoles();
+        const int inner = alongU ? surface->NbUPoles() : surface->NbVPoles();
+        for (int i = 1; i <= outer && parallel; ++i) {
+            auto pole = [&](int j) { return alongU ? surface->Pole(j,i) : surface->Pole(i,j); };
+            const auto anchor = pole(1);
+            for (int j = 2; j <= inner; ++j) {
+                if (gp_Vec(anchor,pole(j)).Crossed(normal).SquareMagnitude() > 1e-20) {
+                    parallel = false;
+                    break;
+                }
+            }
+        }
+        if (parallel) return true;
+    }
+    return false;
+}
+
 TopoDS_Shape volumeIntegrationShape(const TopoDS_Shape &solid, gp_Pln &reference, gp_Trsf *toIntegration = nullptr,
                                      bool *preferGauss = nullptr) {
     struct RuledFace { occ::handle<Geom_BSplineSurface> surface; TopLoc_Location location; double tolerance; };
@@ -755,6 +783,8 @@ TopoDS_Shape volumeIntegrationShape(const TopoDS_Shape &solid, gp_Pln &reference
                 useGauss = guidedLoftPatch(*bezier) || gearRotationPatch(*bezier);
             } else if (const auto spline = occ::down_cast<Geom_BSplineSurface>(support); !spline.IsNull()) {
                 useGauss = guidedLoftPatch(*spline) || gearRotationPatch(*spline);
+            } else if (const auto offset = occ::down_cast<Geom_OffsetSurface>(support); !offset.IsNull()) {
+                useGauss = axialOffset(*offset, reference.Axis().Direction().Transformed(location.Transformation().Inverted()));
             }
         }
     }
