@@ -78,6 +78,8 @@ extension MacCadMCP {
                                  "weights":list,"knotsU":list,"knotsV":list],
                                 requiring:["columns","degreeU","degreeV","poles"])
         let knot=modelingObject(["axis":choice(["U","V"]),"value":number],requiring:["axis","value"])
+        let extend=modelingObject(["edge":choice(SurfaceDesign.Edge.allCases.map(\.rawValue)),
+                                   "fraction":number],requiring:["edge","fraction"])
         let join=modelingObject(["featureID":string,"kind":choice(SurfaceDesign.Join.allCases.map(\.rawValue)),
                                  "reach":number],requiring:["featureID","kind"])
         let seams: Object = ["type":"array", "maxItems":7, "items":choice(["G0","G1","G2"])]
@@ -94,7 +96,9 @@ extension MacCadMCP {
             weights and clamped expanded knotsU, knotsV (default open uniform). depth is offset opposite
             the local normal. Set zebra to 3D or Plan for analytic reflection values (contour at 0.5).
             Trim within 0–1. Set pole.patch=1 for component XYZ deltaMM and optional
-            weight. insertKnot splits locally on U or V. projectMM projects a point array onto the trimmed
+            weight. insertKnot splits locally on U or V. extend continues an untrimmed NURBS edge
+            (uStart, uEnd, vStart, vEnd) by fraction 0.001–1 of its terminal knot span. Old geometry
+            is retained in a renormalized domain. projectMM projects a point array onto the trimmed
             front. intersect returns sampled intersection edges with another NURBS surface feature ID.
             join creates a new snapshot from this feature's high U rim to another's low U rim, same
             V basis. Choose stitch for matching tangent rims, tangent or curvature for a bridge over a
@@ -121,7 +125,7 @@ extension MacCadMCP {
             contains one grid per patch, U fastest. Sampled peaks and join scans use 1-based indices.
             """, ["revision":integer, "design":design, "featureID":string, "preview":boolean,
                   "wing":wing,"clearWing":boolean,"pole":pole,"sculpt":sculpt,"map":choice(SurfaceDesign.Field.allCases.map(\.rawValue)),"intervals":integer,
-                  "zebra":choice(["3D","Plan"]),"insertKnot":knot,"join":join,"projectMM":points,"intersect":string,
+                  "zebra":choice(["3D","Plan"]),"insertKnot":knot,"extend":extend,"join":join,"projectMM":points,"intersect":string,
                   "atV":number,"atU":number,"steps":integer,"subdivide":choice(["U","V"])], requiring:["revision"])
     }()
 
@@ -163,6 +167,14 @@ extension MacCadMCP {
             }
             let result=try edit.design.joined(to:other(join.featureID),using:join.kind,reach:join.reach ?? 0.4)
             edit=SurfaceEdit(design:result)
+        }
+        struct ExtensionRequest:Decodable {
+            let edge:SurfaceDesign.Edge
+            let fraction:Double
+        }
+        let extend:ExtensionRequest? = try args.optional("extend")
+        if let extend {
+            edit.design=try edit.design.extending(extend.edge,fraction:extend.fraction)
         }
         struct Knot:Decodable { let axis:String; let value:Double }
         let knot:Knot? = try args.optional("insertKnot")
@@ -233,7 +245,7 @@ extension MacCadMCP {
             return try edit.design.zebraGrid(intervals:72,plan:view=="Plan").bands
         }
         let body: EvaluatedBody
-        if join == nil && knot == nil && design == nil && subdivide == nil && brush == nil && wing == nil && !clear && pole == nil {
+        if join == nil && extend == nil && knot == nil && design == nil && subdivide == nil && brush == nil && wing == nil && !clear && pole == nil {
             guard let existing = doc.part.versions.first(where: { $0.key.featureId == edit.id })?.value else {
                 throw MCPFailure("The Surface is unavailable.")
             }
@@ -286,6 +298,8 @@ struct SurfaceEditor: View {
     @State private var storedPanel: SurfaceDesign?
     @State private var storedCage: SurfaceDesign?
     @State private var knot = 0.5
+    @State private var edge = SurfaceDesign.Edge.uEnd
+    @State private var fraction = 0.25
     @State private var reference: CADID?
     @State private var reach = 0.4
     @State private var project = SIMD3<Double>(45,30,40)
@@ -407,6 +421,21 @@ struct SurfaceEditor: View {
                         Button("+ V") {insertKnot(false)}
                     }
                     Text("A knot adds control points without reshaping the wall.").font(.caption).foregroundStyle(.secondary)
+                    Divider()
+                    HStack {
+                        Picker("Extend",selection:$edge) {
+                            Text("U start").tag(SurfaceDesign.Edge.uStart)
+                            Text("U end").tag(SurfaceDesign.Edge.uEnd)
+                            Text("V start").tag(SurfaceDesign.Edge.vStart)
+                            Text("V end").tag(SurfaceDesign.Edge.vEnd)
+                        }
+                        field("Span fraction",$fraction).frame(width:60)
+                        Button("Grow") {
+                            do {item.design=try item.design.extending(edge,fraction:fraction)}
+                            catch {message=error.localizedDescription}
+                        }
+                    }
+                    Text("Enter a fraction of the end span, up to 1.").font(.caption).foregroundStyle(.secondary)
                     Divider()
                     nurbsQueries
                 }.padding(.trailing,6)

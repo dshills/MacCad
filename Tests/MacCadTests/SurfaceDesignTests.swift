@@ -392,3 +392,39 @@ extension SurfaceDesignTests {
         XCTAssertTrue(pattern.bands.flatMap{$0}.allSatisfy{(0...1).contains($0)})
     }
 }
+
+extension SurfaceDesignTests {
+    func testContinueRationalSpanAtEitherEndAndRejectWeightCollapse() async throws {
+        var panel=quarter
+        panel.cage=try XCTUnwrap(quarter.cage).inserting(0.3,alongU:true)
+        for edge in SurfaceDesign.Edge.allCases {
+            let extended=try panel.extending(edge,fraction:0.5)
+            let start=edge == .uStart || edge == .vStart
+            let uAxis=edge == .uStart || edge == .uEnd
+            let growth=0.5*(uAxis ? (start ? 0.3:0.7):1)
+            func mapped(_ t:Double) -> Double { (t+(start ? growth:0))/(1+growth) }
+            for u in [0.0,0.14,0.3,0.68,1] {
+                for v in [0.0,0.32,1.0] {
+                    let a=try panel.probe(atU:u,atV:v)
+                    let b=try extended.probe(atU:uAxis ? mapped(u):u,atV:uAxis ? v:mapped(v))
+                    XCTAssertEqual(simd_distance(a.positionMM,b.positionMM),0,accuracy:1e-9)
+                    XCTAssertEqual(simd_distance(a.normal,b.normal),0,accuracy:1e-9)
+                }
+            }
+            let outer=try extended.probe(atU:uAxis ? (start ? 0:1):0.5,atV:uAxis ? 0.5:(start ? 0:1))
+            XCTAssertEqual(hypot(outer.positionMM.x,outer.positionMM.y),20,accuracy:1e-8)
+            if uAxis { XCTAssertLessThan(start ? outer.positionMM.y:outer.positionMM.x,0) }
+            else { XCTAssertEqual(outer.positionMM.z,start ? -25:75,accuracy:1e-8) }
+            let solid=try await geometry.surfaceDesign(extended,id:CADID())
+            let properties=try await geometry.properties(of:solid)
+            XCTAssertGreaterThan(properties.volume,950*Double.pi)
+        }
+        panel.trimU=[0.15,1]
+        XCTAssertThrowsError(try panel.extending(.uStart,fraction:0.5))
+        let cropped=try panel.extending(.uEnd,fraction:0.5)
+        XCTAssertEqual(cropped.trimU.x,0.15/1.35,accuracy:1e-10)
+        var singular=quarter
+        singular.cage?.weights=[1,1,1,1,0.1,0.1]
+        XCTAssertThrowsError(try singular.extending(.uEnd,fraction:1))
+    }
+}

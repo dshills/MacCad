@@ -1127,3 +1127,64 @@ extension SurfaceDesign {
         return (points,bands)
     }
 }
+
+extension SurfaceDesign {
+    public enum Edge:String, Codable, CaseIterable, Sendable {
+        case uStart,uEnd,vStart,vEnd
+    }
+
+    /// Continue the terminal polynomial span, then return to a 0...1 domain.
+    /// In the de Boor triangle the diagonal point of row r is the blossom with
+    /// r copies of the new endpoint. These are the new clamped controls.
+    /// Work in homogeneous space, reversing the axis to extend a start rim.
+    public func extending(_ edge:Edge, fraction:Double) throws -> Self {
+        var c=try requireCage()
+        let u=edge == .uStart || edge == .uEnd
+        let start=edge == .uStart || edge == .vStart
+        let trim=u ? trimU:trimV
+        guard (0.001...1).contains(fraction), start ? trim.x==0 : trim.y==1 else {
+            throw SketchError.invalid("Use an untrimmed edge and 0.001–1 of its adjacent knot span.")
+        }
+        let n=u ? c.columns:c.rows, lines=u ? c.rows:c.columns
+        let degree=u ? c.degreeU:c.degreeV
+        let knots=c.knots(alongU:u)
+        func radius(_ index:Int) -> Double {
+            start ? knots[knots.count-1-index] : 1-knots[index]
+        }
+        let extra=fraction*radius(n-1)
+        let base=n-degree-1
+        for line in 0..<lines {
+            func index(_ i:Int) -> Int {
+                let station=start ? n-1-i:i
+                return u ? station*lines+line : line*n+station
+            }
+            var row=(base..<n).map { i -> SIMD4<Double> in
+                let k=index(i)
+                return SIMD4(c.poles[k],1)*(c.weights?[k] ?? 1)
+            }
+            for r in 1...degree {
+                for j in stride(from:degree,through:r,by:-1) {
+                    let t=extra/radius(base+j)
+                    row[j] += (row[j]-row[j-1])*t
+                }
+                let a=row[r], k=index(base+r)
+                guard (0.0001...10000).contains(a.w) else {
+                    throw SketchError.invalid("This extension exceeds the positive weight range. Reduce the fraction.")
+                }
+                c.poles[k]=Point(a.x,a.y,a.z)/a.w
+                c.weights?[k]=a.w
+            }
+        }
+        func normalize(_ t:Double) -> Double {
+            (t+(start ? extra:0))/(1+extra)
+        }
+        let next=knots.map { $0==0 || $0==1 ? $0:normalize($0) }
+        let visible=start ? SIMD2(0,normalize(trim.y)):SIMD2(normalize(trim.x),1)
+        var result=self
+        if u {c.knotsU=next; result.trimU=visible}
+        else {c.knotsV=next; result.trimV=visible}
+        result.cage=c
+        try result.validate()
+        return result
+    }
+}
