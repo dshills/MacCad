@@ -1128,7 +1128,7 @@ struct WorkspaceView: View {
                 } else {
                     Menu("Sketch", systemImage: "square.and.pencil") {
                         Button("Pick Sketch Plane", action: document.chooseSketchPlane)
-                        Button("Wrap on Cylinder…") { document.wrapEditor = document.wrapSelection }.disabled(document.wrapSelection == nil)
+                        Button("Wrap on Cylinder or Cone…") { document.wrapEditor = document.wrapSelection }.disabled(document.wrapSelection == nil)
                         Button("Engrave Text…") { document.beginEngraving() }.disabled(!document.canSketchOnFace)
                         Button("Sketch on Face") { document.beginSketch(onFace: true) }.disabled(!document.canSketchOnFace)
                         Divider()

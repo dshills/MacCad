@@ -6,6 +6,52 @@ import MacCadSketch
 @testable import MacCadCore
 
 final class WrapTests: XCTestCase {
+    @MainActor func testConicalPatternKeepsNormalDepthAndRegistrationThroughEdits() async throws {
+        let history = makeHistory()
+        let disk = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20))]))
+        let taper = atan(0.25)
+        let cone = Feature(.extrude(.init(distance: 16, draftAngle: taper)), inputs: [.profile(disk.id)])
+        try await append([disk, cone], to: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        let stock = try doc.firstBody(), mesh = stock.scene.mesh
+        let key = try XCTUnwrap(mesh.conicalFaceKeys.first.flatMap { mesh.faceReferences[$0] })
+        var mark = WrapEdit(version: stock.version, key: key, source: .loops,
+                            loops: [[[1,2],[5,2],[5,4],[1,4]]], angle: 0, offset: 2, depth: 0.5)
+        mark.layout.scale = 1.5
+        mark.layout.alignment = .center
+        mark.layout.mirrored = true
+        mark.layout.normalDepth = true
+        mark.layout.zeroReference = .y
+        mark.layout.copies = 3
+        let applied = try await mark.run(in: doc, revision: doc.part.package.manifest.revision, preview: false)
+        let r = 20 - (8.0 + 2) * tan(taper)
+        XCTAssertEqual(applied.change, 3 * 18 * 0.5 * (1 + 0.25 * cos(taper) / r), accuracy: 0.0001)
+        let file = try temporaryFolder().appendingPathComponent("Crown.maccad")
+        try await NativePackage.save(doc.part.package, to: file)
+        let restored = try await history.prepareOpen(NativePackage.open(file))
+        var edit = try XCTUnwrap(WrapEdit.existing(mark.id, in: restored))
+        XCTAssertEqual(edit.layout, mark.layout)
+        edit.layout.copies = 1
+        edit.layout.normalDepth = false
+        edit.raised = false
+        let cut = try await edit.run(in: doc, revision: doc.part.package.manifest.revision, preview: false)
+        XCTAssertEqual(cut.change, -18 * 0.5 * cos(taper) * (1 - 0.25 / r), accuracy: 0.0001)
+        doc.undo()
+        await doc.waitUntilIdle()
+        XCTAssertEqual(WrapEdit.existing(mark.id, in: doc.part)?.layout, mark.layout)
+        XCTAssertEqual(try doc.firstBody().scene.properties.volume, stock.scene.properties.volume + applied.change, accuracy: 0.0001)
+        let before = doc.part.package.manifest
+        edit.layout.copies = 36
+        do {
+            _ = try await edit.run(in: doc, revision: before.revision, preview: true)
+            XCTFail("The copies overlap.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("overlap"), error.localizedDescription)
+            XCTAssertEqual(before, doc.part.package.manifest)
+        }
+    }
+
     @MainActor func testLetteringPreviewAndOverhangingEditAreNonmutating() async throws {
         let history = makeHistory()
         let disk = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20))]))

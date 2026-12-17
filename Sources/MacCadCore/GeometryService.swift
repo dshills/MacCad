@@ -2579,10 +2579,14 @@ public final class GeometryService: Sendable {
             try id.description.withCString { seed in
                 try self.makeSolid {
                     if let relief = parameters.relief {
+                        let layout = relief.layout ?? .init()
                         let lengths = relief.loops.map { UInt32($0.count) }
-                        let points = relief.loops.joined().map { MCGPoint2(x: $0.x, y: $0.y) }
+                        let points = relief.positioned.joined().map { MCGPoint2(x: $0.x, y: $0.y) }
+                        let options = MCGWrapLayout(zeroReference: layout.zeroReference.axis,
+                                                    reverseAxis: layout.reverseAxis ? 1 : 0,
+                                                    normalDepth: layout.normalDepth ? 1 : 0, copies: Int32(layout.copies))
                         return mcg_wrap(solid.pointer, reference, points, points.count, lengths, lengths.count,
-                                        relief.angle, relief.offset, relief.rotation, relief.depth, seed, $0)
+                                        relief.angle, relief.offset, relief.rotation, relief.depth, options, seed, $0)
                     }
                     if parameters.operation == .remove {
                         let output = $0

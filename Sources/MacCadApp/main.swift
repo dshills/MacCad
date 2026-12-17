@@ -1666,7 +1666,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Product Configurations…", #selector(editProductConfigurations), ""),
                   ("New Sketch", #selector(newSketch), ""), ("3D Sketch…", #selector(sketch3D), ""),
                   ("Spatial Sweep & Loft…", #selector(spatialLoft), ""), ("Surface…", #selector(makeSurface), ""), ("Engrave Text…", #selector(engraveText), ""),
-                  ("Wrap on Cylinder…", #selector(wrapOnCylinder), ""),
+                  ("Wrap on Cylinder or Cone…", #selector(wrapOnCylinder), ""),
                   ("Edit Faces…", #selector(editLocalFace), ""), nil], to: modeling)
         for (index, kind) in ModelCommand.Kind.allCases.enumerated() {
             add(kind.rawValue + "…", #selector(model(_:)), tag: index, to: modeling)

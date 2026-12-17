@@ -2,9 +2,27 @@ import Foundation
 import MacCadSketch
 import simd
 
-/// Coordinates are millimetres on the developed cylinder. Text keeps its flattened
+/// Coordinates are millimetres at the anchor on the round wall. Text keeps its flattened
 /// glyph outlines so a file can rebuild even on a Mac without the original font.
 public struct WrappedRelief: Codable, Equatable, Sendable {
+    public struct Layout: Codable, Equatable, Sendable {
+        public enum Reference: String, Codable, CaseIterable, Sendable {
+            case automatic, x, y, z
+            var axis: Int32 {
+                switch self { case .automatic: 0; case .x: 1; case .y: 2; case .z: 3 }
+            }
+        }
+        public enum Alignment: String, Codable, CaseIterable, Sendable {
+            case origin, left, center, right
+        }
+        public var zeroReference = Reference.automatic
+        public var alignment = Alignment.origin
+        public var mirrored = false, reverseAxis = false, normalDepth = false
+        public var copies = 1
+        public var scale = 1.0
+        public init() {}
+    }
+    public var layout: Layout?
     public var loops: [[Point2]]
     public var label: EngravingLabel?
     public var angle, offset, rotation, depth: Double
@@ -19,8 +37,29 @@ public struct WrappedRelief: Codable, Equatable, Sendable {
         self.depth = depth
     }
 
+    // Preserve the original unscaled outlines for repeated edits and replay.
+    var positioned: [[Point2]] {
+        guard let layout else { return loops }
+        let scale = Point2(layout.mirrored ? -layout.scale : layout.scale, layout.scale)
+        let scaled = loops.map { $0.map { $0 * scale } }
+        guard layout.alignment != .origin else { return scaled }
+        let points = scaled.joined()
+        guard var low = points.first else { return scaled }
+        var high = low
+        for point in points { low = simd_min(low, point); high = simd_max(high, point) }
+        var anchor = (low + high) * 0.5
+        if layout.alignment == .left { anchor.x = low.x }
+        if layout.alignment == .right { anchor.x = high.x }
+        return scaled.map { $0.map { $0 - anchor } }
+    }
+
     public func validate() throws {
         try label?.validate()
+        if let layout {
+            guard (0.001...1000).contains(layout.scale), (1...120).contains(layout.copies) else {
+                throw SketchError.invalid("Use a scale of 0.001–1,000 and 1–120 copies.")
+            }
+        }
         guard abs(angle) <= 360, abs(rotation) <= 360, abs(offset) <= 100_000,
               (0.001...1000).contains(abs(depth)) else {
             throw SketchError.invalid("Use angles within ±360°, a finite axial offset and 0.001–1000 mm relief.")

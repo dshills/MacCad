@@ -15565,22 +15565,20 @@ MCGStatus mcg_local_face(const MCGShape *target, const char *key, double distanc
 
 MCGStatus mcg_wrap(const MCGShape *target, const char *key, const MCGPoint2 *points, size_t pointCount,
                    const uint32_t *lengths, size_t loopCount, double angle, double offset, double rotation,
-                   double depth, const char *seed, MCGShape **out) {
+                   double depth, MCGWrapLayout layout, const char *seed, MCGShape **out) {
     if (!out || !target || !key || !seed) { return status(MCG_INVALID_INPUT, "Select a face on a solid."); }
     *out = nullptr;
     return guarded([&] {
-        ThreadWall wall;
-        if (resolveThreadWall(target, key, wall).code != MCG_OK || wall.internal) {
-            return status(MCG_UNSUPPORTED_TOPOLOGY, "Wrap needs an uninterrupted outside cylinder bounded by two complete circular rims.", MCG_INPUT_SUPPORT);
+        const auto *source = resolve(target, TopAbs_FACE, key);
+        const auto faces = mapShapes(target->solid, TopAbs_FACE);
+        const auto index = source ? faces.FindIndex(*source) : 0;
+        if (!index) {
+            return status(MCG_REFERENCE_ERROR, "Reselect the cylindrical or conical wall for Wrap.", MCG_INPUT_SUPPORT);
         }
-        gp_Dir axis(wall.cylinder.Axis().Direction());
-        if ((std::abs(axis.Z()) > 1e-8 ? axis.Z() : std::abs(axis.Y()) > 1e-8 ? axis.Y() : axis.X()) < 0) { axis.Reverse(); }
-        const gp_Dir zero = std::abs(axis.X()) > 0.999 ? gp_Dir(0, 1, 0) : gp_Dir(1, 0, 0);
-        const gp_Ax3 frame(gp_Pnt((wall.centers[0].XYZ() + wall.centers[1].XYZ()) * 0.5), axis, zero);
         ShapeMap tools;
         double delta = 0;
-        if (auto check = wrapTools(frame, wall.cylinder.Radius(), wall.length, points, pointCount, lengths,
-                                   loopCount, angle, offset, rotation, depth, tools, delta); check.code != MCG_OK) { return check; }
+        if (auto check = wrapTools(TopoDS::Face(faces(index)), points, pointCount, lengths, loopCount,
+                                   angle, offset, rotation, depth, layout, tools, delta); check.code != MCG_OK) { return check; }
         MCGProperties before{};
         if (auto check = oneValidSolid(target->solid, before); check.code != MCG_OK) { return check; }
         const auto apply = [&](auto &op) {
