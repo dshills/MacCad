@@ -434,7 +434,9 @@ Try the other operations on the [Siena espresso diffuser](../Examples/README.md#
 - **Move Face** extends or trims a planar footprint along its normal, keeping openings in that face. A move that runs into another feature partway through the travel can fail. Try a smaller offset.
 - **Replace Face** links a planar face to the plane of another. Select the face to change, then Shift-click the guide face on this solid or another. Choose **Replace Face** in **Model**. Set the offset to zero to match the plane, or enter a signed distance along the guide’s outward normal. The guide can tilt, but the offset plane must lie entirely to one side of the selected footprint and cannot be perpendicular to it. Both faces use their authored positions.
 - **Delete and Heal** extends neighboring faces to remove a fillet, pocket or group of holes. Shift-click up to 32 faces on one solid, including the complete blend or the pocket walls and floor. Choose the face edit in **Model** and select **Delete and Heal** when offered. Preview first. If any face cannot be removed or the result is no longer one valid solid, the edit fails without changing the design.
-- **Heal Hole** fills one uninterrupted cylindrical through-hole between flat mouths spanning the stock. For more complex repairs, select all affected faces and try **Delete and Heal**.
+- **Heal Hole** fills one uninterrupted cylindrical through-hole between flat mouths spanning the stock. For a blind or stepped bore, select one complete cylindrical wall, choose **Delete and Heal** and enable **Include connected bore steps and flat bottom**. MacCad follows concentric walls across flat annular shoulders and stores the selected faces in history. Select intersecting walls or blends manually.
+
+Import [Counterbore.step](../Examples/exchange/Counterbore.step). Select either cylindrical wall and preview a connected repair. Expect three faces and an increase of **678.584 mm³**. Apply. The plate is now **60 × 40 × 12 mm**, with a volume of **28,800 mm³**.
 
 Try a new shaft size or machine a different seating angle directly on the imported stock in [Ferrara](../Examples/README.md#261-ferrara-angle-fixture).
 
