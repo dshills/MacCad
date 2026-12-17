@@ -263,6 +263,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var displayedDatums: [ViewportDatum] = [], displayedPathPlane: ViewportPlaneGuide?
     private var displayedReferenceRepairOverlay: ViewportReferenceRepairOverlay?
     private var sketches: [ViewportSketch] = []
+    private var spatialRoutes: [SceneDocument.SpatialRoute] = []
     private(set) var sketchPaths: [ViewportSketchPath] = []
     private(set) var sketchPathUploadCount = 0
     private var sketchPatternLayout: SketchPatternLayout?, extrusionGuides: [ViewportSketch] = []
@@ -682,15 +683,16 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                                 increasedContrast: increasedContrast, light: light, presets: visiblePresets,
                                                 sources: parts.map { ($0.id, $0.scene.mesh) },
                                                 interactionColors: interactionColors)
+                spatialRoutes = exploded ? [] : document.viewportSpatialRoutes
                 sketches = exploded ? [] : document.viewportSketches; sketchProjection = nil
                 try updateSketchPaths(for: document)
                 displayedBodies = parts
                 renderingFailed = false
                 setAccessibilityValue(!meshes.isEmpty ? (exploded ? "Exploded view displayed" : "Solid displayed")
-                                      : sketches.isEmpty ? "Empty" : "Sketch displayed")
+                                      : sketches.isEmpty && spatialRoutes.isEmpty ? "Empty" : "Sketch displayed")
             } catch {
                 try? renderer.setMesh(nil); try? renderer.setSketchPaths([])
-                sketches = []; sketchPaths = []; meshSources = []; displayedBodies = []; renderingFailed = true
+                sketches = []; spatialRoutes = []; sketchPaths = []; meshSources = []; displayedBodies = []; renderingFailed = true
                 setAccessibilityValue(error.localizedDescription)
             }
             displayedGeneration = document.viewportGeneration
@@ -954,7 +956,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         guard bounds.width > 0, bounds.height > 0, drawableSize.width > 0, drawableSize.height > 0 else { return }
         let camera = document.camera, size = bounds.size
         let aspect = Float(drawableSize.width / drawableSize.height), comparesBlueprint = blueprintSplit != nil
-        let hasLayout = sketchPatternLayout != nil || !extrusionGuides.isEmpty
+        let hasLayout = sketchPatternLayout != nil || !extrusionGuides.isEmpty || !spatialRoutes.isEmpty
         if let previous = sketchProjection {
             let sameViewport = size == previous.size && aspect == previous.aspect && comparesBlueprint == previous.comparesBlueprint
             if sameViewport && camera == previous.camera { return }
@@ -967,9 +969,19 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         }
         let projection = ViewportSketchProjection(camera: camera, size: size, aspect: aspect, comparesBlueprint: comparesBlueprint,
                                                   reusingOrthographicPaths: !hasLayout)
-        let paths = sketches.map { $0.tessellated(in: projection) }
+        var paths = sketches.map { $0.tessellated(in: projection) }
         let layout = (sketchPatternLayout?.outlines(in: projection) ?? []) + extrusionGuides.map { $0.tessellated(in: projection) }
         var selectedPath = document.viewportSweepPath
+        // Reproject the station diamonds at constant screen size while orbiting.
+        // Keep their samples in the same pick path as the route itself.
+        for route in spatialRoutes {
+            var spans = [route.samples]
+            if document.selectedFeature == route.reference.profile {
+                spans += route.stations.compactMap { projection.pointMarker(at: $0) }
+                selectedPath.insert(route.reference)
+            }
+            paths.append(.init(reference: route.reference, spans: spans))
+        }
         if let segment = document.viewportPathPlaneSegment { selectedPath.insert(segment) }
         selectedPath.formUnion(document.viewportSketchProjections.map(\.reference))
         let diagnostic = document.viewportProfileDiagnostic

@@ -3209,6 +3209,34 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    struct SpatialRoute {
+        let reference: ViewportSketchPath.Reference
+        let samples: [SIMD3<Double>]
+        let stations: [SIMD3<Double>]
+    }
+
+    /// Show all standalone routes, but only the selected route through a finished solid.
+    var viewportSpatialRoutes: [SpatialRoute] {
+        guard !showsSketchCanvas, !isShowingSketchSolidPreview, sketchProjectionVisit == nil,
+              !isShowingExplodedView, effectiveStudioSettings == nil, faceRepair == nil,
+              !showsBodyIsolation || showsComponentIsolation else { return [] }
+        let displayed = displayPart, manifest = displayed.package.manifest
+        let standalone = displayed.active.isEmpty
+        guard standalone || selectedFeature != nil else { return [] }
+        return manifest.features.compactMap { feature in
+            let id = feature.id
+            guard standalone || id == selectedFeature, case .spatial(.path(let path)) = feature.parameters,
+                  displayed.states[id] == .valid, componentIsVisible(feature.componentID),
+                  !showsComponentIsolation || bodyIsolation?.scope == .component(feature.componentID),
+                  let samples = try? path.samples(subdivisions: 40),
+                  let stations = try? path.solved() else { return nil }
+            let pose = manifest.componentPlacement(feature.componentID).rigidPose
+            let transform = componentViewport.map { $0.pose.inverse.composed(with: pose) } ?? pose
+            return SpatialRoute(reference: .init(profile: id, entity: id, isAxis: false),
+                                samples: samples.map(transform.point), stations: stations.map(transform.point))
+        }
+    }
+
     var viewportSketches: [ViewportSketch] {
         if sketchProjectionVisit != nil || isShowingSketchSolidPreview { return [] }
         let draft = inspectingSolidDuringSketch && confirmation == nil ? sketch : nil
@@ -4688,6 +4716,10 @@ final class SceneDocument: ObservableObject {
             if let section { section.includeVisibleExtrema(of: points, relativeTo: mesh.origin, closed: closed) { include($0) } }
             else { for point in points { include(mesh.worldPoint(point)) } }
         }
+        mutating func include(_ route: SpatialRoute, in section: ViewportSection?) {
+            if let section { section.includeVisibleExtrema(of: route.samples, relativeTo: .zero) { include($0) } }
+            else { for point in route.samples { include(point) } }
+        }
         mutating func include(face: UInt32, of mesh: DisplayMesh, in section: ViewportSection?) {
             for (triangle, key) in mesh.faceKeys.enumerated() where key == face {
                 let first = triangle * 3
@@ -4757,7 +4789,8 @@ final class SceneDocument: ObservableObject {
             return
         }
         let bodies = visibleGeometry, section = bodies.isEmpty ? nil : solidViewport?.fittingSection, caps = fittingCaps
-        if let size = solidViewport?.bounds.size, bodies.count > 1, section == nil,
+        let routes = viewportSpatialRoutes
+        if let size = solidViewport?.bounds.size, bodies.count > 1, section == nil, routes.isEmpty,
            viewportSection == nil, blueprintSplit == nil, effectiveStudioSettings == nil,
            (openingNativeFile || !editing || editingGear != nil), viewportSketches.isEmpty {
             frameAssembly(bodies, in: size)
@@ -4765,6 +4798,7 @@ final class SceneDocument: ObservableObject {
         }
         for body in bodies { bounds.include(body, in: section, caps: caps[body.version] ?? []) }
         if let scene = legacyViewportScene { bounds.include(scene.properties) }
+        for route in routes { bounds.include(route, in: section) }
         for sketch in viewportSketches + viewportExtrusionStartGuide + viewportExtrusionEndGuides + viewportRevolveEndGuides {
             for point in sketch.extentPoints(in: section) { bounds.include(point) }
         }
@@ -4844,11 +4878,20 @@ final class SceneDocument: ObservableObject {
         Dictionary(grouping: solidViewport?.fittingSectionSurfaces ?? [], by: \.body)
     }
 
+    private func selectedRouteBounds(in section: ViewportSection?, picks: [Pick]) -> ViewBounds? {
+        guard picks.isEmpty, let selectedFeature, case .spatial(.path)? = selectedRecord?.parameters,
+              let route = viewportSpatialRoutes.first(where: { $0.reference.profile == selectedFeature }) else { return nil }
+        var bounds = ViewBounds()
+        bounds.include(route, in: section)
+        return bounds
+    }
+
     var canFitSelection: Bool {
         guard !isShowingExplodedView else { return false }
         if showsSketchCanvas { return sketchSelectionBounds != nil }
         guard !isChoosingSketchPlane else { return false }
         let picks = viewportSubshapePicks
+        if let route = selectedRouteBounds(in: solidViewport?.fittingSection, picks: picks) { return route.minimum != nil }
         if let section = solidViewport?.fittingSection { return hasSelectionBounds(in: section, picks: picks) }
         return !bodiesForFitSelection(picks: picks).isEmpty || !sketchesForFitSelection(picks: picks).isEmpty
     }
@@ -4938,7 +4981,8 @@ final class SceneDocument: ObservableObject {
     }
 
     private func fitSelection(_ picks: [Pick]) {
-        let bounds = selectionBounds(in: solidViewport?.fittingSection, picks: picks)
+        let section = solidViewport?.fittingSection
+        let bounds = selectedRouteBounds(in: section, picks: picks) ?? selectionBounds(in: section, picks: picks)
         guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
         stopCameraTurn(); camera.fit(minimum: minimum, maximum: maximum)
     }
@@ -13904,7 +13948,8 @@ final class SceneDocument: ObservableObject {
                 else { setCommandProfile(id) }
             }
         } else {
-            guard !reference.isAxis, authoringPart.sketches[id] != nil, authoringPart.sketchVisible(id) else { return }
+            let planar = authoringPart.sketches[id] != nil && authoringPart.sketchVisible(id)
+            guard !reference.isAxis, planar || viewportSpatialRoutes.contains(where: { $0.reference == reference }) else { return }
             if additive && selectedFeature == id { selectedFeature = nil } else { selectFeature(id) }
         }
     }
@@ -14980,7 +15025,7 @@ final class SceneDocument: ObservableObject {
             }
         } else { picks = [] }
         viewportGeneration = UUID()
-        if wasEmpty && (!part.visibleBodies.isEmpty || !part.sketches.isEmpty) { fit() }
+        if wasEmpty && (!part.visibleBodies.isEmpty || !part.sketches.isEmpty || !viewportSpatialRoutes.isEmpty) { fit() }
         scheduleRecovery()
     }
 
