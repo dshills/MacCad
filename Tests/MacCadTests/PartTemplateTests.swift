@@ -339,3 +339,41 @@ final class PartTemplateTests: XCTestCase {
         }
     }
 }
+
+extension PartTemplateTests {
+    @MainActor func testMCPNumericBoundsAndStructuredReplyMatchText() async throws {
+        typealias Object = MCPServer.Object
+        let tool = MCPServer.Tool("check", "Check", [
+            "side": ["type": "integer", "enum": [-1, 1]] as Object,
+            "count": ["type": "integer", "minimum": 1, "maximum": 4] as Object,
+            "density": MacCadMCP.densitySchema
+        ])
+        XCTAssertTrue(tool.accepts(["side": -1, "count": 4, "density": 0.01]))
+        for fields: Object in [["side": 0], ["side": true], ["count": 0], ["count": 5], ["density": 0]] {
+            XCTAssertFalse(tool.accepts(fields))
+        }
+        for version in ["2025-11-25", "2024-11-05"] {
+            let id = "☀️ \"quoted\"\n}\\"
+            let value: Object = ["key": [id, "a/b"], "nothing": NSNull(), "numbers": [1, 2, -3]]
+            var encoded = value
+            encoded["key"] = try MCPServer.EncodedMember([id, "a/b"])
+            let server = MCPServer(tools: [tool]) { _, _ in .init(value: encoded, pngs: [Data([0, 255])]) }
+            func send(_ method: String, params: Object, notify: Bool = false) async throws -> Data? {
+                var request: Object = ["jsonrpc": "2.0", "method": method, "params": params]
+                if !notify { request["id"] = id }
+                return await server.respond(to: try JSONSerialization.data(withJSONObject: request))
+            }
+            _ = try await send("initialize", params: ["protocolVersion": version])
+            _ = try await send("notifications/initialized", params: [:], notify: true)
+            let response = try await send("tools/call", params: ["name": "check"])
+            let frame = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(response)) as? Object)
+            XCTAssertEqual(frame["id"] as? String, id)
+            let result = try XCTUnwrap(frame["result"] as? Object)
+            let parts = try XCTUnwrap(result["content"] as? [[String: String]])
+            let text = try XCTUnwrap(parts.first?["text"])
+            XCTAssertEqual(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? NSDictionary, value as NSDictionary)
+            XCTAssertEqual(parts.last?["data"], "AP8=")
+            XCTAssertEqual(result["structuredContent"] as? NSDictionary, version == "2025-11-25" ? value as NSDictionary : nil)
+        }
+    }
+}

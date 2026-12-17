@@ -625,7 +625,7 @@ struct MacCadMCP {
                 return ["id": feature.id.description, "state": state?.title ?? "Unavailable",
                         "message": state?.message.map { $0 as Any } ?? NSNull()]
             }
-            return try ["document": summary(window), "manifest": json(doc.part.package.manifest), "featureStates": features,
+            return try ["document": summary(window), "manifest": MCPServer.EncodedMember(doc.part.package.manifest), "featureStates": features,
                         "groupMoveRestrictedIDs": doc.part.bodyGroupMoveRestrictedIDs.sorted().map(\.description)]
         case "maccad_compare_feature":
             let comparison = try await compareFeature(args, in: doc.part)

@@ -11,9 +11,34 @@ struct MCPFailure: LocalizedError {
 final class MCPServer {
     typealias Object = [String: Any]
 
+    /// A typed top-level member such as a complete model. Keep its bytes intact
+    /// instead of decoding to Foundation containers just to serialize them again.
+    struct EncodedMember {
+        fileprivate let bytes: Data
+        init<T: Encodable>(_ value: T) throws {
+            bytes = try JSONEncoder().encode(value)
+        }
+    }
+
     struct ToolResult {
         let value: Object
         let pngs: [Data]
+
+        func serialized() throws -> Data {
+            let encoded = value.compactMapValues { $0 as? EncodedMember }
+            guard !encoded.isEmpty else { return try JSONSerialization.data(withJSONObject: value) }
+            let fields = value.filter { encoded[$0.key] == nil }
+            var data = try JSONSerialization.data(withJSONObject: fields)
+            data.removeLast() // Reopen the object to append the typed members.
+            for (key, member) in encoded {
+                if data.count > 1 { data.append(0x2C) }
+                data.append(try JSONEncoder().encode(key))
+                data.append(0x3A)
+                data.append(member.bytes)
+            }
+            data.append(0x7D)
+            return data
+        }
     }
 
     struct Tool {
@@ -73,8 +98,14 @@ final class MCPServer {
             guard let number = value as? NSNumber else { return false }
             if CFGetTypeID(number) == CFBooleanGetTypeID() { return types.contains("boolean") }
             let numeric = number.doubleValue
-            guard numeric.isFinite, numeric >= (schema["minimum"] as? Double ?? -.infinity),
-                  numeric <= (schema["maximum"] as? Double ?? .infinity) else { return false }
+            // Schemas are native Swift dictionaries. Both Int and Double are
+            // valid bounds, and numeric enums must not accept boolean 0/1.
+            guard numeric.isFinite else { return false }
+            if let cases = schema["enum"] as? [NSNumber], !cases.contains(number) { return false }
+            if let min = schema["minimum"] as? NSNumber, numeric < min.doubleValue { return false }
+            if let max = schema["maximum"] as? NSNumber, numeric > max.doubleValue { return false }
+            if let min = schema["exclusiveMinimum"] as? NSNumber, numeric <= min.doubleValue { return false }
+            if let max = schema["exclusiveMaximum"] as? NSNumber, numeric >= max.doubleValue { return false }
             return types.contains("number") || (types.contains("integer") && numeric == numeric.rounded())
         }
     }
@@ -208,14 +239,26 @@ final class MCPServer {
             }
             do {
                 let response = try await invoke(name, arguments)
-                let data = try JSONSerialization.data(withJSONObject: response.value)
+                let data = try response.serialized()
                 var content = [["type": "text", "text": String(decoding: data, as: UTF8.self)]]
                 for png in response.pngs {
                     content.append(["type": "image", "mimeType": "image/png", "data": png.base64EncodedString()])
                 }
-                var payload: Object = ["content": content]
-                if structuredOutput { payload["structuredContent"] = response.value }
-                return result(payload, id: id)
+                // The text and structured forms must contain the very same object.
+                // Encode large assemblies once, then embed the validated bytes. Only
+                // constant delimiters are literal; Foundation escapes the ID and text.
+                let header = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id])
+                var frame = Data()
+                frame.reserveCapacity(header.count + 64 + data.count * (structuredOutput ? 2 : 1))
+                frame.append(header.dropLast())
+                frame.append(contentsOf: #","result":{"content":"#.utf8)
+                frame.append(try JSONSerialization.data(withJSONObject: content))
+                if structuredOutput {
+                    frame.append(contentsOf: #","structuredContent":"#.utf8)
+                    frame.append(data)
+                }
+                frame.append(contentsOf: "}}".utf8)
+                return frame
             } catch {
                 return result(["content": [["type": "text", "text": error.localizedDescription]], "isError": true], id: id)
             }
