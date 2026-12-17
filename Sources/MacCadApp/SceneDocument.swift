@@ -8961,6 +8961,8 @@ final class SceneDocument: ObservableObject {
 
     @Published var localFaceEditor: LocalFaceEdit?
     @Published var meshInspection: MeshInspection?
+    @Published var surfaceEditor: SurfaceEdit?
+    @Published var spatialEditor: SpatialEdit?
     @Published var wrapEditor: WrapEdit?
     @Published var engravingEditor: Engraving?
     var planarSupport: Pick? {
@@ -9715,6 +9717,8 @@ final class SceneDocument: ObservableObject {
 
     func editSelected() {
         guard let feature = selectedRecord, !editing else { return }
+        if let edit = SurfaceEdit.existing(feature.id, in: part) { surfaceEditor = edit; return }
+        if let edit = SpatialEdit.existing(feature) { spatialEditor = edit; return }
         if let edit = WrapEdit.existing(feature.id, in: part), part.blockedInput(for: feature.id) == nil { wrapEditor = edit; return }
         if let edit = selectedLocalEdit, part.blockedInput(for: feature.id) == nil {
             localFaceEditor = edit
@@ -9907,6 +9911,7 @@ final class SceneDocument: ObservableObject {
             var draft = editor(.gearRack)
             draft.loadGearRack(parameters, unit: unit)
             return ready(draft)
+        case .spatial: return nil
         case .helicalCoil(let parameters):
             var draft = editor(.helicalCoil)
             draft.loadHelicalCoil(parameters, unit: unit)

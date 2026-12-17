@@ -1772,6 +1772,11 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 guard validUpdate(feature.outputs, try feature.validatedDraftInputs().target) else { throw invalidRoles() }
             case .thread:
                 guard validUpdate(feature.outputs, try feature.validatedThreadInputs().target) else { throw invalidRoles() }
+            case .spatial(let p):
+                try p.validate(inputs: feature.inputs)
+                if case .path = p {
+                    guard feature.outputs.isEmpty else { throw invalidRoles() }
+                } else if !validGeneratedOutput(feature) { throw invalidRoles() }
             case .sheetMetal, .spurGear, .gearRack, .helicalCoil, .leadScrew:
                 guard feature.inputs.isEmpty, validGeneratedOutput(feature) else { throw invalidRoles() }
             case .socketHeadFastener(let parameters):

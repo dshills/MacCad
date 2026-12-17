@@ -1702,6 +1702,10 @@ public struct PartEvaluator: Sendable {
             try await publishGeneratedBody(geometry.spurGear(parameters, id: feature.id), feature, index, &result)
         case .gearRack(let parameters):
             try await publishGeneratedBody(geometry.gearRack(parameters, id: feature.id), feature, index, &result)
+        case .spatial(.path(let sketch)):
+            _ = try sketch.samples()
+        case .spatial(.surface(let design)):
+            try await publishGeneratedBody(geometry.surfaceDesign(design, id: feature.id), feature, index, &result)
         case .helicalCoil(let parameters):
             try await publishGeneratedBody(geometry.helicalCoil(parameters, id: feature.id), feature, index, &result)
         case .leadScrew(let parameters):
@@ -2740,6 +2744,8 @@ extension Feature {
         case .sheetMetal: .sheetMetal
         case .spurGear: .spurGear
         case .gearRack: .gearRack
+        case .spatial(.path): .sketch
+        case .spatial: .loft
         case .helicalCoil: .helicalCoil
         case .socketHeadFastener: .socketHeadFastener
         case .leadScrew: .leadScrew; case .matchingNut: .matchingNut

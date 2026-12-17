@@ -83,7 +83,7 @@ struct NativeInsertionSketches {
                 multipleTargets: hole.multipleTargets, sketchDirection: hole.sketchDirection).preservingLegacyPlacement(from: hole))
         // Loft's stations and projected/path-normal sketch links are represented by FeatureInput.
         // The importer remaps import occurrences and their immutable payload paths separately.
-        case .loft, .hollowLoft, .loftOnBody, .thread, .sheetMetal, .spurGear, .gearRack, .helicalCoil, .socketHeadFastener, .leadScrew, .matchingNut,
+        case .loft, .hollowLoft, .loftOnBody, .thread, .sheetMetal, .spurGear, .gearRack, .spatial, .helicalCoil, .socketHeadFastener, .leadScrew, .matchingNut,
              .boolean, .fillet, .chamfer, .shell, .draft, .localFace, .variableFillet,
              .twoDistanceChamfer, .distanceAngleChamfer, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit,
              .bodyInstance, .fittedPart, .importSTEP, .repeatFeature:

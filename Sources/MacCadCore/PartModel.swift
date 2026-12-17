@@ -2911,6 +2911,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case spurGear(SpurGearParameters)
         case gearRack(GearRackParameters)
         case helicalCoil(HelicalCoilParameters)
+        case spatial(SpatialFeature)
         case socketHeadFastener(SocketHeadFastenerParameters)
         case leadScrew(LeadScrewParameters), matchingNut(MatchingNutParameters)
         case loft, hollowLoft(wallThickness: Double), loftOnBody(LoftOnBodyParameters), sweep(SweepParameters)
@@ -2933,6 +2934,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .sheetMetal: Feature.sheetMetalOutputKey(for: id)
             case .spurGear: Feature.spurGearOutputKey(for: id)
             case .gearRack: Feature.gearRackOutputKey(for: id)
+            case .spatial: "spatial/\(id)"
             case .helicalCoil: Feature.helicalCoilOutputKey(for: id)
             case .socketHeadFastener: Feature.socketHeadFastenerOutputKey(for: id)
             case .leadScrew: Feature.leadScrewOutputKey(for: id)
@@ -2949,6 +2951,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .sheetMetal: "Sheet Metal"
             case .spurGear: "Spur Gear"
             case .gearRack: "Gear Rack"
+            case .spatial(let value): value.title
             case .helicalCoil: "Helical Coil"
             case .socketHeadFastener: "Socket Head Fastener Blank"
             case .leadScrew: "Lead Screw"; case .matchingNut: "Matching Nut"
@@ -3495,6 +3498,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "sheetMetal": parameters = .sheetMetal(try object.get("parameters"))
         case "spurGear": parameters = .spurGear(try object.get("parameters"))
         case "gearRack": parameters = .gearRack(try object.get("parameters"))
+        case "spatial": parameters = .spatial(try object.get("parameters"))
         case "helicalCoil": parameters = .helicalCoil(try object.get("parameters"))
         case "socketHeadFastener": parameters = .socketHeadFastener(try object.get("parameters"))
         case "leadScrew": parameters = .leadScrew(try object.get("parameters"))
@@ -3595,6 +3599,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .sheetMetal(let p): try encodePayload("sheetMetal", p)
         case .spurGear(let p): try encodePayload("spurGear", p)
         case .gearRack(let p): try encodePayload("gearRack", p)
+        case .spatial(let p): try encodePayload("spatial", p)
         case .helicalCoil(let p): try encodePayload("helicalCoil", p)
         case .socketHeadFastener(let p): try encodePayload("socketHeadFastener", p)
         case .leadScrew(let p): try encodePayload("leadScrew", p)

@@ -646,7 +646,7 @@ public struct NativePartInsertion: Sendable {
         let identity = String(segments[1])
         let replacement: CADID?
         switch segments[0] {
-        case "loft", "sweep", "fit", "sheet-metal", "spur-gear", "gear-rack", "helical-coil", "socket-head-fastener", "lead-screw", "matching-nut":
+        case "loft", "sweep", "fit", "sheet-metal", "spur-gear", "gear-rack", "spatial", "helical-coil", "socket-head-fastener", "lead-screw", "matching-nut":
             replacement = featureIDs.first { $0.key.description == identity }?.value
         case "target", "instance", "mirror", "split", "pattern": replacement = bodyIDs.first { $0.key.description == identity }?.value
         default: return key

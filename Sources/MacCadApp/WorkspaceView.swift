@@ -659,6 +659,8 @@ struct WorkspaceView: View {
         }
         .sheet(item: $document.meshInspection) { MeshReferencePanel(request: $0) }
         .sheet(item: $document.localFaceEditor) { LocalFaceEditor(document: document, item: $0) }
+        .sheet(item: $document.surfaceEditor) { SurfaceEditor(document: document, item: $0) }
+        .sheet(item: $document.spatialEditor) { SpatialEditor(document: document, edit: $0) }
         .sheet(item: $document.wrapEditor) { WrapEditor(document: document, item: $0) }
         .sheet(item: $document.engravingEditor) { item in EngravingSheet(document: document, item: item) }
         .sheet(isPresented: $document.commandSearch, onDismiss: openRequestedPartCommand) { CommandSearch(document: document) }
@@ -2506,6 +2508,9 @@ struct WorkspaceView: View {
                     .init("Left End X", .length(p.leftEnd)),
                     .init("Right End X", .length(p.rightEnd)),
                     .init("Overall Height", .length(p.overallHeight))]
+        case .spatial(.path(let p)):
+            return [.init("Stations", .text(String(p.stations.count))), .init("Interpolation", .text(p.smooth ? "Smooth" : "Linear"))]
+        case .spatial(let p): return [.init("Shape", .text(p.title))]
         case .helicalCoil(let p):
             let section = ModelCommand.CoilSection(p)
             let hollow = p.wallThickness != nil, tapered = p.endMeanDiameter != nil

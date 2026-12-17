@@ -3779,7 +3779,7 @@ public final class GeometryService: Sendable {
         }
     }
 
-    private func runSolid(_ make: @escaping @Sendable (UnsafeMutablePointer<OpaquePointer?>) -> MCGStatus) async throws -> Solid {
+    func runSolid(_ make: @escaping @Sendable (UnsafeMutablePointer<OpaquePointer?>) -> MCGStatus) async throws -> Solid {
         try await run { try self.makeSolid(make) }
     }
 

@@ -2900,6 +2900,8 @@ extension Feature.Parameters {
         case .leadScrew: "screw"
         case .spurGear: "gearshape"
         case .gearRack: "arrow.left.and.right"
+        case .spatial(.path): "point.3.connected.trianglepath.dotted"
+        case .spatial: "square.3.layers.3d"
         case .helicalCoil: "tornado"
         case .matchingNut: "nut"
         case .sheetMetal: "angle"
