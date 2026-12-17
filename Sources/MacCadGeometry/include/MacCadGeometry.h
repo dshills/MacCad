@@ -403,6 +403,10 @@ MCGStatus mcg_replace_face(const MCGShape *target, const char *key, const MCGSha
                            double offset, const char *seed, MCGShape **out);
 MCGStatus mcg_local_face(const MCGShape *target, const char *key, double distance, int heal,
                          const char *seed, MCGShape **out);
+// Signed radial relief on a developed cylinder. Angles in degrees.
+MCGStatus mcg_wrap(const MCGShape *target, const char *key, const MCGPoint2 *points, size_t pointCount,
+                   const uint32_t *lengths, size_t loopCount, double angle, double offset, double rotation,
+                   double depth, const char *seed, MCGShape **out);
 MCGStatus mcg_draft_faces(const MCGShape *target, const char *neutralKey, const char *const *wallKeys,
                          size_t count, double angle, const char *seed, MCGShape **out);
 MCGStatus mcg_cut(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);

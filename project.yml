@@ -33,6 +33,7 @@ targets:
         OTHER_LDFLAGS:
           - -lTKPrim
           - -lTKBO
+          - -lTKBool
           - -lTKFillet
           - -lTKOffset
           - -lTKMesh

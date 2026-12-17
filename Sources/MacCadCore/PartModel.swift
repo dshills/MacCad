@@ -1379,20 +1379,27 @@ extension ShellParameters {
 
 public struct LocalFaceParameters: Codable, Equatable, Sendable {
     public enum Operation: String, Codable, Sendable {
-        case move, heal, remove, replace
+        case move, heal, remove, replace, wrap
         public var title: String {
             switch self {
             case .move: "Move Face"
             case .heal: "Heal Hole"
             case .remove: "Delete and Heal"
             case .replace: "Replace Face"
+            case .wrap: "Wrap"
             }
         }
     }
+    public let relief: WrappedRelief?
     public let operation: Operation
     public let distance: Double?
-    public init(operation: Operation, distance: Double? = nil) throws {
+    public init(operation: Operation, distance: Double? = nil, relief: WrappedRelief? = nil) throws {
+        guard operation == .wrap || relief == nil else { throw SketchError.invalid("Only Wrap accepts a relief.") }
+        self.relief = relief
         switch operation {
+        case .wrap:
+            guard let relief, distance == nil else { throw SketchError.invalid("Wrap requires a relief and no face offset.") }
+            try relief.validate()
         case .move:
             guard let distance, (0.001...100_000).contains(abs(distance)) else {
                 throw ModelInputError("Enter a signed move of 0.001 to 100,000 mm.", fields: .amount)
@@ -1408,8 +1415,8 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
         self.distance = distance
     }
     public init(from decoder: Decoder) throws {
-        let input = try decoder.wireContainer(requiring: ["operation", "distance"])
-        try self.init(operation: input.get("operation"), distance: input.getPresent("distance"))
+        let input = try decoder.wireContainer(requiring: ["operation", "distance", "relief"])
+        try self.init(operation: input.get("operation"), distance: input.getPresent("distance"), relief: input.getPresent("relief"))
     }
 }
 
@@ -3367,6 +3374,9 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
               case .target(let version) = inputs[0], case .face(let owner, let key) = inputs[1],
               owner == version, key.isProvenanceKey else {
             throw GeometryFailure(.invalidInput, "Select a persistent face on the target solid.", fields: .support)
+        }
+        if p.operation == .wrap, inputs.count == 3, case .profile = inputs[2], p.relief?.label == nil {
+            return (version, key, [], nil)
         }
         if p.operation == .replace {
             guard inputs.count == 3, case .face(let source, let plane) = inputs[2],

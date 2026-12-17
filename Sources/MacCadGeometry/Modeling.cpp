@@ -15563,6 +15563,44 @@ MCGStatus mcg_local_face(const MCGShape *target, const char *key, double distanc
     });
 }
 
+MCGStatus mcg_wrap(const MCGShape *target, const char *key, const MCGPoint2 *points, size_t pointCount,
+                   const uint32_t *lengths, size_t loopCount, double angle, double offset, double rotation,
+                   double depth, const char *seed, MCGShape **out) {
+    if (!out || !target || !key || !seed) { return status(MCG_INVALID_INPUT, "Select a face on a solid."); }
+    *out = nullptr;
+    return guarded([&] {
+        ThreadWall wall;
+        if (resolveThreadWall(target, key, wall).code != MCG_OK || wall.internal) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "Wrap needs an uninterrupted outside cylinder bounded by two complete circular rims.", MCG_INPUT_SUPPORT);
+        }
+        gp_Dir axis(wall.cylinder.Axis().Direction());
+        if ((std::abs(axis.Z()) > 1e-8 ? axis.Z() : std::abs(axis.Y()) > 1e-8 ? axis.Y() : axis.X()) < 0) { axis.Reverse(); }
+        const gp_Dir zero = std::abs(axis.X()) > 0.999 ? gp_Dir(0, 1, 0) : gp_Dir(1, 0, 0);
+        const gp_Ax3 frame(gp_Pnt((wall.centers[0].XYZ() + wall.centers[1].XYZ()) * 0.5), axis, zero);
+        ShapeMap tools;
+        double delta = 0;
+        if (auto check = wrapTools(frame, wall.cylinder.Radius(), wall.length, points, pointCount, lengths,
+                                   loopCount, angle, offset, rotation, depth, tools, delta); check.code != MCG_OK) { return check; }
+        MCGProperties before{};
+        if (auto check = oneValidSolid(target->solid, before); check.code != MCG_OK) { return check; }
+        const auto apply = [&](auto &op) {
+            MCGProperties after{};
+            if (!runBoolean(op, target->solid, makeCompound(tools), true)
+                || oneValidSolid(op.Shape(), after).code != MCG_OK || (after.volume - before.volume) * depth <= 0
+                || std::abs(after.volume - before.volume - delta) > std::max(1e-6, std::abs(delta) * 1e-4)) {
+                return status(MCG_INVALID_SHAPE, "Wrap could not keep the full relief on the wall. Reduce depth or move the outline away from openings.");
+            }
+            auto result = makeResultShape(soleSolid(op.Shape()), target->bodyKey);
+            mapHistory(*result, op, {target});
+            *out = result.release();
+            return status();
+        };
+        if (depth > 0) { BRepAlgoAPI_Fuse op; return apply(op); }
+        BRepAlgoAPI_Cut op;
+        return apply(op);
+    });
+}
+
 MCGStatus mcg_planar_face_centroid(const MCGShape *shape, const char *key, MCGPlane *out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A plane output is required."); }
     *out = {};

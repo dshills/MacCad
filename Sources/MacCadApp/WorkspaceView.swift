@@ -659,6 +659,7 @@ struct WorkspaceView: View {
         }
         .sheet(item: $document.meshInspection) { MeshReferencePanel(request: $0) }
         .sheet(item: $document.localFaceEditor) { LocalFaceEditor(document: document, item: $0) }
+        .sheet(item: $document.wrapEditor) { WrapEditor(document: document, item: $0) }
         .sheet(item: $document.engravingEditor) { item in EngravingSheet(document: document, item: item) }
         .sheet(isPresented: $document.commandSearch, onDismiss: openRequestedPartCommand) { CommandSearch(document: document) }
         .sheet(item: $bodyGroupMoveRequest, onDismiss: previewBodyGroupMove) { request in
@@ -1122,6 +1123,7 @@ struct WorkspaceView: View {
                 } else {
                     Menu("Sketch", systemImage: "square.and.pencil") {
                         Button("Pick Sketch Plane", action: document.chooseSketchPlane)
+                        Button("Wrap on Cylinder…") { document.wrapEditor = document.wrapSelection }.disabled(document.wrapSelection == nil)
                         Button("Engrave Text…") { document.beginEngraving() }.disabled(!document.canSketchOnFace)
                         Button("Sketch on Face") { document.beginSketch(onFace: true) }.disabled(!document.canSketchOnFace)
                         Divider()
@@ -2608,6 +2610,7 @@ struct WorkspaceView: View {
             return values
         case .boolean(let op, let keep): return [.init("Operation", .text(op.title)), .init("Keep Tools", .text(keep ? "On" : "Off"))]
         case .localFace(let p):
+            if let r = p.relief { return [.init("Relief", .length(r.depth))] }
             if p.operation == .remove { return [.init("Faces removed", .text(String(feature.inputs.count - 1)))] }
             if p.operation == .replace { return [.init("Plane offset", .length(p.distance ?? 0))] }
             return p.distance.map { [.init("Face offset", .length($0))] } ?? [.init("Repair", .text("Through-hole"))]

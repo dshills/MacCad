@@ -1432,6 +1432,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func showAllBodies() { current?.sceneDocument.setAllBodiesVisible(true) }
     @objc private func hideAllBodies() { current?.sceneDocument.setAllBodiesVisible(false) }
     @objc private func toggleTangentEdges() { current?.sceneDocument.toggleTangentEdges() }
+    @objc private func wrapOnCylinder() { if let doc = current?.sceneDocument { doc.wrapEditor = doc.wrapSelection } }
     @objc private func engraveText() { current?.sceneDocument.beginEngraving() }
     @objc private func newSketch() { if let doc = current?.sceneDocument { doc.beginSketch(plane: doc.sketchDatum) } }
 
@@ -1517,6 +1518,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(exportViewportPNG): return doc?.canExportImage(.viewport) == true && current?.window?.attachedSheet == nil
         case #selector(exportSelectedPartPNG): return doc?.canExportImage(.selectedPart) == true && current?.window?.attachedSheet == nil
         case #selector(exportSketchPNG): return doc?.canExportImage(.sketch) == true && current?.window?.attachedSheet == nil
+        case #selector(wrapOnCylinder): return doc?.wrapSelection != nil
         case #selector(engraveText): return doc?.canStartFeature == true && (doc?.canSketchOnFace == true || doc?.selectedEngraving != nil)
         case #selector(exportStudioPNG): return doc?.canExportImage(.studio) == true && current?.window?.attachedSheet == nil
         case #selector(toggleFocusMode):
@@ -1658,6 +1660,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Modeling Workflows…", #selector(showModelingWorkflows), ""),
                   ("Product Configurations…", #selector(editProductConfigurations), ""),
                   ("New Sketch", #selector(newSketch), ""), ("Engrave Text…", #selector(engraveText), ""),
+                  ("Wrap on Cylinder…", #selector(wrapOnCylinder), ""),
                   ("Edit Faces…", #selector(editLocalFace), ""), nil], to: modeling)
         for (index, kind) in ModelCommand.Kind.allCases.enumerated() {
             add(kind.rawValue + "…", #selector(model(_:)), tag: index, to: modeling)

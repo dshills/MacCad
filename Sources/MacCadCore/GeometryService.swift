@@ -2578,6 +2578,12 @@ public final class GeometryService: Sendable {
         try await runWithCString(key) { reference in
             try id.description.withCString { seed in
                 try self.makeSolid {
+                    if let relief = parameters.relief {
+                        let lengths = relief.loops.map { UInt32($0.count) }
+                        let points = relief.loops.joined().map { MCGPoint2(x: $0.x, y: $0.y) }
+                        return mcg_wrap(solid.pointer, reference, points, points.count, lengths, lengths.count,
+                                        relief.angle, relief.offset, relief.rotation, relief.depth, seed, $0)
+                    }
                     if parameters.operation == .remove {
                         let output = $0
                         return Self.withCStrings([key] + additional) { keys in

@@ -1646,8 +1646,16 @@ public struct PartEvaluator: Sendable {
                                                floor: parameters.effectiveFloorThickness, id: feature.id, geometry: geometry)
             }
             try await publishUpdate(solid, of: target.version, feature, index, &result)
-        case .localFace(let parameters):
+        case .localFace(let saved):
             let input = try feature.validatedLocalFaceInputs(), target = try result.target(input.target)
+            let parameters: LocalFaceParameters
+            if var relief = saved.relief, case .profile(let id)? = feature.inputs.last {
+                guard let sketch = result.sketches[id] else {
+                    throw GeometryFailure.unavailableInput("The Wrap sketch is unavailable.", producer: id, field: .profile)
+                }
+                relief.loops = try WrappedRelief.outlines(sketch.solution.sketch)
+                parameters = try LocalFaceParameters(operation: .wrap, relief: relief)
+            } else { parameters = saved }
             let reference = try input.reference.map { try result.targetBody($0, role: .support, inputIndex: 2).scene.solid }
             let solid = try await resolvingReference(from: input.target.featureId, role: .support) {
                 try await geometry.localFace(target, key: input.key, parameters: parameters,

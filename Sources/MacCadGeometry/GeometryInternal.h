@@ -144,6 +144,9 @@ void parallelLanes(size_t count, Work work) {
 
 MCGStatus locateVerifiedSolid(const MCGShape &source, const TopLoc_Location &location,
                               MCGShape &placed, MCGProperties &result);
+MCGStatus wrapTools(gp_Ax3 frame, double radius, double length, const MCGPoint2 *points, size_t count,
+                    const uint32_t *lengths, size_t loopCount, double angle, double offset, double rotation,
+                    double depth, ShapeMap &solids, double &volume);
 bool dimension(double value);
 MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double coordinateLimit = kEnvelopeLimit,
                      MCGCode emptyCode = MCG_INVALID_SHAPE, std::optional<double> rigidVolume = std::nullopt);

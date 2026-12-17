@@ -17,7 +17,7 @@ struct LocalFaceEdit: Identifiable {
 
     static func existing(_ id: CADID, in part: PartEvaluation) -> Self? {
         guard let feature = part.package.manifest.features.first(where: { $0.id == id && $0.enabled }),
-              case .localFace(let p) = feature.parameters, let input = try? feature.validatedLocalFaceInputs() else { return nil }
+              case .localFace(let p) = feature.parameters, p.operation != .wrap, let input = try? feature.validatedLocalFaceInputs() else { return nil }
         return Self(id: id, version: input.target, key: input.key, operation: p.operation, editing: true, distance: p.distance,
                     additional: input.additional, reference: input.reference)
     }
@@ -99,7 +99,7 @@ extension MacCadMCP {
             item = found
         } else {
             let operation: LocalFaceParameters.Operation = try args.required("operation")
-            guard (operation == .replace) == (args.values["replacement"] != nil),
+            guard operation != .wrap, (operation == .replace) == (args.values["replacement"] != nil),
                   operation == .remove || args.values["additionalFaces"] == nil else {
                 throw MCPFailure("Only replace requires a replacement face. Only remove accepts additionalFaces.")
             }

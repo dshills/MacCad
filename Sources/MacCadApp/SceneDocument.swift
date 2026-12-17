@@ -8961,6 +8961,7 @@ final class SceneDocument: ObservableObject {
 
     @Published var localFaceEditor: LocalFaceEdit?
     @Published var meshInspection: MeshInspection?
+    @Published var wrapEditor: WrapEdit?
     @Published var engravingEditor: Engraving?
     var planarSupport: Pick? {
         guard picks.count == 1, let pick = picks.first, pick.kind == .face, authoringPart.active[pick.version.bodyId] == pick.version,
@@ -9714,6 +9715,7 @@ final class SceneDocument: ObservableObject {
 
     func editSelected() {
         guard let feature = selectedRecord, !editing else { return }
+        if let edit = WrapEdit.existing(feature.id, in: part), part.blockedInput(for: feature.id) == nil { wrapEditor = edit; return }
         if let edit = selectedLocalEdit, part.blockedInput(for: feature.id) == nil {
             localFaceEditor = edit
             return

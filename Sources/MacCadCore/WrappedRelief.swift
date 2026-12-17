@@ -1,0 +1,58 @@
+import Foundation
+import MacCadSketch
+import simd
+
+/// Coordinates are millimetres on the developed cylinder. Text keeps its flattened
+/// glyph outlines so a file can rebuild even on a Mac without the original font.
+public struct WrappedRelief: Codable, Equatable, Sendable {
+    public var loops: [[Point2]]
+    public var label: EngravingLabel?
+    public var angle, offset, rotation, depth: Double
+
+    public init(loops: [[Point2]], label: EngravingLabel? = nil, angle: Double = -90,
+                offset: Double = 0, rotation: Double = 0, depth: Double = 0.25) {
+        self.loops = loops
+        self.label = label
+        self.angle = angle
+        self.offset = offset
+        self.rotation = rotation
+        self.depth = depth
+    }
+
+    public func validate() throws {
+        try label?.validate()
+        guard abs(angle) <= 360, abs(rotation) <= 360, abs(offset) <= 100_000,
+              (0.001...1000).contains(abs(depth)) else {
+            throw SketchError.invalid("Use angles within ±360°, a finite axial offset and 0.001–1000 mm relief.")
+        }
+        guard (1...128).contains(loops.count), loops.reduce(0, { $0 + $1.count }) <= 1024,
+              loops.allSatisfy({ $0.count >= 3 && $0.allSatisfy { abs($0.x) <= 100_000 && abs($0.y) <= 100_000 } }) else {
+            throw SketchError.invalid("Wrap needs 1–128 closed outlines with at most 1,024 total vertices.")
+        }
+    }
+
+    public static func outlines(_ sketch: SketchDraft) throws -> [[Point2]] {
+        var paths = [[Point2]]()
+        var count = 0
+        for entity in sketch.entities where entity.contributesToProfile {
+            let points = entity.curve.splinePoints(maximumDeviation: 0.015) ?? entity.curve.points
+            count += points.count - 1
+            guard count <= 1024 else { throw SketchError.invalid("Simplify the outline to at most 1,024 segments.") }
+            paths.append(points)
+        }
+        func near(_ a: Point2, _ b: Point2) -> Bool { simd_distance_squared(a, b) < 1e-12 }
+        var result = [[Point2]]()
+        while var path = paths.popLast() {
+            while let end = path.last, !near(path[0], end) {
+                guard let index = paths.firstIndex(where: { near($0[0], end) || near($0.last!, end) }) else {
+                    throw SketchError.invalid("Close the sketch outlines before wrapping them.")
+                }
+                var next = paths.remove(at: index)
+                if !near(next[0], end) { next.reverse() }
+                path.append(contentsOf: next.dropFirst())
+            }
+            result.append(Array(path.dropLast()))
+        }
+        return result
+    }
+}
