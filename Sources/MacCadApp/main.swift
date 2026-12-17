@@ -1405,6 +1405,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             DriveEngineeringView(document: doc) { _ = close() }
         }
     }
+    @objc private func precisionInspection() { current?.sceneDocument.openPrecisionInspection() }
     @objc private func editStructural() { current?.sceneDocument.openStructuralStudy() }
     @objc private func optimizeLoads() { current?.sceneDocument.openLoadOptimization() }
     @objc private func editSuspension() { current?.sceneDocument.openSuspension() }
@@ -1624,6 +1625,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(exportMotionMovie): return doc?.canExportMovie == true
         case #selector(editMechanism): return doc?.canStartFeature == true && doc?.part.active.isEmpty == false
         case #selector(driveEngineering): return doc?.canStartFeature == true
+        case #selector(precisionInspection): return doc?.canStartFeature == true && doc?.part.active.isEmpty == false
         case #selector(editStructural): return doc?.canStartFeature == true && doc?.part.active.isEmpty == false
         case #selector(optimizeLoads): return doc?.canOptimizeLoads == true
         case #selector(editSuspension): return doc?.canStartFeature == true
@@ -1765,6 +1767,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add("Motor Drive…", #selector(editMotor), to: modeling)
         add("Assembly Constraints…", #selector(editMechanism), to: modeling)
         add("Drive Engineering…", #selector(driveEngineering), to: modeling)
+        add("Precision Inspection…", #selector(precisionInspection), to: modeling)
         add("Structural Study…", #selector(editStructural), to: modeling)
         add("Optimize Under Load…", #selector(optimizeLoads), to: modeling)
         add("Suspension Study…", #selector(editSuspension), to: modeling)

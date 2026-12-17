@@ -199,6 +199,9 @@
 		A96186E924CC53AC7E9EB60B /* DriveEngineering.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB349F0DE40037A993975B86 /* DriveEngineering.swift */; };
 		3EE29D3EB3A39BD4951139DD /* DriveEngineeringView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F2831C6A2B6420F2F5777D8 /* DriveEngineeringView.swift */; };
 		9A9A0090AF04B8A33C80E7C8 /* MCPDriveEngineering.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74A9B1E9B1EE47C335165349 /* MCPDriveEngineering.swift */; };
+		9F05724277371C60C35EACEC /* PrecisionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 643FC4A007D58238600CD08B /* PrecisionPanel.swift */; };
+		956BF917144D50BF9344A0C6 /* MCPPrecision.swift in Sources */ = {isa = PBXBuildFile; fileRef = 371834830FFE090ADED670A9 /* MCPPrecision.swift */; };
+		47793774B874D9AA5479032C /* PrecisionInspection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A223F33590306097EA97DE9 /* PrecisionInspection.swift */; };
 		69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */; };
 		6AE1D7E9F3727167EBC9F20F /* SketchAnnotations.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE0E560956063CCB285C03C /* SketchAnnotations.swift */; };
 		6AF787B588440C12D8FF3965 /* CutWorkflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B57A8C742542DE0B35FD6B6C /* CutWorkflowTests.swift */; };
@@ -272,6 +275,7 @@
 		70427730F93DA07EB0429774 /* LearningCenterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D230F484F8B24C087BEAF241 /* LearningCenterTests.swift */; };
 		878588549127DF7BA1EE2183 /* AdvancedGearTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3CBF60331030703DA63DD0F /* AdvancedGearTests.swift */; };
 		431F761E145BD5F19BB90E02 /* DriveEngineeringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80EB461802B12F85228BAF7E /* DriveEngineeringTests.swift */; };
+		D1E8758BAE0B04D7A167CD54 /* PrecisionInspectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20130DA96924814C7D0CBB02 /* PrecisionInspectionTests.swift */; };
 		6EFFD6E9E33F408B92316F14 /* TutorialTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36248757049640418BBED964 /* TutorialTests.swift */; };
 		036FF309462E4583BC325F34 /* InteractiveMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79D69B22E0914202AF2CD0D9 /* InteractiveMotionTests.swift */; };
 		60A38D80021C48B398409959 /* DesignHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */; };
@@ -649,6 +653,9 @@
 		CB349F0DE40037A993975B86 /* DriveEngineering.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveEngineering.swift; sourceTree = "<group>"; };
 		6F2831C6A2B6420F2F5777D8 /* DriveEngineeringView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveEngineeringView.swift; sourceTree = "<group>"; };
 		74A9B1E9B1EE47C335165349 /* MCPDriveEngineering.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPDriveEngineering.swift; sourceTree = "<group>"; };
+		643FC4A007D58238600CD08B /* PrecisionPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrecisionPanel.swift; sourceTree = "<group>"; };
+		371834830FFE090ADED670A9 /* MCPPrecision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPPrecision.swift; sourceTree = "<group>"; };
+		9A223F33590306097EA97DE9 /* PrecisionInspection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrecisionInspection.swift; sourceTree = "<group>"; };
 		176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDocument.swift; sourceTree = "<group>"; };
 		19EEC064F8C7C909971E87EB /* SketchRectangularPattern.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchRectangularPattern.swift; sourceTree = "<group>"; };
 		1B9694E7E58B3A8598A93090 /* PartManifest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartManifest.swift; sourceTree = "<group>"; };
@@ -789,6 +796,7 @@
 		D230F484F8B24C087BEAF241 /* LearningCenterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningCenterTests.swift; sourceTree = "<group>"; };
 		A3CBF60331030703DA63DD0F /* AdvancedGearTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedGearTests.swift; sourceTree = "<group>"; };
 		80EB461802B12F85228BAF7E /* DriveEngineeringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveEngineeringTests.swift; sourceTree = "<group>"; };
+		20130DA96924814C7D0CBB02 /* PrecisionInspectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrecisionInspectionTests.swift; sourceTree = "<group>"; };
 		36248757049640418BBED964 /* TutorialTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TutorialTests.swift; sourceTree = "<group>"; };
 		79D69B22E0914202AF2CD0D9 /* InteractiveMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractiveMotionTests.swift; sourceTree = "<group>"; };
 		1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignHistoryTests.swift; sourceTree = "<group>"; };
@@ -970,6 +978,7 @@
 				3FEA4CC838DEF51D5A158732 /* LearningTourTests.swift */,
 				A3CBF60331030703DA63DD0F /* AdvancedGearTests.swift */,
 				80EB461802B12F85228BAF7E /* DriveEngineeringTests.swift */,
+				20130DA96924814C7D0CBB02 /* PrecisionInspectionTests.swift */,
 				36248757049640418BBED964 /* TutorialTests.swift */,
 				79D69B22E0914202AF2CD0D9 /* InteractiveMotionTests.swift */,
 				1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */,
@@ -1386,6 +1395,9 @@
 				CB349F0DE40037A993975B86 /* DriveEngineering.swift */,
 				6F2831C6A2B6420F2F5777D8 /* DriveEngineeringView.swift */,
 				74A9B1E9B1EE47C335165349 /* MCPDriveEngineering.swift */,
+				643FC4A007D58238600CD08B /* PrecisionPanel.swift */,
+				371834830FFE090ADED670A9 /* MCPPrecision.swift */,
+				9A223F33590306097EA97DE9 /* PrecisionInspection.swift */,
 				176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */,
 				84C1AF1B05C5E2B308542333 /* SectionControls.swift */,
 				84D91FC2A3859B7475E88647 /* ShopDrawingDimensionEditor.swift */,
@@ -1860,6 +1872,9 @@
 				A96186E924CC53AC7E9EB60B /* DriveEngineering.swift in Sources */,
 				3EE29D3EB3A39BD4951139DD /* DriveEngineeringView.swift in Sources */,
 				9A9A0090AF04B8A33C80E7C8 /* MCPDriveEngineering.swift in Sources */,
+				9F05724277371C60C35EACEC /* PrecisionPanel.swift in Sources */,
+				956BF917144D50BF9344A0C6 /* MCPPrecision.swift in Sources */,
+				47793774B874D9AA5479032C /* PrecisionInspection.swift in Sources */,
 				69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */,
 				ED51A3481F77A6B8080E7576 /* SectionControls.swift in Sources */,
 				44D91C3F9DA5F86ACD51CCCA /* ShopDrawingDimensionEditor.swift in Sources */,
@@ -2018,6 +2033,7 @@
 				113D0A8DF8D9B8A2FE769A0A /* LearningTourTests.swift in Sources */,
 				878588549127DF7BA1EE2183 /* AdvancedGearTests.swift in Sources */,
 				431F761E145BD5F19BB90E02 /* DriveEngineeringTests.swift in Sources */,
+				D1E8758BAE0B04D7A167CD54 /* PrecisionInspectionTests.swift in Sources */,
 				6EFFD6E9E33F408B92316F14 /* TutorialTests.swift in Sources */,
 				036FF309462E4583BC325F34 /* InteractiveMotionTests.swift in Sources */,
 				60A38D80021C48B398409959 /* DesignHistoryTests.swift in Sources */,

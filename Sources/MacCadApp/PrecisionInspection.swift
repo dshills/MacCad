@@ -1,0 +1,401 @@
+import Foundation
+import MacCadCore
+import MacCadSketch
+import simd
+
+/// Nominal data always comes from the selected occurrence. Readings are deliberately
+/// separate from the CAD revision, so a model by itself cannot pass an inspection.
+enum PrecisionInspection {
+    typealias Point = SIMD3<Double>
+    enum Control: String, Codable, CaseIterable {
+        case position, perpendicularity, circularRunout, parallelism
+        var title: String { self == .circularRunout ? "Circular runout" : rawValue.capitalized }
+    }
+    enum Condition: String, Codable, CaseIterable {
+        case regardless, hole, shaft
+        var title: String {
+            switch self {
+            case .regardless: "Regardless of size"
+            case .hole: "Hole at MMC"
+            case .shaft: "Shaft at MMC"
+            }
+        }
+    }
+
+    struct Reference: Identifiable, Codable, Sendable {
+        let id: String
+        let ordinal: UInt32
+        let centerMM: Point
+        let direction: Point
+        let diameterMM: Double?
+        var label: String {
+            let p = centerMM
+            let center = String(format: "(%.2f, %.2f, %.2f)", p.x, p.y, p.z)
+            if let d = diameterMM { return "E\(ordinal)  Ø\(String(format: "%.3f", d))  \(center)" }
+            return "F\(ordinal)  \(center)"
+        }
+    }
+
+    struct Catalog: Sendable {
+        let rims: [Reference]
+        let planes: [Reference]
+        init(_ mesh: DisplayMesh) {
+            let circular = Set(mesh.circularEdges.map(\.key))
+            var complete = Set<UInt32>()
+            for edge in mesh.edges where circular.contains(edge.key) {
+                var first: Point?, last: Point?
+                mesh.forEachDisplaySegment(of: edge) { start, end in
+                    if first == nil { first = start }
+                    last = end
+                }
+                if let first, let last, simd_distance(first, last) < 1e-7 { complete.insert(edge.key) }
+            }
+            rims = mesh.circularEdges.compactMap { edge in
+                guard complete.contains(edge.key), let name = mesh.edgeReferences[edge.key] else { return nil }
+                return Reference(id:name, ordinal:edge.key, centerMM:mesh.worldPoint(edge.center),
+                                 direction:edge.normal, diameterMM:edge.radius * 2)
+            }.sorted { $0.ordinal < $1.ordinal }
+            var found = [UInt32:Reference]()
+            for (index, key) in mesh.faceKeys.enumerated() where mesh.planarFaceKeys.contains(key) && found[key] == nil {
+                guard let name = mesh.faceReferences[key] else { continue }
+                let v = mesh.vertices[Int(mesh.indices[index * 3])]
+                found[key] = Reference(id:name, ordinal:key, centerMM:mesh.worldPoint(v.position),
+                                       direction:Point(v.normal), diameterMM:nil)
+            }
+            planes = found.values.sorted { $0.ordinal < $1.ordinal }
+        }
+    }
+
+    struct Frame: Codable, Sendable {
+        let datums: [String]
+        let originMM: Point
+        let x, y, z: Point
+        func coordinates(_ p: Point) -> Point {
+            let d = p - originMM
+            return Point(simd_dot(d,x), simd_dot(d,y), simd_dot(d,z))
+        }
+    }
+
+    /// Three mutually perpendicular datum planes, or a primary bore, shoulder
+    /// plane and clocking rim. The datum order determines the coordinate system.
+    static func frame(_ refs: [Reference], normal: Point) throws -> Frame {
+        if refs.isEmpty {
+            let f = try SketchFrame.planar(origin:.zero, normal:normal, preserving:nil)
+            return Frame(datums:[],originMM:.zero,x:f.xDirection,y:f.yDirection,z:f.normal)
+        }
+        guard refs.count == 3, Set(refs.map(\.id)).count == 3 else {
+            throw MCPFailure("Choose three distinct datum references A, B and C.")
+        }
+        let a = refs[0], b = refs[1], c = refs[2], z = simd_normalize(a.direction)
+        let x, origin: Point
+        if a.diameterMM != nil {
+            guard b.diameterMM == nil, c.diameterMM != nil, abs(simd_dot(z,b.direction)) > 1 - 1e-9 else {
+                throw MCPFailure("For bore A, pick shoulder B normal to its axis and a separate rim C to clock the frame.")
+            }
+            origin = a.centerMM + z * simd_dot(b.centerMM - a.centerMM, b.direction) / simd_dot(z,b.direction)
+            let v = c.centerMM - origin
+            let radial = v - z * simd_dot(z,v)
+            guard simd_length(radial) > 1e-6 else { throw MCPFailure("Choose an off-axis clocking rim C.") }
+            x = simd_normalize(radial)
+        } else {
+            guard b.diameterMM == nil, c.diameterMM == nil,
+                  abs(simd_dot(z,b.direction)) < 1e-7, abs(simd_dot(z,c.direction)) < 1e-7,
+                  abs(simd_dot(b.direction,c.direction)) < 1e-7 else {
+                throw MCPFailure("Choose three perpendicular planes, or use a bore, shoulder and clocking rim.")
+            }
+            x = simd_normalize(b.direction - z * simd_dot(b.direction,z))
+            let y = simd_cross(z,x)
+            let ab = a.centerMM + x * (simd_dot(b.centerMM - a.centerMM,b.direction) / simd_dot(b.direction,x))
+            origin = ab + y * (simd_dot(c.centerMM - ab,c.direction) / simd_dot(c.direction,y))
+        }
+        return Frame(datums:refs.map(\.id),originMM:origin,x:x,y:simd_cross(z,x),z:z)
+    }
+
+    struct Request: Equatable, Codable, Sendable {
+        var control = Control.position
+        var rim: String?
+        var datums: [String] = []
+        var toleranceMM = 0.1
+        var offsetMM: SIMD2<Double>?
+        var farOffsetMM: SIMD2<Double>?
+        var readingsMM: [Double] = []
+        var condition = Condition.regardless
+        var limitsMM: SIMD2<Double>?
+        var measuredDiameterMM: Double?
+    }
+
+    struct Report: Codable, Sendable {
+        let request: Request
+        let frame: Frame
+        let nominalMM: Point
+        let nominalDiameterMM: Double
+        let deviationMM: Double?
+        let bonusMM: Double
+        let sizeOK: Bool?
+        var allowedMM: Double { request.toleranceMM + bonusMM }
+        var status: String {
+            guard let deviationMM else { return "unmeasured" }
+            return deviationMM <= allowedMM + 1e-10 && sizeOK != false ? "pass" : "fail"
+        }
+        var marginMM: Double? { deviationMM.map { allowedMM - $0 } }
+    }
+
+    static func compare(_ input: Request, rim: Reference, frame: Frame) throws -> Report {
+        guard let diameter = rim.diameterMM, (0.000001...1_000).contains(input.toleranceMM),
+              abs(simd_dot(frame.z,rim.direction)) > 1 - 1e-9 else {
+            throw MCPFailure("Choose a rim parallel to the A plane or normal to the A axis, and a positive tolerance up to 1,000 mm.")
+        }
+        let points = [input.offsetMM,input.farOffsetMM].compactMap { $0 }
+        guard points.allSatisfy({ max(abs($0.x),abs($0.y)) <= 1e6 && $0.x.isFinite && $0.y.isFinite }),
+              input.readingsMM.allSatisfy({ abs($0) <= 1e6 }) else {
+            throw MCPFailure("Use finite readings within ±1,000,000 mm.")
+        }
+        let deviation: Double?
+        switch input.control {
+        case .position, .perpendicularity:
+            guard input.readingsMM.isEmpty, input.farOffsetMM == nil || input.offsetMM != nil else {
+                throw MCPFailure("Supply center offsets starting with the near end. Omit indicator readings.")
+            }
+            if input.control == .position { deviation = points.map { simd_length($0) }.max().map { 2 * $0 } }
+            else {
+                guard points.count != 1 else { throw MCPFailure("Perpendicularity needs both end centers.") }
+                deviation = points.count == 2 ? simd_distance(points[0], points[1]) : nil
+            }
+        case .circularRunout, .parallelism:
+            guard points.isEmpty, input.readingsMM.isEmpty || (3...4096).contains(input.readingsMM.count) else {
+                throw MCPFailure("Supply 3–4,096 indicator readings without center offsets.")
+            }
+            if let lo = input.readingsMM.min(), let hi = input.readingsMM.max() { deviation = hi - lo }
+            else { deviation = nil }
+        }
+        var bonus = 0.0
+        var size: Bool?
+        if input.condition != .regardless {
+            guard input.control == .position || input.control == .perpendicularity,
+                  let d = input.measuredDiameterMM, let limits = input.limitsMM, limits.x > 0,
+                  limits.y > limits.x, limits.y <= 1e6, (limits.x...limits.y).contains(diameter),
+                  d > 0, d <= 1e6, deviation != nil else {
+                throw MCPFailure("For MMC, supply two ordered limits containing the nominal diameter, actual size and measured center offsets.")
+            }
+            size = (limits.x...limits.y).contains(d)
+            if size == true { bonus = input.condition == .hole ? d - limits.x : limits.y - d }
+        } else if input.measuredDiameterMM != nil || input.limitsMM != nil {
+            throw MCPFailure("Choose hole or shaft at MMC to use diameter readings and limits.")
+        }
+        return Report(request:input, frame:frame, nominalMM:frame.coordinates(rim.centerMM),
+                      nominalDiameterMM:diameter, deviationMM:deviation, bonusMM:bonus, sizeOK:size)
+    }
+
+    static func evaluate(_ input: Request, scene: SolidScene, geometry: GeometryService) async throws -> Report {
+        let catalog = Catalog(scene.mesh)
+        func exact(_ ref: String) async throws -> Reference {
+            if let rim = catalog.rims.first(where: { $0.id == ref }) {
+                let plane = try await geometry.circularEdgePlane(scene.solid,key:ref,meshOrdinal:rim.ordinal)
+                let diameter = try await geometry.diameter(of:scene.solid,key:ref,source:.edge,meshOrdinal:rim.ordinal)
+                return Reference(id:ref,ordinal:rim.ordinal,centerMM:plane.center,direction:plane.normal,diameterMM:diameter)
+            }
+            guard let face = catalog.planes.first(where:{ $0.id == ref }) else {
+                throw MCPFailure("A reference changed. Refresh the planes and full circular rims in this revision.")
+            }
+            let p = try await geometry.plane(ofFace:ref,on:scene.solid,meshOrdinal:face.ordinal)
+            return Reference(id:ref,ordinal:face.ordinal,centerMM:p.origin,direction:p.normal,diameterMM:nil)
+        }
+        guard let name = input.rim, catalog.rims.contains(where:{ $0.id == name }), !input.datums.contains(name),
+              input.datums.isEmpty || input.datums.count == 3 else {
+            throw MCPFailure("Pick a full circular rim distinct from the three optional datum references.")
+        }
+        var refs = [Reference]()
+        for ref in input.datums { refs.append(try await exact(ref)) }
+        let rim = try await exact(name)
+        return try compare(input,rim:rim,frame:frame(refs,normal:rim.direction))
+    }
+}
+
+/// Sample surface contact points by area. Test a ball end mill and a wider holder
+/// swept out to clearance by translating along the spindle axis. The bounding
+/// hierarchy rejects distant triangles before the capsule/triangle distance test.
+struct CutterAccess: Equatable, Codable, Sendable {
+    typealias P = SIMD3<Double>
+    var diameterMM = 8.0
+    var stickoutMM = 40.0
+    var holderMM = 24.0
+    var maximumTiltDegrees = 90.0
+    var samples = 240
+    var face: String?
+
+    struct Contact: Codable, Sendable {
+        let positionMM: P
+        let normal: P
+        let ordinal: UInt32
+        let direction: P?
+        let mode: String
+    }
+    struct Setup: Codable, Sendable {
+        let direction: P
+        let addedCoverage: Double
+        let cumulativeCoverage: Double
+    }
+    struct Analysis: Sendable {
+        let tool: CutterAccess
+        let surfaceMM2: Double
+        let contacts: [Contact]
+        let setups: [Setup]
+        let indexedCoverage, tiltedCoverage: Double
+        var blockedMM2: Double { surfaceMM2 * (1 - tiltedCoverage) }
+        var recommendation: String {
+            if indexedCoverage == 1 { return "Try indexed machining in the suggested order. Check fixture clearance before cutting." }
+            if tiltedCoverage > indexedCoverage {
+                return tiltedCoverage == 1 ? "Consider 3+2 or five-axis finishing for inclined surfaces." :
+                    "Try five-axis finishing for amber regions. Review red regions with a smaller tool or longer projection."
+            }
+            return "Review obstructed regions. Try a narrower holder, a smaller tool or a split part."
+        }
+    }
+
+    private struct Triangle {
+        let a, b, c: P
+        init(_ mesh: DisplayMesh, _ index: Int) {
+            let i = index * 3
+            a = mesh.vertices[Int(mesh.indices[i])].position
+            b = mesh.vertices[Int(mesh.indices[i + 1])].position
+            c = mesh.vertices[Int(mesh.indices[i + 2])].position
+        }
+        var areaVector: P { simd_cross(b-a,c-a) }
+        var area: Double { simd_length(areaVector) / 2 }
+
+        func intersects(_ from: P, _ to: P, radius: Double) -> Bool {
+            let n = areaVector
+            let n2 = simd_length_squared(n)
+            guard n2 > 1e-30 else { return false }
+            let f = simd_dot(n,from-a), t = simd_dot(n,to-a)
+            let r2 = radius * radius
+            if f * t > 0, min(f*f,t*t) > n2*r2 { return false }
+            // At the nearest point to the supporting plane, the orthogonal
+            // projection lies inside exactly when these edge tests agree.
+            let d = to - from
+            let closest = f == t ? from : from + d * min(1,max(0,f / (f - t)))
+            if simd_dot(simd_cross(b-a,closest-a),n) >= 0,
+               simd_dot(simd_cross(c-b,closest-b),n) >= 0,
+               simd_dot(simd_cross(a-c,closest-c),n) >= 0 { return true }
+            func near(_ start: P, _ end: P) -> Bool {
+                let edge = end-start, w = from-start
+                let dd = simd_dot(d,d), ee = simd_dot(edge,edge), de = simd_dot(d,edge)
+                let wd = simd_dot(w,d), we = simd_dot(w,edge)
+                let denom = dd*ee - de*de
+                func clamp(_ value: Double) -> Double { max(0,min(1,value)) }
+                var u = denom > dd*ee*1e-15 ? clamp((de*we - ee*wd)/denom) : 0
+                let v = clamp((de*u+we)/ee)
+                u = clamp((de*v-wd)/dd)
+                return simd_length_squared(w + d*u - edge*v) < r2
+            }
+            return near(a,b) || near(b,c) || near(c,a)
+        }
+    }
+
+    private func clear(_ mesh: DisplayMesh, from: P, to: P, radius: Double, budget: inout Int) throws -> Bool {
+        guard simd_length_squared(to-from) > 1e-16 else { return true }
+        let rise = P(repeating:radius)
+        let lo = simd_min(from,to) - rise, hi = simd_max(from,to) + rise
+        let planes = [SIMD4<Double>(1,0,0,-lo.x), SIMD4(-1,0,0,hi.x),
+                      SIMD4(0,1,0,-lo.y), SIMD4(0,-1,0,hi.y),
+                      SIMD4(0,0,1,-lo.z), SIMD4(0,0,-1,hi.z)]
+        var hit = false
+        mesh.pickIndex.triangles.forEach(overlapping:planes) { ordinal in
+            guard !hit, budget > 0 else { return }
+            budget -= 1
+            hit = Triangle(mesh,ordinal).intersects(from,to,radius:radius)
+        }
+        guard budget > 0 else { throw MCPFailure("The cutter sweep reached its triangle budget. Choose one face or fewer samples.") }
+        return !hit
+    }
+
+    func analyze(scene: SolidScene) async throws -> Analysis {
+        let task = Task.detached(priority:.userInitiated) { try solve(scene) }
+        return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+    }
+
+    private func solve(_ scene: SolidScene) throws -> Analysis {
+        guard (0.01...1000).contains(diameterMM), (diameterMM...5000).contains(holderMM),
+              (diameterMM...5000).contains(stickoutMM), (24...1200).contains(samples),
+              (0...90).contains(maximumTiltDegrees) else {
+            throw MCPFailure("Use 24–1,200 samples, 0–90° tilt, Ø0.01–1,000 mm and holder diameter and projection between the cutter diameter and 5,000 mm.")
+        }
+        let mesh = scene.mesh
+        let faceKey = face.flatMap { ref in mesh.faceReferences.first { $0.value == ref }?.key }
+        guard face == nil || faceKey != nil else { throw MCPFailure("Choose a current face on this body.") }
+        guard mesh.pickIndex.bounds.intersects([]) else { throw MCPFailure("The selected mesh lacks a clearance index.") }
+        func included(_ i: Int) -> Bool { faceKey == nil || mesh.faceKeys[i] == faceKey }
+        var area = 0.0
+        for i in mesh.faceKeys.indices where included(i) { area += Triangle(mesh,i).area }
+        guard area > 1e-12 else { throw MCPFailure("No sampleable surface on this selection.") }
+        let axes: [P] = [P(0,0,1),P(0,0,-1),P(1,0,0),P(-1,0,0),P(0,1,0),P(0,-1,0)]
+        let radius = diameterMM / 2, holderRadius = holderMM / 2
+        let tilt = maximumTiltDegrees * .pi / 180
+        let minimumDot = max(0.000001,cos(tilt) - 1e-12)
+        let slopeLimit = min(tan(tilt),0.5)
+        let exit = simd_length(scene.properties.maximum - scene.properties.minimum) + diameterMM + holderMM
+        var contacts = [Contact]()
+        var covered = Array(repeating:Set<Int>(), count:axes.count)
+        var cumulative = 0.0, index = 0, budget = 8_000_000
+        for sample in 0..<samples {
+            try Task.checkCancellation()
+            let target = area * (Double(sample) + 0.5) / Double(samples)
+            while index < mesh.faceKeys.count {
+                if included(index) {
+                    let increment = Triangle(mesh,index).area
+                    if cumulative + increment > target { break }
+                    cumulative += increment
+                }
+                index += 1
+            }
+            guard index < mesh.faceKeys.count else { throw MCPFailure("Unable to distribute cutter samples on this mesh.") }
+            let triangle = Triangle(mesh,index)
+            // A deterministic low-discrepancy pair avoids repeatedly probing the
+            // centroid of a large planar triangle.
+            let t = Double(sample+1)
+            let u = sqrt((t*0.754877666).truncatingRemainder(dividingBy:1))
+            let v = (t*0.569840291).truncatingRemainder(dividingBy:1)
+            let point = triangle.a*(1-u) + triangle.b*(u*(1-v)) + triangle.c*(u*v)
+            let orientation = mesh.vertices[Int(mesh.indices[index*3])].normal
+            var normal = simd_normalize(triangle.areaVector)
+            if simd_dot(normal,P(orientation)) < 0 { normal = -normal }
+            let center = point + normal * radius
+            func accessible(_ direction: P) throws -> Bool {
+                // Holder capsule begins with its lower pole at the stickout plane.
+                let start = stickoutMM - radius + holderRadius
+                let end = center + direction * exit
+                guard try clear(mesh,from:center,to:end,radius:radius-1e-7,budget:&budget) else { return false }
+                return start >= exit ? true : try clear(mesh,from:center + direction*start,to:end,radius:holderRadius-1e-7,budget:&budget)
+            }
+            var preferred: P?
+            for (k,axis) in axes.enumerated() where simd_dot(axis,normal) >= minimumDot {
+                if try accessible(axis) {
+                    covered[k].insert(sample)
+                    if preferred == nil || simd_dot(axis,normal) > simd_dot(preferred ?? .zero,normal) { preferred = axis }
+                }
+            }
+            var mode = "indexed"
+            if preferred == nil {
+                mode = "blocked"
+                let tangent = simd_normalize(simd_cross(normal,abs(normal.z) < 0.8 ? axes[0] : axes[2]))
+                let bitangent = simd_cross(normal,tangent)
+                for slope in [P.zero,tangent,-tangent,bitangent,-bitangent] {
+                    let candidate = simd_normalize(normal + slope*slopeLimit)
+                    if try accessible(candidate) { preferred = candidate; mode = "tilted"; break }
+                }
+            }
+            contacts.append(.init(positionMM:mesh.worldPoint(point),normal:normal,ordinal:mesh.faceKeys[index],direction:preferred,mode:mode))
+        }
+        var uncovered = Set(contacts.indices), setups = [Setup]()
+        while let best = covered.indices.max(by: { covered[$0].count < covered[$1].count }), !covered[best].isEmpty {
+            let gain = covered[best].count
+            uncovered.subtract(covered[best])
+            setups.append(.init(direction:axes[best],addedCoverage:Double(gain)/Double(samples),
+                                cumulativeCoverage:Double(samples-uncovered.count)/Double(samples)))
+            for k in covered.indices { covered[k].formIntersection(uncovered) }
+        }
+        let tilted = contacts.filter { $0.direction != nil }.count
+        return Analysis(tool:self,surfaceMM2:area,contacts:contacts,setups:setups,
+                        indexedCoverage:Double(samples-uncovered.count)/Double(samples),tiltedCoverage:Double(tilted)/Double(samples))
+    }
+}
