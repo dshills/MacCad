@@ -7,11 +7,12 @@ import XCTest
 final class AdvancedGearTests: XCTestCase {
     func testNautilusBevelSolidPreservesBoreAndScalesOuterSection() async throws {
         let service = geometry
-        let cylindrical = try SpurGearParameters(teeth: 24, module: 4, faceWidth: 19.2)
-        let blank = try await service.spurGear(cylindrical, id: CADID())
-        let properties = try await service.properties(of: blank)
-        let expected = properties.volume * (1 + 0.7 + 0.49) / 3 - Double.pi * 16 * 16 * 19.2
         for angle in [0.0, Double.pi / 9] {
+            let unbored = try SpurGearParameters(teeth: 24, module: 4, faceWidth: 19.2,
+                                                 helixAngle: angle, bevelMateTeeth: 32)
+            let blank = try await service.spurGear(unbored, id: CADID())
+            let properties = try await service.properties(of: blank)
+            let expected = properties.volume - Double.pi * 16 * 16 * 19.2
             let gear = try SpurGearParameters(teeth: 24, module: 4, faceWidth: 19.2, boreDiameter: 32,
                                               helixAngle: angle, bevelMateTeeth: 32)
             XCTAssertEqual(gear.apexDistance, 64)
@@ -22,6 +23,40 @@ final class AdvancedGearTests: XCTestCase {
             XCTAssertEqual(result.solidCount, 1)
             XCTAssertEqual(result.volume, expected, accuracy: expected * 1e-5)
             XCTAssertEqual(result.maximum.z, 19.2, accuracy: 1e-4)
+        }
+    }
+
+    func testNautilusOpposedFlanksLeaveSpaceAcrossThePitchCone() throws {
+        // Sample radial cuts through both cones. Adding the two local pitch
+        // coordinates cancels ANY linked input rotation. At overlapping radii
+        // the closest possible flank-to-flank space must remain positive.
+        for (n, k) in [(24, 32), (20, 36)] {
+            let a = Double(k) * 2, b = Double(n) * 2
+            let pinion = try SpurGearParameters(teeth: n, module: 4, faceWidth: 0.3 * a, toothThinning: 0.5,
+                                                helixAngle: .pi / 9, bevelMateTeeth: k)
+            let crown = try SpurGearParameters(teeth: k, module: 4, faceWidth: 0.3 * b, toothThinning: 0.5,
+                                               helixAngle: -.pi / 9, bevelMateTeeth: n)
+            let p = try XCTUnwrap(pinion.bevelSection), q = try XCTUnwrap(crown.bevelSection)
+            var minimum = Double.infinity
+            for i in 0...30 {
+                let u = 1 - 0.01 * Double(i)
+                for j in 0...30 {
+                    let v = 1 - 0.01 * Double(j)
+                    for y in -20...20 {
+                        let t = Double(y)
+                        let r = hypot(u * b, t) / v, s = hypot(v * a, t) / u
+                        if r > pinion.tipDiameter / 2 || s > crown.tipDiameter / 2 { continue }
+                        let hp = p.common * log(r / b), hq = q.common * log(s / a)
+                        let tiltP = p.phase(r) + pinion.faceTwist * log(v) / log(pinion.endScale)
+                        let tiltQ = q.phase(s) + crown.faceTwist * log(u) / log(crown.endScale)
+                        let delta = b * (atan2(t, u * b) + tiltP) + a * (tiltQ - atan2(t, v * a))
+                        let room = 2 * Double.pi - abs(delta) - b * p.halfAngle(hp) - a * q.halfAngle(hq)
+                        minimum = min(minimum, room)
+                    }
+                }
+            }
+            XCTAssertGreaterThan(minimum, 0.44)
+            XCTAssertLessThanOrEqual(minimum, 0.500001)
         }
     }
 

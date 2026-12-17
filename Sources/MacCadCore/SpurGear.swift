@@ -138,12 +138,12 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
                                          apexDistance: Double? = nil) -> Double {
         guard pitchDiameter.isFinite, faceWidth.isFinite, pitchDiameter > 0, faceWidth > 0 else { return 0 }
         let span = herringbone ? faceWidth / 2 : faceWidth
-        var diameter = pitchDiameter
         if let apexDistance {
             guard apexDistance > faceWidth else { return 0 }
-            diameter *= (apexDistance - faceWidth / 2) / hypot(apexDistance, pitchDiameter / 2)
+            let sine = pitchDiameter / (2 * hypot(apexDistance, pitchDiameter / 2))
+            return min(helixAngleRange.upperBound, atan2(.pi * sine / 2, -log1p(-faceWidth / apexDistance)))
         }
-        return min(helixAngleRange.upperBound, atan2(.pi * diameter, 4 * span))
+        return min(helixAngleRange.upperBound, atan2(.pi * pitchDiameter, 4 * span))
     }
 
     public static func toothThinningRange(module: Double) -> ClosedRange<Double> {
@@ -179,12 +179,14 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     public var pitchConeAngle: Double? { bevelMateTeeth.map { atan2(Double(teeth), Double($0)) } }
     public var centerTwist: Double {
         if let wormStarts { return faceWidth / (module * Double(wormStarts)) }
-        // Spiral angle on the mean pitch cone, measured from its generator.
-        let meanDiameter = pitchDiameter * ((1 + endScale) / 2)
-        return faceWidth * tan(helixAngle) / (meanDiameter * cos(pitchConeAngle ?? 0))
+        if let cone = pitchConeAngle { return -tan(helixAngle) * log((1 + endScale) / 2) / sin(cone) }
+        return faceWidth * tan(helixAngle) / pitchDiameter
     }
     /// Rotation in radians as the tooth advances from z = 0 to the end face.
-    public var faceTwist: Double { herringbone ? 0 : 2 * centerTwist }
+    public var faceTwist: Double {
+        if let cone = pitchConeAngle { return -tan(helixAngle) * log(endScale) / sin(cone) }
+        return herringbone ? 0 : 2 * centerTwist
+    }
     var spanTwist: Double { herringbone ? centerTwist : faceTwist }
 
     public var isInternal: Bool { rimThickness != nil }
@@ -193,8 +195,14 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     public var profileShiftDistance: Double { module * profileShift }
     private var thicknessAdjustment: Double { 2 * profileShiftDistance * tan(pressureAngleRadians) - toothThinning }
     public var pitchToothThickness: Double { Double.pi * module / 2 + thicknessAdjustment }
-    public var rootDiameter: Double { module * (Double(teeth) + (isInternal ? 2.5 : -2.5) + 2 * profileShift) }
-    public var tipDiameter: Double { module * (Double(teeth) + (isInternal ? -2 : 2) + 2 * profileShift) }
+    public var rootDiameter: Double {
+        if let section = bevelSection { return 2 * section.radius(-1.25 * module) }
+        return module * (Double(teeth) + (isInternal ? 2.5 : -2.5) + 2 * profileShift)
+    }
+    public var tipDiameter: Double {
+        if let section = bevelSection { return 2 * section.radius(module) }
+        return module * (Double(teeth) + (isInternal ? -2 : 2) + 2 * profileShift)
+    }
     public var outsideDiameter: Double { rimThickness.map { rootDiameter + 2 * $0 } ?? tipDiameter }
     public var maximumBoreDiameter: Double { isInternal ? 0 : (hub?.diameter ?? spokes?.innerDiameter ?? rootDiameter * endScale) - 0.2 }
 
@@ -265,20 +273,15 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
             throw ModelInputError("Increase profile shift, increase the pressure angle or add teeth to avoid undercutting the tooth roots.",
                                   fields: profileShift == 0 ? [.gearPressure, .gearTeeth] : [.gearProfileShift, .gearPressure, .gearTeeth])
         }
-        let section = toothSection
-        if isInternal && section.low <= section.base {
-            throw ModelInputError("Increase the pressure angle or add teeth to keep the ring tips above the base circle.",
-                                  fields: .gearPressure, .gearTeeth)
-        }
         let minimum = SketchConstraint.linearDimensionRange.lowerBound
-        if wormStarts == nil && section.base > section.low && section.base - section.low < minimum {
-            throw ModelInputError("Adjust the pressure angle or tooth count to avoid a root extension shorter than 0.001 mm.",
-                                  fields: profileShift == 0 ? [.gearPressure, .gearTeeth] : [.gearProfileShift, .gearPressure, .gearTeeth])
-        }
-        guard wormStarts != nil || (section.high * 2 * section.halfHigh >= minimum &&
-              section.low * (section.pitch - 2 * section.halfLow) >= minimum) else {
-            throw ModelInputError("Adjust the pressure angle or thinning to leave at least 0.001 mm at each tooth tip and root.",
-                                  fields: profileShift == 0 ? [.gearPressure, .gearThinning] : [.gearProfileShift, .gearPressure, .gearThinning])
+        if let bevel = bevelSection {
+            guard bevel.halfAngle(module) * tipDiameter >= minimum,
+                  (Double.pi / Double(teeth) - bevel.halfAngle(-1.25 * module)) * rootDiameter >= minimum else {
+                throw ModelInputError("Adjust the pressure angle or thinning to give the bevel teeth a tip and root gap.",
+                                      fields: .gearPressure, .gearThinning)
+            }
+        } else if wormStarts == nil {
+            try validateInvolute(minimum: minimum)
         }
         if let spokes {
             guard !isInternal else {
@@ -390,6 +393,23 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         if herringbone { try object.encode(true, forKey: "herringbone") }
     }
 
+    private func validateInvolute(minimum: Double) throws {
+        let section = toothSection
+        if isInternal && section.low <= section.base {
+            throw ModelInputError("Increase the pressure angle or add teeth to keep the ring tips above the base circle.",
+                                  fields: .gearPressure, .gearTeeth)
+        }
+        if section.base > section.low && section.base - section.low < minimum {
+            throw ModelInputError("Adjust the pressure angle or tooth count to avoid a root extension shorter than 0.001 mm.",
+                                  fields: profileShift == 0 ? [.gearPressure, .gearTeeth] : [.gearProfileShift, .gearPressure, .gearTeeth])
+        }
+        guard section.high * 2 * section.halfHigh >= minimum &&
+              section.low * (section.pitch - 2 * section.halfLow) >= minimum else {
+            throw ModelInputError("Adjust the pressure angle or thinning to leave at least 0.001 mm at each tooth tip and root.",
+                                  fields: profileShift == 0 ? [.gearPressure, .gearThinning] : [.gearProfileShift, .gearPressure, .gearThinning])
+        }
+    }
+
     private struct ToothSection {
         let pitch, low, high, base, first, middle, last, halfBase, halfLow, halfHigh: Double
     }
@@ -419,6 +439,7 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     /// Walk a counterclockwise involute outline. For a ring this loop cuts the
     /// opening, so the first space is half a pitch past the first tooth.
     func profile(id: CADID) throws -> SketchDraft {
+        if let bevel = bevelSection { return try bevel.profile(id: id, gear: self) }
         if let wormStarts { return wormProfile(id: id, starts: abs(wormStarts)) }
         let section = toothSection
         let pitch = section.pitch, low = section.low, high = section.high, base = section.base

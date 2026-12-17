@@ -102,6 +102,7 @@
 
 #include <algorithm>
 #include <array>
+#include <complex>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -4174,6 +4175,43 @@ void placeGear(const MCGShape &source, const gp_Trsf &transform, MCGShape &resul
     }
 }
 
+// At fractional depth t the complex scale is s^(1+i*lambda) with
+// s=1+(endScale-1)t. This gives a constant spiral angle along the cone.
+// Expand at mid-width, where the normalized radius variation is <= 1/4.
+// Convert to Bernstein form by Horner multiplication by 2t-1.
+std::vector<gp_XY> bevelPoles(double twist, double endScale) {
+    if (twist == 0) {
+        // Keep a degree-six patch so trimmed walls take the same verified
+        // Gaussian integration path after STEP export and reimport.
+        std::vector<gp_XY> result;
+        for (int i = 0; i <= 6; ++i) { result.emplace_back(1 + (endScale - 1) * i / 6, 0); }
+        return result;
+    }
+    using Complex = std::complex<double>;
+    constexpr int degree = 20;
+    const Complex exponent(1, twist / std::log(endScale));
+    const double mid = (1 + endScale) / 2;
+    const double ratio = (endScale - 1) / (2 * mid);
+    std::array<Complex, degree+1> terms{}, poles{};
+    terms[0] = std::pow(mid, exponent);
+    for (int i = 1; i <= degree; ++i) {
+        terms[i] = terms[i-1] * (exponent - double(i - 1)) * (ratio / i);
+    }
+    poles[0] = terms[degree];
+    for (int n = 1; n <= degree; ++n) {
+        for (int i = n; i >= 0; --i) {
+            const Complex right = i == 0 ? Complex{} : double(i) * poles[i-1];
+            poles[i] = terms[degree-n] + (right - double(n-i) * poles[i]) / double(n);
+        }
+    }
+    poles.front() = 1;
+    poles.back() = std::polar(endScale, twist);
+    std::vector<gp_XY> result;
+    result.reserve(poles.size());
+    for (const auto &p : poles) { result.emplace_back(p.real(), p.imag()); }
+    return result;
+}
+
 TopoDS_Face gearWall(const MCGCurve &edge, const std::vector<gp_XY> &rotation, double z0, double z1, double twist, double initial, double scale) {
     if (edge.kind == MCG_CIRCLE) {
         return BRepBuilderAPI_MakeFace(gp_Cylinder(gp_Ax3(), edge.radius), 0, kTwoPi, z0, z1).Face();
@@ -4301,16 +4339,7 @@ static MCGStatus sweptGear(const MCGCurve *curves, size_t count, double width, d
             names.reserve(segments * count);
             faces.reserve(names.capacity() + 2);
             const double delta = worm ? twist / segments : twist;
-            auto poles = gearRotationPoles(delta);
-            if (scale != 1) {
-                // Multiply the rotation polynomial by 1 + (scale-1)t in
-                // Bernstein form. The bore remains cylindrical.
-                const int n = int(poles.size());
-                poles.push_back(poles.back() * scale);
-                for (int i = n-1; i > 0; --i) {
-                    poles[i] = (poles[i] * (n-i) + poles[i-1] * (i * scale)) / n;
-                }
-            }
+            const auto poles = scale == 1 ? gearRotationPoles(delta) : bevelPoles(delta, scale);
             for (int span = 0; span < segments; ++span) {
                 const bool returning = herringbone && span;
                 const double initial = worm ? span * delta : 0;

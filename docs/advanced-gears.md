@@ -1,8 +1,14 @@
 # Right-angle drives
 
-Open **Nautilus** in the [Examples gallery](../Examples/README.md). Follow the input shaft through the upper bevel pair to the planetary stage. The lower bevel pair turns the drive back toward the propeller.
+Open [Nautilus](../Examples/275%20Nautilus%20Azimuth%20Thruster.maccad). Follow the input shaft through the upper bevel pair to the planetary stage. The lower bevel pair turns the drive back toward the propeller.
 
 On a disposable copy, edit **Input pinion**. Under **Teeth**, change **Spiral Angle** from **20°** to **0°** and preview. The teeth straighten toward the same apex. The 96 mm pitch diameter at the large end, 67.2 mm pitch diameter at the small end and 32 mm bore stay fixed. Cancel the preview to keep the pair matched. To keep the change, also straighten **Upper spiral crown** before using the motor.
+
+## Start with a complete pair
+
+Choose **File → New**, then **Model → Right-Angle Drive…**. Pick **Bevel pair**, **Worm set** or **Differential**. The dialog shows the output speed as you change tooth counts or worm starts. With a 24-tooth driver, a 32-tooth wheel and a 30 rpm input, the bevel wheel turns at **−22.5 rpm**.
+
+Choose **Preview Drive**. Check both placements and keep the change to add the gears and a motor together. Each solid has its own editable gear definition in History. A fixed-carrier differential includes two side gears and two spiders. The opposite side gear turns at the negative of the input speed.
 
 ## Build a bevel pair
 
@@ -28,7 +34,7 @@ For a standalone pair, move the pinion with a **90° rotation about Y** followed
 
 Choose **External → Form → Worm**. Set **Diameter Factor** to **18**, **Module** to **2 mm**, **Length** to **24 mm** and **Starts** to **2**. This makes a 36 mm pitch cylinder with two threads and a 12.566 mm lead. Turn on **Left-hand worm** to reverse the hand.
 
-Pair this with an external cylindrical wheel of **24 teeth**, **2 mm** module and **6 mm** width. Match the pressure angle. Set the wheel helix to the arctangent of signed starts divided by diameter factor. Here that is **6.340192°** for right hand or **−6.340192°** for left hand. Offset the perpendicular shaft axes by half the sum of pitch diameters, **42 mm**. Use **Worm wheel** as the driven motor stage. One worm turn advances the wheel by two teeth. A worm accepts one to four starts and up to twelve turns along its length.
+Pair this with an external cylindrical wheel of **24 teeth**, **2 mm** module and **6 mm** width. Match the pressure angle. Set the wheel helix to the arctangent of signed starts divided by diameter factor. Here that is **6.340192°** for right hand or **−6.340192°** for left hand. Offset the perpendicular shaft axes by half the sum of pitch diameters, **42 mm**. Use **Worm wheel** as the driven motor stage. One worm turn advances the wheel by two teeth. A worm accepts one to four starts and up to twelve turns along its length. With a saved motor, pass the two gear body IDs and `oneTooth: true` to `maccad_check_drive` to inspect one pitch.
 
 ## Generate a placed drive through MCP
 
@@ -57,4 +63,6 @@ For one feature or an edit, use `maccad_spur_gear` with `bevelMateTeeth` and opt
 
 ## Check the fit
 
-MacCad builds tapered involute sections with a uniform angular sweep for bevel gears. Worms use an axial trapezoidal tooth section, and their wheels use cylindrical helical teeth. These are layout approximations. The motor computes speed and direction from shaft geometry and counts. It does not certify conjugate contact, a generated enveloping wheel, tooth strength or manufacturing clearance. Check the full motion for interference before using a design in the shop.
+For the saved Nautilus assembly, the native solid clearance check measured **0.310–0.312 mm** on the upper pair and **0.292–0.311 mm** on the lower pair. These ranges cover four samples on each pair, taken at the start and at quarter, half and three-quarter tooth pitches. They describe those poses only.
+
+Bevel teeth use equivalent involute sections on pitch cones. Opposite logarithmic spirals reference the same distance from the shared apex, so the teeth stay in phase across the face. Worms use an axial trapezoidal tooth section, and their wheels use cylindrical helical teeth. These are layout approximations. The motor computes speed and direction from shaft geometry and counts. It does not certify conjugate contact, a generated enveloping wheel, tooth strength or manufacturing clearance. Check the full motion for interference before using a design in the shop.
