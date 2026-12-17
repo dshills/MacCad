@@ -193,3 +193,81 @@ extension SurfaceDesignTests {
         XCTAssertGreaterThan(gaussian.maximum.value,0)
     }
 }
+
+extension SurfaceDesignTests {
+    func testWingDeformationMatchesSolidLatticeAndExactMidChord() async throws {
+        let flat = SurfaceDesign.Patch(heights:Array(repeating:0,count:16))
+        let tip = SurfaceDesign.Wing(sweepMM:20,riseMM:12,tipScale:0.6,twistDegrees:-12)
+        var blade = SurfaceDesign(width:200,height:50,depth:4,patches:[flat],wing:tip)
+        let root = try blade.probe(atU:0.5,atV:0)
+        XCTAssertLessThan(simd_length(root.positionMM-[100,0,0]),1e-9)
+        XCTAssertLessThan(simd_length(root.normal-[0,0,1]),1e-9)
+        let angle = -12.0 * Double.pi/180
+        let end = SIMD3<Double>(200,45+15*cos(angle),12+15*sin(angle))
+        let lattice = try blade.lattice(intervalsU:8,intervalsV:6)
+        XCTAssertLessThan(simd_distance(lattice[6][8],end),1e-9)
+        XCTAssertLessThan(simd_distance(try blade.section(atU:1).spans[0].last!.localMM,end),1e-9)
+        let grid = try blade.subdividing(alongU:true).subdividing(alongU:false)
+        let q = try grid.probe(atU:0.25,atV:0.5)
+        XCTAssertLessThan(simd_distance(q.positionMM,[50,30,3]),1e-9)
+        let body = try await geometry.surfaceDesign(grid,id:CADID())
+        // Vertical thickness times the integral of chord projection.
+        let volume = 200*50*4 * (2 + 0.6*cos(angle))/3
+        assertSolid(try await geometry.properties(of:body),volume:volume,volumeAccuracy:1e-4)
+        let mesh = try await geometry.verifiedSTL(for:body)
+        XCTAssertEqual(mesh.volume,volume,accuracy:0.01*volume)
+        blade.wing?.symmetric = false
+        XCTAssertLessThan(simd_distance(try blade.probe(atU:0,atV:0.5).positionMM,[0,25,0]),1e-9)
+        XCTAssertLessThan(simd_distance(try blade.probe(atU:0.5,atV:0.5).positionMM,[100,35,6]),1e-9)
+    }
+
+    func testFreeformPolesSurviveSplitTrimSculptAndKeepDerivativeContinuity() async throws {
+        var p = SurfaceDesign(origin:[3,-4,5],axisU:[0,1,0],axisV:[0,0,1],patches:[crest],
+                              trimU:[0.02,0.98],trimV:[-0.04,1.04],
+                              wing:.init(sweepMM:14,riseMM:7,tipScale:0.86,twistDegrees:6))
+        let old = try p.probe(atU:0.5,atV:0.5)
+        try p.movePole(patch:0,column:2,row:1,by:[5,-3,7])
+        let changed = try p.probe(atU:0.5,atV:0.5)
+        let expected = old.positionMM + SIMD3<Double>(7,5,-3)*(9.0/64)
+        XCTAssertEqual(simd_distance(expected,changed.positionMM),0,accuracy:1e-9)
+        let grid = try p.subdividing(alongU:true).subdividing(alongU:false)
+        XCTAssertEqual(try JSONDecoder().decode(SurfaceDesign.self,from:JSONEncoder().encode(grid)),grid)
+        let scan = try grid.analysis(field:.gaussian)
+        XCTAssertEqual(scan.joins.count,2)
+        for join in scan.joins {
+            XCTAssertLessThan(join.normalTurnDegrees.value,1e-8)
+            XCTAssertLessThan(join.principalJumpPerMM.value,1e-8)
+        }
+        let sculpt = try grid.sculpted(atU:0.42,atV:0.34,liftMM:3,spreadMM:[20,10],border:.tangent)
+        for (u,v) in [(0.02,0.3),(0.3,1.04),(0.42,0.34),(0.81,-0.03)] {
+            let a = try p.probe(atU:u,atV:v), b = try grid.probe(atU:u,atV:v)
+            XCTAssertLessThan(simd_distance(a.positionMM,b.positionMM),1e-8)
+            XCTAssertLessThan(simd_distance(a.normal,b.normal),1e-8)
+            XCTAssertEqual(a.gaussianPerMM2,b.gaussianPerMM2,accuracy:1e-9)
+            let c = try sculpt.probe(atU:u,atV:v)
+            XCTAssertEqual(c.positionMM.y,b.positionMM.y,accuracy:1e-8)
+            XCTAssertEqual(c.positionMM.z,b.positionMM.z,accuracy:1e-8)
+            if u == 0.42 { XCTAssertEqual(c.positionMM.x,b.positionMM.x+3,accuracy:1e-8) }
+        }
+        let before = try await geometry.surfaceDesign(grid,id:CADID())
+        let after = try await geometry.surfaceDesign(sculpt,id:CADID())
+        let volume = try await geometry.properties(of:before).volume
+        assertSolid(try await geometry.properties(of:after),volume:volume,volumeAccuracy:1e-4)
+    }
+
+    func testFreeformRejectsFoldAndDrivenPoleWithoutPartialEdit() throws {
+        let flat = SurfaceDesign.Patch(heights:Array(repeating:0,count:16))
+        var p = SurfaceDesign(patches:[flat,flat])
+        let initial = p
+        XCTAssertThrowsError(try p.movePole(patch:1,column:2,row:1,by:[0,3,0]))
+        XCTAssertThrowsError(try p.movePole(patch:0,column:1,row:1,by:[-21,0,0]))
+        XCTAssertThrowsError(try p.movePole(patch:0,column:1,row:1,by:[0,.infinity,8]))
+        XCTAssertEqual(p,initial)
+        p.wing = .init(tipScale:0.1)
+        p.trimU = [-0.2,1]
+        XCTAssertThrowsError(try p.validate())
+        p.wing = nil
+        p.patches[0].offsets = [.zero]
+        XCTAssertThrowsError(try p.validate())
+    }
+}
