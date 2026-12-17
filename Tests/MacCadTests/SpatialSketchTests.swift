@@ -342,6 +342,23 @@ extension SpatialSketchTests {
         let part = try await service.spatialLoft(design,paths:[bottom,top],id:CADID())
         let stats = try await service.properties(of:part)
         assertSolid(stats,volume:6000,volumeAccuracy:0.01)
+        // Thin annular sector with radial side faces. A rotated wall can
+        // have nearly zero projected flux about the volume reference plane.
+        func sector(_ z: Double, _ r: Double, _ angle: Double) -> SpatialSketch {
+            let corners = [(r,-10.9),(r,10.9),(r-3,10.9),(r-3,-10.9)]
+            let stations = corners.map { radius, side -> SpatialSketch.Station in
+                let t = (angle+side)*Double.pi/180
+                return .init([radius*cos(t),radius*sin(t),z])
+            }
+            return SpatialSketch(stations,smooth:false,closed:true)
+        }
+        design.startNormal = 0.48; design.endNormal = 0.8
+        for angle in [0.0,22.5] {
+            let sections = [sector(0,68,angle),sector(40,48,angle),sector(79,32,angle),sector(108,39,angle)]
+            let vane = try await service.spatialLoft(design,paths:sections,id:CADID())
+            let measured = try await service.properties(of:vane)
+            assertSolid(measured,volume:5267.15833,volumeAccuracy:0.01)
+        }
         design.railCount = 1
         let rail = SpatialSketch([.init([10,0,0],tangent:[18,0,40]),.init([20,0,40],tangent:[0,0,40])])
         let paths = [bottom,top,rail]

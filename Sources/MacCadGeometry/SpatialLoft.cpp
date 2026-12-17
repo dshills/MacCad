@@ -30,11 +30,13 @@ static TopoDS_Shape cubicSkin(const MCGPoint *points, size_t count, size_t strid
     BRepBuilderAPI_Sewing sewing(Precision::Confusion());
     for (size_t k = 0; k + 3 < count; k += 3) {
         for (size_t j = 0; j < stride; ++j) {
-            NCollection_Array2<gp_Pnt> poles(1,4,1,2);
+            // Match guidedLoftPatch in Geometry.cpp. Along V the integrator
+            // recognizes cubic spans and avoids chasing near-zero wall flux.
+            NCollection_Array2<gp_Pnt> poles(1,2,1,4);
             for (size_t i = 0; i < 4; ++i) {
                 const auto row = points + (k+i)*stride;
-                poles(static_cast<int>(i)+1,1) = toPnt(row[j]);
-                poles(static_cast<int>(i)+1,2) = toPnt(row[(j+1)%stride]);
+                poles(1,static_cast<int>(i)+1) = toPnt(row[j]);
+                poles(2,static_cast<int>(i)+1) = toPnt(row[(j+1)%stride]);
             }
             BRepBuilderAPI_MakeFace side(new Geom_BezierSurface(poles), 0,1,0,1,Precision::Confusion());
             if (!side.IsDone()) throw std::invalid_argument("Cannot build this cubic loft span.");
