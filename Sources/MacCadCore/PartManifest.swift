@@ -1041,6 +1041,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public internal(set) var designRequirements: SavedDesignChecks?
     var savedDimensionLinks: [DimensionLink]?
     private var explodedLayout: ExplodedViewLayout?
+    public var mechanism: AssemblyMechanism?
+    public var suspension: SuspensionStudy?
     private var savedAssemblyJoints: [AssemblyJoint]?
     public var assemblyJoints: [AssemblyJoint] { savedAssemblyJoints ?? [] }
     private var savedScrewDrives: [ScrewDrive]?
@@ -1060,6 +1062,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case motorDrive, designRequirements
         case savedDimensionLinks = "dimensionLinks"
         case explodedLayout = "explodedView"
+        case mechanism, suspension
         case savedAssemblyJoints = "assemblyJoints"
         case savedScrewDrives = "screwDrives"
         case savedParameterIdentities = "parameterIdentities"
@@ -1187,7 +1190,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
                                                            "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
-                                                           "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "dimensionLinks", "explodedView", "assemblyJoints", "screwDrives",
+                                                           "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "dimensionLinks", "explodedView", "mechanism", "suspension", "assemblyJoints", "screwDrives",
                                                            "parameterIdentities", "lockedParameterIds", "configurations", "configurationRules", "savedCameraViews",
                                                            "components"])
         guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
@@ -1218,6 +1221,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         designRequirements = try object.getPresent("designRequirements")
         savedDimensionLinks = try object.getPresent("dimensionLinks")
         explodedView = layout
+        mechanism = try object.getPresent("mechanism")
+        suspension = try object.getPresent("suspension")
         let joints: [AssemblyJoint]? = try object.getPresent("assemblyJoints")
         let drives: [ScrewDrive]? = try object.getPresent("screwDrives")
         savedAssemblyJoints = nil; savedScrewDrives = nil
@@ -1598,7 +1603,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     func validateResolved() throws {
-        if (!assemblyJoints.isEmpty || !screwDrives.isEmpty) && features.contains(where: { !$0.projectedEdgeInputs.isEmpty }) {
+        if (mechanism != nil || !assemblyJoints.isEmpty || !screwDrives.isEmpty) && features.contains(where: { !$0.projectedEdgeInputs.isEmpty }) {
             throw SketchError.invalid("Assembly joints require a part without linked solid-edge projections. Make those sketch projections independent first.")
         }
         var identities: Set<CADID> = [documentId]
@@ -1922,6 +1927,16 @@ public struct PartManifest: Codable, Equatable, Sendable {
         }
         let jointBodyIDs = Set(assemblyJoints.flatMap { [$0.parent.bodyID, $0.child.bodyID] }
                                + screwDrives.flatMap { [$0.shaft.bodyID, $0.nut.bodyID] })
+        try suspension?.validate()
+        if let mechanism {
+            try mechanism.validate()
+            guard mechanism.members.isSubset(of:bodyIds) else {
+                throw SketchError.invalid("Remove the affected bodies from the mechanism before deleting them.")
+            }
+            guard mechanism.members.isDisjoint(with:jointBodyIDs) else {
+                throw SketchError.invalid("A mechanism group cannot also be placed by a joint or screw drive.")
+            }
+        }
         guard jointBodyIDs.intersection(identities).isSubset(of: bodyIds) else {
             throw SketchError.invalid("An assembly joint references an identity that is not a body.")
         }

@@ -1245,7 +1245,7 @@ public struct PartEvaluator: Sendable {
     private func solveAssembly(in result: inout PartEvaluation, reusing previous: PartEvaluation?) async throws {
         result.assembly = .empty
         let manifest = result.package.manifest
-        guard !manifest.assemblyJoints.isEmpty || !manifest.screwDrives.isEmpty || !result.fitFollowLinks.isEmpty else { return }
+        guard manifest.mechanism != nil || !manifest.assemblyJoints.isEmpty || !manifest.screwDrives.isEmpty || !result.fitFollowLinks.isEmpty else { return }
         result.assembly = try await AssemblyJoint.solve(manifest.assemblyJoints, in: result, using: geometry, reusing: previous)
         for (id, message) in result.assembly.fittedDiagnostics { result.states[id] = .blocked(message) }
     }

@@ -510,6 +510,26 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         let graph = PlacementGraph(joints: joints, drives: drives, fittedLinks: liveFittedLinks(in: part))
         let saved = Dictionary(uniqueKeysWithValues: prior.package.manifest.assemblyJoints.map { ($0.id, $0) })
         var pose = AssemblyPose.empty
+        if let mechanism = part.package.manifest.mechanism {
+            // Overlay the simultaneous links before evaluating followers so
+            // fitted parts inherit the solved world transform of their stock.
+            let members = mechanism.members
+            let children = Set(graph.ordered.map(\.childID))
+            guard members.isDisjoint(with:children),
+                  joints.allSatisfy({ !members.contains($0.child.bodyID) && !members.contains($0.parent.bodyID) }),
+                  drives.allSatisfy({ !members.contains($0.shaft.bodyID) && !members.contains($0.nut.bodyID) }) else {
+                throw SketchError.invalid("A mechanism body cannot also follow another placement. Remove the conflicting mate or fitted link.")
+            }
+            let solution = try mechanism.solve()
+            for (id,placement) in solution.placements {
+                try Task.checkCancellation()
+                guard let version = part.active[id], let body = part.componentBody(version) else {
+                    throw SketchError.invalid("A moving group needs an active body. Restore it or remove it from the mechanism.")
+                }
+                pose.placements[id] = placement
+                pose.bodies[id] = try await placement.placed(body,using:geometry,reusing:prior)
+            }
+        }
         pose.screwDriveDiagnostics = graph.driveDiagnostics
         var unavailableDriveBodies = graph.unavailableDriveBodies
 

@@ -1287,3 +1287,85 @@ extension AssemblyMotionTests {
         }
     }
 }
+
+extension AssemblyMotionTests {
+    func testFourBarMechanismClosesThroughTwoPathsAndKeepsItsBranch() throws {
+        typealias M = AssemblyMechanism
+        let a = CADID(), b = CADID(), c = CADID(), cap = CADID()
+        func hinge(_ from:CADID?,_ to:CADID?,_ point:M.Point) -> M.Constraint {
+            .init(kind:.hinge,a:.init(body:from,point:point,axis:[0,0,1]),b:.init(body:to,point:point,axis:[0,0,1]))
+        }
+        let moving = M(groups:[.init(name:"Arm",bodies:[a]),.init(name:"Coupler",bodies:[b,cap]),
+                               .init(name:"Follower",bodies:[c])],
+                       constraints:[hinge(nil,a,.zero),hinge(a,b,[0,20,0]),hinge(b,c,[40,20,0]),hinge(c,nil,[40,0,0])])
+        let solution = try moving.solve(drag:.init(body:a,point:[0,20,0],to:[12,16,0]))
+        XCTAssertEqual(solution.degreesOfFreedom,1)
+        XCTAssertEqual(solution.mobility,[1,1,1])
+        XCTAssertLessThan(solution.maxResidual,1e-7)
+        assertDistance(try XCTUnwrap(solution.dragPoint),[12,16,0],accuracy:1e-6)
+        for id in [b,cap,c] {
+            let pose = try XCTUnwrap(solution.placements[id])
+            assertDistance(pose.point([40,20,0]),[52,16,0],accuracy:1e-6)
+        }
+        let resumed = try JSONDecoder().decode(M.self,from:JSONEncoder().encode(solution.mechanism))
+        let next = try resumed.solve(drag:.init(body:b,point:[40,20,0],to:[56,12,0]))
+        assertDistance(try XCTUnwrap(next.placements[a]).point([0,20,0]),[16,12,0],accuracy:1e-6)
+        let beyond = try resumed.solve(drag:.init(body:a,point:[0,20,0],to:[12,16,55]))
+        assertDistance(try XCTUnwrap(beyond.dragPoint),[12,16,0],accuracy:1e-6)
+    }
+
+    func testAssemblyMechanismDegreesConflictAndDrive() throws {
+        typealias M = AssemblyMechanism
+        let id = CADID()
+        let base = M.Anchor(point:.zero,axis:[0,0,1])
+        let local = M.Anchor(body:id,point:.zero,axis:[1,0,0])
+        var model = M(groups:[.init(name:"Arm",bodies:[id])],constraints:[])
+        for (kind,n) in [(M.Kind.spherical,3),(.universal,2),(.parallel,4),(.fixed,0),(.slider,1),(.hinge,1)] {
+            model.constraints = [.init(kind:kind,a:base,b:local)]
+            let result = try model.solve()
+            XCTAssertEqual(result.degreesOfFreedom,n,"\(kind)")
+            XCTAssertEqual(result.mobility,[n],"\(kind)")
+        }
+        model.constraints = [.init(kind:.hinge,a:base,b:.init(body:id,point:.zero,axis:[0,0,1]))]
+        let half = try model.solve(drag:.init(body:id,point:[20,0,0],to:[-20,0,0]))
+        assertDistance(try XCTUnwrap(half.dragPoint),[-20,0,0],accuracy:1e-6)
+        model.constraints = [.init(kind:.slider,a:base,b:local),.init(kind:.offset,a:base,b:local,value:-8)]
+        model.constraints.append(model.constraints[1])
+        let driven = try model.solve()
+        XCTAssertEqual(driven.redundant,[3])
+        XCTAssertEqual(driven.degreesOfFreedom,0)
+        assertDistance(try XCTUnwrap(driven.placements[id]).translation,[0,0,-8],accuracy:1e-7)
+        model.constraints[2].value = 4
+        XCTAssertThrowsError(try model.solve()) { error in
+            XCTAssertTrue(error.localizedDescription.contains("#2"))
+            XCTAssertTrue(error.localizedDescription.contains("#3"))
+        }
+        model.constraints[2] = .init(kind:.distance,a:base,b:local,value:8)
+        model.groups[0].pose = driven.mechanism.groups[0].pose
+        XCTAssertEqual(try model.solve().redundant,[3])
+        model.groups[0].bodies.append(id)
+        XCTAssertThrowsError(try model.solve())
+    }
+
+    @MainActor func testAssemblyMechanismPreviewReopenAndUndoUsesRealSolids() async throws {
+        let (history,stock,_) = try await makeStockHistory(thickness:10)
+        let before = history.current.package.manifest.revision
+        let mechanism = AssemblyMechanism(groups:[.init(name:"Bar",bodies:[stock.id])],
+            constraints:[.init(kind:.fixed,a:.init(point:[4,5,8]),b:.init(body:stock.id,point:.zero))])
+        var package = history.current.package
+        package.manifest.mechanism = mechanism
+        let candidate = try await history.prepare(package)
+        XCTAssertNil(history.current.package.manifest.mechanism)
+        XCTAssertEqual(history.current.package.manifest.revision,before)
+        try history.commit(candidate)
+        let reopened = try await roundTrip(history,named:"Bar.maccad")
+        for part in [candidate.result,history.current,reopened] {
+            let solved = try XCTUnwrap(part.assembledBody(stock.version))
+            assertDistance(solved.scene.properties.minimum,stock.scene.properties.minimum+[4,5,8],accuracy:1e-6)
+            XCTAssertEqual(solved.scene.properties.volume,stock.scene.properties.volume,accuracy:1e-5)
+        }
+        history.undo()
+        XCTAssertNil(history.current.package.manifest.mechanism)
+        XCTAssertTrue(history.current.assembly.placements.isEmpty)
+    }
+}
