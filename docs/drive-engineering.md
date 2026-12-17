@@ -1,0 +1,78 @@
+# Drive engineering
+
+[MacCad](../README.md) · [Build right-angle gears](advanced-gears.md) · [Mechanical design](mechanical-design.md) · [Connect an MCP client](mcp.md#connect-a-client)
+
+Follow the power through [Nautilus Azimuth Thruster](../Examples/275%20Nautilus%20Azimuth%20Thruster.maccad) from the input pinion to the propeller. Then see what keeps both output bearings in contact under thrust.
+
+## Try the Nautilus study
+
+1. Open the example and choose **Model → Drive Engineering…**. The panel starts with an independent Nautilus study in any document. Edits stay in the panel. **Reset to Nautilus** restores the preset.
+2. In **Drive**, expand a stage to see the teeth, module, spiral, efficiency and tangential backlash. The initial motor supplies **12 N·m at 1,200 rpm**. The upper crown turns at **900 rpm**, the carrier at **225 rpm**, and the output at **125 rpm**. The 9.6∶1 reduction delivers **104.06 N·m** after roughly **146 W** of losses.
+3. In **Shaft**, find the opposed **7208BW** bearings. The graph shows magnified deflection, with the peak of about **4.88 µm** at the overhung gear. A is the origin, B is 64 mm away, the gear is at −40 mm and the propeller load is at +131 mm. These correspond to model X coordinates of 74, 138, 34 and 205 mm respectively.
+4. The gear adds about 275 N to the 1,200 N external thrust. With **250 N** pair preload, A carries radial load but loses axial contact. In **Limits**, set **Retained preload** to **100 N**. The baseline now fails this limit.
+5. In **Shaft**, change **Pair preload** to **1,000 N**. The lighter seat now retains about **262 N**. Watch the estimated L10 for the limiting bearing drop from about **134,000 h** to **98,000 h** as load increases. These are comparison estimates under the assumptions below.
+6. In **Search**, select **Mass** and choose **Compare Options**. The search checks all selected bearing pairs, materials, bores and preloads against your limits. Choose **Inspect** on a row to try its values in the study. Check the housing, shoulders, seals and shaft geometry independently before changing the model.
+
+When the document contains named lengths, **Shaft → Use a Model Dimension** copies the current value of a chosen parameter into a station, span or through bore. Changing documents or editing geometry does not automatically update the panel.
+
+## Build your own drive
+
+Use **Add Stage** for up to eight stages. Type a positive input speed and torque. Each row shows the output speed magnitude, torque, watts lost, accumulated angular backlash and local tangential, radial and axial forces. Set efficiency as a fraction, such as 0.97. The preset uses 0.97, 0.96 and 0.97, with a hypothetical 0.06 mm operating clearance per mesh. The example solids use illustrative tooth thinning. Set the operating clearance independently for your design.
+
+| Stage | Inputs | Reduction |
+| --- | --- | --- |
+| Parallel gears | Pinion and wheel teeth, transverse module, signed wheel helix | Wheel teeth / pinion teeth |
+| 90° bevel | Same counts, outer module, signed wheel spiral, taper as a fraction of apex distance | Wheel teeth / pinion teeth |
+| Worm | Starts, wheel teeth, module and signed wheel helix | Wheel teeth / starts |
+| Fixed ring | Sun and ring teeth, 2–8 equally spaced planets | 1 + ring teeth / sun teeth |
+
+The fixed-ring stage derives planet teeth from half the ring–sun difference and checks spacing and phasing. The reference uses a 20-tooth sun, four 20-tooth planets and a 60-tooth ring. Forces are per planet. Balanced carrier forces cancel when this is the last stage. For bevel loads, the wheel diameter at mid-face is the outer pitch diameter times `1 − taper/2`. A positive signed spiral adds to axial thrust in the local driven-wheel convention. Worm and bevel loads use pitch-circle approximations. For background, see the gear force diagrams in [KHK Technical Data](https://d2t1xqejof9utc.cloudfront.net/files/227482/gear_guide1.pdf?1634738312=#page=107).
+
+Turn on **Open differential at output** to split the shaft power. Set **Left / carrier speed** to **0** to hold the left side still. The right side turns at twice carrier speed, **250 rpm** for Nautilus. Both sides receive equal torque after differential losses. The shaft and its bearings are analyzed upstream of the split.
+
+## Read the comparisons
+
+- **Shaft** uses the selected bearing bore as the outside diameter. The beam has uniform section and two rigid supports. A positive output radial force acts in the same plane as the gear radial force. The calculation includes the moment of off-axis gear thrust, integrates bending in two planes and samples deflection at 33 positions per span. Yield uses combined axial, bending and torsional stress on a smooth shaft.
+- **Bearing reactions** use equal axial stiffness until one seat unloads. The screening load is radial reaction plus the adjustable axial multiplier times axial reaction. The same load P enters the static ratio C₀/P and ball-bearing basic life in hours, `10⁶ × (C/P)³ / (60 × rpm)`. A dash means no finite estimate. See [NSK bearing life](https://www.nsk.com/content/dam/nsk/am/en_us/documents/bearings-americas/Super-Precision-Bearings.pdf#page=97) and [7208BW ratings](https://www.nsk.com/engineering/7208bw-apn.html).
+- **Search** checks a finite grid, up to eight distinct bores and eight distinct preloads per material and bearing. The Pareto list excludes a design if another feasible design matches or improves every objective and improves at least one. **Balanced** gives equal weight to normalized mass, cost, inverse yield factor, peak deflection and inverse bearing life across the frontier. Other rankings sort that same frontier by one objective. A rejected design may violate several limits.
+- Shaft mass covers the distance between the outermost load and support stations. Cost combines stock cost per kilogram and two bearings at your assumed unit price. Enter prices in a consistent currency. Machining and other components are excluded.
+
+These comparisons assume steady forward operation, ideal load sharing and small elastic deflection. Check actual bearing load factors, lubrication, preload, speed, fatigue, tooth contact, stress concentrations, transients and clearances separately. A design inside the study limits still needs engineering review.
+
+## Run through MCP
+
+Call `maccad_drive_engineering` with `{"action":"example"}` to obtain the complete preset, catalog, limits, grid and baseline report. All actions are read-only. Use `image:true` for a PNG of the baseline shaft response.
+
+Repeat the preload exercise and try the stalled-left differential in one call.
+
+```json
+{
+  "action": "analyze",
+  "inputs": {"preloadN": 1000, "leftSpeedFraction": 0},
+  "limits": {"minRemainingPreloadN": 100},
+  "differential": true,
+  "image": true
+}
+```
+
+Read `report.result.remainingPreloadN`, `report.drive.differential.rightRPM`, `report.supportA`, `report.supportB`, `report.trace` and `report.notes`. To replace the full stage list, supply `stages` with `kind` (`spur`, `bevel`, `worm` or `planetary`), `driverTeeth`, `drivenTeeth` and `moduleMM` on each entry. Set `planets` explicitly for the required fixed-ring phasing.
+
+Compare eight alternatives with the same 40 mm seat and a minimum retained preload.
+
+```json
+{
+  "action": "optimize",
+  "limits": {"minRemainingPreloadN": 100},
+  "objective": "mass",
+  "grid": {
+    "bearings": ["6208", "7208BW"],
+    "materials": ["steel"],
+    "insideMM": [0, 14],
+    "preloadN": [250, 1000]
+  }
+}
+```
+
+Four choices pass. Two reach the Pareto frontier. The lighter **7208BW** option with a 14 mm bore appears first. Use `search.rejectedBy` for failure counts and `search.alternatives` for the ranked rows. Set `limit` from 1 to 40. Use `balanced`, `mass`, `cost`, `strength`, `stiffness` or `life` for `objective`.
+
+To use live parameters, pass the open `document` handle, current `revision` and a map such as `"bindings":{"insideMM":"bore","inputRPM":"speed"}`. Use length parameters for fields ending in `MM` and number parameters for other inputs. Supply each field either numerically or by binding. An optional `shaftMM` input must match a catalog seat. Set `bearing` to choose between equal-size bearings. The search grid varies candidate values independently of the baseline.

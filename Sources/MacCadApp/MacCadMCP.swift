@@ -184,6 +184,7 @@ struct MacCadMCP {
     }
 
     static let tools: [Tool] = [
+        driveEngineeringTool,
         gearDriveTool, helpTool, examplesTool, tourTool,
         sketch3DTool, spatialLoftTool, mechanismTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry.", ["compact": boolean], readOnly: true),
@@ -453,6 +454,7 @@ struct MacCadMCP {
     private func dispatch(_ name: String, _ values: Object, pngs: inout [Data]) async throws -> Object {
         let args = Arguments(values: values)
         switch name {
+        case "maccad_drive_engineering": return try driveEngineering(args, pngs: &pngs)
         case "maccad_gear_drive": return try gearDrive(args)
         case "maccad_help": return try helpCall(args, pngs: &pngs)
         case "maccad_examples": return try await examplesCall(args, pngs: &pngs)
@@ -2331,8 +2333,9 @@ struct MacCadMCP {
             receipt["herringbone"] = gear.herringbone
             receipt["centerTwistDegrees"] = gear.centerTwist * 180 / .pi
             receipt["faceTwistDegrees"] = gear.faceTwist * 180 / .pi
-            receipt["maximumHelixAngleDegrees"] = SpurGearParameters.maximumHelixAngle(
-                pitchDiameter: gear.pitchDiameter, faceWidth: gear.faceWidth, herringbone: gear.herringbone) * 180 / .pi
+            receipt["maximumHelixAngleDegrees"] = gear.wormStarts != nil ? 0 : SpurGearParameters.maximumHelixAngle(
+                pitchDiameter: gear.pitchDiameter, faceWidth: gear.faceWidth,
+                herringbone: gear.herringbone, apexDistance: gear.apexDistance) * 180 / .pi
             receipt["pitchDiameterMM"] = gear.pitchDiameter
             receipt["basePitchMM"] = gear.basePitch
             receipt["pitchToothThicknessMM"] = gear.pitchToothThickness
