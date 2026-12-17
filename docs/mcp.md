@@ -2565,6 +2565,14 @@ Expect a `bodyID`, a separate sweep `featureID` and about **6,592 mm³** in `vol
 - For a vane, use `profile: "rectangle"`, `width: 17`, `height: 5`, `endScale: 0.65` and `twistDegrees: 125`. For a custom section use `profile: "polygon"` and a `polygon` array of XY pairs. Optional `up` is the initial transverse vector in XYZ.
 - For a [guided loft](solid-modeling.md#loft-between-tilted-sections), create matching planar sections with `closed: true` and `smooth: false`. Set `profile: "sections"`, list section IDs first in `sources`, append up to two smooth rail IDs and specify `railCount`. Leave `ruled` off when using rails.
 
+### Inspect a bent tube
+
+On a copy of [Savona](../Examples/README.md#259-savona-intercooler), find **Primary route** in the manifest. Use `maccad_sketch_3d` with just `document`, `revision` and the sketch `featureID` to inspect its current definition. `sketch.stations` contains the editable inputs. `stationsMM` gives the solved intersections. For a straight-leg path, `schedule.lengthMM` gives the sum of tangent runs and circular arcs. `schedule.legs` includes endpoints, lengths, and the bend center and normal when present.
+
+1. Copy the second item in `sketch.stations`. Change only its `bendRadius` to **13**. Pass the resulting object as `station` and specify `stationNumber: 2`. Preview, check the new centerline length of **964.814 mm**, then apply without the preview flag.
+2. For related dimensions, use `reference` to select an earlier leg by the one-based station number at its end. Omit it for the preceding leg. Use `equalLength: true` in place of `length`. For a driven turn use `relation: "angle"` and `angleDegrees` strictly between 0 and 180.
+3. To make a new tube from an unconsumed route, call `maccad_spatial_loft` with `profile: "pipe"`, `sources` containing the route ID, `width: 12` and `wall: 1.2`. Use `smooth: false` on the route and set `bendRadius` at each turn. An open run gets annular end faces. A closed circuit has an internal cavity.
+
 ### Reshape Bellini through MCP
 
 Open a copy of [Bellini](../Examples/README.md#258-bellini-espresso-machine) with `maccad_open_document`. Read `manifest.features` from `maccad_get_model`.

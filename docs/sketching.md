@@ -13,6 +13,18 @@ To make a route from scratch, choose **Model → 3D Sketch…** in the Solid wor
 3. Turn **Smooth** on for a cubic Hermite curve. **Set tangent** specifies the tangent vector at that point. With Smooth off, straight segments connect the stations. Use **Close loop** to join the ends without repeating the first point. A path takes 2–64 stations and a loop needs at least three.
 4. Choose **Apply**. Select a route to see its stations over the solid and use **Fit Selection** to center it. Reopen it from History to change the route and rebuild its [sweep or loft](solid-modeling.md#sweep-a-profile-along-a-3d-sketch).
 
+## Dimension a tube route
+
+[Open Savona](../Examples/README.md#259-savona-intercooler). Its two tubes use circular bends between straight runs. Pick **Primary route → Edit Feature**. The orange point marks the theoretical intersection of the two straight legs. The radius lines show where the actual bend starts and ends.
+
+1. In **Model → 3D Sketch…**, turn **Smooth** off. Choose **XY**, **XZ** or **YZ** and press **Face plane**. Turn on **Snap** and pick a spacing to round both moving coordinates to that grid. **Isometric** restores an angled view.
+2. At a corner, enable **Bend radius**. Set a radius larger than the outside radius of the tubing. **Use radius on all turns** copies that value to the other corners. Use **Close loop** for a continuous return, including the bend at the first station.
+3. To match another leg, choose **Match reference length** and pick the leg in **Reference**. You can also set **Incoming** to **Parallel**, **Perpendicular** or **Angle** relative to any earlier leg. For Angle, the point position determines the turn plane and side. Enter the turn from the reference direction in degrees. The dimensions refer to the sharp intersections before rounding.
+4. Expand **Bend schedule**. Each row gives the remaining straight length, the following turn angle and its arc length. The total is the geometric centerline length. It excludes material stretch, tooling compensation and end allowances.
+5. Choose **Apply**, select the route and open **Model → Spatial Sweep & Loft…**. Choose **Pipe**, enter **Outside diameter** and **Wall**, then preview and apply. Zero wall makes a solid rod. If the route fails, check for missing radii, overlapping turns, legs too short for both tangent setbacks, or tube runs crossing one another.
+
+[Inspect and change a bend through MCP](mcp.md#inspect-a-bent-tube).
+
 ## Choose a precision profile
 
 In MacCad 0.8.0, click **Sketch** and choose a plane. In 0.7.0, choose a plane and click **New Sketch**. Open **Precision tools** or press **⌘K** and search for the command. Enter a [named dimension](solid-modeling.md#dimensions-and-parameters) in place of a number when several features should change together.

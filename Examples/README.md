@@ -30,6 +30,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Set a tube bend radius | [Savona Intercooler](#259-savona-intercooler) | [Read the bend schedule](../docs/sketching.md#dimension-a-tube-route) |
 | Route a hollow tube through space | [Lira Spatial Routes](#253-lira-spatial-routes) | [Twist a vane](../docs/solid-modeling.md#sweep-a-profile-along-a-3d-sketch) |
 | Shape a grip around two fixed ends | [Bellini Espresso Machine](#258-bellini-espresso-machine) | [Edit the drive path](../docs/sketching.md#draw-a-3d-sketch) |
 | Refine a panel and vary corner depths | [Ondine Wave Panel](#260-ondine-wave-panel) | [Split a surface grid](../docs/solid-modeling.md#sculpt-a-panel-from-boundary-curves) |
@@ -3463,6 +3464,14 @@ Recall **Torino** for the assembled machine, **Lungo** for the opposite side or 
 3. To reproduce the glass studies, recall **Torino**, return to Model and assign **Glass** to **Jacket**, **Left · fairing** and **Right · fairing**. Orbit to the right to see the heat exchanger. Add a section at **X = 2 mm** to look inside the vessel. These two images use temporary edits on a copy.
 
 Bellini is a design study with 232 editable bodies. Its pipes, vessel and fittings illustrate shape and placement. It has no pressure or thermal rating.
+
+### 259 Savona Intercooler
+
+[Open Savona](259%20Savona%20Intercooler.maccad) · [Dimension a tube route](../docs/sketching.md#dimension-a-tube-route) · [Read a bend schedule through MCP](../docs/mcp.md#inspect-a-bent-tube)
+
+[![Two serpentine tubes passing through the bored fins of a blue intercooler](screenshots/259-savona.webp)](screenshots/259-savona.webp)
+
+Recall **Bends**, then return to Model. In History edit **Primary route**. Pick station 2, change its bend radius from **11** to **13 mm** and expand **Bend schedule**. The centerline shortens from **965.673** to **964.814 mm**. Apply. Only the copper inlet turn changes. The gold secondary loop stays closed.
 
 ### 260 Ondine Wave Panel
 
