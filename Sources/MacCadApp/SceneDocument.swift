@@ -347,7 +347,10 @@ final class SceneDocument: ObservableObject {
         var reframed = false
     }
 
+    // Each assignment to part replaces this cache, even metadata-only edits and undo.
+    // An in-flight export can only populate the old snapshot's cache.
     private struct ManifestCache {
+        let drawings = AssemblyProjectionCache()
         var parameterResolution: DocumentParameterResolution?
         var bodyDisplayNames: BodyDisplayNames?
         var visibleBodyIDs: Set<CADID>?
@@ -765,6 +768,7 @@ final class SceneDocument: ObservableObject {
 
     private var pendingImport: (GeometryService.STEPImport, String)?
     private var manifestCache = ManifestCache()
+    var drawingProjections: AssemblyProjectionCache { manifestCache.drawings }
     private var profileRegionCache: (evaluation: UUID, profile: CADID, result: Result<[SketchRegion], Error>)?
     private var resumesPreviewAfterPlacement = false
     private var measurementTask: Task<Void, Never>?, shellOpeningTask: Task<Void, Never>?

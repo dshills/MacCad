@@ -734,6 +734,41 @@ extension DesignStudyTests {
 }
 
 extension DesignStudyTests {
+    @MainActor func testLoadSearchRejectsUnknownClampAndStaleMetadataRevision() async throws {
+        let history = makeHistory()
+        let length = DocumentParameter(name: "depth", kind: .length, formula: try .init("4 mm", unit: .mm))
+        try await setParameters([length], in: history)
+        let profile = try await add(Feature.rectSketch(.zero, Point2(10,6)), to: history)
+        var extrusion = Feature.extrude(profile.id, distance: 4)
+        extrusion.expressions = [.init(field: .amount, formula: try .init("depth", unit: .mm))]
+        try await append(extrusion, to: history)
+        let stock = try firstBody(in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        let request: MacCadMCP.Object = [
+            "body": stock.id.description, "revision": doc.part.package.manifest.revision,
+            "drivers": [["name":"depth","low":5,"high":6,"steps":2] as MacCadMCP.Object],
+            "fixed":"middle", "loadsN":[[0,0,-10]]
+        ]
+        var images = [Data]()
+        do {
+            _ = try await MacCadMCP(application: Application()).optimizeLoads(.init(values:request), in:doc, pngs:&images)
+            XCTFail("A misspelled clamp must not silently fix the minimum end.")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("min or max"), error.localizedDescription) }
+        var settings = LoadOptimization.Settings(body:stock.id, drivers:[.init(name:"depth",low:5,high:6,steps:2)])
+        settings.loads = [[0,0,-10]]
+        settings.divisions = 8
+        let report = try await LoadOptimization.search(settings, in:doc)
+        let choice = try XCTUnwrap(report.best)
+        let cache = doc.drawingProjections
+        doc.setBodyVisibility(false, for:[stock.id])
+        XCTAssertEqual(report.evaluation, doc.part.evaluationID)
+        XCTAssertNotEqual(report.revision, doc.part.package.manifest.revision)
+        XCTAssertFalse(cache === doc.drawingProjections)
+        XCTAssertThrowsError(try report.preview(choice.id, in:doc))
+        XCTAssertNil(doc.modelingPlan)
+    }
+
     func testLoadGridAndParetoFrontRequireEveryLoadToPass() throws {
         typealias Study = LoadOptimization
         var s = Study.Settings(body: CADID(), drivers: [

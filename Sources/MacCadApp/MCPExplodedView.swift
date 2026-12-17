@@ -4,6 +4,29 @@ import MacCadPersistence
 import MacCadSketch
 import PDFKit
 
+/// Reuse geometry between MCP calls on the same document snapshot. Never cache
+/// a PDF, export ticket, destination, or the native tessellation.
+actor AssemblyProjectionCache {
+    private var assembled: AssemblyDrawing?
+    private var exploded: ExplodedAssemblyDrawing?
+
+    func assembly(_ part: PartEvaluation, geometry: GeometryService,
+                  settings: AssemblyDrawingSettings) async throws -> AssemblyDrawing {
+        let drawing = try await AssemblyDrawing.prepare(for: part, geometry: geometry, settings: settings, reusing: assembled)
+        try Task.checkCancellation()
+        assembled = drawing
+        return drawing
+    }
+
+    func explosion(_ part: PartEvaluation, geometry: GeometryService, title: String) async throws -> ExplodedAssemblyDrawing {
+        if let exploded, exploded.title == title { return exploded }
+        let drawing = try await ExplodedAssemblyDrawing.prepare(for: part, geometry: geometry, title: title)
+        try Task.checkCancellation()
+        if drawing.issues.isEmpty { exploded = drawing }
+        return drawing
+    }
+}
+
 extension MacCadMCP {
     static let explodedTools: [Tool] = {
         let group = modelingObject([
@@ -176,7 +199,7 @@ extension MacCadMCP {
             let settings = selected
             let title = doc.url?.deletingPathExtension().lastPathComponent ?? "Untitled Assembly"
             try await withModelExportTicket(in: window) { ticket in
-                let drawing = try await AssemblyDrawing.prepare(for: part, geometry: doc.geometry, settings: settings)
+                let drawing = try await doc.drawingProjections.assembly(part, geometry: doc.geometry, settings: settings)
                 try ticket.validate()
                 let pdf = try await ShopDrawingPDF.renderPreview {
                     try drawing.render(settings, title: title, preview: action == "preview")
@@ -247,9 +270,9 @@ extension MacCadMCP {
         let overwrite: Bool = try args.optional("overwrite") ?? false
         let title = doc.url?.deletingPathExtension().lastPathComponent ?? "Untitled Assembly"
         try await withModelExportTicket(in: window) { ticket in
-            let geometry = doc.geometry
+            let geometry = doc.geometry, projections = doc.drawingProjections
             try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
-                let drawing = try await ExplodedAssemblyDrawing.prepare(for: part, geometry: geometry, title: title)
+                let drawing = try await projections.explosion(part, geometry: geometry, title: title)
                 try ticket.validate()
                 guard drawing.issues.isEmpty else { throw MCPFailure(drawing.issues.joined(separator: "\n")) }
                 let shading = style == "presentation" ? try await drawing.makePresentation(in: part) : nil

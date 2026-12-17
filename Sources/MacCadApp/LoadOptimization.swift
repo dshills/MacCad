@@ -119,9 +119,9 @@ enum LoadOptimization {
             throw MCPFailure("The complete model and selected body must rebuild at this size.")
         }
         let worker = Task.detached(priority: .userInitiated) {
-            let cases = try s.loads.map { load in
-                let result = try StructuralStudy.solve(scene, axis:s.axis, fixedMax:s.fixedMax, forceN:load,
-                                                      material:s.alloy.material, divisions:s.divisions)
+            let solutions = try StructuralStudy.solveCases(scene, axis:s.axis, fixedMax:s.fixedMax, loads:s.loads,
+                                                            material:s.alloy.material, divisions:s.divisions)
+            let cases = solutions.map { result in
                 return Case(stressMPa:result.maxStressMPa, displacementMM:result.maxDisplacementMM,
                             safetyFactor:result.minSafetyFactor, gridVolumeError:result.volumeError)
             }
@@ -135,13 +135,14 @@ enum LoadOptimization {
 
     @MainActor struct Report {
         let evaluation: UUID
+        let revision: UInt64
         let settings: Settings
         let baseline: Reading
         let rows: [Row]
         var best: Row? { rows.first { $0.score != nil } }
 
         func preview(_ id: Int, in doc: SceneDocument) throws -> UUID {
-            guard doc.part.evaluationID == evaluation,
+            guard doc.part.evaluationID == evaluation, doc.part.package.manifest.revision == revision,
                   let choice = rows.first(where: { $0.id == id && $0.score != nil }) else {
                 throw MCPFailure("Choose a feasible row from a search on the current model.")
             }
@@ -176,7 +177,8 @@ enum LoadOptimization {
         }) else { throw MCPFailure("Use named length parameters on this model.") }
         func check() throws {
             try Task.checkCancellation()
-            guard doc.part.evaluationID == original.evaluationID, doc.canStartFeature, !doc.saving else {
+            guard doc.part.evaluationID == original.evaluationID, doc.part.package.manifest.revision == m.revision,
+                  doc.canStartFeature, !doc.saving else {
                 throw MCPFailure("The model changed during the study. Run it again.")
             }
         }
@@ -196,7 +198,7 @@ enum LoadOptimization {
             progress(i+1,grid.count)
         }
         try check()
-        return Report(evaluation:original.evaluationID, settings:s, baseline:base,
+        return Report(evaluation:original.evaluationID, revision:m.revision, settings:s, baseline:base,
                       rows:rank(rows,against:base,settings:s))
     }
 }
@@ -229,6 +231,7 @@ extension MacCadMCP {
         guard let index = ["x","y","z"].firstIndex(of:axis) else { throw MCPFailure("Use x, y or z.") }
         s.axis = index
         let fixed: String = try args.optional("fixed") ?? "min"
+        guard fixed == "min" || fixed == "max" else { throw MCPFailure("Clamp min or max.") }
         s.fixedMax = fixed == "max"
         s.alloy = try args.optional("material") ?? .aluminum
         s.divisions = try args.optional("divisions") ?? s.divisions
@@ -450,6 +453,7 @@ private struct LoadDesignView: View {
         }
         .onChange(of:settings) { report = nil;selection = nil;error = nil }
         .onChange(of:document.part.evaluationID) { report = nil;selection = nil;error = nil }
+        .onChange(of:document.part.package.manifest.revision) { report = nil;selection = nil;error = nil }
         .onDisappear { job?.cancel() }
     }
 }

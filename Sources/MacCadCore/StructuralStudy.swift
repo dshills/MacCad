@@ -140,9 +140,16 @@ public enum StructuralStudy {
 
     public static func solve(_ scene: SolidScene, axis: Int, fixedMax: Bool, forceN: Point,
                              material: Material = .aluminum, divisions: Int = 16) throws -> Result {
+        try solveCases(scene, axis: axis, fixedMax: fixedMax, loads: [forceN], material: material, divisions: divisions)[0]
+    }
+
+    /// A load changes the right-hand side only. Reuse the sampled solid, integration
+    /// points and Cholesky factorization within one bounded, independent load set.
+    public static func solveCases(_ scene: SolidScene, axis: Int, fixedMax: Bool, loads: [Point],
+                                  material: Material = .aluminum, divisions: Int = 16) throws -> [Result] {
         try Task.checkCancellation()
         guard (0...2).contains(axis), (6...28).contains(divisions),
-              (1e-6...1e9).contains(simd_length(forceN)),
+              (1...4).contains(loads.count), loads.allSatisfy({ (1e-6...1e9).contains(simd_length($0)) }),
               (1...1e7).contains(material.youngMPa), (-0.95...0.49).contains(material.poisson),
               (0.001...1e6).contains(material.yieldMPa) else {
             throw Failure("Check the axis, nonzero force, elastic material and divisions (6–28).")
@@ -220,39 +227,47 @@ public enum StructuralStudy {
         attr.triangle = SparseLowerTriangle
         let matrix = SparseConvertFromCoordinate(Int32(count),Int32(count),rows.count,1,attr,rows,cols,values)
         defer { SparseCleanup(matrix) }
+        try Task.checkCancellation()
         let factored = SparseFactor(SparseFactorizationCholesky,matrix)
         defer { SparseCleanup(factored) }
         guard factored.status == SparseStatusOK else { throw Failure("Unable to constrain the sampled body. Check the fixed end.") }
-        var rhs = Array(repeating: 0.0, count: count)
         let total = Double(weights.values.reduce(0,+))
-        for (id,w) in weights {
-            for i in 0..<3 { rhs[base[id]+i] = forceN[i]*Double(w)/total }
-        }
-        rhs.withUnsafeMutableBufferPointer { buffer in
-            SparseSolve(factored, DenseVector_Double(count:Int32(count), data:buffer.baseAddress!))
-        }
-        try Task.checkCancellation()
-        let displacement = base.map { b -> Point in
-            b < 0 ? .zero : Point(rhs[b],rhs[b+1],rhs[b+2])
-        }
-        var reaction = Point.zero
-        var stress = [Double]()
-        for element in elements {
-            let u = element.map { displacement[$0] }
-            stress.append(gauss.map { vonMises($0,u,mu:mu) }.max() ?? 0)
-            for i in 0..<24 where fixed.contains(element[i/3]) {
-                for j in 0..<24 { reaction[i%3] += k[i*24+j]*u[j/3][j%3] }
+        let fixedNodes = fixed.sorted(), loadedNodes = weights.keys.sorted()
+        return try loads.map { forceN in
+            try Task.checkCancellation()
+            var rhs = Array(repeating: 0.0, count: count)
+            for (id,w) in weights {
+                for i in 0..<3 { rhs[base[id]+i] = forceN[i]*Double(w)/total }
             }
+            rhs.withUnsafeMutableBufferPointer { buffer in
+                SparseSolve(factored, DenseVector_Double(count:Int32(count), data:buffer.baseAddress!))
+            }
+            try Task.checkCancellation()
+            let displacement = base.map { b -> Point in
+                b < 0 ? .zero : Point(rhs[b],rhs[b+1],rhs[b+2])
+            }
+            var reaction = Point.zero
+            var stress = [Double]()
+            stress.reserveCapacity(elements.count)
+            for element in elements {
+                let u = element.map { displacement[$0] }
+                var maximum = 0.0
+                for g in gauss { maximum = max(maximum, vonMises(g,u,mu:mu)) }
+                stress.append(maximum)
+                for i in 0..<24 where base[element[i/3]] < 0 {
+                    for j in 0..<24 { reaction[i%3] += k[i*24+j]*u[j/3][j%3] }
+                }
+            }
+            let peak = stress.max() ?? 0
+            let travel = displacement.map { simd_length($0) }.max() ?? 0
+            guard peak.isFinite, peak > 0, travel.isFinite,
+                  simd_length(reaction + forceN) < 1e-5*simd_length(forceN) else {
+                throw Failure("Support reactions do not balance this load. Check the mesh and boundary conditions.")
+            }
+            return Result(maxStressMPa:peak, maxDisplacementMM:travel, minSafetyFactor:material.yieldMPa/peak,
+                          volumeMM3:represented, volumeError:error, reactionN:reaction, forceN:forceN, pitch:h,
+                          positions:nodes, displacements:displacement, elements:elements, stressMPa:stress,
+                          fixed:fixedNodes, loaded:loadedNodes, yieldMPa:material.yieldMPa)
         }
-        let peak = stress.max() ?? 0
-        let travel = displacement.map { simd_length($0) }.max() ?? 0
-        guard peak.isFinite, peak > 0, travel.isFinite,
-              simd_length(reaction + forceN) < 1e-5*simd_length(forceN) else {
-            throw Failure("Support reactions do not balance this load. Check the mesh and boundary conditions.")
-        }
-        return Result(maxStressMPa:peak, maxDisplacementMM:travel, minSafetyFactor:material.yieldMPa/peak,
-                      volumeMM3:represented, volumeError:error, reactionN:reaction, forceN:forceN, pitch:h,
-                      positions:nodes, displacements:displacement, elements:elements, stressMPa:stress,
-                      fixed:fixed.sorted(), loaded:weights.keys.sorted(), yieldMPa:material.yieldMPa)
     }
 }

@@ -46,6 +46,27 @@ final class StructuralStudyTests: XCTestCase {
         XCTAssertThrowsError(try solve(16,.nan))
     }
 
+    func testSharedFactorizationKeepsForcesAndSolutionsIndependent() async throws {
+        let g = geometry
+        let spar = try await g.box(width: 60, depth: 16, height: 12)
+        let scene = try await g.scene(for: spar)
+        let forces: [StructuralStudy.Point] = [[0,0,-500], [0,250,0], [50,25,5], [0,0,500]]
+        let cases = try StructuralStudy.solveCases(scene, axis: 0, fixedMax: true, loads: forces, divisions: 12)
+        XCTAssertEqual(cases.map { $0.forceN }, forces)
+        for (r, force) in zip(cases, forces) {
+            let single = try StructuralStudy.solve(scene, axis: 0, fixedMax: true, forceN: force, divisions: 12)
+            XCTAssertEqual(r.maxStressMPa, single.maxStressMPa, accuracy: 1e-8)
+            XCTAssertEqual(r.maxDisplacementMM, single.maxDisplacementMM, accuracy: 1e-10)
+            XCTAssertLessThan(simd_length(r.reactionN + force), 1e-6)
+        }
+        for (a,b) in zip(cases[0].displacements, cases[3].displacements) {
+            XCTAssertLessThan(simd_length(a + b), 1e-10)
+        }
+        for invalid in [[], [forces[0], .zero], forces + [forces[0]]] {
+            XCTAssertThrowsError(try StructuralStudy.solveCases(scene, axis: 0, fixedMax: false, loads: invalid))
+        }
+    }
+
     func testHollowCylinderExcludesVoidAndCoarseShellIsRejected() async throws {
         let g = geometry
         func tube(_ radius: Double) async throws -> SolidScene {
