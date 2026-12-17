@@ -229,6 +229,8 @@ struct SurfaceEditor: View {
             }
         }
         .padding(20)
+        // Commit the two columns' width before the footer measures wrapped text.
+        .frame(width:846)
         .onChange(of:item.design) { _,_ in
             if !mapping { strokes.removeAll() }
             preview = nil
@@ -755,7 +757,7 @@ private struct SurfaceMap: View {
         let du = design.trimU.y-design.trimU.x, dv = design.trimV.y-design.trimV.x
         for (k,grid) in report.values.enumerated() {
             let col = k%design.columns, row = k/design.columns
-            let a = max(design.trimU.x, col == 0 ? design.trimU.x : Double(col)/Double(design.columns))
+            let a = col == 0 ? design.trimU.x : Double(col)/Double(design.columns)
             let b = col+1 == design.columns ? design.trimU.y : Double(col+1)/Double(design.columns)
             let c = row == 0 ? design.trimV.x : Double(row)/Double(design.rows)
             let d = row+1 == design.rows ? design.trimV.y : Double(row+1)/Double(design.rows)
