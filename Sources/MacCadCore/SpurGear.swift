@@ -134,10 +134,16 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     public static let phaseRange = (-2 * Double.pi)...(2 * Double.pi)
     public static let helixAngleRange = (-Double.pi / 4)...(Double.pi / 4)
 
-    public static func maximumHelixAngle(pitchDiameter: Double, faceWidth: Double, herringbone: Bool = false) -> Double {
+    public static func maximumHelixAngle(pitchDiameter: Double, faceWidth: Double, herringbone: Bool = false,
+                                         apexDistance: Double? = nil) -> Double {
         guard pitchDiameter.isFinite, faceWidth.isFinite, pitchDiameter > 0, faceWidth > 0 else { return 0 }
         let span = herringbone ? faceWidth / 2 : faceWidth
-        return min(helixAngleRange.upperBound, atan2(.pi * pitchDiameter, 4 * span))
+        var diameter = pitchDiameter
+        if let apexDistance {
+            guard apexDistance > faceWidth else { return 0 }
+            diameter *= (apexDistance - faceWidth / 2) / hypot(apexDistance, pitchDiameter / 2)
+        }
+        return min(helixAngleRange.upperBound, atan2(.pi * diameter, 4 * span))
     }
 
     public static func toothThinningRange(module: Double) -> ClosedRange<Double> {

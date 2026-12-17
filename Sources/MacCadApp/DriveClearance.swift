@@ -49,7 +49,7 @@ extension MacCadMCP {
             }
             pitches = resolved.steps.compactMap { step -> Double? in
                 guard let driver = step.stage.driver, let count = teeth[step.stage.body] else { return nil }
-                if step.stage.kind == .gear, teeth[driver] != nil {
+                if step.stage.kind == .gear || step.stage.kind == .worm, teeth[driver] != nil {
                     return Double(count) * abs(step.ratio) * drive.turns
                 }
                 // At either contact, count planet teeth in the rotating carrier frame.

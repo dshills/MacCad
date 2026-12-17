@@ -55,6 +55,8 @@ final class AdvancedGearTests: XCTestCase {
             XCTAssertEqual(review.phase, .ready, review.issue ?? "")
             try document.applyModelingPlan(id: review.id)
             let motor = try XCTUnwrap(document.part.package.manifest.motorDrive)
+            let pair = try MacCadMCP.DrivePair(motor.stages.prefix(2).map { $0.body }, in: document.part)
+            XCTAssertEqual(pair.pitches, worm ? 2 : 18)
             let ratios = try motor.resolve(in: document.part).steps.map(\.ratio)
             XCTAssertEqual(ratios, worm ? [1, -2.0 / 24] : [1, -0.75, -1, 0.75])
         }

@@ -1602,7 +1602,8 @@ struct ModelCommand: Equatable {
               let width = try? dimensionValue(.amount, unit: unit), SpurGearParameters.faceWidthRange.contains(width)
         else { return SpurGearParameters.helixAngleRange.upperBound }
         return SpurGearParameters.maximumHelixAngle(pitchDiameter: Double(teeth) * module, faceWidth: width,
-                                                     herringbone: herringbone)
+                                                     herringbone: herringbone,
+                                                     apexDistance: bevelMateTeeth.map { Double($0) * module / 2 })
     }
 
     mutating func loadSpurGear(_ parameters: SpurGearParameters?, unit: LengthUnit) {
@@ -3571,14 +3572,14 @@ struct ModelNumericInput {
             guard command.kind == .spurGear else { return nil }
             self.init(field, .angle, SpurGearParameters.phaseRange)
         case .gearHelix:
-            guard command.kind.usesGearDimensions else { return nil }
+            guard command.kind.usesGearDimensions, command.wormStarts == nil else { return nil }
             let limit = command.gearHelixLimit(unit: unit)
             self.init(field, .angle, -limit...limit)
         case .gearPressure:
             guard command.kind.usesGearDimensions else { return nil }
             self.init(field, .angle, command.gearPressureRange)
         case .gearProfileShift:
-            guard command.kind == .spurGear, !command.internalGear else { return nil }
+            guard command.kind == .spurGear, !command.internalGear, !command.crossAxisGear else { return nil }
             self.init(field, .number, SpurGearParameters.profileShiftRange)
         case .rackBase:
             guard command.kind == .gearRack else { return nil }

@@ -699,10 +699,17 @@ std::optional<CircularRuledSections> circularRuledSections(const TopoDS_Shape &s
 template <typename Surface>
 bool gearRotationPatch(const Surface &surface) {
     const int n = surface.VDegree();
-    if (surface.UDegree() > 3 || n < 5 || n > 13 || n % 2 == 0 || surface.NbVPoles() != n + 1
+    // Multiplying an odd-degree rotation by a linear bevel taper raises
+    // the longitudinal degree by one. For straight bevel teeth the end
+    // tangents are parallel, so use the curved section itself for the axis.
+    if (surface.UDegree() > 3 || n < 5 || n > 14 || surface.NbVPoles() != n + 1
         || surface.NbUPoles() != surface.UDegree() + 1) { return false; }
-    const auto axis = gp_Vec(surface.Pole(1, 1), surface.Pole(2, 1))
-                          .Crossed(gp_Vec(surface.Pole(1, n + 1), surface.Pole(2, n + 1)));
+    const auto tangent = gp_Vec(surface.Pole(1, 1), surface.Pole(2, 1));
+    const auto end = gp_Vec(surface.Pole(1, n + 1), surface.Pole(2, n + 1));
+    const bool bevel = n % 2 == 0;
+    if (bevel && end.SquareMagnitude() >= tangent.SquareMagnitude()) { return false; }
+    const auto axis = bevel && surface.UDegree() >= 2
+        ? tangent.Crossed(gp_Vec(surface.Pole(1, 1), surface.Pole(3, 1))) : tangent.Crossed(end);
     if (axis.Magnitude() < 1e-14) { return false; }
     const auto normal = axis.Normalized();
     const auto &base = surface.Pole(1, 1);
