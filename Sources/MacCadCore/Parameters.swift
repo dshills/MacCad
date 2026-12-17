@@ -1025,7 +1025,8 @@ extension Feature.Parameters {
                                                      pressureAngleRadians: value(.gearPressure, p.pressureAngleRadians),
                                                      profileShift: value(.gearProfileShift, p.profileShift),
                                                      helixAngle: value(.gearHelix, p.helixAngle), herringbone: p.herringbone,
-                                                     keyway: keyway, hub: hub, spokes: spokes))
+                                                     keyway: keyway, hub: hub, spokes: spokes,
+                                                     bevelMateTeeth: p.bevelMateTeeth, wormStarts: p.wormStarts))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length),
                                                                         seatAlignment: p.seatAlignment.map(resolvedAlignment)))

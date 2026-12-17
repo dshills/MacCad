@@ -21,6 +21,8 @@ private extension FeatureRepeatParameters.Mode {
 
 private extension SpurGearParameters {
     var toothStyle: String {
+        if let wormStarts { return wormStarts > 0 ? "Right-hand worm" : "Left-hand worm" }
+        if bevelMateTeeth != nil { return helixAngle == 0 ? "Straight bevel" : "Spiral bevel" }
         if herringbone { return "Herringbone" }
         if helixAngle == 0 { return "Straight" }
         return helixAngle > 0 ? "Right-hand helical" : "Left-hand helical"
@@ -2488,11 +2490,20 @@ struct WorkspaceView: View {
             var values: [FeatureValue] = [
                 .init("Gear Type", .text(p.isInternal ? "Internal" : "External")),
                 .init("Tooth Style", .text(p.toothStyle)),
-                .init("Teeth", .count(p.teeth), input: .gearTeeth),
+                .init(p.wormStarts != nil ? "Diameter Factor" : "Teeth", .count(p.teeth), input: .gearTeeth),
                 .init("Module", .length(p.module), input: .gearModule),
-                .init("Face Width", .length(p.faceWidth), input: .amount),
-                .init("Helix Angle", .angle(p.helixAngle), input: .gearHelix)
+                .init(p.wormStarts != nil ? "Length" : "Face Width", .length(p.faceWidth), input: .amount)
             ]
+            if let starts = p.wormStarts {
+                values.append(.init("Starts", .count(abs(starts))))
+                values.append(.init("Lead", .length(.pi * p.module * Double(abs(starts)))))
+            } else if let mate = p.bevelMateTeeth, let apex = p.apexDistance {
+                values.append(.init("Mate Teeth", .count(mate)))
+                values.append(.init("Spiral Angle", .angle(p.helixAngle), input: .gearHelix))
+                values.append(.init("Apex Distance", .length(apex)))
+            } else {
+                values.append(.init("Helix Angle", .angle(p.helixAngle), input: .gearHelix))
+            }
             if p.herringbone { values.append(.init("Center Twist", .angle(p.centerTwist))) }
             if p.herringbone || p.helixAngle != 0 { values.append(.init("Face Twist", .angle(p.faceTwist))) }
             if let rim = p.rimThickness {
@@ -2518,8 +2529,10 @@ struct WorkspaceView: View {
                     values.append(.init("Keyway Depth", .length(key.depth), input: .gearKeyDepth))
                     values.append(.init("Keyway Angle", .angle(key.angle), input: .gearKeyAngle))
                 }
-                values.append(.init("Profile Shift", .number(p.profileShift), input: .gearProfileShift))
-                values.append(.init("Shift Distance", .length(p.profileShiftDistance)))
+                if !p.crossAxis {
+                    values.append(.init("Profile Shift", .number(p.profileShift), input: .gearProfileShift))
+                    values.append(.init("Shift Distance", .length(p.profileShiftDistance)))
+                }
             }
             values += [
                 .init("Tooth Thinning", .length(p.toothThinning), input: .gearThinning),
@@ -7207,15 +7220,19 @@ private struct ModelingInspectorView: View {
         let teeth = command.gearTeethRange
         let module = rack ? GearRackParameters.moduleRange : SpurGearParameters.moduleRange
         let pressure = command.gearPressureRange
-        labeledDimension("Teeth", label: "Tooth count", input: .gearTeeth, maxWidth: 130)
-            .help("Choose \(teeth.lowerBound)–\(teeth.upperBound) teeth.")
+        let worm = command.wormStarts != nil
+        labeledDimension(worm ? "Diameter Factor" : "Teeth", label: worm ? "Pitch diameter in modules" : "Tooth count",
+                         input: .gearTeeth, maxWidth: 130)
+            .help(worm ? "Pitch diameter divided by module, 12–60." : "Choose \(teeth.lowerBound)–\(teeth.upperBound) teeth.")
         labeledDimension("Module (\(unit.rawValue))", label: "Gear module", input: .gearModule, maxWidth: 130)
             .help("Use \(unit.formatEditableLength(module.lowerBound)) to \(unit.formatEditableLength(module.upperBound)).")
         labeledDimension("Pressure Angle (°)", label: "Pressure angle", input: .gearPressure, maxWidth: 130)
             .help("Choose \(ModelCommand.angleText(pressure.lowerBound))° to \(ModelCommand.angleText(pressure.upperBound))°. Smaller angles require more gear teeth.")
-        Text("Match the transverse module and pressure angle of the mating gear. Both are measured in the XY plane.")
+        Text(worm ? "The axial pitch is π times the module. Diameter factor sets the pitch diameter in modules."
+             : "Match the transverse module and pressure angle of the mating gear. Both are measured in the XY plane.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        labeledDimension("Face Width (\(unit.rawValue))", label: "Gear face width", input: .amount, maxWidth: 130)
+        let title = worm ? "Length" : command.bevelMateTeeth == nil ? "Face Width" : "Axial Width"
+        labeledDimension("\(title) (\(unit.rawValue))", label: title, input: .amount, maxWidth: 130)
             .help("Width along +Z.")
     }
 
@@ -7495,6 +7512,39 @@ private struct ModelingInspectorView: View {
         }
     }
 
+    @ViewBuilder private var crossAxisGearControls: some View {
+        let unit = document.unit
+        let style = command.wormStarts != nil ? "Worm" : command.bevelMateTeeth != nil ? "Bevel" : "Cylindrical"
+        Picker("Form", selection: Binding(get: { style }, set: { form in
+            document.changeCommand(livePreview: true) {
+                $0.bevelMateTeeth = form == "Bevel" ? 32 : nil
+                $0.wormStarts = form == "Worm" ? 1 : nil
+                if $0.crossAxisGear {
+                    $0.gearHub = false
+                    $0.setGearSpokes(false, unit: unit)
+                    $0.gearProfileShift = "0"
+                    $0.setHerringbone(false, unit: unit)
+                }
+                if form == "Worm" { $0.gearHelix = "0" }
+            }
+        })) {
+            ForEach(["Cylindrical", "Bevel", "Worm"], id: \.self) { Text($0) }
+        }
+        if let mate = command.bevelMateTeeth {
+            Stepper("Mate · \(mate) teeth", value: Binding(get: { mate }, set: { count in
+                document.changeCommand(livePreview: true) { $0.bevelMateTeeth = count }
+            }), in: SpurGearParameters.teethRange)
+        }
+        if let starts = command.wormStarts {
+            Stepper("Starts · \(abs(starts))", value: Binding(get: { abs(starts) }, set: { count in
+                document.changeCommand(livePreview: true) { $0.wormStarts = starts < 0 ? -count : count }
+            }), in: 1...4)
+            Toggle("Left-hand worm", isOn: Binding(get: { starts < 0 }, set: { left in
+                document.changeCommand(livePreview: true) { $0.wormStarts = left ? -abs(starts) : abs(starts) }
+            }))
+        }
+    }
+
     private var spurGearFields: some View {
         let unit = document.unit
         let gear = Result { try command.resolvedSpurGear(unit: unit, includeBore: false) }
@@ -7504,14 +7554,21 @@ private struct ModelingInspectorView: View {
                     Text("External").tag(false)
                     Text("Internal").tag(true)
                 }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("spur-gear-type")
+                if !command.internalGear { crossAxisGearControls }
                 gearSizeFields
-                gearHelixField(try? gear.get())
+                if command.bevelMateTeeth != nil {
+                    labeledDimension("Spiral Angle (°)", label: "Spiral angle", input: .gearHelix, maxWidth: 130)
+                    Text("Use 0° for straight teeth. Opposite spiral angles mesh on perpendicular shafts. The small end faces +Z.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else if command.wormStarts == nil {
+                    gearHelixField(try? gear.get())
+                }
                 if command.internalGear {
                     labeledDimension("Rim Thickness (\(unit.rawValue))", label: "Rim thickness", input: .gearRim, maxWidth: 130)
                         .help("Radial distance from the tooth roots to the outside of the ring.")
                     Text("The teeth point inward. A thicker rim increases the outside diameter.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                } else {
+                } else if !command.crossAxisGear {
                     labeledDimension("Profile Shift", label: "Profile shift coefficient", input: .gearProfileShift, maxWidth: 130)
                         .help("Enter a unitless coefficient from −0.5 to 0.5. Multiply by the module to get the radial shift.")
                     Text("Positive shift helps small pinions avoid undercut. The pitch diameter stays fixed.")
@@ -7528,17 +7585,26 @@ private struct ModelingInspectorView: View {
                     labeledDimension("Bore Diameter (\(unit.rawValue))", label: "Bore diameter", input: .gearBore, maxWidth: 130)
                         .help("Leave at least 0.1 mm of material between the bore and the tooth roots.")
                     Text("Enter 0 for a solid center.").font(.caption).foregroundStyle(.secondary)
-                    gearHubFields
+                    if !command.crossAxisGear { gearHubFields }
                     gearKeywayFields
                 }
-                gearSection(.web) { gearSpokeFields }
+                if !command.crossAxisGear { gearSection(.web) { gearSpokeFields } }
             }
             gearSection(.dimensions) {
                 switch gear {
                 case .success(let blank):
                     Group {
                         LabeledContent("Pitch Diameter", value: unit.formatEditableLength(blank.pitchDiameter))
-                        LabeledContent("Base Pitch", value: unit.formatEditableLength(blank.basePitch))
+                        if let starts = blank.wormStarts {
+                            LabeledContent("Lead", value: unit.formatEditableLength(.pi * blank.module * Double(abs(starts))))
+                        } else {
+                            LabeledContent("Base Pitch", value: unit.formatEditableLength(blank.basePitch))
+                        }
+                        if let apex = blank.apexDistance, let angle = blank.pitchConeAngle {
+                            LabeledContent("Pitch Cone", value: ModelCommand.angleText(angle) + "°")
+                            LabeledContent("Apex Distance", value: unit.formatEditableLength(apex))
+                            LabeledContent("Small Pitch Ø", value: unit.formatEditableLength(blank.pitchDiameter * blank.endScale))
+                        }
                         LabeledContent("Pitch Tooth Thickness", value: unit.formatEditableLength(blank.pitchToothThickness))
                         LabeledContent("Outside Diameter", value: unit.formatEditableLength(blank.outsideDiameter))
                         LabeledContent("Root Diameter", value: unit.formatEditableLength(blank.rootDiameter))
@@ -7546,8 +7612,10 @@ private struct ModelingInspectorView: View {
                             LabeledContent("Tip Diameter", value: unit.formatEditableLength(blank.tipDiameter))
                                 .help("Diameter of the opening at the inward tooth tips.")
                         } else {
-                            LabeledContent("Shift Distance", value: unit.formatEditableLength(blank.profileShiftDistance))
-                                .help("Radial shift at the tooth root and tip.")
+                            if !blank.crossAxis {
+                                LabeledContent("Shift Distance", value: unit.formatEditableLength(blank.profileShiftDistance))
+                                    .help("Radial shift at the tooth root and tip.")
+                            }
                             LabeledContent("Maximum Bore", value: unit.formatEditableLength(blank.maximumBoreDiameter))
                             if blank.hub != nil {
                                 LabeledContent("Overall Width", value: unit.formatEditableLength(blank.overallWidth))
@@ -7559,7 +7627,11 @@ private struct ModelingInspectorView: View {
                         ErrorBanner(message: error.localizedDescription, tint: style.invalid)
                     }
                 }
-                Text("Fitted involute teeth with sharp roots. The tooth face width runs from the XY origin along +Z.")
+                Text(command.wormStarts != nil
+                     ? "Axial trapezoidal thread. Match the wheel helix to the lead angle and check contact."
+                     : command.bevelMateTeeth != nil
+                     ? "Tapered involute sections for layout. Width runs from the large end along +Z."
+                     : "Fitted involute teeth with sharp roots. The tooth face width runs from the XY origin along +Z.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }

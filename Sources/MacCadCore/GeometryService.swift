@@ -2373,7 +2373,8 @@ public final class GeometryService: Sendable {
         }
         var gear = try gearSolid(parameters.profile(id: id), width: parameters.faceWidth,
                                        keyPrefix: Feature.spurGearOutputKey(for: id),
-                                       path: .rotate(parameters.spanTwist), herringbone: parameters.herringbone)
+                                       path: .rotate(parameters.spanTwist), herringbone: parameters.herringbone,
+                                       crossAxisScale: parameters.crossAxis ? parameters.endScale : nil)
         if let hub = parameters.hub {
             // Span the web so the join has positive overlap even for a
             // one-sided extension. Leave the original helix span unchanged.
@@ -2424,7 +2425,7 @@ public final class GeometryService: Sendable {
     }
 
     private func gearSolid(_ profile: SketchDraft, width: Double, keyPrefix: String, path: ToothPath,
-                           herringbone: Bool) throws -> Solid {
+                           herringbone: Bool, crossAxisScale: Double? = nil) throws -> Solid {
         // A tooth-count edit changes the profile hash. Key the two end faces
         // by feature so attachments still resolve when the number of teeth changes.
         func key(_ side: String) -> String {
@@ -2432,14 +2433,18 @@ public final class GeometryService: Sendable {
             return "shape/\(bytes.sha256Hex)"
         }
         let caps = SweepCapKeys(start: key("start"), end: key("end"))
-        if !path.isStraight {
+        if !path.isStraight || crossAxisScale != nil {
             let curves = profile.entities.compactMap(\.nativeProfileCurve)
             return try caps.start.withCString { start in
                 try caps.end.withCString { end in
                     try self.makeSolid { out in
                         switch path {
                         case .rotate(let angle):
-                            mcg_helical_gear(curves, curves.count, width, angle, herringbone ? 1 : 0, start, end, out)
+                            if let scale = crossAxisScale {
+                                mcg_cross_axis_gear(curves, curves.count, width, angle, scale, start, end, out)
+                            } else {
+                                mcg_helical_gear(curves, curves.count, width, angle, herringbone ? 1 : 0, start, end, out)
+                            }
                         case .translate(let shift):
                             mcg_helical_rack(curves, curves.count, width, shift, herringbone ? 1 : 0, start, end, out)
                         }

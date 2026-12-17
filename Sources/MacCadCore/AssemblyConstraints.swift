@@ -137,6 +137,9 @@ extension AssemblyJoint {
             }
             guard let av = part.active[parent], let bv = part.active[child],
                   let first = gear(parent), let second = gear(child) else { return nil }
+            guard !first.crossAxis, !second.crossAxis else {
+                throw SketchError.invalid("Gear Mesh spaces parallel shafts. Place bevel gears at a common apex or offset a worm and use a motor drive.")
+            }
             guard abs(first.module - second.module) < 1e-8 else {
                 throw SketchError.invalid("Gear modules differ (\(first.module) and \(second.module) mm). Set the same module on both gears.")
             }

@@ -184,7 +184,7 @@ struct MacCadMCP {
     }
 
     static let tools: [Tool] = [
-        helpTool, examplesTool, tourTool,
+        gearDriveTool, helpTool, examplesTool, tourTool,
         sketch3DTool, spatialLoftTool, mechanismTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry.", ["compact": boolean], readOnly: true),
         .init("maccad_new_document", "Create an untitled document. Omit template for an empty part or choose an editable File → New from Template design.",
@@ -453,6 +453,7 @@ struct MacCadMCP {
     private func dispatch(_ name: String, _ values: Object, pngs: inout [Data]) async throws -> Object {
         let args = Arguments(values: values)
         switch name {
+        case "maccad_gear_drive": return try gearDrive(args)
         case "maccad_help": return try helpCall(args, pngs: &pngs)
         case "maccad_examples": return try await examplesCall(args, pngs: &pngs)
         case "maccad_tour": return try await tourCall(args)
@@ -2283,6 +2284,19 @@ struct MacCadMCP {
         }
         if command == .spurGear, let editedFeature, case .spurGear(let gear) = editedFeature.parameters {
             receipt["style"] = gear.isInternal ? "internal" : "external"
+            if let mate = gear.bevelMateTeeth, let angle = gear.pitchConeAngle {
+                receipt["style"] = "bevel"
+                receipt["bevelMateTeeth"] = mate
+                receipt["pitchConeDegrees"] = angle * 180 / .pi
+                receipt["apexDistanceMM"] = gear.apexDistance
+                receipt["endScale"] = gear.endScale
+                receipt["smallPitchDiameterMM"] = gear.pitchDiameter * gear.endScale
+            }
+            if let starts = gear.wormStarts {
+                receipt["style"] = "worm"
+                receipt["wormStarts"] = starts
+                receipt["leadMM"] = Double(starts) * .pi * gear.module
+            }
             receipt["teeth"] = gear.teeth
             receipt["moduleMM"] = gear.module
             receipt["faceWidthMM"] = gear.faceWidth

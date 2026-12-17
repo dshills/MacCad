@@ -4174,7 +4174,7 @@ void placeGear(const MCGShape &source, const gp_Trsf &transform, MCGShape &resul
     }
 }
 
-TopoDS_Face gearWall(const MCGCurve &edge, const std::vector<gp_XY> &rotation, double z0, double z1, double twist) {
+TopoDS_Face gearWall(const MCGCurve &edge, const std::vector<gp_XY> &rotation, double z0, double z1, double twist, double initial, double scale) {
     if (edge.kind == MCG_CIRCLE) {
         return BRepBuilderAPI_MakeFace(gp_Cylinder(gp_Ax3(), edge.radius), 0, kTwoPi, z0, z1).Face();
     }
@@ -4220,16 +4220,16 @@ TopoDS_Face gearWall(const MCGCurve &edge, const std::vector<gp_XY> &rotation, d
             const double v = trim->Value((first + last) / 2).Y();
             if (v > 0.25 && v < 0.75) { continue; }
             const bool end = v > 0.5;
-            const double angle = edge.startAngle + (end ? twist : 0);
+            const double angle = edge.startAngle + initial + (end ? twist : 0);
             const gp_Ax2 axes(gp_Pnt(0, 0, end ? z1 : z0), gp_Dir(0, 0, 1), gp_Dir(std::cos(angle), std::sin(angle), 0));
-            if (!replaceEdgeCurve(edit, rim, new Geom_Circle(axes, edge.radius), 0, edge.sweep)) { return {}; }
+            if (!replaceEdgeCurve(edit, rim, new Geom_Circle(axes, edge.radius * (end ? scale : 1)), 0, edge.sweep)) { return {}; }
         }
     }
     return face;
 }
 }
 
-MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, double twist, int herringbone,
+static MCGStatus sweptGear(const MCGCurve *curves, size_t count, double width, double twist, int herringbone, double scale, bool worm,
                            const char *startKey, const char *endKey, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A gear output is required."); }
     *out = nullptr;
@@ -4237,7 +4237,8 @@ MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, d
         return status(MCG_INVALID_INPUT, "Supply a gear profile and both cap identifiers.", MCG_INPUT_PROFILE);
     }
     if (herringbone != 0 && herringbone != 1) { return status(MCG_INVALID_INPUT, "Choose a valid gear tooth layout."); }
-    if (!(width >= 0.1 && width <= 1000 && std::abs(twist) <= kPi / 2 + 1e-12)) {
+    if (!(width >= 0.1 && width <= 1000 && std::abs(twist) <= (worm ? 24*kPi : kPi/2) + 1e-12
+          && scale >= 0.6 - 1e-12 && scale <= 1.0 && (!worm || scale == 1))) {
         return status(MCG_INVALID_INPUT, "Use a gear width of 0.1–1,000 mm and at most 90° twist per helix.", MCG_INPUT_AMOUNT);
     }
     return guarded([&] {
@@ -4275,37 +4276,71 @@ MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, d
             start.Reverse();
             gp_Trsf placement;
             placement.SetRotation(base.Axis(), herringbone ? 0 : twist);
+            placement.SetScaleFactor(scale);
             placement.SetTranslationPart(gp_Vec(0, 0, width));
             // Rotate only the teeth. The cylinder seam stays straight for
             // both a pinion's inner bore and an internal gear's outer rim.
             const auto lift = translationLocation(gp_Vec(0, 0, width));
+            if (scale != 1 && circular(loops[outer])) {
+                return status(MCG_INVALID_INPUT, "A bevel gear needs an external profile.");
+            }
             for (auto &loop : loops) {
-                loop.wire = TopoDS::Wire(loop.wire.Moved(circular(loop) ? lift : TopLoc_Location(placement)));
+                if (!circular(loop) && scale != 1) {
+                    BRepBuilderAPI_Transform scaled(loop.wire, placement, true);
+                    loop.wire = TopoDS::Wire(scaled.Shape());
+                } else {
+                    loop.wire = TopoDS::Wire(loop.wire.Moved(circular(loop) ? lift : TopLoc_Location(placement)));
+                }
             }
             const auto end = profileFace(loops, outer, base.Translated(gp_Vec(0, 0, width)));
             std::vector<AnalyticBoundaryFace> faces{{start, startKey, 0}, {end, endKey, 1}};
             std::vector<ProfileWallName> names;
-            names.reserve(herringbone ? 2 * count : count);
+            // Subdivide long worm threads so each analytic sweep remains
+            // within the quarter-turn interpolation error bound.
+            const int segments = worm ? std::max(1, int(std::ceil(std::abs(twist)/(kPi/2)))) : 1 + herringbone;
+            names.reserve(segments * count);
             faces.reserve(names.capacity() + 2);
-            const auto rotation = gearRotationPoles(twist);
-            // Both halves use identical angular poles from their respective
-            // ends to the shared mid-plane. Only the tooth walls split there.
-            for (int returning = 0; returning <= herringbone; ++returning) {
-                for (size_t i = 0; i < count; ++i) {
-                    const bool cylinder = section[i].isFullCircle();
-                    if (returning && cylinder) { continue; }
-                    const double reach = herringbone && !cylinder ? width / 2 : width;
-                    auto wall = gearWall(curves[i], rotation, returning ? width : 0, reach, twist);
-                    if (wall.IsNull()) { return status(MCG_INVALID_SHAPE, "Could not build a helical gear wall."); }
-                    if (returning) { wall.Reverse(); }
-                    const auto &key = section[i].key;
-                    names.push_back({key, returning ? key + "/return" : key});
-                    faces.push_back({wall, subshapeKey("profile", "lateral", names.back().lateral)});
+            const double delta = worm ? twist / segments : twist;
+            auto poles = gearRotationPoles(delta);
+            if (scale != 1) {
+                // Multiply the rotation polynomial by 1 + (scale-1)t in
+                // Bernstein form. The bore remains cylindrical.
+                const int n = int(poles.size());
+                poles.push_back(poles.back() * scale);
+                for (int i = n-1; i > 0; --i) {
+                    poles[i] = (poles[i] * (n-i) + poles[i-1] * (i * scale)) / n;
                 }
             }
-            const auto check = finishAnalyticBody(faces, area.Mass() * width, "helical-gear", startKey, out,
+            for (int span = 0; span < segments; ++span) {
+                const bool returning = herringbone && span;
+                const double initial = worm ? span * delta : 0;
+                auto rotation = poles;
+                if (initial != 0) {
+                    const double c = std::cos(initial), s = std::sin(initial);
+                    for (auto &p : rotation) { p = gp_XY(c*p.X()-s*p.Y(), s*p.X()+c*p.Y()); }
+                }
+                for (size_t i = 0; i < count; ++i) {
+                    const bool cylinder = section[i].isFullCircle();
+                    if (span && cylinder) { continue; }
+                    const double z0 = returning ? width : width*span/segments;
+                    const double z1 = cylinder ? width : (herringbone ? width/2 : width*(span+1)/segments);
+                    auto wall = gearWall(curves[i], rotation, z0, z1, delta, initial, scale);
+                    if (wall.IsNull()) { return status(MCG_INVALID_SHAPE, "Could not build a gear wall."); }
+                    if (returning) { wall.Reverse(); }
+                    const auto &key = section[i].key;
+                    const auto lateral = returning ? key + "/return" :
+                        (span ? key + "/span/" + std::to_string(span) : key);
+                    names.push_back({key, lateral});
+                    faces.push_back({wall, subshapeKey("profile", "lateral", lateral)});
+                }
+            }
+            const double bore = scale != 1 && loops.size() == 2 ? curves[loops[1-outer].curveIndices.front()].radius : 0;
+            const double hole = kPi * bore * bore;
+            const double expectedVolume = width * ((area.Mass()+hole)*(1+scale+scale*scale)/3 - hole);
+            const auto check = finishAnalyticBody(faces, expectedVolume, "helical-gear", startKey, out,
                                                   tolerance, 1e-6, false, std::nullopt, false, true, &names);
-            if (check.code == MCG_OK) {
+            // The parallel-axis clearance shortcut assumes a constant profile.
+            if (check.code == MCG_OK && scale == 1 && !worm) {
                 const bool ring = circular(loops[outer]);
                 guarded([&] {
                     const double radius = loops.size() == 1 ? 0 : curves[loops[ring ? outer : 1-outer].curveIndices.front()].radius;
@@ -4318,6 +4353,16 @@ MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, d
             return check;
         } catch (const ProfileError &error) { return error.diagnostic(); }
     });
+}
+
+MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, double twist, int herringbone,
+                           const char *startKey, const char *endKey, MCGShape **out) {
+    return sweptGear(curves, count, width, twist, herringbone, 1, false, startKey, endKey, out);
+}
+
+MCGStatus mcg_cross_axis_gear(const MCGCurve *curves, size_t count, double width, double twist, double endScale,
+                              const char *startKey, const char *endKey, MCGShape **out) {
+    return sweptGear(curves, count, width, twist, 0, endScale, endScale == 1, startKey, endKey, out);
 }
 
 MCGStatus mcg_helical_rack(const MCGCurve *curves, size_t count, double width, double shift, int herringbone,

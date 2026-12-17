@@ -131,6 +131,7 @@
 		4BD656BD7B367A5BD36F9982 /* SheetMetal.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAE8D0DDF65F56A1C3863012 /* SheetMetal.swift */; };
 		ADFE3A0017854B47A04F4795 /* SheetNest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4663AEF0F8794D85A3FC11E7 /* SheetNest.swift */; };
 		5C4E0D410000000000000002 /* ScrewDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4E0D410000000000000001 /* ScrewDrive.swift */; };
+		58428627DEE7CBD567C93DFB /* GearDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0434CB27F45DE787B6F6A8CB /* GearDrive.swift */; };
 		DE17A1610200000000000002 /* SpurGear.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610200000000000001 /* SpurGear.swift */; };
 		DE17A1610300000000000002 /* GearRack.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610300000000000001 /* GearRack.swift */; };
 		DE17A1610700000000000002 /* HelicalCoil.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610700000000000001 /* HelicalCoil.swift */; };
@@ -194,6 +195,7 @@
 		C3DFFF678E00D7D92C58F106 /* LearningTours.swift in Sources */ = {isa = PBXBuildFile; fileRef = 021994277EA7092F47DAA680 /* LearningTours.swift */; };
 		DFA019F5D65A8DE9EAC709B6 /* MCPLearning.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76D56B9A834F4A756C3489DC /* MCPLearning.swift */; };
 		E12DE041604ECE62C9C23933 /* LearningGuidance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 630B8215823EE9D7BD3EDD0B /* LearningGuidance.swift */; };
+		4D4EE92430EABBF80EBEB771 /* MCPGearDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = F79CED382CED6B076DC02597 /* MCPGearDrive.swift */; };
 		69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */; };
 		6AE1D7E9F3727167EBC9F20F /* SketchAnnotations.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE0E560956063CCB285C03C /* SketchAnnotations.swift */; };
 		6AF787B588440C12D8FF3965 /* CutWorkflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B57A8C742542DE0B35FD6B6C /* CutWorkflowTests.swift */; };
@@ -265,6 +267,7 @@
 		26440836D18502E85596FC49 /* LearningGalleryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBCC1A839BB078A64C72B042 /* LearningGalleryTests.swift */; };
 		5DA8FE4AFC14C2C9B302F49E /* LearningHelpTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B790A7A3D918FE81E7DDA6A7 /* LearningHelpTests.swift */; };
 		70427730F93DA07EB0429774 /* LearningCenterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D230F484F8B24C087BEAF241 /* LearningCenterTests.swift */; };
+		878588549127DF7BA1EE2183 /* AdvancedGearTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3CBF60331030703DA63DD0F /* AdvancedGearTests.swift */; };
 		6EFFD6E9E33F408B92316F14 /* TutorialTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36248757049640418BBED964 /* TutorialTests.swift */; };
 		036FF309462E4583BC325F34 /* InteractiveMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79D69B22E0914202AF2CD0D9 /* InteractiveMotionTests.swift */; };
 		60A38D80021C48B398409959 /* DesignHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */; };
@@ -599,6 +602,7 @@
 		CAE8D0DDF65F56A1C3863012 /* SheetMetal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetMetal.swift; sourceTree = "<group>"; };
 		4663AEF0F8794D85A3FC11E7 /* SheetNest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetNest.swift; sourceTree = "<group>"; };
 		5C4E0D410000000000000001 /* ScrewDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrewDrive.swift; sourceTree = "<group>"; };
+		0434CB27F45DE787B6F6A8CB /* GearDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GearDrive.swift; sourceTree = "<group>"; };
 		DE17A1610200000000000001 /* SpurGear.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpurGear.swift; sourceTree = "<group>"; };
 		DE17A1610300000000000001 /* GearRack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GearRack.swift; sourceTree = "<group>"; };
 		DE17A1610700000000000001 /* HelicalCoil.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelicalCoil.swift; sourceTree = "<group>"; };
@@ -637,6 +641,7 @@
 		76D56B9A834F4A756C3489DC /* MCPLearning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPLearning.swift; sourceTree = "<group>"; };
 		C17CF2135560AA2F5A46D5F9 /* LearningCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningCenter.swift; sourceTree = "<group>"; };
 		C6A6D9489699931A70FCCD13 /* LearningHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningHelp.swift; sourceTree = "<group>"; };
+		F79CED382CED6B076DC02597 /* MCPGearDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPGearDrive.swift; sourceTree = "<group>"; };
 		176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDocument.swift; sourceTree = "<group>"; };
 		19EEC064F8C7C909971E87EB /* SketchRectangularPattern.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchRectangularPattern.swift; sourceTree = "<group>"; };
 		1B9694E7E58B3A8598A93090 /* PartManifest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartManifest.swift; sourceTree = "<group>"; };
@@ -775,6 +780,7 @@
 		B790A7A3D918FE81E7DDA6A7 /* LearningHelpTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningHelpTests.swift; sourceTree = "<group>"; };
 		BBCC1A839BB078A64C72B042 /* LearningGalleryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningGalleryTests.swift; sourceTree = "<group>"; };
 		D230F484F8B24C087BEAF241 /* LearningCenterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningCenterTests.swift; sourceTree = "<group>"; };
+		A3CBF60331030703DA63DD0F /* AdvancedGearTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedGearTests.swift; sourceTree = "<group>"; };
 		36248757049640418BBED964 /* TutorialTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TutorialTests.swift; sourceTree = "<group>"; };
 		79D69B22E0914202AF2CD0D9 /* InteractiveMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractiveMotionTests.swift; sourceTree = "<group>"; };
 		1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignHistoryTests.swift; sourceTree = "<group>"; };
@@ -954,6 +960,7 @@
 				BBCC1A839BB078A64C72B042 /* LearningGalleryTests.swift */,
 				B790A7A3D918FE81E7DDA6A7 /* LearningHelpTests.swift */,
 				3FEA4CC838DEF51D5A158732 /* LearningTourTests.swift */,
+				A3CBF60331030703DA63DD0F /* AdvancedGearTests.swift */,
 				36248757049640418BBED964 /* TutorialTests.swift */,
 				79D69B22E0914202AF2CD0D9 /* InteractiveMotionTests.swift */,
 				1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */,
@@ -1144,6 +1151,7 @@
 				CAE8D0DDF65F56A1C3863012 /* SheetMetal.swift */,
 				4663AEF0F8794D85A3FC11E7 /* SheetNest.swift */,
 				5C4E0D410000000000000001 /* ScrewDrive.swift */,
+				0434CB27F45DE787B6F6A8CB /* GearDrive.swift */,
 				DE17A1610200000000000001 /* SpurGear.swift */,
 				DE17A1610300000000000001 /* GearRack.swift */,
 				DE17A1610700000000000001 /* HelicalCoil.swift */,
@@ -1365,6 +1373,7 @@
 				021994277EA7092F47DAA680 /* LearningTours.swift */,
 				38F36965E44A8ABE79995820 /* LearningTourSteps.swift */,
 				76D56B9A834F4A756C3489DC /* MCPLearning.swift */,
+				F79CED382CED6B076DC02597 /* MCPGearDrive.swift */,
 				176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */,
 				84C1AF1B05C5E2B308542333 /* SectionControls.swift */,
 				84D91FC2A3859B7475E88647 /* ShopDrawingDimensionEditor.swift */,
@@ -1835,6 +1844,7 @@
 				B439EDA4D09D5C3F33451BD1 /* LearningTourSteps.swift in Sources */,
 				C3DFFF678E00D7D92C58F106 /* LearningTours.swift in Sources */,
 				DFA019F5D65A8DE9EAC709B6 /* MCPLearning.swift in Sources */,
+				4D4EE92430EABBF80EBEB771 /* MCPGearDrive.swift in Sources */,
 				69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */,
 				ED51A3481F77A6B8080E7576 /* SectionControls.swift in Sources */,
 				44D91C3F9DA5F86ACD51CCCA /* ShopDrawingDimensionEditor.swift in Sources */,
@@ -1959,6 +1969,7 @@
 				4BD656BD7B367A5BD36F9982 /* SheetMetal.swift in Sources */,
 				ADFE3A0017854B47A04F4795 /* SheetNest.swift in Sources */,
 				5C4E0D410000000000000002 /* ScrewDrive.swift in Sources */,
+				58428627DEE7CBD567C93DFB /* GearDrive.swift in Sources */,
 				DE17A1610200000000000002 /* SpurGear.swift in Sources */,
 				DE17A1610300000000000002 /* GearRack.swift in Sources */,
 				DE17A1610700000000000002 /* HelicalCoil.swift in Sources */,
@@ -1990,6 +2001,7 @@
 				26440836D18502E85596FC49 /* LearningGalleryTests.swift in Sources */,
 				5DA8FE4AFC14C2C9B302F49E /* LearningHelpTests.swift in Sources */,
 				113D0A8DF8D9B8A2FE769A0A /* LearningTourTests.swift in Sources */,
+				878588549127DF7BA1EE2183 /* AdvancedGearTests.swift in Sources */,
 				6EFFD6E9E33F408B92316F14 /* TutorialTests.swift in Sources */,
 				036FF309462E4583BC325F34 /* InteractiveMotionTests.swift in Sources */,
 				60A38D80021C48B398409959 /* DesignHistoryTests.swift in Sources */,
@@ -2220,12 +2232,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.20.0;
+				MARKETING_VERSION = 0.21.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -2348,13 +2360,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.20.0;
+				MARKETING_VERSION = 0.21.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",

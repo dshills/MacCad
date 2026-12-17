@@ -536,7 +536,7 @@ struct MotorEditor: View {
             MotionTrackEditor(track: track, linear: current.kind.linear)
         }
         if current.kind == .worm {
-            Text("Use a native lead screw as the input stage and an external gear on a perpendicular axis. The start and tooth counts set the ratio. Check contact separately.")
+            Text("Use a native worm or lead screw as the input stage and an external wheel on an offset perpendicular shaft. The start and tooth counts set the ratio. Check contact separately.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         if current.kind == .feed {

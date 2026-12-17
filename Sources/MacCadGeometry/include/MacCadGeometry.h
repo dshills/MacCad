@@ -159,6 +159,9 @@ MCGStatus mcg_extrude(const MCGCurve *curves, size_t count, MCGFrame frame, doub
 // gear, to the midpoint before returning to zero.
 MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, double twist, int herringbone,
                            const char *startKey, const char *endKey, MCGShape **out);
+// End scale below one cuts a pitch cone. One sweeps a multi-turn worm.
+MCGStatus mcg_cross_axis_gear(const MCGCurve *curves, size_t count, double width, double twist, double endScale,
+                              const char *startKey, const char *endKey, MCGShape **out);
 // Ordered XY rack outline starting with the bottom and right end. Teeth
 // shift in X to the far end or the herringbone midpoint. The backing is fixed.
 MCGStatus mcg_helical_rack(const MCGCurve *curves, size_t count, double width, double shift, int herringbone,

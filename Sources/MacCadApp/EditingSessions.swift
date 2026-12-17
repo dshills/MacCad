@@ -1455,6 +1455,9 @@ struct ModelCommand: Equatable {
     var sheet = SheetMetalDraft()
     var leadScrewFamily = LeadScrewFamily.trapezoidal, leadScrewHand = LeadScrewHand.right
     var internalGear = false
+    var bevelMateTeeth: Int?
+    var wormStarts: Int?
+    var crossAxisGear: Bool { bevelMateTeeth != nil || wormStarts != nil }
     var gearKeyway = false
     var gearHub = false
     private(set) var gearSpokes = false
@@ -1604,6 +1607,8 @@ struct ModelCommand: Equatable {
 
     mutating func loadSpurGear(_ parameters: SpurGearParameters?, unit: LengthUnit) {
         internalGear = parameters?.isInternal ?? false
+        bevelMateTeeth = parameters?.bevelMateTeeth
+        wormStarts = parameters?.wormStarts
         gearKeyway = parameters?.keyway != nil
         gearHub = parameters?.hub != nil
         gearSpokes = parameters?.spokes != nil
@@ -1678,6 +1683,8 @@ struct ModelCommand: Equatable {
         guard kind == .spurGear, enabled != internalGear else { return }
         internalGear = enabled
         if enabled {
+            bevelMateTeeth = nil
+            wormStarts = nil
             guard fields.formula(for: gearTeeth, field: .gearTeeth) == nil,
                   Dimensions.isDimensionLiteral(gearTeeth, kind: .number, unit: unit),
                   let count = Dimensions.integer(gearTeeth), SpurGearParameters.teethRange.contains(count) else { return }
@@ -1730,7 +1737,8 @@ struct ModelCommand: Equatable {
                                profileShift: internalGear ? 0 : fields.evaluate(gearProfileShift, field: .gearProfileShift,
                                                                               kind: .number, unit: unit).value,
                                helixAngle: dimensionValue(.gearHelix, unit: unit), herringbone: herringbone,
-                               keyway: keyway, hub: hub, spokes: spokes)
+                               keyway: keyway, hub: hub, spokes: spokes,
+                               bevelMateTeeth: bevelMateTeeth, wormStarts: wormStarts)
     }
 
     mutating func loadGearRack(_ parameters: GearRackParameters?, unit: LengthUnit) {
