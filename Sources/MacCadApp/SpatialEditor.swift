@@ -59,23 +59,59 @@ struct SpatialEdit: Identifiable {
 
 extension MacCadMCP {
     static let spatialPoint: Object = ["type":"array", "items":number, "minItems":3, "maxItems":3]
-    static let sketch3DTool = tool("sketch_3d", "Create or replace a 3D path in component mm. Each station has point [x,y,z], optional incoming chord length, relation to the previous station or segment, and optional Hermite tangent vector. Closed loops omit the duplicate endpoint. Use featureID to edit. Returns solved XYZ and sampled length.",
-        ["revision":integer,"name":string,"featureID":string,"preview":boolean,"smooth":boolean,"closed":boolean,
-         "stations":["type":"array","minItems":2,"maxItems":64,"items":modelingObject(["point":spatialPoint,
-            "length":number,"relation":choice(SpatialSketch.Relation.allCases.map(\.rawValue)), "tangent":spatialPoint],requiring:["point"])] as Object],
-        requiring:["revision","stations"])
+    private static let spatialStation = modelingObject([
+        "point":spatialPoint, "length":number, "equalLength":boolean, "reference":integer,
+        "relation":choice(SpatialSketch.Relation.allCases.map(\.rawValue)), "angleDegrees":number,
+        "bendRadius":number, "tangent":spatialPoint
+    ], requiring:["point"])
+    static let sketch3DTool = tool("sketch_3d", """
+    Create with stations in component mm. Omit a duplicate endpoint on closed loops. Smooth uses Hermite tangents.
+    Set smooth:false for tangent bendRadius at straight route corners. The returned schedule includes true straight
+    lengths, arc lengths and tangent points. Reference an earlier leg by its 1-based ending station (default previous)
+    for parallel, perpendicular, angle with angleDegrees, or equalLength. Length is the incoming sharp chord.
+    Supply featureID alone with document and revision to inspect. Supply stations to replace, or stationNumber and
+    station for one complete replacement station. Unspecified smooth and closed settings are preserved on edits.
+    Preview checks dependent solids without changing history.
+    """, ["revision":integer,"name":string,"featureID":string,"preview":boolean,"smooth":boolean,"closed":boolean,
+           "station":spatialStation,"stationNumber":integer,
+           "stations":["type":"array","minItems":2,"maxItems":64,"items":spatialStation] as Object],
+        requiring:["revision"])
 
     func sketch3D(_ args: Arguments, in document: SceneDocument) async throws -> Object {
-        let sketch = try SpatialSketch(args.required("stations"), smooth: args.optional("smooth") ?? true,
-                                       closed: args.optional("closed") ?? false)
-        let edit = try SpatialEdit(.path(sketch), editing: args.optional("featureID"), name: args.optional("name"))
+        try requireRevision(args,in:document)
+        let id: CADID? = try args.optional("featureID")
+        var existing: SpatialSketch?
+        if let id {
+            guard let feature = document.part.package.manifest.features.first(where:{ $0.id == id }), feature.enabled,
+                  case .spatial(.path(let path)) = feature.parameters else { throw MCPFailure("Choose an enabled 3D sketch.") }
+            existing = path
+        }
+        let stations: [SpatialSketch.Station]? = try args.optional("stations")
+        var sketch = try SpatialSketch(stations ?? existing?.stations ?? [],
+                                       smooth: args.optional("smooth") ?? existing?.smooth ?? true,
+                                       closed: args.optional("closed") ?? existing?.closed ?? false)
+        if args.values["station"] != nil || args.values["stationNumber"] != nil {
+            let number: Int = try args.required("stationNumber")
+            guard existing != nil, stations == nil, number > 0, number <= sketch.stations.count else {
+                throw MCPFailure("Use an existing 1-based station number, without a second station list.")
+            }
+            sketch.stations[number-1] = try args.required("station")
+        }
+        let edit = try SpatialEdit(.path(sketch), editing:id, name:args.optional("name"))
         let preview = try args.optional("preview") ?? false
-        let stations = try sketch.solved(), samples = try sketch.samples(subdivisions: 40)
+        let points = try sketch.solved(), samples = try sketch.samples(subdivisions:40)
         let length = zip(samples,samples.dropFirst()).reduce(0.0) { $0 + simd_distance($1.0,$1.1) }
-        _ = try await edit.apply(document, revision: args.required("revision"), preview: preview)
-        return ["revision":document.part.package.manifest.revision, "featureID":edit.id.description,
-                "preview":preview,"stationsMM":stations.map { [$0.x,$0.y,$0.z] }, "sampledLengthMM":length]
+        let inspect = existing != nil && !["station","stations","name","closed","smooth"].contains { args.values[$0] != nil }
+        if !inspect {
+            _ = try await edit.apply(document,revision:args.required("revision"),preview:preview)
+        }
+        var result: Object = ["revision":document.part.package.manifest.revision, "featureID":edit.id.description,
+                             "preview":preview, "sketch":try json(sketch), "stationsMM":points.map(vector),
+                             "sampledLengthMM":length]
+        if !sketch.smooth { result["schedule"] = try json(sketch.schedule()) }
+        return result
     }
+
 }
 
 extension SceneDocument {
@@ -105,15 +141,24 @@ struct SpatialEditor: View {
             Label("3D Sketch", systemImage:"point.3.connected.trianglepath.dotted").font(.title2.bold())
             HStack(alignment:.top,spacing:18) {
                 SpatialCanvas(sketch:$draft,index:$index).frame(minWidth:425,minHeight:360)
-                inspector.frame(width:260)
+                ScrollView { inspector.padding(.trailing,6) }.frame(width:275)
             }
             if !error.isEmpty { Text(error).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
             HStack {
                 Toggle("Smooth", isOn:Binding(get:{draft.smooth},set:{ new in
                     draft.smooth = new
-                    if !new { for i in draft.stations.indices { draft.stations[i].tangent = nil } }
+                    for i in draft.stations.indices {
+                        if new { draft.stations[i].bendRadius = nil }
+                        else { draft.stations[i].tangent = nil }
+                    }
                 }))
                 Toggle("Close loop",isOn:$draft.closed)
+                    .onChange(of:draft.closed) { _, closed in
+                        if !closed {
+                            draft.stations[0].bendRadius = nil
+                            draft.stations[draft.stations.count-1].bendRadius = nil
+                        }
+                    }
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Apply",action:apply).keyboardShortcut(.defaultAction)
@@ -126,31 +171,15 @@ struct SpatialEditor: View {
                 Picker("Station",selection:$index) {
                     ForEach(draft.stations.indices,id:\.self) { i in Text("\(i+1) of \(draft.stations.count)").tag(i) }
                 }
-                Button { let p = draft.stations[index].point
-                    draft.stations.insert(.init(p+[10,10,0]), at:index+1); index += 1
-                } label:{ Image(systemName:"plus") }.disabled(draft.stations.count>=64)
-                Button { let i=index; index=max(0,i-1); draft.stations.remove(at:i)
-                    draft.stations[0].relation=nil;draft.stations[0].length=nil
-                } label:{ Image(systemName:"minus") }.disabled(draft.stations.count<=2)
+                Button { changeStation(inserting:true) } label:{ Image(systemName:"plus") }
+                    .disabled(draft.stations.count>=64).help("Insert a station after this one")
+                Button { changeStation(inserting:false) } label:{ Image(systemName:"minus") }
+                    .disabled(draft.stations.count <= (draft.closed ? 3 : 2)).help("Delete station")
             }
             Text("Position · mm").font(.headline)
             vector(Binding(get:{draft.stations[index].point}, set:{draft.stations[index].point=$0}))
-            if index>0 {
-                Picker("Incoming", selection:Binding(get:{draft.stations[index].relation ?? .free},
-                    set:{draft.stations[index].relation=$0})) {
-                    ForEach(SpatialSketch.Relation.allCases,id:\.self) { r in Text(r.rawValue.uppercased()).tag(r) }
-                }
-                HStack {
-                    Toggle("Length",isOn:Binding(get:{draft.stations[index].length != nil},set:{ on in
-                        let p = (try? draft.solved()) ?? draft.stations.map(\.point)
-                        guard index > 0 else { return }
-                        draft.stations[index].length = on ? simd_distance(p[index], p[index-1]) : nil
-                    }))
-                    if draft.stations[index].length != nil {
-                        TextField("mm",value:Binding(get:{draft.stations[index].length ?? 0},set:{draft.stations[index].length=$0}),format:.number)
-                    }
-                }
-            }
+            if index>0 { incoming }
+            if !draft.smooth, canBend { bendControls }
             if draft.smooth {
                 Toggle("Set tangent",isOn:Binding(get:{draft.stations[index].tangent != nil},set:{draft.stations[index].tangent = $0 ? [15,0,0] : nil}))
                 if draft.stations[index].tangent != nil {
@@ -159,9 +188,118 @@ struct SpatialEditor: View {
             }
             if let p = try? draft.solved()[index] {
                 Text(String(format:"Solved   %.2f   %.2f   %.2f",p.x,p.y,p.z)).font(.caption.monospacedDigit())
-            } else { Text("Check the segment constraints.").foregroundStyle(.orange) }
+            }
+            if !draft.smooth { schedule }
+            if case .failure(let issue) = Result(catching:{ try draft.samples() }) {
+                Text(issue.localizedDescription).font(.callout).foregroundStyle(.orange)
+            }
         }.textFieldStyle(.roundedBorder)
     }
+    private var canBend: Bool { draft.closed || (index > 0 && index+1 < draft.stations.count) }
+
+    private func changeStation(inserting: Bool) {
+        do {
+            let p = draft.stations[index].point
+            let next = index+1 < draft.stations.count ? draft.stations[index+1].point : p + [20,20,0]
+            try draft.changeStation(at:index + (inserting ? 1 : 0), inserting:inserting ? .init((p+next)/2) : nil)
+            index = inserting ? index+1 : max(0,index-1)
+            error = ""
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private var incoming: some View {
+        let station = draft.stations[index]
+        let relation = station.relation ?? .free
+        let linked = station.equalLength == true
+        return VStack(alignment:.leading,spacing:9) {
+            Picker("Incoming", selection:Binding(get:{draft.stations[index].relation ?? .free}, set:{ r in
+                draft.stations[index].relation = r
+                draft.stations[index].angleDegrees = r == .angle ? 45 : nil
+                if ![.parallel,.perpendicular,.angle].contains(r), !linked { draft.stations[index].reference = nil }
+            })) {
+                ForEach(SpatialSketch.Relation.allCases,id:\.self) { r in
+                    if index >= 2 || ![.angle,.parallel,.perpendicular].contains(r) {
+                        Text(r.rawValue.capitalized).tag(r)
+                    }
+                }
+            }
+            if relation == .angle {
+                LabeledContent("Turn °") {
+                    TextField("Degrees",value:Binding(get:{draft.stations[index].angleDegrees ?? 45},
+                        set:{draft.stations[index].angleDegrees=$0}),format:.number)
+                }
+            }
+            if index >= 2 {
+                Toggle("Match reference length",isOn:Binding(get:{draft.stations[index].equalLength == true},set:{ on in
+                    draft.stations[index].equalLength = on ? true : nil
+                    if on { draft.stations[index].length = nil }
+                    else if ![.parallel,.perpendicular,.angle].contains(relation) { draft.stations[index].reference = nil }
+                }))
+                if linked || [.parallel,.perpendicular,.angle].contains(relation) {
+                    Picker("Reference",selection:Binding(get:{draft.stations[index].reference ?? 0},
+                        set:{draft.stations[index].reference = $0 == 0 ? nil : $0})) {
+                        Text("Previous leg").tag(0)
+                        ForEach(2...max(2,index),id:\.self) { n in Text("Leg \(n-1) → \(n)").tag(n) }
+                    }
+                }
+            }
+            if !linked {
+                HStack {
+                    Toggle("Length",isOn:Binding(get:{draft.stations[index].length != nil},set:{ on in
+                        let p = (try? draft.solved()) ?? draft.stations.map(\.point)
+                        guard index > 0 else { return }
+                        draft.stations[index].length = on ? simd_distance(p[index], p[index-1]) : nil
+                    }))
+                    if station.length != nil {
+                        TextField("mm",value:Binding(get:{draft.stations[index].length ?? 0},set:{draft.stations[index].length=$0}),format:.number)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var bendControls: some View {
+        HStack {
+            Toggle("Bend radius",isOn:Binding(get:{draft.stations[index].bendRadius != nil},
+                set:{draft.stations[index].bendRadius = $0 ? 5 : nil}))
+            if draft.stations[index].bendRadius != nil {
+                TextField("mm",value:Binding(get:{draft.stations[index].bendRadius ?? 0},
+                    set:{draft.stations[index].bendRadius=$0}),format:.number)
+            }
+        }
+        if let radius = draft.stations[index].bendRadius {
+            Button("Use radius on all turns") {
+                guard let p = try? draft.solved() else { return }
+                for i in p.indices where draft.closed || (i > 0 && i+1 < p.count) {
+                    let a = p[i]-p[(i+p.count-1)%p.count], b = p[(i+1)%p.count]-p[i]
+                    if simd_length(simd_cross(simd_normalize(a),simd_normalize(b))) > 1e-6 {
+                        draft.stations[i].bendRadius = radius
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var schedule: some View {
+        if let route = try? draft.schedule() {
+            Divider()
+            Text(String(format:"Centerline   %.3f mm",route.lengthMM)).font(.headline.monospacedDigit())
+            DisclosureGroup("Bend schedule") {
+                Grid(alignment:.trailing,horizontalSpacing:9) {
+                    GridRow { Text("Leg"); Text("Run mm"); Text("Turn °"); Text("Arc mm") }
+                    ForEach(route.legs,id:\.fromStation) { leg in
+                        GridRow {
+                            Text("\(leg.fromStation)–\(leg.toStation)")
+                            Text(String(format:"%.2f",leg.straightMM))
+                            Text(leg.bend.map { String(format:"%.1f",$0.turnDegrees) } ?? "–")
+                            Text(leg.bend.map { String(format:"%.2f",$0.arcLengthMM) } ?? "–")
+                        }
+                    }
+                }.font(.caption.monospacedDigit())
+            }
+        }
+    }
+
     private func vector(_ point: Binding<SIMD3<Double>>) -> some View {
         HStack {
             ForEach(0..<3,id:\.self) { i in
@@ -191,6 +329,8 @@ private struct SpatialCanvas: View {
     @State private var orbit: SIMD2<Double>?
     @State private var drag: (point:SIMD3<Double>, scale:Double, center:SIMD3<Double>)?
     @State private var plane = 0
+    @State private var snap = false
+    @State private var pitchMM = 5.0
     private typealias P = SIMD3<Double>
     var body: some View {
         let points = (try? sketch.solved()) ?? sketch.stations.map(\.point)
@@ -216,12 +356,21 @@ private struct SpatialCanvas: View {
                     let x=P(1,0,0),y=P(0,1,0),z=P(0,0,1)
                     let a=plane==2 ? y:x, b=plane==0 ? y:z
                     for i in -8...8 {
-                        let delta=Double(i)/8*radius, o=points[index]
+                        let delta = Double(i) * (snap ? pitchMM : radius/8)
+                        var o = points[index]
+                        if snap {
+                            for k in 0..<3 where a[k]+b[k] != 0 { o[k] = (o[k]/pitchMM).rounded()*pitchMM }
+                        }
                         line([o+delta*a-radius*b,o+delta*a+radius*b],.white.opacity(0.1),1)
                         line([o+delta*b-radius*a,o+delta*b+radius*a],.white.opacity(0.1),1)
                     }
                     line(points,.white.opacity(0.3),1)
                     line(path,.cyan,2.5)
+                    if let bend = (try? sketch.schedule())?.legs.first(where:{ $0.toStation == index+1 })?.bend {
+                        line([bend.start,bend.center,bend.end],.orange.opacity(0.85),1.5)
+                        ctx.draw(Text(String(format:"R %.2f",bend.radiusMM)).font(.caption.bold()).foregroundColor(.orange),
+                                 at:xy(bend.center),anchor:.topLeading)
+                    }
                     for (i,p) in points.enumerated() {
                         let q=xy(p)
                         let circle=Path(ellipseIn:CGRect(x:q.x-5,y:q.y-5,width:10,height:10))
@@ -247,6 +396,10 @@ private struct SpatialCanvas: View {
                         var point=drag.point
                         point[a]+=(dx*v[b]+dy*u[b])/(det*drag.scale)
                         point[b]+=(-dy*u[a]-dx*v[a])/(det*drag.scale)
+                        if snap {
+                            point[a] = (point[a]/pitchMM).rounded()*pitchMM
+                            point[b] = (point[b]/pitchMM).rounded()*pitchMM
+                        }
                         sketch.stations[index].point=point
                     }
                 }.onEnded { _ in drag=nil;orbit=nil })
@@ -255,6 +408,19 @@ private struct SpatialCanvas: View {
                         Text("XY").tag(0);Text("XZ").tag(1);Text("YZ").tag(2)
                     }.pickerStyle(.segmented).frame(width:235)
                     Spacer()
+                    HStack {
+                        Toggle("Snap",isOn:$snap)
+                        Picker("Grid",selection:$pitchMM) {
+                            ForEach([0.1,0.5,1,2,5,10,25],id:\.self) { step in
+                                Text(String(format:"%g mm",step)).tag(step)
+                            }
+                        }.labelsHidden().frame(width:90).disabled(!snap)
+                        Button("Face plane") {
+                            yaw = plane == 2 ? .pi/2 : 0
+                            pitch = plane == 0 ? .pi/2 : 0
+                        }
+                        Button("Isometric") { yaw = 0.7854; pitch = 0.61548 }
+                    }.controlSize(.small)
                     Text("Drag a point on the plane or drag the background to orbit.").font(.caption)
                 }.padding(12).environment(\.colorScheme,.dark).foregroundStyle(.white)
             }.clipShape(RoundedRectangle(cornerRadius:12))
@@ -264,7 +430,7 @@ private struct SpatialCanvas: View {
 
 extension MacCadMCP {
     static let spatialLoftTool = tool("spatial_loft", """
-    Sweep along one open 3D sketch, or loft through 2–12 closed linear 3D sketch sections in matching corner order. Supply sketch feature IDs as sources, then append up to two smooth rails and specify railCount. Each guide station matches the same corner of successive sections. Circle width is diameter. Rectangle width follows the projected up vector. Polygon uses planar [x,y] vertices in mm. endScale and noncircular twistDegrees vary along the transported frame. Hollow wall is for round profiles. Edit via featureID. Preview leaves history unchanged.
+    Sweep along one open 3D sketch, or loft through 2–12 closed linear 3D sketch sections in matching corner order. Supply sketch feature IDs as sources, then append up to two smooth rails and specify railCount. Each guide station matches the same corner of successive sections. Circle or pipe width is diameter. Use pipe for constant round tubing on a straight-leg sketch with bendRadius at each turn, including closed loops. Rectangle width follows the projected up vector. Polygon uses planar [x,y] vertices in mm. endScale and noncircular twistDegrees vary along the transported frame. Hollow wall is for round profiles. Edit via featureID. Preview leaves history unchanged.
     """, ["revision":integer,"name":string,"featureID":string,"preview":boolean,
           "profile":choice(SpatialLoft.Profile.allCases.map(\.rawValue)),
           "sources":["type":"array","minItems":1,"maxItems":14,"items":string] as Object,
@@ -356,7 +522,7 @@ struct SpatialLoftEditor: View {
                         } else {
                             sweepFields
                         }
-                        Toggle("Ruled between stations",isOn:$p.ruled).disabled(p.railCount>0)
+                        if p.profile != .pipe { Toggle("Ruled between stations",isOn:$p.ruled).disabled(p.railCount>0) }
                     }
                 }.frame(width:310)
                 Group {
@@ -376,6 +542,19 @@ struct SpatialLoftEditor: View {
     }
 
     @ViewBuilder private var sweepFields: some View {
+        if p.profile == .pipe {
+            field("Outside diameter",$p.width)
+            field("Wall (0 for solid)",$p.wall)
+            Text("Use a straight-leg route with a bend radius at every turn. Closed routes are supported.").font(.caption)
+            if let feature = options.first(where:{$0.id == ids.first}), case .spatial(.path(let route)) = feature.parameters {
+                if let schedule = try? route.pipeSchedule(diameter:p.width) {
+                    Text(String(format:"Centerline   %.3f mm",schedule.lengthMM)).font(.headline.monospacedDigit())
+                }
+            }
+        } else { sweepDimensions }
+    }
+
+    @ViewBuilder private var sweepDimensions: some View {
         if p.profile == .polygon {
             ForEach(0..<(p.polygon?.count ?? 0),id:\.self) { i in
                 HStack {

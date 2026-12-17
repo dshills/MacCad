@@ -142,3 +142,66 @@ extension SpatialSketchTests {
         XCTAssertThrowsError(try SpatialLoft(profile:.sections).sections(reversed))
     }
 }
+
+extension SpatialSketchTests {
+    func testReferencedLengthsAndAnglesRemainAssociative() throws {
+        var path = SpatialSketch([.init(.zero), .init([2,0,0],length:30), .init([30,25,0]),
+                                  .init([40,25,16],relation:.angle,reference:2,equalLength:true,angleDegrees:60)],
+                                 smooth:false)
+        let solved = try path.solved()
+        XCTAssertEqual(solved[3].x,45,accuracy:1e-8)
+        XCTAssertEqual(solved[3].z,15*sqrt(3),accuracy:1e-8)
+        path.stations[1].length = 36
+        let later = try path.solved()
+        XCTAssertEqual(simd_distance(later[2],later[3]),36,accuracy:1e-8)
+        XCTAssertThrowsError(try path.changeStation(at:1, inserting:nil))
+        try path.changeStation(at:0, inserting:.init([-3,0,0]))
+        XCTAssertEqual(path.stations[4].reference,3)
+        path.stations[4].reference = Int.max
+        XCTAssertThrowsError(try path.solved())
+    }
+
+    func testRoutedHollowTubeMatchesBendScheduleInTwoPlanes() async throws {
+        var path = SpatialSketch([.init(.zero),.init([50,0,0],bendRadius:10),
+                                  .init([50,55,0],bendRadius:15),.init([50,55,40])],smooth:false)
+        let schedule = try path.schedule()
+        let length = 95 + 12.5 * Double.pi
+        XCTAssertEqual(schedule.lengthMM,length,accuracy:1e-8)
+        XCTAssertEqual(schedule.legs.map { $0.straightMM },[40,30,25])
+        XCTAssertEqual(schedule.legs[0].bend?.normal,[0,0,1])
+        XCTAssertEqual(schedule.legs[1].bend?.normal,[1,0,0])
+        let service = geometry
+        let pipe = SpatialLoft(profile:.pipe,width:8,wall:1)
+        let body = try await service.spatialLoft(pipe,paths:[path],id:CADID())
+        let properties = try await service.properties(of:body)
+        assertSolid(properties,volume:7 * .pi * length,volumeAccuracy:0.005)
+        let stl = try await service.verifiedSTL(for:body)
+        XCTAssertEqual(stl.volume,properties.volume,accuracy:0.01*properties.volume)
+        path.stations[1].bendRadius = 4
+        XCTAssertThrowsError(try path.pipeSchedule(diameter:8))
+        path.stations[1].bendRadius = nil
+        XCTAssertThrowsError(try path.pipeSchedule(diameter:8))
+        path.stations[1].bendRadius = 44
+        XCTAssertThrowsError(try path.samples())
+    }
+
+    func testClosedRoutedTubeAndInvalidReturnPath() async throws {
+        let loop = SpatialSketch([[0,0,0],[60,0,0],[60,40,0],[0,40,0]].map {
+            .init($0,bendRadius:9)
+        },smooth:false,closed:true)
+        let schedule = try loop.pipeSchedule(diameter:6)
+        XCTAssertEqual(schedule.lengthMM,128 + 18 * .pi,accuracy:1e-8)
+        let pipe = SpatialLoft(profile:.pipe,width:6,wall:1)
+        let service = geometry
+        let body = try await service.spatialLoft(pipe,paths:[loop],id:CADID())
+        let props = try await service.properties(of:body)
+        assertSolid(props,volume:5 * .pi * schedule.lengthMM,volumeAccuracy:0.005)
+        let crossed = SpatialSketch([[0,0,0],[60,60,0],[0,60,0],[60,0,0]].map {
+            .init($0,bendRadius:5)
+        },smooth:false,closed:true)
+        do {
+            _ = try await service.spatialLoft(pipe,paths:[crossed],id:CADID())
+            XCTFail("Self-intersecting tube was accepted")
+        } catch is GeometryFailure {}
+    }
+}

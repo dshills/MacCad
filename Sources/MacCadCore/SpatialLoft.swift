@@ -5,7 +5,7 @@ import simd
 
 public struct SpatialLoft: Equatable, Codable, Sendable {
     public typealias Point = SIMD3<Double>
-    public enum Profile: String, CaseIterable, Codable, Sendable { case circle, rectangle, polygon, sections }
+    public enum Profile: String, CaseIterable, Codable, Sendable { case circle, pipe, rectangle, polygon, sections }
     public var profile: Profile
     public var width: Double
     public var height: Double
@@ -28,8 +28,11 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
     func validate(count: Int) throws {
         guard (0...2).contains(railCount), profile == .sections ? (2...12).contains(count-railCount) : count == 1 && railCount == 0,
               width > 0.001, height > 0.001, width <= 1e5, height <= 1e5, (0.01...100).contains(endScale),
-              abs(twist) <= 720, wall >= 0, wall == 0 || (profile == .circle && 2*wall < width*min(1,endScale)-0.001) else {
+              abs(twist) <= 720, wall >= 0, wall == 0 || ((profile == .circle || profile == .pipe) && 2*wall < width*min(1,endScale)-0.001) else {
             throw SketchError.invalid("Check the sources, dimensions, twist (±720°) and wall at the narrow end.")
+        }
+        if profile == .pipe, endScale != 1 || twist != 0 || up != nil || ruled {
+            throw SketchError.invalid("A routed pipe uses a constant round section normal to its path.")
         }
         if profile == .circle, twist != 0 {
             throw SketchError.invalid("Twist requires a rectangular or polygonal profile.")
@@ -50,8 +53,9 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
     public func sections(_ paths: [SpatialSketch]) throws -> [[Point]] {
         try validate(count:paths.count)
         if profile == .sections { return try skin(paths) }
+        guard profile != .pipe else { throw SketchError.invalid("A pipe follows the bend schedule directly.") }
         let path = paths[0]
-        guard !path.closed else { throw SketchError.invalid("Choose an open 3D path for the spine.") }
+        guard !path.closed, !path.hasBends else { throw SketchError.invalid("For a closed or radiused route, select Pipe.") }
         // Sample cubic spans even on long routes. A midpoint alone misses
         // the two lobes of an S curve with matching endpoint tangents.
         let spans = max(1, path.stations.count - 1)
@@ -106,7 +110,7 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
         let loops = paths.dropLast(railCount)
         var previousNormal: Point?
         let profiles = try loops.map { path -> [Point] in
-            guard path.closed, !path.smooth else { throw SketchError.invalid("Use closed linear 3D sketches for the sections.") }
+            guard path.closed, !path.smooth, !path.hasBends else { throw SketchError.invalid("Use closed linear 3D sketches for the sections.") }
             let pts = try path.solved()
             let axis = pts[1]-pts[0]
             guard let normal = pts.dropFirst(2).map({simd_cross(axis,$0-pts[0])}).first(where:{simd_length($0)>1e-7}),
@@ -162,6 +166,10 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
 
 extension GeometryService {
     func spatialLoft(_ p:SpatialLoft, paths:[SpatialSketch], id:CADID) async throws -> Solid {
+        if p.profile == .pipe {
+            try p.validate(count:paths.count)
+            return try await routedPipe(p,sketch:paths[0],id:id)
+        }
         let rings=try p.sections(paths)
         let points=rings.flatMap { $0 }
         return try await runSolid { result in
@@ -169,6 +177,46 @@ extension GeometryService {
                 id.description.withCString { seed in
                     mcg_spatial_loft(buffer.baseAddress,rings.count,rings[0].count,p.profile == .circle ? 1:0,
                                      p.wall,p.ruled ? 1:0,seed,result)
+                }
+            }
+        }
+    }
+}
+
+extension SpatialSketch {
+    /// Verify every corner before passing a tangent-continuous spine to OCCT.
+    public func pipeSchedule(diameter: Double) throws -> BendSchedule {
+        let route = try schedule()
+        for (index,leg) in route.legs.enumerated() {
+            if let bend = leg.bend {
+                guard bend.radiusMM > diameter/2 + 1e-5 else {
+                    throw SketchError.invalid("At station \(bend.station), the bend radius must exceed the outside tube radius.")
+                }
+            } else if index+1 < route.legs.count || closed {
+                let next = route.legs[(index+1) % route.legs.count]
+                let change = simd_normalize(next.end-next.start) - simd_normalize(leg.end-leg.start)
+                guard simd_length(change) < 1e-7 else {
+                    throw SketchError.invalid("Set a bend radius at station \(leg.toStation) for a tangent pipe.")
+                }
+            }
+        }
+        return route
+    }
+}
+
+extension GeometryService {
+    private func routedPipe(_ design: SpatialLoft, sketch: SpatialSketch, id: CADID) async throws -> Solid {
+        let route = try sketch.pipeSchedule(diameter:design.width)
+        return try await runSolid { result in
+            func point(_ p: SIMD3<Double>) -> MCGPoint { MCGPoint(x:p.x, y:p.y, z:p.z) }
+            let edges = route.legs.map { leg in
+                MCGRouteEdge(start:point(leg.start), end:point(leg.end),
+                             midpoint:point(leg.bend?.position(0.5) ?? leg.end),
+                             exitPoint:point(leg.bend?.end ?? leg.end), hasBend:leg.bend == nil ? 0:1)
+            }
+            return edges.withUnsafeBufferPointer { buffer in
+                id.description.withCString { seed in
+                    mcg_routed_pipe(buffer.baseAddress,buffer.count,design.width/2,design.wall,route.lengthMM,seed,result)
                 }
             }
         }

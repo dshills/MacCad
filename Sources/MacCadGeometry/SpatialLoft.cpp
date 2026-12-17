@@ -4,6 +4,14 @@
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepLib.hxx>
+#include <BRepAlgoAPI_Check.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeSolid.hxx>
+#include <TopoDS_Shell.hxx>
+#include <BRepOffsetAPI_MakePipe.hxx>
+#include <GC_MakeArcOfCircle.hxx>
+#include <Geom_TrimmedCurve.hxx>
+#include <TopoDS_Face.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Solid.hxx>
@@ -73,6 +81,76 @@ MCGStatus mcg_spatial_loft(const MCGPoint *points, size_t count, size_t stride, 
         body->remember(props);
         const std::string key=std::string("spatial/")+seed+"/"+std::to_string(stride)+"/"+
             std::to_string(circular)+"/"+std::to_string(boreWall>0)+"/"+std::to_string(ruled?count:0);
+        tagImportedShape(*body,reinterpret_cast<const uint8_t *>(key.data()),key.size());
+        *out=body.release();
+        return status();
+    });
+}
+
+// A routed tube has a G1 wire of exact straight and circular edges. Sweep an
+// annular face in one operation to avoid coincident caps in a boolean cut.
+MCGStatus mcg_routed_pipe(const MCGRouteEdge *legs, size_t count, double radius, double wall,
+                          double length, const char *seed, MCGShape **out) {
+    if (!out) return status(MCG_INVALID_INPUT, "Missing pipe output.");
+    *out = nullptr;
+    if (!legs || count == 0 || count > 64 || !(radius > 0 && radius < 1e5 && wall >= 0 && wall < radius) ||
+        !std::isfinite(length) || length <= 0 || !seed || !*seed)
+        return status(MCG_INVALID_INPUT, "Check the pipe radius, wall and route.");
+    return guarded([&] {
+        auto point = [](const MCGPoint &p) {
+            if (!isFinite(p) || !inEnvelope(p)) throw std::invalid_argument("Pipe exceeds the workspace.");
+            return gp_Pnt(p.x,p.y,p.z);
+        };
+        BRepBuilderAPI_MakeWire wire;
+        for (size_t i=0; i<count; ++i) {
+            const auto &leg = legs[i];
+            const auto end = point(leg.end);
+            wire.Add(BRepBuilderAPI_MakeEdge(point(leg.start),end).Edge());
+            if (leg.hasBend) {
+                GC_MakeArcOfCircle arc(end,point(leg.midpoint),point(leg.exitPoint));
+                if (!arc.IsDone()) return status(MCG_INVALID_INPUT,"Check the centerline bend.");
+                wire.Add(BRepBuilderAPI_MakeEdge(arc.Value()).Edge());
+            }
+            if (!wire.IsDone()) return status(MCG_INVALID_SHAPE,"Disconnected tube path.");
+        }
+        const auto origin = point(legs[0].start);
+        gp_Ax2 axes(origin,gp_Dir(gp_Vec(origin,point(legs[0].end))));
+        auto rim = [&](double r) {
+            return BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Circ(axes,r)).Edge()).Wire();
+        };
+        TopoDS_Solid solid;
+        if (wire.Wire().Closed()) {
+            // No caps join the two sides of a closed tube. They have to be
+            // separate oriented shells, with the inner shell a cavity.
+            auto shell = [&](double r) {
+                BRepOffsetAPI_MakePipe swept(wire.Wire(),rim(r));
+                return TopoDS::Shell(swept.Shape());
+            };
+            BRepBuilderAPI_MakeSolid builder(shell(radius));
+            if (wall > 0) builder.Add(TopoDS::Shell(shell(radius-wall).Reversed()));
+            solid = builder.Solid();
+        } else {
+            BRepBuilderAPI_MakeFace face(rim(radius),true);
+            if (wall > 0) face.Add(TopoDS::Wire(rim(radius-wall).Reversed()));
+            BRepOffsetAPI_MakePipe pipe(wire.Wire(),face.Face());
+            if (!pipe.IsDone()) return status(MCG_INVALID_SHAPE,"The pipe could not follow this route.");
+            auto solids = mapShapes(pipe.Shape(),TopAbs_SOLID);
+            if (solids.Extent()!=1) return status(MCG_INVALID_SHAPE,"The pipe needs a single continuous path.");
+            solid = TopoDS::Solid(solids(1));
+        }
+        if (!BRepLib::OrientClosedSolid(solid)) return status(MCG_INVALID_SHAPE,"The pipe did not close.");
+        MCGProperties props{};
+        auto check = properties(solid,props);
+        if (check.code!=MCG_OK) return check;
+        const double area = M_PI * (wall > 0 ? wall*(2*radius-wall) : radius*radius);
+        if (std::abs(props.volume-area*length) > 1.e-5*area*length ||
+            !BRepAlgoAPI_Check(solid,false,true).IsValid())
+            return status(MCG_INVALID_SHAPE,"The pipe overlaps itself or loses material. Widen the bends or separate the runs.");
+        auto body=std::make_unique<MCGShape>();
+        body->solid=solid;
+        body->remember(props);
+        const std::string key=std::string("tube/")+seed+"/"+std::to_string(count)+"/"+
+            std::to_string(wall>0)+"/"+std::to_string(wire.Wire().Closed());
         tagImportedShape(*body,reinterpret_cast<const uint8_t *>(key.data()),key.size());
         *out=body.release();
         return status();
