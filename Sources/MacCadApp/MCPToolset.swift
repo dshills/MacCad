@@ -4,7 +4,7 @@ extension MacCadMCP {
     /// Optional catalogs reduce the definitions a client loads. They are
     /// workflow presets, not a sandbox for an untrusted MCP client.
     enum Toolset: String, CaseIterable {
-        case studies, inspect, studio, drawings, motion, turning, plate
+        case studies, inspect, studio, drawings, motion, turning, plate, spatial
 
         static func parse(_ args: [String]) throws -> Set<Self> {
             let positions = args.indices.filter { args[$0] == "--mcp-tools" }
@@ -27,6 +27,12 @@ extension MacCadMCP {
             let editable = common.union(["save_document", "history", "set_view", "saved_view", "export_image"])
             let plans = editable.union(["list_snapshots", "merge_snapshot", "capture_snapshot", "compare_snapshot", "restore_snapshot_copy", "design_motion_enclosure", "insert_mechanical_part", "design_coupling", "edit_dimension_links", "edit_assembly_link", "export_assembly_project", "preview_plan", "plan_status", "review_changes", "verify_design", "apply_plan", "cancel_plan", "export_travel", "export_drive_pdf"])
             switch self {
+            case .spatial:
+                return editable.union(["preview_plan", "plan_status", "apply_plan", "cancel_plan",
+                                       "new_document", "import_step", "create_sketch_geometry", "get_sketch",
+                                       "sketch_3d", "spatial_loft", "surface", "wrap", "edit_face", "engrave",
+                                       "extrude", "get_topology", "measure", "set_body", "check_design", "export_model",
+                                       "exploded_view", "studio"])
             case .studies:
                 return plans.union(["set_requirements", "probe_drivers", "repair_design", "design_study", "tolerance_study", "tolerance_budget", "goal_seek", "solve_pair", "study_status",
                                     "cancel_study", "preview_study", "render_study", "export_study", "check_design",
