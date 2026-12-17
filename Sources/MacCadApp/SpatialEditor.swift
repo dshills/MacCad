@@ -430,6 +430,28 @@ struct SpatialEditor: View {
     }
 }
 
+/// A press captures the selected point in a stack. Only a click without
+/// a drag should advance the selection to the next point in that stack.
+struct SpatialStationHit: Equatable {
+    let pressed: Int
+    let clicked: Int
+
+    init?(_ points:[CGPoint], at location:CGPoint, selected:Int) {
+        func distance(_ a:CGPoint, _ b:CGPoint) -> CGFloat { hypot(a.x-b.x,a.y-b.y) }
+        let distances = points.map { distance($0,location) }
+        guard let nearest = points.indices.min(by:{distances[$0]<distances[$1]}),
+              distances[nearest] < 14 else { return nil }
+        let stack = points.indices.filter { distance(points[$0],points[nearest]) < 2 }
+        if let position = stack.firstIndex(of:selected) {
+            pressed = selected
+            clicked = stack[(position+1)%stack.count]
+        } else {
+            pressed = nearest
+            clicked = nearest
+        }
+    }
+}
+
 private struct SpatialCanvas: View {
     @Binding var sketch: SpatialSketch
     @Binding var index: Int
@@ -437,22 +459,56 @@ private struct SpatialCanvas: View {
     @State private var pitch = 0.49
     @State private var orbit: SIMD2<Double>?
     @State private var drag: (point:SIMD3<Double>, scale:Double, center:SIMD3<Double>)?
+    @State private var nextOnClick: Int?
     @State private var plane = 0
     @State private var snap = false
     @State private var pitchMM = 5.0
     private typealias P = SIMD3<Double>
+    /// Give the active station priority when the view stacks points along
+    /// the line of sight. Smaller dots keep crowded neighbors selectable.
+    private func drawStations(_ ctx: inout GraphicsContext, at points:[CGPoint]) {
+        let source = sketch.stations[index].link?.source
+        var badges = [Int](), dots = [Int]()
+        var order = [index]
+        if let source, points.indices.contains(source-1), source-1 != index { order.append(source-1) }
+        order.append(contentsOf:points.indices.filter { $0 != index && $0+1 != source })
+        for i in order {
+            let q = points[i]
+            if badges.contains(where:{ hypot(points[$0].x-q.x,points[$0].y-q.y) < 22 }) {
+                dots.append(i)
+            } else { badges.append(i) }
+        }
+        for i in dots {
+            let q = points[i]
+            ctx.fill(Path(ellipseIn:CGRect(x:q.x-3,y:q.y-3,width:6,height:6)),with:.color(.white))
+        }
+        for i in badges.reversed() {
+            let q = points[i], selected = i == index
+            let marker = Path(ellipseIn:CGRect(x:q.x-10,y:q.y-10,width:20,height:20))
+            let ink = Color(red:0.045,green:0.10,blue:0.16)
+            let accent: Color = selected ? .orange : source == i+1 ? .mint : .white
+            ctx.fill(marker,with:.color(selected ? accent : ink))
+            ctx.stroke(marker,with:.color(accent),lineWidth:source == i+1 ? 2 : 1)
+            let label = Text(String(i+1)).font(.system(size:11,weight:.bold,design:.rounded))
+            ctx.draw(label.foregroundColor(selected ? ink : accent),at:q)
+        }
+    }
     var body: some View {
         let points = (try? sketch.solved()) ?? sketch.stations.map(\.point)
         let path = (try? sketch.samples(subdivisions:32)) ?? points
-        let center = drag?.center ?? path.reduce(P.zero,+)/Double(path.count)
-        let radius = max(10,path.map { simd_distance($0,center) }.max() ?? 0)
+        // Include sharp construction intersections even when generous bend
+        // radii move the actual path far inside those corners.
+        let extent = path + points
+        let low = extent.reduce(points[0],simd_min), high = extent.reduce(points[0],simd_max)
+        let center = drag?.center ?? (low+high)/2
+        let radius = max(10,extent.map { simd_distance($0,center) }.max() ?? 0)
         let u = P(cos(yaw),sin(yaw),0)
         let v = P(-sin(yaw)*sin(pitch),cos(yaw)*sin(pitch),cos(pitch))
         return GeometryReader { proxy in
             let w = proxy.size.width, h = proxy.size.height
-            let scale = drag?.scale ?? min(w,h)*0.4/radius
+            let scale = drag?.scale ?? max(1,min(w-36,h-132))*0.5/radius
             let xy: (P) -> CGPoint = { p in
-                CGPoint(x:w/2+simd_dot(p-center,u)*scale, y:h/2-simd_dot(p-center,v)*scale)
+                CGPoint(x:w/2+simd_dot(p-center,u)*scale, y:h/2-9-simd_dot(p-center,v)*scale)
             }
             ZStack {
                 LinearGradient(colors:[Color(red:0.065,green:0.092,blue:0.14),Color(red:0.12,green:0.18,blue:0.23)],startPoint:.top,endPoint:.bottomTrailing)
@@ -486,25 +542,22 @@ private struct SpatialCanvas: View {
                         ctx.draw(Text(String(format:"R %.2f",bend.radiusMM)).font(.caption.bold()).foregroundColor(.orange),
                                  at:xy(bend.center),anchor:.topLeading)
                     }
-                    for (i,p) in points.enumerated() {
-                        let q=xy(p)
-                        let circle=Path(ellipseIn:CGRect(x:q.x-5,y:q.y-5,width:10,height:10))
-                        ctx.fill(circle,with:.color(i==index ? .orange:.white))
-                        ctx.draw(Text(String(i+1)).font(.caption.bold()).foregroundColor(.white),at:CGPoint(x:q.x,y:q.y-16))
-                    }
+                    drawStations(&ctx,at:points.map(xy))
                 }
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance:0).onChanged { event in
                     let dx=event.translation.width,dy=event.translation.height
                     if drag==nil && orbit==nil {
-                        let dist: (Int)->Double = { i in let q=xy(points[i]);return hypot(q.x-event.startLocation.x,q.y-event.startLocation.y) }
-                        if let i=points.indices.min(by:{dist($0)<dist($1)}), dist(i)<14 {
-                            index=i;drag=(points[i],scale,center)
+                        if let hit = SpatialStationHit(points.map(xy),at:event.startLocation,selected:index) {
+                            nextOnClick = hit.clicked
+                            index = hit.pressed
+                            drag=(points[hit.pressed],scale,center)
                         } else { orbit=[yaw,pitch] }
                     }
                     if let orbit {
                         yaw=orbit.x+dx*0.009;pitch=min(1.52,max(-1.52,orbit.y+dy*0.009))
                     } else if let drag, abs(dx)+abs(dy)>1 {
+                        nextOnClick = nil
                         let a=plane==2 ? 1:0,b=plane==0 ? 1:2
                         let det=u[a]*v[b]-v[a]*u[b]
                         guard abs(det)>0.03 else { return }
@@ -519,7 +572,10 @@ private struct SpatialCanvas: View {
                             sketch.stations[index].point += point - points[index]
                         } else { sketch.stations[index].point=point }
                     }
-                }.onEnded { _ in drag=nil;orbit=nil })
+                }.onEnded { _ in
+                    if let nextOnClick, sketch.stations.indices.contains(nextOnClick) { index = nextOnClick }
+                    nextOnClick=nil;drag=nil;orbit=nil
+                })
                 VStack {
                     Picker("Drag plane",selection:$plane) {
                         Text("XY").tag(0);Text("XZ").tag(1);Text("YZ").tag(2)

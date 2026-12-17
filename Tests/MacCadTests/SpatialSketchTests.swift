@@ -412,3 +412,19 @@ extension SpatialSketchTests {
         XCTAssertThrowsError(try p.sections([path]))
     }
 }
+
+extension SpatialSketchTests {
+    func testCoincidentStationsCycleOnClickButDragTheSelectedPoint() throws {
+        let p = CGPoint(x:100,y:80)
+        let points = [p,CGPoint(x:100,y:81),CGPoint(x:70,y:35),p]
+        var selected = 2
+        for next in [0,1,3,0] {
+            let hit = try XCTUnwrap(SpatialStationHit(points,at:p,selected:selected))
+            XCTAssertEqual(hit.pressed,selected == 2 ? 0 : selected)
+            XCTAssertEqual(hit.clicked,next)
+            selected = hit.clicked
+        }
+        XCTAssertNil(SpatialStationHit(points,at:.zero,selected:selected))
+        XCTAssertEqual(SpatialStationHit(points,at:points[2],selected:selected)?.clicked,2)
+    }
+}
