@@ -308,6 +308,27 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
         stations = changed
     }
 
+    func hermiteTangents() throws -> [Point] {
+        let pts = try solved()
+        return try tangents(pts)
+    }
+
+    private func tangents(_ pts:[Point]) throws -> [Point] {
+        let n = pts.count
+        func tangent(_ i: Int) -> Point {
+            if let t = stations[i].tangent { return t }
+            if !closed && i == 0 { return pts[1] - pts[0] }
+            if !closed && i == n-1 { return pts[i] - pts[i-1] }
+            let a = pts[i] - pts[(i+n-1)%n], b = pts[(i+1)%n] - pts[i]
+            return (simd_normalize(a) + simd_normalize(b)) * (min(simd_length(a),simd_length(b))*0.5)
+        }
+        let values = pts.indices.map(tangent)
+        guard values.allSatisfy({simd_length($0) > 1e-7}) else {
+            throw SketchError.invalid("A smooth path cannot reverse at a station. Move the station or define its tangent.")
+        }
+        return values
+    }
+
     /// Cubic Hermite interpolation with chord-length weighted tangent handles.
     public func samples(subdivisions: Int = 12) throws -> [Point] {
         let pts = try solved(), n = pts.count
@@ -325,20 +346,11 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
             }
             return path
         }
-        func tangent(_ i: Int) -> Point {
-            if let t = stations[i].tangent { return t }
-            if !closed && i == 0 { return pts[1] - pts[0] }
-            if !closed && i == n-1 { return pts[i] - pts[i-1] }
-            let a = pts[i] - pts[(i+n-1)%n], b = pts[(i+1)%n] - pts[i]
-            return (simd_normalize(a) + simd_normalize(b)) * (min(simd_length(a),simd_length(b))*0.5)
-        }
+        let handles = try tangents(pts)
         let steps = max(1,min(64,subdivisions))
         var path = [pts[0]]
         for i in 0..<(closed ? n : n-1) {
-            let j = (i+1)%n, a = tangent(i), b = tangent(j)
-            guard min(simd_length(a),simd_length(b)) > 1e-7 else {
-                throw SketchError.invalid("A smooth path cannot reverse at a station. Move the station or define its tangent.")
-            }
+            let j = (i+1)%n, a = handles[i], b = handles[j]
             for k in 1...steps {
                 let t = Double(k)/Double(steps), u = 1-t
                 let endpoints = pts[i]*(u*u*(1+2*t)) + pts[j]*(t*t*(1+2*u))

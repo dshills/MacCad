@@ -326,3 +326,72 @@ extension SpatialSketchTests {
         XCTAssertNil(try path.schedule().layout)
     }
 }
+
+extension SpatialSketchTests {
+    func testCubicLoftFollowsHermiteRailsBetweenStationsAndNormalHandles() async throws {
+        func loop(_ z: Double, _ edge: Double) -> SpatialSketch {
+            SpatialSketch([.init([0,0,z]),.init([edge,0,z]),.init([edge,10,z]),.init([0,10,z])],smooth:false,closed:true)
+        }
+        let bottom = loop(0,10), top = loop(40,20)
+        var design = SpatialLoft(profile:.sections,cubic:true,startNormal:1,endNormal:1)
+        let controls = try design.sections([bottom,top])
+        XCTAssertEqual(controls.count,4)
+        XCTAssertEqual(controls[1][1].x,10)
+        XCTAssertEqual(controls[2][1].x,20)
+        let service = geometry
+        let part = try await service.spatialLoft(design,paths:[bottom,top],id:CADID())
+        let stats = try await service.properties(of:part)
+        assertSolid(stats,volume:6000,volumeAccuracy:0.01)
+        design.railCount = 1
+        let rail = SpatialSketch([.init([10,0,0],tangent:[18,0,40]),.init([20,0,40],tangent:[0,0,40])])
+        let paths = [bottom,top,rail]
+        XCTAssertThrowsError(try design.sections(paths))
+        design.startNormal = nil; design.endNormal = nil
+        let poles = try design.sections(paths).map { $0[1] }
+        let samples = try rail.samples(subdivisions:13)
+        for k in 1..<13 {
+            let t = Double(k)/13, u = 1-t
+            let start = poles[0]*(u*u*u) + poles[1]*(3*u*u*t)
+            let end = poles[2]*(3*u*t*t) + poles[3]*(t*t*t)
+            XCTAssertEqual(simd_distance(start+end,samples[k]),0,accuracy:1e-9)
+        }
+        let guided = try await service.spatialLoft(design,paths:paths,id:CADID())
+        let props = try await service.properties(of:guided)
+        // One side gains a mean width of (18-0)/12, tapering to zero at the far edge.
+        assertSolid(props,volume:6300,volumeAccuracy:0.01)
+        design.railCount = 0
+        let spans = try design.sections([bottom,loop(16,13),top])
+        for i in 0..<4 {
+            XCTAssertEqual(simd_distance(spans[3][i]-spans[2][i],spans[4][i]-spans[3][i]),0,accuracy:1e-9)
+        }
+    }
+}
+
+extension SpatialSketchTests {
+    func testIndependentSectionScalesAndLocalOffsetsFollowTwist() async throws {
+        let path = SpatialSketch([.init([0,0,0]),.init([0,0,60])],smooth:false)
+        var p = SpatialLoft(profile:.rectangle,width:12,height:8,endScale:2,up:[1,0,0],
+                            endHeightScale:0.5,endOffset:[3,-4])
+        let service = geometry
+        let solid = try await service.spatialLoft(p,paths:[path],id:CADID())
+        let stats = try await service.properties(of:solid)
+        // Integral of (1+t)(1-t/2) on the unit interval equals 13/12.
+        assertSolid(stats,volume:6240,volumeAccuracy:0.01)
+        p.controls = [.init(fraction:0.5,scale:1.5,twistDegrees:90,heightScale:0.75,offset:[4,2])]
+        p.ease = true
+        let sections = try p.sections([path])
+        let mid = try XCTUnwrap(sections.first { abs($0[0].z-30)<1e-6 })
+        XCTAssertEqual(simd_distance(mid[0],[1,-5,30]),0,accuracy:1e-7)
+        XCTAssertEqual(simd_distance(mid[1],mid[0]),18,accuracy:1e-7)
+        XCTAssertEqual(simd_distance(mid[1],mid[2]),6,accuracy:1e-7)
+        p.wall = 2
+        XCTAssertThrowsError(try p.sections([path]))
+        p.wall = 0
+        p.profile = .circle
+        p.controls = nil
+        XCTAssertThrowsError(try p.sections([path]))
+        p.profile = .ellipse
+        p.endHeightScale = 4
+        XCTAssertThrowsError(try p.sections([path]))
+    }
+}

@@ -9,7 +9,12 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
     public var profile: Profile
     public struct Control: Equatable, Codable, Sendable {
         public var fraction, scale, twistDegrees: Double
-        public init(fraction: Double, scale: Double, twistDegrees: Double = 0) {
+        public var heightScale: Double?
+        public var offset: SIMD2<Double>?
+        public init(fraction: Double, scale: Double, twistDegrees: Double = 0,
+                    heightScale: Double? = nil, offset: SIMD2<Double>? = nil) {
+            self.heightScale = heightScale
+            self.offset = offset
             self.fraction = fraction
             self.scale = scale
             self.twistDegrees = twistDegrees
@@ -17,11 +22,16 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
     }
 
     public var controls: [Control]?
+    public var endHeightScale: Double?
+    public var endOffset: SIMD2<Double>?
+    public var ease: Bool?
     public var fixedUp: Bool?
     public var matchCorners: Bool?
+    public var cubic: Bool?
+    public var startNormal, endNormal: Double?
 
     private var keys: [Control] {
-        [Control(fraction:0, scale:1)] + (controls ?? []) + [Control(fraction:1, scale:endScale, twistDegrees:twist)]
+        [Control(fraction:0, scale:1)] + (controls ?? []) + [Control(fraction:1, scale:endScale, twistDegrees:twist, heightScale:endHeightScale, offset:endOffset)]
     }
 
     private func validateControls() throws {
@@ -29,9 +39,19 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
         guard fixedUp != true || up != nil else { throw SketchError.invalid("Set a start axis to hold it along the path.") }
         guard profile == .sections || matchCorners != true else { throw SketchError.invalid("Corner matching is for lofts.") }
         if profile == .pipe || profile == .sections {
-            guard controls?.isEmpty != false, fixedUp != true else {
+            guard controls?.isEmpty != false, fixedUp != true, endHeightScale == nil, endOffset == nil, ease != true else {
                 throw SketchError.invalid("Intermediate scale and twist require a variable sweep.")
             }
+        }
+        if cubic == true {
+            guard profile == .sections, !ruled, (0...3).contains(startNormal ?? 0), (0...3).contains(endNormal ?? 0) else {
+                throw SketchError.invalid("For a cubic section loft, disable Ruled and use end weights between 0 and 3.")
+            }
+            guard railCount == 0 || ((startNormal ?? 0) == 0 && (endNormal ?? 0) == 0) else {
+                throw SketchError.invalid("Set both end weights to zero when guide tangents control the ends.")
+            }
+        } else if (startNormal ?? 0) != 0 || (endNormal ?? 0) != 0 {
+            throw SketchError.invalid("Normal end weights require a cubic loft.")
         }
         let track = keys
         var rotation = 0.0
@@ -39,6 +59,14 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
             guard b.fraction-a.fraction >= 0.0001, (0.01...100).contains(b.scale), abs(b.twistDegrees) <= 720,
                   profile != .circle || b.twistDegrees == 0 else {
                 throw SketchError.invalid("Use increasing interior fractions, scale 0.01–100 and twist within ±720° on non-round profiles.")
+            }
+            let h = b.heightScale ?? b.scale
+            guard (0.01...100).contains(h), simd_length(b.offset ?? .zero) < 1e5,
+                  profile != .circle || b.heightScale == nil else {
+                throw SketchError.invalid("Use finite offsets and a height scale of 0.01–100 on a noncircular profile.")
+            }
+            if profile == .ellipse && width*b.scale <= height*h {
+                throw SketchError.invalid("Each elliptical section must stay wider than it is tall.")
             }
             rotation += abs(b.twistDegrees-a.twistDegrees)
         }
@@ -58,7 +86,11 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
     public init(profile: Profile = .circle, width: Double = 8, height: Double = 4, endScale: Double = 1,
                 twist: Double = 0, up: Point? = nil, polygon: [SIMD2<Double>]? = nil,
                 wall: Double = 0, ruled: Bool = false, railCount: Int = 0,
-                controls: [Control]? = nil, fixedUp: Bool? = nil, matchCorners: Bool? = nil) {
+                controls: [Control]? = nil, fixedUp: Bool? = nil, matchCorners: Bool? = nil,
+                cubic: Bool? = nil, startNormal: Double? = nil, endNormal: Double? = nil, endHeightScale: Double? = nil,
+                endOffset: SIMD2<Double>? = nil, ease: Bool? = nil) {
+        self.endHeightScale = endHeightScale; self.endOffset = endOffset; self.ease = ease
+        self.cubic = cubic; self.startNormal = startNormal; self.endNormal = endNormal
         self.profile = profile; self.width = width; self.height = height; self.endScale = endScale
         self.twist = twist; self.up = up; self.polygon = polygon; self.wall = wall; self.ruled = ruled
         self.railCount = railCount
@@ -67,10 +99,11 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
 
     func validate(count: Int) throws {
         try validateControls()
-        let minimumScale = keys.map(\.scale).min() ?? 1
-        let minimumWidth = profile == .rectangle ? min(width,height) : width
+        let minimumWidth = keys.map { key in
+            profile == .rectangle ? min(width*key.scale,height*(key.heightScale ?? key.scale)) : width*key.scale
+        }.min() ?? 0
         let validWall = wall == 0 || ([.circle,.pipe,.rectangle].contains(profile) && wall > 0 &&
-                                       2*wall < minimumWidth*minimumScale-0.001)
+                                       2*wall < minimumWidth-0.001)
         guard (0...8).contains(railCount) else { throw SketchError.invalid("Use up to eight rails.") }
         let validCount = profile == .sections ? (2...12).contains(count-railCount)
                                                : count == (profile == .sketch ? 2 : 1) && railCount == 0
@@ -117,6 +150,8 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
         // each interval separately so even reversing twists keep their peaks.
         let track = keys
         var centers = [samples[0]], scales = [1.0], angles = [0.0]
+        var heights = [1.0], offsets = [SIMD2<Double>.zero]
+        func blend(_ u: Double) -> Double { ease == true ? u*u*(3-2*u) : u }
         var distance = 0.0, key = 1
         for (i, chord) in chords.enumerated() {
             let f0 = distance/total
@@ -126,16 +161,22 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
             while cursor < f1 {
                 let a = track[key-1], b = track[key]
                 let stop = min(b.fraction,f1)
-                let t = (stop-a.fraction)/(b.fraction-a.fraction)
+                let t = blend((stop-a.fraction)/(b.fraction-a.fraction))
                 let target = a.twistDegrees + t*(b.twistDegrees-a.twistDegrees)
-                let steps = max(1,Int(ceil(abs(target-angles.last!)/24)))
+                let turnSteps = Int(ceil(abs(target-angles.last!)/(ease == true ? 16 : 24)))
+                let blendSteps = ease == true ? Int(ceil(6*(stop-cursor)/(b.fraction-a.fraction))) : 1
+                let steps = max(1,turnSteps,blendSteps)
                 for j in 1...steps {
                     let fraction = cursor + (stop-cursor)*Double(j)/Double(steps)
-                    let u = (fraction-a.fraction)/(b.fraction-a.fraction)
+                    let u = blend((fraction-a.fraction)/(b.fraction-a.fraction))
                     let center = samples[i] + (samples[i+1]-samples[i])*((fraction-f0)/(f1-f0))
                     if simd_distance(centers.last!,center) <= 1e-7 { continue }
                     centers.append(center)
                     scales.append(a.scale + u*(b.scale-a.scale))
+                    let ah = a.heightScale ?? a.scale, bh = b.heightScale ?? b.scale
+                    heights.append(ah + u*(bh-ah))
+                    let start = a.offset ?? .zero, end = b.offset ?? .zero
+                    offsets.append(start+(end-start)*u)
                     angles.append(a.twistDegrees + u*(b.twistDegrees-a.twistDegrees))
                 }
                 if stop == b.fraction && key+1 < track.count { key += 1 }
@@ -167,12 +208,14 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
             axis = reference - tangent*simd_dot(reference,tangent)
             guard simd_length(axis)>1e-7 else { throw SketchError.invalid("Choose an axis transverse to the path. A held axis must stay transverse along the route.") }
             axis = simd_normalize(axis)
-            let x=simd_quatd(angle:angles[i] * .pi / 180, axis:tangent).act(axis)*scales[i]
-            let y=simd_cross(tangent,x)
+            let lateral = simd_quatd(angle:angles[i] * .pi / 180, axis:tangent).act(axis)
+            let vertical = simd_cross(tangent,lateral)
+            let x = lateral*scales[i], y = vertical*heights[i]
+            let anchor = origin + lateral*offsets[i].x + vertical*offsets[i].y
             if profile == .circle || profile == .ellipse {
-                result.append([origin,origin+x*hw,origin+y*(profile == .ellipse ? hh : hw)])
+                result.append([anchor,anchor+x*hw,anchor+y*(profile == .ellipse ? hh : hw)])
             } else {
-                result.append(profile2D.map { origin + x * $0.x + y * $0.y })
+                result.append(profile2D.map { anchor + x * $0.x + y * $0.y })
             }
             previous=tangent
         }
@@ -230,8 +273,43 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
         return (pts,flat,area > 0 ? z : -z)
     }
 
+    // Convert per-corner Hermite derivatives to cubic Bezier poles. A rail
+    // overrides the derivative at that vertex, including its authored handles.
+    // The shared derivative at each interior ring gives C1 joins along a strip.
+    private func cubicPoles(_ profiles:[[Point]], normals:[Point], anchors:[Int], rails:[SpatialSketch]) throws -> [[Point]] {
+        let count = profiles.count, corners = profiles[0].count
+        var derivatives = Array(repeating:[Point](),count:count)
+        for j in 0..<corners {
+            let path = SpatialSketch(profiles.map { .init($0[j]) })
+            let directions = try path.hermiteTangents()
+            for i in profiles.indices {
+                var direction = directions[i]
+                let weight = i == 0 ? startNormal ?? 0 : (i == count-1 ? endNormal ?? 0 : 0)
+                if weight > 0 {
+                    let normal = normals[i], dot = simd_dot(normal,direction)
+                    guard abs(dot) > 1e-6 else { throw SketchError.invalid("The end direction lies in its section plane.") }
+                    direction = normal * (dot * weight)
+                }
+                derivatives[i].append(direction)
+            }
+        }
+        for (j,rail) in zip(anchors,rails) {
+            let directions = try rail.hermiteTangents()
+            for i in profiles.indices { derivatives[i][j] = directions[i] }
+        }
+        var poles = [profiles[0]]
+        for i in 1..<count {
+            let previous = profiles[i-1], current = profiles[i]
+            poles.append(previous.indices.map { previous[$0] + derivatives[i-1][$0]/3 })
+            poles.append(current.indices.map { current[$0] - derivatives[i][$0]/3 })
+            poles.append(current)
+        }
+        return poles
+    }
+
     private func skin(_ paths:[SpatialSketch]) throws -> [[Point]] {
         let loops = paths.dropLast(railCount)
+        var normals = [Point]()
         var previousNormal: Point?
         var raw = [[Point]]()
         for path in loops {
@@ -246,9 +324,10 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
                 previousNormal = section.normal
                 raw.append(section.vertices)
             }
+            normals.append(previousNormal!)
         }
         let profiles = try aligned(raw)
-        if railCount==0 { return profiles }
+        if railCount==0 && cubic != true { return profiles }
         let steps=6
         var anchors=[Int](), guides=[[Point]]()
         for rail in paths.suffix(railCount) {
@@ -258,7 +337,11 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
                   profiles.indices.allSatisfy({simd_distance(profiles[$0][j],knots[$0])<1e-5}) else {
                 throw SketchError.invalid("Each smooth rail needs a station on the same distinct corner of every section.")
             }
-            anchors.append(j);guides.append(try rail.samples(subdivisions:steps))
+            anchors.append(j)
+            if cubic != true { guides.append(try rail.samples(subdivisions:steps)) }
+        }
+        if cubic == true {
+            return try cubicPoles(profiles,normals:normals,anchors:anchors,rails:Array(paths.suffix(railCount)))
         }
         // Interpolate rail offsets across the section, preserving both rail
         // contacts exactly at sampled stations and every original profile.
@@ -301,7 +384,7 @@ extension GeometryService {
         }
         let rings=try p.sections(paths)
         let points=rings.flatMap { $0 }
-        let kind: Int32 = p.profile == .circle ? 1 : p.profile == .ellipse ? 2 : p.profile == .rectangle && p.wall>0 ? 3 : 0
+        let kind: Int32 = p.cubic == true ? 4 : p.profile == .circle ? 1 : p.profile == .ellipse ? 2 : p.profile == .rectangle && p.wall>0 ? 3 : 0
         return try await runSolid { result in
             points.map { MCGPoint(x:$0.x,y:$0.y,z:$0.z) }.withUnsafeBufferPointer { buffer in
                 id.description.withCString { seed in

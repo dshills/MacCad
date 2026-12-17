@@ -546,14 +546,19 @@ private struct SpatialCanvas: View {
 }
 
 extension MacCadMCP {
+    private static let sectionOffset: Object = ["type":"array","items":number,"minItems":2,"maxItems":2]
     static let spatialLoftTool = tool("spatial_loft", """
     Create a sweep with one open 3D sketch ID in sources, or use profile sketch with a second closed linear profile.
     Circle or pipe width is diameter. Pipe follows a straight-leg sketch with bendRadius at every turn, including closed loops.
     Rectangle and pipe/circle support wall. Ellipse width is major diameter. Polygon vertices are [x,y] mm.
     Hold a projected up vector with fixedUp or follow the transported frame. Controls interpolate scale and absolute
     noncircular twistDegrees at increasing interior path fractions, from 1/0 to endScale/twistDegrees.
+    Override heightScale separately from scale, and offset [x,y] mm in the twisted frame. Use endHeightScale
+    and endOffset for the final section, clearEndHeight:true to relink. Ease blends scale, offset, twist with smoothstep.
     For sections, list 2–12 closed linear 3D sketches, then up to eight smooth rails. Each rail passes through a distinct
     corresponding corner of every loop. Without guides, matchCorners can align seams and split edges of unequal sections.
+    Set cubic:true for exact Hermite rail edges and C1 cubic spans. Without rails optionally use startNormal and
+    endNormal (0 automatic, positive up to 3 for weighted section normals). Disable ruled for cubic.
     Supply featureID alone with revision to inspect. Patch fields on an existing feature, or change profile to reset
     its dimensions. Use controls:[] or clearUp:true to clear. Preview leaves history unchanged.
     """, ["revision":integer,"name":string,"featureID":string,"preview":boolean,
@@ -561,9 +566,11 @@ extension MacCadMCP {
           "sources":["type":"array","minItems":1,"maxItems":20,"items":string] as Object,
           "width":number,"height":number,"wall":number,"twistDegrees":number,"endScale":number,"up":spatialPoint,
           "polygon":["type":"array","items":["type":"array","items":number,"minItems":2,"maxItems":2] as Object] as Object,
+          "endHeightScale":number,"clearEndHeight":boolean,"endOffset":sectionOffset,"ease":boolean,
           "fixedUp":boolean,"clearUp":boolean,"matchCorners":boolean,"controls":["type":"array","maxItems":12,
-            "items":modelingObject(["fraction":number,"scale":number,"twistDegrees":number],
+            "items":modelingObject(["fraction":number,"scale":number,"twistDegrees":number,"heightScale":number,"offset":sectionOffset],
                                    requiring:["fraction","scale","twistDegrees"])] as Object,
+          "cubic":boolean,"startNormal":number,"endNormal":number,
           "ruled":boolean,"railCount":integer],requiring:["revision"])
 
     func spatialLoft(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
@@ -586,13 +593,20 @@ extension MacCadMCP {
         guard !clear || (args.values["up"] == nil && args.values["fixedUp"] == nil) else {
             throw MCPFailure("Clear the axis or set a new one.")
         }
+        let clearHeight: Bool = try args.optional("clearEndHeight") ?? false
+        guard !clearHeight || args.values["endHeightScale"] == nil else { throw MCPFailure("Clear or set the final height scale.") }
+        let cubic: Bool? = try args.optional("cubic") ?? old?.cubic
         let p = try SpatialLoft(profile:profile,width:args.optional("width") ?? old?.width ?? 8,
                                 height:args.optional("height") ?? old?.height ?? 4,endScale:args.optional("endScale") ?? old?.endScale ?? 1,
                                 twist:args.optional("twistDegrees") ?? old?.twist ?? 0,up:clear ? nil : args.optional("up") ?? old?.up,
                                 polygon:args.optional("polygon") ?? old?.polygon,wall:args.optional("wall") ?? old?.wall ?? 0,
                                 ruled:args.optional("ruled") ?? old?.ruled ?? false,railCount:args.optional("railCount") ?? old?.railCount ?? 0,
                                 controls:args.optional("controls") ?? old?.controls,fixedUp:clear ? nil : args.optional("fixedUp") ?? old?.fixedUp,
-                                matchCorners:args.optional("matchCorners") ?? old?.matchCorners)
+                                matchCorners:args.optional("matchCorners") ?? old?.matchCorners,cubic:cubic,
+                                startNormal:args.optional("startNormal") ?? (cubic == true ? old?.startNormal : nil),
+                                endNormal:args.optional("endNormal") ?? (cubic == true ? old?.endNormal : nil),
+                                endHeightScale:clearHeight ? nil : args.optional("endHeightScale") ?? old?.endHeightScale,
+                                endOffset:args.optional("endOffset") ?? old?.endOffset,ease:args.optional("ease") ?? old?.ease)
         let sources: [CADID] = try args.optional("sources") ?? earlier
         let edit = try SpatialEdit(.loft(p),sources:sources,editing:id,name:args.optional("name"))
         let preview = try args.optional("preview") ?? false
@@ -678,16 +692,29 @@ struct SpatialLoftEditor: View {
                             Button("Add section or rail") { if let f=options.first(where:{ !ids.contains($0.id) }) { ids.append(f.id) } }
                                 .disabled(ids.count>=min(options.count,20))
                             Stepper("Trailing rails   \(p.railCount)",value:$p.railCount,in:0...8)
-                                .onChange(of:p.railCount) { _, count in if count > 0 { p.ruled = false; p.matchCorners = nil } }
+                                .onChange(of:p.railCount) { _, count in if count > 0 { p.ruled = false; p.matchCorners = nil; p.startNormal = nil; p.endNormal = nil } }
                             if p.railCount == 0 {
                                 Toggle("Match corners",isOn:Binding(get:{p.matchCorners == true},set:{p.matchCorners=$0}))
                                 Text("Align seams and split edges when counts differ.").font(.caption)
+                            }
+                            Toggle("Cubic spans",isOn:Binding(get:{p.cubic == true},set:{
+                                p.cubic = $0
+                                if $0 { p.ruled = false } else { p.startNormal = nil; p.endNormal = nil }
+                            }))
+                            if p.cubic == true {
+                                if p.railCount == 0 {
+                                    field("Start normal",Binding(get:{p.startNormal ?? 0},set:{p.startNormal=$0}))
+                                    field("End normal",Binding(get:{p.endNormal ?? 0},set:{p.endNormal=$0}))
+                                    Text("Use 0 for automatic handles. A weight of 1 follows the section normal for one projected span.").font(.caption)
+                                } else {
+                                    Text("Rail handles set the exact edge tangents.").font(.caption)
+                                }
                             }
                             Text("Choose closed, straight-sided loops. Add smooth guide paths last.").font(.caption)
                         } else {
                             sweepFields
                         }
-                        if p.profile != .pipe { Toggle("Ruled between stations",isOn:$p.ruled).disabled(p.railCount>0) }
+                        if p.profile != .pipe { Toggle("Ruled between stations",isOn:$p.ruled).disabled(p.railCount>0 || p.cubic == true) }
                     }
                 }.frame(width:310)
                 Group {
@@ -745,7 +772,17 @@ struct SpatialLoftEditor: View {
         }
         field("End scale",$p.endScale)
         if p.profile != .circle { field("Twist °",$p.twist) }
+        Toggle("Ease between sections",isOn:Binding(get:{p.ease == true},set:{p.ease = $0}))
         controls
+        DisclosureGroup("Section height and offset") {
+            Text("Offsets follow local X and Y after twisting. Height follows Scale unless overridden.").font(.caption)
+            ForEach(0..<(p.controls?.count ?? 0),id:\.self) { i in
+                Text("Section \(i+1)").font(.headline)
+                placement(i)
+            }
+            Text("End").font(.headline)
+            placement(nil)
+        }
         Toggle("Set start axis",isOn:Binding(get:{p.up != nil},set:{
             p.up = $0 ? [0,0,1]:nil
             if !$0 { p.fixedUp = nil }
@@ -759,6 +796,46 @@ struct SpatialLoftEditor: View {
             }
         }
     }
+    @ViewBuilder private func placement(_ i:Int?) -> some View {
+        let height = Binding<Double?>(get:{
+            guard let i else { return p.endHeightScale }
+            return p.controls?.indices.contains(i) == true ? p.controls?[i].heightScale : nil
+        },set:{ value in
+            guard let i else { p.endHeightScale = value; return }
+            if p.controls?.indices.contains(i) == true { p.controls?[i].heightScale = value }
+        })
+        let offset = Binding<SIMD2<Double>?>(get:{
+            guard let i else { return p.endOffset }
+            return p.controls?.indices.contains(i) == true ? p.controls?[i].offset : nil
+        },set:{ value in
+            guard let i else { p.endOffset = value; return }
+            if p.controls?.indices.contains(i) == true { p.controls?[i].offset = value }
+        })
+        if p.profile != .circle {
+            HStack {
+                Toggle("Independent height",isOn:Binding(get:{height.wrappedValue != nil},set:{ on in
+                    let scale = i.map { controlValue($0,\.scale).wrappedValue } ?? p.endScale
+                    height.wrappedValue = on ? scale : nil
+                }))
+                if height.wrappedValue != nil {
+                    TextField("Scale",value:Binding(get:{height.wrappedValue ?? 1},set:{ height.wrappedValue=$0 }),format:.number)
+                        .frame(width:76).accessibilityLabel("Height scale")
+                }
+            }
+        }
+        HStack {
+            Text("Offset mm")
+            ForEach(0..<2,id:\.self) { axis in
+                Text(axis == 0 ? "X" : "Y").foregroundStyle(.secondary)
+                TextField("mm",value:Binding(get:{offset.wrappedValue?[axis] ?? 0},set:{ value in
+                    var v = offset.wrappedValue ?? .zero
+                    v[axis] = value
+                    offset.wrappedValue = v == .zero ? nil : v
+                }),format:.number)
+            }
+        }
+    }
+
     private func sourceLabel(_ i:Int) -> String {
         if p.profile == .sketch { return i == 0 ? "Path" : "Profile" }
         if p.profile != .sections { return "Path" }
@@ -783,13 +860,17 @@ struct SpatialLoftEditor: View {
             Button {
                 var track = list
                 let start = SpatialLoft.Control(fraction:0,scale:1)
-                let end = SpatialLoft.Control(fraction:1,scale:p.endScale,twistDegrees:p.twist)
+                let end = SpatialLoft.Control(fraction:1,scale:p.endScale,twistDegrees:p.twist,heightScale:p.endHeightScale,offset:p.endOffset)
                 let stops = [start]+list+[end]
                 let gaps = zip(stops,stops.dropFirst()).map { $1.fraction-$0.fraction }
                 if let largest = gaps.max(), let i = gaps.firstIndex(of:largest) {
                     let a = stops[i], b = stops[i+1]
+                    let h = ((a.heightScale ?? a.scale)+(b.heightScale ?? b.scale))/2
+                    let offset = ((a.offset ?? .zero)+(b.offset ?? .zero))/2
                     track.insert(.init(fraction:(a.fraction+b.fraction)/2,scale:(a.scale+b.scale)/2,
-                                       twistDegrees:(a.twistDegrees+b.twistDegrees)/2),at:i)
+                                       twistDegrees:(a.twistDegrees+b.twistDegrees)/2,
+                                       heightScale:a.heightScale == nil && b.heightScale == nil ? nil : h,
+                                       offset:offset == .zero ? nil : offset),at:i)
                     p.controls = track
                 }
             } label:{Image(systemName:"plus")}.disabled(list.count>=12).help("Add a section in the longest interval")

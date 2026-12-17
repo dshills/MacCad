@@ -4,6 +4,8 @@
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepLib.hxx>
+#include <Geom_BezierSurface.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepAlgoAPI_Check.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
@@ -21,6 +23,42 @@
 
 using namespace maccad;
 
+// Each group of four rings contains cubic Bezier poles in the loft
+// direction. Adjacent groups share their end ring. Ruling between each
+// pair of trajectories preserves the polygon edges and the actual rails.
+static TopoDS_Shape cubicSkin(const MCGPoint *points, size_t count, size_t stride) {
+    BRepBuilderAPI_Sewing sewing(Precision::Confusion());
+    for (size_t k = 0; k + 3 < count; k += 3) {
+        for (size_t j = 0; j < stride; ++j) {
+            NCollection_Array2<gp_Pnt> poles(1,4,1,2);
+            for (size_t i = 0; i < 4; ++i) {
+                const auto row = points + (k+i)*stride;
+                poles(static_cast<int>(i)+1,1) = toPnt(row[j]);
+                poles(static_cast<int>(i)+1,2) = toPnt(row[(j+1)%stride]);
+            }
+            BRepBuilderAPI_MakeFace side(new Geom_BezierSurface(poles), 0,1,0,1,Precision::Confusion());
+            if (!side.IsDone()) throw std::invalid_argument("Cannot build this cubic loft span.");
+            sewing.Add(side.Face());
+        }
+    }
+    for (auto row : {points, points + (count-1)*stride}) {
+        BRepBuilderAPI_MakePolygon polygon;
+        for (size_t i = 0; i < stride; ++i) polygon.Add(toPnt(row[i]));
+        polygon.Close();
+        if (!polygon.IsDone() || shapeCount(polygon.Wire(),TopAbs_EDGE) != int(stride))
+            throw std::invalid_argument("Check the loft end corners.");
+        BRepBuilderAPI_MakeFace cap(polygon.Wire(),true);
+        if (!cap.IsDone()) throw std::invalid_argument("The loft needs planar end caps.");
+        sewing.Add(cap.Face());
+    }
+    sewing.Perform();
+    const auto &shell = sewing.SewedShape();
+    if (shell.IsNull() || shell.ShapeType() != TopAbs_SHELL || sewing.NbFreeEdges() ||
+        sewing.NbMultipleEdges() || sewing.NbDeletedFaces())
+        throw std::invalid_argument("Cubic loft did not close. Check the sections and rails.");
+    return BRepBuilderAPI_MakeSolid(TopoDS::Shell(shell)).Solid();
+}
+
 // Sections use the authored vertex order as correspondence. Never auto-rotate
 // the seam: a rotation between consecutive profiles is intentional.
 MCGStatus mcg_spatial_loft(const MCGPoint *points, size_t count, size_t stride, int32_t profile,
@@ -28,7 +66,7 @@ MCGStatus mcg_spatial_loft(const MCGPoint *points, size_t count, size_t stride, 
     if (!out) return status(MCG_INVALID_INPUT, "Missing loft output.");
     *out = nullptr;
     if (!points || !seed || !*seed || stride < 3 || stride > 64 || count < 2 || count > 280 ||
-        profile < 0 || profile > 3 || ((profile == 1 || profile == 2) && stride != 3) ||
+        profile < 0 || profile > 4 || (profile == 4 && (ruled || count > 34 || (count-1)%3 != 0)) || ((profile == 1 || profile == 2) && stride != 3) ||
         (profile == 3 && stride != 4) || !std::isfinite(boreWall) || boreWall < 0 ||
         (boreWall && profile != 1 && profile != 3)) {
         return status(MCG_INVALID_INPUT, "Invalid loft stations or wall.");
@@ -77,7 +115,7 @@ MCGStatus mcg_spatial_loft(const MCGPoint *points, size_t count, size_t stride, 
             if (!loft.IsDone()) throw std::invalid_argument("Could not connect these sections. Check their order and spacing.");
             return loft.Shape();
         };
-        TopoDS_Shape result = build(0);
+        TopoDS_Shape result = profile == 4 ? cubicSkin(points,count,stride) : build(0);
         if (boreWall > 0) {
             BRepAlgoAPI_Cut cut;
             if (!runBoolean(cut,result,build(boreWall))) return status(MCG_INVALID_SHAPE,"The bore could not be cut.");
@@ -90,11 +128,13 @@ MCGStatus mcg_spatial_loft(const MCGPoint *points, size_t count, size_t stride, 
         MCGProperties props{};
         auto check=properties(solid,props);
         if (check.code != MCG_OK) return check;
+        if (profile == 4 && !BRepAlgoAPI_Check(solid,false,true).IsValid())
+            return status(MCG_INVALID_SHAPE,"The cubic skin intersects itself. Reduce the handles or align the sections.");
         auto body=std::make_unique<MCGShape>();
         body->solid=solid;
         body->remember(props);
         const std::string key=std::string("spatial/")+seed+"/"+std::to_string(stride)+"/"+
-            std::to_string(profile)+"/"+std::to_string(boreWall>0)+"/"+std::to_string(ruled?count:0);
+            std::to_string(profile)+"/"+std::to_string(boreWall>0)+"/"+std::to_string(ruled || profile == 4 ? count:0);
         tagImportedShape(*body,reinterpret_cast<const uint8_t *>(key.data()),key.size());
         *out=body.release();
         return status();
