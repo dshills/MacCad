@@ -79,6 +79,49 @@ def replay(client, number, directory):
         near(applied["volumeMM3"], 2754.475)
         neighbor = call("spatial_loft", featureID=feature("Blade 02"))
         near(neighbor["volumeMM3"], before["volumeMM3"])
+    elif number == 264:
+        request = dict(featureID=feature("Surface"), atU=0.24, atV=0.46, map="bend", intervals=8)
+        before = call("surface", **request)
+        near(before["analysis"]["maximumBendPerMM"]["value"], 0.100415, 0.00001)
+        stroke = dict(liftMM=-6, spreadMM=[11, 10], mirrorU=True, border="tangent")
+        for preview in (True, False):
+            changed = call("surface", **request, sculpt=stroke, preview=preview)
+            near(changed["probe"]["positionMM"][2], before["probe"]["positionMM"][2] - 6)
+            near(changed["analysis"]["maximumBendPerMM"]["value"], 0.054729, 0.00001)
+    elif number == 265:
+        layout = feature("Bore Layout")
+        before = call("edit_face", featureID=layout)
+        near(before["layout"]["copies"], 24)
+        near(before["layout"]["facesPerBore"], 3)
+        for preview in (True, False):
+            changed = call("edit_face", featureID=layout, copies=12, preview=preview)
+            near(changed["layout"]["copies"], 12)
+            near(changed["volumeMM3"], 78146.332, 0.01)
+    elif number == 266:
+        barrel = feature("Wrap", -1)
+        near(call("wrap", featureID=barrel)["instanceCount"], 70)
+        for preview in (True, False):
+            restored = call("wrap", featureID=barrel, rowPhase=0, omitted=[], preview=preview)
+            near(restored["instanceCount"], 120)
+            near(restored["volumeChangeMM3"], 836.677, 0.01)
+    elif number == 267:
+        route = feature("Winding")
+        before = call("sketch_3d", featureID=route)
+        near(before["schedule"]["lengthMM"], 1590.047)
+        near(before["layout"]["rows"][1]["rollDegrees"], 4.974412)
+        for preview in (True, False):
+            changed = call("sketch_3d", featureID=route, stationNumber=1,
+                           station=dict(point=[49, -49, 16]), preview=preview)
+            near(changed["schedule"]["lengthMM"], 1709.809)
+            near(math.dist(changed["stationsMM"][-1], [49, -49, 96]), 0)
+            near(len(changed["layoutCSV"].splitlines()), 21)
+        near(call("spatial_loft", featureID=feature("Copper tube"))["volumeMM3"], 76544.209, 0.01)
+    elif number == 268:
+        for name, fields, expected in [("Petal 01", dict(startNormal=0.94), 5302.204),
+                                       ("Jacket 01", dict(endHeightScale=1.9), 1388.934)]:
+            for preview in (True, False):
+                changed = call("spatial_loft", featureID=feature(name), preview=preview, **fields)
+                near(changed["volumeMM3"], expected, 0.01)
     if revision <= doc["revision"]:
         raise AssertionError("Expected a committed edit")
     client.call("save_document", document=doc["id"])
@@ -96,15 +139,15 @@ def replay(client, number, directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
-    parser.add_argument("numbers", type=int, nargs="*", help="Example numbers 259 through 263")
+    parser.add_argument("numbers", type=int, nargs="*", help="Example numbers 259 through 268")
     args = parser.parse_args()
-    if any(n not in range(259, 264) for n in args.numbers):
-        parser.error("Choose example numbers 259 through 263.")
+    if any(n not in range(259, 269) for n in args.numbers):
+        parser.error("Choose example numbers 259 through 268.")
     with tempfile.TemporaryDirectory() as temp:
         env = dict(os.environ, HOME=temp, CFFIXED_USER_HOME=temp, MACCAD_BACKGROUND_TESTS="1")
         with Client(str(args.executable.resolve()), sys.stderr, "--mcp-tools", "spatial", env=env, timeout=300) as client:
             client.initialize("Spatial examples")
-            for number in dict.fromkeys(args.numbers or range(259, 264)):
+            for number in dict.fromkeys(args.numbers or range(259, 269)):
                 replay(client, number, Path(temp))
 
 
