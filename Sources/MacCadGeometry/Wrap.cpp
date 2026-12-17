@@ -86,6 +86,14 @@ MCGStatus wrapTools(gp_Ax3 frame, double radius, double length, const MCGPoint2 
     for (size_t i = 0; i < loopCount; ++i) {
         auto &ring = loops[i];
         if (lengths[i] < 3 || lengths[i] > count - cursor) { return invalid; }
+        // Long, thin helical flanks can dominate OCCT's solid checks. Bisect
+        // those edges in developed space so both caps retain the same helix.
+        const auto splitIfSlender = [&](double u, double v) {
+            const auto &a = ring.uv.back();
+            if (std::abs(v - a.Y()) > 8 * std::abs(depth) && std::abs(u - a.X()) * radius > 1e-5) {
+                ring.uv.emplace_back(0.5 * (a.X() + u), 0.5 * (a.Y() + v));
+            }
+        };
         for (size_t j = 0; j < lengths[i]; ++j) {
             const auto p = points[cursor++];
             const double u = (c * p.x - s * p.y) / radius, v = offset + s * p.x + c * p.y;
@@ -95,8 +103,10 @@ MCGStatus wrapTools(gp_Ax3 frame, double radius, double length, const MCGPoint2 
             }
             left = std::min(left, u);
             right = std::max(right, u);
+            if (j) { splitIfSlender(u, v); }
             ring.uv.emplace_back(u, v);
         }
+        splitIfSlender(ring.uv.front().X(), ring.uv.front().Y());
         auto a = ring.uv.back();
         for (const auto &b : ring.uv) {
             if (std::hypot((b.X() - a.X()) * radius, b.Y() - a.Y()) < 1e-5) { return invalid; }

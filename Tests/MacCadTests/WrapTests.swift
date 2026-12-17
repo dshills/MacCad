@@ -14,7 +14,7 @@ final class WrapTests: XCTestCase {
         defer { doc.cancelOperations() }
         let body = try doc.firstBody(), mesh = body.scene.mesh
         let key = try XCTUnwrap(mesh.cylindricalFaceKeys.first.flatMap { mesh.faceReferences[$0] })
-        var mark = WrapEdit(version: body.version, key: key, label: .init(text: "H", height: 5))
+        var mark = WrapEdit(version: body.version, key: key, label: .init(text: "A", height: 5))
         let before = doc.part.package.manifest
         let preview = try await mark.run(in: doc, revision: before.revision, preview: true)
         XCTAssertGreaterThan(preview.change, 0)
