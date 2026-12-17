@@ -1,6 +1,6 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.19.0 · [Printable PDF](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.21.0 · [Printable PDF](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 ![Regent Automatic with the housings opened up to reveal the spindle, feed and turret drive](assets/maccad-regent-cutaway.png)
 
@@ -13,7 +13,7 @@ Start with a plate and one hole. Widen the plate and the hole follows its center
 
 ## Set up your workbench
 
-In the development build, [run Nautilus](nautilus.md) to try the new right-angle drives, engineering studies and inspection tools. For a first project, use [Guided Tours and the offline Example Gallery](getting-started.md#explore-at-your-own-pace). Search for **Almach**, choose **Open a Copy** and go to step 4. For 0.19.0, use the matching examples below.
+[Run Nautilus](nautilus.md) to try the new right-angle drives, engineering studies and inspection tools. For a first project, use [Guided Tours and the offline Example Gallery](getting-started.md#explore-at-your-own-pace). Search for **Almach**, choose **Open a Copy** and go to step 4. For 0.19.0, use the matching examples below.
 
 1. On an Apple Silicon Mac running macOS 15 or later, [download MacCad](https://github.com/dshills/MacCad/releases). Open the ZIP, move **MacCad.app** to **Applications** and launch it.
 2. [Get the matching source ZIP from Releases](https://github.com/dshills/MacCad/releases) and unzip it. If you already have this checkout, use its **Examples** folder.

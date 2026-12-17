@@ -4,7 +4,7 @@
 
 ## MacCad 0.21.0
 
-**Development preview** · [Steer Nautilus](nautilus.md) · [Repeat through MCP](mcp.md#engineer-a-marine-drive)
+**Nautilus Azimuth Thruster** · [Steer Nautilus](nautilus.md) · [Repeat through MCP](mcp.md#engineer-a-marine-drive)
 
 ![Nautilus with the upper gearbox lifted away](../Examples/screenshots/275-planetary.png)
 
@@ -15,13 +15,13 @@
 
 ## MacCad 0.20.0
 
-**Development preview** · [Try a detour](getting-started.md#try-a-detour) · [Follow a tour over MCP](mcp.md#learn-with-maccad)
+**Guided tours and contextual help** · Included in 0.21.0 · [Try a detour](getting-started.md#try-a-detour) · [Follow a tour over MCP](mcp.md#learn-with-maccad)
 
 [![The offline gallery features Maranello, Imperial, Bellini and Aurelia above the introductory models](screenshots/learning-gallery.png)](screenshots/learning-gallery.png)
 
 Choose **Help → Guided Tours** to work through eight real designs and workflows. Start with a sketch, tune a race car or light the Imperial turret. When you explore a different tool, the guide can suggest a matching step. Press Esc to keep the design and hide the guide.
 
-All 274 examples now include a thumbnail and exercise in the app. **F1** opens illustrated help for your current work. Search, practice copies, saved progress and tour controls are also available to MCP clients.
+All 275 bundled examples in 0.21.0 include a thumbnail and exercise in the app. **F1** opens illustrated help for your current work. Search, practice copies, saved progress and tour controls are also available to MCP clients.
 
 ## MacCad 0.19.0
 

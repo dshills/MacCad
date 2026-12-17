@@ -32,7 +32,7 @@
   </picture>
 </a>
 
-**[Try Nautilus in the 0.21 development build](docs/nautilus.md)**. Turn the pod through 360°, reverse the pitch of five bronze blades and lift the deck to see four planets orbit the sun gear. Ask an MCP client to find a lighter shaft that keeps both bearings loaded.
+**[Try Nautilus in MacCad 0.21.0](docs/nautilus.md)**. Turn the pod through 360°, reverse the pitch of five bronze blades and lift the deck to see four planets orbit the sun gear. Ask an MCP client to find a lighter shaft that keeps both bearings loaded.
 
 [Build a right-angle drive](docs/advanced-gears.md) · [Follow the power](docs/drive-engineering.md) · [Inspect the hub and check cutter access](docs/precision-inspection.md)
 
@@ -51,7 +51,7 @@
   <strong><a href="https://github.com/dshills/MacCad/raw/refs/heads/main/docs/assets/maranello-film.mp4">Download Maranello with sound</a></strong> &nbsp; · &nbsp; 40 seconds &nbsp; · &nbsp; 1080p MP4
 </p>
 
-**New in 0.19.0** · [Maranello Grand Prix](Examples/README.md#273-maranello-grand-prix) puts **895 editable bodies** in your hands. [Lift off the bodywork](Examples/screenshots/273-officina.webp), cycle the front suspension or follow the load through the rear wing spar.
+**From 0.19.0** · [Maranello Grand Prix](Examples/README.md#273-maranello-grand-prix) puts **895 editable bodies** in your hands. [Lift off the bodywork](Examples/screenshots/273-officina.webp), cycle the front suspension or follow the load through the rear wing spar.
 
 We tried **25 spar sizes under two loads**. Seventeen met both limits. One took **121.5 g** off the original and brought peak deflection down from **0.347 to 0.330 mm** in the study. [Try it in MacCad](docs/user-guide.md#lighten-maranellos-rear-wing) or [ask your AI to run the comparison through MCP](docs/mcp.md#optimize-maranello-under-load).
 
@@ -173,7 +173,7 @@ The same model drives [associative shop drawings](docs/shop-drawings.md), [secti
 
 [Download the signed, notarized app](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip) for **Apple silicon with macOS 15 or later**. Unzip it, drag MacCad to Applications and choose **Help → Start MacCad Tutorial**. [Tabs and themes](docs/getting-started.md#choose-tabs-and-a-theme) · [Release notes](https://github.com/dshills/MacCad/releases/latest) · [Checksums](https://github.com/dshills/MacCad/releases/latest/download/SHA256SUMS)
 
-**[Take a guided tour](docs/getting-started.md#explore-at-your-own-pace)** · In the development build, start with a blank sketch or jump straight into a race car. Change a gear, run a lathe or load a wing. Take a detour and MacCad can follow along. All [275 examples](Examples/README.md) are available offline.
+**[Take a guided tour](docs/getting-started.md#explore-at-your-own-pace)** · Start with a blank sketch or jump straight into a race car. Change a gear, run a lathe or load a wing. Take a detour and MacCad can follow along. All [275 examples](Examples/README.md) are available offline.
 
 ## Guides
 

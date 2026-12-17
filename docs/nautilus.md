@@ -4,7 +4,7 @@
 
 ![A 360° drive cycle with steering and synchronized blade pitch, captured in MacCad](assets/nautilus-motion.gif)
 
-In the 0.21 development build, open a copy of **275 Nautilus Azimuth Thruster** from the Example Gallery. Start with the controls above the viewport. You can turn the propeller while the entire lower pod steers around its vertical shaft.
+In MacCad 0.21.0, open a copy of **275 Nautilus Azimuth Thruster** from the Example Gallery. Start with the controls above the viewport. You can turn the propeller while the entire lower pod steers around its vertical shaft.
 
 ## Take the controls
 

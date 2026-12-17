@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load all 244 tools in the MacCad 0.21.0 development build (236 in 0.19.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load all 244 tools in MacCad 0.21.0 (236 in 0.19.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -48,7 +48,7 @@ These presets control the tools offered to the client. They do not isolate files
 
 ## Learn with MacCad
 
-All catalogs in the development build include three learning tools. The **inspect** catalog limits these tools to reading the articles, examples, tours and progress. Use the full catalog to run every modeling, drawing and export operation referenced in a tour.
+All catalogs in 0.21.0 include three learning tools. The **inspect** catalog limits these tools to reading the articles, examples, tours and progress. Use the full catalog to run every modeling, drawing and export operation referenced in a tour.
 
 1. Call `maccad_help` with `{"action":"search","query":"hollow out a solid"}`, then `{"action":"read","article":"shell","image":true}`. The response includes steps, recovery tips and a PNG. For the current tool, use `{"action":"context","document":"<id>"}`.
 2. Call `maccad_examples` with `{"action":"list","query":"Maranello","difficulty":"Advanced","tag":"Suspension"}`. Page through results with `offset` and `limit`. Use `{"action":"read","example":273,"image":true}` to inspect the exercise. **open** and **teach** take a numeric `example` and return a new practice document in `model.id`. **copy** takes an existing absolute `directory` and writes a new project folder including linked designs.
@@ -73,7 +73,7 @@ The full, motion and studio catalogs also include `maccad_compound_motion`. Read
 
 ## Design experiments
 
-Use [MacCad 0.19.0](https://github.com/dshills/MacCad/releases) and the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.19.0.zip). Unzip the examples to open the interactive HTML studies in your browser. Start with a copy of the model and keep the original open separately if needed.
+Use [MacCad 0.21.0](https://github.com/dshills/MacCad/releases) and the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.21.0.zip). Unzip the examples to open the interactive HTML studies in your browser. Start with a copy of the model and keep the original open separately if needed.
 
 | Ask your client to… | Try it on |
 | --- | --- |
@@ -504,7 +504,7 @@ On a copy of Hyperion, run [these requirements](../Examples/requirements/229-hyp
 
 ### Generate a two-stage helical reducer
 
-Run [compound-reducer.py](../Scripts/compound-reducer.py) with the path to the MacCad 0.19.0 executable. It lists up to ten alternatives. Add `--rank 1 --output /tmp/Reducer.maccad` with an unused path to build one. The sample requests **12:1**, a 20 mm shaft and 6 mm pins. At 1.6 mm module, 25° pressure angle and 12° sun helix, the first compact candidate uses 18/15/48 and 22/14/50 teeth (sun/planet/ring). Its largest ring is **93.6 mm** across. At 90 rpm the final carrier turns at **7.5 rpm**.
+Run [compound-reducer.py](../Scripts/compound-reducer.py) with the path to the MacCad 0.21.0 executable. It lists up to ten alternatives. Add `--rank 1 --output /tmp/Reducer.maccad` with an unused path to build one. The sample requests **12:1**, a 20 mm shaft and 6 mm pins. At 1.6 mm module, 25° pressure angle and 12° sun helix, the first compact candidate uses 18/15/48 and 22/14/50 teeth (sun/planet/ring). Its largest ring is **93.6 mm** across. At 90 rpm the final carrier turns at **7.5 rpm**.
 
 To compare alternatives side by side, give the script a new folder name. From the root of a Debug checkout, run
 
@@ -525,7 +525,7 @@ Run `inputSteps` then `outputSteps` as separate previews in one fresh document. 
 
 ### Rank a gearbox by weight
 
-[Lyra](../Examples/README.md#242-lyra-lightweight-reducer) needs a 20 mm shaft and room for a 96.8 mm ring. To build it with two alternatives, run the following with MacCad 0.19.0 and a fresh destination.
+[Lyra](../Examples/README.md#242-lyra-lightweight-reducer) needs a 20 mm shaft and room for a 96.8 mm ring. To build it with two alternatives, run the following with MacCad 0.21.0 and a fresh destination.
 
 ```sh
 python3 Scripts/compound-reducer.py /Applications/MacCad.app/Contents/MacOS/MacCad \
@@ -2575,7 +2575,7 @@ Send `detachProjections` with the same IDs to release the whole outline in one p
 
 ### Build a spatial sweep
 
-Use the full catalog or launch MacCad 0.19.0 with `--mcp --mcp-tools spatial`. Call `maccad_new_document`. Supply the open `document` and current `revision` alongside the fields in each example. These are individual tool calls. To check a result first, add `preview: true`. A preview leaves the revision unchanged. Use the committed response’s revision for the next edit.
+Use the full catalog or launch MacCad 0.21.0 with `--mcp --mcp-tools spatial`. Call `maccad_new_document`. Supply the open `document` and current `revision` alongside the fields in each example. These are individual tool calls. To check a result first, add `preview: true`. A preview leaves the revision unchanged. Use the committed response’s revision for the next edit.
 
 Call `maccad_sketch_3d` with the [Lira supply route](../Examples/README.md#253-lira-spatial-routes).
 
@@ -5803,7 +5803,7 @@ Call `maccad_new_document` with an optional `template` matching the **File → N
 
 ## Refresh the Imperial through MCP
 
-Use MacCad 0.19.0 and its matching examples for the contact-driven turret. Open disposable copies of [the turret and its cartridge](assembly-motion.md#link-all-six-imperial-cartridges) with `maccad_open_document`. Keep both open. The document handles below are session specific.
+Use MacCad 0.21.0 and its matching examples for the contact-driven turret. Open disposable copies of [the turret and its cartridge](assembly-motion.md#link-all-six-imperial-cartridges) with `maccad_open_document`. Keep both open. The document handles below are session specific.
 
 1. Call `maccad_list_assembly_links` on the turret. Keep the six `items`, their feature IDs, body IDs and placements. Each item reports `current`, `changed`, `closed` or `ambiguous`. On the cartridge, `parents` lists open designs that use it.
 2. Read the cartridge manifest using `maccad_get_model`. Change the formula text of `cap_height` to `7.6 mm`, preserving the other definitions. Pass the complete parameter array to `maccad_set_parameters` with the cartridge handle and revision. Save it. Read the links again.
