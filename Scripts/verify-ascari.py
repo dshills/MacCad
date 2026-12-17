@@ -56,6 +56,15 @@ def verify(client, path):
     print("Flap tracks an 8° drag, original pose unchanged")
 
     assert not study("inspect")["unavailable"]
+    neutral = study("pose")
+    near(neutral["geometry"]["rollHeightMM"], 74.339)
+    near(neutral["positive"]["wheelRateNPerMM"], 23.688)
+    near(neutral["positive"]["camberGainDegreesPerMM"], -0.02044, 0.00001)
+    pivots = dict(lowerRear=[215, 240, 232], upperRear=[240, 194, 479.2])
+    tilted = study("pose", points=pivots, setup=dict(wheelbaseMM=3200, cgHeightMM=320, frontBrakePercent=58))
+    near(tilted["geometry"]["positiveAntiDivePercent"], 14.5)
+    near(tilted["geometry"]["negativeAntiDivePercent"], 14.5)
+    print("Roll height 74.34 mm, wheel rate 23.69 N/mm, tilted pivots 14.5% anti-dive")
     pose = study("pose", positive=25, negative=-15, rack=10)
     near(pose["positive"]["wheelCenter"][2], 385)
     near(pose["negative"]["wheelCenter"][2], 345)
@@ -73,7 +82,15 @@ def verify(client, path):
     assert not gaps["continuous"] and len(gaps["samples"]) == 5
     assert all(s["gapMM"] > 0 and s["overlapMM3"] == 0 for s in gaps["samples"])
     near(sweep["samples"][-1]["positive"]["compressionMM"], 14.46, 0.01)
+    near(sweep["axleGeometry"][-1]["rollHeightMM"], 38.043)
     print("Right slick to wing endplate at five positions", gaps["worst"])
+    proof = study("continuous", count=21, travel=25, clearanceMM=25, pair=[tire, plate])["continuous"]
+    assert proof["status"] == "clear" and proof["clearThroughMM"] == 25, proof
+    assert proof["closestProbe"]["gapMM"] > 25 and proof["bodyIDs"] == [tire, plate]
+    print("Continuous slick to wing gap above 25 mm", proof["probes"], "probes")
+    stop = study("continuous", travel=25, clearanceMM=300, pair=[tire, plate])["continuous"]
+    assert stop["status"] == "contact" and stop["hit"]["travelMM"] == -25, stop
+    assert 0 < stop["hit"]["gapMM"] < 300 and stop["hit"]["overlapMM3"] == 0
 
     search = study("optimize", travel=25, count=21, divisions=7, rangeY=15, rangeZ=15, keep=5)["search"]
     assert search["evaluated"] == 49 and len(search["best"]) == 5

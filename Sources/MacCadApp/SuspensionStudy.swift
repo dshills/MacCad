@@ -40,13 +40,29 @@ extension SceneDocument {
         _ = try await evaluateMCPModel(at:revision,preview:preview) { try await $0.prepare(package) }
     }
 
-    func suspensionClearance(_ pair:[CADID], pose:SuspensionStudy.Pose) async throws -> BodyClearance {
+    private func suspensionBodies(_ pair:[CADID]) throws -> (EvaluatedBody, EvaluatedBody) {
         guard pair.count == 2, pair[0] != pair[1],
               let a = part.active[pair[0]].flatMap(part.assembledBody),
               let b = part.active[pair[1]].flatMap(part.assembledBody) else {
             throw MCPFailure("Choose two distinct active bodies.")
         }
+        return (a,b)
+    }
+
+    func suspensionClearance(_ pair:[CADID], pose:SuspensionStudy.Pose) async throws -> BodyClearance {
+        let (a,b) = try suspensionBodies(pair)
         return try await geometry.clearance(between:a,and:b,in:pose.motion)
+    }
+
+    func sweepPair(_ pair:[CADID], study:SuspensionStudy, travel:Double, rack:Double,
+                   count:Int, clearance:Double, budget:Int) async throws -> SuspensionStudy.ContinuousClearance {
+        try checkBindings(study)
+        let (a,b) = try suspensionBodies(pair)
+        let evaluation = part.evaluationID
+        let report = try await study.continuousClearance(between:a,and:b,using:geometry,travel:travel,rack:rack,
+                                                          count:count,clearanceMM:clearance,budget:budget)
+        guard evaluation == part.evaluationID else { throw MCPFailure("The assembly changed. Repeat the clearance check.") }
+        return report
     }
 }
 
@@ -69,6 +85,11 @@ extension MacCadMCP {
             travel (positive bump for either side), rack translation and speed (wheel mm/s). Show/play uses saved settings and
             opens the live inspector. Close to restore the design. Optional pair of body IDs measures exact solid gap at a pose
             or at 3–41 samples with sweep, reporting the worst sample and any overlap volume.
+            Continuous checks a solid pair across ±travel at fixed rack. Interpolate lower-arm angles between 3–41
+            wheel height keys (count), closing each linkage on its neutral branch. Supply clearanceMM (default 0)
+            and budget (3–1000 exact probes, default 150). Status clear proves separation, contact means gap at or
+            below threshold, unresolved means do not assume safe. Hit travelMM is the key coordinate, positiveMM and
+            negativeMM give actual wheel heights relative to neutral. ClosestProbe is an observation, not a minimum.
             Sweep ±travel at fixed rack for count samples. Optimize an odd grid of divisions over rack ±rangeY and ±rangeZ,
             returning keep best by peak absolute toe change. Minimum gap is sampled tire cylinder to lateral chassis planes
             and optional mirrored sphere. Each tieRod follows the rack, tieRodOuter follows the steering arm.
@@ -79,10 +100,11 @@ extension MacCadMCP {
             Compare named candidate points or spring settings over comparison.racks (default [0]) and odd sweep count.
             Goals bound both sides at all samples. Score sums each target's largest absolute deviation divided by scale.
             Returns ranked extremes, score and disqualifying violations, including Baseline. Trails toggles paths on show/play.
-            """,["revision":integer,"action":choice(["inspect","defaults","save","clear","pose","sweep","optimize","compare","show","play","close"]),
+            """,["revision":integer,"action":choice(["inspect","defaults","save","clear","pose","sweep","continuous","optimize","compare","show","play","close"]),
                  "points":point,"setup":setup,"bindings":bindings,"clearObstacle":boolean,"preview":boolean,"rebase":boolean,
                  "positive":number,"negative":number,"rack":number,"speed":number,"pair":bodies,
                  "travel":number,"count":integer,"rangeY":number,"rangeZ":number,"divisions":integer,"keep":integer,
+                 "clearanceMM":number,"budget":integer,
                  "comparison":comparisonSchema(point),"trails":boolean],
             requiring:["revision","action"])
     }()
@@ -101,12 +123,15 @@ extension MacCadMCP {
         let manifest = doc.part.package.manifest, revision = manifest.revision
         var study = action == "defaults" ? SuspensionStudy() : manifest.suspension ?? SuspensionStudy()
         let editing = ["points","setup","bindings","clearObstacle"].contains { args.values[$0] != nil }
-        let allowed = ["save","pose","sweep","optimize"]
+        let allowed = ["save","pose","sweep","continuous","optimize"]
+        if action != "continuous", args.values["budget"] != nil || args.values["clearanceMM"] != nil {
+            throw MCPFailure("Use budget and clearanceMM with continuous.")
+        }
         if args.values["comparison"] != nil && action != "compare" { throw MCPFailure("Use comparison with compare.") }
         if args.values["trails"] != nil && !["show","play"].contains(action) { throw MCPFailure("Set trails with show or play.") }
         guard !editing || allowed.contains(action) else { throw MCPFailure("Save hardpoint and body changes before playback.") }
         guard ["save","clear"].contains(action) || args.values["preview"] == nil else { throw MCPFailure("Preview applies to save and clear.") }
-        if args.values["pair"] != nil && !["pose","sweep"].contains(action) { throw MCPFailure("Use pair with pose or sweep.") }
+        if args.values["pair"] != nil && !["pose","sweep","continuous"].contains(action) { throw MCPFailure("Use pair with pose, sweep or continuous.") }
         if ["show","play","close"].contains(action), doc.suspensionControls.staged {
             throw MCPFailure("Save or revert the changes in the open suspension inspector first.")
         }
@@ -191,6 +216,12 @@ extension MacCadMCP {
             if doc.suspensionOpen { doc.closeSuspension() }
             result["active"] = false
             result["playing"] = false
+        case "continuous":
+            let pair:[CADID] = try args.required("pair")
+            let report = try await doc.sweepPair(pair,study:study,travel:args.optional("travel") ?? 25,rack:controls.rack,
+                                                 count:args.optional("count") ?? 21,clearance:args.optional("clearanceMM") ?? 0,
+                                                 budget:args.optional("budget") ?? 150)
+            result["continuous"] = try json(report)
         case "sweep","optimize":
             let travel:Double = try args.optional("travel") ?? 25, count:Int = try args.optional("count") ?? 21
             result["clearanceScope"] = "Sampled tire envelope to chassis sides and optional sphere"
@@ -317,6 +348,11 @@ struct SuspensionInspector: View {
     @State private var first:CADID?
     @State private var second:CADID?
     @State private var measured = ""
+    @State private var clearanceMM = 0.0
+    @State private var budget = 150
+    @State private var keyCount = 21
+    @State private var hit: SuspensionStudy.ContactProbe?
+    @State private var sweepTask: Task<Void, Never>?
     @State private var error = ""
     @State private var phase = 0.0
     @State private var sweep = [SuspensionStudy.Sample]()
@@ -366,6 +402,16 @@ struct SuspensionInspector: View {
             }
         }
         .controlSize(.small).padding(12).disabled(busy)
+        .overlay {
+            if let sweepTask {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Checking travel").font(.callout)
+                    Button("Cancel") { sweepTask.cancel() }
+                }.padding(12).background(.regularMaterial,in:RoundedRectangle(cornerRadius:10))
+            }
+        }
+        .onDisappear { sweepTask?.cancel() }
         .onAppear { refresh() }
         .onChange(of:study) { old,new in
             if old.points != new.points, old.bindings.isEmpty == false, new.authored == nil,
@@ -402,7 +448,7 @@ struct SuspensionInspector: View {
         }
     }
     private func update(_ input:SuspensionControls,previous:SuspensionControls? = nil) {
-        measured=""
+        measured=""; hit=nil
         do {
             let pose = try input.solve(study)
             if stop && pose.minimumGap < study.setup.minimumGap {
@@ -530,6 +576,7 @@ struct SuspensionInspector: View {
             bodyPicker("First", $first)
             bodyPicker("Second", $second)
             Button("Measure") {
+                hit = nil
                 guard let first,let second,let current else { return }
                 busy=true
                 Task { @MainActor in
@@ -540,16 +587,18 @@ struct SuspensionInspector: View {
                     } catch { self.error=error.localizedDescription }
                 }
             }.disabled(playing || first == nil || second == nil || first == second || current == nil)
-            Text(measured).font(.caption)
+            Divider()
+            continuousPanel
+            Text(measured).font(.caption).textSelection(.enabled)
         }
     }
 
     private func geometryReadout(_ g: SuspensionStudy.AxleGeometry) -> some View {
-        func value(_ v: Double?) -> String { v.map { String(format:"%.2f", $0) } ?? "—" }
+        func value(_ v: Double?) -> String { v.map { String(format:"%.2f", abs($0) < 0.005 ? 0 : $0) } ?? "—" }
         return VStack(alignment: .leading, spacing: 6) {
             Label("Roll center", systemImage: "scope").font(.headline)
-            LabeledContent("Height above road", value: value(g.rollHeightMM) + " mm")
-            LabeledContent("Lateral offset", value: value(g.rollCenter?.x) + " mm")
+            HStack { Text("Height above road"); Spacer(); Text(value(g.rollHeightMM) + " mm") }
+            HStack { Text("Lateral offset"); Spacer(); Text(value(g.rollCenter?.x) + " mm") }
             HStack {
                 Text("Anti-dive %")
                 Spacer()
@@ -562,6 +611,56 @@ struct SuspensionInspector: View {
          .background(Color.accentColor.opacity(0.08),in:RoundedRectangle(cornerRadius:8))
     }
 
+    private var continuousPanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Continuous clearance", systemImage:"waveform.path").font(.headline)
+            Text("Check both solids as the lower arms rotate between wheel height keys. Steering stays fixed.")
+                .font(.caption).foregroundStyle(.secondary)
+            field("Threshold mm", $clearanceMM)
+            Stepper("Travel ±\(Int(extent)) mm",value:$extent,in:5...50,step:5)
+            Stepper("Keys  \(keyCount)", value:$keyCount, in:3...41, step:2)
+            Stepper("Probe budget  \(budget)",value:$budget,in:50...1000,step:50)
+            Button("Check full travel") {
+                guard let first, let second else { return }
+                busy = true
+                measured = ""
+                hit = nil
+                sweepTask = Task { @MainActor in
+                    defer { busy = false; sweepTask = nil }
+                    do {
+                        let report = try await document.sweepPair([first,second],study:study,travel:extent,rack:controls.rack,
+                                                                  count:keyCount,clearance:clearanceMM,budget:budget)
+                        try Task.checkCancellation()
+                        let info = "\(report.probes) probes · \(report.certifiedIntervals) intervals cleared"
+                        if let point = report.hit {
+                            hit = point
+                            measured = String(format:"Threshold reached by %+.4f mm · %.5f mm gap · %.4f mm³ overlap\n",
+                                              point.travelMM, point.gapMM, point.overlapMM3) + info
+                        } else if report.status == .clear {
+                            measured = "Clear throughout · " + info
+                        } else {
+                            measured = "Unresolved · " + info + "\n" + (report.reason ?? "")
+                        }
+                        error = ""
+                    } catch is CancellationError { measured = "Canceled" }
+                    catch { self.error=error.localizedDescription }
+                }
+            }.disabled(playing || first == nil || second == nil || first == second || current == nil)
+            if let hit {
+                Button("Show threshold pose") {
+                    stop = false
+                    var c = controls
+                    c.positive = hit.positiveMM
+                    c.negative = hit.negativeMM
+                    document.suspensionControls = c
+                }.help("Move to the observed clearance shortfall with tire Stop off.")
+            }
+        }
+        .onChange(of: clearanceMM) { _,_ in measured=""; hit=nil }
+        .onChange(of: keyCount) { _,_ in measured=""; hit=nil }
+        .onChange(of: budget) { _,_ in measured=""; hit=nil }
+    }
+
     private func bodyPicker(_ name:String,_ selection:Binding<CADID?>) -> some View {
         let labels = document.bodyDisplayNames
         return Picker(name,selection:selection) {
@@ -569,7 +668,7 @@ struct SuspensionInspector: View {
             ForEach(document.part.package.manifest.bodies,id:\.id) { body in
                 Text(labels.label(for:body.id)).tag(Optional(body.id))
             }
-        }.onChange(of:selection.wrappedValue) { _,_ in measured="" }
+        }.onChange(of:selection.wrappedValue) { _,_ in measured=""; hit=nil }
     }
     private func field(_ name:String,_ value:Binding<Double>) -> some View {
         LabeledContent(name) {

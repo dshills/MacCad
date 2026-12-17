@@ -129,6 +129,14 @@ Open a copy of [Ascari](../Examples/README.md#270-ascari-front-suspension), choo
 
 Through [MCP](mcp.md#study-bump-steer-through-mcp), call `maccad_suspension` with `action: "pose"`. Each corner includes `camberGainDegreesPerMM` and `wheelRateNPerMM`, also available as comparison goals. Read `geometry.rollCenter`, `rollHeightMM` and the two anti-dive percentages. For a sweep, `axleGeometry` follows the sample order. Undefined fields are omitted. Set `setup.wheelbaseMM`, `cgHeightMM` and `frontBrakePercent` with a pose or save. Defaults are 3200 mm, 320 mm and 58%.
 
+### Check the gap between suspension poses
+
+On [Ascari](../Examples/README.md#270-ascari-front-suspension), choose **Model → Suspension Study**. Reset, expand **Measure solids at this pose** and select **R · racing slick** and the second **Carbon endplate** (right front wing). Under **Continuous clearance**, enter **25 mm** as the threshold. Keep travel at **±25 mm**, steering centered and **21 keys**. Click **Check full travel**. Expect **Clear throughout**. Try **300 mm** to see a shortfall. **Show threshold pose** moves to the observed shortfall with tire **Stop** turned off.
+
+The continuous check covers one selected pair on a prescribed heave path. It solves equal wheel heights at the keys and moves both lower arms linearly in angle between adjacent keys. At every probe the linkage closes and MacCad measures the actual rigid solids. An interval is clear only when the gap exceeds the requested clearance plus bounds on how far both solids can move. Otherwise the interval is subdivided. Near grazing, a toggle or a tight gap, increase the probe budget or narrow the travel. **Unresolved** leaves part of the path unchecked. Changing the key count changes the path slightly. This check is independent of tire **Stop**, which still checks sampled poses against an envelope.
+
+Use `maccad_suspension` with `action: "continuous"`, the document and revision, `pair` containing two active body IDs, `travel: 25`, `rack: 0`, `count: 21`, `clearanceMM: 25` and `budget: 150`. The result under `continuous` has a `status` of `clear`, `contact` or `unresolved`. A contact means the threshold was reached, even if overlap volume is zero. The first possible shortfall lies between `clearThroughMM` (or the start if absent) and `hit.travelMM` when present. The travel coordinate interpolates between keys. Use `hit.positiveMM` and `hit.negativeMM` for the solved wheel displacements. `closestProbe` is the smallest gap measured at the probes. The true minimum can be smaller.
+
 ### Close a four-bar linkage
 
 Open a copy of [Rivola](../Examples/README.md#271-rivola-four-bar), recall **Rivola** and return to Model. Choose **Assembly Constraints…**. The diagram shows the two grounded pivots as squares and the three moving groups as numbered links. Each group can contain several bodies. Motion keeps the group's collars, pins and inlays together.

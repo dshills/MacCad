@@ -285,57 +285,60 @@ public struct SuspensionStudy: Codable, Sendable, Equatable {
         try validate()
         let right = try solve(side:1,travel:positive,rack:rack,speed:speed)
         let left = try solve(side:-1,travel:negative,rack:rack,speed:speed)
-        let h = authored ?? points
         var motion = [CADID:MotorDrive.Motion]()
         for group in bindings {
-            let (f,c) = group.side > 0 ? right : left
-            let sign = Double(group.side)
-            func reflect(_ v:P) -> P { [v.x*sign,v.y,v.z] }
-            func aim(_ a:P,_ b:P) -> simd_quatd { .init(from:simd_normalize(a),to:simd_normalize(b)) }
-            // Keep each wishbone rigid. Align the hinge line, then match the plane
-            // of the outer joint, even if the revised points need a new part length.
-            func arm(_ front:P,_ rear:P,_ ball:P,_ nextFront:P,_ nextRear:P,_ nextBall:P) -> simd_quatd {
-                let axis = simd_normalize(nextRear-nextFront)
-                let hinge = aim(rear-front,axis)
-                let original = simd_cross(axis,hinge.act(ball-front))
-                let next = simd_cross(axis,nextBall-nextFront)
-                guard simd_length(original)>1e-6, simd_length(next)>1e-6 else { return hinge }
-                let turn = atan2(simd_dot(axis,simd_cross(original,next)),simd_dot(original,next))
-                return simd_quatd(angle:turn,axis:axis)*hinge
-            }
-            let pivot:P, target:P, q:simd_quatd
-            switch group.member {
-            case .upper:
-                pivot=h.upperFront; target=reflect(points.upperFront)
-                q=f.high*arm(pivot,h.upperRear,h.upperBall,points.upperFront,points.upperRear,points.upperBall)
-            case .lower:
-                pivot=h.lowerFront; target=reflect(points.lowerFront)
-                q=f.low*arm(pivot,h.lowerRear,h.lowerBall,points.lowerFront,points.lowerRear,points.lowerBall)
-            case .upright:
-                pivot=h.lowerBall; target=c.lowerBall
-                q=f.upright*aim(h.upperBall-h.lowerBall,points.upperBall-points.lowerBall)
-            case .rack: pivot=h.rack; target=c.rack; q=simd_quatd(real:1,imag:.zero)
-            case .tieRod, .tieRodOuter:
-                let outer = group.member == .tieRodOuter
-                pivot = outer ? h.steeringArm : h.rack
-                target = outer ? c.steeringArm : c.rack
-                q = aim(h.steeringArm-h.rack,f.steer-f.tie)
-            case .pushrod: pivot=h.pushrodFoot; target=c.pushrodFoot; q=aim(h.rockerInput-pivot,f.input-f.foot)
-            case .rocker:
-                pivot=h.rocker; target=reflect(points.rocker)
-                q=f.rocker*aim(h.rockerInput-h.rocker,points.rockerInput-points.rocker)
-            case .damperCylinder, .damperPiston:
-                let stationary = group.member == .damperCylinder
-                pivot = stationary ? h.damperMount : h.damperEye
-                target = stationary ? reflect(points.damperMount) : c.damperEye
-                q = aim(h.damperEye-h.damperMount,f.eye-points.damperMount)
-            }
-            // Rotation axes are pseudovectors under reflection across the YZ plane.
-            let axis = simd_length(q.imag) < 1e-12 ? yAxis : reflect(simd_normalize(q.imag))*sign
-            let value = MotorDrive.Motion(pivot:reflect(pivot),axis:axis,angle:q.angle,translation:target-reflect(pivot),carrierPivot:nil)
+            let value = transform(group, at: group.side > 0 ? right.0 : left.0)
             for body in group.bodies { motion[body] = value }
         }
         return Pose(positive:right.1,negative:left.1,motion:motion,geometry:axleGeometry(right.1,left.1))
+    }
+
+    private func transform(_ group: Binding, at f: Frame) -> MotorDrive.Motion {
+        let h = authored ?? points
+        let sign = Double(group.side)
+        func reflect(_ v:P) -> P { [v.x*sign,v.y,v.z] }
+        func aim(_ a:P,_ b:P) -> simd_quatd { .init(from:simd_normalize(a),to:simd_normalize(b)) }
+        // Keep each wishbone rigid. Align the hinge line, then match the plane
+        // of the outer joint, even if the revised points need a new part length.
+        func arm(_ front:P,_ rear:P,_ ball:P,_ nextFront:P,_ nextRear:P,_ nextBall:P) -> simd_quatd {
+            let axis = simd_normalize(nextRear-nextFront)
+            let hinge = aim(rear-front,axis)
+            let original = simd_cross(axis,hinge.act(ball-front))
+            let next = simd_cross(axis,nextBall-nextFront)
+            guard simd_length(original)>1e-6, simd_length(next)>1e-6 else { return hinge }
+            let turn = atan2(simd_dot(axis,simd_cross(original,next)),simd_dot(original,next))
+            return simd_quatd(angle:turn,axis:axis)*hinge
+        }
+        let pivot:P, target:P, q:simd_quatd
+        switch group.member {
+        case .upper:
+            pivot=h.upperFront; target=reflect(points.upperFront)
+            q=f.high*arm(pivot,h.upperRear,h.upperBall,points.upperFront,points.upperRear,points.upperBall)
+        case .lower:
+            pivot=h.lowerFront; target=reflect(points.lowerFront)
+            q=f.low*arm(pivot,h.lowerRear,h.lowerBall,points.lowerFront,points.lowerRear,points.lowerBall)
+        case .upright:
+            pivot=h.lowerBall; target=reflect(f.bottom)
+            q=f.upright*aim(h.upperBall-h.lowerBall,points.upperBall-points.lowerBall)
+        case .rack: pivot=h.rack; target=reflect(f.tie); q=simd_quatd(real:1,imag:.zero)
+        case .tieRod, .tieRodOuter:
+            let outer = group.member == .tieRodOuter
+            pivot = outer ? h.steeringArm : h.rack
+            target = outer ? reflect(f.steer) : reflect(f.tie)
+            q = aim(h.steeringArm-h.rack,f.steer-f.tie)
+        case .pushrod: pivot=h.pushrodFoot; target=reflect(f.foot); q=aim(h.rockerInput-pivot,f.input-f.foot)
+        case .rocker:
+            pivot=h.rocker; target=reflect(points.rocker)
+            q=f.rocker*aim(h.rockerInput-h.rocker,points.rockerInput-points.rocker)
+        case .damperCylinder, .damperPiston:
+            let stationary = group.member == .damperCylinder
+            pivot = stationary ? h.damperMount : h.damperEye
+            target = stationary ? reflect(points.damperMount) : reflect(f.eye)
+            q = aim(h.damperEye-h.damperMount,f.eye-points.damperMount)
+        }
+        // Rotation axes are pseudovectors under reflection across the YZ plane.
+        let axis = simd_length(q.imag) < 1e-12 ? yAxis : reflect(simd_normalize(q.imag))*sign
+        return MotorDrive.Motion(pivot:reflect(pivot),axis:axis,angle:q.angle,translation:target-reflect(pivot),carrierPivot:nil)
     }
 
     public func sweep(travel:Double = 25, rack:Double = 0, count:Int = 41, speed:Double = 0) throws -> [Sample] {
@@ -422,5 +425,190 @@ public struct SuspensionStudy: Codable, Sendable, Equatable {
             return simd_distance_squared(points.rack,$0.rack) < simd_distance_squared(points.rack,$1.rack)
         }
         return Search(baseline:baseline,evaluated:evaluated,unreachable:fail,clearanceRejected:clearance,best:Array(best.prefix(keep)))
+    }
+}
+
+// MARK: - Continuous rigid-body clearance
+extension SuspensionStudy {
+    public struct ContactProbe: Encodable, Sendable {
+        public let travelMM, positiveMM, negativeMM, gapMM, overlapMM3: Double
+        public let firstPoint, secondPoint: P
+    }
+    public struct ContinuousClearance: Encodable, Sendable {
+        public enum Status: String, Encodable, Sendable { case clear, contact, unresolved }
+        public let status: Status
+        public let bodyIDs: [CADID]
+        public let clearanceMM: Double
+        public let probes, certifiedIntervals: Int
+        public let fromMM, toMM: Double
+        /// The path before this value is certified. Nil when no interval was excluded.
+        public let clearThroughMM: Double?
+        public let hit, closestProbe: ContactProbe?
+        public let reason: String?
+    }
+
+    /// Bound angular deviation of a rigid link swinging on a circle. The opposite
+    /// joint can move within a ball of radius drift. Half the difference of
+    /// squared lengths with this joint held fixed is a(1-cos t) - b sin t.
+    /// Find a symmetric interval where its boundary exceeds the perturbation.
+    /// The branch nearest neutral stays unique unless the neutral b changes sign.
+    private func arcLimit(start: P, center: P, axis: P, at joint: P, end: P, drift: Double) -> Double? {
+        let r = joint - center - axis * simd_dot(joint - center, axis)
+        let d = end - joint + r
+        let a = abs(simd_dot(d,r)), b = abs(simd_dot(d,simd_cross(axis,r)))
+        let radius = simd_length(r), length = simd_distance(joint,end)
+        let magnitude = hypot(a,b)
+        let neutral = abs(simd_dot(end - center,simd_cross(axis,start - center)))
+        let perturbation = drift * (length + drift/2) + max(1e-8, 1e-10 * (magnitude + length*length))
+        guard neutral > radius*drift + 1e-8, a + perturbation < magnitude else { return nil }
+        let angle = asin((a + perturbation)/magnitude) - atan2(a,b) + 1e-10
+        guard angle > 0, angle < atan2(b,a) else { return nil }
+        return angle
+    }
+
+    /// Rotation from one direction to another uses the normalized bisector.
+    /// A ball perturbation subtends asin(radius / distance) on the unit sphere.
+    private func aimLimit(_ source: P, _ target: P, drift: Double, rigid: Bool = true) -> Double? {
+        let length = simd_length(target)
+        guard length > drift, simd_length(source) > 1e-6 else { return nil }
+        let delta = (rigid ? 1.0 : 2.0) * drift / length
+        let sum = simd_length(simd_normalize(source) + simd_normalize(target))
+        guard sum > delta + 1e-6 else { return nil }
+        return 2 * asin(delta / sum) + 1e-10
+    }
+
+    /// Maximum displacement from this solved frame anywhere in ±swing of
+    /// the lower pivot. Each link's angular bound propagates to its children.
+    private func motionLimit(_ member: Member, frame f: Frame, swing: Double, radius: Double) -> Double? {
+        let h = points, ref = authored ?? h
+        func reach(_ point: P, _ origin: P, _ axis: P) -> Double {
+            simd_length(simd_cross(axis,point-origin))
+        }
+        if member == .rack { return 0 }
+        if member == .lower { return swing * radius }
+        let low = simd_normalize(h.lowerRear-h.lowerFront)
+        switch member {
+        case .pushrod, .rocker, .damperCylinder, .damperPiston:
+            let foot = swing * reach(h.pushrodFoot,h.lowerFront,low)
+            guard let rocker = arcLimit(start:h.rockerInput,center:h.rocker,axis:yAxis,at:f.input,end:f.foot,drift:foot) else { return nil }
+            if member == .rocker { return rocker * radius }
+            if member == .pushrod {
+                let input = rocker * reach(h.rockerInput,h.rocker,yAxis)
+                guard let turn = aimLimit(ref.rockerInput-ref.pushrodFoot,f.input-f.foot,drift:input+foot) else { return nil }
+                return foot + turn * radius
+            }
+            let eye = rocker * reach(h.damperEye,h.rocker,yAxis)
+            guard let turn = aimLimit(ref.damperEye-ref.damperMount,f.eye-h.damperMount,drift:eye,rigid:false) else { return nil }
+            return (member == .damperPiston ? eye : 0) + turn * radius
+        default:
+            let bottom = swing * reach(h.lowerBall,h.lowerFront,low)
+            let high = simd_normalize(h.upperRear-h.upperFront)
+            guard let upper = arcLimit(start:h.upperBall,center:h.upperFront,axis:high,at:f.top,end:f.bottom,drift:bottom) else { return nil }
+            if member == .upper { return upper * radius }
+            let top = upper * reach(h.upperBall,h.upperFront,high)
+            let king = h.upperBall-h.lowerBall
+            guard let tilt = aimLimit(king,f.top-f.bottom,drift:top+bottom) else { return nil }
+            // In the un-tilted kingpin frame the steering arm turns on a
+            // fixed circle, while the rack endpoint moves with the frame.
+            let axis = simd_normalize(king)
+            let inverse = simd_quatd(from:axis,to:simd_normalize(f.top-f.bottom)).inverse
+            let arm = h.steeringArm-h.lowerBall
+            let drift = bottom + tilt * simd_distance(f.tie,f.bottom)
+            guard let steer = arcLimit(start:arm,center:.zero,axis:axis,at:inverse.act(f.steer-f.bottom),
+                                       end:inverse.act(f.tie-f.bottom),drift:drift) else { return nil }
+            if member == .upright { return bottom + (tilt + steer) * radius }
+            let end = bottom + tilt * simd_length(arm) + steer * simd_length(simd_cross(axis,arm))
+            guard let twist = aimLimit(ref.steeringArm-ref.rack,f.steer-f.tie,drift:end) else { return nil }
+            return (member == .tieRodOuter ? end : 0) + twist * radius
+        }
+    }
+
+    /// Each travel key solves wheel height. Between keys, both lower-arm
+    /// angles advance linearly and the complete linkage closes analytically.
+    /// A small or ill-conditioned interval is never accepted on sample count.
+    public func continuousClearance(between first: EvaluatedBody, and second: EvaluatedBody,
+                                    using geometry: GeometryService, travel: Double = 25, rack: Double = 0,
+                                    count: Int = 21, clearanceMM: Double = 0, budget: Int = 150) async throws -> ContinuousClearance {
+        try validate()
+        guard first.id != second.id, (3...41).contains(count), (3...1000).contains(budget),
+              (0...100_000).contains(clearanceMM), (0.01...500).contains(travel), abs(rack) <= 500 else {
+            throw SketchError.invalid("Choose two bodies, 3–41 keys, 3–1000 probes, 0–100000 mm clearance and travel within 0.01–500 mm.")
+        }
+        let bodies = [first,second]
+        let groups = bodies.map { b in bindings.first { $0.bodies.contains(b.id) } }
+        let axis = simd_normalize(points.lowerRear-points.lowerFront)
+        struct Key {
+            let z, right, left: Double
+        }
+        let keys = try (0..<count).map { i -> Key in
+            let z = travel * (2*Double(i)/Double(count-1)-1)
+            func angle(_ side: Int) throws -> Double {
+                let q = try solve(side:side,travel:z,rack:rack,speed:0).0.low
+                return 2 * atan2(simd_dot(q.imag,axis),q.real)
+            }
+            return try Key(z:z, right:angle(1), left:angle(-1))
+        }
+        var pending = Array(zip(keys,keys.dropFirst()).reversed())
+        // Probe both endpoints explicitly. A grazing touch can occur exactly
+        // at a travel limit even when all interior samples are separated.
+        pending.append((keys[count-1],keys[count-1]))
+        pending.append((keys[0],keys[0]))
+        var probes = 0, certified = 0
+        var clear: Double?, hit: ContactProbe?, closest: ContactProbe?
+        func report(_ reason: String? = nil) -> ContinuousClearance {
+            ContinuousClearance(status:hit != nil ? .contact : reason == nil ? .clear : .unresolved,
+                bodyIDs:[first.id,second.id],clearanceMM:clearanceMM,probes:probes,certifiedIntervals:certified,
+                fromMM:-travel,toMM:travel,clearThroughMM:clear,hit:hit,closestProbe:closest,reason:reason)
+        }
+        while let (a,b) = pending.popLast() {
+            try Task.checkCancellation()
+            if let hit, hit.travelMM - a.z <= 0.001 { return report() }
+            guard probes < budget else { return report("Probe budget reached. Increase the budget or reduce travel.") }
+            let key = Key(z:(a.z+b.z)/2, right:(a.right+b.right)/2, left:(a.left+b.left)/2)
+            let right = try frame(lower:key.right,rack:rack)
+            let left = try frame(lower:key.left,rack:-rack)
+            var motion = [CADID:MotorDrive.Motion]()
+            var bound = 0.0
+            for i in bodies.indices {
+                guard let group = groups[i] else { continue }
+                let current = group.side > 0 ? right : left
+                let value = transform(group,at:current)
+                motion[bodies[i].id] = value
+                let p = bodies[i].scene.properties
+                let radius = simd_length(simd_max(simd_abs(p.minimum-value.pivot), simd_abs(p.maximum-value.pivot)))
+                let range = group.side > 0 ? b.right-a.right : b.left-a.left
+                bound += motionLimit(group.member,frame:current,swing:abs(range)/2 + 1e-12,radius:radius) ?? .infinity
+            }
+            let gap = try await geometry.clearance(between:first,and:second,in:motion)
+            probes += 1
+            let sample = ContactProbe(travelMM:key.z,positiveMM:right.wheel.z-points.wheelCenter.z,
+                negativeMM:left.wheel.z-points.wheelCenter.z,gapMM:gap.distance,overlapMM3:gap.overlapVolume,
+                firstPoint:gap.firstPoint,secondPoint:gap.secondPoint)
+            if gap.distance < (closest?.gapMM ?? .infinity) { closest = sample }
+            let reached = gap.distance <= clearanceMM || gap.overlapVolume > 0
+            if a.z == b.z {
+                if reached { hit = sample }
+                if groups[0]?.member == groups[1]?.member && groups[0]?.side == groups[1]?.side {
+                    if !reached && gap.distance > clearanceMM + 1e-6 {
+                        certified = count-1
+                        clear = travel
+                        return report()
+                    }
+                }
+                continue
+            }
+            if reached {
+                hit = sample
+            } else if gap.distance > clearanceMM + bound + 1e-6 {
+                certified += 1
+                clear = b.z
+                continue
+            } else {
+                pending.append((key,b))
+            }
+            if b.z-a.z <= 1e-5 { return report(hit == nil ? "Possible grazing contact within travel resolution." : nil) }
+            pending.append((a,key))
+        }
+        return report()
     }
 }

@@ -865,6 +865,10 @@ extension MotorDriveTests {
         let one = try await call("pose",["pair":pair,"rack":1.5])
         XCTAssertEqual(try XCTUnwrap(exact["minimumGapMM"] as? Double),try XCTUnwrap(one["pairGapMM"] as? Double),accuracy:1e-6)
         XCTAssertEqual(exact["continuous"] as? Bool,false)
+        let scan = try await call("continuous",["pair":pair,"count":3,"rack":1.5,"clearanceMM":0])
+        let proof = try XCTUnwrap(scan["continuous"] as? MacCadMCP.Object)
+        XCTAssertEqual(proof["status"] as? String, (one["pairGapMM"] as? Double) == 0 ? "contact" : "clear")
+        XCTAssertEqual(proof["bodyIDs"] as? [String], pair)
         let comparison: MacCadMCP.Object = [
             "candidates": [
                 ["name": "Reduced toe", "points": ["rack": [196,117,310]]] as MacCadMCP.Object,
@@ -983,5 +987,33 @@ extension MotorDriveTests {
         XCTAssertEqual(try XCTUnwrap(study.pose().geometry.positiveAntiDivePercent), 7.25, accuracy: 1e-6)
         study.setup.cgHeightMM = 0
         XCTAssertThrowsError(try study.pose())
+    }
+}
+
+extension MotorDriveTests {
+    func testContinuousSuspensionFindsOverlapBetweenThreeClearKeys() async throws {
+        let service = geometry
+        let wheel = try await boxPlate(from:Point2(799,-1),to:Point2(801,1),start:359,thickness:2,geometry:service)
+        let stop = try await boxPlate(from:Point2(799,-1),to:Point2(801,1),start:371,thickness:2,geometry:service)
+        var study = SuspensionStudy()
+        study.bindings = [.init(side:1,member:.upright,bodies:[wheel.id])]
+        for z in [-25.0,0,25] {
+            let pose = try study.pose(positive:z,negative:z)
+            let gap = try await service.clearance(between:wheel,and:stop,in:pose.motion)
+            XCTAssertGreaterThan(gap.distance, 9)
+        }
+        let report = try await study.continuousClearance(between:wheel,and:stop,using:service,count:3)
+        XCTAssertEqual(report.status,.contact)
+        let hit = try XCTUnwrap(report.hit)
+        XCTAssertGreaterThan(hit.overlapMM3,0)
+        XCTAssertEqual(hit.positiveMM,10,accuracy:0.02)
+        XCTAssertLessThan(try XCTUnwrap(report.clearThroughMM),hit.travelMM)
+        let limited = try await study.continuousClearance(between:wheel,and:stop,using:service,count:3,budget:3)
+        XCTAssertEqual(limited.status,.unresolved)
+        XCTAssertEqual(limited.probes,3)
+        let far = try await boxPlate(from:Point2(835,-1),to:Point2(837,1),start:371,thickness:2,geometry:service)
+        let clear = try await study.continuousClearance(between:wheel,and:far,using:service,count:3,clearanceMM:2)
+        XCTAssertEqual(clear.status,.clear)
+        XCTAssertEqual(clear.clearThroughMM,25)
     }
 }
