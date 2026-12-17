@@ -10,6 +10,9 @@ Press **⌘K** in the Solid workspace to find a command. For an existing part, s
 
 | Design task | Start here | Decide what moves or stays fixed |
 | --- | --- | --- |
+| Sculpt a curved panel | [Surface](#sculpt-a-panel-from-boundary-curves) | Fill from the edges or move individual controls. Check the [curvature at each join](#compare-curvature-across-a-join). |
+| Raise lettering on a dial | [Wrap on Cylinder](#wrap-on-a-cylinder) | Use text or link a sketch, then raise or recess it. |
+| Reshape a solid without its sketches | [Edit faces](inspection-and-exchange.md#rework-a-step-solid) | Move a plane, link it to a guide face, or heal a group of openings. |
 | Rebuild drilled stock from STEP | [Recover Plate](#recover-a-drilled-plate-from-step) | Inspect the drilling on both faces and preserve bolt circles. |
 | Recover an editable spindle from STEP | [Recover Turning](#recover-a-turned-part-from-step) | Link equal diameters or give every seat its own control. |
 | Turn a hollow shaft or fit a roller bearing | [Stepped Shaft and Bearing Cartridge](#start-a-stepped-shaft-or-bearing-cartridge) | Change the journal diameter and length. Keep the through-bore independent and let the races follow the seat. |
@@ -117,7 +120,19 @@ Put a part number on a plate or sign a dial like [Aurelia](../Examples/README.md
 
 **Check Fit** evaluates the cut and reports the volume removed. If lettering misses the stock, crosses a hole or breaks through, move it or reduce the size or depth. **Engrave** adds a face-supported **Lettering** sketch and an **Engrave** cut in a single undo step. Select either feature and use **Edit Engraving…** to regenerate the text. The stored contours reopen without a font installation. Choose a replacement if the original font is unavailable when editing.
 
-The tool uses individual glyph outlines and straight segments for curves. Use simple lettering with up to 40 UTF-16 units and 1,024 segments. Complex script shaping and wrapping onto a cylinder are outside this tool. Offsets locate the original outline, which subsequently follows the face’s sketch frame. Use the engraving editor for changes to keep the outlines and text together.
+The tool uses individual glyph outlines and straight segments for curves. Keep the inscription within 40 UTF-16 units and 1,024 segments. Choose lettering that needs no complex shaping. For a cylindrical wall, choose [Wrap on Cylinder](#wrap-on-a-cylinder). Offsets locate the original outline, which subsequently follows the face’s sketch frame. Use the engraving editor for changes to keep the outlines and text together.
+
+## Wrap on a cylinder
+
+[Verona Dial](../Examples/257%20Verona%20Dial.maccad) uses two wraps. The brass name ring carries raised letters and the green scale has recessed ticks. Each wrap changes the solid itself, so the detail travels with a STEP export.
+
+1. Select a smooth outside cylindrical face with two complete circular rims. Choose **Model → Wrap on Cylinder…**.
+2. Choose **Text** for an inscription or **Sketch** to link an earlier closed profile. Set the typeface and cap height for text. For a sketch, draw in developed millimeters with the origin at the desired anchor. Horizontal distance follows the circumference and vertical distance follows the axis. Edits to the sketch rebuild the relief.
+3. Choose **Emboss** to raise the surface or **Deboss** to cut into it. Enter a positive radial depth. Keep the complete outline between the rims and narrower than a full turn. Avoid crossing or touching contours. A hole inside a letter stays open.
+4. Set **Around axis** to place the lettering. On an upright cylinder, −90° faces −Y and 0° faces +X. **From mid-height** slides it along the axis. **Rotate outline** tilts it on the unrolled surface.
+5. Choose **Preview** to check the outline and volume change. Choose **Apply**. To revise, select the **Wrap** feature in history and reopen **Model → Wrap on Cylinder…**.
+
+The tool supports up to 128 contours with 1,024 vertices in total. Curved source outlines are sampled before mapping to the cylinder. Use a separate uninterrupted wall for a second wrap, or combine the outlines in one sketch. [Drive the same edit through MCP](mcp.md#wrap-on-a-cylinder).
 
 ## Dimensions and parameters
 
@@ -1665,6 +1680,35 @@ In **Blueprint**, the callout shows the chamfer dimensions on a visible bevel fa
 After Preview, **Pick Walls** shows the input solid. Escape restores the previous wall selection. If those walls and the other inputs match the preview, it is ready to apply immediately. If you finish picking with an invalid selection, MacCad shows the last valid solid and disables **Apply** until you correct the inputs.
 
 If an earlier edit makes a wall ineligible, choose **Replace Reference**. Keep the neutral face assigned, remove the unavailable wall, and choose an eligible replacement before previewing again.
+
+## Sculpt a panel from boundary curves
+
+Open [Zephyr Canopy](../Examples/README.md#254-zephyr-canopy) and recall **Contours**. The cobalt top, gold lining and pinstripes follow the same curved profile. Select the first **Surface** in history and choose **Edit Feature**. To start your own panel choose **Model → Surface…**.
+
+Under **Trim or extend**, change the U start of the enamel from **0.04** to **−0.04**. The edge moves 13.44 mm left, from a 6.72 mm inset to a 6.72 mm overhang. The opposite edge and separate gold lining stay fixed. **Preview** stitches the patches and closes the sides. **Apply** commits one editable solid. Undo to restore the inset.
+
+To adjust the shape, reopen the feature and try these controls.
+
+1. Enter the overall width, height and depth in millimeters. Width follows U and height follows V. Expand **Working frame** to change the origin or aim the panel using two perpendicular unit vectors. The preview uses the local axes.
+2. Drag an orange control point up or down. The grid shows its elevation in millimeters. U increases to the right, V from bottom to top. The surface follows the control net and passes through its four corners. Cyan points follow the fill or seam settings.
+3. Enable **Fill from four boundary curves** to calculate the interior from the four cubic edges. This is a Coons fill. Turn it off to shape the interior points individually.
+4. **Add** divides the same width into more equal spans. Change the width if you intend to lengthen the entire panel. Patch numbers run from left to right. Choose **Remove** to delete the selected span.
+
+A panel holds 1–8 bicubic Bézier patches. Each has 16 heights over a rectangular grid. Trim limits from 0 to 1 refer to the original overall width and height. You can extend the same polynomial up to half an end span or trim without dropping a whole patch. The back follows the front translated by the depth along the negative frame normal, so the wall thickness measured perpendicular to the skin varies with the slope. The editable surface stays inside the feature. The geometry kernel publishes only the closed solid.
+
+## Compare curvature across a join
+
+Open [Maris Continuity Study](../Examples/README.md#255-maris-continuity-study). The three ribbons demonstrate different constraints at the same join. Choose the first **Surface** in history and start **Edit Feature**.
+
+- **G0 Position** keeps the common edge. Look for a corner on the red ribbon.
+- **G1 Tangent** also aligns the tangent planes. The angle drops to zero, but the tips of the cyan comb can still jump.
+- **G2 Curvature** also matches the second derivative. On the blue ribbon the comb flows across the seam. Switch the red ribbon to G2, **Preview** and **Apply** to match the blue profile.
+
+The selector applies to all joins. Each incoming span inherits one, two or three columns from its left neighbor. The join rules take precedence over a fill. Equal span lengths let MacCad enforce equal first and second derivatives in addition to the geometric continuity.
+
+Move the **V** slider. The mint line marks the active cross section. Comb teeth follow the section normal and show signed planar curvature. The display rescales for each section. Read **Δθ** for the change in tangent direction and **Δκ** for the absolute curvature difference in reciprocal millimeters. Selecting a patch examines the join to its left, or the first join for patch 1. The peak uses 32 intervals per span. The join measurements use exact one-sided derivatives.
+
+[Measure the seam through MCP](mcp.md#surface-design-through-mcp).
 
 ## Loft between sketches
 

@@ -425,11 +425,18 @@ Each choice opens its usual options or save panel. If MacCad reports that the do
 
 Open the original [Chara STEP plate](../Examples/exchange/Chara.step) with **File → Open STEP…**. The imported solid has no driving sketch. Two local edits turn it into the [brass selector plate](../Examples/README.md#223-chara-selector-plate).
 
-1. Select the broad top face. Choose **Model → Move Face…** and enter **2 mm**. Preview the new outline in gold over the original. Apply to extend the plate from 10 to 12 mm while keeping the bottom fixed. A negative offset shortens it.
-2. Select the cylindrical wall of the small center hole. The same menu item now reads **Model → Heal Hole…**. Preview the repair. Filling the 6 mm bore adds about **339.292 mm³**. Apply, then try **Undo** and **Redo**.
+1. Select the broad top face. Choose **Model → Move Face or Delete and Heal…**. Leave **Move Face** selected and enter **2 mm**. Preview the new outline in gold over the original. Apply to extend the plate from 10 to 12 mm while keeping the bottom fixed. A negative offset shortens it.
+2. Select the cylindrical wall of the small center hole. Choose **Model → Heal Hole or Delete and Heal…**. Preview **Heal Hole**. Filling the 6 mm bore adds about **339.292 mm³**. Apply, then try **Undo** and **Redo**.
 3. Save as a new MacCad document. Reopen it and change the **Move Face** offset to **4 mm**. The 14 mm plate keeps its healed center. [Verify the STEP export](#verify-a-step-export) before sending it out.
 
-**Move Face** supports a straight prism with two parallel end faces, perpendicular planar sides and axial cylindrical walls. The current check handles up to 64 faces and 256 edges. Pick an end perpendicular to the through-holes. A side move that crosses a bore, a step or a taper is unsupported. **Heal Hole** requires one uninterrupted cylindrical wall between flat mouths spanning the stock. Blind holes, counterbores, split cylinders and external bosses are excluded. A rejected preview leaves the design unchanged.
+Try the other operations on the [Siena espresso diffuser](../Examples/README.md#256-siena-diffuser). Its imported solid has a stepped rim, a hub and curved slots. The same commands also work on native solids.
+
+- **Move Face** extends or trims a planar footprint along its normal, keeping openings in that face. A move that runs into another feature partway through the travel can fail. Try a smaller offset.
+- **Replace Face** links a planar face to the plane of another. Select the face to change, then Shift-click the guide face on this solid or another. Choose **Replace Face** in **Model**. Set the offset to zero to match the plane, or enter a signed distance along the guide’s outward normal. The guide can tilt, but the offset plane must lie entirely to one side of the selected footprint and cannot be perpendicular to it. Both faces use their authored positions.
+- **Delete and Heal** extends neighboring faces to remove a fillet, pocket or group of holes. Shift-click up to 32 faces on one solid, including the complete blend or the pocket walls and floor. Choose the face edit in **Model** and select **Delete and Heal** when offered. Preview first. If any face cannot be removed or the result is no longer one valid solid, the edit fails without changing the design.
+- **Heal Hole** fills one uninterrupted cylindrical through-hole between flat mouths spanning the stock. For more complex repairs, select all affected faces and try **Delete and Heal**.
+
+[Rework Chara and Siena through MCP](mcp.md#inspect-an-stl-and-rework-a-step-plate).
 
 ### Inspect an STL reference
 

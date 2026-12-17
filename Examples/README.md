@@ -28,6 +28,10 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Extend the curved edge of a canopy | [Zephyr Canopy](#254-zephyr-canopy) | [Sculpt a panel](../docs/solid-modeling.md#sculpt-a-panel-from-boundary-curves) |
+| Remove a crease between two patches | [Maris Continuity Study](#255-maris-continuity-study) | [Check the curvature comb](../docs/solid-modeling.md#compare-curvature-across-a-join) |
+| Move a hub with its rim | [Siena Diffuser](#256-siena-diffuser) | [Link two faces](../docs/inspection-and-exchange.md#rework-a-step-solid) |
+| Emboss a name around a dial | [Verona Dial](#257-verona-dial) | [Wrap an inscription](../docs/solid-modeling.md#wrap-on-a-cylinder) |
 | Lift a twin-screw slide | [Dione Linear Stage](#237-dione-linear-stage) | [Select standard parts](../docs/mechanical-design.md#lay-out-a-belt-drive) |
 | Mount opposed bearings | [Atlas Bearing Cartridge](#236-atlas-bearing-cartridge) | [Generate a carrier](../docs/mechanical-design.md#fit-a-bearing-through-mcp) |
 | Fit a sleeve between shaft ends | [Atlas Input Coupling](#235-atlas-input-coupling) | [Generate a coupling from two rims](../docs/mcp.md#fit-a-coupling-to-two-shafts) |
@@ -3394,3 +3398,35 @@ Choose **Motion → Edit Motor Drive**. Reduce the speed from **50** to **25 rpm
 [![Vesta’s two indicator dials, vertical spring pack and load carriage](screenshots/252-vesta.webp)](screenshots/252-vesta.webp)
 
 Recall **Twin indicators** and play the drive. At 0.6 seconds the 3 N spring force cannot overcome 4 N of dry friction. In **Motion → Edit Motor Drive → Stages**, select **Load carriage** and change **Spring · N/mm** from **2** to **3**. In **Simulate**, scrub to 3 seconds. The force rises from 20 to 30 N and the carriage stays at the 30 mm stop. Separate moving discs illustrate compression.
+
+### 254 Zephyr Canopy
+
+[Open the canopy](254%20Zephyr%20Canopy.maccad) · [Sculpt a panel](../docs/solid-modeling.md#sculpt-a-panel-from-boundary-curves) · [Build through MCP](../docs/mcp.md#surface-design-through-mcp)
+
+[![Cobalt canopy with a gold lining and four pinstripes](screenshots/254-zephyr.png)](screenshots/254-zephyr.png)
+
+Edit the first Surface. Change the U start from **0.04** to **−0.04** and preview. The blue skin extends **13.44 mm** to the left while the gold lining stays fixed.
+
+### 255 Maris Continuity Study
+
+[Open the ribbons](255%20Maris%20Continuity%20Study.maccad) · [Compare curvature](../docs/solid-modeling.md#compare-curvature-across-a-join) · [Compare through MCP](../docs/mcp.md#surface-design-through-mcp)
+
+[![Garnet G0, gold G1 and cobalt G2 surface joins](screenshots/255-maris.png)](screenshots/255-maris.png)
+
+Edit the first Surface and compare **G0**, **G1** and **G2** at V = 0.5. The red ribbon starts with a **49.44°** corner. At G1 the angle drops to zero. At G2 the curvature jump also reaches zero.
+
+### 256 Siena Diffuser
+
+[Open the espresso diffuser](256%20Siena%20Diffuser.maccad) · [Rework a STEP solid](../docs/inspection-and-exchange.md#rework-a-step-solid) · [Edit faces with MCP](../docs/mcp.md#inspect-an-stl-and-rework-a-step-plate)
+
+[![Siena in turned brass with eight curved slots, two rings of water ports and a raised hub](screenshots/256-siena.webp)](screenshots/256-siena.webp)
+
+Recall **Siena** on a copy. Select **Move Face → Edit Feature** and change **Offset** from **1.5 to 3 mm**. Preview and apply. The rim rises from 7.5 to 9 mm. **Replace Face** keeps the hub 2 mm above the rim, so its top rises from 9.5 to 11 mm. **Delete and Heal** keeps the eight redundant holes between slots closed.
+
+### 257 Verona Dial
+
+[Open the dial](257%20Verona%20Dial.maccad) · [Wrap on a cylinder](../docs/solid-modeling.md#wrap-on-a-cylinder) · [Edit through MCP](../docs/mcp.md#wrap-on-a-cylinder)
+
+[![Verona’s raised brass lettering and engraved emerald scale](screenshots/257-verona.webp)](screenshots/257-verona.webp)
+
+Edit the first of the two **Wrap** features at the end of the history. Switch **Emboss** to **Deboss**, change **Depth** from **0.65** to **0.35 mm**, then choose **Preview** and **Apply**. The letters sink into the brass. The 71 recessed scale marks on the green band stay put.

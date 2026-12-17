@@ -1673,6 +1673,13 @@ Use the [Chara exchange files](../Examples/README.md#223-chara-selector-plate). 
 4. Read topology again on the new body version. Filter for `surface: "cylinder"` near `[0,0,6]` with the same tolerance. Pass that selector to `maccad_edit_face` with `operation: "heal"` and no distance. The center bore adds 339.292 mm³ when filled.
 5. To revise the move, call `maccad_edit_face` with the saved move `featureID` and `distance: 4`, omitting `support` and `operation`. Read `maccad_get_model` for the final body after downstream edits. The edit receipt describes the solid at the edited feature.
 
+On a copy of [Siena](../Examples/README.md#256-siena-diffuser), get the **Move Face** feature ID, then call `maccad_edit_face` with that `featureID`, `distance: 3`, the document ID and revision. Verify the rim and hub with authored plane filters near `[0,0,9]` and `[0,0,11]`. Both should return one face after all downstream operations.
+
+Use fresh authored selectors for each new `maccad_edit_face`. Preview with `preview: true` before committing.
+
+- For `operation: "replace"`, supply the target plane as `support` and the guide plane as `replacement`. Optional `distance` offsets the guide along its outward normal in mm. Revise the feature later with just its `featureID` and new `distance` alongside the document and revision.
+- For `operation: "remove"`, supply the first face as `support` and optionally 1–31 distinct selectors in `additionalFaces` on the same body. Omit `distance`. Removing Siena’s eight original redundant bore walls in one edit restores 196.350 mm³.
+
 ### Choose STL mesh quality
 
 Use `maccad_export_model` with `format: "stl"`. Choose `standard` for a smaller binary mesh or `fine` to smooth curved surfaces. The setting applies to one export. Omitting `stlQuality` selects Standard, even after a Fine export.
@@ -2521,6 +2528,38 @@ Use `maccad_create_sketch_geometry` with a plane or support, a `boundaryFace` se
 On [Eclipse](../Examples/README.md#30-eclipse-aperture-stack), use the ID of **Upper linked outline** as `sketch`. Send a `replaceFaceBoundary` edit with all 25 projected IDs in `entities` and the **Base aperture plate** body's `start` cap as `face`. The order of the IDs is immaterial. Check the preview before Apply. Missing curves, extra openings, duplicate links and changes to the projected outline fail before the model changes.
 
 Send `detachProjections` with the same IDs to release the whole outline in one plan. After Apply the guide's [parameter exercise](sketching.md#replace-or-detach-a-linked-boundary) leaves the upper aperture unchanged.
+
+### Surface design through MCP
+
+Call `maccad_surface` with `document`, its current `revision` and the fields below to preview a two-span panel. Repeat with `preview: false` to apply.
+
+```json
+{
+  "preview": true,
+  "atV": 0.5,
+  "design": {
+    "width": 135, "height": 27, "depth": 4,
+    "continuity": "G2",
+    "trimU": [0,1], "trimV": [0,1],
+    "patches": [
+      {"heights": [0,2,2,0, 8,10,10,8, 24,26,26,24, 26,28,28,26]},
+      {"heights": [26,28,28,26, 4,6,6,4, 0,2,2,0, 2,4,4,2]}
+    ]
+  }
+}
+```
+
+Heights run through each column from low to high V before advancing in U. Set `fill: true` on a patch for a boundary fill. Optional `origin`, `axisU` and `axisV` default to the origin, X and Y. For an existing Surface, pass its `featureID` and revision without a design to read the current definition and resolved heights. Choose a normalized `atV` within the trim interval and 4–128 `steps` per span. Read the comb samples in `section.spans`. Each entry in `section.seams` reports `gapMM`, `turnDegrees` and `curvatureJumpPerMM`. Send the edited design with the same feature ID to replace the panel.
+
+Try the first **Surface** in [Maris](../Examples/README.md#255-maris-continuity-study). Keep `atV` at 0.5. Change `design.continuity` from `G0` to `G1` and then `G2` in two previews. The tangent angle falls from 49.44° to zero in the first preview. The curvature difference falls from 0.02082 mm⁻¹ to zero in the second. [Read the curvature comb](solid-modeling.md#compare-curvature-across-a-join).
+
+### Wrap on a cylinder
+
+Use `maccad_get_topology` with `kind: "face"`, `space: "authored"` and `filter: {"surface":"cylinder"}`. Pass the outside wall’s returned `selector` as `support` to `maccad_wrap`. Supply the current `document` and `revision` on every call. Preview with `preview: true` and check `volumeChangeMM3` before repeating without the preview flag.
+
+Choose one source. Supply `text` with optional `font` and `height`, an earlier closed `sketch` ID, or `loops` of developed `[x, y]` points in millimeters. Omit the repeated closing vertex. The source sketch stays linked. Text keeps its resolved contours in the file. Use `angle` around the cylinder (default −90°), `offset` in mm from mid-height and `rotation` in degrees on the developed surface. The `mode` is `emboss` or `deboss` and `depth` is positive in mm.
+
+On a copy of [Verona Dial](../Examples/257%20Verona%20Dial.maccad), find the first **Wrap** feature. Pass its `featureID` in place of `support`, plus `mode: "deboss"` and `depth: 0.35`. Omit the source to preserve **VERONA**. The preview should report about **−35.976 mm³** relative to the unmarked ring. The original 0.65 mm emboss added **68.058 mm³**. [See the placement controls](solid-modeling.md#wrap-on-a-cylinder).
 
 ### Round or bevel solid edges
 
