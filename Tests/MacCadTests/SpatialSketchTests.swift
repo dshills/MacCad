@@ -428,3 +428,159 @@ extension SpatialSketchTests {
         XCTAssertEqual(SpatialStationHit(points,at:points[2],selected:selected)?.clicked,2)
     }
 }
+
+extension SpatialSketchTests {
+    func testSimultaneousLoopClosureAndRedundancySolveAcrossStationOrder() throws {
+        // The last station drives the first. The two equal lengths and
+        // perpendicular diagonal independently constrain a right triangle.
+        var sketch = SpatialSketch([.init([2,10,2]),.init([9,0,0]),.init([0,0,0])], smooth:false,closed:true,
+            constraints:[.init(.fixed,stations:[3],point:[0,0,0]),
+                         .init(.deltaX,stations:[3,2],value:12),
+                         .init(.fixY,stations:[2],value:0),
+                         .init(.fixZ,stations:[2],value:0),
+                         .init(.equalLength,stations:[3,1,3,2]),
+                         .init(.perpendicular,stations:[3,2,3,1]),
+                         .init(.deltaZ,stations:[2,1],value:0),
+                         .init(.distance,stations:[1,3],value:12)])
+        let solved = try sketch.solve()
+        XCTAssertEqual(solved.rank,9)
+        XCTAssertEqual(solved.degreesOfFreedom,0)
+        XCTAssertEqual(solved.mobility,[0,0,0])
+        XCTAssertEqual(solved.redundant,[8])
+        XCTAssertLessThan(solved.maxResidual,1e-8)
+        XCTAssertEqual(simd_distance(solved.points[0],[0,12,0]),0,accuracy:1e-7)
+        XCTAssertEqual(simd_distance(solved.points[1],[12,0,0]),0,accuracy:1e-7)
+        let roundTrip = try JSONDecoder().decode(SpatialSketch.self,from:JSONEncoder().encode(sketch))
+        XCTAssertEqual(try roundTrip.solve(),solved)
+        sketch.constraints?[7].value = 18
+        XCTAssertThrowsError(try sketch.solved()) { error in
+            XCTAssertTrue(error.localizedDescription.contains("#8"), error.localizedDescription)
+        }
+        sketch.constraints?.removeLast()
+        sketch.constraints?[1].value = 21
+        XCTAssertEqual(try sketch.solved()[0].y,21,accuracy:1e-7)
+    }
+
+    func test3DFreeMotionAndDragRespectLinksAndIncomingDimensions() throws {
+        var sketch = SpatialSketch([.init([0,0,0]),.init([8,6,0],length:10),
+            .init([0,0,2],link:.init(.rotate,source:2,pivot:1,axis:.z,degrees:90))],smooth:false,
+            constraints:[.init(.fixed,stations:[1],point:.zero),.init(.fixZ,stations:[2],value:0)])
+        let report = try sketch.solve()
+        XCTAssertEqual(report.degreesOfFreedom,1)
+        XCTAssertEqual(report.mobility,[0,1,1])
+        XCTAssertEqual(report.redundant,[])
+        let before = sketch.stations[2].link
+        try sketch.drag(station:3,to:[-10,0,2])
+        XCTAssertEqual(sketch.stations[2].link,before)
+        XCTAssertEqual(sketch.stations[2].point,[0,0,2])
+        let moved = try sketch.solved()
+        XCTAssertEqual(simd_distance(moved[1],[0,10,0]),0,accuracy:1e-5)
+        XCTAssertEqual(simd_distance(moved[2],[-10,0,2]),0,accuracy:1e-5)
+        try sketch.drag(station:2,to:[3,12,4])
+        let projected = try sketch.solved()
+        XCTAssertEqual(simd_length(projected[1]),10,accuracy:1e-7)
+        XCTAssertEqual(projected[1].z,0,accuracy:1e-7)
+        XCTAssertEqual(projected[1].x,10/sqrt(17),accuracy:1e-3)
+        XCTAssertThrowsError(try sketch.drag(station:0,to:.zero))
+    }
+
+    func test3DPlaneLineAndPairedAngles() throws {
+        var sketch = SpatialSketch([.init([0,0,0]),.init([10,0,0]),.init([0,10,10]),
+                                    .init([3,2,4]),.init([5,3,2]),.init([9,7,8])],smooth:false,
+            constraints:[.init(.fixed,stations:[1],point:.zero),.init(.fixed,stations:[2],point:[10,0,0]),
+                         .init(.fixed,stations:[3],point:[0,10,10]),.init(.coplanar,stations:[1,2,3,4]),
+                         .init(.angle,stations:[1,2,1,4],value:60),.init(.distance,stations:[1,4],value:10),
+                         .init(.midpoint,stations:[5,2,4]),.init(.pointOnLine,stations:[6,1,4])])
+        let result = try sketch.solve(), points = result.points
+        XCTAssertEqual(result.degreesOfFreedom,1)
+        XCTAssertEqual(result.mobility,[0,0,0,0,0,1])
+        XCTAssertEqual(points[3].x,5,accuracy:1e-7)
+        XCTAssertEqual(points[3].y,points[3].z,accuracy:1e-7)
+        XCTAssertEqual(simd_distance(points[4],(points[1]+points[3])/2),0,accuracy:1e-7)
+        XCTAssertEqual(simd_length(simd_cross(points[3],points[5])),0,accuracy:1e-6)
+        sketch.constraints?[7] = .init(.parallel,stations:[1,4,1,6])
+        let parallel = try sketch.solve()
+        XCTAssertEqual(parallel.degreesOfFreedom,1)
+        XCTAssertEqual(simd_length(simd_cross(parallel.points[3],parallel.points[5])),0,accuracy:1e-6)
+        sketch.constraints?[7] = .init(.coincident,stations:[6,3])
+        XCTAssertEqual(try sketch.solve().degreesOfFreedom,0)
+    }
+
+    func test3DReferenceRemappingPinInputsAndInvalidDimensions() throws {
+        let one = CADID(), two = CADID()
+        var sketch = SpatialSketch([.init([1,2,3]),.init([5,6,7]),.init([11,12,13])],smooth:false,
+            constraints:[.init(.fixed,stations:[2],point:[4,5,6],pin:.init(source:one,u:0.5,v:0.2)),
+                         .init(.fixed,stations:[1],point:[1,1,1],pin:.init(source:two,u:0.3,v:0.9)),
+                         .init(.fixed,stations:[3],point:[11,12,13],pin:.init(source:one,u:0.8,v:0.3))])
+        XCTAssertEqual(sketch.pinSources,[one,two])
+        XCTAssertThrowsError(try SpatialFeature.path(sketch).validate(inputs:[.featureSource(two),.featureSource(one)]))
+        try SpatialFeature.path(sketch).validate(inputs:[.featureSource(one),.featureSource(two)])
+        let original = sketch
+        XCTAssertThrowsError(try sketch.changeStation(at:1,inserting:nil))
+        XCTAssertEqual(sketch,original)
+        try sketch.changeStation(at:1,inserting:.init([5,2,3]))
+        XCTAssertEqual(sketch.constraints?.map(\.stations),[[3],[1],[4]])
+        try sketch.changeStation(at:1,inserting:nil)
+        XCTAssertEqual(sketch,original)
+        let malformed: [SpatialSketch.Constraint] = [
+            .init(.distance,stations:[1,2],value:0),.init(.fixX,stations:[Int.min],value:3),
+            .init(.deltaY,stations:[1,3],value:.infinity),.init(.angle,stations:[1,2,2,3],value:181),
+            .init(.parallel,stations:[1,1,2,3]),.init(.midpoint,stations:[1,2]),
+            .init(.distance,stations:[1,2],value:5,pin:.init(source:one,u:0,v:0)),
+            .init(.fixed,stations:[1]),.init(.coincident,stations:[1,2])
+        ]
+        for rule in malformed {
+            sketch.constraints = [rule]
+            XCTAssertThrowsError(try sketch.solved(),rule.kind.rawValue)
+        }
+    }
+}
+
+extension SpatialSketchTests {
+    func testPinnedCoordinatesOverrideSeedAndRejectConflictsWithoutMutation() throws {
+        let source = CADID()
+        var path = SpatialSketch([.init(.zero),.init(.zero),.init(.zero)],smooth:false,constraints:[
+            .init(.fixed,stations:[1],point:[2,3,4],pin:.init(source:source,u:0.3,v:0.2)),
+            .init(.fixed,stations:[2],point:[7,8,9],pin:.init(source:source,u:0.7,v:0.2)),
+            .init(.fixY,stations:[3],value:8),.init(.fixY,stations:[2],value:8)])
+        let solution = try path.solve()
+        XCTAssertEqual(solution.rank,7)
+        XCTAssertEqual(solution.mobility,[0,0,2])
+        XCTAssertEqual(solution.redundant,[4])
+        XCTAssertEqual(solution.iterations,0)
+        try path.drag(station:3,to:[15,13,10])
+        XCTAssertEqual(try path.solved(),[[2,3,4],[7,8,9],[15,8,10]])
+        path.constraints?[3].value = 12
+        let before = path
+        XCTAssertThrowsError(try path.drag(station:3,to:[80,3,4]))
+        XCTAssertEqual(path,before)
+        let driven = SpatialSketch([.init(.zero),.init([4,5,6],relation:.x,length:5),
+                                    .init([5,10,2],relation:.perpendicular,equalLength:true)])
+        let report = try driven.solve()
+        XCTAssertEqual(report.rank,5)
+        XCTAssertEqual(report.degreesOfFreedom,4)
+        XCTAssertEqual(report.mobility,[3,3,3])
+        XCTAssertEqual(report.points,try driven.solved())
+    }
+}
+
+extension SpatialSketchTests {
+    func testLongHingedChainProjectsDragWithoutChangingChordLengths() throws {
+        let n = 64
+        var path = SpatialSketch((0..<n).map { i in
+            .init([Double(i),Double(i%2),Double(i%3)])
+        }, smooth:false, constraints:[.init(.fixed,stations:[1],point:.zero)])
+        let before = try path.solved()
+        for i in 1..<n { path.stations[i].length = simd_distance(before[i],before[i-1]) }
+        let target = SIMD3<Double>(5,10,0)
+        try path.drag(station:n,to:target)
+        let after = try path.solve()
+        XCTAssertEqual(after.rank,n+2)
+        XCTAssertEqual(simd_distance(after.points[0],.zero),0,accuracy:1e-7)
+        XCTAssertEqual(simd_distance(after.points[n-1],target),0,accuracy:1e-5)
+        for i in 1..<n {
+            XCTAssertEqual(simd_distance(after.points[i],after.points[i-1]),
+                           simd_distance(before[i],before[i-1]),accuracy:1e-7)
+        }
+    }
+}

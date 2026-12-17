@@ -172,8 +172,8 @@ public struct SketchSolver: Sendable {
         var values = system.withLockedCurves(initial)
         var residual = try system.residual(values, drag: drag)
         var damping = 1e-8
-        var lastStep: (factor: Factorization, maximum: Double)?
-        var currentFactor: Factorization?
+        var lastStep: (factor: SketchFactorization, maximum: Double)?
+        var currentFactor: SketchFactorization?
         var pattern: JacobianPattern?
         var workspace = JacobianWorkspace()
         var trial = Residual()
@@ -227,7 +227,7 @@ public struct SketchSolver: Sendable {
                 return solution(degreesOfFreedom == 0 ? .fullyConstrained : .underconstrained, sketch, hard,
                                 degreesOfFreedom: degreesOfFreedom)
             }
-            let decomposition: Factorization
+            let decomposition: SketchFactorization
             if let cached = currentFactor {
                 decomposition = cached
             } else {
@@ -271,9 +271,9 @@ public struct SketchSolver: Sendable {
 
     private func factor(_ system: Equations, _ values: [Double], _ residual: Residual,
                         drag: Drag?, pattern: JacobianPattern, forRank: Bool,
-                        workspace: inout JacobianWorkspace, expired: () -> Bool) throws -> Factorization? {
+                        workspace: inout JacobianWorkspace, expired: () -> Bool) throws -> SketchFactorization? {
         let rows = pattern.rows, columns = pattern.columns
-        guard rows > 0, columns > 0 else { return Factorization(rows: rows, columns: columns, matrix: []) }
+        guard rows > 0, columns > 0 else { return SketchFactorization(rows: rows, columns: columns, matrix: []) }
 
         workspace.prepare(rows: rows, columns: columns, values: values, baseSteps: system.steps, forRank: forRank)
         let rankRows = forRank ? system.rankRowOverrides(values, in: residual) : [:]
@@ -321,7 +321,7 @@ public struct SketchSolver: Sendable {
             }
         }
         guard !expired() else { return nil }
-        return Factorization(rows: rows, columns: columns, matrix: workspace.matrix, vectors: !forRank, expired: expired)
+        return SketchFactorization(rows: rows, columns: columns, matrix: workspace.matrix, vectors: !forRank, expired: expired)
     }
 }
 
@@ -2257,18 +2257,19 @@ private struct Equations {
 }
 
 /// Thin SVD of the scaled Jacobian. Damping acts on its singular values.
-private struct Factorization {
+@_spi(Spatial) public struct SketchFactorization {
     let rows: Int, columns: Int
-    var left: [Double] = [], right: [Double] = [], singular: [Double] = []
-    var rank: Int {
+    public private(set) var left: [Double] = [], right: [Double] = [], singular: [Double] = []
+    public var rank: Int {
         let cutoff = max(1e-8, (singular.first ?? 0) * 1e-7)
         return singular.prefix { $0 > cutoff }.count
     }
 
-    init?(rows: Int, columns: Int, matrix: [Double], vectors: Bool = true, expired: () -> Bool = { false }) {
+    public init?(rows: Int, columns: Int, matrix: [Double], vectors: Bool = true, expired: () -> Bool = { false }) {
         self.rows = rows; self.columns = columns
+        guard rows >= 0, columns >= 0, rows <= Int32.max, columns <= Int32.max, matrix.count == rows * columns else { return nil }
         guard rows > 0, columns > 0 else { return }
-        guard rows <= Int32.max, columns <= Int32.max, matrix.allSatisfy(\.isFinite) else { return nil }
+        guard matrix.allSatisfy(\.isFinite) else { return nil }
         let size = min(rows, columns)
         var m = Int32(rows), n = Int32(columns), lda = m, ldu = vectors ? m : 1, ldvt = vectors ? Int32(size) : 1
         var job = vectors ? Int8(83) : Int8(78), working = matrix // 'S' or 'N'
@@ -2300,7 +2301,8 @@ private struct Factorization {
         if info != 0 { return nil }
     }
 
-    func step(_ residual: [Double], damping: Double) -> [Double] {
+    public func step(_ residual: [Double], damping: Double) -> [Double] {
+        precondition(residual.count == rows && left.count == rows * singular.count && right.count == columns * singular.count)
         var result = Array(repeating: 0.0, count: columns)
         for (i, sigma) in singular.enumerated() {
             let projection = (0..<rows).reduce(0.0) { $0 + left[i * rows + $1] * residual[$1] }

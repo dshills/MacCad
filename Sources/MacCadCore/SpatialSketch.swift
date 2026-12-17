@@ -1,9 +1,10 @@
+import Accelerate
 import Foundation
-import MacCadSketch
+@_spi(Spatial) import MacCadSketch
 import simd
 
 /// A chain of dimensioned stations in component coordinates. Relations act on
-/// the incoming chord. Each station depends only on earlier solved stations.
+/// the incoming chord. Explicit constraints can couple any stations.
 public struct SpatialSketch: Codable, Sendable, Equatable {
     public typealias Point = SIMD3<Double>
     public enum Relation: String, CaseIterable, Codable, Sendable {
@@ -81,15 +82,181 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
             point = p; self.relation = relation; self.length = length; self.tangent = tangent
         }
     }
+    public struct Pin: Codable, Equatable, Sendable {
+        public var source: CADID
+        public var u, v, offset: Double
+        public init(source: CADID, u: Double, v: Double, offset: Double = 0) {
+            self.source = source; self.u = u; self.v = v; self.offset = offset
+        }
+    }
+
+    public struct Constraint: Codable, Equatable, Sendable {
+        public enum Kind: String, CaseIterable, Codable, Sendable {
+            case fixed, fixX, fixY, fixZ, distance, deltaX, deltaY, deltaZ, coincident
+            case midpoint, pointOnLine, equalLength, parallel, perpendicular, angle, coplanar
+
+            public var stationCount: Int {
+                switch self {
+                case .fixed, .fixX, .fixY, .fixZ: 1
+                case .distance, .deltaX, .deltaY, .deltaZ, .coincident: 2
+                case .midpoint, .pointOnLine: 3
+                case .equalLength, .parallel, .perpendicular, .angle, .coplanar: 4
+                }
+            }
+            public var needsValue: Bool {
+                switch self {
+                case .fixX, .fixY, .fixZ, .distance, .deltaX, .deltaY, .deltaZ, .angle: true
+                default: false
+                }
+            }
+        }
+        public var kind: Kind
+        /// One-based station numbers. Paired segments may share an endpoint.
+        public var stations: [Int]
+        public var value: Double?
+        public var point: Point?
+        public var pin: Pin?
+
+        public init(_ kind: Kind, stations: [Int], value: Double? = nil, point: Point? = nil, pin: Pin? = nil) {
+            self.kind = kind; self.stations = stations; self.value = value
+            self.point = point; self.pin = pin
+        }
+
+        fileprivate func validate(number:Int, count:Int) throws {
+            let c = self, label = "#\(number) \(kind.rawValue)"
+            let ids = c.stations
+            guard ids.count == c.kind.stationCount, ids.allSatisfy({ $0 > 0 && $0 <= count }) else {
+                throw SketchError.invalid("Constraint \(label) needs \(c.kind.stationCount) station numbers within the sketch.")
+            }
+            let paired = ids.count == 4 && c.kind != .coplanar
+            guard paired ? ids[0] != ids[1] && ids[2] != ids[3] : Set(ids).count == ids.count else {
+                throw SketchError.invalid("Use distinct station numbers for each segment in constraint \(label).")
+            }
+            guard c.kind.needsValue == (c.value != nil), (c.kind == .fixed) == (c.point != nil),
+                  abs(c.value ?? 0) < 2e6, simd_length(c.point ?? .zero) < 1e6,
+                  c.kind != .distance || (c.value ?? 0) > 1e-6,
+                  c.kind != .angle || ((c.value ?? 0) > 0 && (c.value ?? 0) < 180) else {
+                throw SketchError.invalid("Check the target for constraint \(label). Use a positive distance, angle between 0° and 180°, or a valid position.")
+            }
+            if let pin = c.pin {
+                guard c.kind == .fixed, pin.u.isFinite, pin.v.isFinite, abs(pin.offset) < 1e6 else {
+                    throw SketchError.invalid("Only fixed points accept a finite surface pin (constraint \(label)).")
+                }
+            }
+        }
+    }
+
+    public var pinSources: [CADID] {
+        var seen = Set<CADID>()
+        return (constraints ?? []).compactMap { $0.pin?.source }.filter { seen.insert($0).inserted }
+    }
+
+    public struct Solution: Codable, Equatable, Sendable {
+        public let points: [Point]
+        public let degreesOfFreedom, rank: Int
+        /// Numbers of explicit constraints that add no independent rows.
+        public let redundant: [Int]
+        /// Dimension of the allowed local motion of each station, from 0 to 3.
+        public let mobility: [Int]
+        public let iterations: Int
+        public let maxResidual: Double
+    }
+
+    public var constraints: [Constraint]?
     public var stations: [Station]
     public var smooth: Bool
     public var closed: Bool
 
-    public init(_ stations: [Station], smooth: Bool = true, closed: Bool = false) {
+    public init(_ stations: [Station], smooth: Bool = true, closed: Bool = false, constraints: [Constraint]? = nil) {
+        self.constraints = constraints
         self.stations = stations; self.smooth = smooth; self.closed = closed
     }
 
     public func solved() throws -> [Point] {
+        guard constraints?.isEmpty == false else { return try sequential() }
+        if let direct = try lockedPositions() { return direct.points }
+        return try SpatialSystem(self).fit().points
+    }
+
+    public func solve() throws -> Solution {
+        if let direct = try lockedPositions() { return direct }
+        if constraints?.isEmpty != false && stations.allSatisfy({ $0.link == nil }) {
+            // The directed chain is triangular. With no anchors each point
+            // can translate freely, regardless of the internal dimensions.
+            let points = try sequential()
+            var rank = 0
+            for s in stations {
+                switch s.relation ?? .free {
+                case .free: break
+                case .x,.y,.z,.parallel: rank += 2
+                case .xy,.xz,.yz,.perpendicular,.angle: rank += 1
+                }
+                if s.length != nil || s.equalLength == true { rank += 1 }
+            }
+            return Solution(points:points,degreesOfFreedom:3*stations.count-rank,rank:rank,redundant:[],
+                            mobility:Array(repeating:3,count:points.count),iterations:0,maxResidual:0)
+        }
+        return try SpatialSystem(self).solution()
+    }
+
+    /// Drag is a temporary objective. It never outranks a dimensional constraint.
+    public mutating func drag(station: Int, to target: Point) throws {
+        guard station > 0, station <= stations.count, simd_length(target) < 1e6 else {
+            throw SketchError.invalid("Choose a valid station and a finite drag position.")
+        }
+        let points: [Point]
+        if let direct = try lockedPositions(drag:(station-1,target)) {
+            points = direct.points
+        } else {
+            points = try SpatialSystem(self).fit(drag:(station-1,target)).points
+        }
+        var edited = self
+        for i in stations.indices where stations[i].link == nil { edited.stations[i].point = points[i] }
+        _ = try edited.samples()
+        self = edited
+    }
+
+    /// A sketch with only coordinate locks or surface pins needs no matrix.
+    /// Apply each lock before checking for collapsed incoming legs so pins
+    /// can supply all the station positions, even with identical seed points.
+    private func lockedPositions(drag:(Int,Point)? = nil) throws -> Solution? {
+        let rules = constraints ?? []
+        guard stations.count <= 64, !rules.isEmpty, rules.count <= 128,
+              stations.allSatisfy({ $0.link == nil && ($0.relation ?? .free) == .free &&
+                  $0.length == nil && $0.equalLength != true }),
+              rules.allSatisfy({ [.fixed,.fixX,.fixY,.fixZ].contains($0.kind) }) else { return nil }
+        var copy = self
+        if let (i,target) = drag { copy.stations[i].point = target }
+        var locks = [Int](repeating:0,count:3*stations.count)
+        var redundant = [Int]()
+        for (n,c) in rules.enumerated() {
+            try c.validate(number:n+1,count:stations.count)
+            let i = c.stations[0]-1
+            let axis = c.kind == .fixX ? 0 : c.kind == .fixY ? 1 : 2
+            var added = false
+            for k in 0..<3 where c.kind == .fixed || k == axis {
+                let previous = locks[3*i+k]
+                let value = c.point?[k] ?? c.value!
+                if previous != 0 {
+                    guard abs(copy.stations[i].point[k]-value) <= 1e-9 else {
+                        throw SketchError.invalid("Conflicting targets at station \(i+1) in constraints #\(previous) and #\(n+1).")
+                    }
+                } else {
+                    copy.stations[i].point[k] = value
+                    locks[3*i+k] = n+1
+                    added = true
+                }
+            }
+            if !added { redundant.append(n+1) }
+        }
+        let points = try copy.sequential()
+        let mobility = points.indices.map { i in (0..<3).filter { locks[3*i+$0] == 0 }.count }
+        let degrees = mobility.reduce(0,+)
+        return Solution(points:points,degreesOfFreedom:degrees,rank:locks.count-degrees,
+                        redundant:redundant,mobility:mobility,iterations:0,maxResidual:0)
+    }
+
+    fileprivate func sequential() throws -> [Point] {
         guard ((closed ? 3 : 2)...64).contains(stations.count) else {
             throw SketchError.invalid("Choose up to 64 stations, at least two for a path or three for a loop.")
         }
@@ -278,9 +445,18 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
             throw SketchError.invalid("Check the station count.")
         }
         var changed = stations
+        var remapped = constraints
+        for (k, constraint) in (constraints ?? []).enumerated() {
+            remapped?[k].stations = try constraint.stations.map { number in
+                guard number > 0, number <= stations.count, inserting || number != i+1 else {
+                    throw SketchError.invalid("Edit constraint \(k+1) (\(constraint.kind.rawValue)) before removing its station.")
+                }
+                return number > i ? number + (inserting ? 1 : -1) : number
+            }
+        }
         for j in stations.indices where inserting || i != j {
             func remap(_ number: Int) throws -> Int {
-                if !inserting && number == i+1 {
+                if number < 1 || number > stations.count || (!inserting && number == i+1) {
                     throw SketchError.invalid("Station \(j+1) depends on this point. Unlink it before deleting the point.")
                 }
                 return number > i ? number + (inserting ? 1 : -1) : number
@@ -291,7 +467,7 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
                 changed[j].link = link
             }
             guard let end = stations[j].reference else { continue }
-            guard end != i+1 && (inserting || end != i+2) else {
+            guard end >= 2, end <= stations.count, end != i+1 && (inserting || end != i+2) else {
                 throw SketchError.invalid("Station \(j+1) references this leg. Change its reference before splitting or deleting it.")
             }
             if end > i+1 { changed[j].reference = end + (inserting ? 1 : -1) }
@@ -306,6 +482,7 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
             }
         }
         stations = changed
+        constraints = remapped
     }
 
     func hermiteTangents() throws -> [Point] {
@@ -382,11 +559,416 @@ public enum SpatialFeature: Codable, Equatable, Sendable {
             guard Set(ids).count == inputs.count else { throw SketchError.invalid("Choose distinct 3D sketches.") }
             return try p.validate(count:ids.count)
         }
-        guard inputs.isEmpty else { throw SketchError.invalid("Unexpected spatial input.") }
         switch self {
-        case .path(let sketch): _ = try sketch.samples()
-        case .surface(let design): try design.validate()
+        case .path(let sketch):
+            guard inputs == sketch.pinSources.map(FeatureInput.featureSource) else {
+                throw SketchError.invalid("3D sketch inputs must match the pinned surfaces in first-use order.")
+            }
+            _ = try sketch.samples()
+        case .surface(let design):
+            guard inputs.isEmpty else { throw SketchError.invalid("Unexpected spatial input.") }
+            try design.validate()
         case .loft: break
         }
+    }
+}
+
+/// Jointly solve the XYZ coordinates. Legacy station constructions supply the
+/// initial guess and exact equations, so linked points remain associative.
+private struct SpatialSystem {
+    typealias Point = SpatialSketch.Point
+    typealias Constraint = SpatialSketch.Constraint
+
+    struct Equation {
+        let condition: Constraint
+        let label: String
+        let number: Int?
+        let indices: [Int]
+    }
+    let sketch: SpatialSketch
+    let seed: [Point]
+    private var equations = [Equation]()
+    private var columns: Int { seed.count * 3 }
+
+    init(_ sketch: SpatialSketch) throws {
+        self.sketch = sketch
+        seed = try sketch.sequential()
+        guard (sketch.constraints?.count ?? 0) <= 128 else {
+            throw SketchError.invalid("Use at most 128 constraints per 3D sketch.")
+        }
+        for (i,s) in sketch.stations.enumerated() where i > 0 {
+            let chord = [i,i+1], end = s.reference ?? i
+            let pair = [end-1,end]+chord
+            func add(_ kind: Constraint.Kind, _ ids:[Int], _ value: Double? = nil) {
+                equations.append(Equation(condition:.init(kind,stations:ids,value:value),
+                    label:"station \(i+1) \(kind.rawValue)",number:nil,indices:ids.map { $0-1 }))
+            }
+            switch s.relation ?? .free {
+            case .free: break
+            case .x: add(.deltaY,chord,0); add(.deltaZ,chord,0)
+            case .y: add(.deltaX,chord,0); add(.deltaZ,chord,0)
+            case .z: add(.deltaX,chord,0); add(.deltaY,chord,0)
+            case .xy: add(.deltaZ,chord,0)
+            case .xz: add(.deltaY,chord,0)
+            case .yz: add(.deltaX,chord,0)
+            case .parallel: add(.parallel,pair)
+            case .perpendicular: add(.perpendicular,pair)
+            case .angle: add(.angle,pair,s.angleDegrees)
+            }
+            if s.equalLength == true { add(.equalLength,pair) }
+            if let length = s.length { add(.distance,chord,length) }
+        }
+        for (i,c) in (sketch.constraints ?? []).enumerated() {
+            try c.validate(number:i+1,count:sketch.stations.count)
+            let ids = c.stations, label = "#\(i+1) \(c.kind.rawValue)"
+            equations.append(Equation(condition:c,label:label,number:i+1,indices:ids.map { $0-1 }))
+        }
+    }
+
+    /// Sparse residual blocks. One vector per affected station holds the
+    /// partial derivatives of a scalar residual with respect to its XYZ.
+    struct Row {
+        var value: Double
+        var gradients: [(Int,Point)]
+        var label: String
+        var number: Int?
+    }
+
+    private func rows(_ p:[Point]) throws -> [Row] {
+        var rows = [Row]()
+        let axes: [Point] = [[1,0,0],[0,1,0],[0,0,1]]
+        for (i,station) in sketch.stations.enumerated() {
+            guard let link = station.link else { continue }
+            let error = p[i] - station.point - (try link.origin(p))
+            // Apply the transposed linear transform to each residual axis.
+            for axis in axes {
+                let component: Point
+                switch link.kind {
+                case .offset: component = axis
+                case .between: component = axis * (1-link.fraction!)
+                case .mirror:
+                    let n = link.axis!.direction
+                    component = axis - n * (2*simd_dot(n,axis))
+                case .rotate:
+                    component = simd_quatd(angle:-link.degrees! * .pi/180,axis:link.axis!.direction).act(axis)
+                }
+                var gradients = [(i,axis),(link.source-1,-component)]
+                if let pivot = link.pivot { gradients.append((pivot-1,component-axis)) }
+                rows.append(Row(value:simd_dot(error,axis),gradients:gradients,label:"station \(i+1) link",number:nil))
+            }
+        }
+        for equation in equations {
+            let c = equation.condition, ids = equation.indices, a = ids[0]
+            let value = c.value ?? 0
+            func add(_ error:Double, _ gradients:[(Int,Point)]) {
+                rows.append(Row(value:error,gradients:gradients,label:equation.label,number:equation.number))
+            }
+            func direction(_ line:Point) throws -> Point {
+                guard simd_length(line) > 1e-9 else {
+                    throw SketchError.invalid("Undefined direction for \(equation.label). Separate coincident endpoints or spread the plane's three stations.")
+                }
+                return simd_normalize(line)
+            }
+            switch c.kind {
+            case .fixed:
+                let delta = p[a] - c.point!
+                for axis in axes { add(simd_dot(delta,axis),[(a,axis)]) }
+            case .fixX,.fixY,.fixZ:
+                let axis = axes[c.kind == .fixX ? 0 : c.kind == .fixY ? 1 : 2]
+                add(simd_dot(p[a],axis)-value,[(a,axis)])
+            case .deltaX,.deltaY,.deltaZ:
+                let axis = axes[c.kind == .deltaX ? 0 : c.kind == .deltaY ? 1 : 2]
+                let b = ids[1]
+                add(simd_dot(p[b]-p[a],axis)-value,[(a,-axis),(b,axis)])
+            case .distance:
+                let b = ids[1], d = p[b]-p[a]
+                let n = simd_length(d) > 1e-9 ? simd_normalize(d) : axes[0]
+                add(simd_length(d)-value,[(a,-n),(b,n)])
+            case .coincident:
+                let b = ids[1]
+                for axis in axes { add(simd_dot(p[b]-p[a],axis),[(a,-axis),(b,axis)]) }
+            case .midpoint:
+                let b = ids[1], d = ids[2]
+                let error = p[a] - (p[b]+p[d])*0.5
+                for axis in axes { add(simd_dot(error,axis),[(a,axis),(b,-axis/2),(d,-axis/2)]) }
+            case .pointOnLine:
+                let b = ids[1], d = ids[2]
+                let line = p[d]-p[b], u = try direction(line), v = p[a]-p[b]
+                for axis in axes {
+                    let ga = simd_cross(u,axis), normal = simd_cross(axis,v)
+                    let gd = (normal-u*simd_dot(normal,u))/simd_length(line)
+                    add(simd_dot(v,ga),[(a,ga),(b,-ga-gd),(d,gd)])
+                }
+            case .coplanar:
+                let b = ids[1], d = ids[2], e = ids[3]
+                let u = p[b]-p[a], v = p[d]-p[a], w = p[e]-p[a]
+                let cross = simd_cross(u,v), n = try direction(cross), residual = simd_dot(w,n)
+                let h = (w - n*residual)/simd_length(cross)
+                let gb = simd_cross(v,h), gd = simd_cross(h,u)
+                add(residual,[(e,n),(b,gb),(d,gd),(a,-n-gb-gd)])
+            case .equalLength,.parallel,.perpendicular,.angle:
+                let b = ids[1], d = ids[2], e = ids[3]
+                let ab = p[b]-p[a], de = p[e]-p[d]
+                let u = try direction(ab), v = try direction(de)
+                let l = simd_length(ab), m = simd_length(de)
+                func pair(_ residual:Double, _ g:Point, _ h:Point) {
+                    add(residual,[(a,-g),(b,g),(d,-h),(e,h)])
+                }
+                if c.kind == .equalLength { pair(l-m,u,-v); continue }
+                let cosine = simd_dot(u,v)
+                let unit = max(1,min(simd_distance(seed[b],seed[a]),simd_distance(seed[e],seed[d])))
+                if c.kind == .parallel {
+                    let sign = cosine < 0 ? -1.0 : 1.0
+                    for axis in axes {
+                        let g = (axis-u*simd_dot(axis,u))/l
+                        let h = (axis-v*simd_dot(axis,v))/m
+                        pair(unit*simd_dot(u-sign*v,axis),g*unit,-sign*h*unit)
+                    }
+                } else {
+                    let cross = simd_cross(u,v)
+                    // At a straight starting pose there is no preferred plane.
+                    // Pick a deterministic plane to begin opening the angle.
+                    let side = abs(u.z) < 0.9 ? axes[2] : axes[1]
+                    let n = simd_length(cross) > 1e-12 ? simd_normalize(cross) : simd_normalize(simd_cross(u,side))
+                    let angle = c.kind == .angle ? value * .pi/180 : .pi/2
+                    pair(unit*(atan2(simd_length(cross),cosine)-angle),simd_cross(u,n)*(unit/l),simd_cross(n,v)*(unit/m))
+                }
+            }
+        }
+        return rows
+    }
+
+    private func matrix(_ rows:[Row]) -> [Double] {
+        var matrix = [Double](repeating:0,count:rows.count * columns)
+        for (i,row) in rows.enumerated() {
+            for (j,v) in row.gradients {
+                for k in 0..<3 { matrix[(3*j+k)*rows.count+i] += v[k] }
+            }
+        }
+        return matrix
+    }
+
+    /// On long chains the Jacobian is much wider than it is tall. During
+    /// pointer motion compute the damped minimum-norm step in the smaller
+    /// equation space. Tight corrections and rank still use the SVD.
+    private func dragStep(_ rows:[Row], damping:Double) -> [Double]? {
+        let m = rows.count
+        guard columns >= 36, m <= columns else { return nil }
+        let transpose = matrix(rows)
+        var a = [Double](repeating:0,count:m*columns)
+        var gram = [Double](repeating:0,count:m*m)
+        let n = vDSP_Length(columns), r = vDSP_Length(m)
+        vDSP_mtransD(transpose,1,&a,1,r,n)
+        vDSP_mmulD(a,1,transpose,1,&gram,1,r,r,n)
+        for i in 0..<m { gram[i*(m+1)] += max(1e-10,damping) }
+        var y = rows.map { -$0.value }
+        // Positive definite by construction. Fall back to SVD on loss of
+        // definiteness rather than passing an invalid step to the model.
+        let factored = gram.withUnsafeMutableBufferPointer { buffer -> Bool in
+            guard let base = buffer.baseAddress else { return false }
+            for i in 0..<m {
+                let pivot = base + i*m
+                guard pivot[i] > 0 else { return false }
+                var inverse = 1/sqrt(pivot[i])
+                let length = vDSP_Length(m-i)
+                vDSP_vsmulD(pivot+i,1,&inverse,pivot+i,1,length)
+                y[i] *= inverse
+                for j in (i+1)..<m {
+                    let row = base + j*m
+                    var multiplier = -pivot[j]
+                    vDSP_vsmaD(pivot+j,1,&multiplier,row+j,1,row+j,1,vDSP_Length(m-j))
+                    y[j] += multiplier*y[i]
+                }
+            }
+            return true
+        }
+        guard factored else { return nil }
+        for i in (0..<m).reversed() {
+            for j in (i+1)..<m { y[i] -= gram[i*m+j]*y[j] }
+            y[i] /= gram[i*m+i]
+        }
+        var delta = [Double](repeating:0,count:columns)
+        vDSP_mmulD(transpose,1,y,1,&delta,1,n,1,r)
+        return delta
+    }
+
+    private func factor(_ rows:[Row]) throws -> SketchFactorization {
+        guard let factor = SketchFactorization(rows:rows.count,columns:columns,matrix:matrix(rows)) else {
+            throw SketchError.invalid("The 3D constraints are ill-conditioned. Check lengths and directions.")
+        }
+        return factor
+    }
+
+    private func residual(_ points:[Point], drag:(Int,Point)?, weight:Double) throws -> [Row] {
+        var result = try rows(points)
+        if let (station,target) = drag {
+            let delta = points[station]-target
+            for axis in 0..<3 {
+                var gradient = Point.zero
+                gradient[axis] = weight
+                result.append(Row(value:delta[axis]*weight,gradients:[(station,gradient)],label:"drag",number:nil))
+            }
+        }
+        return result
+    }
+
+    private func norm(_ rows:[Row]) -> Double { rows.reduce(0) { $0 + $1.value*$1.value } }
+
+    /// For a simple chain with a locked base, initialize an end drag with
+    /// forward/backward length projection. This avoids folding a long route
+    /// through itself in one large Newton step. The joint solve still checks
+    /// the result and handles extra locks or angular constraints separately.
+    private func chainSeed(_ drag:(Int,Point)) -> [Point]? {
+        guard drag.0 == seed.count-1, let rules = sketch.constraints, rules.count == 1,
+              rules[0].kind == .fixed, rules[0].stations == [1], let base = rules[0].point,
+              sketch.stations.dropFirst().allSatisfy({ $0.length != nil && ($0.relation ?? .free) == .free }) else {
+            return nil
+        }
+        let lengths = sketch.stations.dropFirst().compactMap(\.length)
+        var positions = seed
+        if simd_distance(base,drag.1) >= lengths.reduce(0,+) {
+            let axis = simd_normalize(drag.1-base)
+            positions[0] = base
+            for i in lengths.indices { positions[i+1] = positions[i] + axis*lengths[i] }
+            return positions
+        }
+        for _ in 0..<48 {
+            positions[drag.0] = drag.1
+            for i in lengths.indices.reversed() {
+                let d = positions[i]-positions[i+1]
+                guard simd_length(d) > 1e-9 else { return nil }
+                positions[i] = positions[i+1] + simd_normalize(d)*lengths[i]
+            }
+            positions[0] = base
+            for i in lengths.indices {
+                let d = positions[i+1]-positions[i]
+                guard simd_length(d) > 1e-9 else { return nil }
+                positions[i+1] = positions[i] + simd_normalize(d)*lengths[i]
+            }
+            if simd_distance(positions[drag.0],drag.1) < 1e-9 { break }
+        }
+        return positions
+    }
+
+    /// Levenberg–Marquardt with a minimum-norm SVD step. A drag first
+    /// biases free coordinates toward the pointer. A final hard solve
+    /// projects them back onto the exact geometric constraints.
+    func fit(drag:(Int,Point)? = nil) throws -> (points:[Point], iterations:Int, rows:[Row]) {
+        var p = drag.flatMap(chainSeed) ?? seed
+        var iterations = 0
+        // A strong weight can reach across curved DOFs, then a light
+        // objective reduces drift from fixed anchors before exact projection.
+        for weight in (drag == nil ? [0.0] : [4.0,0.005,0.0]) {
+            let objective = weight == 0 ? nil : drag
+            var current = try residual(p,drag:objective,weight:weight)
+            var damping = 1e-8
+            var previous: SketchFactorization?
+            for _ in 0..<(objective == nil ? 60 : 32) {
+                if current.allSatisfy({ abs($0.value) < 1e-9 }) { break }
+                let delta: [Double]
+                if objective != nil || damping >= 1e-10, let fast = dragStep(current,damping:damping) {
+                    delta = fast
+                } else {
+                    let decomposition = try previous ?? factor(current)
+                    previous = decomposition
+                    delta = decomposition.step(current.map(\.value),damping:damping)
+                }
+                if delta.allSatisfy({ abs($0) < 1e-12 }) { break }
+                let candidate = p.indices.map { i in
+                    p[i] + Point(delta[3*i],delta[3*i+1],delta[3*i+2])
+                }
+                iterations += 1
+                if candidate.allSatisfy({simd_length($0)<1e6}),
+                   let trial = try? residual(candidate,drag:objective,weight:weight), norm(trial) < norm(current) {
+                    p = candidate
+                    current = trial
+                    previous = nil
+                    damping = max(1e-14,damping*0.2)
+                } else {
+                    damping *= 10
+                    if damping > 1e8 { break }
+                }
+            }
+            if objective != nil { continue }
+            let issues = current.filter { abs($0.value) >= 1e-8 }.sorted { abs($0.value) > abs($1.value) }
+            if !issues.isEmpty {
+                var seen = Set<String>()
+                let names = issues.map(\.label).filter { seen.insert($0).inserted }.prefix(4)
+                throw SketchError.invalid("3D constraints could not be satisfied together. Check \(names.joined(separator:", ")). Adjust a target or the starting pose.")
+            }
+            for i in p.indices where i > 0 || sketch.closed {
+                let before = i == 0 ? p.count-1 : i-1
+                if simd_distance(p[i],p[before]) <= 1e-6 {
+                    throw SketchError.invalid("Constraints collapse leg \(before+1)–\(i+1). Keep adjacent stations apart.")
+                }
+            }
+            return (p,iterations,current)
+        }
+        throw SketchError.invalid("Could not solve the sketch.")
+    }
+
+    func solution() throws -> SpatialSketch.Solution {
+        let result = try fit()
+        let rows = result.rows
+        let f = try factor(rows)
+        let rank = f.rank
+        let stride = f.singular.count
+        // The diagonal 3×3 blocks of I−VᵣVᵣᵀ give the local nullspace
+        // projection. A station can move even when every coordinate appears
+        // in the equations. Its mobility is the rank of this small block.
+        let mobility = rank == columns ? [Int](repeating:0,count:seed.count) : seed.indices.map { i -> Int in
+            var block = matrix_identity_double3x3
+            for j in 0..<rank {
+                let index = 3*i*stride+j
+                let axis = Point(f.right[index],f.right[index+stride],f.right[index+2*stride])
+                for k in 0..<3 { block[k] -= axis*axis[k] }
+            }
+            var basis = [Point]()
+            for k in 0..<3 {
+                var v = block[k]
+                for unit in basis { v -= unit*simd_dot(unit,v) }
+                if simd_length(v) > 1e-8 { basis.append(simd_normalize(v)) }
+            }
+            return basis.count
+        }
+        // Incremental rank in the left singular subspace identifies whole
+        // redundant constraints without counting intrinsic dependencies
+        // (parallelism uses three coordinates but removes two freedoms).
+        let redundant = rows.count == rank ? [] : dependentRules(rows,f,rank:rank)
+        return .init(points:result.points,degreesOfFreedom:columns-rank,rank:rank,redundant:redundant,
+                     mobility:mobility,iterations:result.iterations,maxResidual:rows.map {abs($0.value)}.max() ?? 0)
+    }
+
+    private func dependentRules(_ rows:[Row], _ f:SketchFactorization, rank:Int) -> [Int] {
+        var active = Set<Int>()
+        var count = 0
+        // Avoid a separate factorization per constraint. Orthogonalize only
+        // its projection in the numerical row space, in authored order.
+        var storage = [Double](repeating:0,count:(rank+1)*rank)
+        storage.withUnsafeMutableBufferPointer { buffer in
+            guard let base = buffer.baseAddress, rank > 0 else { return }
+            let length = vDSP_Length(rank)
+            for (i,row) in rows.enumerated() {
+                if count == rank { break }
+                let v = base + count*rank
+                for k in 0..<rank { v[k] = f.left[k*rows.count+i] }
+                for j in 0..<count {
+                    let unit = base + j*rank
+                    var projection = 0.0
+                    vDSP_dotprD(unit,1,v,1,&projection,length)
+                    projection = -projection
+                    vDSP_vsmaD(unit,1,&projection,v,1,v,1,length)
+                }
+                var norm = 0.0
+                vDSP_dotprD(v,1,v,1,&norm,length)
+                if norm > 1e-16 {
+                    var scale = 1/sqrt(norm)
+                    vDSP_vsmulD(v,1,&scale,v,1,length)
+                    count += 1
+                    if let number = row.number { active.insert(number) }
+                }
+            }
+        }
+        return (sketch.constraints ?? []).indices.map { $0+1 }.filter { !active.contains($0) }
     }
 }
