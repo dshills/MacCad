@@ -3,6 +3,15 @@ import MacCadSketch
 import SwiftUI
 import simd
 
+private extension SpatialFeature {
+    func isCompatible(with replacement: Self) -> Bool {
+        switch (self, replacement) {
+        case (.path, .path), (.loft, .loft): true
+        default: false
+        }
+    }
+}
+
 struct SpatialEdit: Identifiable {
     let id: CADID
     var value: SpatialFeature
@@ -19,7 +28,8 @@ struct SpatialEdit: Identifiable {
     }
 
     static func existing(_ f: Feature) -> Self? {
-        guard case .spatial(let value) = f.parameters else { return nil }
+        guard f.enabled, case .spatial(let value) = f.parameters else { return nil }
+        if case .surface = value { return nil }
         return Self(value, sources: f.inputs.compactMap(\.producer), editing: f.id)
     }
 
@@ -29,7 +39,7 @@ struct SpatialEdit: Identifiable {
         let inputs = sources.map(FeatureInput.featureSource)
         if editing {
             guard let index = package.manifest.features.firstIndex(where: { $0.id == id }),
-                  let old = Self.existing(package.manifest.features[index]), old.value.title == value.title,
+                  let old = Self.existing(package.manifest.features[index]), old.value.isCompatible(with: value),
                   package.manifest.features[index].enabled else { throw MCPFailure("Select an enabled \(value.title) to edit.") }
             package.manifest.features[index].parameters = .spatial(value)
             package.manifest.features[index].inputs = inputs
@@ -124,7 +134,7 @@ struct SpatialEditor: View {
                 } label:{ Image(systemName:"minus") }.disabled(draft.stations.count<=2)
             }
             Text("Position · mm").font(.headline)
-            vector($draft.stations[index].point)
+            vector(Binding(get:{draft.stations[index].point}, set:{draft.stations[index].point=$0}))
             if index>0 {
                 Picker("Incoming", selection:Binding(get:{draft.stations[index].relation ?? .free},
                     set:{draft.stations[index].relation=$0})) {
@@ -133,6 +143,7 @@ struct SpatialEditor: View {
                 HStack {
                     Toggle("Length",isOn:Binding(get:{draft.stations[index].length != nil},set:{ on in
                         let p = (try? draft.solved()) ?? draft.stations.map(\.point)
+                        guard index > 0 else { return }
                         draft.stations[index].length = on ? simd_distance(p[index], p[index-1]) : nil
                     }))
                     if draft.stations[index].length != nil {
@@ -247,6 +258,169 @@ private struct SpatialCanvas: View {
                     Text("Drag a point on the plane or drag the background to orbit.").font(.caption)
                 }.padding(12).environment(\.colorScheme,.dark).foregroundStyle(.white)
             }.clipShape(RoundedRectangle(cornerRadius:12))
+        }
+    }
+}
+
+extension MacCadMCP {
+    static let spatialLoftTool = tool("spatial_loft", """
+    Sweep along one open 3D sketch, or loft through 2–12 closed linear 3D sketch sections in matching corner order. Supply sketch feature IDs as sources, then append up to two smooth rails and specify railCount. Each guide station matches the same corner of successive sections. Circle width is diameter. Rectangle width follows the projected up vector. Polygon uses planar [x,y] vertices in mm. endScale and noncircular twistDegrees vary along the transported frame. Hollow wall is for round profiles. Edit via featureID. Preview leaves history unchanged.
+    """, ["revision":integer,"name":string,"featureID":string,"preview":boolean,
+          "profile":choice(SpatialLoft.Profile.allCases.map(\.rawValue)),
+          "sources":["type":"array","minItems":1,"maxItems":14,"items":string] as Object,
+          "width":number,"height":number,"wall":number,"twistDegrees":number,"endScale":number,"up":spatialPoint,
+          "polygon":["type":"array","items":["type":"array","items":number,"minItems":2,"maxItems":2] as Object] as Object,
+          "ruled":boolean,"railCount":integer],requiring:["revision","sources","profile"])
+
+    func spatialLoft(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
+        let p = try SpatialLoft(profile:args.required("profile"),width:args.optional("width") ?? 8,
+                                height:args.optional("height") ?? 4,endScale:args.optional("endScale") ?? 1,
+                                twist:args.optional("twistDegrees") ?? 0,up:args.optional("up"),polygon:args.optional("polygon"),
+                                wall:args.optional("wall") ?? 0,ruled:args.optional("ruled") ?? false,railCount:args.optional("railCount") ?? 0)
+        let edit = try SpatialEdit(.loft(p),sources:args.required("sources"),editing:args.optional("featureID"),name:args.optional("name"))
+        let preview = try args.optional("preview") ?? false
+        let result = try await edit.apply(doc, revision:args.required("revision"),preview:preview)
+        guard let body = result.versions.first(where:{$0.key.featureId == edit.id})?.value else { throw MCPFailure("No solid was generated.") }
+        return ["featureID":edit.id.description,"bodyID":body.id.description,"volumeMM3":body.scene.properties.volume,
+                "revision":doc.part.package.manifest.revision,"preview":preview]
+    }
+}
+
+extension SceneDocument {
+    func beginSpatialLoft() {
+        let first = part.package.manifest.features.first { if case .spatial(.path) = $0.parameters { return $0.enabled }; return false }
+        let chosen = selectedRecord.flatMap { f -> Feature? in if case .spatial(.path) = f.parameters { return f };return nil }
+        let sources = (chosen ?? first).map { [$0.id] } ?? []
+        spatialEditor = SpatialEdit(.loft(SpatialLoft()),sources:sources)
+    }
+}
+
+struct SpatialLoftEditor: View {
+    @ObservedObject var document: SceneDocument
+    let edit: SpatialEdit
+    @State private var p: SpatialLoft
+    @State private var ids: [CADID]
+    @State private var revision: UInt64
+    @State private var report = ""
+    @State private var busy = false
+    @State private var preview: DisplayMesh?
+    @Environment(\.dismiss) private var dismiss
+
+    init(document:SceneDocument, edit:SpatialEdit, loft:SpatialLoft) {
+        self.document=document; self.edit=edit
+        _ids = State(initialValue:edit.sources); _p = State(initialValue:loft)
+        _revision=State(initialValue:document.part.package.manifest.revision)
+    }
+    private var options: [Feature] {
+        document.part.package.manifest.features.prefix(while:{$0.id != edit.id}).filter {
+            if case .spatial(.path) = $0.parameters { return $0.enabled }
+            return false
+        }
+    }
+
+    var body: some View {
+        VStack(alignment:.leading, spacing:12) {
+            Label("Spatial Sweep & Loft",systemImage:"square.3.layers.3d").font(.title2.bold())
+            HStack(spacing:18) {
+                ScrollView {
+                    VStack(alignment:.leading,spacing:12) {
+                        if options.isEmpty { Text("First draw a path with Model → 3D Sketch.") }
+                        Picker("Profile",selection:$p.profile) {
+                            ForEach(SpatialLoft.Profile.allCases,id:\.self) { item in
+                                Text(item == .sections ? "Loft sections" : item.rawValue.capitalized).tag(item)
+                            }
+                        }.onChange(of:p.profile) { _, profile in
+                            p = SpatialLoft(profile:profile)
+                            if profile != .sections { ids = Array(ids.prefix(1)) }
+                            if profile == .polygon { p.polygon = [[-5,-3],[5,-3],[0,4]] }
+                        }
+                        ForEach(ids.indices,id:\.self) { i in
+                            HStack {
+                                Picker(p.profile != .sections ? "Path" : i < ids.count-p.railCount ? "Section \(i+1)" : "Rail",selection:Binding(
+                                    get:{ ids.indices.contains(i) ? ids[i] : edit.id },
+                                    set:{ if ids.indices.contains(i) { ids[i] = $0 } }
+                                )) {
+                                    ForEach(options,id:\.id) { f in
+                                        Text("\(f.name)  ·  \(f.id.description.prefix(6))").tag(f.id)
+                                    }
+                                }
+                                if p.profile == .sections && ids.count>1 { Button("−") { if ids.indices.contains(i) { ids.remove(at:i) } } }
+                            }
+                        }
+                        if p.profile == .sections {
+                            Button("Add section or rail") { if let f=options.first(where:{ !ids.contains($0.id) }) { ids.append(f.id) } }
+                                .disabled(ids.count>=min(options.count,14))
+                            Stepper("Trailing rails   \(p.railCount)",value:$p.railCount,in:0...2)
+                                .onChange(of:p.railCount) { _, count in if count > 0 { p.ruled = false } }
+                            Text("Choose closed, straight-sided loops. Add smooth guide paths last.").font(.caption)
+                        } else {
+                            sweepFields
+                        }
+                        Toggle("Ruled between stations",isOn:$p.ruled).disabled(p.railCount>0)
+                    }
+                }.frame(width:310)
+                Group {
+                    if let preview { ReferencePlot(lines: InspectionLine.outline(preview)) }
+                    else { ContentUnavailableView("Preview",systemImage:"cube.transparent",description:Text("Check the sections before applying.")) }
+                }.frame(width:350,height:340)
+            }
+            Text(report).font(.callout).fixedSize(horizontal:false,vertical:true)
+            HStack {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Preview") { run(true) }
+                Button("Apply") { run(false) }.keyboardShortcut(.defaultAction)
+            }
+        }.padding(20).frame(width:730,height:505).disabled(busy)
+        .onChange(of:p) { preview=nil;report="" }.onChange(of:ids) { preview=nil;report="" }
+    }
+
+    @ViewBuilder private var sweepFields: some View {
+        if p.profile == .polygon {
+            ForEach(0..<(p.polygon?.count ?? 0),id:\.self) { i in
+                HStack {
+                    ForEach(0..<2,id:\.self) { j in
+                        TextField(j == 0 ? "X" : "Y",value:Binding(get:{
+                            guard let points = p.polygon, points.indices.contains(i) else { return 0.0 }
+                            return points[i][j]
+                        },set:{ if p.polygon?.indices.contains(i) == true { p.polygon?[i][j]=$0 } }),format:.number)
+                    }
+                    Button("−") { if p.polygon?.indices.contains(i) == true { p.polygon?.remove(at:i) } }.disabled((p.polygon?.count ?? 0)<=3)
+                }
+            }
+            Button("Add vertex") { p.polygon?.append([0,0]) }.disabled((p.polygon?.count ?? 0)>=64)
+        } else {
+            field(p.profile == .circle ? "Diameter" : "Width",$p.width)
+            if p.profile == .rectangle { field("Height",$p.height) }
+            else { field("Wall (0 for solid)",$p.wall) }
+        }
+        field("End scale",$p.endScale)
+        if p.profile != .circle { field("Twist °",$p.twist) }
+        Toggle("Set start axis",isOn:Binding(get:{p.up != nil},set:{p.up = $0 ? [0,0,1]:nil}))
+        if p.up != nil {
+            HStack {
+                ForEach(0..<3,id:\.self) { i in
+                    TextField(["X","Y","Z"][i],value:Binding(get:{p.up?[i] ?? 0},set:{p.up?[i]=$0}),format:.number)
+                }
+            }
+        }
+    }
+    private func field(_ label:String,_ binding:Binding<Double>) -> some View {
+        HStack { Text(label);Spacer();TextField("mm",value:binding,format:.number).frame(width:90) }
+    }
+    private func run(_ checking:Bool) {
+        busy=true;report="Building…"
+        var item=edit;item.value = .loft(p);item.sources=ids
+        Task { @MainActor in
+            defer { busy=false }
+            do {
+                let result=try await item.apply(document,revision:revision,preview:checking)
+                if !checking { dismiss();return }
+                if let body=result.versions.first(where:{$0.key.featureId==item.id})?.value {
+                    preview=body.scene.mesh
+                    report=String(format:"Volume   %.2f mm³",body.scene.properties.volume)
+                }
+            } catch { report=error.localizedDescription }
         }
     }
 }

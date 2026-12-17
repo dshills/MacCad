@@ -104,18 +104,29 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
 public enum SpatialFeature: Codable, Equatable, Sendable {
     case path(SpatialSketch)
     case surface(SurfaceDesign)
+    case loft(SpatialLoft)
 
     public var title: String {
         switch self {
         case .path: "3D Sketch"
         case .surface: "Surface"
+        case .loft(let design): design.profile == .sections ? "Spatial Loft" : "Spatial Sweep"
         }
     }
     func validate(inputs: [FeatureInput]) throws {
+        if case .loft(let p) = self {
+            let ids = inputs.compactMap { input -> CADID? in
+                if case .featureSource(let id) = input { return id }
+                return nil
+            }
+            guard Set(ids).count == inputs.count else { throw SketchError.invalid("Choose distinct 3D sketches.") }
+            return try p.validate(count:ids.count)
+        }
         guard inputs.isEmpty else { throw SketchError.invalid("Unexpected spatial input.") }
         switch self {
         case .path(let sketch): _ = try sketch.samples()
         case .surface(let design): try design.validate()
+        case .loft: break
         }
     }
 }

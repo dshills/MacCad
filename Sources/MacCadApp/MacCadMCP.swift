@@ -183,7 +183,7 @@ struct MacCadMCP {
     }
 
     static let tools: [Tool] = [
-        sketch3DTool, simulateStockTool,
+        sketch3DTool, spatialLoftTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry.", ["compact": boolean], readOnly: true),
         .init("maccad_new_document", "Create an untitled document. Omit template for an empty part or choose an editable File → New from Template design.",
               ["template": choice(PartTemplate.allCases.map(\.rawValue))]),
@@ -872,6 +872,7 @@ struct MacCadMCP {
             } else { result["section"] = NSNull() }
             return result
         case "maccad_inspect_stl": return try await inspectSTL(args)
+        case "maccad_spatial_loft": return try await spatialLoft(args, in: doc)
         case "maccad_sketch_3d": return try await sketch3D(args, in: doc)
         case "maccad_surface": return try await surface(args, in: doc)
         case "maccad_edit_face": return try await editFace(args, in: doc)

@@ -78,3 +78,67 @@ final class SpatialSketchTests: XCTestCase {
         XCTAssertTrue(solid.viewportSpatialRoutes.isEmpty)
     }
 }
+
+extension SpatialSketchTests {
+    @MainActor func testHollowSweepReplaysWhenSpineLengthChanges() async throws {
+        var path = SpatialSketch([.init(.zero), .init([0,0,20])], smooth:false)
+        let source = Feature(.spatial(.path(path)), inputs:[])
+        let tube = Feature(.spatial(.loft(SpatialLoft(width:10, wall:1))), inputs:[.featureSource(source.id)])
+        let history = PartHistory(evaluator:PartEvaluator(geometry:geometry))
+        try await append([source,tube], to:history)
+        let original = try XCTUnwrap(history.current.versions.values.first)
+        XCTAssertEqual(original.scene.properties.volume,180 * .pi,accuracy:1e-4)
+        path.stations[1].length = 40
+        var package = history.current.package
+        package.manifest.features[0].parameters = .spatial(.path(path))
+        let edit = try await history.prepare(package, editing:source.id)
+        let proposed = try XCTUnwrap(edit.result.versions.values.first)
+        XCTAssertEqual(original.id, proposed.id)
+        XCTAssertEqual(proposed.scene.properties.volume,360 * .pi,accuracy:1e-4)
+        XCTAssertEqual(history.current.versions.values.first?.scene.properties.volume, original.scene.properties.volume)
+        try history.commit(edit)
+        XCTAssertEqual(history.current.states[tube.id],.valid)
+    }
+
+    func testTwistFollowsLengthOnUnevenSpansAndRejectsBadProfiles() throws {
+        var stations = (0..<30).map { SpatialSketch.Station([0,0,Double($0)/10]) }
+        stations.append(.init([0,0,100]))
+        let spine = SpatialSketch(stations,smooth:false)
+        let sweep = SpatialLoft(profile:.polygon,twist:720,polygon:[[2,0],[0,2],[-2,0]])
+        let rings = try sweep.sections([spine])
+        var rotation = 0.0
+        for (ring,next) in zip(rings,rings.dropFirst()) {
+            let a = ring[0], b = next[0]
+            rotation += atan2(a.x*b.y - a.y*b.x,a.x*b.x + a.y*b.y)
+        }
+        XCTAssertEqual(rotation,4 * .pi,accuracy:1e-8)
+        XCTAssertThrowsError(try sweep.sections([SpatialSketch([])]))
+        XCTAssertThrowsError(try SpatialLoft(twist:360).sections([spine]))
+        XCTAssertThrowsError(try SpatialLoft(width:10,endScale:0.5,wall:2.5).sections([spine]))
+        let crossed = SpatialLoft(profile:.polygon, polygon:[[0,0],[5,4],[0,4],[6,0]])
+        XCTAssertThrowsError(try crossed.sections([spine]))
+    }
+
+    func testGuidesMeetMatchedCornersOnTiltedSections() throws {
+        let loops: [[SIMD3<Double>]] = [
+            [[0,0,0],[20,0,0],[20,15,0],[0,15,0]],
+            [[7,0,25],[27,0,30],[27,15,30],[7,15,25]],
+            [[0,0,50],[20,0,55],[20,15,55],[0,15,50]]
+        ]
+        let sections = loops.map { pts in SpatialSketch(pts.map { .init($0) }, smooth:false, closed:true) }
+        let rails = [0,2].map { j in SpatialSketch(loops.map { .init($0[j]) }) }
+        let loft = SpatialLoft(profile:.sections, railCount:2)
+        let rings = try loft.sections(sections + rails)
+        for (index,corner) in [0,2].enumerated() {
+            let path = try rails[index].samples(subdivisions:6)
+            XCTAssertEqual(rings.count,path.count)
+            for (ring,point) in zip(rings,path) {
+                XCTAssertEqual(simd_distance(ring[corner],point),0,accuracy:1e-9)
+            }
+        }
+        XCTAssertThrowsError(try loft.sections(sections + [rails[0],rails[0]]))
+        var reversed = sections
+        reversed[1].stations.reverse()
+        XCTAssertThrowsError(try SpatialLoft(profile:.sections).sections(reversed))
+    }
+}

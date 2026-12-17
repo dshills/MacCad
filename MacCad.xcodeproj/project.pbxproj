@@ -128,6 +128,7 @@
 		DE17A1610700000000000002 /* HelicalCoil.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610700000000000001 /* HelicalCoil.swift */; };
 		40737061C5ED0149389CF93D /* WrappedRelief.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB989D30C754E82507AD43E7 /* WrappedRelief.swift */; };
 		9AE813B752538EDD170F4DAC /* SurfaceDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5864D4F59B9203FE8963920B /* SurfaceDesign.swift */; };
+		F7D77013043808FB035B2DD8 /* SpatialLoft.swift in Sources */ = {isa = PBXBuildFile; fileRef = E394D7AF991C9ECE24ED90AD /* SpatialLoft.swift */; };
 		E7571592C8B64B7EDA665619 /* SpatialSketch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85A85905BDE153126486C66F /* SpatialSketch.swift */; };
 		DE17A1610900000000000002 /* BodyPathPattern.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610900000000000001 /* BodyPathPattern.swift */; };
 		C0F160010000000000000002 /* ModelConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F160010000000000000001 /* ModelConfiguration.swift */; };
@@ -140,6 +141,7 @@
 		27BD2CD66A73C8A6FAF20104 /* Modeling.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6C8DA4BA84794FD6CB77D371 /* Modeling.cpp */; };
 		24AB2F2B870BAD5E9724D217 /* Wrap.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6A3D82139CA78542DFE3E1E9 /* Wrap.cpp */; };
 		5800A50F8CB463F92FA2131D /* SurfaceDesign.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5A79B65FA7D107B5FBFA0DC7 /* SurfaceDesign.cpp */; };
+		0ADA8ECD1B94999E9143EE5E /* SpatialLoft.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 09E0C5AE3078CA89FFF35570 /* SpatialLoft.cpp */; };
 		29630FABE595E9CE8D5E721C /* FaceReferenceInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1261A190C21F83C2573CD285 /* FaceReferenceInspector.swift */; };
 		2BB513DD50F81EAB4CD7E2B4 /* PhaseOneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70BAB1783D4539E44CF7C154 /* PhaseOneTests.swift */; };
 		2DEE3FC16A720AC1FDA0BB1D /* RecoveryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED5AAD80A9FA80B425FA6508 /* RecoveryStore.swift */; };
@@ -573,6 +575,7 @@
 		DE17A1610700000000000001 /* HelicalCoil.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelicalCoil.swift; sourceTree = "<group>"; };
 		AB989D30C754E82507AD43E7 /* WrappedRelief.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WrappedRelief.swift; sourceTree = "<group>"; };
 		5864D4F59B9203FE8963920B /* SurfaceDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceDesign.swift; sourceTree = "<group>"; };
+		E394D7AF991C9ECE24ED90AD /* SpatialLoft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpatialLoft.swift; sourceTree = "<group>"; };
 		85A85905BDE153126486C66F /* SpatialSketch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpatialSketch.swift; sourceTree = "<group>"; };
 		DE17A1610900000000000001 /* BodyPathPattern.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyPathPattern.swift; sourceTree = "<group>"; };
 		C0F160010000000000000001 /* ModelConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelConfiguration.swift; sourceTree = "<group>"; };
@@ -623,6 +626,7 @@
 		6C8DA4BA84794FD6CB77D371 /* Modeling.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Modeling.cpp; sourceTree = "<group>"; };
 		6A3D82139CA78542DFE3E1E9 /* Wrap.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Wrap.cpp; sourceTree = "<group>"; };
 		5A79B65FA7D107B5FBFA0DC7 /* SurfaceDesign.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = SurfaceDesign.cpp; sourceTree = "<group>"; };
+		09E0C5AE3078CA89FFF35570 /* SpatialLoft.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = SpatialLoft.cpp; sourceTree = "<group>"; };
 		6D1DB3408512E6B3F4857BD9 /* DocumentParametersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentParametersView.swift; sourceTree = "<group>"; };
 		35B87FFB591C4852962E2042 /* ExplodedViewEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExplodedViewEditor.swift; sourceTree = "<group>"; };
 		51C0A5C1264A4B71AD14A7F2 /* AssemblyDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyDrawing.swift; sourceTree = "<group>"; };
@@ -1048,6 +1052,7 @@
 				6C8DA4BA84794FD6CB77D371 /* Modeling.cpp */,
 				6A3D82139CA78542DFE3E1E9 /* Wrap.cpp */,
 				5A79B65FA7D107B5FBFA0DC7 /* SurfaceDesign.cpp */,
+				09E0C5AE3078CA89FFF35570 /* SpatialLoft.cpp */,
 				510276D42F3B8C6A7A03828A /* include */,
 			);
 			path = MacCadGeometry;
@@ -1094,6 +1099,7 @@
 				DE17A1610700000000000001 /* HelicalCoil.swift */,
 				AB989D30C754E82507AD43E7 /* WrappedRelief.swift */,
 				5864D4F59B9203FE8963920B /* SurfaceDesign.swift */,
+				E394D7AF991C9ECE24ED90AD /* SpatialLoft.swift */,
 				85A85905BDE153126486C66F /* SpatialSketch.swift */,
 				DE17A1610900000000000001 /* BodyPathPattern.swift */,
 				C0F160010000000000000001 /* ModelConfiguration.swift */,
@@ -1859,6 +1865,7 @@
 				DE17A1610700000000000002 /* HelicalCoil.swift in Sources */,
 				40737061C5ED0149389CF93D /* WrappedRelief.swift in Sources */,
 				9AE813B752538EDD170F4DAC /* SurfaceDesign.swift in Sources */,
+				F7D77013043808FB035B2DD8 /* SpatialLoft.swift in Sources */,
 				E7571592C8B64B7EDA665619 /* SpatialSketch.swift in Sources */,
 				DE17A1610900000000000002 /* BodyPathPattern.swift in Sources */,
 				C0F160010000000000000002 /* ModelConfiguration.swift in Sources */,
@@ -2045,6 +2052,7 @@
 				27BD2CD66A73C8A6FAF20104 /* Modeling.cpp in Sources */,
 				24AB2F2B870BAD5E9724D217 /* Wrap.cpp in Sources */,
 				5800A50F8CB463F92FA2131D /* SurfaceDesign.cpp in Sources */,
+				0ADA8ECD1B94999E9143EE5E /* SpatialLoft.cpp in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

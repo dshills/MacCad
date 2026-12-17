@@ -2230,3 +2230,18 @@ extension Curve {
         return abs(OffsetOutline.signedArea(boundary))
     }
 }
+
+extension Curve {
+    /// Reuse the sketch kernel's contact tolerances for projected 3D sections.
+    public static func checkedPolygonArea(_ points: [Point2]) throws -> Double {
+        let edges = points.indices.map { Curve.line(points[$0], points[($0+1) % points.count]) }
+        let message = "Each section must enclose area without touching or crossing itself."
+        guard points.count >= 3, points.indices.allSatisfy({
+            simd_distance(points[$0],points[($0+1) % points.count]) > 1e-6
+        }) else { throw SketchError.invalid(message) }
+        try OffsetOutline.requireSimple(edges, message: message)
+        let area = OffsetOutline.signedArea(edges)
+        guard abs(area) > 1e-8 else { throw SketchError.invalid(message) }
+        return area
+    }
+}

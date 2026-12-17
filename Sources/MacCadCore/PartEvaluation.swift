@@ -1704,6 +1704,15 @@ public struct PartEvaluator: Sendable {
             try await publishGeneratedBody(geometry.gearRack(parameters, id: feature.id), feature, index, &result)
         case .spatial(.path(let sketch)):
             _ = try sketch.samples()
+        case .spatial(.loft(let design)):
+            let paths = try feature.inputs.map { input -> SpatialSketch in
+                guard case .featureSource(let id) = input, result.states[id] == .valid,
+                      case .spatial(.path(let path)) = result.feature(id:id)?.parameters else {
+                    throw GeometryFailure(.reference, "Select an available earlier 3D sketch.", fields:.path)
+                }
+                return path
+            }
+            try await publishGeneratedBody(geometry.spatialLoft(design, paths:paths, id:feature.id), feature, index, &result)
         case .spatial(.surface(let design)):
             try await publishGeneratedBody(geometry.surfaceDesign(design, id: feature.id), feature, index, &result)
         case .helicalCoil(let parameters):
