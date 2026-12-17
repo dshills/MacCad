@@ -1709,7 +1709,11 @@ public struct PartEvaluator: Sendable {
         case .gearRack(let parameters):
             try await publishGeneratedBody(geometry.gearRack(parameters, id: feature.id), feature, index, &result)
         case .spatial(.path(let sketch)):
-            _ = try sketch.samples()
+            let driven = try sketch.resolvingPins(in:result,owner:feature.componentID)
+            _ = try driven.samples()
+            if driven != sketch {
+                result.package.manifest.features[index].parameters = .spatial(.path(driven))
+            }
         case .spatial(.loft(let design)):
             let paths = try feature.inputs.map { input -> SpatialSketch in
                 guard case .featureSource(let id) = input, result.states[id] == .valid,
@@ -2851,5 +2855,32 @@ private extension ShellParameters.Mounts {
             return try await geometry.cut(joined.solid, with: [drill], pattern: pattern, frame: frame)
         }
         return try await geometry.cut(joined.solid, with: [drill])
+    }
+}
+
+extension SpatialSketch {
+    /// Keep the resolved target alongside the reference so that viewport
+    /// queries, save/reopen, and dependent sweeps all see the same geometry.
+    public func resolvingPins(in part: PartEvaluation, owner: CADID?) throws -> Self {
+        guard var rules = constraints, rules.contains(where:{ $0.pin != nil }) else { return self }
+        let root = part.package.manifest.components.first?.id
+        for i in rules.indices {
+            guard let pin = rules[i].pin else { continue }
+            guard rules[i].kind == .fixed, abs(pin.offset) < 100_000,
+                  part.states[pin.source] == .valid, let source = part.feature(id:pin.source),
+                  (source.componentID ?? root) == (owner ?? root),
+                  case .spatial(.surface(let panel)) = source.parameters else {
+                throw SketchError.invalid("Constraint \(i+1) needs an earlier surface in this component and a finite offset.")
+            }
+            do {
+                let sample = try panel.probe(atU:pin.u,atV:pin.v)
+                rules[i].point = sample.positionMM + sample.normal*pin.offset
+            } catch {
+                throw SketchError.invalid("Surface pin \(i+1) on \(source.name) could not be evaluated. \(error.localizedDescription)")
+            }
+        }
+        var copy = self
+        copy.constraints = rules
+        return copy
     }
 }

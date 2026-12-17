@@ -3,6 +3,16 @@ import MacCadSketch
 import SwiftUI
 import simd
 
+private extension SpatialSketch {
+    /// Releasing a dimension should leave the geometry where the user saw it.
+    /// Construction points store offsets, so keep those relative to their anchors.
+    mutating func retainPose(_ points: [Point]) {
+        for i in stations.indices where stations[i].link == nil {
+            stations[i].point = points[i]
+        }
+    }
+}
+
 private extension SpatialFeature {
     func isCompatible(with replacement: Self) -> Bool {
         switch (self, replacement) {
@@ -36,6 +46,8 @@ struct SpatialEdit: Identifiable {
     @MainActor func apply(_ document: SceneDocument, revision: UInt64, preview: Bool) async throws -> PartEvaluation {
         guard document.canStartFeature, !document.isExporting else { throw MCPFailure("Finish the active edit first.") }
         var package = document.part.package
+        var sources = self.sources
+        if case .path(let path) = value { sources = path.pinSources }
         let inputs = sources.map(FeatureInput.featureSource)
         if editing {
             guard let index = package.manifest.features.firstIndex(where: { $0.id == id }),
@@ -67,6 +79,13 @@ extension MacCadMCP {
             "source":integer,"pivot":integer,"axis":choice(["x","y","z"]),"degrees":number,"fraction":number],
             requiring:["kind","source"])
     ], requiring:["point"])
+    private static let spatialConstraint = modelingObject([
+        "kind":choice(SpatialSketch.Constraint.Kind.allCases.map(\.rawValue)),
+        "stations":["type":"array","items":integer,"minItems":1,"maxItems":4] as Object,
+        "point":spatialPoint, "value":number,
+        "pin":modelingObject(["source":string,"u":number,"v":number,"offset":number],
+                             requiring:["source","u","v","offset"])
+    ], requiring:["kind","stations"])
     static let sketch3DTool = tool("sketch_3d", """
     Create with stations in component mm. Omit a duplicate endpoint on closed loops. Smooth uses Hermite tangents.
     Set smooth:false for tangent bendRadius at straight route corners. The returned schedule includes true straight
@@ -78,8 +97,17 @@ extension MacCadMCP {
     rotate by degrees about axis or mirror normal to axis. Optional pivot defaults to origin for rotate and mirror.
     Use earlier 1-based station numbers. Use stationAction insert before stationNumber (count+1 appends) or remove
     without station. Fully radiused routes return layout rows and layoutCSV with feed, signed roll and bend.
-    Preview checks dependent solids without changing history.
+    Constraints use one-based stations in any order. Use fixed with point or a pin (surface feature source, u, v,
+    signed normal offset in mm). fixX/Y/Z take value. distance and signed deltaX/Y/Z use two points, midpoint and
+    pointOnLine put the first point on the other two. For equalLength, parallel, perpendicular and angle (degrees)
+    use pairs AB and CD. Coplanar uses four points. Supply constraints:[] to clear, or constraintAction append,
+    replace or remove with constraintNumber for existing rows. Drag a station with drag:{station,to:[x,y,z]}.
+    Inspect solution for degreesOfFreedom, per-point mobility, redundant rows and residual. Preview tests dependents.
     """, ["revision":integer,"name":string,"featureID":string,"preview":boolean,"smooth":boolean,"closed":boolean,
+           "constraints":["type":"array","items":spatialConstraint,"maxItems":128] as Object,
+           "constraint":spatialConstraint,"constraintNumber":integer,
+           "constraintAction":choice(["append","replace","remove"]),
+           "drag":modelingObject(["station":integer,"to":spatialPoint],requiring:["station","to"]),
            "station":spatialStation,"stationNumber":integer,"stationAction":choice(["replace","insert","remove"]),
            "stations":["type":"array","minItems":2,"maxItems":64,"items":spatialStation] as Object],
         requiring:["revision"])
@@ -96,7 +124,8 @@ extension MacCadMCP {
         let stations: [SpatialSketch.Station]? = try args.optional("stations")
         var sketch = try SpatialSketch(stations ?? existing?.stations ?? [],
                                        smooth: args.optional("smooth") ?? existing?.smooth ?? true,
-                                       closed: args.optional("closed") ?? existing?.closed ?? false)
+                                       closed: args.optional("closed") ?? existing?.closed ?? false,
+                                       constraints: existing?.constraints)
         let single = ["station","stationNumber","stationAction"].contains { args.values[$0] != nil }
         if single {
             let number: Int = try args.required("stationNumber")
@@ -114,16 +143,60 @@ extension MacCadMCP {
             default: throw MCPFailure("Choose insert, replace or remove.")
             }
         }
-        let edit = try SpatialEdit(.path(sketch), editing:id, name:args.optional("name"))
+        let rules: [SpatialSketch.Constraint]? = try args.optional("constraints")
+        let singleRule = ["constraint","constraintNumber","constraintAction"].contains { args.values[$0] != nil }
+        if rules != nil || singleRule {
+            guard !single || (args.values["stationAction"] as? String ?? "replace") == "replace" else {
+                throw MCPFailure("Insert or remove a station separately so constraint numbers can be remapped.")
+            }
+        }
+        if let existing, existing.constraints?.isEmpty == false, stations == nil, !single,
+           rules?.isEmpty == true || args.values["constraintAction"] as? String == "remove" {
+            sketch.retainPose(try existing.solved())
+        }
+        if let rules { sketch.constraints = rules.isEmpty ? nil : rules }
+        if singleRule {
+            guard existing != nil, rules == nil else {
+                throw MCPFailure("Edit one constraint on an existing sketch or supply the whole constraints array.")
+            }
+            var current = sketch.constraints ?? []
+            let action: String = try args.optional("constraintAction") ?? "replace"
+            let number: Int? = try args.optional("constraintNumber")
+            if action == "append" {
+                guard number == nil else { throw MCPFailure("Append does not use a constraint number.") }
+                current.append(try args.required("constraint"))
+            } else {
+                guard let number, number > 0, number <= current.count else {
+                    throw MCPFailure("Supply an existing one-based constraint number.")
+                }
+                if action == "remove" {
+                    guard args.values["constraint"] == nil else { throw MCPFailure("Omit constraint when removing it.") }
+                    current.remove(at:number-1)
+                } else if action == "replace" {
+                    current[number-1] = try args.required("constraint")
+                } else { throw MCPFailure("Use append, replace or remove.") }
+            }
+            sketch.constraints = current.isEmpty ? nil : current
+        }
+        let surfaces = document.part.package.manifest.features
+        let ownerID = id ?? sketch.pinSources.first
+        let owner = ownerID.flatMap { selected in surfaces.first(where:{ $0.id == selected })?.componentID }
+        sketch = try sketch.resolvingPins(in:document.part,owner:owner)
+        if args.values["drag"] != nil {
+            let drag = Arguments(values:try args.object("drag"))
+            try sketch.drag(station:drag.required("station"),to:drag.required("to"))
+        }
+        let edit = try SpatialEdit(.path(sketch),sources:sketch.pinSources,editing:id, name:args.optional("name"))
         let preview = try args.optional("preview") ?? false
-        let points = try sketch.solved(), samples = try sketch.samples(subdivisions:40)
+        let solution = try sketch.solve(), samples = try sketch.samples(subdivisions:40)
         let length = zip(samples,samples.dropFirst()).reduce(0.0) { $0 + simd_distance($1.0,$1.1) }
-        let inspect = existing != nil && !single && !["stations","name","closed","smooth"].contains { args.values[$0] != nil }
+        let inspect = existing != nil && !single && !singleRule && rules == nil && !["stations","name","closed","smooth","drag"].contains { args.values[$0] != nil }
         if !inspect {
             _ = try await edit.apply(document,revision:args.required("revision"),preview:preview)
         }
         var result: Object = ["revision":document.part.package.manifest.revision, "featureID":edit.id.description,
-                             "preview":preview, "sketch":try json(sketch), "stationsMM":points.map(vector),
+                             "preview":preview, "sketch":try json(sketch), "stationsMM":solution.points.map(vector),
+                             "solution":try json(solution),
                              "sampledLengthMM":length]
         if !sketch.smooth {
             let schedule = try sketch.schedule()
@@ -144,10 +217,228 @@ extension SceneDocument {
     }
 }
 
+private extension SpatialSketch.Constraint.Kind {
+    var title: String {
+        switch self {
+        case .fixed: "Fix position"
+        case .fixX: "Fix X"
+        case .fixY: "Fix Y"
+        case .fixZ: "Fix Z"
+        case .deltaX: "X distance"
+        case .deltaY: "Y distance"
+        case .deltaZ: "Z distance"
+        case .equalLength: "Equal length"
+        case .pointOnLine: "Point on line"
+        default: rawValue.capitalized
+        }
+    }
+    var guide: String {
+        switch self {
+        case .fixed: "Lock the point in component coordinates or follow an earlier surface."
+        case .midpoint: "A lies halfway between B and C."
+        case .pointOnLine: "A can slide along the line through B and C."
+        case .coplanar: "D stays in the plane of A, B and C."
+        case .angle: "Set the unsigned angle from A → B to C → D in degrees."
+        case .equalLength, .parallel, .perpendicular: "Relate A → B to C → D. They can share an endpoint."
+        case .deltaX, .deltaY, .deltaZ: "Signed change from A to B in millimeters."
+        case .coincident: "Keep two nonadjacent points together."
+        case .distance: "Straight-line distance from A to B in millimeters."
+        default: "Lock a single coordinate in millimeters."
+        }
+    }
+}
+
+private struct SpatialRules: View {
+    typealias Rule = SpatialSketch.Constraint
+    typealias Kind = Rule.Kind
+    @Binding var draft: SpatialSketch
+    @Binding var index: Int
+    @Binding var highlighted: Int?
+    let solution: SpatialSketch.Solution?
+    let sources: [Feature]
+    @State private var next: Kind = .distance
+    private var rules: [Rule] { draft.constraints ?? [] }
+
+    var body: some View {
+        VStack(alignment:.leading, spacing:10) {
+            if let solution {
+                HStack {
+                    Image(systemName:solution.degreesOfFreedom == 0 ? "lock.fill" : "move.3d")
+                    Text(solution.degreesOfFreedom == 0 ? "Fully constrained" :
+                         solution.degreesOfFreedom == 1 ? "1 degree of freedom" : "\(solution.degreesOfFreedom) degrees of freedom")
+                        .font(.headline.monospacedDigit())
+                }.foregroundStyle(solution.degreesOfFreedom == 0 ? Color.mint : Color.primary)
+                let mobility = solution.mobility[index]
+                Text("Station \(index+1) · " + (mobility == 0 ? "Fixed" : "\(mobility) free direction\(mobility == 1 ? "" : "s")"))
+                    .font(.callout).foregroundStyle(.secondary)
+                if !solution.redundant.isEmpty {
+                    Label("Redundant " + solution.redundant.map { "#\($0)" }.joined(separator:", "),
+                          systemImage:"exclamationmark.triangle").foregroundStyle(.orange)
+                }
+            } else {
+                Label("Check constraints",systemImage:"exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+            HStack {
+                Picker("New constraint",selection:$next) {
+                    ForEach(Kind.allCases,id:\.self) { kind in
+                        Text(kind.title).tag(kind).disabled(minimumStations(kind)>draft.stations.count)
+                    }
+                }.labelsHidden()
+                Button("Add") {
+                    append(next)
+                }.disabled(rules.count>=128 || minimumStations(next)>draft.stations.count)
+            }
+            if let i = highlighted, rules.indices.contains(i) {
+                fields(i,rules[i]).padding(10).background(.quaternary,in:RoundedRectangle(cornerRadius:9))
+            }
+            if rules.isEmpty {
+                Text("Select a point on the model. Add a constraint, then choose the numbered stations it relates.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Constraints · \(rules.count)").font(.headline)
+                ForEach(rules.indices,id:\.self) { i in
+                    let rule = rules[i]
+                    Button {
+                        highlighted = i
+                        if let station = rule.stations.first { index = station-1 }
+                    } label: {
+                        HStack(spacing:6) {
+                            Text("#\(i+1)").monospacedDigit().foregroundStyle(.secondary)
+                            Text(rule.pin != nil ? "Surface pin" : rule.kind.title)
+                            Spacer()
+                            Text(rule.stations.map(String.init).joined(separator:" · ")).font(.caption.monospacedDigit())
+                            if solution?.redundant.contains(i+1) == true {
+                                Image(systemName:"exclamationmark.circle").foregroundStyle(.orange)
+                            }
+                        }.padding(6).contentShape(Rectangle())
+                         .background(highlighted == i ? Color.accentColor.opacity(0.2) : .clear,in:RoundedRectangle(cornerRadius:6))
+                    }.buttonStyle(.plain)
+                }
+            }
+        }.textFieldStyle(.roundedBorder)
+    }
+
+    private func minimumStations(_ kind:Kind) -> Int {
+        if kind.stationCount == 4 && kind != .coplanar { return 3 }
+        return kind.stationCount
+    }
+    private func append(_ kind:Kind) {
+        let n = draft.stations.count
+        let order = (0..<4).map { (index+$0)%n+1 }
+        let ids = kind.stationCount == 4 && kind != .coplanar
+            ? [order[0],order[1],order[1],order[2]] : Array(order.prefix(kind.stationCount))
+        let points = solution?.points ?? draft.stations.map(\.point)
+        let p = points[index], d = points[order[1]-1]-p
+        var rule = Rule(kind,stations:ids)
+        switch kind {
+        case .fixed: rule.point = p
+        case .fixX: rule.value = p.x
+        case .fixY: rule.value = p.y
+        case .fixZ: rule.value = p.z
+        case .deltaX: rule.value = d.x
+        case .deltaY: rule.value = d.y
+        case .deltaZ: rule.value = d.z
+        case .distance: rule.value = simd_length(d)
+        case .angle: rule.value = 90
+        default: break
+        }
+        highlighted = rules.count
+        draft.constraints = rules + [rule]
+    }
+    private func update(_ i:Int,_ change:(inout Rule)->Void) {
+        guard var all = draft.constraints, all.indices.contains(i) else { return }
+        change(&all[i])
+        if let pin = all[i].pin, let source = sources.first(where:{$0.id == pin.source}),
+           case .spatial(.surface(let surface)) = source.parameters,
+           let sample = try? surface.probe(atU:pin.u,atV:pin.v) {
+            all[i].point = sample.positionMM + sample.normal*pin.offset
+        }
+        draft.constraints = all
+    }
+    private func fields(_ i:Int,_ rule:Rule) -> some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack {
+                Text("#\(i+1)  \(rule.kind.title)").font(.headline)
+                Spacer()
+                Button(role:.destructive) {
+                    var copy = rules
+                    guard copy.indices.contains(i) else { return }
+                    copy.remove(at:i)
+                    highlighted = copy.isEmpty ? nil : min(i,copy.count-1)
+                    if let solution { draft.retainPose(solution.points) }
+                    draft.constraints = copy.isEmpty ? nil : copy
+                } label: { Image(systemName:"trash") }.help("Remove this constraint")
+            }
+            Text(rule.kind.guide).font(.caption)
+            Grid(alignment:.leading,horizontalSpacing:6) {
+                ForEach(0..<((rule.stations.count+1)/2),id:\.self) { row in
+                    GridRow {
+                        ForEach(0..<2,id:\.self) { col in
+                            let j = row*2+col
+                            if rule.stations.indices.contains(j) {
+                                Picker(["A","B","C","D"][j],selection:Binding(get:{rule.stations[j]},set:{ number in
+                                    update(i) { if $0.stations.indices.contains(j) { $0.stations[j] = number } }
+                                    index = number-1
+                                })) {
+                                    ForEach(1...draft.stations.count,id:\.self) { Text("\($0)").tag($0) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let value = rule.value {
+                LabeledContent(rule.kind == .angle ? "Degrees" : "Value · mm") {
+                    TextField("Value",value:Binding(get:{value},set:{ v in update(i) { $0.value=v } }),format:.number)
+                }
+            }
+            if rule.kind == .fixed { fixed(i,rule) }
+        }
+    }
+    @ViewBuilder private func fixed(_ i:Int,_ rule:Rule) -> some View {
+        if !sources.isEmpty {
+            Picker("Target",selection:Binding(get:{rule.pin?.source}, set:{ id in
+                update(i) { item in item.pin = id.map { .init(source:$0,u:0.5,v:0.5) } }
+            })) {
+                Text("Coordinates").tag(CADID?.none)
+                ForEach(sources,id:\.id) { feature in
+                    Text("\(feature.name) · \(feature.id.description.prefix(6))").tag(Optional(feature.id))
+                }
+            }
+        }
+        if let pin = rule.pin {
+            HStack {
+                ForEach(0..<3,id:\.self) { j in
+                    let key = [\SpatialSketch.Pin.u,\.v,\.offset][j]
+                    VStack(alignment:.leading) {
+                        Text(["U","V","Offset mm"][j]).font(.caption)
+                        TextField("Value",value:Binding(get:{pin[keyPath:key]},set:{ v in
+                            update(i) { $0.pin?[keyPath:key]=v }
+                        }),format:.number)
+                    }
+                }
+            }
+        } else {
+            HStack {
+                ForEach(0..<3,id:\.self) { j in
+                    VStack(alignment:.leading) {
+                        Text(["X","Y","Z"][j]).font(.caption)
+                        TextField("mm",value:Binding(get:{rule.point?[j] ?? 0},set:{ v in
+                            update(i) { $0.point?[j]=v }
+                        }),format:.number)
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct SpatialEditor: View {
     @ObservedObject var document: SceneDocument
     let edit: SpatialEdit
     @State private var draft: SpatialSketch
+    @State private var constraints = false
+    @State private var highlighted: Int?
     @State private var index = 0
     @State private var revision: UInt64
     @State private var error = ""
@@ -157,17 +448,63 @@ struct SpatialEditor: View {
     init(document: SceneDocument, edit: SpatialEdit) {
         self.document = document; self.edit = edit
         _revision = State(initialValue: document.part.package.manifest.revision)
-        if case .path(let p) = edit.value { _draft = State(initialValue:p) }
+        if case .path(let p) = edit.value {
+            _draft = State(initialValue:p)
+            if p.constraints?.isEmpty == false {
+                _constraints = State(initialValue:true)
+                _highlighted = State(initialValue:0)
+            }
+        }
         else { _draft = State(initialValue:SpatialSketch([])) }
     }
+    private var owner: CADID? {
+        if edit.editing { return document.part.package.manifest.features.first(where:{$0.id == edit.id})?.componentID }
+        return document.activeComponentID
+    }
+    private var surfaces: [Feature] {
+        let manifest = document.part.package.manifest, active = owner
+        let root = manifest.components.first?.id
+        return manifest.features.prefix(while:{$0.id != edit.id}).filter { f in
+            if case .spatial(.surface) = f.parameters {
+                return document.part.states[f.id] == .valid && (f.componentID ?? root) == (active ?? root)
+            }
+            return false
+        }
+    }
+    private var selection: SpatialSketch.Constraint? {
+        guard constraints, let i = highlighted, let list = draft.constraints, list.indices.contains(i) else { return nil }
+        return list[i]
+    }
+    private func resolved() throws -> SpatialSketch {
+        try draft.resolvingPins(in:document.part,owner:owner)
+    }
+
     var body: some View {
-        VStack(alignment:.leading,spacing:16) {
+        let check = Result { try resolved().solve() }
+        let solution = try? check.get()
+        return VStack(alignment:.leading,spacing:16) {
             Label("3D Sketch", systemImage:"point.3.connected.trianglepath.dotted").font(.title2.bold())
             HStack(alignment:.top,spacing:18) {
-                SpatialCanvas(sketch:$draft,index:$index).frame(minWidth:425,minHeight:360)
-                ScrollView { inspector.padding(.trailing,6) }.frame(width:275)
+                SpatialCanvas(sketch:$draft,index:$index,error:$error,solution:solution,rule:selection)
+                    .frame(minWidth:425,minHeight:360)
+                VStack(alignment:.leading) {
+                    Picker("Edit",selection:$constraints) {
+                        Text("Stations").tag(false)
+                        Text("Constraints").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden()
+                    if case .failure(let issue) = check {
+                        Text(issue.localizedDescription).font(.callout).foregroundStyle(.orange)
+                            .lineLimit(4).help(issue.localizedDescription)
+                    }
+                    ScrollView {
+                        if constraints {
+                            SpatialRules(draft:$draft,index:$index,highlighted:$highlighted,
+                                         solution:solution,sources:surfaces).padding(.trailing,6)
+                        } else { inspector.padding(.trailing,6) }
+                    }
+                }.frame(width:275)
             }
-            if !error.isEmpty { Text(error).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
+            if !error.isEmpty { Text(error).foregroundStyle(.red).lineLimit(3).help(error) }
             HStack {
                 Toggle("Smooth", isOn:Binding(get:{draft.smooth},set:{ new in
                     draft.smooth = new
@@ -185,9 +522,13 @@ struct SpatialEditor: View {
                     }
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Apply",action:apply).keyboardShortcut(.defaultAction)
+                Button("Apply",action:apply).keyboardShortcut(.defaultAction).disabled(solution == nil)
             }
         }.padding(20).frame(width:800,height:560).disabled(working)
+        .onChange(of:draft) { _,_ in error = "" }
+        .onChange(of:constraints) { _, open in
+            if open, highlighted == nil, draft.constraints?.isEmpty == false { highlighted = 0 }
+        }
     }
     private var inspector: some View {
         VStack(alignment:.leading,spacing:10) {
@@ -215,7 +556,7 @@ struct SpatialEditor: View {
                 Text(String(format:"Solved   %.2f   %.2f   %.2f",p.x,p.y,p.z)).font(.caption.monospacedDigit())
             }
             if !draft.smooth { schedule }
-            if case .failure(let issue) = Result(catching:{ try draft.samples() }) {
+            if (try? draft.solved()) != nil, case .failure(let issue) = Result(catching:{ try draft.samples() }) {
                 Text(issue.localizedDescription).font(.callout).foregroundStyle(.orange)
             }
         }.textFieldStyle(.roundedBorder)
@@ -421,7 +762,9 @@ struct SpatialEditor: View {
     }
     private func apply() {
         working = true
-        var candidate=edit; candidate.value = .path(draft)
+        var candidate=edit
+        do { candidate.value = .path(try resolved()) }
+        catch { self.error = error.localizedDescription; working=false;return }
         Task { @MainActor in
             defer { working = false }
             do { _ = try await candidate.apply(document,revision:revision,preview:false);dismiss() }
@@ -455,6 +798,9 @@ struct SpatialStationHit: Equatable {
 private struct SpatialCanvas: View {
     @Binding var sketch: SpatialSketch
     @Binding var index: Int
+    @Binding var error: String
+    let solution: SpatialSketch.Solution?
+    let rule: SpatialSketch.Constraint?
     @State private var yaw = 0.57
     @State private var pitch = 0.49
     @State private var orbit: SIMD2<Double>?
@@ -486,7 +832,9 @@ private struct SpatialCanvas: View {
             let q = points[i], selected = i == index
             let marker = Path(ellipseIn:CGRect(x:q.x-10,y:q.y-10,width:20,height:20))
             let ink = Color(red:0.045,green:0.10,blue:0.16)
-            let accent: Color = selected ? .orange : source == i+1 ? .mint : .white
+            let driven = rule?.stations.contains(i+1) == true || source == i+1
+            let locked = solution?.mobility[i] == 0
+            let accent: Color = selected ? .orange : driven ? .mint : locked ? .cyan : .white
             ctx.fill(marker,with:.color(selected ? accent : ink))
             ctx.stroke(marker,with:.color(accent),lineWidth:source == i+1 ? 2 : 1)
             let label = Text(String(i+1)).font(.system(size:11,weight:.bold,design:.rounded))
@@ -494,7 +842,7 @@ private struct SpatialCanvas: View {
         }
     }
     var body: some View {
-        let points = (try? sketch.solved()) ?? sketch.stations.map(\.point)
+        let points = solution?.points ?? sketch.stations.map(\.point)
         let path = (try? sketch.samples(subdivisions:32)) ?? points
         // Include sharp construction intersections even when generous bend
         // radii move the actual path far inside those corners.
@@ -542,6 +890,21 @@ private struct SpatialCanvas: View {
                         ctx.draw(Text(String(format:"R %.2f",bend.radiusMM)).font(.caption.bold()).foregroundColor(.orange),
                                  at:xy(bend.center),anchor:.topLeading)
                     }
+                    if let rule {
+                        let nodes = rule.stations.compactMap { i in points.indices.contains(i-1) ? xy(points[i-1]) : nil }
+                        if nodes.count >= 2 {
+                            var guide = Path()
+                            if nodes.count == 4 && rule.kind != .coplanar {
+                                guide.addLines(Array(nodes.prefix(2)))
+                                guide.move(to:nodes[2]);guide.addLine(to:nodes[3])
+                            } else { guide.addLines(nodes) }
+                            ctx.stroke(guide,with:.color(.mint),style:StrokeStyle(lineWidth:2,dash:[5,3]))
+                        }
+                        let value = rule.value.map { String(format:"  %.2f%@",$0,rule.kind == .angle ? "°" : " mm") } ?? ""
+                        let name = rule.pin == nil ? rule.kind.title : "Surface pin"
+                        let caption = Text(name+value).font(.caption.bold()).foregroundColor(.mint)
+                        ctx.draw(caption,at:CGPoint(x:w/2,y:52))
+                    }
                     drawStations(&ctx,at:points.map(xy))
                 }
                 .contentShape(Rectangle())
@@ -568,7 +931,14 @@ private struct SpatialCanvas: View {
                             point[a] = (point[a]/pitchMM).rounded()*pitchMM
                             point[b] = (point[b]/pitchMM).rounded()*pitchMM
                         }
-                        if sketch.stations[index].link != nil {
+                        if sketch.constraints?.isEmpty == false {
+                            do {
+                                var moved = sketch
+                                try moved.drag(station:index+1,to:point)
+                                sketch = moved
+                                error = ""
+                            } catch { self.error = error.localizedDescription }
+                        } else if sketch.stations[index].link != nil {
                             sketch.stations[index].point += point - points[index]
                         } else { sketch.stations[index].point=point }
                     }

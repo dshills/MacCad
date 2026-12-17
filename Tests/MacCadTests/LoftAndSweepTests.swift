@@ -5233,3 +5233,49 @@ final class LoftAndSweepTests: XCTestCase {
         try checkRotatedPart(try await roundTrip(history, named: "Rotated Offset.maccad"))
     }
 }
+
+extension LoftAndSweepTests {
+    @MainActor func testSurfacePinsRebuildConstrainedSweepAndSurviveReopen() async throws {
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        var panel = SurfaceEdit(design:SurfaceDesign(width:100,height:40,depth:3,
+            patches:[.init(heights:Array(repeating:0,count:16))]))
+        _ = try await panel.run(in:doc,revision:0,preview:false)
+        let pin = SpatialSketch.Pin(source:panel.id,u:0.75,v:0.5,offset:3)
+        var path = SpatialSketch([.init([75,20,3]),.init([75,20,40])],smooth:false,constraints:[
+            .init(.fixed,stations:[1],pin:pin),.init(.fixed,stations:[2],point:[75,20,40])
+        ])
+        path = try path.resolvingPins(in:doc.part,owner:nil)
+        let edit = SpatialEdit(.path(path))
+        _ = try await edit.apply(doc,revision:doc.part.package.manifest.revision,preview:false)
+        let sweep = SpatialEdit(.loft(SpatialLoft(profile:.circle,width:4)),sources:[edit.id])
+        _ = try await sweep.apply(doc,revision:doc.part.package.manifest.revision,preview:false)
+        let original = try XCTUnwrap(doc.part.versions.first(where:{$0.key.featureId == sweep.id})?.value)
+        XCTAssertEqual(original.scene.properties.volume,4 * .pi * 37,accuracy:0.001)
+        let revision = doc.part.package.manifest.revision
+        panel.editing = true
+        panel.design.wing = .init(sweepMM:18,riseMM:6,tipScale:0.7,twistDegrees:12,symmetric:true)
+        _ = try await panel.run(in:doc,revision:revision,preview:true)
+        XCTAssertEqual(doc.part.package.manifest.revision,revision)
+        let unchanged = try XCTUnwrap(doc.part.versions[original.version])
+        XCTAssertEqual(unchanged.scene.properties.volume,original.scene.properties.volume)
+        _ = try await panel.run(in:doc,revision:revision,preview:false)
+        let point = try panel.design.probe(atU:pin.u,atV:pin.v)
+        let target = point.positionMM+point.normal*pin.offset
+        let length = simd_distance(target,[75,20,40])
+        XCTAssertGreaterThan(abs(length-37),0.1)
+        let reopened = try await openDocument(copyOf:doc.part.package)
+        defer { reopened.cancelOperations() }
+        for part in [doc.part,reopened.part] {
+            let feature = try XCTUnwrap(part.package.manifest.features.first(where:{$0.id == edit.id}))
+            XCTAssertEqual(feature.inputs,[.featureSource(panel.id)])
+            guard case .spatial(.path(let sketch)) = feature.parameters else { return XCTFail("Missing sketch") }
+            XCTAssertEqual(simd_distance(try sketch.solved()[0],target),0,accuracy:1e-6)
+            let updated = try XCTUnwrap(part.versions[original.version])
+            XCTAssertEqual(updated.scene.properties.volume,4 * .pi * length,accuracy:0.001)
+        }
+        path.constraints?[0].pin?.u = 1.5
+        XCTAssertThrowsError(try path.resolvingPins(in:doc.part,owner:nil))
+        XCTAssertThrowsError(try path.resolvingPins(in:doc.part,owner:CADID()))
+    }
+}
