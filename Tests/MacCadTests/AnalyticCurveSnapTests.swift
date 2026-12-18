@@ -4,8 +4,7 @@ import XCTest
 
 final class AnalyticCurveSnapTests: XCTestCase {
     func testFiniteLineIntersectionsIncludeEndsAndExcludeParallelAndUnreachedPoints() {
-        let horizontal = Curve.line(Point2(0, 0), Point2(8, 0))
-        let crossing = Curve.line(Point2(3, -2), Point2(3, 6))
+        let horizontal = Curve.line(Point2(0, 0), Point2(8, 0)), crossing = Curve.line(Point2(3, -2), Point2(3, 6))
         let atEnd = Curve.line(Point2(8, 0), Point2(8, 5))
         XCTAssertEqual(horizontal.finiteSnapIntersections(with: crossing), [Point2(3, 0)])
         XCTAssertEqual(crossing.finiteSnapIntersections(with: horizontal), [Point2(3, 0)])
@@ -18,8 +17,7 @@ final class AnalyticCurveSnapTests: XCTestCase {
     }
 
     func testLineWithCircleOrArcKeepsOnlyFiniteContactsAcrossTheSignedSeam() {
-        let circle = Curve.circle(center: .zero, radius: 5)
-        let diameter = Curve.line(Point2(-8, 0), Point2(8, 0))
+        let circle = Curve.circle(center: .zero, radius: 5), diameter = Curve.line(Point2(-8, 0), Point2(8, 0))
         XCTAssertEqual(diameter.finiteSnapIntersections(with: circle), [Point2(-5, 0), Point2(5, 0)])
         XCTAssertEqual(circle.finiteSnapIntersections(with: diameter), diameter.finiteSnapIntersections(with: circle))
         XCTAssertEqual(circle.finiteSnapIntersections(with: .line(.zero, Point2(8, 0))), [Point2(5, 0)])
@@ -42,8 +40,7 @@ final class AnalyticCurveSnapTests: XCTestCase {
     }
 
     func testCircularPairsAreDeterministicAndFilterEachArcIndependently() {
-        let circle = Curve.circle(center: .zero, radius: 5)
-        let other = Curve.circle(center: Point2(6, 0), radius: 5)
+        let circle = Curve.circle(center: .zero, radius: 5), other = Curve.circle(center: Point2(6, 0), radius: 5)
         let upper = Curve.arc(center: .zero, radius: 5, startAngle: 0, sweep: .pi)
         let rightUpper = Curve.arc(center: Point2(6, 0), radius: 5, startAngle: .pi, sweep: -.pi)
         let rightLower = Curve.arc(center: Point2(6, 0), radius: 5, startAngle: .pi, sweep: .pi)
@@ -64,10 +61,8 @@ final class AnalyticCurveSnapTests: XCTestCase {
         let contacts = circle.externalTangentSnapPoints(from: anchor)
         XCTAssertEqual(contacts.count, 2)
         let first = try XCTUnwrap(contacts.first), last = try XCTUnwrap(contacts.last)
-        XCTAssertEqual(first.x, 2.5, accuracy: 1e-12)
-        XCTAssertEqual(last.x, 2.5, accuracy: 1e-12)
-        XCTAssertEqual(first.y, -sqrt(18.75), accuracy: 1e-12)
-        XCTAssertEqual(last.y, sqrt(18.75), accuracy: 1e-12)
+        XCTAssertEqual(first.x, 2.5, accuracy: 1e-12); XCTAssertEqual(last.x, 2.5, accuracy: 1e-12)
+        XCTAssertEqual(first.y, -sqrt(18.75), accuracy: 1e-12); XCTAssertEqual(last.y, sqrt(18.75), accuracy: 1e-12)
         for contact in contacts {
             XCTAssertEqual(simd_length(contact), 5, accuracy: 1e-12)
             XCTAssertEqual(simd_dot(anchor - contact, contact), 0, accuracy: 1e-12)

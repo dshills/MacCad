@@ -7,8 +7,7 @@ import XCTest
 
 final class GroupedProfileJoinViewportTests: XCTestCase {
     @MainActor func testCapturePreservesThePrimaryAndApplyAbsorbsTheOtherStock() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let left = try await stock("Left Block", x: 0, side: 10, in: history, using: service)
         let middle = try await stock("Middle Block", x: 18, side: 10, in: history, using: service)
         let rightColor = [0.16, 0.43, 0.72, 1.0]
@@ -17,22 +16,12 @@ final class GroupedProfileJoinViewportTests: XCTestCase {
         let sketch = try await add(Feature.rectSketch(Point2(5, 2), Point2(41, 8)), to: history)
         let document = try await openDocument(copyOf: history.current.package, geometry: service)
         let baseline = document.part.package.manifest
-        let frame = NSRect(x: 0, y: 0, width: 720, height: 420)
-        let viewport = try DrawableViewport(document: document)
-        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = viewport
-        viewport.frame = frame
-        viewport.drawableSize = frame.size
+        let (window, viewport) = try hostViewport(document)
         defer { window.close(); document.cancelOperations() }
 
         document.selectFeature(sketch.id)
         document.beginCommand(.extrude)
-        document.changeCommand {
-            $0.mode = .join
-            $0.amount = "10"
-            $0.target = right
-        }
+        document.changeCommand { $0.mode = .join; $0.amount = "10"; $0.target = right }
         let capture = try XCTUnwrap(document.captureIntersectingProfileTargets())
         await capture.value
         XCTAssertEqual(document.command?.profileJoinTargets, [right, left, middle])
@@ -42,8 +31,7 @@ final class GroupedProfileJoinViewportTests: XCTestCase {
         await document.previewAndAssert()
         let ready = try XCTUnwrap(document.preview?.result.evaluationID)
         let feedback = try XCTUnwrap(document.previewScopedProfileJoin)
-        XCTAssertEqual(feedback.primary, right)
-        XCTAssertEqual(feedback.absorbed, [left, middle])
+        XCTAssertEqual(feedback.primary, right); XCTAssertEqual(feedback.absorbed, [left, middle])
         XCTAssertEqual(feedback.addedVolume, 960, accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(document.previewAddedVolume), 960, accuracy: 1e-7)
         XCTAssertEqual(try document.firstPreviewBody().scene.properties.volume, 3960, accuracy: 1e-7)
@@ -52,14 +40,12 @@ final class GroupedProfileJoinViewportTests: XCTestCase {
         document.orient(.top, animated: false)
         document.toggleProfileJoinTargetPicking()
         XCTAssertTrue(document.isPickingProfileJoinTargets)
-        try click(SIMD3(70, 5, 10), in: viewport, camera: document.camera, frame: frame, window: window)
+        try viewport.clickWorld(SIMD3(70, 5, 10), camera: document.camera, in: window)
         XCTAssertEqual(document.command?.profileJoinTargets, [right, left, middle, far])
         document.toggleProfileJoinTargetPicking()
         await document.waitUntilIdle()
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.preview?.result.evaluationID, ready)
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertNotNil(document.inputIssue)
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.preview?.result.evaluationID, ready)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertNotNil(document.inputIssue)
 
         document.setProfileJoinTarget(nil, at: 3)
         await document.waitUntilIdle()
@@ -67,8 +53,7 @@ final class GroupedProfileJoinViewportTests: XCTestCase {
         let feature = try XCTUnwrap(document.command?.id)
         document.applyPreview()
         XCTAssertEqual(document.part.active[right.bodyId], BodyVersion(right.bodyId, feature))
-        XCTAssertNil(document.part.active[left.bodyId])
-        XCTAssertNil(document.part.active[middle.bodyId])
+        XCTAssertNil(document.part.active[left.bodyId]); XCTAssertNil(document.part.active[middle.bodyId])
         XCTAssertEqual(document.part.active[far.bodyId], far)
         XCTAssertEqual(document.part.package.manifest.bodies.first { $0.id == right.bodyId }?.name, "Right Block")
         document.undo()
@@ -92,14 +77,12 @@ final class GroupedProfileJoinViewportTests: XCTestCase {
     }
 
     @MainActor func testJoinKeepsTheAbsorbedStocksVerifiedDrawingHole() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let first = try await stock("Primary Stock", x: 0, side: 4, in: history, using: service)
         let secondary = try await stock("Drilled Stock", x: 8, side: 4, in: history, using: service)
         let body = try XCTUnwrap(history.current.versions[secondary])
         let cap = try await body.planarFace(normal: SIMD3(0, 0, 1), offset: 4, geometry: service)
-        let frame = try await service.frame(of: cap, on: body.scene.solid)
-        let center = SIMD3<Double>(11, 2, 4)
+        let frame = try await service.frame(of: cap, on: body.scene.solid), center = SIMD3<Double>(11, 2, 4)
         let relative = center - frame.origin
         let hole = try HoleParameters(frame: frame, center: Point2(simd_dot(relative, frame.xDirection),
                                                                   simd_dot(relative, frame.yDirection)),
@@ -123,20 +106,5 @@ final class GroupedProfileJoinViewportTests: XCTestCase {
         let blank = try await geometry.box(width: side, depth: side, height: side)
         let placed = try await geometry.transform(blank, by: .init(translation: SIMD3(x, 0, 0)))
         return try await addImportedBody(placed, name: name, rgba: rgba, to: history, geometry: geometry).0
-    }
-
-    @MainActor private func click(_ point: SIMD3<Double>, in viewport: DrawableViewport, camera: Camera,
-                                  frame: CGRect, window: NSWindow) throws {
-        viewport.update(increasedContrast: false, light: false)
-        let matrix = camera.matrix(aspect: Float(frame.width / frame.height), relativeTo: camera.center)
-        let screen = try XCTUnwrap(camera.screenPoint(point, matrix: matrix, size: frame.size))
-        let local = CGPoint(x: screen.x, y: viewport.isFlipped ? screen.y : frame.height - screen.y)
-        func event(_ type: NSEvent.EventType) throws -> NSEvent {
-            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: viewport.convert(local, to: nil),
-                                            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
-                                            context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-        }
-        viewport.mouseDown(with: try event(.leftMouseDown))
-        viewport.mouseUp(with: try event(.leftMouseUp))
     }
 }

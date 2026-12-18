@@ -8,8 +8,7 @@ import XCTest
 
 final class StudioAmbientOcclusionTests: XCTestCase {
     @MainActor func testStudioOcclusionDeepensRecessWithoutShadingBackgroundOrShadow() async throws {
-        let fixture = try await recess()
-        let size = CGSize(width: 426, height: 360)
+        let fixture = try await recess(), size = CGSize(width: 426, height: 360)
         let before = try await render(fixture, size: size, occlusion: false)
         let after = try await render(fixture, size: size, occlusion: true)
         let near = try fixture.pixel(at: fixture.nearWall, size: size)
@@ -23,19 +22,15 @@ final class StudioAmbientOcclusionTests: XCTestCase {
         for offset in stride(from: 0, to: before.bytes.count, by: 4) {
             let alpha = before.bytes[offset + 3]
             if alpha != after.bytes[offset + 3] { changedAlpha += 1 }
-            if (1..<255).contains(alpha), before.bytes[offset..<(offset + 3)].allSatisfy({ $0 == 0 }) {
-                shadowPixels += 1
-            }
+            if (1..<255).contains(alpha), before.bytes[offset..<(offset + 3)].allSatisfy({ $0 == 0 }) { shadowPixels += 1 }
             if alpha < 255 && before.bytes[offset..<(offset + 4)] != after.bytes[offset..<(offset + 4)] { changedBackground += 1 }
         }
         XCTAssertGreaterThan(shadowPixels, 100, "The fixture should render a semitransparent ground shadow.")
-        XCTAssertEqual(changedAlpha, 0)
-        XCTAssertEqual(changedBackground, 0)
+        XCTAssertEqual(changedAlpha, 0); XCTAssertEqual(changedBackground, 0)
     }
 
     @MainActor func testStudioOcclusionUsesCurrentCutCapAndDiscardsRemovedWall() async throws {
-        let fixture = try await recess()
-        let size = CGSize(width: 426, height: 360)
+        let fixture = try await recess(), size = CGSize(width: 426, height: 360)
         let section = ViewportSection(axis: .y, offset: fixture.wall.properties.minimum.y - 0.1, keepPositive: false)
         let cap = try await geometry.section(of: fixture.base.solid, origin: section.origin, normal: section.normal)
         let capGeometry = ViewportSectionGeometry(surfaces: [.init(body: BodyVersion(CADID(), CADID()), surface: try XCTUnwrap(cap))])
@@ -49,8 +44,7 @@ final class StudioAmbientOcclusionTests: XCTestCase {
     }
 
     @MainActor func testStudioOcclusionCacheRetainsAppearanceChangesAndInvalidatesCameraPanAndPlacement() async throws {
-        let fixture = try await recess()
-        let renderer = try ViewportRenderer()
+        let fixture = try await recess(), renderer = try ViewportRenderer()
         try renderer.setMeshes(fixture.bodies.map(\.mesh))
         let size = CGSize(width: 224, height: 180)
         var camera = fixture.camera
@@ -98,10 +92,8 @@ final class StudioAmbientOcclusionTests: XCTestCase {
     }
 
     private func recess(isolation: isolated (any Actor)? = #isolation) async throws -> Recess {
-        let service = geometry
-        let base = try await service.scene(for: service.box(width: 70, depth: 55, height: 5))
-        let upright = try await service.scene(for: service.box(width: 54, depth: 5, height: 26))
-        let b = base.properties
+        let service = geometry, base = try await service.scene(for: service.box(width: 70, depth: 55, height: 5))
+        let upright = try await service.scene(for: service.box(width: 54, depth: 5, height: 26)), b = base.properties
         let wallOrigin = SIMD3(b.minimum.x + 8, b.maximum.y - 14, b.maximum.z)
         let placed = try await service.transform(upright.solid, by: .init(translation: wallOrigin - upright.properties.minimum))
         let wall = try await service.scene(for: placed)

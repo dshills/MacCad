@@ -8,32 +8,27 @@ import XCTest
 @testable import MacCad
 @testable import MacCadCore
 
+private typealias Raster = TestRaster
+
 final class StudioRenderTests: XCTestCase {
     @MainActor func testInteractivePreviewKeepsDirectRaysWithoutChangingSavedQuality() throws {
         var studio = StudioSettings.Preset.interactive.settings
         XCTAssertEqual(studio.rayTracing, StudioSettings.rayTracingSupported)
         studio.rayTracing = true
-        let saved = try studio.snapshot()
-        let quick = studio.movingPreview
-        XCTAssertTrue(quick.rayTracing)
-        XCTAssertEqual(quick.lighting.shadowSamples, 1)
-        XCTAssertEqual(quick.lighting.reflectionSamples, 1)
-        XCTAssertEqual(quick.reflectionDepth, 1)
-        XCTAssertFalse(quick.reflectionShadows)
-        XCTAssertFalse(quick.showsAmbientOcclusion)
-        XCTAssertEqual(studio, StudioSettings(saved: saved))
-        XCTAssertEqual(studio.reflectionDepth, 2)
+        let saved = try studio.snapshot(), quick = studio.movingPreview
+        XCTAssertTrue(quick.rayTracing); XCTAssertEqual(quick.lighting.shadowSamples, 1)
+        XCTAssertEqual(quick.lighting.reflectionSamples, 1); XCTAssertEqual(quick.reflectionDepth, 1)
+        XCTAssertFalse(quick.reflectionShadows); XCTAssertFalse(quick.showsAmbientOcclusion)
+        XCTAssertEqual(studio, StudioSettings(saved: saved)); XCTAssertEqual(studio.reflectionDepth, 2)
         XCTAssertGreaterThan(studio.lighting.reflectionSamples, 1)
         let plate = StudioSettings.Preset.illustration.settings
-        XCTAssertEqual(try StudioSettings(saved: plate.snapshot()), plate)
-        XCTAssertTrue(plate.showsModelEdges)
+        XCTAssertEqual(try StudioSettings(saved: plate.snapshot()), plate); XCTAssertTrue(plate.showsModelEdges)
     }
 
     @MainActor func testProgressivePathExportUsesSavedSampleBudgetAndResetsBetweenShots() async throws {
         var studio = StudioSettings.Preset.pathTrace.settings
         let saved = try studio.snapshot()
-        XCTAssertEqual(saved.pathSamples, 16)
-        XCTAssertEqual(StudioSettings(saved: saved), studio)
+        XCTAssertEqual(saved.pathSamples, 16); XCTAssertEqual(StudioSettings(saved: saved), studio)
         studio.pathSamples = 65
         XCTAssertThrowsError(try studio.snapshot())
         studio.pathSamples = 0
@@ -54,21 +49,16 @@ final class StudioRenderTests: XCTestCase {
             return try await Raster(renderer.captureViewport(width: 160, height: 128, camera: camera, framing: nil,
                 blueprintSplit: nil, section: nil, clearColor: clear, contourWidth: 1, studio: studio, preview: preview))
         }
-        let preview = try await render(0)
-        let first = try await render(1)
+        let preview = try await render(0), first = try await render(1)
         let progressive = try await render(8) { index, frame in
             progress.append(index)
             if index == 1 { firstProof = frame }
         }
         let repeatShot = try await render(8)
-        XCTAssertEqual(progress, [1, 4])
-        XCTAssertTrue(try Raster(XCTUnwrap(firstProof)).bytes == first.bytes)
-        XCTAssertNotEqual(first.bytes, preview.bytes)
-        XCTAssertNotEqual(progressive.bytes, first.bytes)
-        XCTAssertTrue(progressive.bytes == repeatShot.bytes)
-        XCTAssertEqual(progressive.pixel(atX: 0, y: 0).w, 0)
-        XCTAssertEqual(progressive.center.w, 255)
-        XCTAssertEqual(renderer.traceBuildCount, 1)
+        XCTAssertEqual(progress, [1, 4]); XCTAssertTrue(try Raster(XCTUnwrap(firstProof)).bytes == first.bytes)
+        XCTAssertNotEqual(first.bytes, preview.bytes); XCTAssertNotEqual(progressive.bytes, first.bytes)
+        XCTAssertTrue(progressive.bytes == repeatShot.bytes); XCTAssertEqual(progressive.pixel(atX: 0, y: 0).w, 0)
+        XCTAssertEqual(progressive.center.w, 255); XCTAssertEqual(renderer.traceBuildCount, 1)
     }
 
     @MainActor func testStudioPathInterpolatesCameraLensAndExplosionWithoutChangingDocument() async throws {
@@ -89,21 +79,17 @@ final class StudioRenderTests: XCTestCase {
         doc.studioSettings.focusOffsetMM = 3
         doc.studioSettings.lightRotation = -170
         try doc.saveCameraView(named: "Finish")
-        let camera = doc.camera, manifest = doc.part.package.manifest
-        let ids = manifest.savedCameraViews.map(\.id)
+        let camera = doc.camera, manifest = doc.part.package.manifest, ids = manifest.savedCameraViews.map(\.id)
         let movie = try MotionMovie(document: doc, mode: .storyboard, seconds: 1, fps: 12, viewIDs: ids.reversed())
         XCTAssertThrowsError(try MotionMovie(document: doc, mode: .cinematic, seconds: 1, fps: 12, viewIDs: ids))
         XCTAssertThrowsError(try MotionMovie(document: doc, mode: .storyboard, seconds: 1, fps: 12, viewIDs: [ids[0], CADID()]))
         XCTAssertEqual(try XCTUnwrap(movie.pathPose(0)).0, camera)
         let (mid, rig) = try XCTUnwrap(movie.pathPose(0.5))
-        XCTAssertEqual(abs(mid.angles.x), .pi, accuracy: 0.0001)
-        XCTAssertEqual(mid.perspectiveAmount, 0.5)
-        XCTAssertEqual(rig.focalLengthMM, 70)
-        XCTAssertEqual(rig.focusOffsetMM, -1)
+        XCTAssertEqual(abs(mid.angles.x), .pi, accuracy: 0.0001); XCTAssertEqual(mid.perspectiveAmount, 0.5)
+        XCTAssertEqual(rig.focalLengthMM, 70); XCTAssertEqual(rig.focusOffsetMM, -1)
         XCTAssertEqual(abs(rig.lightRotation), 180)
         let frame = try await movie.image(at: 6)
-        XCTAssertEqual(frame.height, 1080)
-        XCTAssertEqual(doc.camera, camera)
+        XCTAssertEqual(frame.height, 1080); XCTAssertEqual(doc.camera, camera)
         XCTAssertEqual(doc.part.package.manifest, manifest)
         XCTAssertEqual(MotionMovie.separation(at: 0.5, index: 2, count: 3), 1)
         XCTAssertGreaterThan(MotionMovie.separation(at: 0.2, index: 0, count: 3), 0)
@@ -119,8 +105,7 @@ final class StudioRenderTests: XCTestCase {
         let history = makeHistory()
         let sketch = try await add(Feature.sketch(.circle(center: .zero, radius: 12)), to: history)
         let (body, _) = try await addBody(.extrude(.init(distance: 9)), inputs: [.profile(sketch.id)], to: history)
-        let scene = body.scene, id = body.id
-        let mesh = scene.mesh
+        let scene = body.scene, id = body.id, mesh = scene.mesh
         let top = try XCTUnwrap(mesh.faceKeys.enumerated().first {
             mesh.vertices[Int(mesh.indices[3 * $0.offset])].normal.z > 0.99
         }?.element)
@@ -140,8 +125,7 @@ final class StudioRenderTests: XCTestCase {
         studio.environmentMap = light.withUnsafeBytes { Data($0) }
         let data = try JSONEncoder().encode(studio.snapshot())
         let reopened = try StudioSettings(saved: JSONDecoder().decode(SavedCameraView.Studio.self, from: data))
-        XCTAssertEqual(reopened, studio)
-        XCTAssertEqual(reopened.exposureGain, 0.25, accuracy: 1e-6)
+        XCTAssertEqual(reopened, studio); XCTAssertEqual(reopened.exposureGain, 0.25, accuracy: 1e-6)
         var camera = Camera()
         camera.angles = Camera.Orientation.top.angles
         camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
@@ -150,8 +134,7 @@ final class StudioRenderTests: XCTestCase {
                                             viewportSize: CGSize(width: 240, height: 180), studio: settings)
             return try await Raster(ViewportPNG.image(shot, resolution: .viewport))
         }
-        let marked = try await render(reopened, body: id)
-        let other = try await render(reopened, body: CADID())
+        let marked = try await render(reopened, body: id), other = try await render(reopened, body: CADID())
         XCTAssertGreaterThan(marked.center.x, other.center.x)
         var printed = reopened
         printed.decal?.finish = .matte
@@ -164,22 +147,19 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(hidden.bytes, other.bytes)
         printed.decal?.opacity = 45
         let faded = try await render(printed, body: id)
-        XCTAssertNotEqual(faded.center, foil.center)
-        XCTAssertNotEqual(faded.center, other.center)
+        XCTAssertNotEqual(faded.center, foil.center); XCTAssertNotEqual(faded.center, other.center)
         let fadedData = try JSONEncoder().encode(printed.snapshot())
         XCTAssertEqual(try JSONDecoder().decode(SavedCameraView.Studio.self, from: fadedData).decal, printed.decal)
         printed.decal?.opacity = -1
         XCTAssertThrowsError(try printed.snapshot())
         studio.decal?.offsetX = 9
         let shifted = try await render(studio, body: id)
-        XCTAssertEqual(shifted.center, other.center)
-        XCTAssertNotEqual(shifted.bytes, other.bytes)
+        XCTAssertEqual(shifted.center, other.center); XCTAssertNotEqual(shifted.bytes, other.bytes)
         let document = try await saveAndOpenDocument(history)
         document.toggleStudio()
         document.studioSettings = reopened
         let export = try ReviewExport(document, bodies: document.exportScope().visibleBodies)
-        let folder = try temporaryFolder()
-        let glb = folder.appendingPathComponent("Shot.glb")
+        let folder = try temporaryFolder(), glb = folder.appendingPathComponent("Shot.glb")
         try export.write(to: glb, format: "glb")
         let file = try Data(contentsOf: glb)
         XCTAssertEqual(String(decoding: file.prefix(4), as: UTF8.self), "glTF")
@@ -187,8 +167,7 @@ final class StudioRenderTests: XCTestCase {
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: file[20..<(20+count)]) as? [String: Any])
         let accessors = try XCTUnwrap(root["accessors"] as? [[String: Any]])
         let bounds = try XCTUnwrap(accessors.first?["max"] as? [Double])
-        XCTAssertEqual(bounds[0], 0.012, accuracy: 0.0001)
-        XCTAssertEqual(bounds[1], 0.009, accuracy: 0.0001)
+        XCTAssertEqual(bounds[0], 0.012, accuracy: 0.0001); XCTAssertEqual(bounds[1], 0.009, accuracy: 0.0001)
         XCTAssertEqual((root["images"] as? [Any])?.count, 1)
         let usdz = folder.appendingPathComponent("Shot.usdz")
         try export.write(to: usdz, format: "usdz")
@@ -232,8 +211,7 @@ final class StudioRenderTests: XCTestCase {
     }
 
     @MainActor func testMotorRotationKeepsStudioShadowsOcclusionAndTracingInSync() async throws {
-        let scene = try await box()
-        let renderer = try ViewportRenderer()
+        let scene = try await box(), renderer = try ViewportRenderer()
         try renderer.setMeshes([scene.mesh, scene.mesh])
         renderer.bodyAppearance.presets = [0: .polishedSteel, 1: .brass]
         var camera = Camera()
@@ -249,14 +227,11 @@ final class StudioRenderTests: XCTestCase {
                 framing: nil, blueprintSplit: nil, section: nil, clearColor: MTLClearColorMake(0, 0, 0, 0),
                 contourWidth: 1, studio: studio))
         }
-        let first = try await frame(.pi / 6)
-        let repeated = try await frame(.pi / 6)
-        XCTAssertEqual(first.bytes, repeated.bytes)
-        XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 1)
+        let first = try await frame(.pi / 6), repeated = try await frame(.pi / 6)
+        XCTAssertEqual(first.bytes, repeated.bytes); XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 1)
         XCTAssertEqual(renderer.studioAmbientOcclusionPassCount, 1)
         let moved = try await frame(.pi / 2)
-        XCTAssertNotEqual(first.bytes, moved.bytes)
-        XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 2)
+        XCTAssertNotEqual(first.bytes, moved.bytes); XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 2)
         XCTAssertEqual(renderer.studioAmbientOcclusionPassCount, 2)
         XCTAssertEqual(renderer.traceBuildCount, studio.rayTracing ? 2 : 0)
         XCTAssertEqual(renderer.meshBuildCount, 1)
@@ -313,20 +288,17 @@ final class StudioRenderTests: XCTestCase {
             return try await Raster(ViewportPNG.image(snapshot, resolution: .viewport)).center
         }
         let glassPixel = try await render([window]), acrylicPixel = try await render([acrylic])
-        XCTAssertGreaterThan(glassPixel.w, 0)
-        XCTAssertLessThan(glassPixel.w, acrylicPixel.w)
+        XCTAssertGreaterThan(glassPixel.w, 0); XCTAssertLessThan(glassPixel.w, acrylicPixel.w)
         XCTAssertLessThan(acrylicPixel.w, 255)
         let frost = ViewportPNG.Body(mesh: scene.mesh, preset: .frostedGlass)
         let grease = ViewportPNG.Body(mesh: scene.mesh, preset: .amberGrease)
         let frosted = try await render([frost]), amber = try await render([grease])
-        XCTAssertGreaterThan(frosted.w, acrylicPixel.w)
-        XCTAssertLessThan(frosted.w, 255)
+        XCTAssertGreaterThan(frosted.w, acrylicPixel.w); XCTAssertLessThan(frosted.w, 255)
         XCTAssertGreaterThan(amber.x, amber.z)
         let near = try await render([grease, red]), far = try await render([red, grease])
         XCTAssertEqual(near, far)
         let front = try await render([window, red]), back = try await render([red, window])
-        XCTAssertEqual(front, back)
-        XCTAssertEqual(front.w, 255)
+        XCTAssertEqual(front, back); XCTAssertEqual(front.w, 255)
         XCTAssertGreaterThan(front.x, front.z)
     }
 
@@ -373,29 +345,23 @@ final class StudioRenderTests: XCTestCase {
                                                             blueprintSplit: nil, section: nil, clearColor: clear,
                                                             contourWidth: 1, studio: studio)).center
         }
-        let positive = try await sample(.positiveX, 7.4)
-        let negative = try await sample(.negativeX, 7.4)
+        let positive = try await sample(.positiveX, 7.4), negative = try await sample(.negativeX, 7.4)
         let low = try await sample(.positiveX, 7.6)
-        XCTAssertLessThan(positive.x, positive.z)
-        XCTAssertGreaterThan(positive.y, positive.z)
-        XCTAssertGreaterThan(negative.x, 210)
-        XCTAssertLessThan(negative.y, 130)
-        XCTAssertGreaterThan(low.x, 210)
-        XCTAssertGreaterThan(low.y, 155)
+        XCTAssertLessThan(positive.x, positive.z); XCTAssertGreaterThan(positive.y, positive.z)
+        XCTAssertGreaterThan(negative.x, 210); XCTAssertLessThan(negative.y, 130)
+        XCTAssertGreaterThan(low.x, 210); XCTAssertGreaterThan(low.y, 155)
         let perpendicular = try await sample(.positiveY, 0.1)
         XCTAssertEqual(perpendicular, low)
         camera.angles = SIMD2(-.pi / 4, 1.1)
         camera.projection = .perspective
         let orbited = try await sample(.positiveX, 7.4)
-        XCTAssertEqual(orbited, positive)
-        XCTAssertEqual(renderer.traceBuildCount, 0)
+        XCTAssertEqual(orbited, positive); XCTAssertEqual(renderer.traceBuildCount, 0)
         XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 0)
         XCTAssertEqual(renderer.studioAmbientOcclusionPassCount, 0)
     }
 
     @MainActor func testDraftAnalysisPNGIncludesBothThresholdsAndPreservesTransparency() async throws {
-        let service = geometry
-        let stock = try await service.box(width: 24, depth: 14, height: 9)
+        let service = geometry, stock = try await service.box(width: 24, depth: 14, height: 9)
         let tilted = try await service.transform(stock, by: .init(rotation: SIMD3(0, .pi / 6, 0)))
         let scene = try await service.scene(for: tilted)
         var camera = Camera()
@@ -410,14 +376,11 @@ final class StudioRenderTests: XCTestCase {
             let snapshot = ViewportPNG.Snapshot(bodies: [body], camera: camera, viewportSize: CGSize(width: 160, height: 120),
                                                  studio: studio)
             let png = try await Raster(ViewportPNG.image(snapshot, resolution: .viewport))
-            XCTAssertEqual(png.pixel(atX: 0, y: 0).w, 0)
-            XCTAssertEqual(png.center.w, 255)
+            XCTAssertEqual(png.pixel(atX: 0, y: 0).w, 0); XCTAssertEqual(png.center.w, 255)
             if direction == .positiveX {
-                XCTAssertLessThan(png.center.x, 50)
-                XCTAssertGreaterThan(png.center.y, 155)
+                XCTAssertLessThan(png.center.x, 50); XCTAssertGreaterThan(png.center.y, 155)
             } else {
-                XCTAssertGreaterThan(png.center.x, 210)
-                XCTAssertLessThan(png.center.y, 130)
+                XCTAssertGreaterThan(png.center.x, 210); XCTAssertLessThan(png.center.y, 130)
             }
         }
     }
@@ -425,8 +388,7 @@ final class StudioRenderTests: XCTestCase {
     @MainActor func testZebraStripesFollowReflectedNormalsAndCameraAxes() async throws {
         let a = Point2(0, -10), b = Point2(0, 10), axis = SketchEntity(.line(a, b), construction: true)
         let arc = SketchEntity(.arc(center: .zero, radius: 10, startAngle: -.pi / 2, sweep: .pi))
-        let profile = SketchDraft(entities: [axis, arc, SketchEntity(.line(b, a))])
-        let service = geometry
+        let profile = SketchDraft(entities: [axis, arc, SketchEntity(.line(b, a))]), service = geometry
         let result = try await service.revolve(profile, frame: SketchFrame(.xy), axis: axis.id, angle: 2 * .pi)
         let scene = try await service.scene(for: XCTUnwrap(result.first?.solid))
         var camera = Camera()
@@ -452,8 +414,7 @@ final class StudioRenderTests: XCTestCase {
             return zip(samples, samples.dropFirst()).filter { ($0 < 128) != ($1 < 128) }.count
         }
         let horizontal = try await render(angle: 0, count: 8)
-        XCTAssertEqual(horizontal.pixel(atX: 0, y: 0).w, 0)
-        XCTAssertEqual(horizontal.center.w, 255)
+        XCTAssertEqual(horizontal.pixel(atX: 0, y: 0).w, 0); XCTAssertEqual(horizontal.center.w, 255)
         XCTAssertEqual(transitions(horizontal, across: true), 0)
         XCTAssertEqual(transitions(horizontal, across: false), 8)
         camera.angles = Camera.Orientation.top.angles
@@ -462,9 +423,11 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(transitions(vertical, across: false), 0)
     }
 
+}
+
+final class StudioRenderPartBTests: XCTestCase {
     @MainActor func testZebraBypassesStudioPassesAndMatchesPNGWithoutChangingBackdrop() async throws {
-        let scene = try await box(), renderer = try ViewportRenderer()
-        let size = CGSize(width: 240, height: 180)
+        let scene = try await box(), renderer = try ViewportRenderer(), size = CGSize(width: 240, height: 180)
         var camera = Camera()
         camera.angles = Camera.Orientation.top.angles
         camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
@@ -476,22 +439,17 @@ final class StudioRenderTests: XCTestCase {
                                                             blueprintSplit: nil, section: section, clearColor: clear,
                                                             contourWidth: 1, studio: studio))
         }
-        let original = StudioSettings(backdrop: .slateGradient)
-        let normal = try await capture(original)
+        let original = StudioSettings(backdrop: .slateGradient), normal = try await capture(original)
         var zebra = StudioSettings.Preset.showcase.settings
         zebra.zebraStripes = true
         let inspection = try await capture(zebra)
         XCTAssertEqual(inspection.pixel(atX: 0, y: 0), normal.pixel(atX: 0, y: 0))
-        XCTAssertNotEqual(inspection.center, normal.center)
-        XCTAssertGreaterThan(inspection.center.y, 225)
-        for y in 65...115 {
-            XCTAssertEqual(inspection.pixel(atX: 120, y: y), inspection.center)
-        }
+        XCTAssertNotEqual(inspection.center, normal.center); XCTAssertGreaterThan(inspection.center.y, 225)
+        for y in 65...115 { XCTAssertEqual(inspection.pixel(atX: 120, y: y), inspection.center) }
         zebra.rayTracing = true
         zebra.exposure = -2
         let traced = try await capture(zebra)
-        XCTAssertEqual(inspection.bytes, traced.bytes)
-        XCTAssertEqual(renderer.traceBuildCount, 0)
+        XCTAssertEqual(inspection.bytes, traced.bytes); XCTAssertEqual(renderer.traceBuildCount, 0)
         XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 0)
         XCTAssertEqual(renderer.studioAmbientOcclusionPassCount, 0)
         let body = ViewportPNG.Body(mesh: scene.mesh, preset: .polishedGold)
@@ -509,8 +467,7 @@ final class StudioRenderTests: XCTestCase {
 
     @MainActor func testStudioRaysSeeOffscreenCastersAndRespectCutsAndMovement() async throws {
         try XCTSkipUnless(StudioSettings.rayTracingSupported)
-        let scene = try await box(), renderer = try ViewportRenderer()
-        let size = CGSize(width: 200, height: 160)
+        let scene = try await box(), renderer = try ViewportRenderer(), size = CGSize(width: 200, height: 160)
         var camera = Camera()
         camera.angles = Camera.Orientation.top.angles
         camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
@@ -539,8 +496,7 @@ final class StudioRenderTests: XCTestCase {
         let snapshot = ViewportPNG.Snapshot(bodies: [.init(mesh: scene.mesh), .init(mesh: scene.mesh, offset: blocker)],
                                             camera: camera, viewportSize: size, studio: studio)
         let png = try await Raster(ViewportPNG.image(snapshot, resolution: .viewport))
-        XCTAssertEqual(png.bytes, shadow.bytes)
-        XCTAssertEqual(png.pixel(atX: 0, y: 0).w, 0)
+        XCTAssertEqual(png.bytes, shadow.bytes); XCTAssertEqual(png.pixel(atX: 0, y: 0).w, 0)
         studio.shadowSoftness = 0
         let hard = try await image()
         studio.shadowQuality = .fine
@@ -552,8 +508,7 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertLessThan(soft.center.y, standard.center.y)
         studio.shadowQuality = .fast
         let quick = try await image()
-        XCTAssertNotEqual(quick.bytes, soft.bytes)
-        XCTAssertEqual(renderer.traceBuildCount, 1)
+        XCTAssertNotEqual(quick.bytes, soft.bytes); XCTAssertEqual(renderer.traceBuildCount, 1)
         let cut = try await image(section: .init(axis: .z, offset: scene.properties.maximum.z + 2, keepPositive: false))
         XCTAssertEqual(cut.center, standard.center)
         camera.projection = .perspective
@@ -562,8 +517,7 @@ final class StudioRenderTests: XCTestCase {
         camera.projection = .orthographic
         renderer.setBodyOffsets([.zero, SIMD3(100, 0, 44)])
         let moved = try await image()
-        XCTAssertEqual(renderer.traceBuildCount, 2)
-        XCTAssertEqual(moved.center, standard.center)
+        XCTAssertEqual(renderer.traceBuildCount, 2); XCTAssertEqual(moved.center, standard.center)
     }
 
     @MainActor func testDiffuseBouncePicksUpOnlyNearbyVisibleWallColor() async throws {
@@ -588,8 +542,7 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(off, offBlue)
         studio.colorBounce = 100
         let warm = try await sample(red), cool = try await sample(blue)
-        XCTAssertGreaterThan(warm.x, cool.x)
-        XCTAssertGreaterThan(cool.z, warm.z)
+        XCTAssertGreaterThan(warm.x, cool.x); XCTAssertGreaterThan(cool.z, warm.z)
         XCTAssertEqual(warm.y, cool.y)
         studio.occlusionRadiusMM = 1
         let near = try await sample(red), nearBlue = try await sample(blue)
@@ -632,8 +585,7 @@ final class StudioRenderTests: XCTestCase {
         let clipped = try await image(section)
         studio.showsAmbientOcclusion = false
         let unshaded = try await image(section)
-        XCTAssertEqual(clipped.center, unshaded.center)
-        XCTAssertEqual(renderer.traceBuildCount, 1)
+        XCTAssertEqual(clipped.center, unshaded.center); XCTAssertEqual(renderer.traceBuildCount, 1)
         studio.showsAmbientOcclusion = true
         studio.occlusionRadiusMM = 0
         _ = try await image()
@@ -692,8 +644,7 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(sharp, sharpGreen)
         studio.reflectionQuality = .fine
         let brushed = try await sample(.brushedAluminum, red), brushedGreen = try await sample(.brushedAluminum, green)
-        XCTAssertGreaterThan(brushed.x, brushedGreen.x)
-        XCTAssertGreaterThan(brushedGreen.y, brushed.y)
+        XCTAssertGreaterThan(brushed.x, brushedGreen.x); XCTAssertGreaterThan(brushedGreen.y, brushed.y)
         let polished = try await sample(.polishedSteel, red), polishedGreen = try await sample(.polishedSteel, green)
         XCTAssertEqual(polished, polishedGreen)
         let repeatRed = try await sample(.brushedAluminum, red)
@@ -726,11 +677,9 @@ final class StudioRenderTests: XCTestCase {
         }
         let untraced = try await sample(blocked: true)
         studio.reflectionShadows = true
-        let lit = try await sample(blocked: false)
-        let dark = try await sample(blocked: true)
+        let lit = try await sample(blocked: false), dark = try await sample(blocked: true)
         let clipped = try await sample(blocked: true, clip: true)
-        XCTAssertEqual(lit, untraced)
-        XCTAssertEqual(clipped, lit)
+        XCTAssertEqual(lit, untraced); XCTAssertEqual(clipped, lit)
         XCTAssertGreaterThan(Int(lit.x) - Int(dark.x), 8)
     }
 
@@ -758,8 +707,7 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(one, oneGreen)
         studio.reflectionDepth = 2
         let two = try await sample(red), twoGreen = try await sample(green)
-        XCTAssertGreaterThan(Int(two.x) - Int(twoGreen.x), 8)
-        XCTAssertGreaterThan(Int(twoGreen.y) - Int(two.y), 8)
+        XCTAssertGreaterThan(Int(two.x) - Int(twoGreen.x), 8); XCTAssertGreaterThan(Int(twoGreen.y) - Int(two.y), 8)
         let clipped = try await sample(red, clip: true)
         XCTAssertEqual(clipped, one)
     }
@@ -809,8 +757,7 @@ final class StudioRenderTests: XCTestCase {
             return try await Array(Raster(ViewportPNG.image(shot, resolution: .viewport)).bytes)
         }
         for detail in [BodyFinish.Texture.twill, .milled] {
-            let along = try await sample(detail, 0)
-            let angled = try await sample(detail, 45)
+            let along = try await sample(detail, 0), angled = try await sample(detail, 45)
             let opposite = try await sample(detail, -135)
             XCTAssertTrue(angled == opposite)
             XCTAssertGreaterThan(zip(along, angled).filter { $0 != $1 }.count, 100)
@@ -839,15 +786,11 @@ final class StudioRenderTests: XCTestCase {
         }
         let copper = try XCTUnwrap(pixels[.copper]), brass = try XCTUnwrap(pixels[.brass])
         let blue = try XCTUnwrap(pixels[.anodizedBlue]), rubber = try XCTUnwrap(pixels[.rubber])
-        XCTAssertGreaterThan(copper.x, copper.y)
-        XCTAssertGreaterThan(brass.y, copper.y)
-        XCTAssertGreaterThan(blue.z, blue.x)
-        XCTAssertLessThan(rubber.y, try XCTUnwrap(pixels[.castIron]).y)
+        XCTAssertGreaterThan(copper.x, copper.y); XCTAssertGreaterThan(brass.y, copper.y)
+        XCTAssertGreaterThan(blue.z, blue.x); XCTAssertLessThan(rubber.y, try XCTUnwrap(pixels[.castIron]).y)
         let red = try XCTUnwrap(pixels[crimson])
-        XCTAssertGreaterThan(red.x, red.z)
-        XCTAssertNotEqual(pixels[crimson], pixels[gloss])
-        XCTAssertNotEqual(pixels[oxide], pixels[gloss])
-        XCTAssertNotEqual(pixels[.oilFilm], pixels[.polishedSteel])
+        XCTAssertGreaterThan(red.x, red.z); XCTAssertNotEqual(pixels[crimson], pixels[gloss])
+        XCTAssertNotEqual(pixels[oxide], pixels[gloss]); XCTAssertNotEqual(pixels[.oilFilm], pixels[.polishedSteel])
         XCTAssertNotEqual(pixels[.wornSteel], pixels[.groundSteel])
         XCTAssertNotEqual(pixels[.flyCutAluminum], pixels[.brushedAluminum])
         XCTAssertNotEqual(pixels[.engravedBrass], pixels[.brass])
@@ -856,12 +799,9 @@ final class StudioRenderTests: XCTestCase {
         let gold = try XCTUnwrap(pixels[.polishedGold]), bronze = try XCTUnwrap(pixels[.satinBronze])
         let enamel = try XCTUnwrap(pixels[.racingEnamel]), ruby = try XCTUnwrap(pixels[.anodizedRed])
         let ivory = try XCTUnwrap(pixels[.ceramicIvory]), black = try XCTUnwrap(pixels[.anodizedBlack])
-        XCTAssertGreaterThan(gold.y, bronze.y)
-        XCTAssertGreaterThan(bronze.x, bronze.z)
-        XCTAssertGreaterThan(enamel.y, max(enamel.x, enamel.z))
-        XCTAssertGreaterThan(ruby.x, max(ruby.y, ruby.z))
-        XCTAssertGreaterThan(ivory.x, ivory.z)
-        XCTAssertLessThan(black.y, try XCTUnwrap(pixels[.brushedTitanium]).y)
+        XCTAssertGreaterThan(gold.y, bronze.y); XCTAssertGreaterThan(bronze.x, bronze.z)
+        XCTAssertGreaterThan(enamel.y, max(enamel.x, enamel.z)); XCTAssertGreaterThan(ruby.x, max(ruby.y, ruby.z))
+        XCTAssertGreaterThan(ivory.x, ivory.z); XCTAssertLessThan(black.y, try XCTUnwrap(pixels[.brushedTitanium]).y)
     }
 
     @MainActor func testClearcoatAddsNeutralReflectionOverColoredPaint() async throws {
@@ -884,14 +824,15 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(unlit, control)
         let coated = try await sample(.cobaltMetallic, reflections: 100)
         let substrate = try await sample(bare, reflections: 100)
-        XCTAssertGreaterThan(Int(coated.x) - Int(substrate.x), 5)
-        XCTAssertGreaterThan(coated.z, coated.x)
+        XCTAssertGreaterThan(Int(coated.x) - Int(substrate.x), 5); XCTAssertGreaterThan(coated.z, coated.x)
         let red = try await sample(.garnetMetallic, reflections: 100)
         let pearl = try await sample(.pearlWhite, reflections: 100)
-        XCTAssertGreaterThan(red.x, red.z)
-        XCTAssertGreaterThan(pearl.y, max(coated.y, red.y))
+        XCTAssertGreaterThan(red.x, red.z); XCTAssertGreaterThan(pearl.y, max(coated.y, red.y))
     }
 
+}
+
+final class StudioRenderPartCTests: XCTestCase {
     func testTurningAxisRecognizesBothShaftAndFlangeWithFacetedRims() {
         XCTAssertEqual(ViewportRenderer.turningAxis(size: SIMD3(361, 147, 146.9)), 0)
         XCTAssertEqual(ViewportRenderer.turningAxis(size: SIMD3(64, 8, 63.95)), 1)
@@ -915,14 +856,12 @@ final class StudioRenderTests: XCTestCase {
             return try await Raster(ViewportPNG.image(shot, resolution: .viewport))
         }
         // The Softbox key starts at -122°. Turn it onto X, then Y.
-        let horizontal = try await render(-58)
-        let vertical = try await render(32)
+        let horizontal = try await render(-58), vertical = try await render(32)
         let moved = try await render(-58, offset: SIMD3(1e7, -2e7, 3e7))
         func contrast(_ image: Raster) -> Int {
             Int(image.pixel(atX: 200, y: 120).y) - Int(image.pixel(atX: 160, y: 160).y)
         }
-        XCTAssertGreaterThan(contrast(horizontal), 30)
-        XCTAssertLessThan(contrast(vertical), -30)
+        XCTAssertGreaterThan(contrast(horizontal), 30); XCTAssertLessThan(contrast(vertical), -30)
         XCTAssertEqual(contrast(moved), contrast(horizontal))
     }
 
@@ -931,8 +870,7 @@ final class StudioRenderTests: XCTestCase {
         var camera = Camera()
         camera.angles = Camera.Orientation.top.angles
         camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
-        let photo = StudioSettings.Preset.gallery.settings
-        let saved = try JSONEncoder().encode(photo.snapshot())
+        let photo = StudioSettings.Preset.gallery.settings, saved = try JSONEncoder().encode(photo.snapshot())
         let decoded = try JSONDecoder().decode(SavedCameraView.Studio.self, from: saved)
         XCTAssertEqual(StudioSettings(saved: decoded), photo)
         func render(_ settings: StudioSettings, offset: SIMD3<Double> = .zero) async throws -> Raster {
@@ -943,12 +881,9 @@ final class StudioRenderTests: XCTestCase {
                                             studio: settings)
             return try await Raster(ViewportPNG.image(shot, resolution: .viewport))
         }
-        let original = try await render(photo)
-        let moved = try await render(photo, offset: SIMD3(1e7, -2e7, 3e7))
-        let left = original.pixel(atX: 112, y: 120)
-        let right = original.pixel(atX: 208, y: 120)
-        XCTAssertGreaterThan(Int(left.x) - Int(right.x), 6)
-        XCTAssertEqual(left, moved.pixel(atX: 112, y: 120))
+        let original = try await render(photo), moved = try await render(photo, offset: SIMD3(1e7, -2e7, 3e7))
+        let left = original.pixel(atX: 112, y: 120), right = original.pixel(atX: 208, y: 120)
+        XCTAssertGreaterThan(Int(left.x) - Int(right.x), 6); XCTAssertEqual(left, moved.pixel(atX: 112, y: 120))
         XCTAssertEqual(right, moved.pixel(atX: 208, y: 120))
         var rotated = photo
         rotated.lightRotation = 180
@@ -976,8 +911,7 @@ final class StudioRenderTests: XCTestCase {
         off.reflections = 0
         let direct = try await center(.polishedSteel, off)
         XCTAssertGreaterThan(Int(polished.y) - Int(direct.y), 15)
-        let plastic = try await center(.plastic, studio)
-        let plain = try await center(.plastic, off)
+        let plastic = try await center(.plastic, studio), plain = try await center(.plastic, off)
         XCTAssertEqual(plain, plastic)
         studio.rimFilter = OpaqueSRGB(255, 0, 0)
         let red = try await center(.polishedSteel, studio)
@@ -988,8 +922,7 @@ final class StudioRenderTests: XCTestCase {
     }
 
     @MainActor func testFineFinishesResolveOnlyAtCloseRange() async throws {
-        let scene = try await box()
-        let size = CGSize(width: 96, height: 96)
+        let scene = try await box(), size = CGSize(width: 96, height: 96)
         var fitted = Camera()
         fitted.angles = Camera.Orientation.top.angles
         fitted.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
@@ -1037,14 +970,11 @@ final class StudioRenderTests: XCTestCase {
             let input = ViewportPNG.Snapshot(bodies: [body], camera: camera, viewportSize: size, studio: studio)
             return try await Raster(ViewportPNG.image(input, resolution: .viewport)).center
         }
-        let dark = try await surface(.init(exposure: -1.5))
-        let bright = try await surface(.init(exposure: 1.5))
+        let dark = try await surface(.init(exposure: -1.5)), bright = try await surface(.init(exposure: 1.5))
         XCTAssertGreaterThan(Int(bright.y) - Int(dark.y), 50)
-        let facing = try await surface(.init())
-        let rotated = try await surface(.init(lightRotation: 180))
+        let facing = try await surface(.init()), rotated = try await surface(.init(lightRotation: 180))
         XCTAssertGreaterThan(Int(facing.y) - Int(rotated.y), 12)
-        let rim = try await surface(.init(lightRig: .rim))
-        let warm = try await surface(.init(lightRig: .warm))
+        let rim = try await surface(.init(lightRig: .rim)), warm = try await surface(.init(lightRig: .warm))
         var dimmed = StudioSettings()
         let baseline = dimmed.lighting
         var amber = dimmed
@@ -1052,34 +982,28 @@ final class StudioRenderTests: XCTestCase {
         let filtered = try await surface(amber)
         XCTAssertEqual(amber.lighting.keyTint.x, baseline.keyTint.x)
         XCTAssertEqual(amber.lighting.keyTint.y, baseline.keyTint.y * 0.21586, accuracy: 1e-5)
-        XCTAssertEqual(amber.lighting.keyTint.z, 0)
-        XCTAssertEqual(amber.lighting.fillTint, baseline.fillTint)
+        XCTAssertEqual(amber.lighting.keyTint.z, 0); XCTAssertEqual(amber.lighting.fillTint, baseline.fillTint)
         XCTAssertEqual(amber.lighting.rimTint, baseline.rimTint)
         XCTAssertGreaterThan(Int(facing.z) - Int(filtered.z), 12)
         XCTAssertEqual(Float(facing.x), Float(filtered.x), accuracy: 1)
         dimmed.keyIntensity = 0
         let noKey = try await surface(dimmed)
-        XCTAssertGreaterThan(Int(facing.y) - Int(noKey.y), 12)
-        XCTAssertEqual(dimmed.lighting.keyTint, .zero)
+        XCTAssertGreaterThan(Int(facing.y) - Int(noKey.y), 12); XCTAssertEqual(dimmed.lighting.keyTint, .zero)
         XCTAssertEqual(dimmed.lighting.fillTint, baseline.fillTint)
         XCTAssertEqual(dimmed.lighting.rimTint, baseline.rimTint)
         dimmed.fillIntensity = 50
         dimmed.rimIntensity = 200
         XCTAssertEqual(dimmed.lighting.fillTint, baseline.fillTint / 2)
-        XCTAssertEqual(dimmed.lighting.rimTint, baseline.rimTint * 2)
-        XCTAssertNotEqual(rim, facing)
-        XCTAssertNotEqual(warm, rim)
-        XCTAssertGreaterThan(Int(warm.x) - Int(warm.z), Int(facing.x) - Int(facing.z))
+        XCTAssertEqual(dimmed.lighting.rimTint, baseline.rimTint * 2); XCTAssertNotEqual(rim, facing)
+        XCTAssertNotEqual(warm, rim); XCTAssertGreaterThan(Int(warm.x) - Int(warm.z), Int(facing.x) - Int(facing.z))
     }
 
     @MainActor func testStudioFinishUsesImportedColorOrNeutralAndRespectsExplicitPreset() async throws {
-        let scene = try await box()
-        let left = SIMD3<Double>(-18, 0, 0), right = SIMD3<Double>(18, 0, 0)
+        let scene = try await box(), left = SIMD3<Double>(-18, 0, 0), right = SIMD3<Double>(18, 0, 0)
         var camera = Camera()
         camera.angles = Camera.Orientation.top.angles
         camera.fit(minimum: scene.properties.minimum + left, maximum: scene.properties.maximum + right)
-        let size = CGSize(width: 260, height: 184)
-        let red = SIMD3<Float>(0.86, 0.11, 0.15)
+        let size = CGSize(width: 260, height: 184), red = SIMD3<Float>(0.86, 0.11, 0.15)
         let bodies: [ViewportPNG.Body] = [
             .init(mesh: scene.mesh, color: red, offset: left), .init(mesh: scene.mesh, color: red, preset: .steel, offset: right)
         ]
@@ -1091,10 +1015,8 @@ final class StudioRenderTests: XCTestCase {
             let input = ViewportPNG.Snapshot(bodies: bodies, camera: camera, viewportSize: size, studio: .init(finish: finish))
             return try await Raster(ViewportPNG.image(input, resolution: .viewport))
         }
-        let original = try await render(.original)
-        let metallic = try await render(.metallic)
-        let powder = try await render(.powder)
-        let middle = Int(size.height) / 2
+        let original = try await render(.original), metallic = try await render(.metallic)
+        let powder = try await render(.powder), middle = Int(size.height) / 2
         let redOriginal = original.pixel(atX: Int(defaultBody.x), y: middle)
         let neutral = metallic.pixel(atX: Int(defaultBody.x), y: middle)
         let redPowder = powder.pixel(atX: Int(defaultBody.x), y: middle)
@@ -1110,8 +1032,7 @@ final class StudioRenderTests: XCTestCase {
         let scene = try await box()
         var camera = Camera()
         camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
-        let size = CGSize(width: 320, height: 240)
-        let renderer = try ViewportRenderer()
+        let size = CGSize(width: 320, height: 240), renderer = try ViewportRenderer()
         try renderer.setMeshes([scene.mesh])
         try XCTSkipUnless(renderer.device.supportsFamily(.apple1))
         for traced in [false, true] where !traced || StudioSettings.rayTracingSupported {
@@ -1122,8 +1043,7 @@ final class StudioRenderTests: XCTestCase {
             let live = try await Raster(renderer.captureViewport(width: 320, height: 240, camera: camera, framing: nil,
                                                                  blueprintSplit: nil, section: nil, clearColor: .init(),
                                                                  contourWidth: 1, studio: studio))
-            XCTAssertEqual(image.bytes, live.bytes)
-            XCTAssertEqual(image.center.w, 255)
+            XCTAssertEqual(image.bytes, live.bytes); XCTAssertEqual(image.center.w, 255)
             XCTAssertEqual(image.pixel(atX: 0, y: 0), .zero)
             var coverage = Set<UInt8>()
             for i in stride(from: 0, to: image.bytes.count, by: 4) {
@@ -1140,27 +1060,22 @@ final class StudioRenderTests: XCTestCase {
         let scene = try await box()
         var camera = Camera()
         camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
-        let size = CGSize(width: 176, height: 128)
-        let studio = StudioSettings(backdrop: .sand, transparentPNG: true)
+        let size = CGSize(width: 176, height: 128), studio = StudioSettings(backdrop: .sand, transparentPNG: true)
         let liveBackdrop = StudioSettings.clearColor(studio, light: false, increasedContrast: false)
-        XCTAssertEqual(liveBackdrop.alpha, 1)
-        XCTAssertEqual(liveBackdrop.red, 232.0 / 255, accuracy: 1e-8)
+        XCTAssertEqual(liveBackdrop.alpha, 1); XCTAssertEqual(liveBackdrop.red, 232.0 / 255, accuracy: 1e-8)
         let snapshot = ViewportPNG.Snapshot(bodies: [.init(mesh: scene.mesh)], camera: camera, viewportSize: size, studio: studio)
         let path = try temporaryFolder().appendingPathComponent("Transparent.png")
         try await ViewportPNG.write(snapshot, resolution: .viewport, to: path)
         let source = try XCTUnwrap(CGImageSourceCreateWithURL(path as CFURL, nil))
-        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
-        let raster = try Raster(image)
-        XCTAssertEqual(raster.pixel(atX: 0, y: 0), SIMD4(repeating: 0))
-        XCTAssertEqual(raster.center.w, 255)
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil)), raster = try Raster(image)
+        XCTAssertEqual(raster.pixel(atX: 0, y: 0), SIMD4(repeating: 0)); XCTAssertEqual(raster.center.w, 255)
     }
 
     @MainActor func testSlateGradientMatchesStudioPreviewAndPNGAndLeavesTheSolidOpaque() async throws {
         let scene = try await box()
         var camera = Camera()
         camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
-        let size = CGSize(width: 220, height: 164)
-        let body = ViewportPNG.Body(mesh: scene.mesh)
+        let size = CGSize(width: 220, height: 164), body = ViewportPNG.Body(mesh: scene.mesh)
         let renderer = try ViewportRenderer()
         try renderer.setMeshes([scene.mesh])
         let opaque = StudioSettings(backdrop: .slateGradient)
@@ -1178,16 +1093,12 @@ final class StudioRenderTests: XCTestCase {
             return try await Raster(ViewportPNG.image(snapshot, resolution: .viewport))
         }
 
-        let legacy = try await preview(nil)
-        let live = try await preview(transparent)
+        let legacy = try await preview(nil), live = try await preview(transparent)
         let photo = try await export(opaque)
         XCTAssertEqual(live.bytes, photo.bytes)
-        let top = live.pixel(atX: 0, y: 0)
-        let base = live.pixel(atX: 0, y: live.height - 1)
-        XCTAssertEqual(top.w, 255)
-        XCTAssertEqual(base.w, 255)
-        XCTAssertGreaterThan(Int(base.y) - Int(top.y), 60)
-        XCTAssertGreaterThan(top.z, top.x)
+        let top = live.pixel(atX: 0, y: 0), base = live.pixel(atX: 0, y: live.height - 1)
+        XCTAssertEqual(top.w, 255); XCTAssertEqual(base.w, 255)
+        XCTAssertGreaterThan(Int(base.y) - Int(top.y), 60); XCTAssertGreaterThan(top.z, top.x)
         XCTAssertGreaterThan(base.z, base.x)
 
         var custom = opaque
@@ -1195,8 +1106,7 @@ final class StudioRenderTests: XCTestCase {
         custom.gradientStart = OpaqueSRGB(255, 0, 0)
         custom.gradientEnd = OpaqueSRGB(0, 0, 255)
         custom.gradientAngle = 90
-        let across = try await export(custom)
-        let viewport = try await preview(custom)
+        let across = try await export(custom), viewport = try await preview(custom)
         XCTAssertEqual(across.bytes, viewport.bytes)
         XCTAssertGreaterThan(across.pixel(atX: 0, y: across.height / 2).x, 250)
         XCTAssertGreaterThan(across.pixel(atX: across.width - 1, y: across.height / 2).z, 250)
@@ -1206,12 +1116,9 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertGreaterThan(reversed.pixel(atX: reversed.width - 1, y: reversed.height - 1).x, 250)
         XCTAssertEqual(reversed.center, live.center)
         custom.transparentPNG = true
-        let customCutout = try await export(custom)
-        let cutout = try await export(transparent)
-        XCTAssertEqual(customCutout.bytes, cutout.bytes)
-        XCTAssertEqual(cutout.pixel(atX: 0, y: 0), .zero)
-        XCTAssertEqual(cutout.pixel(atX: 0, y: cutout.height - 1), .zero)
-        XCTAssertEqual(cutout.center, live.center)
+        let customCutout = try await export(custom), cutout = try await export(transparent)
+        XCTAssertEqual(customCutout.bytes, cutout.bytes); XCTAssertEqual(cutout.pixel(atX: 0, y: 0), .zero)
+        XCTAssertEqual(cutout.pixel(atX: 0, y: cutout.height - 1), .zero); XCTAssertEqual(cutout.center, live.center)
         XCTAssertEqual(live.center.w, 255)
         let model = try await preview(nil)
         XCTAssertEqual(model.bytes, legacy.bytes)
@@ -1227,8 +1134,7 @@ final class StudioRenderTests: XCTestCase {
         document.studioSettings.reflections = StudioSettings().reflections
         let after = try await renderAster(document, viewport: viewport, preset: .aluminum,
                                           output: folder.appendingPathComponent("Aster - Softbox Reflections.png"))
-        XCTAssertEqual(after.width, 2000)
-        XCTAssertEqual(after.height, 1250)
+        XCTAssertEqual(after.width, 2000); XCTAssertEqual(after.height, 1250)
         XCTAssertEqual(before.pixel(atX: 0, y: 0), after.pixel(atX: 0, y: 0))
         // These points sit inside the two broad highlights on the fixed Aster composition.
         XCTAssertGreaterThan(Int(after.pixel(atX: 825, y: 688).y) - Int(before.pixel(atX: 825, y: 688).y), 30,
@@ -1288,18 +1194,14 @@ final class StudioRenderTests: XCTestCase {
         }
         XCTAssertGreaterThan(shoulderContrast(steel), shoulderContrast(plastic) + 20)
     }
+}
 
-    @MainActor private func asterStudio(backdrop: StudioSettings.Backdrop) async throws -> (SceneDocument, DrawableViewport, URL) {
-        let folder = try temporaryFolder()
-        let examples = fixtures.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")
-        let source = examples.appendingPathComponent("19 Aster Indexer Housing.maccad")
-        let copy = folder.appendingPathComponent(source.lastPathComponent)
-        try FileManager.default.copyItem(at: source, to: copy)
-        let document = try await openDocument(at: copy)
-        let body = try XCTUnwrap(document.part.bodies.first)
+private extension XCTestCase {
+    @MainActor func asterStudio(backdrop: StudioSettings.Backdrop) async throws -> (SceneDocument, DrawableViewport, URL) {
+        let folder = try temporaryFolder(), copy = try copyExample("19 Aster Indexer Housing.maccad", to: folder)
+        let document = try await openDocument(at: copy), body = try XCTUnwrap(document.part.bodies.first)
         XCTAssertEqual(document.part.bodies.count, 1)
-        let viewport = try DrawableViewport(document: document)
-        let size = CGSize(width: 2000, height: 1250)
+        let viewport = try DrawableViewport(document: document), size = CGSize(width: 2000, height: 1250)
         viewport.frame.size = size
         viewport.drawableSize = size
         document.camera.fit(minimum: body.scene.properties.minimum, maximum: body.scene.properties.maximum)
@@ -1312,8 +1214,8 @@ final class StudioRenderTests: XCTestCase {
         return (document, viewport, folder)
     }
 
-    @MainActor private func renderAster(_ document: SceneDocument, viewport: DrawableViewport, preset: BodyAppearancePreset,
-                                        output: URL) async throws -> Raster {
+    @MainActor func renderAster(_ document: SceneDocument, viewport: DrawableViewport, preset: BodyAppearancePreset,
+                                output: URL) async throws -> Raster {
         viewport.update(increasedContrast: false, light: false)
         let request = try document.imageExportRequest(for: .studio)
         guard case .solid(let snapshot) = request.content else { throw ViewportPNG.Failure.invalidScene }
@@ -1325,35 +1227,8 @@ final class StudioRenderTests: XCTestCase {
         return try Raster(image)
     }
 
-    @MainActor private func box() async throws -> SolidScene {
+    @MainActor func box() async throws -> SolidScene {
         let service = geometry
         return try await service.scene(for: service.box(width: 24, depth: 14, height: 9))
-    }
-
-    private struct Raster {
-        let bytes: [UInt8]
-        let width: Int
-        let height: Int
-
-        init(_ image: CGImage) throws {
-            width = image.width; height = image.height
-            let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-            let info = CGBitmapInfo.byteOrder32Big.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue))
-            var pixels = [UInt8](repeating: 0, count: width * height * 4)
-            try pixels.withUnsafeMutableBytes { data in
-                let context = try XCTUnwrap(CGContext(data: data.baseAddress, width: image.width, height: image.height,
-                                                      bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space,
-                                                      bitmapInfo: info.rawValue))
-                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-            }
-            bytes = pixels
-        }
-
-        var center: SIMD4<UInt8> { pixel(atX: width / 2, y: height / 2) }
-
-        func pixel(atX x: Int, y: Int) -> SIMD4<UInt8> {
-            let index = (y * width + x) * 4
-            return SIMD4(bytes[index], bytes[index + 1], bytes[index + 2], bytes[index + 3])
-        }
     }
 }

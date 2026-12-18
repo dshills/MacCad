@@ -10,16 +10,11 @@ final class PartTemplateTests: XCTestCase {
         defer { first.cancelOperations(); second.cancelOperations() }
         await first.openTemplate(.parametricBox).value
         await second.openTemplate(.parametricBox).value
-        let original = first.part.package.manifest
-        let fresh = second.part.package.manifest
-        XCTAssertNil(first.error)
-        XCTAssertNil(second.error)
-        XCTAssertNil(first.url)
-        XCTAssertNil(second.url)
-        XCTAssertTrue(first.dirty)
-        XCTAssertTrue(second.dirty)
-        XCTAssertFalse(first.canUndo)
-        XCTAssertFalse(second.canUndo)
+        let original = first.part.package.manifest, fresh = second.part.package.manifest
+        XCTAssertNil(first.error); XCTAssertNil(second.error)
+        XCTAssertNil(first.url); XCTAssertNil(second.url)
+        XCTAssertTrue(first.dirty); XCTAssertTrue(second.dirty)
+        XCTAssertFalse(first.canUndo); XCTAssertFalse(second.canUndo)
         XCTAssertNotEqual(original.documentId, fresh.documentId)
         XCTAssertTrue(Set(original.features.map(\.id)).isDisjoint(with: fresh.features.map(\.id)))
         XCTAssertTrue(Set(original.bodies.map(\.id)).isDisjoint(with: fresh.bodies.map(\.id)))
@@ -36,11 +31,9 @@ final class PartTemplateTests: XCTestCase {
         XCTAssertTrue(first.canApplyParameterPreview(proposal), first.error ?? "")
         let displayed = try XCTUnwrap(first.visibleGeometry.first)
         XCTAssertEqual(displayed.id, body.id)
-        assertSolid(displayed.scene.properties, volume: 125_000,
-                    min: SIMD3(-50, -25, 0), max: SIMD3(50, 25, 25))
+        assertSolid(displayed.scene.properties, volume: 125_000, min: SIMD3(-50, -25, 0), max: SIMD3(50, 25, 25))
         first.applyParameterPreview(proposal)
-        XCTAssertEqual(try first.firstBody().id, body.id)
-        XCTAssertEqual(second.part.package.manifest, fresh)
+        XCTAssertEqual(try first.firstBody().id, body.id); XCTAssertEqual(second.part.package.manifest, fresh)
         assertSolid(try second.firstBody().scene.properties, volume: 80_000)
         first.undo()
         assertSolid(try first.firstBody().scene.properties, volume: 80_000)
@@ -68,22 +61,18 @@ final class PartTemplateTests: XCTestCase {
         let blank = try choose(XCTUnwrap(file.item(withTitle: "New")))
         defer { blank.window?.close() }
         XCTAssertTrue(blank.sceneDocument.part.package.manifest.features.isEmpty)
-        XCTAssertTrue(blank.sceneDocument.documentParameters.isEmpty)
-        XCTAssertFalse(blank.sceneDocument.dirty)
+        XCTAssertTrue(blank.sceneDocument.documentParameters.isEmpty); XCTAssertFalse(blank.sceneDocument.dirty)
 
         let plate = try choose(XCTUnwrap(submenu.item(withTitle: "Mounting Plate")))
         defer { plate.window?.close() }
         let document = plate.sceneDocument
         await document.waitUntilIdle()
-        XCTAssertNil(document.error)
-        XCTAssertEqual(plate.window?.title, "Untitled Mounting Plate — MacCad")
-        XCTAssertNil(document.url)
-        XCTAssertTrue(document.dirty)
+        XCTAssertNil(document.error); XCTAssertEqual(plate.window?.title, "Untitled Mounting Plate — MacCad")
+        XCTAssertNil(document.url); XCTAssertTrue(document.dirty)
         XCTAssertFalse(document.canUndo)
         XCTAssertEqual(document.documentParameters.map(\.name),
                        ["plate_width", "plate_height", "plate_thickness", "hole_diameter", "hole_offset_x", "hole_offset_y"])
-        let baseline = document.part.package.manifest
-        let body = try document.firstBody()
+        let baseline = document.part.package.manifest, body = try document.firstBody()
         XCTAssertEqual(document.part.package.manifest.bodies.first?.name, "Mounting Plate")
         try assertPlate(in: document.part, width: 80, depth: 5, insetX: 10, diameter: 3.2)
 
@@ -115,8 +104,7 @@ final class PartTemplateTests: XCTestCase {
         let sheet = try await ShopDrawingSheet.prepare(for: reopened, sectionPosition: .fraction(0.5),
                                                        in: saved.document.part, geometry: saved.document.geometry)
         let callout = try XCTUnwrap(sheet.holes.first)
-        XCTAssertEqual(callout.centers.count, 4)
-        XCTAssertNil(callout.issue)
+        XCTAssertEqual(callout.centers.count, 4); XCTAssertNil(callout.issue)
         XCTAssertEqual(callout.entranceRadius, 2, accuracy: 1e-8)
         XCTAssertEqual(sheet.visibleEntries[.top]?.count, 4)
     }
@@ -129,10 +117,8 @@ final class PartTemplateTests: XCTestCase {
         let moved = try await doc.geometry.transform(shaft.scene.solid, by: .init(
             rotation: SIMD3(0.13, -0.18, 0.32), translation: SIMD3(100, 20, -300)))
         let profile = try await doc.geometry.recognizeTurning(moved)
-        XCTAssertEqual(profile.points.count, 24)
-        XCTAssertEqual(profile.points.map(\.x).max(), 128)
-        XCTAssertEqual(profile.points.map(\.y).min(), 8)
-        XCTAssertEqual(profile.points.map(\.y).max(), 34)
+        XCTAssertEqual(profile.points.count, 24); XCTAssertEqual(profile.points.map(\.x).max(), 128)
+        XCTAssertEqual(profile.points.map(\.y).min(), 8); XCTAssertEqual(profile.points.map(\.y).max(), 34)
         XCTAssertEqual(profile.volume, shaft.scene.properties.volume, accuracy: 1e-4)
         let block = try await doc.geometry.box(width: 10, depth: 10, height: 10)
         do {
@@ -160,22 +146,18 @@ final class PartTemplateTests: XCTestCase {
         assertDistance(rebuilt.scene.properties.maximum, SIMD3(88, 37, 37), accuracy: 1e-5)
         let pilot = try await document.geometry.box(width: 100, depth: 1, height: 1)
         let clearance = try await document.geometry.clearance(between: rebuilt.scene.solid, and: pilot)
-        XCTAssertEqual(clearance.distance, 10 - sqrt(2.0), accuracy: 1e-5)
-        XCTAssertEqual(clearance.overlapVolume, 0)
+        XCTAssertEqual(clearance.distance, 10 - sqrt(2.0), accuracy: 1e-5); XCTAssertEqual(clearance.overlapVolume, 0)
     }
 
     @MainActor func testMCPBearingTemplatePreservesRaceClearancesThroughEditAndReopen() async throws {
-        let application = try XCTUnwrap(NSApp.delegate as? Application)
-        let mcp = MacCadMCP(application: application)
+        let application = try XCTUnwrap(NSApp.delegate as? Application), mcp = MacCadMCP(application: application)
         let request = ["template": "Bearing Cartridge"]
         let tool = try XCTUnwrap(MacCadMCP.tools.first { $0.name == "maccad_new_document" })
-        XCTAssertTrue(tool.accepts(request))
-        XCTAssertFalse(tool.accepts(["template": "Missing"]))
+        XCTAssertTrue(tool.accepts(request)); XCTAssertFalse(tool.accepts(["template": "Missing"]))
         let response = try await mcp.call(tool.name, request).value
         let window = try XCTUnwrap(application.mcpWindows.first { $0.automationID == response["id"] as? String })
         defer { window.window?.close() }
-        let document = window.sceneDocument
-        let original = document.part.bodies.map(\.id)
+        let document = window.sceneDocument, original = document.part.bodies.map(\.id)
         XCTAssertEqual(original.count, 38)
         let edit = try parameterEdit(document, changes: ["journal_diameter": "46 mm", "journal_length": "48 mm",
                                                           "seat_clearance": "0.08 mm", "coverage": "360 deg"])
@@ -221,8 +203,7 @@ final class PartTemplateTests: XCTestCase {
             let moved = try XCTUnwrap(next.bodies.first { $0.id == id })
             XCTAssertEqual(moved.scene.properties.minimum.x - original.scene.properties.minimum.x, travel, accuracy: 1e-5, name)
             let check = try await document.geometry.clearance(between: shaft.scene.solid, and: moved.scene.solid)
-            XCTAssertEqual(check.distance, gap, accuracy: 1e-5, name)
-            XCTAssertEqual(check.overlapVolume, 0)
+            XCTAssertEqual(check.distance, gap, accuracy: 1e-5, name); XCTAssertEqual(check.overlapVolume, 0)
         }
     }
 
@@ -251,8 +232,7 @@ final class PartTemplateTests: XCTestCase {
         for end in ["Input gear", "Output gear"] {
             let gap = try await service.clearance(between: part(end).scene.solid,
                                                   and: part("Idler gear").scene.solid, includeOverlapMesh: false)
-            XCTAssertEqual(gap.overlapVolume, 0)
-            XCTAssertGreaterThan(gap.distance, 0)
+            XCTAssertEqual(gap.overlapVolume, 0); XCTAssertGreaterThan(gap.distance, 0)
             XCTAssertLessThan(gap.distance, 0.25)
         }
     }
@@ -294,8 +274,7 @@ final class PartTemplateTests: XCTestCase {
             XCTAssertEqual(body.scene.properties.maximum.z, 31, accuracy: 1e-6)
             // The mid-plane cuts every straight groove, or the third row of 20 raised diamonds.
             let slice = try await service.section(of: body.scene.solid, origin: SIMD3(0, 0, 12), normal: SIMD3(0, 0, 1))
-            let area = try XCTUnwrap(slice).area
-            let rootArea = Double.pi * (253.0)
+            let area = try XCTUnwrap(slice).area, rootArea = Double.pi * (253.0)
             XCTAssertGreaterThan(area, rootArea)
             if template == .straightKnurl {
                 XCTAssertLessThan(area, Double.pi * (288.0))
@@ -331,8 +310,7 @@ final class PartTemplateTests: XCTestCase {
         let body = try firstBody(in: part, file: file, line: line), radius = diameter / 2
         assertSolid(body.scene.properties, volume: (width * 50 - 4 * .pi * radius * radius) * depth,
                     min: SIMD3(-width / 2, -25, 0), max: SIMD3(width / 2, 25, depth), file: file, line: line)
-        let x = width / 2 - insetX
-        let centers = [Point2(-x, -15), Point2(x, -15), Point2(x, 15), Point2(-x, 15)]
+        let x = width / 2 - insetX, centers = [Point2(-x, -15), Point2(x, -15), Point2(x, 15), Point2(-x, 15)]
         for height in [0, depth] {
             let rims = try centers.map { try body.holeRim(center: $0, height: height, radius: radius, file: file, line: line) }
             XCTAssertEqual(Set(rims).count, 4, file: file, line: line)

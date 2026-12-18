@@ -34,29 +34,24 @@ final class ComponentLibraryStoreTests: XCTestCase {
         let temporary = try temporaryFolder()
         let source = ComponentLibraryStore(root: temporary.appendingPathComponent("source"), geometry: geometry)
         let receivingRoot = temporary.appendingPathComponent("receiving")
-        let receiving = ComponentLibraryStore(root: receivingRoot, geometry: geometry)
-        let package = try await sample()
+        let receiving = ComponentLibraryStore(root: receivingRoot, geometry: geometry), package = try await sample()
         let thumbnail = try png(width: 8)
         let saved = try await source.add(name: "  Plate  ", package: package, thumbnail: thumbnail)
-        XCTAssertEqual(saved.name, "Plate")
-        XCTAssertEqual(saved.thumbnail, thumbnail)
+        XCTAssertEqual(saved.name, "Plate"); XCTAssertEqual(saved.thumbnail, thumbnail)
 
         let backup = temporary.appendingPathComponent("Parts.maccadlib")
         try await source.exportPack(to: backup)
         let previous = try await receiving.add(name: "PLATE", package: package)
         let preview = try await receiving.previewImport(from: backup)
-        XCTAssertEqual(preview.names, ["Plate"])
-        XCTAssertEqual(preview.duplicateNames, 1)
+        XCTAssertEqual(preview.names, ["Plate"]); XCTAssertEqual(preview.duplicateNames, 1)
         let before = try await receiving.list()
         XCTAssertEqual(before.map(\.id), [previous.id])
         try FileManager.default.removeItem(at: backup)
         let firstImport = try await receiving.applyImport(preview)
-        let secondImport = try await receiving.applyImport(preview)
-        let first = try XCTUnwrap(firstImport.first)
+        let secondImport = try await receiving.applyImport(preview), first = try XCTUnwrap(firstImport.first)
         let second = try XCTUnwrap(secondImport.first)
         XCTAssertEqual(Set([saved.id, previous.id, first.id, second.id]).count, 4)
-        XCTAssertEqual(first.thumbnail, thumbnail)
-        XCTAssertEqual(first.package.manifest, package.manifest)
+        XCTAssertEqual(first.thumbnail, thumbnail); XCTAssertEqual(first.package.manifest, package.manifest)
         XCTAssertEqual(first.package.geometry, package.geometry)
 
         try await receiving.rename(id: first.id, name: "Mounting Plate")
@@ -67,16 +62,14 @@ final class ComponentLibraryStoreTests: XCTestCase {
         let document = temporary.appendingPathComponent("Saved Plate.maccad", isDirectory: true)
         try await reopened.exportPart(id: first.id, to: document)
         let exported = try await NativePackage.open(document)
-        XCTAssertEqual(exported.manifest, package.manifest)
-        XCTAssertEqual(exported.geometry, package.geometry)
+        XCTAssertEqual(exported.manifest, package.manifest); XCTAssertEqual(exported.geometry, package.geometry)
     }
 
     @MainActor func testMixedPackPreservesComponentMarkerAndSketchOnlySnapshot() async throws {
         let temporary = try temporaryFolder()
         let source = ComponentLibraryStore(root: temporary.appendingPathComponent("source"), geometry: geometry)
         let receiving = ComponentLibraryStore(root: temporary.appendingPathComponent("receiving"), geometry: geometry)
-        let legacy = try await sample()
-        let group = try await source.add(name: "Legacy Plate", package: legacy)
+        let legacy = try await sample(), group = try await source.add(name: "Legacy Plate", package: legacy)
         XCTAssertNil(group.componentID)
 
         let history = makeHistory()
@@ -87,8 +80,7 @@ final class ComponentLibraryStoreTests: XCTestCase {
         try await append(sketch, to: history)
         let layout = history.current.package
         let tagged = try await source.add(name: "Layout", package: layout, componentID: component)
-        XCTAssertEqual(tagged.componentID, component)
-        XCTAssertNil(tagged.thumbnail)
+        XCTAssertEqual(tagged.componentID, component); XCTAssertNil(tagged.thumbnail)
         await assertLibraryRejects { _ = try await source.add(name: "Missing marker", package: layout) }
         await assertLibraryRejects { _ = try await source.add(name: "Unknown marker", package: layout, componentID: CADID()) }
         try await append(Feature.rectSketch(Point2(50, 0), Point2(70, 12), name: "Other Owner"), to: history)
@@ -98,12 +90,10 @@ final class ComponentLibraryStoreTests: XCTestCase {
 
         let pack = temporary.appendingPathComponent("Mixed.maccadlib")
         try await source.exportPack(to: pack)
-        let preview = try await receiving.previewImport(from: pack)
-        let copied = try await receiving.applyImport(preview)
+        let preview = try await receiving.previewImport(from: pack), copied = try await receiving.applyImport(preview)
         let entries = try await receiving.list()
         XCTAssertEqual(entries.map(\.componentID), [nil, component])
-        XCTAssertEqual(entries.map(\.id), copied.map(\.id))
-        XCTAssertNotEqual(entries.last?.id, tagged.id)
+        XCTAssertEqual(entries.map(\.id), copied.map(\.id)); XCTAssertNotEqual(entries.last?.id, tagged.id)
         XCTAssertEqual(entries.last?.package.manifest, layout.manifest)
         let exported = temporary.appendingPathComponent("Layout Only.maccad")
         try await receiving.exportPart(id: try XCTUnwrap(entries.last?.id), to: exported)
@@ -141,10 +131,8 @@ final class ComponentLibraryStoreTests: XCTestCase {
         let pack = temporary.appendingPathComponent("Slide.maccadlib")
         try await source.exportPack(to: pack)
         let preview = try await receiving.previewImport(from: pack)
-        let applied = try await receiving.applyImport(preview)
-        let imported = try XCTUnwrap(applied.first)
-        XCTAssertNotEqual(imported.id, saved.id)
-        XCTAssertEqual(imported.package.manifest, package.manifest)
+        let applied = try await receiving.applyImport(preview), imported = try XCTUnwrap(applied.first)
+        XCTAssertNotEqual(imported.id, saved.id); XCTAssertEqual(imported.package.manifest, package.manifest)
         let result = try await PartEvaluator(geometry: geometry).evaluate(imported.package)
         XCTAssertEqual(result.active, history.current.active)
         let before = try XCTUnwrap(history.current.assembly.placements[moving.id])
@@ -165,13 +153,10 @@ final class ComponentLibraryStoreTests: XCTestCase {
     }
 
     @MainActor func testMalformedPacksAndUnbuildablePartsLeaveTheSavedSnapshotUntouched() async throws {
-        let temporary = try temporaryFolder()
-        let root = temporary.appendingPathComponent("library")
-        let store = ComponentLibraryStore(root: root, geometry: geometry)
-        let package = try await sample()
+        let temporary = try temporaryFolder(), root = temporary.appendingPathComponent("library")
+        let store = ComponentLibraryStore(root: root, geometry: geometry), package = try await sample()
         let saved = try await store.add(name: "Good Stock", package: package)
-        let catalog = root.appendingPathComponent("library.json")
-        let original = try Data(contentsOf: catalog)
+        let catalog = root.appendingPathComponent("library.json"), original = try Data(contentsOf: catalog)
         let goodBackup = temporary.appendingPathComponent("Good.maccadlib")
         try await store.exportPack(to: goodBackup)
         let healthy = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: goodBackup)) as? [String: Any])
@@ -199,8 +184,7 @@ final class ComponentLibraryStoreTests: XCTestCase {
         } catch is CancellationError { throw CancellationError() }
         catch { XCTAssertTrue(error.localizedDescription.contains("PNG")) }
 
-        let invalidBRep = Data("Invalid native geometry".utf8)
-        let bodyID = CADID(), payloadID = CADID()
+        let invalidBRep = Data("Invalid native geometry".utf8), bodyID = CADID(), payloadID = CADID()
         let part = ImportedPart(bodyId: bodyID, partKey: "fixture", payload: payloadID)
         var manifest = PartManifest(occt: geometry.version)
         manifest.bodies = [BodyRecord(id: bodyID, name: "Bad BRep")]
@@ -224,18 +208,14 @@ final class ComponentLibraryStoreTests: XCTestCase {
         let temporary = try temporaryFolder()
         let store = ComponentLibraryStore(root: temporary.appendingPathComponent("source"), geometry: geometry)
         let receiving = ComponentLibraryStore(root: temporary.appendingPathComponent("receiving"), geometry: geometry)
-        let history = makeHistory()
-        let solid = try await geometry.box(width: 5, depth: 4, height: 3)
+        let history = makeHistory(), solid = try await geometry.box(width: 5, depth: 4, height: 3)
         _ = try await addImportedBody(solid, name: "Reference Blank", to: history)
-        let package = history.current.package
-        let part = try await store.add(name: "Reference Blank", package: package)
+        let package = history.current.package, part = try await store.add(name: "Reference Blank", package: package)
         let portable = temporary.appendingPathComponent("Reference Blank.maccadlib")
         try await store.exportPack(to: portable)
         let preview = try await receiving.previewImport(from: portable)
-        let applied = try await receiving.applyImport(preview)
-        let copied = try XCTUnwrap(applied.first)
-        XCTAssertNotEqual(part.id, copied.id)
-        XCTAssertEqual(copied.package.manifest, package.manifest)
+        let applied = try await receiving.applyImport(preview), copied = try XCTUnwrap(applied.first)
+        XCTAssertNotEqual(part.id, copied.id); XCTAssertEqual(copied.package.manifest, package.manifest)
         XCTAssertEqual(copied.package.geometry, package.geometry)
 
         var wire = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: portable)) as? [String: Any])
@@ -259,10 +239,8 @@ final class ComponentLibraryStoreTests: XCTestCase {
     }
 
     @MainActor func testExistingLibraryLockMayNotBeAnAlias() async throws {
-        let root = try temporaryFolder()
-        let store = ComponentLibraryStore(root: root, geometry: geometry)
-        let other = root.appendingPathComponent("other")
-        let lock = root.appendingPathComponent("library.lock")
+        let root = try temporaryFolder(), store = ComponentLibraryStore(root: root, geometry: geometry)
+        let other = root.appendingPathComponent("other"), lock = root.appendingPathComponent("library.lock")
         let marker = Data("leave unchanged".utf8)
         try marker.write(to: other)
         try FileManager.default.createSymbolicLink(at: lock, withDestinationURL: other)
@@ -277,8 +255,7 @@ final class ComponentLibraryStoreTests: XCTestCase {
     @MainActor func testConcurrentActorsDoNotLoseWritesAndCanceledLockWaitDoesNotPublish() async throws {
         let root = try temporaryFolder().appendingPathComponent("library")
         let first = ComponentLibraryStore(root: root, geometry: geometry)
-        let second = ComponentLibraryStore(root: root, geometry: geometry)
-        let package = try await sample()
+        let second = ComponentLibraryStore(root: root, geometry: geometry), package = try await sample()
         async let plate = first.add(name: "Plate", package: package)
         async let bracket = second.add(name: "Bracket", package: package)
         let (a, b) = try await (plate, bracket)
@@ -314,9 +291,7 @@ final class ComponentLibraryStoreTests: XCTestCase {
         let second = ComponentLibraryStore(root: destination, geometry: geometry)
         let previousPreview = try await first.previewImport(from: portable)
         let otherPreview = try await second.previewImport(from: portable)
-        for _ in 0..<ComponentLibraryStore.maximumEntries {
-            _ = try await second.applyImport(otherPreview)
-        }
+        for _ in 0..<ComponentLibraryStore.maximumEntries { _ = try await second.applyImport(otherPreview) }
         let originalFile = try Data(contentsOf: destination.appendingPathComponent("library.json"))
         do {
             _ = try await first.applyImport(previousPreview)
@@ -330,14 +305,11 @@ final class ComponentLibraryStoreTests: XCTestCase {
     }
 
     @MainActor func testUsableRowsRemainAvailableDuringTargetedRecovery() async throws {
-        let temporary = try temporaryFolder()
-        let root = temporary.appendingPathComponent("library")
+        let temporary = try temporaryFolder(), root = temporary.appendingPathComponent("library")
         let store = ComponentLibraryStore(root: root, geometry: geometry)
-        let file = root.appendingPathComponent("library.json")
-        let package = try await sample()
+        let file = root.appendingPathComponent("library.json"), package = try await sample()
         let first = try await store.add(name: "First plate", package: package)
-        let last = try await store.add(name: "Last plate", package: package)
-        let rows = try storedRows(file)
+        let last = try await store.add(name: "Last plate", package: package), rows = try storedRows(file)
         var damaged = rows[0]
         damaged["id"] = UUID().uuidString
         damaged["name"] = "Broken plate"
@@ -349,11 +321,9 @@ final class ComponentLibraryStoreTests: XCTestCase {
         try original.write(to: file, options: .atomic)
 
         let recovery = try await store.catalog()
-        XCTAssertEqual(recovery.entries.map(\.id), [first.id, last.id])
-        XCTAssertFalse(recovery.isPartial)
+        XCTAssertEqual(recovery.entries.map(\.id), [first.id, last.id]); XCTAssertFalse(recovery.isPartial)
         let broken = try XCTUnwrap(recovery.damagedRows.first)
-        XCTAssertEqual(recovery.damagedRows.count, 1)
-        XCTAssertTrue(broken.label.contains("Broken plate"))
+        XCTAssertEqual(recovery.damagedRows.count, 1); XCTAssertTrue(broken.label.contains("Broken plate"))
         XCTAssertFalse(broken.diagnostic.isEmpty)
         let reset = try XCTUnwrap(recovery.resetToken)
         await assertLibraryRejects { try await store.rename(id: first.id, name: "Changed") }
@@ -378,15 +348,13 @@ final class ComponentLibraryStoreTests: XCTestCase {
         try await store.removeDamaged(try XCTUnwrap(refreshed.damagedRows.first))
         XCTAssertEqual(try Data(contentsOf: file), storeWire([lastRow]))
         let healthy = try await store.catalog()
-        XCTAssertEqual(healthy.entries.map(\.id), [last.id])
-        XCTAssertNil(healthy.resetToken)
+        XCTAssertEqual(healthy.entries.map(\.id), [last.id]); XCTAssertNil(healthy.resetToken)
         XCTAssertTrue(healthy.damagedRows.isEmpty)
     }
 
     @MainActor func testOffPageAndMalformedRowsCannotAliasAUsableID() async throws {
         let root = try temporaryFolder().appendingPathComponent("library")
-        let store = ComponentLibraryStore(root: root, geometry: geometry)
-        let package = try await sample()
+        let store = ComponentLibraryStore(root: root, geometry: geometry), package = try await sample()
         let aliased = try await store.add(name: "Aliased", package: package)
         let usable = try await store.add(name: "Usable", package: package)
         let file = root.appendingPathComponent("library.json")
@@ -397,8 +365,7 @@ final class ComponentLibraryStoreTests: XCTestCase {
         try original.write(to: file, options: .atomic)
 
         let partial = try await store.catalog()
-        XCTAssertTrue(partial.isPartial)
-        XCTAssertEqual(partial.entries.map(\.id), [usable.id])
+        XCTAssertTrue(partial.isPartial); XCTAssertEqual(partial.entries.map(\.id), [usable.id])
         XCTAssertEqual(partial.damagedRows.count, ComponentLibraryStore.maximumEntries - 1)
         XCTAssertTrue(partial.damagedRows.first?.diagnostic.contains("identifier") == true)
         await assertLibraryRejects { try await store.remove(id: aliased.id) }
@@ -407,8 +374,7 @@ final class ComponentLibraryStoreTests: XCTestCase {
         try await store.remove(id: usable.id)
         XCTAssertEqual(try Data(contentsOf: file), storeWire([prefix[0]] + filler + [tail]))
         let whole = try await store.catalog()
-        XCTAssertFalse(whole.isPartial)
-        XCTAssertTrue(whole.entries.isEmpty)
+        XCTAssertFalse(whole.isPartial); XCTAssertTrue(whole.entries.isEmpty)
         XCTAssertEqual(whole.damagedRows.count, ComponentLibraryStore.maximumEntries)
         try await store.removeDamaged(try XCTUnwrap(whole.damagedRows.last))
         let unaliased = try await store.catalog()
@@ -417,8 +383,7 @@ final class ComponentLibraryStoreTests: XCTestCase {
     }
 
     @MainActor func testUnrecoverableResetOnlyReplacesTheLibraryGeneration() async throws {
-        let temporary = try temporaryFolder()
-        let root = temporary.appendingPathComponent("library")
+        let temporary = try temporaryFolder(), root = temporary.appendingPathComponent("library")
         let store = ComponentLibraryStore(root: root, geometry: geometry)
         _ = try await store.catalog()
         let file = root.appendingPathComponent("library.json")
@@ -427,8 +392,7 @@ final class ComponentLibraryStoreTests: XCTestCase {
         try sentinel.write(to: recoveryFile)
         try Data("{\"entries\":[".utf8).write(to: file)
         let broken = try await store.catalog()
-        XCTAssertTrue(broken.entries.isEmpty)
-        XCTAssertTrue(broken.damagedRows.isEmpty)
+        XCTAssertTrue(broken.entries.isEmpty); XCTAssertTrue(broken.damagedRows.isEmpty)
         XCTAssertNotNil(broken.diagnostic)
         let obsolete = try XCTUnwrap(broken.resetToken)
 
@@ -439,8 +403,7 @@ final class ComponentLibraryStoreTests: XCTestCase {
         let refreshed = try await store.catalog()
         try await store.reset(try XCTUnwrap(refreshed.resetToken))
         let healthy = try await store.catalog()
-        XCTAssertTrue(healthy.entries.isEmpty)
-        XCTAssertNil(healthy.resetToken)
+        XCTAssertTrue(healthy.entries.isEmpty); XCTAssertNil(healthy.resetToken)
         XCTAssertEqual(try Data(contentsOf: recoveryFile), sentinel)
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("library.lock").path))
 
@@ -486,8 +449,7 @@ final class ComponentLibraryStoreTests: XCTestCase {
                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         canvas.setFillColor(red: 0.3, green: 0.7, blue: 1, alpha: 1)
         canvas.fill(CGRect(x: 0, y: 0, width: width, height: 4))
-        let image = try XCTUnwrap(canvas.makeImage())
-        let output = NSMutableData()
+        let image = try XCTUnwrap(canvas.makeImage()), output = NSMutableData()
         let writer = try XCTUnwrap(CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil))
         CGImageDestinationAddImage(writer, image, nil)
         XCTAssertTrue(CGImageDestinationFinalize(writer))

@@ -6,10 +6,8 @@ final class WorkspaceThemeTests: XCTestCase {
         for light in [false, true] {
             let automatic = WorkspaceStyle(theme: .system, light: light)
             let fixed = WorkspaceStyle(theme: light ? .light : .dark, light: !light)
-            XCTAssertEqual(automatic.light, light)
-            XCTAssertEqual(automatic.windowRGB, fixed.windowRGB)
-            XCTAssertEqual(automatic.paperRGB, fixed.paperRGB)
-            XCTAssertEqual(automatic.linearRGB, fixed.linearRGB)
+            XCTAssertEqual(automatic.light, light); XCTAssertEqual(automatic.windowRGB, fixed.windowRGB)
+            XCTAssertEqual(automatic.paperRGB, fixed.paperRGB); XCTAssertEqual(automatic.linearRGB, fixed.linearRGB)
         }
         for theme in WorkspaceTheme.allCases where theme != .system {
             XCTAssertEqual(WorkspaceStyle(theme: theme, light: false), WorkspaceStyle(theme: theme, light: true))

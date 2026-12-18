@@ -27,19 +27,17 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertNil(document.part.shellOpenings(for: stock.version).end)
         let cap = try await stock.planarFace(normal: normal, geometry: service)
         let authored = document.part.package.manifest
-        document.select(.init(kind: .face, version: stock.version, key: cap), additive: false, generation: document.viewportGeneration)
+        document.selectFace(stock, key: cap)
         XCTAssertTrue(document.canBegin(.shell))
         document.beginCommand(.shell)
-        for _ in 0..<250 where document.isCheckingShellOpenings { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertFalse(document.isCheckingShellOpenings)
-        XCTAssertNil(document.shellOpeningIssue)
+        try await waitUntil(iterations: 500) { !document.isCheckingShellOpenings }
+        XCTAssertFalse(document.isCheckingShellOpenings); XCTAssertNil(document.shellOpeningIssue)
         let choices = document.shellOpeningChoices(for: stock.version)
         XCTAssertEqual(choices.count, 6)
         XCTAssertTrue(choices.allSatisfy { $0.label.hasPrefix("Face ") && $0.area != nil })
         XCTAssertEqual(document.command?.shellOpening, cap)
         XCTAssertEqual(try XCTUnwrap(document.shellDepths?.stock), 10, accuracy: 1e-7)
-        XCTAssertNil(document.shellDepths?.cavity)
-        XCTAssertTrue(document.canLookAtShellOpening)
+        XCTAssertNil(document.shellDepths?.cavity); XCTAssertTrue(document.canLookAtShellOpening)
         document.lookAtShellOpening(animated: false)
         assertDistance(SIMD3<Double>(document.camera.eyeDirection), normal, accuracy: 1e-6)
         await document.previewCommand {
@@ -49,8 +47,7 @@ final class SolidEditingTests: XCTestCase {
         }
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         let result = try document.firstPreviewBody()
-        XCTAssertEqual(result.id, stock.id)
-        XCTAssertEqual(result.scene.properties.volume, 6_628, accuracy: 1e-6)
+        XCTAssertEqual(result.id, stock.id); XCTAssertEqual(result.scene.properties.volume, 6_628, accuracy: 1e-6)
         XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), 7, accuracy: 1e-7)
         assertBoundsDistance(result.scene.properties, min: stock.scene.properties.minimum, max: stock.scene.properties.maximum, accuracy: 1e-8)
         let floorHeight = simd_dot(translation + normal * 3, normal)
@@ -58,21 +55,16 @@ final class SolidEditingTests: XCTestCase {
         let (floorArea, _) = try await service.measure(result.scene.solid, key: floor, kind: .area)
         XCTAssertEqual(floorArea, 46 * 26, accuracy: 1e-7)
         await document.changeAndWait { $0.shellFloorThickness = "11" }
-        XCTAssertEqual(document.inputIssue?.fields, [.floorThickness])
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.floorThickness]); XCTAssertFalse(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === result.scene.solid)
         XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), 7, accuracy: 1e-7)
-        XCTAssertTrue(document.canLookAtShellOpening)
-        XCTAssertEqual(document.part.package.manifest, authored)
+        XCTAssertTrue(document.canLookAtShellOpening); XCTAssertEqual(document.part.package.manifest, authored)
         await document.changeAndApply { $0.shellFloorThickness = "3" }
         let shell = try XCTUnwrap(document.selectedRecord)
         XCTAssertEqual(shell.inputs, [.target(stock.version), .face(stock.version, cap)])
         let resultVersion = BodyVersion(stock.id, shell.id)
         XCTAssertEqual(document.part.active[stock.id], resultVersion)
-        document.undo()
-        XCTAssertEqual(document.part.active[stock.id], stock.version)
-        document.redo()
-        XCTAssertEqual(document.part.active[stock.id], resultVersion)
+        document.assertUndoRedoActive(stock.id, before: stock.version, after: resultVersion)
         let native = directory.appendingPathComponent("Imported Enclosure.maccad")
         try await NativePackage.save(document.part.package, to: native)
         let history = makeHistory(geometry: service)
@@ -88,11 +80,8 @@ final class SolidEditingTests: XCTestCase {
 
     @MainActor
     func testDraftedShellUsesBothCapsAndRetainsAnExactPreviewWhenAnEditCollapses() async throws {
-        let service = geometry
-        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
-        let width = 50.0, depth = 34.0, height = 18.0
-        let thickness = 2.0, floorThickness = 3.0, angle = Double.pi / 15
-        let up = SIMD3<Double>(0, 0, 1)
+        let service = geometry, history = makeHistory(geometry: service), width = 50.0, depth = 34.0, height = 18.0
+        let thickness = 2.0, floorThickness = 3.0, angle = Double.pi / 15, up = SIMD3<Double>(0, 0, 1)
         let outline = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try SketchDraft.rectangle(.zero, Point2(width, depth)))),
                               inputs: [.datum(.xy)])
         let extrude = Feature(.extrude(.init(distance: height)), inputs: [.profile(outline.id)])
@@ -109,7 +98,7 @@ final class SolidEditingTests: XCTestCase {
                             inputs: [.target(prism.version), .face(prism.version, neutral)] + wallInputs)
         try await append(draft, to: history)
 
-        let document = SceneDocument(geometry: service, recoveryRoot: try temporaryFolder())
+        let document = try makeDocument(geometry: service)
         await document.openCopy(history.current.package).value
         let stock = try XCTUnwrap(document.part.bodies.first)
         let top = try await stock.planarFace(normal: up, offset: height, geometry: service)
@@ -120,24 +109,20 @@ final class SolidEditingTests: XCTestCase {
             _ = try await service.shell(stock.scene.solid, opening: side, frame: nil, thickness: thickness, id: CADID())
             XCTFail("A tapered side cannot serve as an opening cap.")
         } catch let error as GeometryFailure {
-            XCTAssertEqual(error.kind, .unsupportedTopology)
-            XCTAssertEqual(error.fields, [.support])
+            XCTAssertEqual(error.kind, .unsupportedTopology); XCTAssertEqual(error.fields, [.support])
         }
 
         let authored = document.part.package.manifest
-        document.select(.init(kind: .face, version: stock.version, key: top), additive: false,
-                        generation: document.viewportGeneration)
+        document.selectFace(stock, key: top)
         document.beginCommand(.shell)
-        for _ in 0..<250 where document.isCheckingShellOpenings { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertFalse(document.isCheckingShellOpenings)
-        XCTAssertNil(document.shellOpeningIssue)
+        try await waitUntil(iterations: 500) { !document.isCheckingShellOpenings }
+        XCTAssertFalse(document.isCheckingShellOpenings); XCTAssertNil(document.shellOpeningIssue)
         let choices = document.shellOpeningChoices(for: stock.version)
         XCTAssertEqual(Set(choices.map(\.key)), [top, bottom])
         for choice in choices { XCTAssertEqual(choice.depth, height, accuracy: 1e-8) }
         XCTAssertEqual(document.command?.shellOpening, top)
         let beforePreview = try XCTUnwrap(document.shellDepths)
-        XCTAssertEqual(beforePreview.stock, height, accuracy: 1e-8)
-        XCTAssertNil(beforePreview.cavity)
+        XCTAssertEqual(beforePreview.stock, height, accuracy: 1e-8); XCTAssertNil(beforePreview.cavity)
         document.changeCommand {
             $0.amount = "2 mm"
             $0.setIndependentShellFloor(true, unit: .mm)
@@ -154,17 +139,13 @@ final class SolidEditingTests: XCTestCase {
 
         func checkPreview(openAtTop: Bool) async throws -> EvaluatedBody {
             XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected to shell the drafted stock.")
-            let result = try XCTUnwrap(document.previewBodies.first)
-            let displayed = try XCTUnwrap(document.shellDepths)
+            let result = try XCTUnwrap(document.previewBodies.first), displayed = try XCTUnwrap(document.shellDepths)
             XCTAssertEqual(displayed.stock, height, accuracy: 1e-8)
             XCTAssertEqual(try XCTUnwrap(displayed.cavity), height - floorThickness, accuracy: 1e-8)
-            let floor = openAtTop ? floorThickness : height - floorThickness
-            let opening = openAtTop ? height : 0
-            let normal = openAtTop ? up : -up
-            let midpoint = (floor + opening) / 2
+            let floor = openAtTop ? floorThickness : height - floorThickness, opening = openAtTop ? height : 0
+            let normal = openAtTop ? up : -up, midpoint = (floor + opening) / 2
             let meanArea = (cavityArea(at: floor) + 4 * cavityArea(at: midpoint) + cavityArea(at: opening)) / 6
-            XCTAssertEqual(result.id, stock.id)
-            XCTAssertEqual(result.scene.properties.solidCount, 1)
+            XCTAssertEqual(result.id, stock.id); XCTAssertEqual(result.scene.properties.solidCount, 1)
             XCTAssertEqual(simd_distance(result.scene.properties.minimum, stock.scene.properties.minimum), 0, accuracy: 1e-7)
             XCTAssertEqual(simd_distance(result.scene.properties.maximum, stock.scene.properties.maximum), 0, accuracy: 1e-7)
             XCTAssertEqual(stock.scene.properties.volume - result.scene.properties.volume,
@@ -181,30 +162,22 @@ final class SolidEditingTests: XCTestCase {
         }
 
         let topPreview = try await checkPreview(openAtTop: true)
-        document.changeCommand { $0.shellFloorThickness = "18 mm" }
-        await waitForWorker(document)
-        XCTAssertEqual(document.inputIssue?.fields, [.floorThickness])
-        XCTAssertFalse(document.canApplyPreview)
+        await document.changeAndWait { $0.shellFloorThickness = "18 mm" }
+        XCTAssertEqual(document.inputIssue?.fields, [.floorThickness]); XCTAssertFalse(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === topPreview.scene.solid)
         XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), height - floorThickness, accuracy: 1e-8)
-        document.changeCommand { $0.shellFloorThickness = "3 mm" }
-        await waitForWorker(document)
+        await document.changeAndWait { $0.shellFloorThickness = "3 mm" }
         document.setShellOpening(bottom)
         await waitForWorker(document)
         let bottomPreview = try await checkPreview(openAtTop: false)
         document.lookAtShellOpening(animated: false)
         XCTAssertEqual(simd_distance(SIMD3<Double>(document.camera.eyeDirection), -up), 0, accuracy: 1e-6)
-        document.changeCommand { $0.amount = "20 mm" }
-        await waitForWorker(document)
-        XCTAssertEqual(document.inputIssue?.fields, [.amount])
-        XCTAssertFalse(document.canApplyPreview)
+        await document.changeAndWait { $0.amount = "20 mm" }
+        XCTAssertEqual(document.inputIssue?.fields, [.amount]); XCTAssertFalse(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === bottomPreview.scene.solid)
         XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), height - floorThickness, accuracy: 1e-8)
         XCTAssertEqual(document.part.package.manifest, authored)
-        document.changeCommand { $0.amount = "2 mm" }
-        await waitForWorker(document)
-        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
-        document.applyPreview()
+        await document.changeAndApply { $0.amount = "2 mm" }
         let applied = try XCTUnwrap(document.selectedRecord)
         XCTAssertEqual(applied.inputs, [.target(stock.version), .face(stock.version, bottom)])
         XCTAssertEqual(document.part.active[stock.id], BodyVersion(stock.id, applied.id))
@@ -212,11 +185,8 @@ final class SolidEditingTests: XCTestCase {
 
     @MainActor
     func testDraftedRoundShellUsesBothCapsAndMeasuresTheConicalWallNormally() async throws {
-        let service = geometry
-        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
-        let center = Point2(7, 4)
-        let radius = 18.0, height = 24.0
-        let wall = 2.5, floor = 4.0, angle = Double.pi / 12
+        let service = geometry, history = makeHistory(geometry: service), center = Point2(7, 4)
+        let radius = 18.0, height = 24.0, wall = 2.5, floor = 4.0, angle = Double.pi / 12
         let up = SIMD3<Double>(0, 0, 1)
         let profile = SketchDraft(entities: [SketchEntity(.circle(center: center, radius: radius))])
         let sketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: profile)), inputs: [.datum(.xy)])
@@ -232,18 +202,15 @@ final class SolidEditingTests: XCTestCase {
                             inputs: [.target(prism.version), .face(prism.version, neutral), .face(prism.version, wallKey)])
         try await append(draft, to: history)
 
-        let document = SceneDocument(geometry: service, recoveryRoot: try temporaryFolder())
+        let document = try makeDocument(geometry: service)
         await document.openCopy(history.current.package).value
-        let stock = try XCTUnwrap(document.part.bodies.first)
-        let authored = document.part.package.manifest
+        let stock = try XCTUnwrap(document.part.bodies.first), authored = document.part.package.manifest
         let top = try await stock.planarFace(normal: up, offset: height, geometry: service)
         let bottom = try await stock.planarFace(normal: -up, offset: 0, geometry: service)
-        document.select(.init(kind: .face, version: stock.version, key: top), additive: false,
-                        generation: document.viewportGeneration)
+        document.selectFace(stock, key: top)
         document.beginCommand(.shell)
-        for _ in 0..<250 where document.isCheckingShellOpenings { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertFalse(document.isCheckingShellOpenings)
-        XCTAssertNil(document.shellOpeningIssue)
+        try await waitUntil(iterations: 500) { !document.isCheckingShellOpenings }
+        XCTAssertFalse(document.isCheckingShellOpenings); XCTAssertNil(document.shellOpeningIssue)
         XCTAssertEqual(document.command?.shellOpening, top)
         let choices = document.shellOpeningChoices(for: stock.version)
         XCTAssertEqual(Set(choices.map(\.key)), [top, bottom])
@@ -264,8 +231,7 @@ final class SolidEditingTests: XCTestCase {
         await waitForWorker(document)
 
         func innerRadius(at z: Double) -> Double { radius - slope * z - wall / cos(angle) }
-        let radial = SIMD3<Double>(0.6, 0.8, 0)
-        let exteriorNormal = radial * cos(angle) + up * sin(angle)
+        let radial = SIMD3<Double>(0.6, 0.8, 0), exteriorNormal = radial * cos(angle) + up * sin(angle)
         func checkSpan(_ result: (distance: Double, firstPoint: SIMD3<Double>, secondPoint: SIMD3<Double>),
                        from start: SIMD3<Double>, to end: SIMD3<Double>) {
             XCTAssertEqual(result.distance, wall, accuracy: 1e-7)
@@ -275,15 +241,11 @@ final class SolidEditingTests: XCTestCase {
 
         func checkPreview(openAtTop: Bool) async throws -> EvaluatedBody {
             XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected a round tapered shell.")
-            let result = try XCTUnwrap(document.previewBodies.first)
-            let properties = result.scene.properties
-            let open = openAtTop ? height : 0
-            let seat = openAtTop ? floor : height - floor
-            let n = openAtTop ? up : -up
-            let a = innerRadius(at: open), b = innerRadius(at: seat)
+            let result = try XCTUnwrap(document.previewBodies.first), properties = result.scene.properties
+            let open = openAtTop ? height : 0, seat = openAtTop ? floor : height - floor
+            let n = openAtTop ? up : -up, a = innerRadius(at: open), b = innerRadius(at: seat)
             let expectedCavity = .pi * (height - floor) * (a * a + a * b + b * b) / 3
-            XCTAssertEqual(result.id, stock.id)
-            XCTAssertEqual(properties.solidCount, 1)
+            XCTAssertEqual(result.id, stock.id); XCTAssertEqual(properties.solidCount, 1)
             XCTAssertEqual(simd_distance(properties.minimum, stock.scene.properties.minimum), 0, accuracy: 1e-7)
             XCTAssertEqual(simd_distance(properties.maximum, stock.scene.properties.maximum), 0, accuracy: 1e-7)
             XCTAssertEqual(stock.scene.properties.volume - properties.volume, expectedCavity, accuracy: 1e-6)
@@ -292,8 +254,7 @@ final class SolidEditingTests: XCTestCase {
             let (floorArea, _) = try await service.measure(result.scene.solid, key: floorKey, kind: .area)
             XCTAssertEqual(floorArea, .pi * b * b, accuracy: 1e-7)
 
-            let mesh = result.scene.mesh
-            let sideOrdinals = Set(mesh.faceKeys).subtracting(mesh.planarFaceKeys)
+            let mesh = result.scene.mesh, sideOrdinals = Set(mesh.faceKeys).subtracting(mesh.planarFaceKeys)
             XCTAssertEqual(sideOrdinals.count, 2)
             var sides: [(area: Double, ordinal: UInt32)] = []
             for ordinal in sideOrdinals {
@@ -301,10 +262,8 @@ final class SolidEditingTests: XCTestCase {
                 sides.append((area, ordinal))
             }
             sides.sort { $0.area < $1.area }
-            let outside = try XCTUnwrap(sides.last?.ordinal)
-            let inside = try XCTUnwrap(sides.first?.ordinal)
-            let z = (open + seat) / 2
-            let outerPoint = SIMD3(center.x, center.y, z) + radial * (radius - slope * z)
+            let outside = try XCTUnwrap(sides.last?.ordinal), inside = try XCTUnwrap(sides.first?.ordinal)
+            let z = (open + seat) / 2, outerPoint = SIMD3(center.x, center.y, z) + radial * (radius - slope * z)
             let innerPoint = outerPoint - exteriorNormal * wall
             // The viewport's faceted picks approximate the exact conical surfaces.
             checkSpan(try await service.wallThickness(of: result.scene.solid, faceKey: "", meshOrdinal: outside,
@@ -317,30 +276,22 @@ final class SolidEditingTests: XCTestCase {
         }
 
         let upper = try await checkPreview(openAtTop: true)
-        document.changeCommand { $0.shellFloorThickness = "24 mm" }
-        await waitForWorker(document)
-        XCTAssertEqual(document.inputIssue?.fields, [.floorThickness])
-        XCTAssertFalse(document.canApplyPreview)
+        await document.changeAndWait { $0.shellFloorThickness = "24 mm" }
+        XCTAssertEqual(document.inputIssue?.fields, [.floorThickness]); XCTAssertFalse(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === upper.scene.solid)
         XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), height - floor, accuracy: 1e-8)
-        document.changeCommand { $0.shellFloorThickness = "4 mm" }
-        await waitForWorker(document)
+        await document.changeAndWait { $0.shellFloorThickness = "4 mm" }
         document.setShellOpening(bottom)
         await waitForWorker(document)
 
         let lower = try await checkPreview(openAtTop: false)
         document.lookAtShellOpening(animated: false)
         XCTAssertEqual(simd_distance(SIMD3<Double>(document.camera.eyeDirection), -up), 0, accuracy: 1e-6)
-        document.changeCommand { $0.amount = "18 mm" }
-        await waitForWorker(document)
-        XCTAssertEqual(document.inputIssue?.fields, [.amount])
-        XCTAssertFalse(document.canApplyPreview)
+        await document.changeAndWait { $0.amount = "18 mm" }
+        XCTAssertEqual(document.inputIssue?.fields, [.amount]); XCTAssertFalse(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === lower.scene.solid)
         XCTAssertEqual(document.part.package.manifest, authored)
-        document.changeCommand { $0.amount = "2.5 mm" }
-        await waitForWorker(document)
-        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
-        document.applyPreview()
+        await document.changeAndApply { $0.amount = "2.5 mm" }
         let applied = try XCTUnwrap(document.selectedRecord)
         XCTAssertEqual(applied.inputs, [.target(stock.version), .face(stock.version, bottom)])
         XCTAssertEqual(document.part.active[stock.id], BodyVersion(stock.id, applied.id))
@@ -348,13 +299,9 @@ final class SolidEditingTests: XCTestCase {
 
     @MainActor
     func testRoundedTaperedShellKeepsExactCornersAndItsFloorDrainThroughReplay() async throws {
-        let service = geometry
-        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
-        let frame = SketchFrame(.xy)
-        let up = SIMD3<Double>(0, 0, 1)
-        let width = 56.0, depth = 38.0, height = 18.0
-        let radius = 7.5, angle = 8 * Double.pi / 180
-        let wall = 2.0, floor = 3.5
+        let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
+        let up = SIMD3<Double>(0, 0, 1), width = 56.0, depth = 38.0, height = 18.0
+        let radius = 7.5, angle = 8 * Double.pi / 180, wall = 2.0, floor = 3.5
         func parameters(radius: Double, degrees: Double) throws -> [DocumentParameter] {
             try [.init(name: "corner_radius", kind: .length, formula: .init("\(radius) mm", unit: .mm)),
                  .init(name: "enclosure_taper", kind: .angle, formula: .init("\(degrees) deg", unit: .mm))]
@@ -381,19 +328,16 @@ final class SolidEditingTests: XCTestCase {
                                 expressions: [.init(field: .amount, formula: .init("enclosure_taper", unit: .mm))])
         try await append(draft, to: history)
 
-        let document = SceneDocument(geometry: service, recoveryRoot: try temporaryFolder())
+        let document = try makeDocument(geometry: service)
         defer { document.cancelOperations() }
         await document.openCopy(history.current.package).value
-        let stock = try XCTUnwrap(document.part.bodies.first)
-        let authored = document.part.package.manifest
+        let stock = try XCTUnwrap(document.part.bodies.first), authored = document.part.package.manifest
         let top = try await stock.planarFace(normal: up, offset: height, geometry: service)
         let bottom = try await stock.planarFace(normal: -up, offset: 0, geometry: service)
-        document.select(.init(kind: .face, version: stock.version, key: top), additive: false,
-                        generation: document.viewportGeneration)
+        document.selectFace(stock, key: top)
         document.beginCommand(.shell)
-        for _ in 0..<250 where document.isCheckingShellOpenings { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertFalse(document.isCheckingShellOpenings)
-        XCTAssertNil(document.shellOpeningIssue)
+        try await waitUntil(iterations: 500) { !document.isCheckingShellOpenings }
+        XCTAssertFalse(document.isCheckingShellOpenings); XCTAssertNil(document.shellOpeningIssue)
         XCTAssertEqual(document.command?.shellOpening, top)
         XCTAssertEqual(Set(document.shellOpeningChoices(for: stock.version).map(\.key)), [top, bottom])
         XCTAssertEqual(try XCTUnwrap(document.shellDepths?.stock), height, accuracy: 1e-8)
@@ -407,8 +351,7 @@ final class SolidEditingTests: XCTestCase {
         await waitForWorker(document)
 
         func area(at z: Double, radius: Double, taper: Double, thickness: Double = 0) -> Double {
-            let inset = z * tan(taper) + thickness / cos(taper)
-            let corner = radius - inset
+            let inset = z * tan(taper) + thickness / cos(taper), corner = radius - inset
             return (width - 2 * inset) * (depth - 2 * inset) - (4 - Double.pi) * corner * corner
         }
         func volume(from a: Double, to b: Double, radius: Double, taper: Double, thickness: Double = 0) -> Double {
@@ -428,8 +371,7 @@ final class SolidEditingTests: XCTestCase {
             let cavity = volume(from: start, to: end, radius: radius, taper: taper, thickness: wall)
             XCTAssertEqual(stock.scene.properties.volume, full, accuracy: 1e-6)
             XCTAssertEqual(properties.volume, full - cavity, accuracy: 1e-6)
-            let mouth = end == height ? height : 0
-            let mesh = result.scene.mesh
+            let mouth = end == height ? height : 0, mesh = result.scene.mesh
             let cornerCenter = SIMD3(radius, radius, mouth)
             let edgeRadii = mesh.circularEdges.filter { simd_distance(mesh.worldPoint($0.center), cornerCenter) < 1e-7 }
                 .map(\.radius).sorted()
@@ -443,8 +385,7 @@ final class SolidEditingTests: XCTestCase {
         try checkShell(topPreview, stock: stock, start: floor, end: height, radius: radius, taper: angle)
         XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), height - floor, accuracy: 1e-8)
 
-        let radial = simd_normalize(SIMD3<Double>(-1, -1, 0))
-        let normal = radial * cos(angle) + up * sin(angle)
+        let radial = simd_normalize(SIMD3<Double>(-1, -1, 0)), normal = radial * cos(angle) + up * sin(angle)
         let sample = (height + floor) / 2
         let outsidePoint = SIMD3(radius, radius, sample) + radial * (radius - sample * tan(angle))
         let insidePoint = outsidePoint - normal * wall
@@ -465,15 +406,12 @@ final class SolidEditingTests: XCTestCase {
             XCTAssertEqual(simd_distance(span.secondPoint, end), 0, accuracy: 1e-7)
         }
 
-        document.changeCommand { $0.amount = "5.2 mm" }
-        await waitForWorker(document)
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.amount])
+        await document.changeAndWait { $0.amount = "5.2 mm" }
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.amount])
         XCTAssertTrue(document.previewBodies.first?.scene.solid === topPreview.scene.solid)
         XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), height - floor, accuracy: 1e-8)
         XCTAssertEqual(document.part.package.manifest, authored)
-        document.changeCommand { $0.amount = "2 mm" }
-        await waitForWorker(document)
+        await document.changeAndWait { $0.amount = "2 mm" }
         document.setShellOpening(bottom)
         await waitForWorker(document)
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
@@ -580,8 +518,7 @@ final class SolidEditingTests: XCTestCase {
         let start = try XCTUnwrap(caps.start), end = try XCTUnwrap(caps.end), baseline = document.part.package.manifest
         document.selectBody(stock.id)
         document.beginCommand(.shell)
-        XCTAssertEqual(document.command?.shellOpening, end)
-        XCTAssertTrue(document.canLookAtShellOpening)
+        XCTAssertEqual(document.command?.shellOpening, end); XCTAssertTrue(document.canLookAtShellOpening)
         document.lookAtShellOpening(animated: false)
         XCTAssertEqual(document.camera.standardOrientation, .top)
         XCTAssertEqual(document.camera.center, SIMD3(30, 20, 10))
@@ -590,8 +527,7 @@ final class SolidEditingTests: XCTestCase {
         let first = try document.firstPreviewBody()
         XCTAssertEqual(first.scene.properties.volume, 11_712, accuracy: 1e-6)
         document.toggleModelPlaneFacePicking()
-        XCTAssertTrue(document.isPickingModelPlaneFace)
-        XCTAssertFalse(document.canPreviewCommand)
+        XCTAssertTrue(document.isPickingModelPlaneFace); XCTAssertFalse(document.canPreviewCommand)
         XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version])
         let pick = SceneDocument.Pick(kind: .face, version: stock.version, key: start)
         document.selectCurrent(pick)
@@ -600,8 +536,7 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         let switched = try document.firstPreviewBody()
         await document.changeAndWait { $0.amount = "20 mm"; $0.shellOpening = end }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.amount])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.amount])
         XCTAssertTrue(document.previewBodies.first?.scene.solid === switched.scene.solid)
         document.lookAtShellOpening(animated: false)
         XCTAssertEqual(document.camera.standardOrientation, .bottom, "Face the opening shown by the previous preview.")
@@ -639,15 +574,13 @@ final class SolidEditingTests: XCTestCase {
         let preview = try document.firstPreviewBody()
         XCTAssertEqual(preview.scene.properties.volume, 5_952, accuracy: 1e-6)
         await document.changeAndWait { $0.shellFloorThickness = "12 mm" }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.floorThickness])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.floorThickness])
         XCTAssertTrue(document.previewBodies.first?.scene.solid === preview.scene.solid)
         await document.changeAndAssertPreview { $0.setIndependentShellFloor(false, unit: .mm) }
         XCTAssertEqual(try document.firstPreviewBody().scene.properties.volume, 4_440, accuracy: 1e-6)
         await document.changeAndApply { $0.setIndependentShellFloor(true, unit: .mm); $0.shellFloorThickness = "4 mm" }
         let record = try XCTUnwrap(document.selectedRecord), draft = try XCTUnwrap(document.modelDraft(for: record))
-        XCTAssertEqual(draft.shellOpening, opening)
-        XCTAssertTrue(draft.hasIndependentShellFloor)
+        XCTAssertEqual(draft.shellOpening, opening); XCTAssertTrue(draft.hasIndependentShellFloor)
         XCTAssertEqual(try draft.dimensionValue(.amount, unit: .mm), 2)
         XCTAssertEqual(try draft.dimensionValue(.floorThickness, unit: .mm), 4)
         XCTAssertEqual(try document.firstBody().id, stock.id)
@@ -675,12 +608,10 @@ final class SolidEditingTests: XCTestCase {
             $0.setHoleSeedPlacement(.pitchCircle, unit: .mm)
         }
         var command = try XCTUnwrap(document.command)
-        XCTAssertTrue(command.usesPitchCircle)
-        XCTAssertEqual(try command.hole?.pitchCircle(unit: .mm).diameter, 24)
+        XCTAssertTrue(command.usesPitchCircle); XCTAssertEqual(try command.hole?.pitchCircle(unit: .mm).diameter, 24)
         XCTAssertEqual(try command.hole?.pitchCircle(unit: .mm).seedAngle, 0)
         let initialGuide = try XCTUnwrap(command.holePlacementGuide(unit: .mm))
-        XCTAssertEqual(initialGuide.centers.first, Point2(32, 15))
-        XCTAssertEqual(initialGuide.centers.count, 4)
+        XCTAssertEqual(initialGuide.centers.first, Point2(32, 15)); XCTAssertEqual(initialGuide.centers.count, 4)
         try command.placeHole(at: SIMD3(28, 21, 10), unit: .mm)
         let pickedPitch = try XCTUnwrap(command.hole?.pitchCircle(unit: .mm))
         XCTAssertEqual(pickedPitch.diameter, 20, accuracy: 1e-8)
@@ -692,8 +623,7 @@ final class SolidEditingTests: XCTestCase {
         await document.previewAndAssert()
         let valid = try document.firstPreviewBody()
         await document.changeAndWait { $0.hole?.pitchDiameter = "0 mm" }
-        XCTAssertEqual(document.inputIssue?.fields, [.pitchDiameter])
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.pitchDiameter]); XCTAssertFalse(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === valid.scene.solid)
         await document.changeAndApply { $0.hole?.pitchDiameter = "20 mm"; $0.hole?.seedAngle = "90 deg" }
         let feature = try XCTUnwrap(document.selectedRecord), edited = try XCTUnwrap(document.modelDraft(for: feature))
@@ -768,17 +698,14 @@ final class SolidEditingTests: XCTestCase {
             try assertSeed(command, at: initialSeed)
             if temporaryPattern == .rectangular { document.toggleHolePatternPosition(corner) }
             let temporary = try XCTUnwrap(document.command).feature(unit: .mm)
-            guard case .hole(let parameters) = temporary.parameters else {
-                return XCTFail("Expected the temporary Hole output.")
-            }
+            guard case .hole(let parameters) = temporary.parameters else { return XCTFail("Expected the temporary Hole output.") }
             XCTAssertNil(parameters.pitchCircle)
             XCTAssertFalse(temporary.expressions.contains { $0.field == .pitchDiameter || $0.field == .seedAngle })
             if temporaryPattern == .rectangular {
                 guard case .rectangular? = parameters.pattern else { return XCTFail("Expected the rectangular pattern.") }
                 XCTAssertEqual(parameters.omittedPositions, [corner])
             } else {
-                XCTAssertNil(parameters.pattern)
-                XCTAssertTrue(parameters.omittedPositions.isEmpty)
+                XCTAssertNil(parameters.pattern); XCTAssertTrue(parameters.omittedPositions.isEmpty)
             }
 
             switchPattern(.circular, in: document)
@@ -807,8 +734,7 @@ final class SolidEditingTests: XCTestCase {
         guard case .hole(let concentric) = concentricFeature.parameters else {
             return XCTFail("Expected an authored circular pattern at the orbit center.")
         }
-        XCTAssertNil(concentric.pitchCircle)
-        XCTAssertEqual(concentric.center, orbit)
+        XCTAssertNil(concentric.pitchCircle); XCTAssertEqual(concentric.center, orbit)
         XCTAssertFalse(concentricFeature.expressions.contains { $0.field == .pitchDiameter || $0.field == .seedAngle })
 
         var invalidDestination = try XCTUnwrap(document.command)
@@ -826,8 +752,7 @@ final class SolidEditingTests: XCTestCase {
         try assertSeed(smallMove, at: adjustedSeed)
 
         await document.applyAndWait()
-        let hole = try XCTUnwrap(document.selectedRecord)
-        let original = try document.firstBody()
+        let hole = try XCTUnwrap(document.selectedRecord), original = try document.firstBody()
         XCTAssertEqual(original.id, stock.id)
         func assertPitchExpressions(in part: PartEvaluation) throws {
             let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == hole.id })
@@ -851,8 +776,7 @@ final class SolidEditingTests: XCTestCase {
         let rims = mesh.circularEdges.filter { abs($0.radius - 2) < 1e-7 && abs(mesh.worldPoint($0.center).z - 10) < 1e-7 }
         XCTAssertEqual(rims.count, 4)
         for position in 0..<4 {
-            let angle = -.pi / 6 + Double(position) * .pi / 2
-            let expected = orbit + 14 * Point2(cos(angle), sin(angle))
+            let angle = -.pi / 6 + Double(position) * .pi / 2, expected = orbit + 14 * Point2(cos(angle), sin(angle))
             XCTAssertTrue(rims.contains { simd_distance(mesh.worldPoint($0.center), SIMD3(expected.x, expected.y, 10)) < 1e-7 })
         }
 
@@ -896,8 +820,7 @@ final class SolidEditingTests: XCTestCase {
             XCTAssertEqual(command.patternKind, kind, file: file, line: line)
             XCTAssertEqual(command.hole?.omittedPositions, omissions, file: file, line: line)
             XCTAssertEqual(document.currentHolePatternCuts?.omitted, indices, file: file, line: line)
-            let body = try document.firstPreviewBody(file: file, line: line)
-            let boreVolume = 76 * Double.pi
+            let body = try document.firstPreviewBody(file: file, line: line), boreVolume = 76 * Double.pi
             XCTAssertEqual(body.id, stock.id, file: file, line: line)
             XCTAssertEqual(body.scene.properties.volume, stock.scene.properties.volume - Double(cuts) * boreVolume,
                            accuracy: 1e-6, file: file, line: line)
@@ -943,8 +866,7 @@ final class SolidEditingTests: XCTestCase {
         func checkSaved(_ part: PartEvaluation) throws {
             guard case .hole(let saved)? = part.package.manifest.features.first(where: { $0.id == hole.id })?.parameters,
                   case .circular(let orbit)? = saved.pattern else { return XCTFail("Expected the applied circular Hole.") }
-            XCTAssertEqual(orbit.count, 4)
-            XCTAssertEqual(saved.omittedPositions, [active])
+            XCTAssertEqual(orbit.count, 4); XCTAssertEqual(saved.omittedPositions, [active])
             XCTAssertEqual(part.patternCutDiagnostics[hole.id]?.omittedPositions, [4])
             let body = try XCTUnwrap(part.bodies.first)
             XCTAssertEqual(body.version, BodyVersion(stock.id, hole.id))
@@ -965,8 +887,7 @@ final class SolidEditingTests: XCTestCase {
         let (history, stock, _) = try await makeStockHistory(thickness: 10)
         let top = try await stock.topFace(at: 10, geometry: geometry)
         let document = try await openDocument(copyOf: history.current.package, assertNoError: false)
-        let baseline = document.part.package.manifest
-        let seed = SIMD3<Double>(32, 15, 10)
+        let baseline = document.part.package.manifest, seed = SIMD3<Double>(32, 15, 10)
         func pick(_ location: SIMD3<Double>) async throws {
             document.selectCurrent(.init(kind: .face, version: stock.version, key: top.key, location: location))
             try await waitUntil { !document.isPlacingHolePoint && !document.isWorking }
@@ -983,11 +904,9 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected the circular hole preview.")
         let circle = try document.firstPreviewBody()
         document.toggleHolePatternPick(.center)
-        XCTAssertNil(document.preview)
-        XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version])
+        XCTAssertNil(document.preview); XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version])
         try await pick(SIMD3(55, 15, 10))
-        XCTAssertNil(document.holePatternPick)
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertNil(document.holePatternPick); XCTAssertFalse(document.canApplyPreview)
         XCTAssertEqual(document.inputIssue?.fields, [.pitchDiameter, .seedAngle])
         XCTAssertTrue(document.previewBodies.first?.scene.solid === circle.scene.solid)
         document.applyPreview()
@@ -1004,11 +923,9 @@ final class SolidEditingTests: XCTestCase {
         document.toggleHolePatternPick(.columnStep)
         try await pick(seed)
         XCTAssertEqual(document.holePatternPick, .columnStep)
-        XCTAssertEqual(document.inputIssue?.fields, [.columnSpacing])
-        XCTAssertNil(document.preview)
+        XCTAssertEqual(document.inputIssue?.fields, [.columnSpacing]); XCTAssertNil(document.preview)
         document.cancelCommand()
-        XCTAssertNil(document.holePatternPick)
-        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertNil(document.holePatternPick); XCTAssertTrue(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === grid.scene.solid)
 
         document.toggleHolePatternPick(.rowStep)
@@ -1037,8 +954,7 @@ final class SolidEditingTests: XCTestCase {
         await document.previewAndAssert()
         let twoSections = try document.firstPreviewBody()
         document.addLoftSection()
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertFalse(document.canOrderLoftSectionsByPlane)
+        XCTAssertFalse(document.canApplyPreview); XCTAssertFalse(document.canOrderLoftSectionsByPlane)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === twoSections.scene.solid)
         document.setLoftProfile(sketches[0].id, at: 1)
         XCTAssertNil(document.command?.editingProfile)
@@ -1050,8 +966,7 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(threeSections.scene.properties.volume, 1720 * .pi, accuracy: 1e-6)
         document.moveLoftSection(1, by: -1)
         await document.waitUntilIdle()
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.profile])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.profile])
         XCTAssertEqual(document.inputIssue?.subshapeKey, sketches[2].id.description)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === threeSections.scene.solid)
         XCTAssertEqual(document.loftPlanePositions(in: try XCTUnwrap(document.command)), [0, -15, 15])
@@ -1098,8 +1013,7 @@ final class SolidEditingTests: XCTestCase {
         let tube = try document.firstPreviewBody(), routeLength = 38 + 5 * Double.pi, sectionArea = 12 * Double.pi
         XCTAssertEqual(tube.scene.properties.volume, routeLength * sectionArea, accuracy: 1e-6)
         await document.changeAndWait { $0.amount = "4 mm" }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.amount])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.amount])
         XCTAssertTrue(document.previewBodies.first?.scene.solid === tube.scene.solid)
         await document.changeAndAssertPreview { $0.amount = "2 mm" }
         let finalPreview = try document.firstPreviewBody()
@@ -1150,10 +1064,8 @@ final class SolidEditingTests: XCTestCase {
         document.beginCommand(.sweep)
         let command = try XCTUnwrap(document.command), resultVersion = BodyVersion(plate.id, command.id)
         let inputs: [FeatureInput] = [.profile(section.id), .profile(path.id), .target(plate.version)]
-        XCTAssertEqual(command.mode, .newBody)
-        XCTAssertEqual(command.profile, section.id)
-        XCTAssertEqual(command.sweep.pathSketch, path.id)
-        XCTAssertEqual(command.sweep.pathEntities, [routeID])
+        XCTAssertEqual(command.mode, .newBody); XCTAssertEqual(command.profile, section.id)
+        XCTAssertEqual(command.sweep.pathSketch, path.id); XCTAssertEqual(command.sweep.pathEntities, [routeID])
         document.changeCommand { $0.mode = .cut }
         document.setCommandBody(plate.version, for: .target)
         await document.previewAndAssert()
@@ -1163,8 +1075,7 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertNil(document.previewAddedVolume)
         document.setCommandBody(separate.version, for: .target)
         await document.waitUntilIdle()
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertNotNil(document.error)
+        XCTAssertFalse(document.canApplyPreview); XCTAssertNotNil(document.error)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === cut.scene.solid)
         XCTAssertEqual(document.part.package.manifest, baseline)
         document.setCommandBody(plate.version, for: .target)
@@ -1203,8 +1114,7 @@ final class SolidEditingTests: XCTestCase {
         try await reopenSaved(document, in: root, named: "Routed Plate.maccad")
         try await check(.cut, volume: 36_000 - revisedDelta)
         document.editFeature(command.id)
-        XCTAssertEqual(document.command?.mode, .cut)
-        XCTAssertEqual(document.command?.target, plate.version)
+        XCTAssertEqual(document.command?.mode, .cut); XCTAssertEqual(document.command?.target, plate.version)
         XCTAssertEqual(document.command?.sweep.pathEntities, [routeID])
         await document.previewCommand { $0.mode = .join }
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
@@ -1314,18 +1224,15 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(document.midplane?.focus, .second)
         document.setMidplaneFace(side, for: .second)
         await document.waitUntilIdle()
-        XCTAssertNil(document.viewportMidplane)
-        XCTAssertNotNil(document.error)
+        XCTAssertNil(document.viewportMidplane); XCTAssertNotNil(document.error)
         document.setMidplaneFace(end, for: .second)
         await document.waitUntilIdle()
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.viewportSubshapePicks.count, 2)
+        XCTAssertNil(document.error); XCTAssertEqual(document.viewportSubshapePicks.count, 2)
         XCTAssertEqual(try XCTUnwrap(document.midplane?.spacing), 10, accuracy: 1e-8)
         XCTAssertEqual(try XCTUnwrap(document.viewportMidplane).frame.origin.z, 5, accuracy: 1e-8)
         let supports: [FeatureInput] = [.face(stock.version, start), .face(stock.version, end)]
         document.openMidplaneSketch()
-        XCTAssertEqual(document.sketch?.supports, supports)
-        XCTAssertNil(document.sketch?.supportOutline)
+        XCTAssertEqual(document.sketch?.supports, supports); XCTAssertNil(document.sketch?.supportOutline)
         document.editSketch { $0.entities.append(SketchEntity(.circle(center: .zero, radius: 2))) }
         await document.finishSketchAndWait()
         XCTAssertEqual(document.selectedRecord?.inputs, supports)
@@ -1362,8 +1269,7 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(validGuide.frame.xDirection.z, 1 / sqrt(5.0), accuracy: 1e-8)
         document.selectVertexPlanePoint(origin, generation: document.viewportGeneration)
         await document.waitUntilIdle()
-        XCTAssertEqual(document.vertexPlane?.focus, .planeSide)
-        XCTAssertNotNil(document.error)
+        XCTAssertEqual(document.vertexPlane?.focus, .planeSide); XCTAssertNotNil(document.error)
         XCTAssertEqual(document.viewportVertexPlane, validGuide)
         document.openVertexPlaneSketch()
         XCTAssertNil(document.sketch)
@@ -1393,8 +1299,7 @@ final class SolidEditingTests: XCTestCase {
         let face = SceneDocument.Pick(kind: .face, version: stock.version, key: top)
         document.selectAngledPlaneSupport(face, generation: document.viewportGeneration)
         await document.waitUntilIdle()
-        XCTAssertEqual(document.angledPlane?.picking, .edge)
-        XCTAssertEqual(document.angledPlaneEdgeKeys.count, 4)
+        XCTAssertEqual(document.angledPlane?.picking, .edge); XCTAssertEqual(document.angledPlaneEdgeKeys.count, 4)
         let edge = try XCTUnwrap(document.angledPlaneEdgeKeys.sorted().first)
         let hinge = SceneDocument.Pick(kind: .edge, version: stock.version, key: edge)
         document.selectAngledPlaneSupport(hinge, generation: document.viewportGeneration)
@@ -1409,15 +1314,13 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(adjusted.frame.normal.z, cos(.pi / 6), accuracy: 1e-8)
         XCTAssertTrue(document.angledPlane?.angle.formula?.text.hasPrefix("tilt + ") == true)
         document.scrubSketchSupport(.planeAngle, to: 181 * .pi / 180, gesture: gesture)
-        XCTAssertNotNil(document.angledPlane?.angleIssue)
-        XCTAssertEqual(document.viewportAngledPlane, adjusted)
+        XCTAssertNotNil(document.angledPlane?.angleIssue); XCTAssertEqual(document.viewportAngledPlane, adjusted)
         document.scrubSketchSupport(.planeAngle, to: -.pi / 4, gesture: gesture)
         XCTAssertNil(document.angledPlane?.angleIssue)
         XCTAssertEqual(document.angledPlane?.angle.formula?.text, "tilt")
         XCTAssertEqual(document.viewportAngledPlane, valid)
         document.setAngledPlaneAngle("181 deg")
-        XCTAssertNotNil(document.angledPlane?.angleIssue)
-        XCTAssertEqual(document.viewportAngledPlane, valid)
+        XCTAssertNotNil(document.angledPlane?.angleIssue); XCTAssertEqual(document.viewportAngledPlane, valid)
         document.openAngledPlaneSketch()
         XCTAssertNil(document.sketch)
         document.setAngledPlaneAngle("tilt")
@@ -1464,8 +1367,7 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(pick(tangentPoint)?.kind, .face)
         XCTAssertEqual(pick(tangentPoint, tangents: true)?.kind, .edge)
         XCTAssertEqual(pick(tangentPoint, kind: .edge)?.key, mesh.edgeReferences[join.key])
-        XCTAssertEqual(pick(seamPoint)?.kind, .face)
-        XCTAssertNil(pick(seamPoint, kind: .edge, tangents: true))
+        XCTAssertEqual(pick(seamPoint)?.kind, .face); XCTAssertNil(pick(seamPoint, kind: .edge, tangents: true))
         XCTAssertEqual(pick(SIMD3(0, 1.9, 3.52), kind: .edge)?.kind, .edge)
     }
 
@@ -1500,8 +1402,7 @@ final class SolidEditingTests: XCTestCase {
         }
         let holeIndex = try XCTUnwrap(history.current.package.manifest.features.firstIndex { $0.id == drill.id })
         func drillBody(_ part: PartEvaluation, count: Int, depth: Double = 8) throws -> EvaluatedBody {
-            XCTAssertEqual(part.active, [stock.id: version])
-            XCTAssertEqual(part.states[drill.id], .valid)
+            XCTAssertEqual(part.active, [stock.id: version]); XCTAssertEqual(part.states[drill.id], .valid)
             let result = try XCTUnwrap(part.versions[version])
             XCTAssertEqual(result.scene.properties.solidCount, 1)
             let removed = Double(count) * .pi * (50 + 9 * (depth - 2))
@@ -1557,8 +1458,7 @@ final class SolidEditingTests: XCTestCase {
         let reopened = try await roundTrip(history, named: "Irregular Counterbores.maccad")
         try await check(reopened, count: 1, centerX: 34)
         let saved = reopened.package.manifest.features[holeIndex]
-        XCTAssertEqual(saved.inputs, drill.inputs)
-        XCTAssertEqual(saved.parameters, try parameters([second]))
+        XCTAssertEqual(saved.inputs, drill.inputs); XCTAssertEqual(saved.parameters, try parameters([second]))
         for invalidCenter in [CADID(), unused.id] {
             var invalid = history.current.package
             invalid.manifest.features[holeIndex].parameters = try parameters([second, invalidCenter])
@@ -1566,8 +1466,7 @@ final class SolidEditingTests: XCTestCase {
                 _ = try await history.prepare(invalid, editing: drill.id)
                 XCTFail("Expected an unavailable sketch center to block the hole.")
             } catch let failure as GeometryFailure {
-                XCTAssertEqual(failure.kind, .reference)
-                XCTAssertEqual(failure.fields, [.profile])
+                XCTAssertEqual(failure.kind, .reference); XCTAssertEqual(failure.fields, [.profile])
                 XCTAssertEqual(failure.inputIndex, 1)
                 XCTAssertEqual(failure.affectedSketchEntities, [invalidCenter.description])
                 XCTAssertEqual(failure.blockingReference?.featureID, layout.id)
@@ -1577,10 +1476,8 @@ final class SolidEditingTests: XCTestCase {
         offFace.manifest.setParameters(try [layoutX(70)])
         let invalidMove = try await history.prepare(offFace)
         let failure = try XCTUnwrap(invalidMove.result.geometryFailures[drill.id])
-        XCTAssertEqual(failure.kind, .invalidInput)
-        XCTAssertEqual(failure.fields, [.profile])
-        XCTAssertEqual(failure.inputIndex, 0)
-        XCTAssertEqual(failure.affectedSketchEntities, [second.description])
+        XCTAssertEqual(failure.kind, .invalidInput); XCTAssertEqual(failure.fields, [.profile])
+        XCTAssertEqual(failure.inputIndex, 0); XCTAssertEqual(failure.affectedSketchEntities, [second.description])
         try await check(history.current, count: 1, centerX: 34)
     }
 
@@ -1624,8 +1521,7 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(working.confirmation?.downstreamProblems.map(\.id), [drilled.id])
         working.keepChange()
         XCTAssertEqual(working.command?.id, drilled.id)
-        XCTAssertEqual(working.inputIssue?.subshapeKey, broken.id.description)
-        XCTAssertNil(working.preview)
+        XCTAssertEqual(working.inputIssue?.subshapeKey, broken.id.description); XCTAssertNil(working.preview)
 
         for missing in [false, true] {
             var package = history.current.package
@@ -1669,10 +1565,8 @@ final class SolidEditingTests: XCTestCase {
             let record = try XCTUnwrap(reopened.part.package.manifest.features.first { $0.id == drilled.id })
             XCTAssertEqual(record.inputs, drilled.inputs)
             guard case .hole(let restored) = record.parameters else { return XCTFail("Expected a Hole feature.") }
-            XCTAssertEqual(restored.sketchCenters, repaired)
-            XCTAssertEqual(restored.diameter, parameters.diameter)
-            XCTAssertEqual(restored.depth, parameters.depth)
-            XCTAssertEqual(restored.entrance, parameters.entrance)
+            XCTAssertEqual(restored.sketchCenters, repaired); XCTAssertEqual(restored.diameter, parameters.diameter)
+            XCTAssertEqual(restored.depth, parameters.depth); XCTAssertEqual(restored.entrance, parameters.entrance)
             let body = try bodyFor(drilled.id, in: reopened.part)
             XCTAssertEqual(body.version, original.version)
             XCTAssertEqual(try unaffected.map { try rimKey(in: body, at: $0) }, oldRims)
@@ -1752,11 +1646,8 @@ final class SolidEditingTests: XCTestCase {
 
     @MainActor
     func testShellOfAnOffsetRectangularLoftRebuildsAlongTheSlopesAndKeepsItsFloorReferences() async throws {
-        let service = geometry
-        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
-        let frame = SketchFrame(.xy)
-        let up = SIMD3<Double>(0, 0, 1)
-        let height = 20.0, thickness = 2.0
+        let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
+        let up = SIMD3<Double>(0, 0, 1), height = 20.0, thickness = 2.0
         let widthFormula = try ParameterFormula("outlet_width", unit: .mm)
         let floorFormula = try ParameterFormula("floor_depth", unit: .mm)
         func parameters(width: Int, floor: Int) throws -> [DocumentParameter] {
@@ -1864,15 +1755,10 @@ final class SolidEditingTests: XCTestCase {
 
     @MainActor
     func testShellOfACoaxialLoftKeepsTheMovedFloorAndDrainThroughNamedEdits() async throws {
-        let service = geometry
-        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
-        let frame = SketchFrame(.xy)
-        let center = Point2(7, 4)
-        let radius = 20.0, wall = 2.5
-        let angle = 0.37
-        let rotation = simd_quatd(angle: angle, axis: SIMD3(0, 1, 0))
-        let translation = SIMD3<Double>(70, -25, 12)
-        let up = rotation.act(SIMD3(0, 0, 1))
+        let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
+        let center = Point2(7, 4), radius = 20.0, wall = 2.5
+        let angle = 0.37, rotation = simd_quatd(angle: angle, axis: SIMD3(0, 1, 0))
+        let translation = SIMD3<Double>(70, -25, 12), up = rotation.act(SIMD3(0, 0, 1))
         func world(_ point: SIMD3<Double>) -> SIMD3<Double> { rotation.act(point) + translation }
         func values(_ outlet: Double, _ depth: Double, _ floor: Double) throws -> [DocumentParameter] {
             try [("outlet_radius", outlet), ("transition_depth", depth), ("floor_depth", floor)].map { name, value in
@@ -1951,8 +1837,7 @@ final class SolidEditingTests: XCTestCase {
             let (area, _) = try await service.measure(result.scene.solid, key: floorKey, kind: .area)
             XCTAssertEqual(area, .pi * pow(boreRadius(at: floor, outlet: outlet, depth: depth), 2), accuracy: 1e-7)
 
-            let mouth = world(SIMD3(center.x, center.y, depth))
-            let mesh = result.scene.mesh
+            let mouth = world(SIMD3(center.x, center.y, depth)), mesh = result.scene.mesh
             let radii = mesh.circularEdges.filter { simd_distance(mesh.worldPoint($0.center), mouth) < 1e-7 }
                 .map(\.radius).sorted()
             XCTAssertEqual(radii.count, 2)
@@ -2016,8 +1901,7 @@ final class SolidEditingTests: XCTestCase {
         assertSolid(result.scene.properties, volume: 20 * 14 * 8 - 18 * 12 * 6, volumeAccuracy: 1e-5)
         let inside = try await result.planarFace(normal: SIMD3(0, 0, -1), offset: -7, geometry: geometry)
         try await editFeature(shell.id, in: history) { $0.parameters = .shell(try .init(thickness: 2, method: .sealedInward)) }
-        let reopened = try await roundTrip(history, named: "Closed shell.maccad")
-        let body = try firstBody(in: reopened)
+        let reopened = try await roundTrip(history, named: "Closed shell.maccad"), body = try firstBody(in: reopened)
         let ceiling = try await geometry.plane(ofFace: inside, on: body.scene.solid)
         XCTAssertEqual(ceiling.origin.z, 6, accuracy: 1e-6)
         let doc = try await openDocument(copyOf: reopened.package)
@@ -2038,8 +1922,7 @@ final class SolidEditingTests: XCTestCase {
     }
 
     @MainActor func testOutwardShellKeepsCavityWhenTheWallExceedsStockVolume() async throws {
-        let history = makeHistory()
-        let sketch = Feature.sketch(try SketchDraft.rectangle(.zero, Point2(20, 14)))
+        let history = makeHistory(), sketch = Feature.sketch(try SketchDraft.rectangle(.zero, Point2(20, 14)))
         try await append([sketch, .extrude(sketch.id, distance: 8)], to: history)
         let stock = try firstBody(in: history)
         var command = ModelCommand(kind: .shell, target: stock.version, amount: "5")
@@ -2055,8 +1938,7 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(cup.scene.properties.maximum.z, 8, accuracy: 1e-6)
         let floor = try await cup.planarFace(normal: SIMD3(0, 0, 1), offset: 0, geometry: geometry)
         try await editFeature(shell.id, in: history) { $0.parameters = .shell(try .init(thickness: 2, method: .outward)) }
-        let reopened = try await roundTrip(history, named: "Outside cup.maccad")
-        let result = try firstBody(in: reopened)
+        let reopened = try await roundTrip(history, named: "Outside cup.maccad"), result = try firstBody(in: reopened)
         let plane = try await geometry.plane(ofFace: floor, on: result.scene.solid)
         XCTAssertEqual(plane.origin.z, 0, accuracy: 1e-6)
         assertSolid(result.scene.properties, volume: 24 * 18 * 10 - 20 * 14 * 8, volumeAccuracy: 1e-5)
@@ -2082,8 +1964,7 @@ final class SolidEditingTests: XCTestCase {
                                             SketchEntity(.line(Point2(0, -6), Point2(8, -6)))])
         let turned = try await service.revolve(profile, frame: SketchFrame(.xy), axis: (.zero, Point2(0, 12)),
                                                angle: 2 * .pi, mode: .newBody, outputs: [])
-        let stock = try XCTUnwrap(turned.first?.solid)
-        let mesh = try await service.scene(for: stock).mesh
+        let stock = try XCTUnwrap(turned.first?.solid), mesh = try await service.scene(for: stock).mesh
         let rims = mesh.planarFaceKeys.compactMap { mesh.faceReferences[$0] }
         let skin = try XCTUnwrap(mesh.sphericalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
         let seed = CADID()
@@ -2098,8 +1979,7 @@ final class SolidEditingTests: XCTestCase {
             XCTAssertEqual(scene.properties.maximum.y, 6, accuracy: 1e-6)
             XCTAssertEqual(Set(scene.mesh.planarFaceKeys.compactMap { scene.mesh.faceReferences[$0] }), Set(rims))
             let surfaces = Set(scene.mesh.sphericalFaceKeys.compactMap { scene.mesh.faceReferences[$0] })
-            XCTAssertEqual(surfaces.count, 2)
-            XCTAssertTrue(surfaces.contains(skin))
+            XCTAssertEqual(surfaces.count, 2); XCTAssertTrue(surfaces.contains(skin))
             if let references { XCTAssertEqual(surfaces, references) }
             references = surfaces
             let wall = try await service.wallThickness(of: shell, faceKey: skin, at: SIMD3(10, 0, 0))
@@ -2119,8 +1999,7 @@ final class SolidEditingTests: XCTestCase {
                                               SketchEntity(.line(Point2(0, 6), Point2(8, 6)))])
         let turned = try await service.revolve(profile, frame: SketchFrame(.xy), axis: (.zero, Point2(0, 12)),
                                                angle: 2 * .pi, mode: .newBody, outputs: [])
-        let stock = try XCTUnwrap(turned.first?.solid)
-        let mesh = try await service.scene(for: stock).mesh
+        let stock = try XCTUnwrap(turned.first?.solid), mesh = try await service.scene(for: stock).mesh
         let base = try XCTUnwrap(mesh.planarFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
         let skin = try XCTUnwrap(mesh.sphericalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
         func volume(_ r: Double) -> Double { .pi * (r - 6) * (r - 6) * (2 * r + 6) / 3 }
@@ -2132,8 +2011,7 @@ final class SolidEditingTests: XCTestCase {
             XCTAssertEqual(scene.properties.volume, abs(volume(10) - volume(radius)), accuracy: 1e-5)
             XCTAssertEqual(scene.properties.minimum.y, 6, accuracy: 1e-6)
             let keys = scene.mesh.sphericalFaceKeys.compactMap { scene.mesh.faceReferences[$0] }
-            XCTAssertEqual(keys.count, 2)
-            XCTAssertTrue(keys.contains(skin))
+            XCTAssertEqual(keys.count, 2); XCTAssertTrue(keys.contains(skin))
             for key in keys {
                 let diameter = try await service.diameter(of: shell, key: key, source: .face)
                 XCTAssertEqual(diameter, key == skin ? 20 : 2 * radius, accuracy: 1e-6)
@@ -2155,14 +2033,11 @@ final class SolidEditingTests: XCTestCase {
     @MainActor func testElbowOpensTheTorusAndMeasuresTheWallInBothDirections() async throws {
         let history = makeHistory(), section = sweepSection(radius: 8)
         let bend = SketchEntity(.arc(center: Point2(0, 30), radius: 30, startAngle: -.pi / 2, sweep: .pi / 2))
-        let path = sweepPath([bend])
-        let parameters = try SweepParameters(pathEntityIds: [bend.id], wallThickness: 4)
+        let path = sweepPath([bend]), parameters = try SweepParameters(pathEntityIds: [bend.id], wallThickness: 4)
         let sweep = Feature(.sweep(parameters), inputs: [.profile(section.id), .profile(path.id)])
         try await append([section, path, sweep], to: history)
-        let tube = try firstBody(in: history)
-        let mesh = tube.scene.mesh
-        let center = SIMD3<Double>(30 / sqrt(2.0), 30 - 30 / sqrt(2.0), 0)
-        let top = center + SIMD3(0, 0, 8)
+        let tube = try firstBody(in: history), mesh = tube.scene.mesh
+        let center = SIMD3<Double>(30 / sqrt(2.0), 30 - 30 / sqrt(2.0), 0), top = center + SIMD3(0, 0, 8)
         let keys = mesh.toroidalFaceKeys.compactMap { mesh.faceReferences[$0] }
         XCTAssertEqual(keys.count, 2)
         var outside: String?
@@ -2172,10 +2047,9 @@ final class SolidEditingTests: XCTestCase {
             if wall.firstPoint.z > 6 { outside = key }
             XCTAssertEqual(wall.firstPoint.z + wall.secondPoint.z, 12, accuracy: 1e-6)
         }
-        let skin = try XCTUnwrap(outside)
-        let doc = try await openDocument(copyOf: history.current.package)
+        let skin = try XCTUnwrap(outside), doc = try await openDocument(copyOf: history.current.package)
         defer { doc.cancelOperations() }
-        doc.select(.init(kind: .face, version: tube.version, key: skin), additive: false, generation: doc.viewportGeneration)
+        doc.selectFace(tube, key: skin)
         doc.beginCommand(.shell)
         XCTAssertTrue(doc.command?.offsetShell == true)
         XCTAssertTrue(doc.shellOpeningLabel(skin, on: tube.version).hasPrefix("Torus"))
@@ -2191,8 +2065,7 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(meshAfter.toroidalFaceKeys.compactMap { meshAfter.faceReferences[$0] }.count, 4)
         // Excessive seam tolerances can leave the volume looking right
         // while making a coincident flange contact impossible to verify.
-        let plates = try await geometry.extrude(.circleDraft(.zero, radius: 8), frame: SketchFrame(.yz),
-                                                 start: -2, distance: 2)
+        let plates = try await geometry.extrude(.circleDraft(.zero, radius: 8), frame: SketchFrame(.yz), start: -2, distance: 2)
         let overlap = try await geometry.overlapVolume(between: elbow.scene.solid, and: XCTUnwrap(plates.first?.solid))
         XCTAssertEqual(overlap, 0, accuracy: 1e-8)
         let outsideWall = try await geometry.shell(tube.scene.solid, opening: bore, frame: nil,
@@ -2203,25 +2076,24 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(intrusion, 0, accuracy: 1e-8)
     }
 
+}
+
+final class SolidEditingPartBTests: XCTestCase {
     @MainActor func testShellOpensTaperedFlangesAndOffsetsRetainedConeNormally() async throws {
-        let history = makeHistory()
-        let sketch = Feature.sketch(.circleDraft(Point2(7, 4), radius: 24))
+        let history = makeHistory(), sketch = Feature.sketch(.circleDraft(Point2(7, 4), radius: 24))
         let extrusion = Feature(.extrude(.init(distance: 20, draftAngle: atan(0.25))), inputs: [.profile(sketch.id)])
         try await append([sketch, extrusion], to: history)
-        let blank = try firstBody(in: history)
-        let hole = Feature.sketch(.circleDraft(Point2(7, 4), radius: 10))
+        let blank = try firstBody(in: history), hole = Feature.sketch(.circleDraft(Point2(7, 4), radius: 10))
         let cut = Feature(.extrude(.init(distance: 20, mode: .cut)), inputs: [.profile(hole.id), .target(blank.version)])
         try await append([hole, cut], to: history)
-        let stock = try firstBody(in: history)
-        let mesh = stock.scene.mesh
+        let stock = try firstBody(in: history), mesh = stock.scene.mesh
         let cone = try XCTUnwrap(mesh.conicalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
         let bore = try XCTUnwrap(mesh.cylindricalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
         let doc = try await openDocument(copyOf: history.current.package)
         defer { doc.cancelOperations() }
-        doc.select(.init(kind: .face, version: stock.version, key: cone), additive: false, generation: doc.viewportGeneration)
+        doc.selectFace(stock, key: cone)
         doc.beginCommand(.shell)
-        XCTAssertTrue(doc.command?.offsetShell == true)
-        XCTAssertEqual(doc.command?.shellOpening, cone)
+        XCTAssertTrue(doc.command?.offsetShell == true); XCTAssertEqual(doc.command?.shellOpening, cone)
         XCTAssertTrue(doc.shellOpeningLabel(cone, on: stock.version).hasPrefix("Cone"))
         await doc.applyCommand { $0.amount = "2" }
         let flanges = try doc.firstBody()
@@ -2236,8 +2108,7 @@ final class SolidEditingTests: XCTestCase {
         await doc.applyCommand { _ in }
         let reopened = try await openDocument(copyOf: doc.part.package)
         defer { reopened.cancelOperations() }
-        let radial = 2 * hypot(1.0, 0.25)
-        let expected = original - ring(23.5 - radial, 19.5 - radial, 10, 16)
+        let radial = 2 * hypot(1.0, 0.25), expected = original - ring(23.5 - radial, 19.5 - radial, 10, 16)
         XCTAssertEqual(try reopened.firstBody().scene.properties.volume, expected, accuracy: 1e-5)
     }
 
@@ -2246,8 +2117,7 @@ final class SolidEditingTests: XCTestCase {
         let sketch = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20)),
                                                           SketchEntity(.circle(center: .zero, radius: 10))]))
         try await append([sketch, .extrude(sketch.id, distance: 12)], to: history)
-        let stock = try firstBody(in: history)
-        let mesh = stock.scene.mesh
+        let stock = try firstBody(in: history), mesh = stock.scene.mesh
         let walls = mesh.cylindricalFaceKeys.compactMap { mesh.faceReferences[$0] }
         XCTAssertEqual(walls.count, 2)
         var command = ModelCommand(kind: .shell, target: stock.version, amount: "2")
@@ -2292,14 +2162,12 @@ final class SolidEditingTests: XCTestCase {
         invalid.parameters = .shell(try .init(thickness: 2))
         XCTAssertThrowsError(try invalid.validatedShellInputs())
         try await append([shell], to: history)
-        let hollow = try firstBody(in: history)
-        let factor = 6 * tan(Double.pi / 6)
+        let hollow = try firstBody(in: history), factor = 6 * tan(Double.pi / 6)
         assertSolid(hollow.scene.properties, volume: factor * (144 - 100) * 20, volumeAccuracy: 1e-5)
         let section = try await geometry.section(of: hollow.scene.solid, origin: SIMD3(0, 0, 0.5), normal: SIMD3(0, 0, 1))
         XCTAssertEqual(try XCTUnwrap(section).area, factor * (144 - 100), accuracy: 1e-6)
         try await editFeature(shell.id, in: history) { $0.parameters = .shell(try .init(thickness: 1, method: .offset)) }
-        let reopened = try await roundTrip(history, named: "Hex tube.maccad")
-        let body = try firstBody(in: reopened)
+        let reopened = try await roundTrip(history, named: "Hex tube.maccad"), body = try firstBody(in: reopened)
         XCTAssertEqual(body.id, stock.id)
         assertSolid(body.scene.properties, volume: factor * (144 - 121) * 20, volumeAccuracy: 1e-5)
         let doc = try await openDocument(copyOf: reopened.package)
@@ -2326,13 +2194,11 @@ final class SolidEditingTests: XCTestCase {
         command.shellOpening = top
         let shell = try command.feature(unit: .mm)
         try await append([shell], to: history)
-        let hollow = try firstBody(in: history)
-        let factor = 6 * tan(Double.pi / 6)
+        let hollow = try firstBody(in: history), factor = 6 * tan(Double.pi / 6)
         assertSolid(hollow.scene.properties, volume: factor * (144 * 20 - 100 * 18), volumeAccuracy: 1e-5)
         let floor = try await hollow.planarFace(normal: SIMD3(0, 0, 1), offset: 2, geometry: geometry)
         try await editFeature(shell.id, in: history) { $0.parameters = .shell(try .init(thickness: 1, method: .offset)) }
-        let reopened = try await roundTrip(history, named: "Offset socket.maccad")
-        let body = try firstBody(in: reopened)
+        let reopened = try await roundTrip(history, named: "Offset socket.maccad"), body = try firstBody(in: reopened)
         assertSolid(body.scene.properties, volume: factor * (144 * 20 - 121 * 19), volumeAccuracy: 1e-5)
         let moved = try await geometry.plane(ofFace: floor, on: body.scene.solid)
         XCTAssertEqual(moved.origin.z, 1, accuracy: 1e-6)
@@ -2342,8 +2208,7 @@ final class SolidEditingTests: XCTestCase {
     func testLegacyShellParametersKeepTheFloorLinkedToTheWall() throws {
         let legacy = Data(#"{"thickness":2}"#.utf8)
         let parameters = try JSONDecoder().decode(ShellParameters.self, from: legacy)
-        XCTAssertEqual(parameters.thickness, 2)
-        XCTAssertNil(parameters.floorThickness)
+        XCTAssertEqual(parameters.thickness, 2); XCTAssertNil(parameters.floorThickness)
         XCTAssertEqual(parameters.effectiveFloorThickness, 2)
         let encoded = try JSONEncoder().encode(parameters)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Double])
@@ -2363,8 +2228,7 @@ final class SolidEditingTests: XCTestCase {
         let tool = Feature(.extrude(.init(distance: 20, draftAngle: atan(0.25))), inputs: [.profile(sketch.id)])
         try await append([sketch, tool], to: history)
         let stock = try firstBody(in: history), version = stock.version
-        let caps = history.current.shellOpenings(for: version)
-        let factor = 6 * tan(Double.pi / 6)
+        let caps = history.current.shellOpenings(for: version), factor = 6 * tan(Double.pi / 6)
         func frustum(_ a: Double, _ b: Double, _ height: Double) -> Double {
             factor * height * (a * a + a * b + b * b) / 3
         }
@@ -2376,9 +2240,7 @@ final class SolidEditingTests: XCTestCase {
         assertSolid(result.scene.properties, volume: initial - frustum(11 - offset, 15 - offset, 16))
         let cut = try await service.section(of: result.scene.solid, origin: SIMD3(0, 0, 12), normal: SIMD3(0, 0, 1))
         XCTAssertEqual(try XCTUnwrap(cut).area, factor * (169 - pow(13 - offset, 2)), accuracy: 1e-5)
-        try await editFeature(shell.id, in: history) {
-            $0.inputs = [.target(version), .face(version, try XCTUnwrap(caps.start))]
-        }
+        try await editFeature(shell.id, in: history) { $0.inputs = [.target(version), .face(version, try XCTUnwrap(caps.start))] }
         let reopened = try await roundTrip(history, named: "Drafted hexagon.maccad")
         let reverse = try firstBody(in: reopened)
         assertSolid(reverse.scene.properties, volume: initial - frustum(16 - offset, 12 - offset, 16))
@@ -2391,13 +2253,11 @@ final class SolidEditingTests: XCTestCase {
         let service = geometry, history = makeHistory(geometry: service)
         let sketch = Feature.sketch(.polygon([.zero, Point2(16, 0), Point2(0, 12)]))
         try await append([sketch, .extrude(sketch.id, distance: 14)], to: history)
-        let stock = try firstBody(in: history)
-        let openings = history.current.shellOpenings(for: stock.version)
+        let stock = try firstBody(in: history), openings = history.current.shellOpenings(for: stock.version)
         let shell = Feature(.shell(try .init(thickness: 1, floorThickness: 4)),
                             inputs: [.target(stock.version), .face(stock.version, try XCTUnwrap(openings.end))])
         try await append(shell, to: history)
-        let hollow = try firstBody(in: history)
-        let up = SIMD3<Double>(0, 0, 1)
+        let hollow = try firstBody(in: history), up = SIMD3<Double>(0, 0, 1)
         let floor = try await hollow.planarFace(normal: up, offset: 4, geometry: service)
         // Triangle inradius 4. The two insets leave similar triangles of area 54 and 24.
         assertSolid(hollow.scene.properties, volume: 96 * 14 - 54 * 10)
@@ -2418,8 +2278,7 @@ final class SolidEditingTests: XCTestCase {
         let choices = try await service.shellFaceOpenings(of: imported)
         XCTAssertEqual(choices.count, 2)
         let lower = try XCTUnwrap(choices.first { $0.normal.z < -0.99 })
-        let mesh = try await service.mesh(for: imported)
-        let opening = try XCTUnwrap(mesh.faceReferences[lower.ordinal])
+        let mesh = try await service.mesh(for: imported), opening = try XCTUnwrap(mesh.faceReferences[lower.ordinal])
         let reverse = try await service.shell(imported, opening: opening, frame: nil, thickness: 1, floorThickness: 6, id: CADID())
         let properties = try await service.properties(of: reverse)
         assertSolid(properties, volume: 96 * 14 - 54 * 8)
@@ -2454,8 +2313,7 @@ final class SolidEditingTests: XCTestCase {
             let initial = try XCTUnwrap(history.current.versions[version])
             let floorKey = try await initial.planarFace(normal: normal, offset: opensAtStart ? 5 - height : 5, geometry: service)
             func check(_ part: PartEvaluation, wall: Double, floor: Double) async throws {
-                XCTAssertEqual(part.active, [source.id: version])
-                XCTAssertEqual(part.states[shell.id], .valid)
+                XCTAssertEqual(part.active, [source.id: version]); XCTAssertEqual(part.states[shell.id], .valid)
                 let body = try XCTUnwrap(part.versions[version])
                 let properties = body.scene.properties, cavityArea = (40 - 2 * wall) * (30 - 2 * wall)
                 XCTAssertEqual(properties.solidCount, 1)
@@ -2561,8 +2419,7 @@ final class SolidEditingTests: XCTestCase {
         }
         func assertShell(_ result: PartEvaluation, radius: Double, depth: Double) async throws {
             let body = try XCTUnwrap(result.versions[shellVersion]), properties = body.scene.properties
-            XCTAssertEqual(body.id, source.id)
-            XCTAssertEqual(properties.solidCount, 1)
+            XCTAssertEqual(body.id, source.id); XCTAssertEqual(properties.solidCount, 1)
             assertDistance(properties.minimum, SIMD3(center.x - radius, center.y - radius, 0), accuracy: 1e-7)
             assertDistance(properties.maximum, SIMD3(center.x + radius, center.y + radius, depth), accuracy: 1e-7)
             XCTAssertEqual(properties.volume, expectedVolume(radius: radius, depth: depth), accuracy: 1e-6)
@@ -2624,8 +2481,7 @@ final class SolidEditingTests: XCTestCase {
         try await assertGeometryFailure("A wall equal to the end radius consumes the cavity.") {
             try await append(collapse, to: history)
         } verify: { error in
-            XCTAssertEqual(error.kind, .invalidInput)
-            XCTAssertEqual(error.fields, [.amount])
+            XCTAssertEqual(error.kind, .invalidInput); XCTAssertEqual(error.fields, [.amount])
         }
         XCTAssertEqual(history.current.package.manifest, before)
         XCTAssertTrue(history.current.bodies.first?.scene.solid === source.scene.solid)
@@ -2633,8 +2489,7 @@ final class SolidEditingTests: XCTestCase {
         let properties = result.scene.properties, sourceBounds = source.scene.properties
         func obroundArea(_ radius: Double) -> Double { 2 * radius * centerDistance + .pi * radius * radius }
         let exterior = obroundArea(radius), interior = obroundArea(radius - thickness)
-        XCTAssertEqual(result.version, BodyVersion(source.id, shell.id))
-        XCTAssertEqual(properties.solidCount, 1)
+        XCTAssertEqual(result.version, BodyVersion(source.id, shell.id)); XCTAssertEqual(properties.solidCount, 1)
         assertBoundsDistance(properties, min: sourceBounds.minimum, max: sourceBounds.maximum, accuracy: 1e-7)
         XCTAssertEqual(properties.volume, depth * exterior - (depth - thickness) * interior, accuracy: 1e-6)
         for (height, area) in [(depth / 2, exterior - interior), (depth - thickness / 2, exterior)] {
@@ -2665,8 +2520,7 @@ final class SolidEditingTests: XCTestCase {
         try await assertGeometryFailure("A cap with an inner loop cannot be opened as a single shell cavity.") {
             try await append(shell, to: history)
         } verify: { error in
-            XCTAssertEqual(error.kind, .unsupportedTopology)
-            XCTAssertEqual(error.fields, [.target])
+            XCTAssertEqual(error.kind, .unsupportedTopology); XCTAssertEqual(error.fields, [.target])
         }
         XCTAssertEqual(history.current.package.manifest, before)
         XCTAssertEqual(history.current.active, [source.id: source.version])
@@ -2689,8 +2543,7 @@ final class SolidEditingTests: XCTestCase {
         let side = try XCTUnwrap(mesh.planarFaceKeys.compactMap { mesh.faceReferences[$0] }.first { $0 != start && $0 != end })
         let invalid: [(face: String, wall: Double, floor: Double?, kind: GeometryFailure.Kind, field: ModelInputError.Field)] = [
             (end, 8, nil, .invalidInput, .amount),
-            (end, 2, 8, .invalidInput, .floorThickness),
-            (side, 2, nil, .unsupportedTopology, .support)
+            (end, 2, 8, .invalidInput, .floorThickness), (side, 2, nil, .unsupportedTopology, .support)
         ]
         for input in invalid {
             let shell = Feature(.shell(try ShellParameters(thickness: input.wall, floorThickness: input.floor)),
@@ -2812,11 +2665,8 @@ final class SolidEditingTests: XCTestCase {
         let document = try await openDocument(copyOf: history.current.package, assertNoError: false)
         document.selectFeature(second.id)
         document.editSelected()
-        for _ in 0..<200 where document.command?.draftWallChoices.isEmpty != false {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        XCTAssertEqual(document.command?.draftNeutral, neutral)
-        XCTAssertEqual(document.inputIssue?.fields, [.faces])
+        try await waitUntil { document.command?.draftWallChoices.isEmpty == false }
+        XCTAssertEqual(document.command?.draftNeutral, neutral); XCTAssertEqual(document.inputIssue?.fields, [.faces])
         XCTAssertFalse(document.command?.draftWallChoices.contains(right) ?? true)
         XCTAssertTrue(document.command?.draftWallChoices.contains(left) == true)
         await document.applyCommand { $0.draftWalls = [left] }
@@ -2867,8 +2717,7 @@ final class SolidEditingTests: XCTestCase {
         let end = try await tapered.planarFace(normal: -up, offset: 0, geometry: geometry)
         let (baseArea, _) = try await geometry.measure(tapered.scene.solid, key: base, kind: .area)
         let (endArea, _) = try await geometry.measure(tapered.scene.solid, key: end, kind: .area)
-        XCTAssertEqual(base, neutral)
-        XCTAssertEqual(baseArea, .pi * radius * radius, accuracy: 1e-7)
+        XCTAssertEqual(base, neutral); XCTAssertEqual(baseArea, .pi * radius * radius, accuracy: 1e-7)
         XCTAssertEqual(endArea, .pi * farRadius * farRadius, accuracy: 1e-7)
         let document = try makeDocument()
         defer { document.cancelOperations() }
@@ -2877,7 +2726,7 @@ final class SolidEditingTests: XCTestCase {
         document.beginCommand(.draft)
         document.toggleModelPlaneFacePicking()
         document.selectCurrent(.init(kind: .face, version: source.version, key: neutral))
-        for _ in 0..<300 where document.command?.draftNeutral == nil { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil(iterations: 300) { document.command?.draftNeutral != nil }
         XCTAssertEqual(document.command?.draftWallChoices, [wall])
         document.toggleDraftWallPicking()
         document.selectCurrent(.init(kind: .face, version: source.version, key: wall))
@@ -2888,20 +2737,16 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(settled.scene.properties.volume, frustumVolume, accuracy: 1e-6)
 
         document.toggleDraftWallPicking()
-        XCTAssertNil(document.preview)
-        XCTAssertEqual(document.visibleGeometry.map(\.version), [source.version])
+        XCTAssertNil(document.preview); XCTAssertEqual(document.visibleGeometry.map(\.version), [source.version])
         document.toggleDraftWallPicking()
-        XCTAssertFalse(document.isWorking)
-        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertFalse(document.isWorking); XCTAssertTrue(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === settled.scene.solid)
 
         document.toggleDraftWallPicking()
         document.toggleDraftWall(wall)
-        XCTAssertEqual(document.command?.draftWalls, [])
-        XCTAssertNil(document.preview)
+        XCTAssertEqual(document.command?.draftWalls, []); XCTAssertNil(document.preview)
         document.cancelCommand()
-        XCTAssertFalse(document.isWorking)
-        XCTAssertEqual(document.command?.draftWalls, [wall])
+        XCTAssertFalse(document.isWorking); XCTAssertEqual(document.command?.draftWalls, [wall])
         XCTAssertTrue(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === settled.scene.solid)
 
@@ -2909,8 +2754,7 @@ final class SolidEditingTests: XCTestCase {
         document.toggleDraftWall(wall)
         document.toggleDraftWallPicking()
         await document.waitUntilIdle()
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.faces])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.faces])
         XCTAssertTrue(document.previewBodies.first?.scene.solid === settled.scene.solid)
 
         document.toggleDraftWallPicking()
@@ -2928,14 +2772,12 @@ final class SolidEditingTests: XCTestCase {
         document.cancelCommand()
         XCTAssertFalse(document.canApplyPreview, "Restoring the wall cannot validate a preview for the old angle.")
         await document.waitUntilIdle()
-        XCTAssertEqual(document.command?.draftWalls, [wall])
-        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertEqual(document.command?.draftWalls, [wall]); XCTAssertTrue(document.canApplyPreview)
         let updated = try document.firstPreviewBody()
         XCTAssertLessThan(updated.scene.properties.volume, revised.scene.properties.volume)
 
         await document.changeAndWait { $0.amount = "25" }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertNotNil(document.error)
+        XCTAssertFalse(document.canApplyPreview); XCTAssertNotNil(document.error)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === updated.scene.solid)
         XCTAssertEqual(document.part.package.manifest.features, baseline.features)
     }
@@ -2966,10 +2808,8 @@ final class SolidEditingTests: XCTestCase {
         let positive = try XCTUnwrap(history.current.bodies.first { $0.id != seed.bodyId })
         let active = [negative.id: negative.version, positive.id: positive.version]
         XCTAssertEqual(negative.version, BodyVersion(seed.bodyId, split.id))
-        XCTAssertEqual(positive.version.featureId, split.id)
-        XCTAssertEqual(history.current.active, active)
-        XCTAssertEqual(negative.rgba, source.rgba)
-        XCTAssertEqual(positive.rgba, source.rgba)
+        XCTAssertEqual(positive.version.featureId, split.id); XCTAssertEqual(history.current.active, active)
+        XCTAssertEqual(negative.rgba, source.rgba); XCTAssertEqual(positive.rgba, source.rgba)
         XCTAssertEqual(negative.scene.properties.solidCount, 1)
         XCTAssertEqual(positive.scene.properties.solidCount, 1)
         XCTAssertEqual(negative.scene.properties.volume, 8_000, accuracy: 1e-8)
@@ -2999,14 +2839,12 @@ final class SolidEditingTests: XCTestCase {
             $0.manifest.bodies[copyIndex] = namedPositive; $0.manifest.setParameters(try [offset(35)])
         }
         let reopened = try await roundTrip(history, named: "Split Stock.maccad")
-        XCTAssertEqual(reopened.active, active)
-        XCTAssertEqual(reopened.visibleBodies.map(\.id), [original.id])
+        XCTAssertEqual(reopened.active, active); XCTAssertEqual(reopened.visibleBodies.map(\.id), [original.id])
         XCTAssertTrue(reopened.package.manifest.bodies.contains(original))
         XCTAssertTrue(reopened.package.manifest.bodies.contains(namedPositive))
         let rebuiltNegative = try XCTUnwrap(reopened.versions[negative.version])
         let rebuiltPositive = try XCTUnwrap(reopened.versions[positive.version])
-        XCTAssertEqual(rebuiltNegative.rgba, source.rgba)
-        XCTAssertEqual(rebuiltPositive.rgba, source.rgba)
+        XCTAssertEqual(rebuiltNegative.rgba, source.rgba); XCTAssertEqual(rebuiltPositive.rgba, source.rgba)
         XCTAssertEqual(rebuiltNegative.scene.properties.volume, 11_200, accuracy: 1e-8)
         XCTAssertEqual(rebuiltPositive.scene.properties.volume, 8_000, accuracy: 1e-8)
         for cap in caps {
@@ -3022,8 +2860,7 @@ final class SolidEditingTests: XCTestCase {
     }
 
     @MainActor func testSplitKeepSidesRestoresDormantBodiesAndTheirOwnDownstreamReferences() async throws {
-        let service = geometry, history = makeHistory(geometry: service)
-        let color = [0.2, 0.4, 0.8, 1.0]
+        let service = geometry, history = makeHistory(geometry: service), color = [0.2, 0.4, 0.8, 1.0]
         let stock = try await service.box(width: 60, depth: 40, height: 8)
         let (source, _) = try await addImportedBody(stock, name: "Stock", rgba: color, to: history, geometry: service)
         XCTAssertTrue(try history.setBodyAppearance(.anodizedBlue, for: source.bodyId))
@@ -3083,8 +2920,7 @@ final class SolidEditingTests: XCTestCase {
                     XCTAssertEqual(frame.normal.x, version == negative ? 1 : -1, accuracy: 1e-7)
                     XCTAssertEqual(result.active[version.bodyId], BodyVersion(version.bodyId, move.id))
                 } else {
-                    XCTAssertNil(result.versions[version])
-                    XCTAssertNil(result.active[version.bodyId])
+                    XCTAssertNil(result.versions[version]); XCTAssertNil(result.active[version.bodyId])
                     for id in [sketch.id, move.id] {
                         guard case .blocked(let reason) = result.states[id] else { return XCTFail("Expected a discarded split side to be blocked.") }
                         XCTAssertTrue(reason.contains(mode.title), reason)
@@ -3132,8 +2968,7 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(candidate.result.blockingReference(for: consumer.id)?.featureID, split.id)
         XCTAssertNil(candidate.result.active[stock.id])
         let retained = try firstBody(in: candidate.result)
-        XCTAssertNotEqual(retained.id, stock.id)
-        XCTAssertEqual(retained.version.featureId, split.id)
+        XCTAssertNotEqual(retained.id, stock.id); XCTAssertEqual(retained.version.featureId, split.id)
         XCTAssertEqual(retained.scene.properties.volume, 11_200, accuracy: 1e-7)
         XCTAssertEqual(candidate.result.bodies(before: consumer.id).map(\.version), [retained.version])
         try history.commit(candidate)
@@ -3189,8 +3024,7 @@ final class SolidEditingTests: XCTestCase {
             try await assertGeometryFailure("Expected the split at \(offset) mm on the \(plane.rawValue) datum to fail.") {
                 try await append(split, to: history)
             } verify: { error in
-                XCTAssertEqual(error.kind, expected)
-                XCTAssertEqual(error.fields, [.amount])
+                XCTAssertEqual(error.kind, expected); XCTAssertEqual(error.fields, [.amount])
             }
             XCTAssertEqual(history.current.package.manifest, baseline)
             XCTAssertEqual(history.current.active, [source.id: source.version])
@@ -3212,8 +3046,7 @@ final class SolidEditingTests: XCTestCase {
         document.selectBody(source.id)
         document.beginCommand(.bodySplit)
         let defaultDraft = try XCTUnwrap(document.command)
-        XCTAssertEqual(defaultDraft.solidPlaneDatum, .yz)
-        XCTAssertEqual(defaultDraft.target, source.version)
+        XCTAssertEqual(defaultDraft.solidPlaneDatum, .yz); XCTAssertEqual(defaultDraft.target, source.version)
         XCTAssertEqual(try defaultDraft.dimensionValue(.amount, unit: document.unit), 30, accuracy: 1e-8)
         document.setModelPlaneDatum(.xz)
         XCTAssertTrue(document.canCenterSplitPlane)
@@ -3230,14 +3063,12 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertTrue(document.isPickingModelPlaneFace)
         document.previewCommand()
         document.changeCommand(livePreview: true) { $0.amount = "-20 mm"; $0.dimensionWasTyped(.amount) }
-        XCTAssertTrue(document.isPickingModelPlaneFace)
-        XCTAssertFalse(document.isWorking)
+        XCTAssertTrue(document.isPickingModelPlaneFace); XCTAssertFalse(document.isWorking)
         XCTAssertTrue(document.previewViewportBodies.isEmpty)
         XCTAssertEqual(document.visibleGeometry.map(\.version), [source.version])
         let key = try await source.planarFace(normal: SIMD3(1, 0, 0), geometry: geometry)
         document.selectCurrent(.init(kind: .face, version: source.version, key: key))
-        XCTAssertFalse(document.isPickingModelPlaneFace)
-        XCTAssertFalse(document.canCenterSplitPlane)
+        XCTAssertFalse(document.isPickingModelPlaneFace); XCTAssertFalse(document.canCenterSplitPlane)
         let plane = FeatureInput.face(source.version, source.scene.mesh.preferredFaceReference(key))
         XCTAssertEqual(document.command?.solidPlane, plane)
         await document.waitUntilIdle()
@@ -3247,8 +3078,7 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(accepted.scene.properties.maximum.x, 40, accuracy: 1e-8)
         XCTAssertEqual(document.removedBodyCount, 0)
         await document.changeAndWait { $0.amount = "0 mm"; $0.dimensionWasTyped(.amount) }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.amount])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.amount])
         XCTAssertEqual(document.previewViewportBodies.count, 2)
         let retained = try XCTUnwrap(document.previewViewportBodies.first { $0.id == source.id })
         XCTAssertTrue(retained.scene.solid === accepted.scene.solid)
@@ -3258,8 +3088,7 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(document.previewViewportBodies.count, 2)
         XCTAssertEqual(document.changedBodyIndices(in: document.visibleGeometry), IndexSet(integersIn: 0..<2))
         document.applyPreview()
-        XCTAssertNil(document.command)
-        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        XCTAssertNil(document.command); XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
         XCTAssertEqual(document.selectedRecord?.inputs, [.target(source.version), plane])
         let active = document.part.active
         XCTAssertEqual(Set(document.inspectedBodies.map(\.version)), Set(active.values))
@@ -3281,8 +3110,7 @@ final class SolidEditingTests: XCTestCase {
         await document.previewCommand { $0.splitResult = .keepPositive; $0.amount = "25"; $0.dimensionWasTyped(.amount) }
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         let positive = try XCTUnwrap(document.previewBodies.first)
-        XCTAssertEqual(document.previewBodies.count, 1)
-        XCTAssertEqual(document.splitPreviewSourceID, stock.id)
+        XCTAssertEqual(document.previewBodies.count, 1); XCTAssertEqual(document.splitPreviewSourceID, stock.id)
         XCTAssertNotEqual(positive.id, stock.id)
         XCTAssertEqual(positive.scene.properties.volume, 11_200, accuracy: 1e-7)
         XCTAssertEqual(document.removedBodyCount, 1)
@@ -3292,14 +3120,12 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertTrue(document.previewBodies.first?.scene.solid === positive.scene.solid)
         XCTAssertEqual(document.splitPreviewSourceID, stock.id)
         await document.changeAndAssertPreview { $0.amount = "25"; $0.dimensionWasTyped(.amount) }
-        XCTAssertEqual(document.previewBodies.map(\.id), [stock.id])
-        XCTAssertEqual(document.removedBodyCount, 0)
+        XCTAssertEqual(document.previewBodies.map(\.id), [stock.id]); XCTAssertEqual(document.removedBodyCount, 0)
 
         await document.changeAndAssertPreview { $0.splitResult = .keepPositive }
         let lastPreview = try XCTUnwrap(document.previewBodies.first)
         document.applyPreview()
-        XCTAssertNil(document.command)
-        XCTAssertEqual(document.focusedBody?.version, lastPreview.version)
+        XCTAssertNil(document.command); XCTAssertEqual(document.focusedBody?.version, lastPreview.version)
         XCTAssertEqual(document.part.active, [lastPreview.id: lastPreview.version])
         document.editSelected()
         XCTAssertEqual(document.command?.splitResult, .keepPositive)
@@ -3324,22 +3150,19 @@ final class SolidEditingTests: XCTestCase {
         try await assertGeometryFailure("Contact along a face must not pass the common-volume check.") {
             try await append(Feature.extrude(touching.id, distance: 5, mode: .join, extraInputs: [.target(original.version)]), to: part)
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .noMaterialEffect)
-            XCTAssertTrue(failure.message.contains("overlap"))
+            XCTAssertEqual(failure.kind, .noMaterialEffect); XCTAssertTrue(failure.message.contains("overlap"))
         }
         XCTAssertEqual(part.current.package.manifest, before)
         let extensionSketch = try await addSketch(SketchDraft.rectangle(Point2(5, 0), Point2(15, 10)))
         let (joined, _) = try await addBody(.extrude(.init(distance: 5, mode: .join)),
                            inputs: [.profile(extensionSketch.id), .target(original.version)], to: part)
-        XCTAssertEqual(joined.id, original.id)
-        XCTAssertEqual(joined.scene.properties.volume, 750, accuracy: 1e-6)
+        XCTAssertEqual(joined.id, original.id); XCTAssertEqual(joined.scene.properties.volume, 750, accuracy: 1e-6)
         let cutter = try await addSketch(SketchDraft.rectangle(Point2(7, -1), Point2(8, 11)))
         let committed = part.current.package.manifest
         try await assertGeometryFailure("A cut cannot split a target into two bodies.") {
             try await append(Feature.extrude(cutter.id, distance: 10, direction: .symmetric, mode: .cut, extraInputs: [.target(joined.version)]), to: part)
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .multipleResults)
-            XCTAssertTrue(failure.message.contains("one solid"))
+            XCTAssertEqual(failure.kind, .multipleResults); XCTAssertTrue(failure.message.contains("one solid"))
         }
         XCTAssertEqual(part.current.package.manifest, committed)
         let enclosingSketch = try await addSketch(SketchDraft.rectangle(Point2(-1, -1), Point2(16, 11)))
@@ -3347,8 +3170,7 @@ final class SolidEditingTests: XCTestCase {
         try await assertGeometryFailure("A cut cannot erase the target.") {
             try await append(enclosing, to: part)
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .emptyResult)
-            XCTAssertEqual(part.current.active[joined.id], joined.version)
+            XCTAssertEqual(failure.kind, .emptyResult); XCTAssertEqual(part.current.active[joined.id], joined.version)
         }
         try await append(Feature.extrude(cutter.id, distance: 2, direction: .reverse), to: part)
         XCTAssertEqual(part.current.bodies.count, 2)
@@ -3411,8 +3233,7 @@ final class SolidEditingTests: XCTestCase {
             document.setReviewView(.proposed)
             XCTAssertNil(document.displayPart.active[original.id])
             document.cancelEditing()
-            XCTAssertEqual(document.part.package.manifest, committed)
-            XCTAssertFalse(document.canUndo)
+            XCTAssertEqual(document.part.package.manifest, committed); XCTAssertFalse(document.canUndo)
             guard await preview(.join, target: stock.version) != nil else { continue }
             document.applyPreview()
             document.keepChange()
@@ -3433,14 +3254,12 @@ final class SolidEditingTests: XCTestCase {
             XCTAssertNil(document.part.active[original.id])
             guard await preview(.newBody) != nil else { continue }
             document.applyPreview()
-            XCTAssertNil(document.confirmation)
-            XCTAssertEqual(document.part.active[stock.id], stock.version)
+            XCTAssertNil(document.confirmation); XCTAssertEqual(document.part.active[stock.id], stock.version)
             XCTAssertEqual(document.part.active[original.id], BodyVersion(original.id, move.id))
             XCTAssertEqual(document.part.states[move.id], .valid)
             XCTAssertEqual(document.part.package.manifest.features.first { $0.id == tool.id }?.outputs, [created])
             let restored = try XCTUnwrap(document.part.package.manifest.bodies.first { $0.id == original.id })
-            XCTAssertEqual(restored.name, "Reusable cutter")
-            XCTAssertFalse(restored.visible)
+            XCTAssertEqual(restored.name, "Reusable cutter"); XCTAssertFalse(restored.visible)
         }
     }
 
@@ -3455,16 +3274,14 @@ final class SolidEditingTests: XCTestCase {
         let negative = try await geometry.revolve(section, frame: SketchFrame(.xy), axis: axis.id, angle: -.pi / 2)
         let left = try await geometry.properties(of: XCTUnwrap(positive.first?.solid))
         let right = try await geometry.properties(of: XCTUnwrap(negative.first?.solid))
-        XCTAssertEqual(left.volume, right.volume, accuracy: 1e-6)
-        XCTAssertEqual(left.minimum.z, -4, accuracy: 1e-6)
+        XCTAssertEqual(left.volume, right.volume, accuracy: 1e-6); XCTAssertEqual(left.minimum.z, -4, accuracy: 1e-6)
         XCTAssertEqual(right.maximum.z, 4, accuracy: 1e-6)
         var crossed = try SketchDraft.rectangle(Point2(-1, 1), Point2(3, 4))
         crossed.entities.append(axis)
         try await expectGeometryFailure("Crossing an axis must fail.") {
             _ = try await geometry.revolve(crossed, frame: SketchFrame(.xy), axis: axis.id, angle: .pi)
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .unsupportedTopology)
-            XCTAssertEqual(failure.fields, [.axis])
+            XCTAssertEqual(failure.kind, .unsupportedTopology); XCTAssertEqual(failure.fields, [.axis])
             XCTAssertTrue(failure.message.contains("crosses"))
         }
     }
@@ -3475,8 +3292,7 @@ final class SolidEditingTests: XCTestCase {
             try await expectGeometryFailure("Even a tiny axis crossing must fail before OCCT attempts the sweep.") {
                 _ = try await geometry.revolve(draft, frame: SketchFrame(.xy), axis: axis.id, angle: .pi / 6)
             } verify: { failure in
-                XCTAssertEqual(failure.kind, .unsupportedTopology)
-                XCTAssertEqual(failure.fields, [.axis])
+                XCTAssertEqual(failure.kind, .unsupportedTopology); XCTAssertEqual(failure.fields, [.axis])
                 XCTAssertTrue(failure.message.contains("crosses"))
             }
         }
@@ -3509,13 +3325,11 @@ final class SolidEditingTests: XCTestCase {
             let draft = SketchDraft(entities: [axis] + entities)
             for sign in [-1.0, 1.0] {
                 let partial = try await geometry.revolve(draft, frame: frame, axis: axis.id, angle: sign * .pi)
-                XCTAssertEqual(partial.count, 1)
-                XCTAssertNotNil(partial.first?.sweepCaps)
+                XCTAssertEqual(partial.count, 1); XCTAssertNotNil(partial.first?.sweepCaps)
                 try await expectGeometryFailure("A full turn cannot collapse a neighborhood onto an isolated axis point.") {
                     _ = try await geometry.revolve(draft, frame: frame, axis: axis.id, angle: sign * 2 * .pi)
                 } verify: { failure in
-                    XCTAssertEqual(failure.kind, .unsupportedTopology)
-                    XCTAssertEqual(failure.fields, [.axis])
+                    XCTAssertEqual(failure.kind, .unsupportedTopology); XCTAssertEqual(failure.fields, [.axis])
                     XCTAssertTrue(failure.message.contains("zero-thickness point"), failure.message)
                     XCTAssertFalse(failure.affectedSketchEntities.isDisjoint(with: Set(contacts.map { $0.id.description })))
                 }
@@ -3547,8 +3361,7 @@ final class SolidEditingTests: XCTestCase {
         var firstKeys: Set<String>?
         for angle in [Double.pi / 2, -.pi / 2] {
             let parts = try await geometry.revolve(section, frame: SketchFrame(.xy), axis: axis.id, angle: angle)
-            let solid = try XCTUnwrap(parts.first?.solid)
-            let mesh = try await geometry.scene(for: solid).mesh
+            let solid = try XCTUnwrap(parts.first?.solid), mesh = try await geometry.scene(for: solid).mesh
             let keys = Set(mesh.planarFaceKeys.compactMap { mesh.faceReferences[$0] })
             XCTAssertEqual(mesh.planarFaceKeys.count, 4)
             XCTAssertEqual(keys.count, 4, "Persistent faces \(mesh.faceReferences.keys.sorted()), planar faces \(mesh.planarFaceKeys.sorted())")
@@ -3597,6 +3410,9 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(history.current.bodies.first?.id, body.id)
     }
 
+}
+
+final class SolidEditingPartCTests: XCTestCase {
     @MainActor func testDistanceAngleChamferKeepsTheBevelAngleThroughDihedralEdits() async throws {
         let service = geometry, history = makeHistory(geometry: service), depth = 20.0, distance = 3.0
         func outline(run: Double) -> [Curve] {
@@ -3608,8 +3424,7 @@ final class SolidEditingTests: XCTestCase {
         let extrusion = Feature.extrude(sketch.id, distance: depth)
         try await append([sketch, extrusion], to: history)
         let stock = try firstBody(in: history)
-        let top = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: service)
-        let mesh = stock.scene.mesh
+        let top = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: service), mesh = stock.scene.mesh
         let boundary = try XCTUnwrap(mesh.edges.first { edge in
             !edge.points.isEmpty && mesh.edgePoints[edge.points].map(mesh.worldPoint).allSatisfy {
                 abs($0.x - 8) < 1e-8 && abs($0.z - 8) < 1e-8
@@ -3629,8 +3444,7 @@ final class SolidEditingTests: XCTestCase {
             // The wedge wall moves outward by run/8 for each millimeter of drop.
             // The run of the bevel is consequently distance + drop * run/8.
             let drop = distance * tan(angle) / (1 - run / 8 * tan(angle)), body = try XCTUnwrap(part.versions[version])
-            XCTAssertEqual(part.states[feature.id], .valid)
-            XCTAssertEqual(body.id, stock.id)
+            XCTAssertEqual(part.states[feature.id], .valid); XCTAssertEqual(body.id, stock.id)
             XCTAssertEqual(body.scene.properties.volume, (8 + run / 2) * 8 * depth - distance * drop * depth / 2, accuracy: 1e-7)
             let placements = body.scene.mesh.corners.map(body.scene.mesh.worldPoint)
             for y in [-depth, 0.0] {
@@ -3681,8 +3495,7 @@ final class SolidEditingTests: XCTestCase {
         let stock = try firstBody(in: history)
         let top = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
         let front = try await stock.planarFace(normal: SIMD3(0, -1, 0), geometry: geometry)
-        let bottom = try await stock.planarFace(normal: SIMD3(0, 0, -1), geometry: geometry)
-        let mesh = stock.scene.mesh
+        let bottom = try await stock.planarFace(normal: SIMD3(0, 0, -1), geometry: geometry), mesh = stock.scene.mesh
         func topEdge(at y: Double) throws -> String {
             let edge = try XCTUnwrap(mesh.edges.first { edge in
                 !edge.points.isEmpty && mesh.edgePoints[edge.points].map(mesh.worldPoint).allSatisfy {
@@ -3697,8 +3510,7 @@ final class SolidEditingTests: XCTestCase {
         let common = try await geometry.chamferReferenceFaces(on: stock.scene.solid, edges: [edge, backEdge])
         XCTAssertEqual(common.compactMap { mesh.faceReferences[$0] }, [top])
         try await assertGeometryFailure("A face that does not touch the selected edge must be rejected.") {
-            _ = try await geometry.chamfer(stock.scene.solid, edges: [edge], referenceFace: bottom,
-            distance: 3, otherDistance: 1)
+            _ = try await geometry.chamfer(stock.scene.solid, edges: [edge], referenceFace: bottom, distance: 3, otherDistance: 1)
         } verify: { failure in XCTAssertEqual(failure.fields, [.support]) }
         func check(_ body: EvaluatedBody, topDistance: Double, frontDistance: Double) {
             let mesh = body.scene.mesh, points = mesh.corners.map(mesh.worldPoint)
@@ -3773,8 +3585,7 @@ final class SolidEditingTests: XCTestCase {
             return try XCTUnwrap(BlueprintProjection(camera: camera, split: split, size: size, displayScale: 2))
         }
         let cases: [(feature: Feature, top: Double, side: Double, label: String)] = [(symmetric, 2, 2, "Chamfer 2 mm"),
-            (unequal, 3, 1, "Chamfer 3 × 1 mm"),
-            (angled, 2, 2 * tan(.pi / 6), "Chamfer 2 mm × 30°")
+            (unequal, 3, 1, "Chamfer 3 × 1 mm"), (angled, 2, 2 * tan(.pi / 6), "Chamfer 2 mm × 30°")
         ]
         for item in cases {
             var package = history.current.package
@@ -3793,8 +3604,7 @@ final class SolidEditingTests: XCTestCase {
             XCTAssertEqual(annotation.label(unit: .mm), item.label)
             XCTAssertEqual(annotation.usesAngle, item.feature.id == angled.id)
             let path = try XCTUnwrap(BlueprintFacePath(from: version, to: body, in: candidate.result))
-            let anchors = try await path.chamferAnchors(using: geometry)
-            let view = try projection(body, facing: normal)
+            let anchors = try await path.chamferAnchors(using: geometry), view = try projection(body, facing: normal)
             let point = try XCTUnwrap(anchors.visiblePoint(in: view, on: version, bodies: [body]))
             XCTAssertEqual(view.pick(at: point, kind: .face, in: [body])?.meshOrdinal, face)
             XCTAssertNil(anchors.visiblePoint(in: try projection(body, facing: -normal), on: version, bodies: [body]))
@@ -3870,8 +3680,7 @@ final class SolidEditingTests: XCTestCase {
             let radii = [2.0, 4, radius, 5, 3], positions = [0.0, 20, percent, 75, 100]
             var integral = 0.0
             for i in 1..<radii.count {
-                let a = radii[i - 1], b = radii[i]
-                let length = 60 * (positions[i] - positions[i - 1]) / 100
+                let a = radii[i - 1], b = radii[i], length = 60 * (positions[i] - positions[i - 1]) / 100
                 integral += length * (13 * a * a + 9 * a * b + 13 * b * b) / 35
             }
             let factor = 1 - Double.pi / 4
@@ -3909,7 +3718,7 @@ final class SolidEditingTests: XCTestCase {
         doc.beginCommand(.fillet)
         doc.selectCommandEdge(key, toggling: false)
         doc.setVariableFillet(true)
-        for _ in 0..<200 where doc.orientedVariableFilletEndpoints == nil { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitUntil(iterations: 400) { doc.orientedVariableFilletEndpoints != nil }
         doc.appendFilletStation()
         await doc.applyCommand { draft in
             draft.amount = "2"
@@ -3919,7 +3728,7 @@ final class SolidEditingTests: XCTestCase {
         }
         let id = try XCTUnwrap(doc.selectedRecord?.id)
         doc.editFeature(id)
-        for _ in 0..<200 where doc.isCheckingVariableFilletEndpoints { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitUntil(iterations: 400) { !doc.isCheckingVariableFilletEndpoints }
         doc.insertFilletStation(at: 0)
         doc.appendFilletStation()
         XCTAssertEqual(doc.command?.filletStationCount, 3)
@@ -3930,7 +3739,7 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(profile.stations.map(\.radius), [3, 4, 3])
         XCTAssertEqual(Set(saved.expressions.map(\.field)), [.filletRadius(at: 1), .filletPercent(at: 1)])
         doc.editFeature(id)
-        for _ in 0..<200 where doc.isCheckingVariableFilletEndpoints { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitUntil(iterations: 400) { !doc.isCheckingVariableFilletEndpoints }
         doc.removeFilletStation(at: 0)
         doc.removeFilletStation(at: 1)
         XCTAssertEqual(doc.command?.filletMiddleRadius, "crown")
@@ -3951,7 +3760,7 @@ final class SolidEditingTests: XCTestCase {
         document.beginCommand(.fillet)
         document.selectCommandEdge(key, toggling: false)
         document.setVariableFillet(true)
-        for _ in 0..<200 where document.orientedVariableFilletEndpoints == nil { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitUntil(iterations: 400) { document.orientedVariableFilletEndpoints != nil }
         if try XCTUnwrap(document.orientedVariableFilletEndpoints).start.point.x > 30 { document.swapVariableFilletEnds() }
         document.setFilletMiddleRadius(true)
         await document.previewCommand {
@@ -3966,18 +3775,17 @@ final class SolidEditingTests: XCTestCase {
         await document.waitUntilIdle()
         try await checkStation(document.firstPreviewBody(), x: 45)
         await document.changeAndWait { $0.filletMiddlePercent = "100" }
-        XCTAssertEqual(document.inputIssue?.fields, [.filletMiddlePercent])
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.filletMiddlePercent]); XCTAssertFalse(document.canApplyPreview)
         await document.changeAndApply { $0.filletMiddlePercent = "25" }
         let finish = try XCTUnwrap(document.selectedRecord)
-        history.open(try await history.prepareOpen(document.part.package))
+        try await history.reopen(document.part.package)
         let reopened = try await roundTrip(history)
         try await checkStation(firstBody(in: reopened), x: 45)
         XCTAssertEqual(reopened.package.manifest.features.last?.parameters, finish.parameters)
         document.editFeature(finish.id)
         XCTAssertEqual(document.command?.filletMiddlePercent, "25")
         XCTAssertEqual(document.command?.filletMiddleRadius, "6")
-        for _ in 0..<200 where document.isCheckingVariableFilletEndpoints { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitUntil(iterations: 400) { !document.isCheckingVariableFilletEndpoints }
         document.setFilletMiddleRadius(false)
         await document.previewAndWait()
         assertSolid(try document.firstPreviewBody().scene.properties, volume: 60 * (640 - (1 - Double.pi / 4) * 4), volumeAccuracy: 1e-3)
@@ -3995,8 +3803,7 @@ final class SolidEditingTests: XCTestCase {
             $0.manifest.features = [outline, extrusion]
             $0.manifest.setParameters([try radius("fillet_start", 2), try radius("fillet_end", 6)])
         }
-        let stock = try firstBody(in: history)
-        let edgeKey = try frontFilletEdge(on: stock)
+        let stock = try firstBody(in: history), edgeKey = try frontFilletEdge(on: stock)
         let endpoints = try await service.variableFilletEndpoints(on: stock.scene.solid, edge: edgeKey)
         let ordered = [endpoints.start, endpoints.end].sorted { $0.point.x < $1.point.x }
         let left = ordered[0], right = ordered[1]
@@ -4027,9 +3834,7 @@ final class SolidEditingTests: XCTestCase {
         document.beginCommand(.fillet)
         document.selectCommandEdge(edgeKey, toggling: false)
         document.setVariableFillet(true)
-        for _ in 0..<200 where document.variableFilletContour?.edgeCount != 1 || document.command?.filletStartVertex == nil {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitUntil(iterations: 400) { document.variableFilletContour?.edgeCount == 1 && document.command?.filletStartVertex != nil }
         XCTAssertEqual(document.variableFilletContour?.edgeCount, 1)
         if document.command?.filletStartVertex != left.key { document.swapVariableFilletEnds() }
         XCTAssertEqual(document.command?.filletStartVertex, left.key)
@@ -4044,8 +3849,7 @@ final class SolidEditingTests: XCTestCase {
         let reversed = try document.firstPreviewBody()
         try await check(reversed, height: 16, leftRadius: 6, rightRadius: 2)
         await document.changeAndWait { $0.filletEndRadius = "-1 mm" }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.filletEndRadius])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.filletEndRadius])
         XCTAssertTrue(document.previewBodies.first?.scene.solid === reversed.scene.solid)
         XCTAssertEqual(document.part.active[stock.id], stock.version)
         await document.changeAndApply { $0.filletEndRadius = "fillet_end" }
@@ -4055,7 +3859,7 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(feature.expressions.map(\.field), [.amount, .filletEndRadius])
         XCTAssertEqual(feature.parameters, .variableFillet(try .init(startRadius: 2, endRadius: 6,
                                                                       startVertexKey: right.key, endVertexKey: left.key)))
-        history.open(try await history.prepareOpen(document.part.package))
+        try await history.reopen(document.part.package)
         let applied = try XCTUnwrap(history.current.versions[version])
         let retainedBottom = try await applied.planarFace(normal: SIMD3(0, 0, -1), geometry: service)
         let surviving = try await service.survivingFaceKeys([bottom], through: [applied.scene.solid])
@@ -4105,8 +3909,7 @@ final class SolidEditingTests: XCTestCase {
         SketchDraft(entities: [SketchEntity(.line(.zero, Point2(50, 0))),
             SketchEntity(.arc(center: Point2(50, 10), radius: 10, startAngle: -.pi / 2, sweep: .pi / 2)),
             SketchEntity(.line(Point2(60, 10), Point2(60, 40))),
-            SketchEntity(.line(Point2(60, 40), Point2(0, 40))),
-            SketchEntity(.line(Point2(0, 40), .zero))
+            SketchEntity(.line(Point2(60, 40), Point2(0, 40))), SketchEntity(.line(Point2(0, 40), .zero))
         ])
     }
 
@@ -4147,8 +3950,7 @@ final class SolidEditingTests: XCTestCase {
     }
 
     @MainActor func testVariableFilletTapersAcrossAnOpenTangentChain() async throws {
-        let service = geometry, history = makeHistory(geometry: service)
-        let profile = Feature.sketch(filletLipOutline())
+        let service = geometry, history = makeHistory(geometry: service), profile = Feature.sketch(filletLipOutline())
         let thickness = FeatureExpression(field: .amount, formula: try .init("stock_thickness", unit: .mm))
         let extrusion = Feature.extrude(profile.id, distance: 16, expressions: [thickness])
         func parameters(height: Int, start: Int, end: Int) throws -> [DocumentParameter] {
@@ -4171,8 +3973,7 @@ final class SolidEditingTests: XCTestCase {
         let arcKey = try XCTUnwrap(mesh.edgeReferences[arc.key]), lineKey = try XCTUnwrap(mesh.edgeReferences[line.key])
         let arcContour = try await service.variableFilletContour(on: stock.scene.solid, edge: arcKey)
         let lineContour = try await service.variableFilletContour(on: stock.scene.solid, edge: lineKey)
-        XCTAssertEqual(arcContour.edgeCount, 3)
-        XCTAssertEqual(lineContour.edgeCount, 3)
+        XCTAssertEqual(arcContour.edgeCount, 3); XCTAssertEqual(lineContour.edgeCount, 3)
         let endpoints = [arcContour.start, arcContour.end].sorted { $0.point.x < $1.point.x }
         let start = endpoints[0], end = endpoints[1]
         XCTAssertEqual([lineContour.start, lineContour.end].sorted { $0.point.x < $1.point.x }, endpoints)
@@ -4207,11 +4008,11 @@ final class SolidEditingTests: XCTestCase {
         document.beginCommand(.fillet)
         document.setVariableFillet(true)
         document.selectCommandEdge(arcKey, toggling: false)
-        for _ in 0..<200 where document.orientedVariableFilletEndpoints == nil { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitUntil(iterations: 400) { document.orientedVariableFilletEndpoints != nil }
         if document.command?.filletStartVertex != start.key { document.swapVariableFilletEnds() }
         for seed in [lineKey, arcKey] {
             document.selectCommandEdge(seed, toggling: false)
-            for _ in 0..<200 where document.orientedVariableFilletEndpoints == nil { try await Task.sleep(for: .milliseconds(10)) }
+            try await waitUntil(iterations: 400) { document.orientedVariableFilletEndpoints != nil }
             XCTAssertEqual(document.orientedVariableFilletEndpoints?.start.key, start.key)
             XCTAssertEqual(document.orientedVariableFilletEndpoints?.end.key, end.key)
         }
@@ -4223,7 +4024,7 @@ final class SolidEditingTests: XCTestCase {
         let inputs: [FeatureInput] = [.target(stock.version), .edge(stock.version, arcKey)]
         XCTAssertEqual(fillet.inputs, inputs)
         XCTAssertEqual(fillet.expressions, try capturedTestExpressions(expressions, in: document.part.package.manifest))
-        history.open(try await history.prepareOpen(document.part.package))
+        try await history.reopen(document.part.package)
         let version = BodyVersion(stock.id, fillet.id), result = try XCTUnwrap(history.current.versions[version])
         try await check(result, height: 16, first: 2, last: 5)
         var edited = history.current.package
@@ -4253,10 +4054,8 @@ final class SolidEditingTests: XCTestCase {
     func testEdgeFinishRejectsAnUnsupportedSeamEvenWithAValidEdge() async throws {
         let profile = SketchDraft.circleDraft(.zero, radius: 8)
         let extrusion = try await geometry.extrude(profile, frame: SketchFrame(.xy), distance: 10)
-        let source = try XCTUnwrap(extrusion.first?.solid)
-        let payload = try await geometry.encodeBRep(source)
-        let cylinder = try await geometry.decodeBRep(payload)
-        let scene = try await geometry.scene(for: cylinder)
+        let source = try XCTUnwrap(extrusion.first?.solid), payload = try await geometry.encodeBRep(source)
+        let cylinder = try await geometry.decodeBRep(payload), scene = try await geometry.scene(for: cylinder)
         let mesh = scene.mesh
         let seam = try XCTUnwrap(mesh.edges.first { edge in
             let points = mesh.edgePoints[edge.points]
@@ -4270,16 +4069,14 @@ final class SolidEditingTests: XCTestCase {
             try await expectGeometryFailure("A seam cannot be accepted as part of an edge finish.") {
                 _ = try await geometry.fillet(cylinder, edges: [rimKey, seamKey], radius: 1, chamfer: chamfer)
             } verify: { failure in
-                XCTAssertEqual(failure.kind, .unsupportedTopology)
-                XCTAssertEqual(failure.fields, [.edges])
+                XCTAssertEqual(failure.kind, .unsupportedTopology); XCTAssertEqual(failure.fields, [.edges])
                 XCTAssertEqual(failure.inputIndex, 1)
             }
         }
         try await expectGeometryFailure("An edge finish needs at least one edge.") {
             _ = try await geometry.fillet(cylinder, edges: [], radius: 1)
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .missingInput)
-            XCTAssertEqual(failure.fields, [.edges])
+            XCTAssertEqual(failure.kind, .missingInput); XCTAssertEqual(failure.fields, [.edges])
         }
         let unchanged = try await geometry.properties(of: cylinder)
         XCTAssertEqual(unchanged.volume, scene.properties.volume, accuracy: 1e-6)
@@ -4360,15 +4157,13 @@ final class SolidEditingTests: XCTestCase {
         }
         let originalPoint = SIMD3<Double>(-4, -4, 0), copyPoint = originalPoint + SIMD3(0, 0, 16)
         XCTAssertEqual(pickAxis(at: copyPoint)?.version, offPlaneCopy.version)
-        XCTAssertEqual(pickAxis(at: copyPoint)?.key, edgeKey)
-        XCTAssertNil(pickAxis(at: copyPoint, allowed: axes))
+        XCTAssertEqual(pickAxis(at: copyPoint)?.key, edgeKey); XCTAssertNil(pickAxis(at: copyPoint, allowed: axes))
         camera.angles = Camera.Orientation.top.angles
         XCTAssertNil(pickAxis(at: originalPoint + SIMD3(-1, 0, 0), allowed: axes),
                      "The off-plane copy must still occlude the axis underneath it.")
         camera.angles = Camera.Orientation.right.angles
         let picked = try XCTUnwrap(pickAxis(at: originalPoint, allowed: axes))
-        XCTAssertEqual(picked.version, stockBody.version)
-        XCTAssertEqual(picked.key, edgeKey)
+        XCTAssertEqual(picked.version, stockBody.version); XCTAssertEqual(picked.key, edgeKey)
         document.select(picked, additive: false, generation: document.viewportGeneration)
         XCTAssertFalse(document.isPickingRevolveAxisEdge)
         await document.waitUntilIdle()
@@ -4383,8 +4178,7 @@ final class SolidEditingTests: XCTestCase {
             let record = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == featureID })
             XCTAssertEqual(record.inputs, inputs)
             guard case .revolve(let parameters) = record.parameters else { return XCTFail("Expected the committed Revolve feature.") }
-            XCTAssertEqual(parameters.axis, .referenceEdge)
-            XCTAssertEqual(parameters.angle, .pi, accuracy: 1e-10)
+            XCTAssertEqual(parameters.axis, .referenceEdge); XCTAssertEqual(parameters.angle, .pi, accuracy: 1e-10)
             XCTAssertEqual(record.expressions.first { $0.field == .amount }?.formula, try ParameterFormula("turn_angle", unit: .mm).bindingParameters(to: document.part.package.manifest.parameterIDsByName))
         }
         try checkEdgeRevolve(volume: 1440 * .pi)
@@ -4397,7 +4191,7 @@ final class SolidEditingTests: XCTestCase {
         try checkEdgeRevolve(volume: 1280 * .pi)
         try await reopenSaved(document, in: root, named: "Turning Profile.maccad")
         try checkEdgeRevolve(volume: 1280 * .pi)
-        history.open(try await history.prepareOpen(document.part.package))
+        try await history.reopen(document.part.package)
         var offPlane = history.current.package
         let outlineIndex = try XCTUnwrap(offPlane.manifest.features.firstIndex { $0.id == stockOutline.id })
         offPlane.manifest.features[outlineIndex].parameters = .sketch(.init(frame: frame, draft: stockDraft, planeOffset: 1))
@@ -4426,8 +4220,7 @@ final class SolidEditingTests: XCTestCase {
                 points.count == 2 && points.allSatisfy { abs($0.x + 4) < 1e-8 && abs($0.z) < 1e-8 }
             }
         }
-        let oldKey = try axisKey(on: stock)
-        let angle = try ParameterFormula("turn_angle", unit: .mm)
+        let oldKey = try axisKey(on: stock), angle = try ParameterFormula("turn_angle", unit: .mm)
         let revolve = Feature(.revolve(.init(angle: .pi, axis: .referenceEdge)),
                               inputs: [.profile(profile.id), .edge(stock.version, oldKey)], name: "Turned Profile",
                               expressions: [.init(field: .amount, formula: angle)])
@@ -4444,8 +4237,7 @@ final class SolidEditingTests: XCTestCase {
             feature.parameters = .sketch(.init(frame: parameters.frame, draft: parameters.draft, planeOffset: 4))
         }
         assertBlocked(blocked.result, feature: revolve.id, fields: [.axis])
-        let historical = try XCTUnwrap(blocked.result.versions[stock.version])
-        let newKey = try axisKey(on: historical)
+        let historical = try XCTUnwrap(blocked.result.versions[stock.version]), newKey = try axisKey(on: historical)
         XCTAssertNotEqual(newKey, oldKey)
         XCTAssertEqual(blocked.result.active[stock.id], BodyVersion(stock.id, moved.id))
 
@@ -4455,8 +4247,7 @@ final class SolidEditingTests: XCTestCase {
         defer { document.cancelOperations() }
         let baseline = document.part.package.manifest
         document.editFeature(revolve.id)
-        XCTAssertEqual(document.inputIssue?.fields, [.axis])
-        XCTAssertTrue(document.isPickingRevolveAxisEdge)
+        XCTAssertEqual(document.inputIssue?.fields, [.axis]); XCTAssertTrue(document.isPickingRevolveAxisEdge)
         XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version])
         let choices = try XCTUnwrap(document.revolveAxisPickEdges)
         XCTAssertEqual(Set(choices.map(\.body)), [stock.version])
@@ -4506,8 +4297,7 @@ final class SolidEditingTests: XCTestCase {
         for (axis, label) in axes {
             let parameters = RevolveParameters(angle: .pi, axis: axis), encoded = try encoder.encode(parameters)
             var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
-            XCTAssertEqual(fields["axis"] as? String, label)
-            XCTAssertNil(fields["axisEntityId"])
+            XCTAssertEqual(fields["axis"] as? String, label); XCTAssertNil(fields["axisEntityId"])
             XCTAssertEqual(try decoder.decode(RevolveParameters.self, from: encoded), parameters)
             fields["axisEntityId"] = constructionID.description
             let conflicting = try JSONSerialization.data(withJSONObject: fields)
@@ -4538,8 +4328,7 @@ final class SolidEditingTests: XCTestCase {
         document.selectFeature(layout.id)
         document.beginCommand(.revolve)
         await document.previewAndWait()
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.profile])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.profile])
         XCTAssertTrue(document.part.bodies.isEmpty)
         document.setUsesSelectedContours(true)
         XCTAssertEqual(document.command?.axis, axis.id)
@@ -4571,14 +4360,13 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(groovePreview.id, stock.id)
         XCTAssertEqual(groovePreview.scene.properties.volume, initialVolume, accuracy: 1e-7)
         await document.changeAndWait { $0.axis = CADID() }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.axis])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.axis])
         XCTAssertEqual(try document.firstPreviewBody().scene.properties.volume, initialVolume, accuracy: 1e-7)
         XCTAssertEqual(document.part.package.manifest.revision, before)
         await document.changeAndApply { $0.axis = axis.id }
         let cut = try XCTUnwrap(document.selectedRecord), cutBody = try document.firstBody()
         XCTAssertEqual(cutBody.id, stock.id)
-        history.open(try await history.prepareOpen(document.part.package))
+        try await history.reopen(document.part.package)
         let end = try await cutBody.planarFace(normal: SIMD3(1, 0, 0), offset: 50, geometry: service)
         let endFrame = try await service.frame(of: end, on: cutBody.scene.solid)
         let witness = try await add(.sketch(.init(frame: endFrame, draft: try SketchDraft.rectangle(Point2(2, 2), Point2(3, 3)))),
@@ -4607,8 +4395,7 @@ final class SolidEditingTests: XCTestCase {
         try await check(history.current, expected: updatedVolume)
         let file = try temporaryFolder().appendingPathComponent("Shared Turning Layout.maccad")
         try await NativePackage.save(history.current.package, to: file)
-        let saved = try await NativePackage.open(file)
-        let reopened = try await evaluator.evaluate(saved)
+        let saved = try await NativePackage.open(file), reopened = try await evaluator.evaluate(saved)
         try await check(reopened, expected: updatedVolume)
         for (record, ids) in [(turning, shaft), (cut, groove)] {
             let restored = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == record.id })
@@ -4635,11 +4422,9 @@ final class SolidEditingTests: XCTestCase {
         let base = try await revolve(radius: 4, from: 0, to: 5, mode: .newBody)
         XCTAssertEqual(base.scene.properties.volume, 80 * .pi, accuracy: 0.001)
         let joined = try await revolve(radius: 3, from: 3, to: 8, mode: .join, target: base.version)
-        XCTAssertEqual(joined.id, base.id)
-        XCTAssertEqual(joined.scene.properties.volume, 107 * .pi, accuracy: 0.001)
+        XCTAssertEqual(joined.id, base.id); XCTAssertEqual(joined.scene.properties.volume, 107 * .pi, accuracy: 0.001)
         let cut = try await revolve(radius: 1, from: -1, to: 9, mode: .cut, target: joined.version)
-        XCTAssertEqual(cut.id, base.id)
-        XCTAssertEqual(cut.scene.properties.volume, 99 * .pi, accuracy: 0.001)
+        XCTAssertEqual(cut.id, base.id); XCTAssertEqual(cut.scene.properties.volume, 99 * .pi, accuracy: 0.001)
         XCTAssertEqual(cut.scene.properties.solidCount, 1)
         let saved = try temporaryFolder().appendingPathComponent("Turned Sleeve.maccad")
         try await NativePackage.save(history.current.package, to: saved)
@@ -4696,8 +4481,7 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(document.command?.columnSpacing, "groove_pitch")
         document.cancelEditing()
         func rimKeys(in result: PartEvaluation, pitch: Double) throws -> [String] {
-            XCTAssertEqual(result.active[stock.id], version)
-            XCTAssertEqual(result.states[revolve.id], .valid)
+            XCTAssertEqual(result.active[stock.id], version); XCTAssertEqual(result.states[revolve.id], .valid)
             XCTAssertEqual(result.patternCutDiagnostics[revolve.id]?.positionsWithoutMaterial, [])
             let body = try XCTUnwrap(result.versions[version])
             assertSolid(body.scene.properties, volume: 19_200 - 120 * .pi, volumeAccuracy: 1e-6)
@@ -4710,7 +4494,7 @@ final class SolidEditingTests: XCTestCase {
                 return try XCTUnwrap(mesh.edgeReferences[rim.key])
             }
         }
-        history.open(try await history.prepareOpen(document.part.package))
+        try await history.reopen(document.part.package)
         let rims = try rimKeys(in: history.current, pitch: 18)
         XCTAssertEqual(Set(rims).count, 3)
         try await edit(history, checkDownstream: true) { $0.manifest.setParameters(try [pitch("16 mm")]) }
@@ -4801,18 +4585,15 @@ final class SolidEditingTests: XCTestCase {
         let locale = Locale(identifier: "en_US"), below = SectionOffsetDisplay(offset: 4.9999999, unit: .mm, locale: locale)
         let boundary = SectionOffsetDisplay(offset: 5, unit: .mm, locale: locale)
         let above = SectionOffsetDisplay(offset: 5.00000001, unit: .mm, locale: locale)
-        XCTAssertEqual(below.text, "5")
-        XCTAssertEqual(below.text, boundary.text)
+        XCTAssertEqual(below.text, "5"); XCTAssertEqual(below.text, boundary.text)
         XCTAssertEqual(above.text, boundary.text)
         let lowerPrecision = try XCTUnwrap(below.hiddenPrecision), upperPrecision = try XCTUnwrap(above.hiddenPrecision)
-        XCTAssertEqual(lowerPrecision.shownOffset, 5)
-        XCTAssertEqual(upperPrecision.shownOffset, 5)
+        XCTAssertEqual(lowerPrecision.shownOffset, 5); XCTAssertEqual(upperPrecision.shownOffset, 5)
         XCTAssertEqual(lowerPrecision.description, "1E-7 mm below shown offset")
         XCTAssertEqual(upperPrecision.description, "1E-8 mm above shown offset")
         XCTAssertNil(boundary.hiddenPrecision)
         let inches = SectionOffsetDisplay(offset: 25.4, unit: .inch, locale: locale)
-        XCTAssertEqual(inches.text, "1")
-        XCTAssertNil(inches.hiddenPrecision)
+        XCTAssertEqual(inches.text, "1"); XCTAssertNil(inches.hiddenPrecision)
         let preciseInches = SectionOffsetDisplay(offset: 25.4000001, unit: .inch, locale: locale)
         XCTAssertEqual(preciseInches.text, inches.text)
         XCTAssertEqual(try XCTUnwrap(preciseInches.hiddenPrecision).shownOffset, 25.4)
@@ -4836,25 +4617,20 @@ final class SolidEditingTests: XCTestCase {
         let crossing = SIMD3(offset, first.y + fraction * (second.y - first.y), first.z + fraction * (second.z - first.z))
         for lens in [perspective, blueprint] {
             let full = try XCTUnwrap(span.projected(camera: camera, matrix: lens, size: size))
-            XCTAssertEqual(full.visibleVertices.count, 2)
-            XCTAssertFalse(full.isSectionClipped)
+            XCTAssertEqual(full.visibleVertices.count, 2); XCTAssertFalse(full.isSectionClipped)
             let cut = try XCTUnwrap(camera.screenPoint(crossing, matrix: lens, size: size))
             var section = ViewportSection(axis: .x, offset: offset)
             let right = try XCTUnwrap(span.projected(camera: camera, matrix: lens, size: size, section: section))
             XCTAssertTrue(right.isSectionClipped)
             assertXY(right.start, cut.x, cut.y, accuracy: 0.001)
-            XCTAssertEqual(right.end, full.end)
-            XCTAssertEqual(right.visibleVertices, [full.end])
+            XCTAssertEqual(right.end, full.end); XCTAssertEqual(right.visibleVertices, [full.end])
             section.keepPositive = false
             let left = try XCTUnwrap(span.projected(camera: camera, matrix: lens, size: size, section: section))
-            XCTAssertTrue(left.isSectionClipped)
-            XCTAssertEqual(left.start, full.start)
-            XCTAssertEqual(left.end, right.start)
-            XCTAssertEqual(left.visibleVertices, [full.start])
+            XCTAssertTrue(left.isSectionClipped); XCTAssertEqual(left.start, full.start)
+            XCTAssertEqual(left.end, right.start); XCTAssertEqual(left.visibleVertices, [full.start])
             section.offset = first.x
             let atPlane = try XCTUnwrap(span.projected(camera: camera, matrix: lens, size: size, section: section))
-            XCTAssertEqual(atPlane.visibleVertices, [full.start])
-            XCTAssertEqual(atPlane.start, atPlane.end)
+            XCTAssertEqual(atPlane.visibleVertices, [full.start]); XCTAssertEqual(atPlane.start, atPlane.end)
             section.offset -= 0.001
             XCTAssertNil(span.projected(camera: camera, matrix: lens, size: size, section: section))
         }
@@ -4895,8 +4671,7 @@ final class SolidEditingTests: XCTestCase {
             } verify: { failure in XCTAssertEqual(failure.kind, .invalidInput) }
         }
         let center = Point2(78, 20), disk = SketchDraft.circleDraft(center, radius: 10)
-        let cup = try await shell(disk, wall: 3, floor: 5)
-        let cupMesh = cup.scene.mesh
+        let cup = try await shell(disk, wall: 3, floor: 5), cupMesh = cup.scene.mesh
         var innerCylinder: String?
         for (ordinal, key) in cupMesh.faceReferences where !cupMesh.planarFaceKeys.contains(ordinal) {
             let diameter = try await service.diameter(of: cup.scene.solid, key: key, source: .face)
@@ -4935,20 +4710,13 @@ final class SolidEditingTests: XCTestCase {
         func reading(at point: SIMD3<Double>) async throws -> MeasurementReading {
             document.select(.init(kind: .face, version: imported.version, key: "", location: point, meshOrdinal: ordinal),
                             additive: false, generation: document.viewportGeneration)
-            for _ in 0..<200 {
-                if case .reading(let result) = document.measurement { return result }
-                if case .failed(let reason) = document.measurement { return try XCTUnwrap(nil, reason) }
-                try await Task.sleep(for: .milliseconds(5))
-            }
-            return try XCTUnwrap(nil, "Wall thickness did not publish.")
+            return try await document.waitForMeasurementReading()
         }
-        let firstReading = try await reading(at: exteriorPick)
-        let firstSpan = try XCTUnwrap(firstReading.span)
+        let firstReading = try await reading(at: exteriorPick), firstSpan = try XCTUnwrap(firstReading.span)
         XCTAssertEqual(firstReading.mode, .wallThickness)
         check((firstReading.magnitude, firstSpan.first, firstSpan.second), from: exteriorPick, to: interiorPick)
         // The point is the only change. Below the cavity the same face spans the full stock.
-        let solidFloorPick = SIMD3<Double>(20, 0, 1)
-        let secondReading = try await reading(at: solidFloorPick)
+        let solidFloorPick = SIMD3<Double>(20, 0, 1), secondReading = try await reading(at: solidFloorPick)
         let secondSpan = try XCTUnwrap(secondReading.span)
         XCTAssertEqual(secondReading.mode, .wallThickness)
         check((secondReading.magnitude, secondSpan.first, secondSpan.second), from: solidFloorPick, to: SIMD3(20, 40, 1))
@@ -4962,8 +4730,7 @@ final class SolidEditingTests: XCTestCase {
         assertDistance(document.camera.center, SIMD3(20, 20, 1), accuracy: 1e-9)
         XCTAssertEqual(document.camera.radius, 20, accuracy: 1e-6)
         XCTAssertEqual(document.camera.angles, faceCamera.angles)
-        XCTAssertEqual(document.camera.projection, faceCamera.projection)
-        XCTAssertEqual(document.picks, picks)
+        XCTAssertEqual(document.camera.projection, faceCamera.projection); XCTAssertEqual(document.picks, picks)
         XCTAssertEqual(document.measurement, .reading(secondReading))
 
         document.viewportSection = ViewportSection(axis: .y, offset: 30)
@@ -4976,8 +4743,7 @@ final class SolidEditingTests: XCTestCase {
         document.fitMeasurementSpan()
         XCTAssertEqual(document.camera, sectionCamera)
 
-        let viewport = try DrawableViewport(document: document)
-        let size = CGSize(width: 800, height: 600)
+        let viewport = try DrawableViewport(document: document), size = CGSize(width: 800, height: 600)
         viewport.frame = CGRect(origin: .zero, size: size)
         viewport.drawableSize = size
         document.blueprintSplit = 0.5
@@ -4991,14 +4757,12 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertTrue(projected.visibleVertices.allSatisfy(shaded.contains))
 
         document.finishMeasurement()
-        XCTAssertNil(document.measurementMode)
-        XCTAssertFalse(document.canFitMeasurementSpan)
+        XCTAssertNil(document.measurementMode); XCTAssertFalse(document.canFitMeasurementSpan)
         XCTAssertEqual(document.part.package.manifest, manifest)
     }
 
     @MainActor func testWallThicknessSamplesTheCursorRayAndKeepsOcclusion() async throws {
-        let service = geometry, size = CGSize(width: 800, height: 600)
-        let document = try makeDocument(geometry: service)
+        let service = geometry, size = CGSize(width: 800, height: 600), document = try makeDocument(geometry: service)
         document.measureWallThickness()
 
         func body(_ solid: Solid) async throws -> EvaluatedBody {
@@ -5019,8 +4783,7 @@ final class SolidEditingTests: XCTestCase {
         var camera = Camera()
         camera.angles = Camera.Orientation.top.angles
         camera.fit(minimum: .zero, maximum: SIMD3(40, 30, 15))
-        let point = SIMD3<Double>(13.97, 15, 4)
-        let cursor = camera.screenPoint(point, in: size)
+        let point = SIMD3<Double>(13.97, 15, 4), cursor = camera.screenPoint(point, in: size)
         XCTAssertEqual(pick(cursor, in: [stock, raised], camera: camera, wallThickness: false)?.version, raised.version)
         let sample = try XCTUnwrap(pick(cursor, in: [stock, raised], camera: camera))
         XCTAssertEqual(sample.version, stock.version)
@@ -5096,59 +4859,47 @@ final class SolidEditingTests: XCTestCase {
 
         XCTAssertNil(document.measurementMode)
         checkVisible([stock.id, fixture.id])
-        let edge = try click(SIMD3(12, 0, 8), kind: .edge, on: stock)
-        let staleGeneration = document.viewportGeneration
+        let edge = try click(SIMD3(12, 0, 8), kind: .edge, on: stock), staleGeneration = document.viewportGeneration
         document.toggleBodyVisibility(fixture.id)
         checkVisible([stock.id])
-        XCTAssertEqual(document.picks, [edge])
-        XCTAssertEqual(document.selectedBody, stock.id)
+        XCTAssertEqual(document.picks, [edge]); XCTAssertEqual(document.selectedBody, stock.id)
         document.select(nil, additive: false, generation: staleGeneration)
         XCTAssertEqual(document.picks, [edge])
 
         document.measure()
         try await waitUntil { if case .reading = document.measurement { return true }; return false }
         guard case .reading(let reading) = document.measurement else { return XCTFail("Expected an edge length.") }
-        XCTAssertEqual(reading.mode, .length)
-        XCTAssertEqual(reading.magnitude, 24, accuracy: 1e-8)
+        XCTAssertEqual(reading.mode, .length); XCTAssertEqual(reading.magnitude, 24, accuracy: 1e-8)
         document.finishMeasurement()
         XCTAssertNil(document.measurementMode)
 
         document.toggleBodyVisibility(fixture.id)
         let face = try click(SIMD3(12, 8, 8), kind: .face, on: stock)
-        XCTAssertTrue(document.canBegin(.hole))
-        XCTAssertTrue(document.canSketchOnFace)
-        let names = document.bodyDisplayNames
-        let filter = NavigatorFilter("\(names.label(for: fixture.id)) Visible")
+        XCTAssertTrue(document.canBegin(.hole)); XCTAssertTrue(document.canSketchOnFace)
+        let names = document.bodyDisplayNames, filter = NavigatorFilter("\(names.label(for: fixture.id)) Visible")
         let matches = Set(document.part.bodies.filter {
             filter.matches(names.label(for: $0.id), document.visibleBodyIDs.contains($0.id) ? "Visible" : "Hidden")
         }.map(\.id))
-        XCTAssertTrue(filter.isActive)
-        XCTAssertEqual(matches, [fixture.id])
+        XCTAssertTrue(filter.isActive); XCTAssertEqual(matches, [fixture.id])
         document.setBodyVisibility(false, for: matches)
         checkVisible([stock.id])
-        XCTAssertEqual(document.picks, [face])
-        XCTAssertTrue(document.canBegin(.hole))
+        XCTAssertEqual(document.picks, [face]); XCTAssertTrue(document.canBegin(.hole))
         XCTAssertTrue(document.canSketchOnFace)
 
         document.toggleBodyVisibility(fixture.id)
         let fixtureFace = try click(SIMD3(40, 9, 6), kind: .face, on: fixture, additive: true)
-        XCTAssertEqual(document.picks, [face, fixtureFace])
-        XCTAssertEqual(document.selectedBody, fixture.id)
+        XCTAssertEqual(document.picks, [face, fixtureFace]); XCTAssertEqual(document.selectedBody, fixture.id)
         document.toggleBodyVisibility(fixture.id)
         checkVisible([stock.id])
-        XCTAssertEqual(document.picks, [face])
-        XCTAssertEqual(document.selectedBody, stock.id)
+        XCTAssertEqual(document.picks, [face]); XCTAssertEqual(document.selectedBody, stock.id)
 
         document.toggleBodyVisibility(stock.id)
         checkVisible([])
-        XCTAssertTrue(document.picks.isEmpty)
-        XCTAssertEqual(document.selectedBody, stock.id)
-        XCTAssertFalse(document.canBegin(.hole))
-        XCTAssertFalse(document.canSketchOnFace)
+        XCTAssertTrue(document.picks.isEmpty); XCTAssertEqual(document.selectedBody, stock.id)
+        XCTAssertFalse(document.canBegin(.hole)); XCTAssertFalse(document.canSketchOnFace)
         document.toggleBodyVisibility(stock.id)
         checkVisible([stock.id])
-        XCTAssertTrue(document.picks.isEmpty)
-        XCTAssertEqual(document.selectedBody, stock.id)
+        XCTAssertTrue(document.picks.isEmpty); XCTAssertEqual(document.selectedBody, stock.id)
 
         XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 7)
         XCTAssertEqual(document.part.package.manifest.features, baseline.features)
@@ -5170,11 +4921,7 @@ final class SolidEditingTests: XCTestCase {
         let first = try firstBody(in: document.part), second = try XCTUnwrap(document.part.bodies.last)
         let baseline = document.part.package.manifest.revision, locale = Locale(identifier: "en_US_POSIX")
         @MainActor func reading(_ mode: MeasurementMode) async throws -> MeasurementReading {
-            for _ in 0..<200 {
-                if case .reading(let value) = document.measurement, value.mode == mode { return value }
-                try await Task.sleep(for: .milliseconds(5))
-            }
-            return try XCTUnwrap(nil, "Measurement did not publish for \(mode.rawValue)")
+            try await document.waitForMeasurementReading(mode: mode)
         }
         func click(_ kind: SceneDocument.Pick.Kind, _ body: EvaluatedBody, _ key: String, additive: Bool = false) {
             document.select(.init(kind: kind, version: body.version, key: key, location: .zero),
@@ -5203,13 +4950,11 @@ final class SolidEditingTests: XCTestCase {
         let start = try vertex(in: first, at: .zero), end = try vertex(in: second, at: SIMD3(50.8, 25.4, 25.4))
         click(.vertex, first, start)
         click(.vertex, second, end, additive: true)
-        let distance = try await reading(.distance)
-        let span = try XCTUnwrap(distance.span)
+        let distance = try await reading(.distance), span = try XCTUnwrap(distance.span)
         XCTAssertEqual(span.first, .zero)
         assertVector(span.delta, SIMD3(50.8, 25.4, 25.4), accuracy: 1e-8)
         XCTAssertEqual(distance.magnitude, sqrt(6) * 25.4, accuracy: 1e-8)
-        XCTAssertEqual(document.part.package.manifest.revision, baseline)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest.revision, baseline); XCTAssertFalse(document.canUndo)
         document.setUnits(.inch)
         await document.waitUntilIdle()
         let converted = try await reading(.distance)
@@ -5218,8 +4963,7 @@ final class SolidEditingTests: XCTestCase {
         click(.vertex, first, start, additive: true)
         XCTAssertEqual(document.picks.count, 1)
         document.cancelEditing()
-        XCTAssertNil(document.measurementMode)
-        XCTAssertEqual(document.measurement, .ready)
+        XCTAssertNil(document.measurementMode); XCTAssertEqual(document.measurement, .ready)
         XCTAssertEqual(document.picks.count, 1)
     }
 
@@ -5258,13 +5002,11 @@ final class SolidEditingTests: XCTestCase {
         let first = ViewportSketchPath.Reference(profile: firstSketch.id, entity: firstPoint, isAxis: false)
         let second = ViewportSketchPath.Reference(profile: secondSketch.id, entity: secondPoint, isAxis: false)
         let firstWorld = SIMD3<Double>(2, 3, 0), secondWorld = SIMD3<Double>(5, 7, 12)
-        XCTAssertTrue(document.part.bodies.isEmpty)
-        XCTAssertTrue(document.visibleGeometry.isEmpty)
+        XCTAssertTrue(document.part.bodies.isEmpty); XCTAssertTrue(document.visibleGeometry.isEmpty)
         document.measure()
         document.setMeasurementMode(.distance)
         document.setDistanceSource(.sketchPoints)
-        XCTAssertTrue(document.measuresSketchPoints)
-        XCTAssertNil(document.measurementPickKind)
+        XCTAssertTrue(document.measuresSketchPoints); XCTAssertNil(document.measurementPickKind)
         let options = document.sketchPointMeasurementOptions
         XCTAssertEqual(Set(options.map(\.reference)), [first, second])
         XCTAssertEqual(Set(options.map(\.sketchName)), ["Root · Base Layout", "Placed Bracket · Upright Layout"])
@@ -5276,8 +5018,7 @@ final class SolidEditingTests: XCTestCase {
                 return try XCTUnwrap(nil, "Expected a sketch point distance.")
             }
             let span = try XCTUnwrap(reading.span)
-            XCTAssertEqual(reading.mode, .distance)
-            XCTAssertEqual(reading.magnitude, spanLength, accuracy: 1e-9)
+            XCTAssertEqual(reading.mode, .distance); XCTAssertEqual(reading.magnitude, spanLength, accuracy: 1e-9)
             assertDistance(span.first, firstWorld, accuracy: 1e-9)
             assertDistance(span.second, expected, accuracy: 1e-9)
             assertDistance(span.delta, expected - firstWorld, accuracy: 1e-9)
@@ -5290,8 +5031,7 @@ final class SolidEditingTests: XCTestCase {
         camera.angles = Camera.angles(facing: SIMD3(1, -2, 1.3))
         camera.fit(minimum: SIMD3(-2, -1, 0), maximum: SIMD3(7, 15, 17))
         document.camera = camera
-        let frame = NSRect(origin: .zero, size: size)
-        let viewport = try DrawableViewport(document: document)
+        let frame = NSRect(origin: .zero, size: size), viewport = try DrawableViewport(document: document)
         let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = viewport
@@ -5324,8 +5064,7 @@ final class SolidEditingTests: XCTestCase {
         XCTAssertEqual(original.formatted(in: .mm, locale: Locale(identifier: "en_US_POSIX")), "13 mm")
         XCTAssertTrue(document.canFitMeasurementSpan)
         try await captureWorldSketchMeasurementIfRequested(in: document, camera: camera, reading: original)
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertFalse(document.canUndo)
 
         var amended = baseline
         amended.setParameters([try .init(name: "locator_x", kind: .length, formula: .init("8 mm", unit: .mm))])
@@ -5347,8 +5086,7 @@ final class SolidEditingTests: XCTestCase {
         document.setComponentVisible(false, for: owner)
         XCTAssertEqual(document.sketchPointMeasurementOptions.map(\.reference), [first])
         XCTAssertEqual(document.sketchPointMeasurementSelection, [first])
-        XCTAssertEqual(document.measurement, .ready)
-        XCTAssertNil(document.viewportReading)
+        XCTAssertEqual(document.measurement, .ready); XCTAssertNil(document.viewportReading)
         document.setComponentVisible(true, for: owner)
         XCTAssertEqual(document.sketchPointMeasurementSelection, [first])
         document.setSketchPointMeasurementEndpoint(second, at: 1)
@@ -5357,16 +5095,14 @@ final class SolidEditingTests: XCTestCase {
 
         document.toggleSketchVisibility(firstSketch.id)
         await document.waitUntilIdle()
-        XCTAssertEqual(document.sketchPointMeasurementSelection, [second])
-        XCTAssertNil(document.viewportReading)
+        XCTAssertEqual(document.sketchPointMeasurementSelection, [second]); XCTAssertNil(document.viewportReading)
         document.toggleSketchVisibility(firstSketch.id)
         await document.waitUntilIdle()
         XCTAssertEqual(document.measurement, .ready)
         document.setSketchPointMeasurementEndpoint(first, at: 0)
         _ = try checkReading(second: moved, spanLength: sqrt(217))
         document.finishMeasurement()
-        XCTAssertTrue(document.sketchPointMeasurementSelection.isEmpty)
-        XCTAssertEqual(document.measurement, .ready)
+        XCTAssertTrue(document.sketchPointMeasurementSelection.isEmpty); XCTAssertEqual(document.measurement, .ready)
     }
 
     @MainActor private func captureWorldSketchMeasurementIfRequested(in document: SceneDocument, camera: Camera,
@@ -5391,8 +5127,7 @@ final class SolidEditingTests: XCTestCase {
             }.frame(width: size.width, height: size.height)
         )
         let image = try XCTUnwrap(composed.cgImage)
-        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
-        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        try writePNG(image, toPath: path)
     }
 
     @MainActor func testSketchOffsetEditorQueuesWithSketchEditsAndPreviewsItsWorldPlacement() async throws {
@@ -5406,7 +5141,7 @@ final class SolidEditingTests: XCTestCase {
         document.editFeature(profile.id)
         document.editSketch { $0.entities.append(construction) }
         document.setSketchPlaneOffset(.init(value: 12))
-        for _ in 0..<200 where document.isSolvingSketchDraft { try await Task.sleep(for: .milliseconds(5)) }
+        await document.waitUntilSketchSolved()
         XCTAssertEqual(document.sketch?.placedFrame?.origin, SIMD3(0, 0, 12))
         XCTAssertEqual(document.sketch?.draft.entities.last?.id, construction.id)
         XCTAssertTrue(document.part.bodies.first?.scene.solid === original.scene.solid)
@@ -5443,8 +5178,7 @@ final class SolidEditingTests: XCTestCase {
         let profile = try await add(.sketch(.init(frame: frame, draft: draft, planeOffset: -4)), inputs: [.datum(.xy)],
                                     expressions: [.init(field: .planeOffset, formula: source)], to: history)
         _ = try await add(Feature.extrude(profile.id, distance: 4), to: history)
-        let document = try await openDocument(copyOf: history.current.package)
-        let original = try document.firstBody()
+        let document = try await openDocument(copyOf: history.current.package), original = try document.firstBody()
         let committed = document.part.package.manifest
         XCTAssertEqual(document.unit, .mm)
         document.editFeature(profile.id)
@@ -5511,8 +5245,7 @@ final class SolidEditingTests: XCTestCase {
             let profile = try await add(.sketch(parameters), inputs: [.datum(example.datum)], to: history)
             let extrusion = try await add(Feature.extrude(profile.id, distance: 3), to: history)
             let sketch = try XCTUnwrap(history.current.sketches[profile.id])
-            XCTAssertEqual(sketch.supportFrame, support)
-            XCTAssertEqual(sketch.frame.origin, example.origin)
+            XCTAssertEqual(sketch.supportFrame, support); XCTAssertEqual(sketch.frame.origin, example.origin)
             XCTAssertEqual(sketch.frame.xDirection, support.xDirection)
             XCTAssertEqual(sketch.frame.yDirection, support.yDirection)
             let solid = try bodyFor(extrusion.id, in: history)
@@ -5565,8 +5298,7 @@ final class SolidEditingTests: XCTestCase {
         }
         func checkMovedPart(_ part: PartEvaluation) throws {
             let placed = try XCTUnwrap(part.sketches[profile.id])
-            XCTAssertEqual(placed.supportFrame, base)
-            XCTAssertEqual(placed.frame.origin, SIMD3(0, 0, -5))
+            XCTAssertEqual(placed.supportFrame, base); XCTAssertEqual(placed.frame.origin, SIMD3(0, 0, -5))
             let body = try firstBody(in: part)
             XCTAssertEqual(body.version, original.version)
             XCTAssertEqual(body.scene.properties.minimum.z, -5, accuracy: 1e-8)
@@ -5576,8 +5308,7 @@ final class SolidEditingTests: XCTestCase {
             let manifest = part.package.manifest
             let record = try XCTUnwrap(manifest.features.first { $0.id == profile.id })
             guard case .sketch(let sketch) = record.parameters else { return XCTFail("Expected the saved sketch.") }
-            XCTAssertEqual(sketch.frame, base)
-            XCTAssertEqual(sketch.planeOffset, -5)
+            XCTAssertEqual(sketch.frame, base); XCTAssertEqual(sketch.planeOffset, -5)
             XCTAssertEqual(record.expressions.map(\.field), [.planeOffset])
             XCTAssertEqual(record.expressions.first?.formula.text, "profile_height / 2")
             XCTAssertEqual(manifest.features.first { $0.id == witness.id }?.inputs, witness.inputs)

@@ -10,48 +10,39 @@ final class NamedPartWorkflowTests: XCTestCase {
     @MainActor func testNamedPartCommitsSketchAndComponentTogetherAndExportsTheXZSolid() async throws {
         let document = try makeDocument()
         defer { document.cancelOperations() }
-        let before = document.part.package.manifest
-        let idleGeneration = document.viewportGeneration
+        let before = document.part.package.manifest, idleGeneration = document.viewportGeneration
         XCTAssertTrue(document.canStartNamedPart)
         document.commandSearch = true
         let start = CommandSearch.Command.search("Start Named Part", in: document).defaultCommand
         XCTAssertEqual(start, .startNamedPart)
         try XCTUnwrap(start).run(in: document)
-        XCTAssertFalse(document.commandSearch)
-        XCTAssertTrue(document.takeNamedPartCreationRequest())
+        XCTAssertFalse(document.commandSearch); XCTAssertTrue(document.takeNamedPartCreationRequest())
         XCTAssertFalse(document.takeNamedPartCreationRequest())
 
         document.beginNamedPart(named: "Discard this part")
-        XCTAssertTrue(document.isChoosingSketchPlane)
-        XCTAssertFalse(document.canStartNamedPart)
+        XCTAssertTrue(document.isChoosingSketchPlane); XCTAssertFalse(document.canStartNamedPart)
         XCTAssertEqual(document.part.package.manifest, before)
         document.selectSketchSupport(.datum(.xy), generation: idleGeneration)
-        XCTAssertNil(document.sketch)
-        XCTAssertTrue(document.isChoosingSketchPlane)
+        XCTAssertNil(document.sketch); XCTAssertTrue(document.isChoosingSketchPlane)
         let canceledGeneration = document.viewportGeneration
         document.cancelEditing()
         document.selectSketchSupport(.datum(.xy), generation: canceledGeneration)
-        XCTAssertEqual(document.part.package.manifest, before)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest, before); XCTAssertFalse(document.canUndo)
 
         document.beginNamedPart(named: "  Inspection Bracket  ")
         let selecting = document.viewportGeneration
         document.selectSketchSupport(.datum(.xz), generation: selecting)
         document.selectSketchSupport(.datum(.yz), generation: selecting)
         await document.waitUntilIdle()
-        XCTAssertNil(document.error)
-        XCTAssertFalse(document.isChoosingSketchPlane)
-        let component = try XCTUnwrap(document.activeComponentID)
-        let sketch = try XCTUnwrap(document.sketch)
+        XCTAssertNil(document.error); XCTAssertFalse(document.isChoosingSketchPlane)
+        let component = try XCTUnwrap(document.activeComponentID), sketch = try XCTUnwrap(document.sketch)
         let created = document.part.package.manifest
         XCTAssertEqual(created.revision, before.revision + 1)
         XCTAssertEqual(document.componentRows.map(\.name), ["Root", "Inspection Bracket"])
         XCTAssertEqual(created.features.map(\.id), [sketch.id])
         XCTAssertEqual(created.features.first?.componentID, component)
-        XCTAssertEqual(created.features.first?.inputs, [.datum(.xz)])
-        XCTAssertEqual(sketch.frame, SketchFrame(.xz))
-        XCTAssertTrue(sketch.draft.entities.isEmpty)
-        XCTAssertTrue(document.part.bodies.isEmpty)
+        XCTAssertEqual(created.features.first?.inputs, [.datum(.xz)]); XCTAssertEqual(sketch.frame, SketchFrame(.xz))
+        XCTAssertTrue(sketch.draft.entities.isEmpty); XCTAssertTrue(document.part.bodies.isEmpty)
 
         try await drawRectangle(from: Point2(3, 5), to: Point2(27, 21), in: document)
         try await captureIfRequested(document)
@@ -65,13 +56,11 @@ final class NamedPartWorkflowTests: XCTestCase {
         XCTAssertEqual(document.part.sketches[sketch.id]?.solution.sketch.entities.count, 4)
         document.undo()
         XCTAssertEqual(document.part.package.manifest.features, created.features)
-        XCTAssertEqual(document.part.package.manifest.components, created.components)
-        XCTAssertTrue(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest.components, created.components); XCTAssertTrue(document.canUndo)
         document.undo()
         XCTAssertEqual(document.part.package.manifest.components, before.components)
         XCTAssertEqual(document.part.package.manifest.features, before.features)
-        XCTAssertNil(document.activeComponentID)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertNil(document.activeComponentID); XCTAssertFalse(document.canUndo)
         document.redo()
         XCTAssertEqual(document.part.package.manifest.components, created.components)
         XCTAssertEqual(document.part.package.manifest.features, created.features)
@@ -121,14 +110,12 @@ final class NamedPartWorkflowTests: XCTestCase {
         document.cancelEditing()
         gate.signal()
         await document.waitUntilIdle()
-        XCTAssertNil(document.sketch)
-        XCTAssertEqual(document.part.package.manifest, before)
+        XCTAssertNil(document.sketch); XCTAssertEqual(document.part.package.manifest, before)
         XCTAssertFalse(document.canUndo)
 
         document.beginNamedPart(named: "Replacement")
         document.selectSketchSupport(.solid(.init(kind: .face, version: stock.version, key: top.key)), generation: generation)
-        XCTAssertTrue(document.isChoosingSketchPlane)
-        XCTAssertEqual(document.part.package.manifest, before)
+        XCTAssertTrue(document.isChoosingSketchPlane); XCTAssertEqual(document.part.package.manifest, before)
         document.selectSketchSupport(.datum(.yz), generation: document.viewportGeneration)
         await document.waitUntilIdle()
         XCTAssertEqual(document.componentRows.map(\.name), ["Root", "Replacement"])
@@ -139,8 +126,7 @@ final class NamedPartWorkflowTests: XCTestCase {
     }
 
     @MainActor func testNamedPartOnPlacedFaceFollowsUpstreamThicknessAndComponentPlacement() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let (createSupport, source) = try await history.prepareCreateComponent(name: "Fixture")
         try history.commit(createSupport)
         var supportProfile = try Feature.rectSketch(.zero, Point2(20, 10))
@@ -165,8 +151,7 @@ final class NamedPartWorkflowTests: XCTestCase {
         var camera = document.camera
         camera.angles = Camera.Orientation.top.angles
         camera.projection = .orthographic
-        let size = CGSize(width: 800, height: 640)
-        let cursor = camera.screenPoint(SIMD3<Float>(30, 14, 13), in: size)
+        let size = CGSize(width: 800, height: 640), cursor = camera.screenPoint(SIMD3<Float>(30, 14, 13), in: size)
         let hit = try XCTUnwrap(ViewportPick.findSelection(point: cursor, size: size, camera: camera, bodies: document.visibleGeometry,
                                                            datums: document.sketchSupportDatums, kind: .face,
                                                            planarFacesOnly: true, persistentFacesOnly: true))
@@ -176,8 +161,7 @@ final class NamedPartWorkflowTests: XCTestCase {
         await document.waitUntilIdle()
         let sketch = try XCTUnwrap(document.sketch, document.error ?? "")
         let owner = try XCTUnwrap(document.activeComponentID)
-        XCTAssertNotEqual(owner, source)
-        XCTAssertEqual(sketch.support, .face(stock.version, top.key))
+        XCTAssertNotEqual(owner, source); XCTAssertEqual(sketch.support, .face(stock.version, top.key))
         XCTAssertEqual(document.componentOwner(ofFeature: sketch.id), owner)
         XCTAssertEqual(document.part.active[stock.id], stock.version)
 
@@ -190,8 +174,7 @@ final class NamedPartWorkflowTests: XCTestCase {
 
         document.editFeature(supportExtrusion.id)
         await document.applyCommand { $0.amount = "7 mm" }
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.part.states[sketch.id], .valid)
+        XCTAssertNil(document.error); XCTAssertEqual(document.part.states[sketch.id], .valid)
         assertSolid(try XCTUnwrap(document.part.assembledBody(body.version)), volume: 96,
                     minimum: SIMD3(28, 6, 15), maximum: SIMD3(32, 14, 18))
 
@@ -210,8 +193,7 @@ final class NamedPartWorkflowTests: XCTestCase {
         defer { reopened.cancelOperations() }
         let saved = try XCTUnwrap(reopened.part.package.manifest.features.first { $0.id == sketch.id })
         guard case .sketch(let parameters) = saved.parameters else { return XCTFail("Missing mounted sketch") }
-        XCTAssertTrue(parameters.usesPlacedFaceSupport)
-        XCTAssertEqual(saved.componentID, owner)
+        XCTAssertTrue(parameters.usesPlacedFaceSupport); XCTAssertEqual(saved.componentID, owner)
         XCTAssertEqual(saved.inputs, [.face(stock.version, top.key)])
         assertSolid(try XCTUnwrap(reopened.part.assembledBody(body.version)), volume: 96,
                     minimum: SIMD3(53, 1, 18), maximum: SIMD3(61, 5, 21))
@@ -251,8 +233,7 @@ final class NamedPartWorkflowTests: XCTestCase {
             document.canApplyPreview ? document.command : nil
         }
         let command = try XCTUnwrap(document.command)
-        XCTAssertEqual(command.profile, sketch)
-        XCTAssertEqual(command.mode, .newBody)
+        XCTAssertEqual(command.profile, sketch); XCTAssertEqual(command.mode, .newBody)
         XCTAssertNil(command.sketchHandoffFaceTarget)
         document.changeCommand { $0.amount = "\(depth) mm" }
         _ = try await waitForObservation("the requested extrusion depth is ready", timeout: .seconds(5)) {
@@ -261,8 +242,7 @@ final class NamedPartWorkflowTests: XCTestCase {
         let beforeApply = document.part.package.manifest.revision
         document.applyPreview()
         await document.waitUntilIdle()
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.part.package.manifest.revision, beforeApply + 1)
+        XCTAssertNil(document.error); XCTAssertEqual(document.part.package.manifest.revision, beforeApply + 1)
         return try bodyFor(command.id, in: document.part)
     }
 
@@ -291,10 +271,6 @@ final class NamedPartWorkflowTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         document.fit()
         try await Task.sleep(for: .milliseconds(160))
-        host.displayIfNeeded()
-        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        try host.writePNG(toPath: path)
     }
 }

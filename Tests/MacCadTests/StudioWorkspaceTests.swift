@@ -36,20 +36,17 @@ final class StudioWorkspaceTests: XCTestCase {
             try document.saveCameraView(named: name)
             return try XCTUnwrap(document.part.package.manifest.savedCameraViews.last?.id)
         }
-        let stripes = document.studioSettings
-        let zebraView = try captureAndSave("Surface continuity")
+        let stripes = document.studioSettings, zebraView = try captureAndSave("Surface continuity")
         document.toggleStudio()
         zebra.run(in: document)
         XCTAssertEqual(document.effectiveStudioSettings, stripes)
         let draft = try XCTUnwrap(CommandSearch.Command.search("Draft Analysis", in: document).defaultCommand)
         XCTAssertEqual(draft, .draftAnalysis)
         draft.run(in: document)
-        XCTAssertTrue(document.studioSettings.draftAnalysis)
-        XCTAssertFalse(document.studioSettings.zebraStripes)
+        XCTAssertTrue(document.studioSettings.draftAnalysis); XCTAssertFalse(document.studioSettings.zebraStripes)
         document.studioSettings.draftDirection = .negativeY
         document.studioSettings.draftAngle = 1.25
-        let analysis = document.studioSettings
-        let draftView = try captureAndSave("Side pull")
+        let analysis = document.studioSettings, draftView = try captureAndSave("Side pull")
         draft.run(in: document)
         photo.zebraCount = 31
         photo.zebraAngle = -45
@@ -69,8 +66,7 @@ final class StudioWorkspaceTests: XCTestCase {
         let document = try await openDocument(at: source, geometry: geometry)
         defer { document.cancelOperations() }
         let body = try XCTUnwrap(document.visibleGeometry.first)
-        let mesh = body.scene.mesh, bounds = body.scene.properties
-        let shift = SIMD3<Double>(1e7, -5e7, 93)
+        let mesh = body.scene.mesh, bounds = body.scene.properties, shift = SIMD3<Double>(1e7, -5e7, 93)
         let half = ViewportSection(axis: .x, offset: (bounds.minimum.x + bounds.maximum.x) / 2)
         document.toggleStudio()
         for lens in Camera.Projection.allCases {
@@ -83,8 +79,7 @@ final class StudioWorkspaceTests: XCTestCase {
                 var minP = SIMD2<Float>(repeating: .infinity), maxP = -minP
                 func check(_ world: SIMD3<Double>) {
                     let p = matrix * SIMD4(SIMD3<Float>(world + offset - frame.center), 1)
-                    XCTAssertGreaterThan(p.w, 0)
-                    XCTAssertTrue((0...1).contains(p.z / p.w))
+                    XCTAssertGreaterThan(p.w, 0); XCTAssertTrue((0...1).contains(p.z / p.w))
                     let xy = SIMD2(p.x, p.y) / p.w
                     minP = simd_min(minP, xy)
                     maxP = simd_max(maxP, xy)
@@ -101,8 +96,7 @@ final class StudioWorkspaceTests: XCTestCase {
         document.viewportSection = half
         let pose = try XCTUnwrap(document.studioFrame(orientation: .top))
         document.applyStudioFrame(pose)
-        XCTAssertTrue(document.studioSettings.framesForHD)
-        XCTAssertEqual(document.camera, pose)
+        XCTAssertTrue(document.studioSettings.framesForHD); XCTAssertEqual(document.camera, pose)
         XCTAssertEqual(document.camera.center.x, (half.offset + bounds.maximum.x) / 2, accuracy: 1e-5)
         for (azimuth, elevation) in [(-72.5, 14.25), (37, 90), (-176, -90)] {
             let angles = try XCTUnwrap(Camera.orbitAngles(azimuth: azimuth, elevation: elevation))
@@ -135,24 +129,19 @@ final class StudioWorkspaceTests: XCTestCase {
         let versions = pattern.repeatTargets.map { BodyVersion($0.bodyId, pattern.id) }
         let callout = try XCTUnwrap(BlueprintHoleCallout.Source(hole: hole, from: versions, bodies: document.visibleGeometry,
                                                                in: part, includesExistingSeed: true))
-        let verified = try await callout.verify(using: service)
-        let rims = try XCTUnwrap(verified?.selectionRims.first)
-        XCTAssertEqual(rims.centers.count, 8)
-        XCTAssertEqual(try XCTUnwrap(rims.seed), rims.centers.first)
-        let center = try XCTUnwrap(rims.pitchCenter)
-        let pitch = simd_distance(center, try XCTUnwrap(rims.seed))
+        let verified = try await callout.verify(using: service), rims = try XCTUnwrap(verified?.selectionRims.first)
+        XCTAssertEqual(rims.centers.count, 8); XCTAssertEqual(try XCTUnwrap(rims.seed), rims.centers.first)
+        let center = try XCTUnwrap(rims.pitchCenter), pitch = simd_distance(center, try XCTUnwrap(rims.seed))
         XCTAssertGreaterThan(pitch, 0)
         for point in rims.centers { XCTAssertEqual(simd_distance(point, center), pitch, accuracy: 1e-6) }
 
         let split = 0.37
         document.blueprintSplit = split
         CommandSearch.Command.section.run(in: document)
-        XCTAssertNotNil(document.viewportSection)
-        XCTAssertEqual(document.blueprintSplit, split)
+        XCTAssertNotNil(document.viewportSection); XCTAssertEqual(document.blueprintSplit, split)
         XCTAssertEqual(CommandSearch.Command.matching("", in: document).first, .section)
         CommandSearch.Command.section.run(in: document)
-        XCTAssertNil(document.viewportSection)
-        XCTAssertEqual(document.recentCommands, [.section])
+        XCTAssertNil(document.viewportSection); XCTAssertEqual(document.recentCommands, [.section])
         CommandSearch.Command.blueprint.run(in: document)
         XCTAssertNil(document.blueprintSplit)
         XCTAssertEqual(CommandSearch.Command.search("Photo Studio", in: document).defaultCommand, .studio)
@@ -192,8 +181,7 @@ final class StudioWorkspaceTests: XCTestCase {
         XCTAssertFalse(reopened.showsStudio)
         let revision = reopened.part.package.manifest.revision
         reopened.recallCameraView(id)
-        XCTAssertEqual(reopened.effectiveStudioSettings, studio)
-        XCTAssertEqual(reopened.camera, camera)
+        XCTAssertEqual(reopened.effectiveStudioSettings, studio); XCTAssertEqual(reopened.camera, camera)
         XCTAssertEqual(reopened.part.package.manifest.revision, revision)
         reopened.toggleStudio()
         try reopened.updateCameraView(id)
@@ -201,8 +189,7 @@ final class StudioWorkspaceTests: XCTestCase {
     }
 
     @MainActor func testStudioRetainsSettingsAcrossModelSwitchesAndResetsOnOpen() async throws {
-        let service = geometry
-        let examples = fixtures.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")
+        let service = geometry, examples = examplesDirectory
         let source = examples.appendingPathComponent("03 Steel Bolt-Circle Flange.maccad")
         let document = try await openDocument(at: source, geometry: service)
         defer { document.cancelOperations() }
@@ -211,10 +198,8 @@ final class StudioWorkspaceTests: XCTestCase {
         viewport.drawableSize = viewport.frame.size
         document.blueprintSplit = 0.41
         viewport.update(increasedContrast: false, light: false, blueprintSplit: 0.41)
-        let uploads = viewport.meshUploadCount
-        let baseline = document.part.package.manifest
-        let geometryID = document.part.evaluationID
-        let hadUndo = document.canUndo
+        let uploads = viewport.meshUploadCount, baseline = document.part.package.manifest
+        let geometryID = document.part.evaluationID, hadUndo = document.canUndo
 
         XCTAssertEqual(CommandSearch.Command.matching("Photo Studio", in: document).first, .studio)
         document.toggleStudio()
@@ -230,13 +215,10 @@ final class StudioWorkspaceTests: XCTestCase {
         XCTAssertEqual(viewport.meshUploadCount, uploads)
         let request = try document.imageExportRequest(for: .studio)
         guard case .solid(let snapshot) = request.content else { return XCTFail("Expected a native solid image.") }
-        XCTAssertNil(snapshot.blueprintSplit)
-        XCTAssertTrue(snapshot.preservesViewportFraming)
-        XCTAssertEqual(snapshot.studio, document.studioSettings)
-        XCTAssertEqual(document.blueprintSplit, 0.41)
+        XCTAssertNil(snapshot.blueprintSplit); XCTAssertTrue(snapshot.preservesViewportFraming)
+        XCTAssertEqual(snapshot.studio, document.studioSettings); XCTAssertEqual(document.blueprintSplit, 0.41)
 
-        let folder = try temporaryFolder()
-        let output = folder.appendingPathComponent("Studio.png")
+        let folder = try temporaryFolder(), output = folder.appendingPathComponent("Studio.png")
         await (try XCTUnwrap(document.exportImage(request, resolution: .viewport, to: output, replacingExisting: false))).value
         XCTAssertNil(document.error)
         let bytes = try Data(contentsOf: output)
@@ -254,8 +236,7 @@ final class StudioWorkspaceTests: XCTestCase {
         document.toggleStudio()
         XCTAssertEqual(document.effectiveStudioSettings, configured)
         XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertEqual(document.part.evaluationID, geometryID)
-        XCTAssertEqual(document.canUndo, hadUndo)
+        XCTAssertEqual(document.part.evaluationID, geometryID); XCTAssertEqual(document.canUndo, hadUndo)
 
         document.studioSettings.transparentPNG = false
         document.studioSettings.framesForHD = true

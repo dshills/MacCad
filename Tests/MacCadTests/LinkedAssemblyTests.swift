@@ -19,10 +19,8 @@ final class LinkedAssemblyTests: XCTestCase {
         for i in 0..<2 {
             try await apply(.insert(name: "Station \(i+1)", placement: .init(translation: SIMD3(Double(i)*100,0,0))), stock, to: history)
         }
-        let old = history.current
-        let links = old.package.manifest.linkedAssemblies
-        XCTAssertEqual(links.count, 2)
-        XCTAssertEqual(old.package.manifest.payloads.count, 1)
+        let old = history.current, links = old.package.manifest.linkedAssemblies
+        XCTAssertEqual(links.count, 2); XCTAssertEqual(old.package.manifest.payloads.count, 1)
         XCTAssertTrue(old.bodies[0].scene.solid === old.bodies[1].scene.solid)
         XCTAssertEqual(old.assembledBodies[1].scene.properties.minimum.x - old.assembledBodies[0].scene.properties.minimum.x, 100, accuracy: 1e-6)
         try await edit(stock, editing: extrusion.id) { package in
@@ -37,8 +35,7 @@ final class LinkedAssemblyTests: XCTestCase {
         XCTAssertEqual(history.current.package.manifest.payloads.count, 1)
         let file = try temporaryFolder().appendingPathComponent("Index.maccad")
         try await NativePackage.save(history.current.package, to: file)
-        let package = try await NativePackage.open(file)
-        let reopened = try await makeHistory().prepareOpen(package)
+        let package = try await NativePackage.open(file), reopened = try await makeHistory().prepareOpen(package)
         XCTAssertEqual(reopened.package.manifest.linkedAssemblies, history.current.package.manifest.linkedAssemblies)
         XCTAssertTrue(reopened.bodies[0].scene.solid === reopened.bodies[1].scene.solid)
         try await apply(.detach(feature: links[0].id), nil, to: history)
@@ -56,8 +53,7 @@ final class LinkedAssemblyTests: XCTestCase {
         try await apply(.insert(name: "Holder", placement: .identity), a, to: module)
         try await apply(.insert(name: "Carriage", placement: .identity), module, to: machine)
         XCTAssertEqual(Set(machine.current.package.manifest.upstreamDocuments), [a.current.package.manifest.documentId, module.current.package.manifest.documentId])
-        let link = try XCTUnwrap(module.current.package.manifest.linkedAssemblies.first)
-        let ids = module.current.active
+        let link = try XCTUnwrap(module.current.package.manifest.linkedAssemblies.first), ids = module.current.active
         do {
             try await apply(.insert(name: "Recursive", placement: .identity), machine, to: a)
             XCTFail("Accepted a transitive cycle")

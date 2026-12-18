@@ -4,8 +4,7 @@ import XCTest
 
 final class ProfileCutOverlapTests: XCTestCase {
     func testCombinedCutterVolumesDoNotDoubleCountAndFaceContactDoesNotQualify() async throws {
-        let service = geometry
-        let stock = try await service.box(width: 10, depth: 10, height: 10)
+        let service = geometry, stock = try await service.box(width: 10, depth: 10, height: 10)
         let seed = try await service.box(width: 6, depth: 4, height: 4)
         let first = try await service.transform(seed, by: .init(translation: SIMD3(1, 2, 3)))
         let second = try await service.transform(seed, by: .init(translation: SIMD3(3, 2, 3)))
@@ -26,8 +25,7 @@ final class ProfileCutOverlapTests: XCTestCase {
     }
 
     func testThroughAllProofAllowsTransientCutterOutsideFinishedModelEnvelope() async throws {
-        let service = geometry
-        let stock = try await service.box(width: 12, depth: 12, height: 10)
+        let service = geometry, stock = try await service.box(width: 12, depth: 12, height: 10)
         let farStock = try await service.transform(stock, by: .init(translation: SIMD3(0, 0, -99_500)))
         let frame = SketchFrame(.xy)
         let profile = SketchDraft(entities: [SketchEntity(.circle(center: Point2(6, 6), radius: 2))])
@@ -40,8 +38,7 @@ final class ProfileCutOverlapTests: XCTestCase {
     }
 
     func testProofUsesRectangularAndCircularCutPlacements() async throws {
-        let service = geometry
-        let frame = SketchFrame(.xy)
+        let service = geometry, frame = SketchFrame(.xy)
         let stock = try await service.box(width: 10, depth: 10, height: 10)
         let block = try await service.box(width: 6, depth: 4, height: 4)
         let grid = try CutPattern.rectangular(.init(columns: 2, rows: 1, columnSpacing: 3, rowSpacing: 0))

@@ -10,22 +10,18 @@ final class NativeProjectFileDropTests: XCTestCase {
         let folder = try temporaryFolder()
         let app = Application(documentRecoveryRoot: folder.appendingPathComponent("Recovery"))
         defer { for controller in app.mcpWindows { controller.window?.close() } }
-        let working = try app.mcpNewWindow()
-        let window = try XCTUnwrap(working.window as? MacCadWindow)
+        let working = try app.mcpNewWindow(), window = try XCTUnwrap(working.window as? MacCadWindow)
         window.appearance = NSAppearance(named: .darkAqua)
-        let current = working.sceneDocument
-        let source = try await makeStockHistory(size: Point2(32, 24), thickness: 5)
+        let current = working.sceneDocument, source = try await makeStockHistory(size: Point2(32, 24), thickness: 5)
         await current.openCopy(source.history.current.package).value
         current.setUnits(.cm)
         await current.waitUntilIdle()
-        XCTAssertTrue(current.dirty)
-        XCTAssertTrue(current.canUndo)
+        XCTAssertTrue(current.dirty); XCTAssertTrue(current.canUndo)
         current.selectBody(source.stock.id)
         current.beginCommand(.transform)
         await current.previewCommand { $0.translation = ["5 mm", "0 mm", "0 mm"] }
         XCTAssertTrue(current.canApplyPreview, current.error ?? "")
-        let draft = current.command
-        let original = current.part.package.manifest
+        let draft = current.command, original = current.part.package.manifest
         let preview = try current.firstPreviewBody().scene.solid
 
         let incoming = try await makeStockHistory(size: Point2(20, 10), thickness: 4)
@@ -34,14 +30,12 @@ final class NativeProjectFileDropTests: XCTestCase {
         let drag = Drag(window: window)
         defer { drag.draggingPasteboard.releaseGlobally() }
         drag.write([url as NSURL])
-        XCTAssertEqual(window.draggingEntered(drag), .copy)
-        XCTAssertEqual(app.mcpWindows.count, 1)
+        XCTAssertEqual(window.draggingEntered(drag), .copy); XCTAssertEqual(app.mcpWindows.count, 1)
         try await captureIfRequested(window, document: current)
         XCTAssertTrue(window.performDragOperation(drag))
         XCTAssertFalse(window.performDragOperation(drag), "A consumed drag must not open again.")
         drag.draggingSequenceNumber += 1
-        XCTAssertEqual(window.draggingEntered(drag), .copy)
-        XCTAssertTrue(window.performDragOperation(drag))
+        XCTAssertEqual(window.draggingEntered(drag), .copy); XCTAssertTrue(window.performDragOperation(drag))
         XCTAssertEqual(app.mcpWindows.count, 2, "A second drop during opening must reuse the pending window.")
         let opened = try XCTUnwrap(app.mcpWindows.first { $0 !== working })
         let document = opened.sceneDocument
@@ -49,14 +43,11 @@ final class NativeProjectFileDropTests: XCTestCase {
         XCTAssertEqual(document.url, NativeDocumentLocation(url).url)
         XCTAssertEqual(document.part.package.manifest.documentId, incoming.history.current.package.manifest.documentId)
         XCTAssertEqual(try document.firstBody().scene.properties.volume, 800, accuracy: 1e-6)
-        XCTAssertEqual(current.part.package.manifest, original)
-        XCTAssertTrue(current.dirty)
-        XCTAssertEqual(current.command, draft)
-        XCTAssertTrue(try current.firstPreviewBody().scene.solid === preview)
+        XCTAssertEqual(current.part.package.manifest, original); XCTAssertTrue(current.dirty)
+        XCTAssertEqual(current.command, draft); XCTAssertTrue(try current.firstPreviewBody().scene.solid === preview)
 
         drag.draggingSequenceNumber += 1
-        XCTAssertEqual(window.draggingEntered(drag), .copy)
-        XCTAssertTrue(window.performDragOperation(drag))
+        XCTAssertEqual(window.draggingEntered(drag), .copy); XCTAssertTrue(window.performDragOperation(drag))
         XCTAssertEqual(app.mcpWindows.count, 2)
         XCTAssertTrue(app.mcpWindows.contains { $0 === opened })
         XCTAssertEqual(current.command, draft)
@@ -84,13 +75,10 @@ final class NativeProjectFileDropTests: XCTestCase {
         let folder = try temporaryFolder()
         let app = Application(documentRecoveryRoot: folder.appendingPathComponent("Recovery"))
         defer { for controller in app.mcpWindows { controller.window?.close() } }
-        let working = try app.mcpNewWindow()
-        let window = try XCTUnwrap(working.window as? MacCadWindow)
-        let document = working.sceneDocument
-        let source = try await makeStockHistory(thickness: 5)
+        let working = try app.mcpNewWindow(), window = try XCTUnwrap(working.window as? MacCadWindow)
+        let document = working.sceneDocument, source = try await makeStockHistory(thickness: 5)
         await document.openCopy(source.history.current.package).value
-        let original = document.part.package.manifest
-        let package = folder.appendingPathComponent("Plate.maccad")
+        let original = document.part.package.manifest, package = folder.appendingPathComponent("Plate.maccad")
         let malformed = folder.appendingPathComponent("Malformed.maccad", isDirectory: true)
         let wrongForm = folder.appendingPathComponent("Not a Package.maccad")
         try FileManager.default.createDirectory(at: malformed, withIntermediateDirectories: false)
@@ -114,16 +102,14 @@ final class NativeProjectFileDropTests: XCTestCase {
         ]
         for items in unsupported {
             drag.write(items)
-            XCTAssertTrue(window.draggingEntered(drag).isEmpty)
-            XCTAssertFalse(window.performDragOperation(drag))
+            XCTAssertTrue(window.draggingEntered(drag).isEmpty); XCTAssertFalse(window.performDragOperation(drag))
             XCTAssertEqual(app.mcpWindows.count, 1)
         }
 
         drag.write([package as NSURL])
         XCTAssertEqual(window.draggingEntered(drag), .copy)
         window.draggingExited(drag)
-        XCTAssertFalse(window.performDragOperation(drag))
-        XCTAssertEqual(window.draggingEntered(drag), .copy)
+        XCTAssertFalse(window.performDragOperation(drag)); XCTAssertEqual(window.draggingEntered(drag), .copy)
         drag.write([malformed as NSURL])
         XCTAssertFalse(window.performDragOperation(drag), "The dropped URL must match the current hover.")
         drag.write([package as NSURL])
@@ -134,15 +120,12 @@ final class NativeProjectFileDropTests: XCTestCase {
 
         for invalidPackage in [malformed, wrongForm] {
             drag.write([invalidPackage as NSURL])
-            XCTAssertEqual(window.draggingEntered(drag), .copy)
-            XCTAssertTrue(window.performDragOperation(drag))
+            XCTAssertEqual(window.draggingEntered(drag), .copy); XCTAssertTrue(window.performDragOperation(drag))
             let rejected = try XCTUnwrap(app.mcpWindows.first { $0 !== working })
             await rejected.sceneDocument.waitUntilIdle()
-            XCTAssertNil(rejected.sceneDocument.url)
-            XCTAssertNotNil(rejected.sceneDocument.error)
+            XCTAssertNil(rejected.sceneDocument.url); XCTAssertNotNil(rejected.sceneDocument.error)
             XCTAssertTrue(rejected.sceneDocument.part.bodies.isEmpty)
-            XCTAssertEqual(document.part.package.manifest, original)
-            XCTAssertTrue(document.dirty)
+            XCTAssertEqual(document.part.package.manifest, original); XCTAssertTrue(document.dirty)
             rejected.window?.close()
         }
         XCTAssertEqual(app.mcpWindows.count, 1)
@@ -151,32 +134,19 @@ final class NativeProjectFileDropTests: XCTestCase {
     @MainActor private func captureIfRequested(_ window: MacCadWindow, document: SceneDocument) async throws {
         guard ProcessInfo.processInfo.environment["MACCAD_PROJECT_DROP_SCREENSHOT"] == "1" else { return }
         try await Task.sleep(for: .milliseconds(150))
-        let viewport = try XCTUnwrap(document.solidViewport)
-        let content = try XCTUnwrap(window.contentView)
+        let viewport = try XCTUnwrap(document.solidViewport), content = try XCTUnwrap(window.contentView)
         content.layoutSubtreeIfNeeded()
         viewport.update(increasedContrast: false, light: false)
-        let bodies = document.visibleGeometry
-        let renderer = try ViewportRenderer()
+        let bodies = document.visibleGeometry, renderer = try ViewportRenderer()
         try renderer.setMeshes(bodies.map(\.scene.mesh))
         renderer.bodyAppearance.changedBodies = document.changedBodyIndices(in: bodies)
         let size = viewport.bounds.size
         let frame = try await renderer.captureViewport(width: Int(size.width.rounded()), height: Int(size.height.rounded()),
                                                        camera: document.camera, framing: nil, blueprintSplit: nil,
                                                        section: nil, clearColor: ViewportRenderer.background, contourWidth: 1)
-        let slot = try XCTUnwrap(viewport.superview)
-        let replacement = NSImageView(frame: viewport.frame)
-        replacement.imageScaling = .scaleAxesIndependently
-        replacement.image = NSImage(cgImage: frame, size: size)
-        slot.addSubview(replacement, positioned: .above, relativeTo: viewport)
-        viewport.isHidden = true
-        defer { replacement.removeFromSuperview(); viewport.isHidden = false }
-        let bitmap = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-        content.cacheDisplay(in: content.bounds, to: bitmap)
-        let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        let data = try captureWindowWithViewport(window, viewport: viewport, model: frame)
         let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
-        attachment.name = "Finder package drop over an unsaved draft"
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        attachment.name = "Finder package drop over an unsaved draft"; attachment.lifetime = .keepAlways; add(attachment)
     }
 
     @MainActor private final class Drag: NSObject, NSDraggingInfo {

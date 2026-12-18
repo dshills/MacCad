@@ -12,7 +12,7 @@ import simd
 import SwiftUI
 import XCTest
 
-final class PhaseThreeTests: XCTestCase {
+final class PhaseThreePartATests: XCTestCase {
     @MainActor func testParameterRenamePreservesLinkedGeometryAndShowsDownstreamUses() async throws {
         let history = makeHistory()
         let stock = try DocumentParameter(name: "stock_width", kind: .length, formula: .init("20 mm", unit: .mm))
@@ -48,8 +48,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(actual.features[1].expressions.first?.formula.text, "wall + 1 mm")
         XCTAssertEqual(actual.parameters?.last?.formula.text, "part_width / 4")
         let unchangedBody = try firstBody(in: document.part)
-        XCTAssertEqual(unchangedBody.id, body.id)
-        XCTAssertEqual(unchangedBody.scene.mesh.id, body.scene.mesh.id)
+        XCTAssertEqual(unchangedBody.id, body.id); XCTAssertEqual(unchangedBody.scene.mesh.id, body.scene.mesh.id)
         document.undo()
         XCTAssertEqual(document.part.package.manifest.parameters, original.parameters)
         XCTAssertEqual(document.part.package.manifest.features[0].expressions, original.features[0].expressions)
@@ -74,8 +73,7 @@ final class PhaseThreeTests: XCTestCase {
                                     projectedEdges: [.projectedEdge(BodyVersion(CADID(), CADID()), "projected", projected.id)],
                                     draft: draft)
         let plane = Paper(size: CGSize(width: 900, height: 900), center: .zero, zoom: 1)
-        let cursor = plane.screen(Point2(4, 0))
-        let handles = draft.entities.flatMap(\.pointHandles)
+        let cursor = plane.screen(Point2(4, 0)), handles = draft.entities.flatMap(\.pointHandles)
         XCTAssertEqual(session.extensionSources, [line.id, boundary.id])
         XCTAssertEqual(try plane.extensionEndpoint(at: cursor, handles: handles, sources: session.extensionSources,
                                                   selected: nil), source)
@@ -102,8 +100,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.sketch?.draft, draft)
 
         let arc = SketchEntity(.arc(center: Point2(3.2, 0), radius: 1, startAngle: 0, sweep: .pi / 2))
-        let arcStart = SketchRef(arc.id, .start)
-        let tiedCursor = plane.screen(Point2(4.1, 0))
+        let arcStart = SketchRef(arc.id, .start), tiedCursor = plane.screen(Point2(4.1, 0))
         let tiedHandles = line.pointHandles + arc.pointHandles
         XCTAssertThrowsError(try plane.extensionEndpoint(at: tiedCursor, handles: tiedHandles,
                                                         sources: [line.id, arc.id], selected: nil))
@@ -124,11 +121,9 @@ final class PhaseThreeTests: XCTestCase {
         let endpoint = SketchRef(line.id, .end)
         try document.stageSketchExtension(at: endpoint)
         XCTAssertEqual(document.sketchTools.pendingExtend?.releasedConstraints, [length])
-        XCTAssertEqual(document.sketch?.draft, draft)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, draft); XCTAssertFalse(document.canUndo)
         document.cancelCommand()
-        XCTAssertNil(document.sketchTools.pendingExtend)
-        XCTAssertEqual(document.sketchTools.tool, .extend)
+        XCTAssertNil(document.sketchTools.pendingExtend); XCTAssertEqual(document.sketchTools.tool, .extend)
         XCTAssertEqual(document.sketch?.draft, draft)
 
         try document.stageSketchExtension(at: endpoint)
@@ -140,16 +135,14 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(try changed.previewExtend(line.id, endpoint: .end), previousReview)
         XCTAssertNil(document.sketchTools.pendingExtend)
         document.confirmSketchExtension(previousReview)
-        XCTAssertFalse(document.isSolvingSketchDraft)
-        XCTAssertEqual(document.sketch?.draft, changed)
+        XCTAssertFalse(document.isSolvingSketchDraft); XCTAssertEqual(document.sketch?.draft, changed)
         document.undo()
         XCTAssertEqual(document.sketch?.draft, draft)
 
         try document.stageSketchExtension(at: endpoint)
         document.confirmSketchExtension(try XCTUnwrap(document.sketchTools.pendingExtend))
-        for _ in 0..<200 where document.isSolvingSketchDraft { try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertNil(document.error)
-        XCTAssertNil(document.sketchTools.pendingExtend)
+        await document.waitUntilSketchSolved()
+        XCTAssertNil(document.error); XCTAssertNil(document.sketchTools.pendingExtend)
         let solved = try XCTUnwrap(document.sketch?.draft.entities.first { $0.id == line.id })
         let newEnd = try XCTUnwrap(solved.curve.point(.end))
         assertDistance(newEnd, Point2(20, 0), accuracy: 1e-8)
@@ -157,8 +150,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.sketch?.draft.constraints.first { $0.id == fixed.id }, fixed)
         document.undo()
         XCTAssertEqual(document.sketch?.draft, draft)
-        XCTAssertEqual(document.sketch?.dimensionFormulas[field], formula)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.dimensionFormulas[field], formula); XCTAssertFalse(document.canUndo)
         document.redo()
         XCTAssertEqual(document.sketch?.draft.entities.first { $0.id == line.id }, solved)
     }
@@ -208,10 +200,8 @@ final class PhaseThreeTests: XCTestCase {
         let first = try stageTrim(removingFrom: 10)
         document.editSketch { $0.constraints.append(.init(.horizontal, [sourceWhole])) }
         try await waitUntil { !document.isSolvingSketchDraft }
-        XCTAssertNotNil(document.rejectedSketchEdit)
-        XCTAssertEqual(document.sketch?.draft, original)
-        XCTAssertEqual(document.sketchTools.pendingTrim, first)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertNotNil(document.rejectedSketchEdit); XCTAssertEqual(document.sketch?.draft, original)
+        XCTAssertEqual(document.sketchTools.pendingTrim, first); XCTAssertFalse(document.canUndo)
 
         document.scrubSketchCoordinate(anchor.id, axis: 0, to: 12)
         try await waitUntil { !document.isSolvingSketchDraft }
@@ -225,22 +215,19 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertNotEqual(movedFormula, cutterFormula)
         document.stageSketchTrim(first, from: original)
         document.confirmSketchTrim(first)
-        XCTAssertNil(document.sketchTools.pendingTrim)
-        XCTAssertFalse(document.isSolvingSketchDraft)
+        XCTAssertNil(document.sketchTools.pendingTrim); XCTAssertFalse(document.isSolvingSketchDraft)
         XCTAssertEqual(document.sketch?.draft, moved.draft)
 
         _ = try stageTrim(removingFrom: 12)
         document.undo()
-        XCTAssertNil(document.sketchTools.pendingTrim)
-        XCTAssertEqual(document.sketch?.draft, original)
+        XCTAssertNil(document.sketchTools.pendingTrim); XCTAssertEqual(document.sketch?.draft, original)
         XCTAssertEqual(document.sketch?.dimensionFormulas[cutterField], try cutterFormula.bindingParameters(to: document.part.package.manifest.parameterIDsByName))
         document.redo()
         XCTAssertEqual(document.sketch?.draft, moved.draft)
         XCTAssertEqual(document.sketch?.dimensionFormulas[cutterField], movedFormula)
         let canceled = try stageTrim(removingFrom: 12)
         document.cancelCommand()
-        XCTAssertNil(document.sketchTools.pendingTrim)
-        XCTAssertEqual(document.sketch?.draft, moved.draft)
+        XCTAssertNil(document.sketchTools.pendingTrim); XCTAssertEqual(document.sketch?.draft, moved.draft)
         XCTAssertEqual(document.sketch?.dimensionFormulas, moved.dimensionFormulas)
         let fresh = try stageTrim(removingFrom: 12)
         XCTAssertEqual(fresh, canceled)
@@ -291,15 +278,13 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(document.canMoveSelectedFeature)
         XCTAssertEqual(CommandSearch.Command.matching("move feature in history", in: document).first, .featureMove)
         document.beginFeatureMove()
-        XCTAssertFalse(document.canUndo)
-        XCTAssertFalse(document.canPickInViewport)
+        XCTAssertFalse(document.canUndo); XCTAssertFalse(document.canPickInViewport)
         document.setFeatureMoveDestination(1)
         XCTAssertNil(document.featureMove?.destination, "The move cannot precede its target extrusion.")
         document.setFeatureMoveDestination(2)
         document.previewFeatureMove()
         await document.waitUntilIdle()
-        XCTAssertTrue(document.canReturnToEditorFromReview)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertTrue(document.canReturnToEditorFromReview); XCTAssertEqual(document.part.package.manifest, baseline)
         let affected = try XCTUnwrap(document.confirmation?.downstreamProblems)
         XCTAssertEqual(affected.map(\.id), [later.id, earlier.id])
         XCTAssertEqual(affected.map(\.isFailure), [false, true])
@@ -308,15 +293,13 @@ final class PhaseThreeTests: XCTestCase {
         document.setReviewView(.current)
         XCTAssertEqual(document.visibleGeometry.first?.version, BodyVersion(stock.id, earlier.id))
         document.returnToEditorFromReview()
-        XCTAssertEqual(document.featureMove?.destination, 2)
-        XCTAssertNil(document.confirmation)
+        XCTAssertEqual(document.featureMove?.destination, 2); XCTAssertNil(document.confirmation)
         XCTAssertNil(document.preview)
         document.previewFeatureMove()
         await document.waitUntilIdle()
         XCTAssertNotNil(document.confirmation)
         document.cancelEditing()
-        XCTAssertNil(document.featureMove)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertNil(document.featureMove); XCTAssertEqual(document.part.package.manifest, baseline)
         XCTAssertFalse(document.canUndo)
         document.beginFeatureMove()
         document.setFeatureMoveDestination(2)
@@ -355,14 +338,13 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(CommandSearch.Command.matching("insert before", in: document).first, .featureInsert)
         document.beginFeatureInsertion()
         XCTAssertEqual(document.visibleGeometry.first?.version, stock.version)
-        XCTAssertEqual(document.camera.center.x, 20, accuracy: 1e-6)
-        XCTAssertTrue(document.canStartFeature)
+        XCTAssertEqual(document.camera.center.x, 20, accuracy: 1e-6); XCTAssertTrue(document.canStartFeature)
         XCTAssertFalse(document.canUndo)
         document.cancelEditing()
         XCTAssertEqual(document.selectedFeature, move.id)
         XCTAssertEqual(document.visibleGeometry.first?.version, movedVersion)
         document.beginFeatureInsertion()
-        document.select(.init(kind: .face, version: stock.version, key: top), additive: false, generation: document.viewportGeneration)
+        document.selectFace(stock, key: top)
         XCTAssertTrue(document.canBegin(.hole))
         await document.beginCommandAndWait(.hole)
         let hole = try XCTUnwrap(document.command?.id)
@@ -376,8 +358,7 @@ final class PhaseThreeTests: XCTestCase {
         let proposed = try XCTUnwrap(document.visibleGeometry.first)
         XCTAssertEqual(proposed.scene.properties.minimum.x, 20, accuracy: 1e-6)
         XCTAssertEqual(proposed.scene.properties.volume, 12000 - 48 * .pi, accuracy: 1e-6)
-        XCTAssertEqual(document.camera.center.x, 120, accuracy: 1e-6)
-        XCTAssertTrue(document.canFitContinuation())
+        XCTAssertEqual(document.camera.center.x, 120, accuracy: 1e-6); XCTAssertTrue(document.canFitContinuation())
         document.fitContinuation()
         XCTAssertEqual(document.camera.center.x, 40, accuracy: 1e-6)
         document.setReviewView(.current)
@@ -385,8 +366,7 @@ final class PhaseThreeTests: XCTestCase {
         let current = try XCTUnwrap(document.visibleGeometry.first)
         XCTAssertEqual(current.scene.properties.volume, 12000, accuracy: 1e-6)
         document.keepChange()
-        XCTAssertNil(document.featureInsertion)
-        XCTAssertEqual(document.selectedFeature, hole)
+        XCTAssertNil(document.featureInsertion); XCTAssertEqual(document.selectedFeature, hole)
         XCTAssertEqual(document.part.package.manifest.features.map(\.id), [profile.id, extrusion.id, hole, move.id, padProfile.id, pad.id])
         XCTAssertEqual(document.part.package.manifest.features.first { $0.id == move.id }?.inputs,
                        [.target(BodyVersion(stock.id, hole))])
@@ -424,8 +404,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(document.canApplySketchFillet, document.error ?? "")
         XCTAssertEqual(document.sketch?.draft, before)
         let preview = try XCTUnwrap(document.sketchFillet?.review)
-        XCTAssertTrue(preview.releasedConstraints.isEmpty)
-        XCTAssertEqual(preview.removed.count, 2)
+        XCTAssertTrue(preview.releasedConstraints.isEmpty); XCTAssertEqual(preview.removed.count, 2)
         XCTAssertEqual(preview.preview.session.degreesOfFreedom, 0)
         document.setSketchFilletRadius("45 mm")
         XCTAssertFalse(document.canApplySketchFillet)
@@ -434,8 +413,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(document.canApplySketchFillet)
         XCTAssertTrue(document.error?.contains("smaller radius") == true, document.error ?? "")
         document.cancelCommand()
-        XCTAssertNil(document.sketchFillet)
-        XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertNil(document.sketchFillet); XCTAssertEqual(document.sketch?.draft, before)
         document.beginSketchFillet()
         document.pickSketchFilletLine(lines[2])
         document.pickSketchFilletLine(lines[3])
@@ -449,8 +427,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.sketch?.draft.entities.map(\.id), lines + [newID])
         XCTAssertEqual(document.sketch?.dimensionFormulas.values.map(\.text), ["corner_radius"])
         document.undo()
-        XCTAssertEqual(document.sketch?.draft, before)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, before); XCTAssertFalse(document.canUndo)
         document.redo()
         XCTAssertEqual(document.sketch?.draft.entities.last?.id, newID)
         XCTAssertEqual(document.sketch?.degreesOfFreedom, 0)
@@ -485,24 +462,20 @@ final class PhaseThreeTests: XCTestCase {
         let ready = try await waitForObservation("automatic Mirror recovers on the valid axis", timeout: .seconds(5)) {
             document.canApplySketchMirror ? document.sketchMirror?.preview : nil
         }
-        XCTAssertEqual(ready.rebuiltBodyCount, 1)
-        XCTAssertFalse(document.sketchPreviewIsQueued)
+        XCTAssertEqual(ready.rebuiltBodyCount, 1); XCTAssertFalse(document.sketchPreviewIsQueued)
         XCTAssertTrue(document.canApplySketchMirror, document.error ?? "")
         XCTAssertEqual(document.sketch?.draft, before)
         document.cancelCommand()
-        XCTAssertNil(document.sketchMirror)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertNil(document.sketchMirror); XCTAssertFalse(document.canUndo)
         document.beginSketchMirror()
         document.chooseSketchMirrorAxis(axis.id)
         document.previewSketchMirror()
         await document.waitUntilIdle()
         let preview = try XCTUnwrap(document.sketchMirror?.preview), copy = try XCTUnwrap(preview.created.first)
         document.applySketchMirror()
-        XCTAssertNil(document.sketchMirror)
-        XCTAssertEqual(document.sketchTools.selection, [.init(copy, .entity)])
+        XCTAssertNil(document.sketchMirror); XCTAssertEqual(document.sketchTools.selection, [.init(copy, .entity)])
         document.undo()
-        XCTAssertEqual(document.sketch?.draft, before)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, before); XCTAssertFalse(document.canUndo)
         document.redo()
         XCTAssertTrue(document.sketch?.draft.entities.contains { $0.id == copy } == true)
         await document.finishSketchAndWait()
@@ -532,8 +505,7 @@ final class PhaseThreeTests: XCTestCase {
         defer { document.cancelOperations() }
         let model = try XCTUnwrap(document.modelDraft(for: oldFeature))
         XCTAssertEqual(try model.dimensionValue(.amount, unit: .mm), 5, accuracy: 1e-9)
-        let manifest = document.part.package.manifest
-        let values = try manifest.parameterResolution()
+        let manifest = document.part.package.manifest, values = try manifest.parameterResolution()
         let scrubbed = try SketchDimensionInput(value: 5, formula: bound)
             .scrubbed(to: 6, kind: .length, parameters: values.values, namesByID: manifest.parameterNamesByID)
         XCTAssertEqual(scrubbed.value, 6, accuracy: 1e-9)
@@ -574,13 +546,11 @@ final class PhaseThreeTests: XCTestCase {
         let internalIDs = Set(original.constraints.map(\.id)).subtracting([external.id])
         XCTAssertEqual(Set(payload.geometry.constraints.map(\.id)), internalIDs)
         let captured = try originalFormulas.mapValues { try $0.bindingParameters(to: baseline.parameterIDsByName) }
-        XCTAssertEqual(payload.dimensionFormulas, captured)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(payload.dimensionFormulas, captured); XCTAssertFalse(document.canUndo)
         document.beginSketchPaste(payload)
         document.placeSketchPaste(at: originalAnchor)
         await document.waitUntilIdle()
-        XCTAssertNil(document.sketchPaste?.preview)
-        XCTAssertNotNil(document.error)
+        XCTAssertNil(document.sketchPaste?.preview); XCTAssertNotNil(document.error)
         XCTAssertEqual(document.sketch?.draft, original)
         document.cancelSketchPaste()
         let target = Point2(80, 36)
@@ -588,12 +558,10 @@ final class PhaseThreeTests: XCTestCase {
         document.placeSketchPaste(at: target)
         await document.waitUntilIdle()
         let preview = try XCTUnwrap(document.sketchPaste?.preview, document.error ?? "Expected a paste preview")
-        XCTAssertEqual(document.sketch?.draft, original)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(document.sketch?.draft, original); XCTAssertEqual(document.part.package.manifest, baseline)
         func checkCopy(in draft: SketchDraft, ownedBy ids: Set<CADID>, at anchor: Point2) throws -> (fixed: CADID, width: CADID) {
             let lines = draft.entities.filter { ids.contains($0.id) }
-            XCTAssertEqual(lines.count, 4)
-            XCTAssertTrue(ids.isDisjoint(with: rectangleIDs))
+            XCTAssertEqual(lines.count, 4); XCTAssertTrue(ids.isDisjoint(with: rectangleIDs))
             let firstLine = try XCTUnwrap(lines.first)
             let references = draft.constraints.filter { constraint in
                 constraint.refs.contains { $0.entityId.map(ids.contains) == true }
@@ -606,8 +574,7 @@ final class PhaseThreeTests: XCTestCase {
             assertDistance(end, anchor + Point2(24, 0), accuracy: 1e-8)
             let fixedCorner = try XCTUnwrap(references.first { $0.kind == .fixPoint })
             let fixedWidth = try XCTUnwrap(references.first { $0.kind == .length && $0.refs.first?.entityId == firstLine.id })
-            XCTAssertEqual(fixedCorner.value, .point(anchor))
-            XCTAssertEqual(fixedWidth.value, .scalar(24))
+            XCTAssertEqual(fixedCorner.value, .point(anchor)); XCTAssertEqual(fixedWidth.value, .scalar(24))
             return (fixedCorner.id, fixedWidth.id)
         }
         let copy = try checkCopy(in: preview.session.draft, ownedBy: preview.created, at: target)
@@ -618,16 +585,13 @@ final class PhaseThreeTests: XCTestCase {
         let movedOrigin = try XCTUnwrap(formulas[.coordinate(copy.fixed, 0)])
         XCTAssertEqual(try movedOrigin.references(), ["stock_origin"])
         let newX = try movedOrigin.evaluate(as: .length) { name in try XCTUnwrap(document.parameterValues[name]) }
-        XCTAssertEqual(newX, target.x, accuracy: 1e-8)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(newX, target.x, accuracy: 1e-8); XCTAssertEqual(document.part.package.manifest, baseline)
         XCTAssertTrue(document.canUndo)
         document.undo()
-        XCTAssertFalse(document.canUndo)
-        XCTAssertEqual(document.sketch?.draft, original)
+        XCTAssertFalse(document.canUndo); XCTAssertEqual(document.sketch?.draft, original)
         XCTAssertEqual(document.sketch?.dimensionFormulas, originalFormulas)
         document.redo()
-        XCTAssertEqual(document.sketch?.draft, pasted)
-        XCTAssertEqual(document.sketch?.dimensionFormulas, formulas)
+        XCTAssertEqual(document.sketch?.draft, pasted); XCTAssertEqual(document.sketch?.dimensionFormulas, formulas)
         let other = try makeDocument(geometry: service)
         try await setParameters(on: other, width: 40, origin: 30)
         other.showSketch(.init(frame: frame, support: .datum(.xy)))
@@ -709,8 +673,7 @@ final class PhaseThreeTests: XCTestCase {
         document.previewSketchPaste()
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplySketchPaste, document.error ?? "Expected a linked paste preview.")
-        let preview = try XCTUnwrap(document.sketchPaste?.preview)
-        let pasted = preview.session.draft
+        let preview = try XCTUnwrap(document.sketchPaste?.preview), pasted = preview.session.draft
         let pastedFirst = try XCTUnwrap(pasted.entities.first { !$0.construction && preview.created.contains($0.id) })
         let pastedGuide = try XCTUnwrap(pasted.entities.first { $0.construction && preview.created.contains($0.id) })
         let pastedAnchorRef = SketchRef(pastedFirst.id, .start), pastedGuideRef = SketchRef(pastedGuide.id, .entity)
@@ -725,8 +688,7 @@ final class PhaseThreeTests: XCTestCase {
 
         try checkPlacement(pasted, anchor: target)
         document.applySketchPaste()
-        XCTAssertNil(document.sketchPaste)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertNil(document.sketchPaste); XCTAssertEqual(document.part.package.manifest, baseline)
         try checkPlacement(XCTUnwrap(document.sketch?.draft), anchor: target)
         await document.finishSketchAndWait()
         XCTAssertNil(document.sketch)
@@ -787,8 +749,7 @@ final class PhaseThreeTests: XCTestCase {
         document.beginSketchPaste(payload)
         document.placeSketchPaste(at: duplicateCenter)
         await document.waitUntilIdle()
-        XCTAssertFalse(document.canApplySketchPaste)
-        XCTAssertNil(document.sketchPaste?.preview)
+        XCTAssertFalse(document.canApplySketchPaste); XCTAssertNil(document.sketchPaste?.preview)
         XCTAssertTrue(document.error?.contains("coincide") == true, document.error ?? "Expected a duplicate-curve error.")
         XCTAssertEqual(document.sketch?.draft, baselineDraft)
         XCTAssertEqual(document.part.package.manifest, baseline)
@@ -796,8 +757,7 @@ final class PhaseThreeTests: XCTestCase {
         document.placeSketchPaste(at: concentricCenter)
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplySketchPaste, document.error ?? "Expected the resized circle to be distinct.")
-        let preview = try XCTUnwrap(document.sketchPaste?.preview)
-        let pastedID = try XCTUnwrap(preview.created.first)
+        let preview = try XCTUnwrap(document.sketchPaste?.preview), pastedID = try XCTUnwrap(preview.created.first)
         XCTAssertEqual(preview.created.count, 1)
         func checkCircles(_ draft: SketchDraft, file: StaticString = #filePath, line: UInt = #line) throws {
             XCTAssertEqual(draft.entities.count, 3, file: file, line: line)
@@ -823,12 +783,10 @@ final class PhaseThreeTests: XCTestCase {
         let document = try makeDocument()
         defer { document.cancelOperations() }
         var draft = SketchDraft()
-        let origin = Point2(7, -6)
-        let curves = try draft.rectangle(origin, Point2(31, 8), dimensioned: true)
+        let origin = Point2(7, -6), curves = try draft.rectangle(origin, Point2(31, 8), dimensioned: true)
         document.showSketch(.init(frame: SketchFrame(.xy), support: .datum(.xy), draft: draft))
         for id in curves { document.sketchTools.select(.init(id, .entity), additive: true) }
-        let payload = try document.copySketchCurves()
-        let initialFit = document.sketchFitRequest
+        let payload = try document.copySketchCurves(), initialFit = document.sketchFitRequest
 
         func previewAtX(_ x: String, y: String) async {
             document.setSketchPasteCoordinate(x, axis: 0)
@@ -839,8 +797,7 @@ final class PhaseThreeTests: XCTestCase {
 
         document.beginSketchPaste(payload)
         await previewAtX("7", y: "-6")
-        XCTAssertFalse(document.canApplySketchPaste)
-        XCTAssertEqual(document.sketchFitRequest, initialFit)
+        XCTAssertFalse(document.canApplySketchPaste); XCTAssertEqual(document.sketchFitRequest, initialFit)
 
         await previewAtX("80", y: "36")
         XCTAssertTrue(document.canApplySketchPaste, document.error ?? "")
@@ -852,18 +809,15 @@ final class PhaseThreeTests: XCTestCase {
         let firstReveal = document.sketchFitRequest
 
         await previewAtX("120", y: "36")
-        XCTAssertTrue(document.canApplySketchPaste)
-        XCTAssertEqual(document.sketchFitRequest, firstReveal)
+        XCTAssertTrue(document.canApplySketchPaste); XCTAssertEqual(document.sketchFitRequest, firstReveal)
         document.cancelSketchPaste()
 
         document.beginSketchPaste(payload)
         document.placeSketchPaste(at: Point2(45, 30))
         await document.waitUntilIdle()
-        XCTAssertTrue(document.canApplySketchPaste)
-        XCTAssertEqual(document.sketchFitRequest, firstReveal)
+        XCTAssertTrue(document.canApplySketchPaste); XCTAssertEqual(document.sketchFitRequest, firstReveal)
         await previewAtX("120", y: "36")
-        XCTAssertTrue(document.canApplySketchPaste)
-        XCTAssertEqual(document.sketchFitRequest, firstReveal)
+        XCTAssertTrue(document.canApplySketchPaste); XCTAssertEqual(document.sketchFitRequest, firstReveal)
     }
 
     @MainActor func testSketchMoveRetainsFormulasLinkedOutlineAndExtrudedBodyThroughReopen() async throws {
@@ -901,15 +855,11 @@ final class PhaseThreeTests: XCTestCase {
         document.beginSketchMove()
         document.setSketchMoveCoordinate("18 mm", axis: 0)
         document.setSketchMoveCoordinate("-9 mm", axis: 1)
-        document.previewSketchMove()
-        await document.waitUntilIdle()
-        XCTAssertTrue(document.canApplySketchMove, document.error ?? "")
+        await document.previewSketchMoveAndAssert()
         let preview = try XCTUnwrap(document.sketchMove?.preview)
         XCTAssertEqual(document.sketchMove?.volumeChanges.isEmpty, true)
-        XCTAssertEqual(preview.source, Set(lines + link.outputIDs))
-        XCTAssertTrue(preview.created.isEmpty)
-        XCTAssertEqual(document.sketch?.draft, before.draft)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(preview.source, Set(lines + link.outputIDs)); XCTAssertTrue(preview.created.isEmpty)
+        XCTAssertEqual(document.sketch?.draft, before.draft); XCTAssertEqual(document.part.package.manifest, baseline)
         let shift = Point2(18, -9), movedAnchor = originalAnchor + shift
         func checkDraft(_ moved: SketchDraft) throws {
             XCTAssertEqual(moved.entities.map(\.id), before.draft.entities.map(\.id))
@@ -946,17 +896,13 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.sketchMove?.preview?.session.draft, preview.session.draft)
         XCTAssertEqual(document.sketch?.draft, before.draft)
         document.setSketchMoveCoordinate("18 mm", axis: 0)
-        document.previewSketchMove()
-        await document.waitUntilIdle()
-        XCTAssertTrue(document.canApplySketchMove, document.error ?? "")
+        await document.previewSketchMoveAndAssert()
         document.applySketchMove()
         XCTAssertNil(document.sketchMove)
         XCTAssertEqual(Set(document.sketchTools.selection.compactMap(\.entityId)), Set(lines))
-        XCTAssertTrue(document.canUndo)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertTrue(document.canUndo); XCTAssertEqual(document.part.package.manifest, baseline)
         document.undo()
-        XCTAssertFalse(document.canUndo)
-        XCTAssertEqual(document.sketch?.draft, before.draft)
+        XCTAssertFalse(document.canUndo); XCTAssertEqual(document.sketch?.draft, before.draft)
         XCTAssertEqual(document.sketch?.dimensionFormulas, before.dimensionFormulas)
         document.redo()
         XCTAssertEqual(document.sketch?.draft, preview.session.draft)
@@ -986,8 +932,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     func testSketchRotationTransportsExactCurvesAndRelativeConstraints() throws {
-        let pivot = Point2(5, 2), angle = -Double.pi / 3
-        let line = SketchEntity(.line(pivot, Point2(9, 2)))
+        let pivot = Point2(5, 2), angle = -Double.pi / 3, line = SketchEntity(.line(pivot, Point2(9, 2)))
         let guide = SketchEntity(.line(Point2(2, -4), Point2(2, -1)), construction: true)
         let circle = SketchEntity(.circle(center: Point2(17, 12), radius: 2))
         let arc = SketchEntity(.arc(center: Point2(-7, 9), radius: 3, startAngle: 0.25, sweep: -1.2))
@@ -998,15 +943,11 @@ final class PhaseThreeTests: XCTestCase {
         let angleConstraint = SketchConstraint(.angle, [.init(line.id, .entity), .init(guide.id, .entity)], .scalar(.pi / 2))
         let radius = SketchConstraint(.radius, [.init(arc.id, .entity)], .scalar(3))
         let draft = SketchDraft(entities: [line, guide, circle, arc, spline], constraints: [anchor, fixedCircle, angleConstraint, radius])
-        let selected = Set(draft.entities.map(\.id))
-        let result = try draft.rotating(selected, by: angle, around: pivot)
-        let rotation = try XCTUnwrap(result.rotation)
-        let solver = SketchSolver()
+        let selected = Set(draft.entities.map(\.id)), result = try draft.rotating(selected, by: angle, around: pivot)
+        let rotation = try XCTUnwrap(result.rotation), solver = SketchSolver()
         let baseline = try solver.solve(draft), solved = try solver.solve(result.draft)
-        XCTAssertTrue(baseline.status.accepted)
-        XCTAssertTrue(solved.status.accepted)
-        XCTAssertEqual(solved.degreesOfFreedom, baseline.degreesOfFreedom)
-        XCTAssertEqual(result.moved, selected)
+        XCTAssertTrue(baseline.status.accepted); XCTAssertTrue(solved.status.accepted)
+        XCTAssertEqual(solved.degreesOfFreedom, baseline.degreesOfFreedom); XCTAssertEqual(result.moved, selected)
         XCTAssertTrue(result.derived.isEmpty)
         XCTAssertEqual(result.translatedFixedConstraints, [anchor.id, fixedCircle.id])
         XCTAssertEqual(result.draft.entities.map(\.id), draft.entities.map(\.id))
@@ -1018,8 +959,7 @@ final class PhaseThreeTests: XCTestCase {
 
         func expected(_ point: Point2) -> Point2 {
             let delta = point - pivot
-            return pivot + Point2(cos(angle) * delta.x - sin(angle) * delta.y,
-                                  sin(angle) * delta.x + cos(angle) * delta.y)
+            return pivot + Point2(cos(angle) * delta.x - sin(angle) * delta.y, sin(angle) * delta.x + cos(angle) * delta.y)
         }
         for (source, target) in zip(draft.entities, result.draft.entities) {
             XCTAssertEqual(source.curve.kind, target.curve.kind)
@@ -1039,8 +979,7 @@ final class PhaseThreeTests: XCTestCase {
     func testSketchRotationSwapsAxesAndReplaysLinkedGeometry() throws {
         let origin = Point2(3, 4)
         var draft = SketchDraft()
-        let ids = try draft.rectangle(origin, Point2(13, 10), dimensioned: true)
-        let seed = try XCTUnwrap(ids.first)
+        let ids = try draft.rectangle(origin, Point2(13, 10), dimensioned: true), seed = try XCTUnwrap(ids.first)
         draft = try draft.linkedOffsetOutline(from: seed, distance: 1, outward: false).draft
         let outline = try XCTUnwrap(draft.outlineOffsets.first)
         let pattern = try SketchRectangularPattern(sourceIDs: [seed], columns: 2, rows: 1, columnSpacing: 25, rowSpacing: 0)
@@ -1049,8 +988,7 @@ final class PhaseThreeTests: XCTestCase {
 
         let rotated = try draft.rotating(Set(ids), by: -.pi / 2, around: origin)
         let rotation = try XCTUnwrap(rotated.rotation)
-        XCTAssertEqual(rotation.x, Point2(0, -1))
-        XCTAssertEqual(rotation.y, Point2(1, 0))
+        XCTAssertEqual(rotation.x, Point2(0, -1)); XCTAssertEqual(rotation.y, Point2(1, 0))
         XCTAssertEqual(rotation.translation, Point2(-1, 7))
         XCTAssertEqual(rotated.moved, Set(ids + outline.outputIDs + [patternCopy]))
         XCTAssertEqual(rotated.derived, Set(outline.outputIDs + [patternCopy]))
@@ -1058,8 +996,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(rotated.draft.outlineOffsets, [outline])
         XCTAssertEqual(rotated.draft.rectangularPatterns, [pattern])
         for (source, target) in zip(draft.constraints, rotated.draft.constraints) {
-            XCTAssertEqual(source.id, target.id)
-            XCTAssertEqual(source.refs, target.refs)
+            XCTAssertEqual(source.id, target.id); XCTAssertEqual(source.refs, target.refs)
             XCTAssertEqual(source.value, target.value)
             switch source.kind {
             case .horizontal: XCTAssertEqual(target.kind, .vertical)
@@ -1068,8 +1005,7 @@ final class PhaseThreeTests: XCTestCase {
             }
         }
         let solved = try SketchSolver().solve(rotated.draft)
-        XCTAssertTrue(solved.status.accepted)
-        XCTAssertEqual(solved.degreesOfFreedom, 0)
+        XCTAssertTrue(solved.status.accepted); XCTAssertEqual(solved.degreesOfFreedom, 0)
         func curve(_ id: CADID, in draft: SketchDraft) throws -> Curve {
             try XCTUnwrap(draft.entities.first { $0.id == id }?.curve)
         }
@@ -1111,8 +1047,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     func testUniformSketchScalePreservesAnalyticCurvesAndDrivingFormulas() throws {
-        let pivot = Point2(5, 2), factor = 2.5
-        let line = SketchEntity(.line(pivot, Point2(9, 2)))
+        let pivot = Point2(5, 2), factor = 2.5, line = SketchEntity(.line(pivot, Point2(9, 2)))
         let guide = SketchEntity(.line(Point2(2, -4), Point2(2, -1)), construction: true)
         let center = Point2(17, 12), arcCenter = Point2(-7, 9)
         let circle = SketchEntity(.circle(center: center, radius: 2))
@@ -1130,8 +1065,7 @@ final class PhaseThreeTests: XCTestCase {
         let selected = Set(draft.entities.map(\.id)), result = try draft.scaling(selected, by: factor, around: pivot)
         func scaled(_ point: Point2) -> Point2 { pivot + factor * (point - pivot) }
 
-        XCTAssertEqual(result.moved, selected)
-        XCTAssertTrue(result.derived.isEmpty)
+        XCTAssertEqual(result.moved, selected); XCTAssertTrue(result.derived.isEmpty)
         XCTAssertEqual(result.translatedFixedConstraints, [anchor.id, fixedCircle.id])
         XCTAssertEqual(result.scaledLinearConstraints, [width.id, radius.id, gap.id])
         XCTAssertEqual(result.draft.entities.map(\.id), draft.entities.map(\.id))
@@ -1152,18 +1086,14 @@ final class PhaseThreeTests: XCTestCase {
         guard case .arc(_, _, let start, let sweep) = result.draft.entities[3].curve else {
             return XCTFail("Expected a scaled circular arc.")
         }
-        XCTAssertEqual(start, 0.25)
-        XCTAssertEqual(sweep, -1.2)
+        XCTAssertEqual(start, 0.25); XCTAssertEqual(sweep, -1.2)
         let solver = SketchSolver(), baseline = try solver.solve(draft), solved = try solver.solve(result.draft)
-        XCTAssertTrue(baseline.status.accepted)
-        XCTAssertTrue(solved.status.accepted)
+        XCTAssertTrue(baseline.status.accepted); XCTAssertTrue(solved.status.accepted)
         XCTAssertEqual(solved.degreesOfFreedom, baseline.degreesOfFreedom)
 
         let x = SketchDimensionField.coordinate(fixedCircle.id, 0)
-        let pivotX = SketchDimensionField.coordinate(anchor.id, 0)
-        let length = SketchDimensionField.scalar(width.id)
-        let toolRadius = SketchDimensionField.scalar(radius.id)
-        let orientation = SketchDimensionField.scalar(angle.id)
+        let pivotX = SketchDimensionField.coordinate(anchor.id, 0), length = SketchDimensionField.scalar(width.id)
+        let toolRadius = SketchDimensionField.scalar(radius.id), orientation = SketchDimensionField.scalar(angle.id)
         let originals = try [x: ParameterFormula("clearance + 0.5", unit: .cm, locale: .init(identifier: "en_US_POSIX")),
                              pivotX: .init("reference_x", unit: .mm), length: .init("stock_width + 0.1", unit: .cm, locale: .init(identifier: "en_US_POSIX")),
                              toolRadius: .init("tool_diameter / 2", unit: .mm), orientation: .init("bearing", unit: .mm)]
@@ -1188,14 +1118,12 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     func testUniformSketchScaleRebuildsLinkedCurvesWithTheirAuthoredDimensions() throws {
-        let pivot = Point2(3, 4)
-        let axis = SketchEntity(.line(Point2(-8, 0), Point2(-8, 20)), construction: true)
+        let pivot = Point2(3, 4), axis = SketchEntity(.line(Point2(-8, 0), Point2(-8, 20)), construction: true)
         var draft = SketchDraft(entities: [axis], constraints: [
             .init(.fixPoint, [.init(axis.id, .start)], .point(Point2(-8, 0))),
             .init(.fixPoint, [.init(axis.id, .end)], .point(Point2(-8, 20)))
         ])
-        let ids = try draft.rectangle(pivot, Point2(13, 10), dimensioned: true)
-        let seed = try XCTUnwrap(ids.first)
+        let ids = try draft.rectangle(pivot, Point2(13, 10), dimensioned: true), seed = try XCTUnwrap(ids.first)
         draft = try draft.linkedOffsetOutline(from: seed, distance: 1, outward: false).draft
         let outline = try XCTUnwrap(draft.outlineOffsets.first)
         let pattern = try SketchRectangularPattern(sourceIDs: [seed], columns: 2, rows: 1, columnSpacing: 25, rowSpacing: 0)
@@ -1207,15 +1135,13 @@ final class PhaseThreeTests: XCTestCase {
 
         let scaled = try draft.scaling(Set(ids), by: 2, around: pivot)
         let derived = Set(outline.outputIDs + [patternCopy, mirrorCopy])
-        XCTAssertEqual(scaled.moved, Set(ids).union(derived))
-        XCTAssertEqual(scaled.derived, derived)
+        XCTAssertEqual(scaled.moved, Set(ids).union(derived)); XCTAssertEqual(scaled.derived, derived)
         XCTAssertEqual(scaled.draft.outlineOffsets, [outline])
         XCTAssertEqual(scaled.draft.rectangularPatterns, [pattern])
         XCTAssertEqual(scaled.draft.mirrorLinks, [mirror])
         XCTAssertEqual(scaled.draft.entities.map(\.id), draft.entities.map(\.id))
         let solved = try SketchSolver().solve(scaled.draft)
-        XCTAssertTrue(solved.status.accepted)
-        XCTAssertEqual(solved.degreesOfFreedom, 0)
+        XCTAssertTrue(solved.status.accepted); XCTAssertEqual(solved.degreesOfFreedom, 0)
         let curves = Dictionary(uniqueKeysWithValues: solved.sketch.entities.map { ($0.id, $0.curve) })
         let offset = try XCTUnwrap(outline.outputIDs.first)
         let expected: [(CADID, Point2, Point2)] = [
@@ -1234,8 +1160,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     func testUniformSketchScaleRejectsUnsupportedFactorsAndReferences() throws {
-        let a = SketchEntity(.line(.zero, Point2(10, 0)))
-        let b = SketchEntity(.line(Point2(2, 0), Point2(2, 4)))
+        let a = SketchEntity(.line(.zero, Point2(10, 0))), b = SketchEntity(.line(Point2(2, 0), Point2(2, 4)))
         let alignment = SketchConstraint(.horizontalAlignment, [.init(a.id, .start), .init(b.id, .start)])
         let origin = SketchConstraint(.coincident, [.init(a.id, .start), .origin])
         let draft = SketchDraft(entities: [a, b], constraints: [alignment, origin]), selected: Set<CADID> = [a.id, b.id]
@@ -1284,24 +1209,18 @@ final class PhaseThreeTests: XCTestCase {
         document.beginSketchMove()
         document.setSketchMoveCoordinate("18 mm", axis: 0)
         document.setSketchMoveCoordinate("-12 mm", axis: 1)
-        document.previewSketchMove()
-        await document.waitUntilIdle()
-        XCTAssertTrue(document.canApplySketchMove, document.error ?? "")
+        await document.previewSketchMoveAndAssert()
         let report = try XCTUnwrap(document.sketchMove?.volumeChanges), change = try XCTUnwrap(report.first)
-        XCTAssertEqual(report.count, 1)
-        XCTAssertEqual(change.id, original.id)
+        XCTAssertEqual(report.count, 1); XCTAssertEqual(change.id, original.id)
         XCTAssertEqual(change.name, document.bodyDisplayNames.label(for: original.id))
         XCTAssertEqual(change.current, originalVolume, accuracy: 1e-7)
         XCTAssertEqual(change.proposed, newVolume, accuracy: 1e-7)
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertEqual(document.sketch?.draft, before)
-        XCTAssertEqual(document.part.bodies.first?.version, original.version)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertEqual(document.part.bodies.first?.version, original.version); XCTAssertFalse(document.canUndo)
         document.applySketchMove()
         await document.finishSketchAndWait()
         let moved = try document.firstBody()
-        XCTAssertEqual(document.part.states[hole.id], .valid)
-        XCTAssertEqual(moved.version, original.version)
+        XCTAssertEqual(document.part.states[hole.id], .valid); XCTAssertEqual(moved.version, original.version)
         XCTAssertEqual(moved.scene.properties.volume, newVolume, accuracy: 1e-7)
     }
 
@@ -1323,12 +1242,10 @@ final class PhaseThreeTests: XCTestCase {
             await document.waitUntilIdle()
             XCTAssertFalse(document.canApplySketchMove)
             XCTAssertTrue(document.error?.localizedCaseInsensitiveContains(hint) == true, document.error ?? "No move error")
-            XCTAssertEqual(document.sketch?.draft, draft)
-            XCTAssertEqual(document.part.package.manifest, baseline)
+            XCTAssertEqual(document.sketch?.draft, draft); XCTAssertEqual(document.part.package.manifest, baseline)
             XCTAssertFalse(document.canUndo)
             document.cancelCommand()
-            XCTAssertNil(document.sketchMove)
-            XCTAssertEqual(document.sketch?.draft, draft)
+            XCTAssertNil(document.sketchMove); XCTAssertEqual(document.sketch?.draft, draft)
         }
         await rejected([connected.id], hint: "select")
         await rejected([anchored.id, connected.id], hint: "origin")
@@ -1352,14 +1269,12 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(CommandSearch.Command.matching("offset outline", in: document).first, .sketchOutline)
         document.beginSketchOutline()
         XCTAssertEqual(document.sketchOutline?.boundary, boundary)
-        XCTAssertEqual(document.sketchOutline?.linked, true)
-        XCTAssertTrue(document.sketchPreviewIsQueued)
+        XCTAssertEqual(document.sketchOutline?.linked, true); XCTAssertTrue(document.sketchPreviewIsQueued)
         XCTAssertFalse(document.canApplySketchOutline)
         let previous = try await waitForObservation("automatic Offset Outline produces the default wall", timeout: .seconds(5)) {
             document.canApplySketchOutline ? document.sketchOutline?.preview : nil
         }
-        XCTAssertEqual(previous.rebuiltBodyCount, 1)
-        XCTAssertEqual(previous.source.count, 4)
+        XCTAssertEqual(previous.rebuiltBodyCount, 1); XCTAssertEqual(previous.source.count, 4)
         XCTAssertEqual(document.sketch?.draft, before)
         document.setSketchOutlineDistance("11 mm")
         XCTAssertFalse(document.canApplySketchOutline)
@@ -1369,16 +1284,14 @@ final class PhaseThreeTests: XCTestCase {
         _ = try await waitForObservation("automatic Offset Outline rejects a collapsed wall", timeout: .seconds(5)) {
             document.error
         }
-        XCTAssertFalse(document.canApplySketchOutline)
-        XCTAssertNotNil(document.error)
+        XCTAssertFalse(document.canApplySketchOutline); XCTAssertNotNil(document.error)
         XCTAssertEqual(document.sketchOutline?.preview?.created, previous.created)
         XCTAssertEqual(document.sketchOutline?.preview?.session.draft, previous.session.draft)
         let otherSeed = try XCTUnwrap(before.entities.first { $0.id != boundary })
         document.setSketchOutlineBoundary(otherSeed.id)
         XCTAssertNil(document.sketchOutline?.preview)
         document.cancelCommand()
-        XCTAssertNil(document.sketchOutline)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertNil(document.sketchOutline); XCTAssertFalse(document.canUndo)
         document.beginSketchOutline()
         document.setSketchOutlineDistance("wall_width")
         document.previewSketchOutline()
@@ -1387,16 +1300,14 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(copies.count, 4)
         document.applySketchOutline()
         document.undo()
-        XCTAssertEqual(document.sketch?.draft, before)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, before); XCTAssertFalse(document.canUndo)
         document.redo()
         XCTAssertEqual(Set(document.sketch?.draft.entities.map(\.id) ?? []).subtracting(before.entities.map(\.id)), copies)
         let link = try XCTUnwrap(document.sketch?.draft.outlineOffsets.first)
         XCTAssertEqual(Set(link.outputIDs), copies)
         XCTAssertEqual(document.sketch?.dimensionFormulas[.outlineOffset(link.id)]?.text, "wall_width")
         document.editSketchOutline(link.id)
-        XCTAssertEqual(document.sketchOutline?.distance, "wall_width")
-        XCTAssertTrue(document.sketchPreviewIsQueued)
+        XCTAssertEqual(document.sketchOutline?.distance, "wall_width"); XCTAssertTrue(document.sketchPreviewIsQueued)
         document.setSketchOutlineDistance("wall_width + 1 mm")
         let proposedLink = try await waitForObservation("automatic Offset Outline checks the edited link", timeout: .seconds(5)) {
             document.canApplySketchOutline ? document.sketchOutline?.preview : nil
@@ -1413,11 +1324,10 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(document.canApplySketchOutline, document.error ?? "")
         document.applySketchOutline()
         let edited = try XCTUnwrap(document.sketch?.draft.outlineOffsets.first)
-        XCTAssertEqual(edited.outputIDs, link.outputIDs)
-        XCTAssertEqual(edited.distance, 3)
+        XCTAssertEqual(edited.outputIDs, link.outputIDs); XCTAssertEqual(edited.distance, 3)
         let linkedDraft = try XCTUnwrap(document.sketch?.draft)
         document.makeSketchOutlineIndependent(link.id)
-        for _ in 0..<200 where document.isSolvingSketchDraft { try await Task.sleep(for: .milliseconds(5)) }
+        await document.waitUntilSketchSolved()
         XCTAssertEqual(document.sketch?.draft.outlineOffsets, [])
         XCTAssertNil(document.sketch?.dimensionFormulas[.outlineOffset(link.id)])
         XCTAssertEqual(document.sketch?.draft.entities, linkedDraft.entities)
@@ -1455,10 +1365,8 @@ final class PhaseThreeTests: XCTestCase {
         document.camera.angles = Camera.Orientation.top.angles
         let returnCamera = document.camera, selection = document.sketchTools.selection
         document.toggleSketchSolidPreview()
-        XCTAssertTrue(document.isShowingSketchSolidPreview)
-        XCTAssertTrue(document.sketchSolidPreviewIsCurrent)
-        XCTAssertFalse(document.showsSketchCanvas)
-        XCTAssertNotEqual(document.camera, returnCamera)
+        XCTAssertTrue(document.isShowingSketchSolidPreview); XCTAssertTrue(document.sketchSolidPreviewIsCurrent)
+        XCTAssertFalse(document.showsSketchCanvas); XCTAssertNotEqual(document.camera, returnCamera)
         XCTAssertEqual(document.visibleGeometry.count, 1)
         let firstPreviewBody = try XCTUnwrap(document.visibleGeometry.first)
         XCTAssertEqual(firstPreviewBody.scene.properties.volume, 1_472, accuracy: 1e-7)
@@ -1469,21 +1377,17 @@ final class PhaseThreeTests: XCTestCase {
         _ = try await waitForObservation("obsolete Offset Outline reaches the OCCT worker", timeout: .seconds(5)) {
             gate.isEntered && document.isWorking ? true : nil
         }
-        XCTAssertTrue(gate.geometry.isWorkerBusy)
-        XCTAssertTrue(document.canChangeAutomaticSketchPreviewInputs)
+        XCTAssertTrue(gate.geometry.isWorkerBusy); XCTAssertTrue(document.canChangeAutomaticSketchPreviewInputs)
         document.setSketchOutlineDistance("5 mm")
         document.setSketchOutlineDistance("3 mm")
-        XCTAssertEqual(document.sketchOutline?.distance, "3 mm")
-        XCTAssertTrue(document.sketchPreviewIsQueued)
-        XCTAssertFalse(document.canApplySketchOutline)
-        XCTAssertTrue(document.isShowingSketchSolidPreview)
+        XCTAssertEqual(document.sketchOutline?.distance, "3 mm"); XCTAssertTrue(document.sketchPreviewIsQueued)
+        XCTAssertFalse(document.canApplySketchOutline); XCTAssertTrue(document.isShowingSketchSolidPreview)
         XCTAssertFalse(document.sketchSolidPreviewIsCurrent)
         XCTAssertTrue(document.visibleGeometry.first?.scene.solid === firstPreviewBody.scene.solid)
         XCTAssertEqual(try XCTUnwrap(document.visibleGeometry.first).scene.properties.volume, 1_472, accuracy: 1e-7)
         XCTAssertEqual(document.sketchOutline?.preview?.session.draft, previous.session.draft)
         document.applySketchOutline()
-        XCTAssertEqual(document.sketch?.draft, before)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(document.sketch?.draft, before); XCTAssertEqual(document.part.package.manifest, baseline)
         _ = try await waitForObservation("latest Offset Outline request starts while OCCT is held", timeout: .seconds(5)) {
             document.isWorking && !document.sketchPreviewIsQueued ? true : nil
         }
@@ -1493,23 +1397,18 @@ final class PhaseThreeTests: XCTestCase {
             document.canApplySketchOutline ? document.sketchOutline?.preview : nil
         }
         XCTAssertEqual(accepted.session.draft.outlineOffsets.first?.distance, 3)
-        XCTAssertEqual(accepted.rebuiltBodyCount, 1)
-        XCTAssertTrue(document.isShowingSketchSolidPreview)
+        XCTAssertEqual(accepted.rebuiltBodyCount, 1); XCTAssertTrue(document.isShowingSketchSolidPreview)
         XCTAssertTrue(document.sketchSolidPreviewIsCurrent)
         XCTAssertEqual(try XCTUnwrap(document.visibleGeometry.first).scene.properties.volume, 2_112, accuracy: 1e-7)
         XCTAssertEqual(try document.firstBody().scene.properties.volume, 4_800, accuracy: 1e-7)
         document.cancelCommand()
-        XCTAssertFalse(document.isShowingSketchSolidPreview)
-        XCTAssertTrue(document.showsSketchCanvas)
-        XCTAssertEqual(document.camera, returnCamera)
-        XCTAssertEqual(document.sketchTools.selection, selection)
-        XCTAssertEqual(document.sketch?.draft, before)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.isShowingSketchSolidPreview); XCTAssertTrue(document.showsSketchCanvas)
+        XCTAssertEqual(document.camera, returnCamera); XCTAssertEqual(document.sketchTools.selection, selection)
+        XCTAssertEqual(document.sketch?.draft, before); XCTAssertEqual(document.part.package.manifest, baseline)
         document.applySketchOutline()
         XCTAssertEqual(document.sketch?.draft, accepted.session.draft)
         document.undo()
-        XCTAssertEqual(document.sketch?.draft, before)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, before); XCTAssertFalse(document.canUndo)
     }
 
     @MainActor func testAutomaticSketchOutlineTimeoutRetainsPreviewAndAllowsManualRetry() async throws {
@@ -1538,12 +1437,10 @@ final class PhaseThreeTests: XCTestCase {
         }
         XCTAssertTrue(gate.geometry.isWorkerBusy)
         XCTAssertTrue(message.localizedCaseInsensitiveContains("timed out"), message)
-        XCTAssertTrue(document.canPreviewSketchOutline)
-        XCTAssertFalse(document.canApplySketchOutline)
+        XCTAssertTrue(document.canPreviewSketchOutline); XCTAssertFalse(document.canApplySketchOutline)
         XCTAssertFalse(document.sketchPreviewIsQueued)
         XCTAssertEqual(document.sketchOutline?.preview?.session.draft, previous.session.draft)
-        XCTAssertEqual(document.sketch?.draft, before)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(document.sketch?.draft, before); XCTAssertEqual(document.part.package.manifest, baseline)
 
         gate.signal()
         document.previewSketchOutline()
@@ -1551,13 +1448,10 @@ final class PhaseThreeTests: XCTestCase {
         let retried = try await waitForObservation("manual Offset Outline retry accepts the exact input", timeout: .seconds(5)) {
             document.canApplySketchOutline ? document.sketchOutline?.preview : nil
         }
-        XCTAssertEqual(retried.session.draft.outlineOffsets.first?.distance, 3)
-        XCTAssertNil(document.error)
+        XCTAssertEqual(retried.session.draft.outlineOffsets.first?.distance, 3); XCTAssertNil(document.error)
         document.cancelCommand()
-        XCTAssertNil(document.sketchOutline)
-        XCTAssertEqual(document.sketch?.draft, before)
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertNil(document.sketchOutline); XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertFalse(document.canUndo)
     }
 
     @MainActor func testLinkedSketchMirrorReplaysNamedAxisAndSourceIntoOneThroughCut() async throws {
@@ -1693,16 +1587,14 @@ final class PhaseThreeTests: XCTestCase {
         for entity in curves {
             let id = try XCTUnwrap(link.outputID(sourceID: entity.id))
             let copy = try XCTUnwrap(linked.sketch.entities.first { $0.id == id })
-            XCTAssertEqual(copy.curve.kind, entity.curve.kind)
-            XCTAssertEqual(copy.construction, entity.construction)
+            XCTAssertEqual(copy.curve.kind, entity.curve.kind); XCTAssertEqual(copy.construction, entity.construction)
             for role: SketchRef.Role in [.center, .start, .end, .control1, .control2] {
                 guard let point = entity.curve.point(role) else { continue }
                 let actual = try XCTUnwrap(copy.curve.point(role))
                 assertDistance(actual, Point2(point.y + 6, point.x - 6), accuracy: 1e-8)
             }
             if case .arc(_, let radius, _, let sweep) = copy.curve {
-                XCTAssertEqual(radius, 2)
-                XCTAssertEqual(sweep, .pi / 5, accuracy: 1e-12)
+                XCTAssertEqual(radius, 2); XCTAssertEqual(sweep, .pi / 5, accuracy: 1e-12)
             }
         }
     }
@@ -1718,8 +1610,7 @@ final class PhaseThreeTests: XCTestCase {
         let columns = try SketchRectangularPattern(sourceIDs: [seed], columns: 2, rows: 1, columnSpacing: 12, rowSpacing: 0)
         let mixed = try source.settingRectangularPattern(columns).settingSketchMirror(mirror), solver = SketchSolver()
         let linked = try solver.solve(mixed)
-        XCTAssertEqual(linked.degreesOfFreedom, 0)
-        XCTAssertEqual(linked.sketch.entities.count, 4)
+        XCTAssertEqual(linked.degreesOfFreedom, 0); XCTAssertEqual(linked.sketch.entities.count, 4)
         XCTAssertEqual(linked.sketch.linkedGeneratedEntities, columns.outputIDs.union(mirror.outputIDs))
         let patternCopy = try XCTUnwrap(columns.outputIDs.first)
         let nested = try SketchMirrorLink(sourceIDs: [patternCopy], axisID: axis.id)
@@ -1727,16 +1618,13 @@ final class PhaseThreeTests: XCTestCase {
         let copy = try XCTUnwrap(mirror.outputIDs.first)
         var withoutAxis = linked.sketch
         let removal = withoutAxis.delete([axis.id])
-        XCTAssertEqual(removal.entityIDs, [axis.id, copy])
-        XCTAssertEqual(removal.mirrorIDs, [mirror.id])
-        XCTAssertTrue(withoutAxis.mirrorLinks.isEmpty)
-        XCTAssertEqual(withoutAxis.rectangularPatterns, [columns])
+        XCTAssertEqual(removal.entityIDs, [axis.id, copy]); XCTAssertEqual(removal.mirrorIDs, [mirror.id])
+        XCTAssertTrue(withoutAxis.mirrorLinks.isEmpty); XCTAssertEqual(withoutAxis.rectangularPatterns, [columns])
         var withoutSeed = linked.sketch
         let dependentCopies = withoutSeed.delete([seed])
         XCTAssertEqual(dependentCopies.entityIDs, [seed, patternCopy, copy])
         XCTAssertEqual(dependentCopies.patternIDs, [columns.id])
-        XCTAssertEqual(dependentCopies.mirrorIDs, [mirror.id])
-        XCTAssertEqual(withoutSeed.entities, [axis])
+        XCTAssertEqual(dependentCopies.mirrorIDs, [mirror.id]); XCTAssertEqual(withoutSeed.entities, [axis])
         var detached = linked.sketch
         detached.makeSketchMirrorIndependent(mirror.id)
         let independent = try solver.solve(detached)
@@ -1766,8 +1654,7 @@ final class PhaseThreeTests: XCTestCase {
         document.chooseSketchMirrorAxis(coincidentAxis.id)
         document.previewSketchMirror()
         await document.waitUntilIdle()
-        XCTAssertFalse(document.canApplySketchMirror)
-        XCTAssertEqual(document.sketchMirror?.previewIsCurrent, false)
+        XCTAssertFalse(document.canApplySketchMirror); XCTAssertEqual(document.sketchMirror?.previewIsCurrent, false)
         XCTAssertEqual(document.sketchMirror?.preview?.session.draft, valid)
         XCTAssertTrue(document.error?.contains("coincide") == true)
         document.chooseSketchMirrorAxis(axis.id)
@@ -1783,8 +1670,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.sketch?.draft, applied)
         document.editSketchMirror(link.id)
         document.cancelCommand()
-        XCTAssertNil(document.sketchMirror)
-        XCTAssertEqual(document.sketch?.draft, applied)
+        XCTAssertNil(document.sketchMirror); XCTAssertEqual(document.sketch?.draft, applied)
         document.cancelSketchEditing()
     }
 
@@ -1798,8 +1684,7 @@ final class PhaseThreeTests: XCTestCase {
                                          columnSpacing: -10, rowSpacing: 5, angle: angle)
         }
         let base = try pattern(0), rotated = try pattern(atan2(4.0, 3.0))
-        let first = try draft.settingRectangularPattern(base)
-        let result = try first.settingRectangularPattern(rotated)
+        let first = try draft.settingRectangularPattern(base), result = try first.settingRectangularPattern(rotated)
         XCTAssertEqual(base.activeOutputIDs, rotated.activeOutputIDs)
         XCTAssertEqual(result.entities.prefix(3).map(\.curve), draft.entities.map(\.curve))
         // The columns advance by (−6, −8), rows by (−4, 3).
@@ -1809,11 +1694,9 @@ final class PhaseThreeTests: XCTestCase {
         let copy = try XCTUnwrap(result.entities.first { $0.id == copyID })
         guard case .arc(let center, let radius, let start, let sweep) = copy.curve else { return XCTFail("Missing arc.") }
         assertDistance(center, Point2(11, 8) + delta, accuracy: 1e-10)
-        XCTAssertEqual(radius, 1)
-        XCTAssertEqual(start, -.pi / 2)
+        XCTAssertEqual(radius, 1); XCTAssertEqual(start, -.pi / 2)
         XCTAssertEqual(sweep, .pi)
-        let quarter = try pattern(-.pi / 2)
-        let turned = try result.settingRectangularPattern(quarter)
+        let quarter = try pattern(-.pi / 2), turned = try result.settingRectangularPattern(quarter)
         for source in draft.entities {
             let output = try XCTUnwrap(base.outputID(sourceID: source.id, row: 1, column: 1))
             let moved = try XCTUnwrap(turned.entities.first { $0.id == output })
@@ -1823,8 +1706,7 @@ final class PhaseThreeTests: XCTestCase {
         for angle in [-2 * Double.pi, 2 * Double.pi] {
             XCTAssertEqual(try first.settingRectangularPattern(pattern(angle)).entities, first.entities)
         }
-        let encoder = JSONEncoder(), decoder = JSONDecoder()
-        let legacy = try encoder.encode(base)
+        let encoder = JSONEncoder(), decoder = JSONDecoder(), legacy = try encoder.encode(base)
         XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("angle"))
         XCTAssertEqual(try decoder.decode(SketchRectangularPattern.self, from: legacy), base)
         XCTAssertEqual(try decoder.decode(SketchRectangularPattern.self, from: encoder.encode(rotated)), rotated)
@@ -1880,8 +1762,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(inserted.expressions.first?.field, .sketchDimension(.pattern(grid.id, .gridAngle)))
         XCTAssertNotEqual(grid.id, driven.id)
         let copiedIDs = layout.rectangularPatterns.flatMap(\.activeOutputIDs)
-        XCTAssertEqual(copiedIDs.count, 2)
-        XCTAssertTrue(Set(ids).isDisjoint(with: copiedIDs))
+        XCTAssertEqual(copiedIDs.count, 2); XCTAssertTrue(Set(ids).isDisjoint(with: copiedIDs))
         try await setParameters([parameter(-90)], in: destination, checkDownstream: true)
         try check(destination.current, layout: inserted.id, copies: copiedIDs, first: Point2(15, 5))
     }
@@ -1921,11 +1802,9 @@ final class PhaseThreeTests: XCTestCase {
             let expectedVolume = 24_000 - Double(2 * columns) * .pi * radius * radius * 10
             XCTAssertEqual(result.scene.properties.volume, expectedVolume, accuracy: 1e-6)
             let sketch = try XCTUnwrap(part.sketches[layout.id]).solution
-            XCTAssertEqual(sketch.degreesOfFreedom, 0)
-            XCTAssertEqual(sketch.sketch.entities.count, 2 * columns)
+            XCTAssertEqual(sketch.degreesOfFreedom, 0); XCTAssertEqual(sketch.sketch.entities.count, 2 * columns)
             let activePattern = try XCTUnwrap(sketch.sketch.rectangularPatterns.first)
-            XCTAssertEqual(activePattern.id, pattern.id)
-            XCTAssertEqual(activePattern.columns, columns)
+            XCTAssertEqual(activePattern.id, pattern.id); XCTAssertEqual(activePattern.columns, columns)
             XCTAssertEqual(activePattern.columnSpacing, pitch)
             let entities = Dictionary(uniqueKeysWithValues: sketch.sketch.entities.map { ($0.id, $0.curve) })
             for row in 0..<2 {
@@ -1996,8 +1875,7 @@ final class PhaseThreeTests: XCTestCase {
                                                    columnSpacing: -10, rowSpacing: 0)
         var draft = try offset.settingRectangularPattern(pattern)
         let solver = SketchSolver(), baseline = try solver.solve(offset), solved = try solver.solve(draft)
-        XCTAssertTrue(solved.status.accepted)
-        XCTAssertEqual(solved.degreesOfFreedom, baseline.degreesOfFreedom)
+        XCTAssertTrue(solved.status.accepted); XCTAssertEqual(solved.degreesOfFreedom, baseline.degreesOfFreedom)
         let circleCopy = try XCTUnwrap(pattern.outputID(sourceID: inset, row: 0, column: 1))
         let splineCopy = try XCTUnwrap(pattern.outputID(sourceID: construction.id, row: 0, column: 1))
         XCTAssertEqual(solved.sketch.linkedPatternEntities, [circleCopy, splineCopy])
@@ -2011,20 +1889,16 @@ final class PhaseThreeTests: XCTestCase {
         guard case .circle(let center, let radius)? = changed.sketch.entities.first(where: { $0.id == circleCopy })?.curve else {
             return XCTFail("Expected the same derived circle to follow the revised offset.")
         }
-        XCTAssertEqual(center.x, -10, accuracy: 1e-8)
-        XCTAssertEqual(center.y, 0, accuracy: 1e-8)
-        XCTAssertEqual(radius, 4, accuracy: 1e-8)
-        XCTAssertEqual(changed.degreesOfFreedom, baseline.degreesOfFreedom)
+        XCTAssertEqual(center.x, -10, accuracy: 1e-8); XCTAssertEqual(center.y, 0, accuracy: 1e-8)
+        XCTAssertEqual(radius, 4, accuracy: 1e-8); XCTAssertEqual(changed.degreesOfFreedom, baseline.degreesOfFreedom)
         var removingOutput = changed.sketch
         let removal = removingOutput.delete([circleCopy])
-        XCTAssertEqual(removal.patternIDs, [pattern.id])
-        XCTAssertEqual(removal.entityIDs, [circleCopy, splineCopy])
+        XCTAssertEqual(removal.patternIDs, [pattern.id]); XCTAssertEqual(removal.entityIDs, [circleCopy, splineCopy])
         XCTAssertEqual(removingOutput.outlineOffsets, [outline])
         XCTAssertTrue(removingOutput.rectangularPatterns.isEmpty)
         var removingSource = changed.sketch
         let cascade = removingSource.delete([seed])
-        XCTAssertEqual(cascade.patternIDs, [pattern.id])
-        XCTAssertEqual(cascade.outlineIDs, [outline.id])
+        XCTAssertEqual(cascade.patternIDs, [pattern.id]); XCTAssertEqual(cascade.outlineIDs, [outline.id])
         XCTAssertEqual(cascade.entityIDs, [seed, inset, circleCopy, splineCopy])
         XCTAssertEqual(removingSource.entities, [construction])
     }
@@ -2055,10 +1929,8 @@ final class PhaseThreeTests: XCTestCase {
             document.canApplySketchPattern ? document.sketchPattern?.preview : nil
         }
         XCTAssertEqual(initial.rebuiltBodyCount, 0)
-        let lastGood = initial.session.draft
-        let link = try XCTUnwrap(lastGood.rectangularPatterns.first)
-        XCTAssertEqual(lastGood.entities.count, 4)
-        XCTAssertEqual(document.sketch?.draft, source)
+        let lastGood = initial.session.draft, link = try XCTUnwrap(lastGood.rectangularPatterns.first)
+        XCTAssertEqual(lastGood.entities.count, 4); XCTAssertEqual(document.sketch?.draft, source)
         document.setSketchPatternField(.columnSpacing, text: "0")
         XCTAssertFalse(document.canApplySketchPattern)
         XCTAssertEqual(document.sketchPattern?.preview?.session.draft, lastGood)
@@ -2066,32 +1938,25 @@ final class PhaseThreeTests: XCTestCase {
             document.error
         }
         XCTAssertFalse(document.canApplySketchPattern)
-        XCTAssertEqual(document.sketchPattern?.previewIsCurrent, false)
-        XCTAssertNotNil(document.error)
+        XCTAssertEqual(document.sketchPattern?.previewIsCurrent, false); XCTAssertNotNil(document.error)
         XCTAssertEqual(document.sketchPattern?.preview?.session.draft, lastGood)
         document.applySketchPattern()
-        XCTAssertEqual(document.sketch?.draft, source)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, source); XCTAssertFalse(document.canUndo)
         document.setSketchPatternField(.columnSpacing, text: "20 mm")
         document.setSketchPatternField(.columns, text: "3")
         document.setSketchPatternField(.gridAngle, text: "-90 deg")
         let revisedPreview = try await waitForObservation("automatic sketch grid uses the final counts and spacing", timeout: .seconds(5)) {
             document.canApplySketchPattern ? document.sketchPattern?.preview : nil
         }
-        let revised = revisedPreview.session.draft
-        let revisedLink = try XCTUnwrap(revised.rectangularPatterns.first)
-        XCTAssertEqual(revised.entities.count, 6)
-        XCTAssertEqual(revisedLink.id, link.id)
-        XCTAssertEqual(revisedLink.columnSpacing, 20)
-        XCTAssertEqual(revisedLink.angle, -.pi / 2, accuracy: 1e-10)
+        let revised = revisedPreview.session.draft, revisedLink = try XCTUnwrap(revised.rectangularPatterns.first)
+        XCTAssertEqual(revised.entities.count, 6); XCTAssertEqual(revisedLink.id, link.id)
+        XCTAssertEqual(revisedLink.columnSpacing, 20); XCTAssertEqual(revisedLink.angle, -.pi / 2, accuracy: 1e-10)
         XCTAssertTrue(link.outputIDs.isSubset(of: revisedLink.outputIDs))
         document.applySketchPattern()
-        XCTAssertNil(document.sketchPattern)
-        XCTAssertEqual(document.sketch?.draft, revised)
+        XCTAssertNil(document.sketchPattern); XCTAssertEqual(document.sketch?.draft, revised)
         XCTAssertTrue(document.canUndo)
         document.undo()
-        XCTAssertEqual(document.sketch?.draft, source)
-        XCTAssertTrue(document.canRedo)
+        XCTAssertEqual(document.sketch?.draft, source); XCTAssertTrue(document.canRedo)
         document.redo()
         XCTAssertEqual(document.sketch?.draft, revised)
         document.editSketchPattern(revisedLink.id)
@@ -2109,8 +1974,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(document.canApplySketchPattern)
         XCTAssertEqual(document.sketchPattern?.preview?.session.draft, reedited)
         document.cancelCommand()
-        XCTAssertNil(document.sketchPattern)
-        XCTAssertEqual(document.sketch?.draft, revised)
+        XCTAssertNil(document.sketchPattern); XCTAssertEqual(document.sketch?.draft, revised)
         document.cancelSketchEditing()
     }
 
@@ -2150,10 +2014,8 @@ final class PhaseThreeTests: XCTestCase {
             let solution = try XCTUnwrap(part.sketches[layout.id]).solution
             XCTAssertEqual(solution.degreesOfFreedom, 0)
             let activePattern = try XCTUnwrap(solution.sketch.circularPatterns.first)
-            XCTAssertEqual(activePattern.id, pattern.id)
-            XCTAssertEqual(activePattern.count, count)
-            XCTAssertEqual(activePattern.center, center)
-            XCTAssertEqual(activePattern.sweep, sweep, accuracy: 1e-12)
+            XCTAssertEqual(activePattern.id, pattern.id); XCTAssertEqual(activePattern.count, count)
+            XCTAssertEqual(activePattern.center, center); XCTAssertEqual(activePattern.sweep, sweep, accuracy: 1e-12)
             XCTAssertEqual(solution.sketch.entities.count, count)
             let entities = Dictionary(uniqueKeysWithValues: solution.sketch.entities.map { ($0.id, $0.curve) })
             let mesh = body.scene.mesh
@@ -2210,6 +2072,9 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual((savedParameters["entities"] as? [Any])?.count, 1)
     }
 
+}
+
+final class PhaseThreePartBTests: XCTestCase {
     func testCircularSketchPatternRotatesExactArcsLinesAndSplinesAcrossSignedPartialSweep() throws {
         let center = Point2(3, 5)
         let arc = SketchEntity(.arc(center: Point2(13, 5), radius: 2, startAngle: .pi / 6, sweep: -.pi / 5))
@@ -2239,8 +2104,7 @@ final class PhaseThreeTests: XCTestCase {
                     assertDistance(try XCTUnwrap(copy.curve.point(role)), expected, accuracy: 1e-8)
                 }
                 if case .arc(_, let radius, _, let sweep) = copy.curve {
-                    XCTAssertEqual(radius, 2)
-                    XCTAssertEqual(sweep, -.pi / 5, accuracy: 1e-12)
+                    XCTAssertEqual(radius, 2); XCTAssertEqual(sweep, -.pi / 5, accuracy: 1e-12)
                 }
             }
         }
@@ -2253,8 +2117,7 @@ final class PhaseThreeTests: XCTestCase {
         let grid = try source.settingRectangularPattern(columns)
         let orbit = try SketchCircularPattern(sourceIDs: [seed], count: 4, center: .zero, sweep: 2 * .pi)
         let mixed = try grid.settingCircularPattern(orbit), solver = SketchSolver(), linked = try solver.solve(mixed)
-        XCTAssertEqual(linked.degreesOfFreedom, 0)
-        XCTAssertEqual(linked.sketch.entities.count, 5)
+        XCTAssertEqual(linked.degreesOfFreedom, 0); XCTAssertEqual(linked.sketch.entities.count, 5)
         XCTAssertEqual(linked.sketch.linkedPatternEntities, columns.outputIDs.union(orbit.outputIDs))
         for (offset, expected) in [Point2(0, 12), Point2(-12, 0), Point2(0, -12)].enumerated() {
             let id = try XCTUnwrap(orbit.outputID(sourceID: seed, instance: offset + 1))
@@ -2270,10 +2133,8 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertThrowsError(try mixed.settingCircularPattern(nested))
         var deleted = linked.sketch
         let removal = deleted.delete([copy])
-        XCTAssertEqual(removal.patternIDs, [orbit.id])
-        XCTAssertEqual(removal.entityIDs, orbit.outputIDs)
-        XCTAssertEqual(deleted.rectangularPatterns, [columns])
-        XCTAssertTrue(deleted.circularPatterns.isEmpty)
+        XCTAssertEqual(removal.patternIDs, [orbit.id]); XCTAssertEqual(removal.entityIDs, orbit.outputIDs)
+        XCTAssertEqual(deleted.rectangularPatterns, [columns]); XCTAssertTrue(deleted.circularPatterns.isEmpty)
         var released = linked.sketch
         released.makeCircularPatternIndependent(orbit.id)
         let independent = try solver.solve(released)
@@ -2336,8 +2197,7 @@ final class PhaseThreeTests: XCTestCase {
         document.beginSketchCircularPattern()
         XCTAssertTrue(document.sketchPreviewIsQueued)
         document.toggleSketchPatternCenterPicking()
-        XCTAssertFalse(document.sketchPreviewIsQueued)
-        XCTAssertFalse(document.canPreviewSketchPattern)
+        XCTAssertFalse(document.sketchPreviewIsQueued); XCTAssertFalse(document.canPreviewSketchPattern)
         XCTAssertFalse(document.canApplySketchPattern)
         document.cancelCommand()
         XCTAssertNotNil(document.sketchPattern, "Escape should cancel center picking before the whole pattern.")
@@ -2349,10 +2209,8 @@ final class PhaseThreeTests: XCTestCase {
         let initial = try await waitForObservation("automatic circular sketch pattern after picking a center", timeout: .seconds(5)) {
             document.canApplySketchPattern ? document.sketchPattern?.preview : nil
         }
-        let accepted = initial.session.draft
-        let orbit = try XCTUnwrap(accepted.circularPatterns.first)
-        XCTAssertEqual(orbit.center, center)
-        XCTAssertEqual(orbit.count, 4)
+        let accepted = initial.session.draft, orbit = try XCTUnwrap(accepted.circularPatterns.first)
+        XCTAssertEqual(orbit.center, center); XCTAssertEqual(orbit.count, 4)
         XCTAssertEqual(orbit.sweep, -.pi, accuracy: 1e-12)
         let last = try XCTUnwrap(orbit.outputID(sourceID: seed, instance: 3))
         assertDistance(try XCTUnwrap(accepted.point(SketchRef(last, .center))), Point2(-10, 20), accuracy: 1e-8)
@@ -2363,8 +2221,7 @@ final class PhaseThreeTests: XCTestCase {
             document.error
         }
         XCTAssertFalse(document.canApplySketchPattern)
-        XCTAssertEqual(document.sketchPattern?.preview?.session.draft, accepted)
-        XCTAssertNotNil(document.error)
+        XCTAssertEqual(document.sketchPattern?.preview?.session.draft, accepted); XCTAssertNotNil(document.error)
         document.applySketchPattern()
         XCTAssertEqual(document.sketch?.draft, source)
         document.toggleSketchPatternCenterPicking()
@@ -2374,8 +2231,7 @@ final class PhaseThreeTests: XCTestCase {
         }
         XCTAssertEqual(corrected.session.draft, accepted)
         document.applySketchPattern()
-        XCTAssertNil(document.sketchPattern)
-        XCTAssertEqual(document.sketch?.draft, accepted)
+        XCTAssertNil(document.sketchPattern); XCTAssertEqual(document.sketch?.draft, accepted)
         document.undo()
         XCTAssertEqual(document.sketch?.draft, source)
         document.redo()
@@ -2422,16 +2278,13 @@ final class PhaseThreeTests: XCTestCase {
         let anchorIDs = SketchProjection.fixedConstraints(for: projected, in: draft)
         let outputs = Set(first.outputIDs + second.outputIDs), links: Set<CADID> = [first.id, second.id]
         let sourcePlan = draft.deletion(for: [seed])
-        XCTAssertEqual(sourcePlan.entityIDs, outputs.union([seed]))
-        XCTAssertEqual(sourcePlan.outlineIDs, links)
+        XCTAssertEqual(sourcePlan.entityIDs, outputs.union([seed])); XCTAssertEqual(sourcePlan.outlineIDs, links)
         XCTAssertTrue(sourcePlan.entityIDs.isDisjoint(with: source.dropFirst()))
         let picked: Set<CADID> = [generated, guide.id, projected], plan = draft.deletion(for: picked)
-        XCTAssertEqual(plan.entityIDs, outputs.union(picked))
-        XCTAssertEqual(plan.outlineIDs, links)
+        XCTAssertEqual(plan.entityIDs, outputs.union(picked)); XCTAssertEqual(plan.outlineIDs, links)
         XCTAssertEqual(plan.constraintIDs, Set(anchorIDs).union([length.id, horizontal.id]))
         var direct = draft
-        XCTAssertEqual(direct.delete(picked), plan)
-        XCTAssertEqual(direct, authored)
+        XCTAssertEqual(direct.delete(picked), plan); XCTAssertEqual(direct, authored)
         let spareFormula = try ParameterFormula("spare_radius", unit: .mm)
         let formulas: [SketchDimensionField: ParameterFormula] = [.outlineOffset(first.id): try .init("wall", unit: .mm),
             .outlineOffset(second.id): try .init("relief", unit: .mm),
@@ -2445,32 +2298,26 @@ final class PhaseThreeTests: XCTestCase {
         document.sketchTools.select(.init(guide.id, .start), additive: true)
         XCTAssertNil(document.sketchSelectionDeletion)
         document.deleteSelectedSketchCurves()
-        XCTAssertFalse(document.isSolvingSketchDraft)
-        XCTAssertEqual(document.sketch?.draft, draft)
+        XCTAssertFalse(document.isSolvingSketchDraft); XCTAssertEqual(document.sketch?.draft, draft)
         XCTAssertFalse(document.canUndo)
         for id in [generated, guide.id, projected] { document.sketchTools.select(.init(id, .entity), additive: true) }
         XCTAssertEqual(document.sketchSelectionDeletion, plan)
         document.deleteSelectedSketchCurves()
-        for _ in 0..<200 where document.isSolvingSketchDraft { try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertFalse(document.isSolvingSketchDraft)
-        XCTAssertEqual(document.sketch?.draft, authored)
+        await document.waitUntilSketchSolved()
+        XCTAssertFalse(document.isSolvingSketchDraft); XCTAssertEqual(document.sketch?.draft, authored)
         XCTAssertEqual(document.sketch?.dimensionFormulas,
                        [.scalar(radius.id): try spareFormula.bindingParameters(to: document.part.package.manifest.parameterIDsByName)])
-        XCTAssertEqual(document.sketch?.projectedEdges, [])
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(document.sketch?.projectedEdges, []); XCTAssertEqual(document.part.package.manifest, baseline)
         XCTAssertTrue(document.canUndo)
         document.undo()
-        XCTAssertFalse(document.canUndo)
-        XCTAssertTrue(document.canRedo)
-        XCTAssertEqual(document.sketch?.draft, draft)
-        XCTAssertEqual(document.sketch?.dimensionFormulas, captured)
+        XCTAssertFalse(document.canUndo); XCTAssertTrue(document.canRedo)
+        XCTAssertEqual(document.sketch?.draft, draft); XCTAssertEqual(document.sketch?.dimensionFormulas, captured)
         XCTAssertEqual(document.sketch?.projectedEdges, [projectedInput])
         document.redo()
         XCTAssertEqual(document.sketch?.draft, authored)
         XCTAssertEqual(document.sketch?.dimensionFormulas,
                        [.scalar(radius.id): try spareFormula.bindingParameters(to: document.part.package.manifest.parameterIDsByName)])
-        XCTAssertEqual(document.sketch?.projectedEdges, [])
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(document.sketch?.projectedEdges, []); XCTAssertEqual(document.part.package.manifest, baseline)
     }
 
     @MainActor func testLinkedSketchDimensionsSurviveDraftUndoAndUpdateAnExtrusion() async throws {
@@ -2498,7 +2345,7 @@ final class PhaseThreeTests: XCTestCase {
         document.showSketch(session)
         let widthInput = try input("stock_width")
         document.applySketchDimension(width.id, edit: .scalar(widthInput.value, formula: widthInput.formula))
-        for _ in 0..<200 where document.isSolvingSketchDraft { try await Task.sleep(for: .milliseconds(5)) }
+        await document.waitUntilSketchSolved()
         XCTAssertEqual(document.sketch?.dimensionFormulas[widthField], widthInput.formula)
         XCTAssertTrue(document.canUndo)
         document.undo()
@@ -2508,7 +2355,7 @@ final class PhaseThreeTests: XCTestCase {
         var scrubbed = width
         scrubbed.value = .scalar(80)
         document.replaceSketchConstraint(width.id, with: scrubbed, scrubbing: true)
-        for _ in 0..<200 where document.isSolvingSketchDraft { try await Task.sleep(for: .milliseconds(5)) }
+        await document.waitUntilSketchSolved()
         XCTAssertEqual(document.sketch?.draft.constraints.first { $0.id == width.id }?.value, .scalar(80))
         XCTAssertEqual(document.sketch?.dimensionFormulas[widthField], try input("stock_width + 20 mm").formula)
         document.undo()
@@ -2532,8 +2379,7 @@ final class PhaseThreeTests: XCTestCase {
         failure = nil
         document.applyParameters(try parameters(width: 72, diameter: 14, center: 30), onReady: {}, onError: { failure = $0 })
         await document.waitUntilIdle()
-        XCTAssertNil(failure)
-        XCTAssertEqual(document.part.package.manifest.revision, oldRevision + 1)
+        XCTAssertNil(failure); XCTAssertEqual(document.part.package.manifest.revision, oldRevision + 1)
         let revised = try firstBody(in: document.part)
         XCTAssertEqual(revised.id, initialBody.id)
         XCTAssertEqual(revised.scene.properties.maximum.x, 72, accuracy: 1e-7)
@@ -2559,7 +2405,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(reopened.sketch?.dimensionFormulas[.scalar(radius.id)]?.text, "(bore) / 2")
         XCTAssertEqual(reopened.sketch?.dimensionFormulas[.coordinate(center.id, 0)]?.text, "bore_x")
         reopened.editSketch { $0.delete(circle) }
-        for _ in 0..<200 where reopened.isSolvingSketchDraft { try await Task.sleep(for: .milliseconds(5)) }
+        await reopened.waitUntilSketchSolved()
         let linkedWidth = try XCTUnwrap(widthInput.formula).bindingParameters(to: reopened.part.package.manifest.parameterIDsByName)
         XCTAssertEqual(reopened.sketch?.dimensionFormulas, [widthField: linkedWidth])
     }
@@ -2584,8 +2430,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(feature.expressions.map(\.formula.text), ["wall + 1 mm"])
         XCTAssertEqual(body.scene.properties.volume, 1_000, accuracy: 1e-8)
         let invalid = try [parameter("stock", "wall"), parameter("wall", "stock")]
-        let baseline = document.part.package.manifest.revision
-        let installed = document.documentParameters
+        let baseline = document.part.package.manifest.revision, installed = document.documentParameters
         document.applyParameters(invalid, onReady: { XCTFail("Accepted cycle.") }, onError: { failure = $0 })
         await document.waitUntilIdle()
         XCTAssertTrue(failure?.contains("stock → wall → stock") == true)
@@ -2593,8 +2438,7 @@ final class PhaseThreeTests: XCTestCase {
         failure = nil
         document.applyParameters(try [parameter("stock", "16 mm"), initial[1]], onReady: {}, onError: { failure = $0 })
         await document.waitUntilIdle()
-        XCTAssertNil(failure)
-        XCTAssertEqual(document.part.package.manifest.revision, baseline + 1)
+        XCTAssertNil(failure); XCTAssertEqual(document.part.package.manifest.revision, baseline + 1)
         XCTAssertEqual(document.part.bodies.first?.id, body.id)
         XCTAssertEqual(try firstBody(in: document.part).scene.properties.volume, 1_800, accuracy: 1e-8)
         document.undo()
@@ -2649,8 +2493,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(document.canApplyPreview)
         XCTAssertEqual(try XCTUnwrap(document.visibleGeometry.first).scene.properties.volume, 3_600, accuracy: 1e-8)
         document.cancelEditing()
-        XCTAssertFalse(document.isEditingParameters)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.isEditingParameters); XCTAssertEqual(document.part.package.manifest, baseline)
         document.beginParameterEditing()
         await document.previewParametersAndWait(latest)
         let file = directory.appendingPathComponent("Committed Stock.maccad")
@@ -2687,8 +2530,7 @@ final class PhaseThreeTests: XCTestCase {
         let document = try await openDocument(copyOf: history.current.package, geometry: service, assertNoError: false)
         let baseline = document.part.package.manifest, body = try document.firstBody()
         let originalHeight = try XCTUnwrap(document.parameterValues["height"]?.value)
-        XCTAssertEqual(originalHeight, 5)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(originalHeight, 5); XCTAssertFalse(document.canUndo)
         func draft(_ formula: ParameterFormula) -> PartManifest {
             var manifest = baseline
             manifest.setParameters([stock, height(formula)])
@@ -2701,8 +2543,7 @@ final class PhaseThreeTests: XCTestCase {
         let first = try scrubDraft(7)
         document.beginParameterEditing()
         document.previewParameterScrub(first)
-        XCTAssertTrue(document.isWorking)
-        XCTAssertEqual(document.reviewView, .proposed)
+        XCTAssertTrue(document.isWorking); XCTAssertEqual(document.reviewView, .proposed)
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyParameterPreview(first), document.error ?? "")
         XCTAssertEqual(try visibleVolume(), 1_400, accuracy: 1e-8)
@@ -2710,16 +2551,14 @@ final class PhaseThreeTests: XCTestCase {
         document.previewParameterScrub(try scrubDraft(8))
         XCTAssertFalse(document.canApplyParameterPreview(first))
         document.previewParameterScrub(first)
-        XCTAssertFalse(document.isWorking)
-        XCTAssertTrue(document.canApplyParameterPreview(first))
+        XCTAssertFalse(document.isWorking); XCTAssertTrue(document.canApplyParameterPreview(first))
         XCTAssertTrue(document.visibleGeometry.first?.scene.solid === verified)
         document.setReviewView(.current)
         let latestFormula = try linked.adjusted(from: originalHeight, to: 11, as: .length), latest = draft(latestFormula)
         document.previewParameterScrub(try scrubDraft(8))
         document.previewParameterScrub(try scrubDraft(9))
         document.previewParameterScrub(latest)
-        XCTAssertEqual(document.reviewView, .proposed)
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.reviewView, .proposed); XCTAssertFalse(document.canApplyPreview)
         document.applyParameterPreview(first)
         XCTAssertEqual(document.part.package.manifest, baseline)
         await document.waitUntilIdle()
@@ -2727,12 +2566,10 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(document.canApplyParameterPreview(first))
         XCTAssertEqual(try visibleVolume(), 2_200, accuracy: 1e-8)
         document.previewParameterScrub(nil)
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(try visibleVolume(), 2_200, accuracy: 1e-8)
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(try visibleVolume(), 2_200, accuracy: 1e-8)
         document.previewParameterScrub(draft(try .init("missing_height", unit: .mm)))
         await document.waitUntilIdle()
-        XCTAssertTrue(document.error?.contains("missing_height") == true)
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.error?.contains("missing_height") == true); XCTAssertFalse(document.canApplyPreview)
         XCTAssertEqual(try visibleVolume(), 2_200, accuracy: 1e-8)
         document.applyParameterPreview(latest)
         XCTAssertEqual(document.part.package.manifest, baseline)
@@ -2749,8 +2586,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(try latestFormula.references(), ["stock"])
         XCTAssertEqual(try visibleVolume(), 2_200, accuracy: 1e-8)
         document.undo()
-        XCTAssertFalse(document.canUndo)
-        XCTAssertTrue(document.canRedo)
+        XCTAssertFalse(document.canUndo); XCTAssertTrue(document.canRedo)
         XCTAssertEqual(document.documentParameters, baseline.parameters ?? [])
         XCTAssertEqual(try visibleVolume(), 1_000, accuracy: 1e-8)
         document.redo()
@@ -2772,10 +2608,8 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(document.canSelectAllSketchCurves)
         document.selectAllSketchCurves()
         XCTAssertEqual(document.sketchTools.selection, opened.entities.map { SketchRef($0.id, .entity) })
-        XCTAssertTrue(document.canBeginSketchMirror)
-        XCTAssertEqual(document.sketch?.draft, opened)
-        XCTAssertEqual(document.part.package.manifest, committed)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertTrue(document.canBeginSketchMirror); XCTAssertEqual(document.sketch?.draft, opened)
+        XCTAssertEqual(document.part.package.manifest, committed); XCTAssertFalse(document.canUndo)
         document.sketchTools.choose(.line)
         XCTAssertFalse(document.canSelectAllSketchCurves)
     }
@@ -2794,10 +2628,8 @@ final class PhaseThreeTests: XCTestCase {
         let padID = try XCTUnwrap(document.part.bodies.first { $0.version.featureId == pad.id }?.id)
         XCTAssertEqual(Set(document.blueprintDimensionBodies.map(\.id)), [stockID, padID])
         let bounds = try XCTUnwrap(BlueprintDimensions(bounds: document.blueprintDimensionBodies.map(\.scene.properties)))
-        XCTAssertEqual(bounds.extent(.x), 86, accuracy: 1e-8)
-        XCTAssertEqual(bounds.extent(.y), 50, accuracy: 1e-8)
-        XCTAssertEqual(bounds.extent(.z), 12, accuracy: 1e-8)
-        XCTAssertNil(BlueprintDimensions(bounds: []))
+        XCTAssertEqual(bounds.extent(.x), 86, accuracy: 1e-8); XCTAssertEqual(bounds.extent(.y), 50, accuracy: 1e-8)
+        XCTAssertEqual(bounds.extent(.z), 12, accuracy: 1e-8); XCTAssertNil(BlueprintDimensions(bounds: []))
         document.selectBody(stockID)
         XCTAssertEqual(document.blueprintDimensionBodies.map(\.id), [stockID])
         let selected = try XCTUnwrap(BlueprintDimensions(bounds: document.blueprintDimensionBodies.map(\.scene.properties)))
@@ -2817,8 +2649,7 @@ final class PhaseThreeTests: XCTestCase {
         camera.pan(horizontal: 150, vertical: 0, viewport: size)
         let projection = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.42, size: size, displayScale: 2))
         let layout = try XCTUnwrap(bounds.layout(in: projection, available: projection.pane))
-        XCTAssertEqual(layout.horizontal.axis, .x)
-        XCTAssertEqual(layout.vertical.axis, .y)
+        XCTAssertEqual(layout.horizontal.axis, .x); XCTAssertEqual(layout.vertical.axis, .y)
         func project(_ point: SIMD3<Double>) -> CGPoint {
             let matrix = camera.matrix(aspect: Float(size.width / size.height), projection: .orthographic, relativeTo: camera.center)
             let clip = matrix * SIMD4(SIMD3<Float>(point - camera.center), 1)
@@ -2842,8 +2673,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest, baseline)
         document.toggleBodyVisibility(stockID)
         await document.waitUntilIdle()
-        XCTAssertEqual(document.selectedBody, stockID)
-        XCTAssertTrue(document.blueprintDimensionBodies.isEmpty)
+        XCTAssertEqual(document.selectedBody, stockID); XCTAssertTrue(document.blueprintDimensionBodies.isEmpty)
         document.select(nil, additive: false, generation: document.viewportGeneration)
         XCTAssertEqual(document.blueprintDimensionBodies.map(\.id), [padID])
     }
@@ -2871,8 +2701,7 @@ final class PhaseThreeTests: XCTestCase {
         document.selectCurrent(pick)
         let aligned = try await document.sectionAligned(to: pick)
         var section = try XCTUnwrap(aligned)
-        XCTAssertNil(section.axis)
-        XCTAssertEqual(section.offset, 0)
+        XCTAssertNil(section.axis); XCTAssertEqual(section.offset, 0)
         XCTAssertEqual(simd_dot(section.normal, top), -1, accuracy: 1e-12)
         XCTAssertEqual(section.coordinate(of: world(SIMD3(10, 20, 8))), 0, accuracy: 1e-8)
         section.offset = 4
@@ -2888,8 +2717,7 @@ final class PhaseThreeTests: XCTestCase {
         let reanchored = ViewportSection(plane: .face(origin: farReference, inward: section.normal), offset: 4)
         XCTAssertGreaterThan(reanchored.origin.x, 100_000)
         let sample = reanchored.sampleOrigin(in: bounds)
-        XCTAssertLessThanOrEqual(sample.x, 100_000)
-        XCTAssertEqual(section.coordinate(of: sample), 4, accuracy: 1e-8)
+        XCTAssertLessThanOrEqual(sample.x, 100_000); XCTAssertEqual(section.coordinate(of: sample), 4, accuracy: 1e-8)
         let cut = try await geometry.section(of: body.scene.solid, origin: sample, normal: reanchored.normal)
         let cap = try XCTUnwrap(cut)
         XCTAssertEqual(cap.area, 60 * 40 - 25 * .pi, accuracy: 1e-6)
@@ -2911,8 +2739,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(section.retains(upper, relativeTo: .zero))
         document.lookAtSection(section, animated: false)
         XCTAssertEqual(simd_dot(SIMD3<Double>(document.camera.eyeDirection), top), -1, accuracy: 1e-6)
-        XCTAssertEqual(document.part.package.manifest.revision, revision)
-        XCTAssertEqual(document.picks, [pick])
+        XCTAssertEqual(document.part.package.manifest.revision, revision); XCTAssertEqual(document.picks, [pick])
         document.selectCurrent(nil)
         let stale = try await document.sectionAligned(to: pick)
         XCTAssertNil(stale)
@@ -2949,18 +2776,12 @@ final class PhaseThreeTests: XCTestCase {
         }
         func measure(_ pick: SceneDocument.Pick) async throws -> MeasurementState {
             document.select(pick, additive: false, generation: document.viewportGeneration)
-            for _ in 0..<200 {
-                switch document.measurement {
-                case .reading, .clearance, .massProperties, .physicalMassProperties, .pitchCircle, .failed: return document.measurement
-                case .ready, .working: try await Task.sleep(for: .milliseconds(5))
-                }
-            }
-            return try XCTUnwrap(nil, "Measurement did not publish.")
+            let state = await document.waitForMeasurement()
+            if state == .ready || state == .working { return try XCTUnwrap(nil, "Measurement did not publish.") }
+            return state
         }
-        let rim = try await edge(length: 10 * .pi)
-        let arc = try await edge(length: 3 * .pi)
-        let wall = try await face(area: 10 * .pi * 8)
-        let plane = try await face(area: 60 * 8)
+        let rim = try await edge(length: 10 * .pi), arc = try await edge(length: 3 * .pi)
+        let wall = try await face(area: 10 * .pi * 8), plane = try await face(area: 60 * 8)
         let line = try await edge(length: 60)
         func topEdge(radius: Double, usesPersistentKey: Bool) throws -> SceneDocument.Pick {
             let circle = try XCTUnwrap(mesh.circularEdges.first {
@@ -2973,8 +2794,7 @@ final class PhaseThreeTests: XCTestCase {
                                expected: Double) async throws -> (BlueprintDiameterCallout, UInt32) {
             let selection = try XCTUnwrap(BlueprintDiameterSelection(pick: pick, body: body))
             XCTAssertEqual(selection.source, source)
-            let result = await selection.callout(using: geometry)
-            let callout = try XCTUnwrap(result)
+            let result = await selection.callout(using: geometry), callout = try XCTUnwrap(result)
             XCTAssertEqual(callout.diameter, expected, accuracy: 1e-8)
             return (callout, selection.ordinal)
         }
@@ -2999,8 +2819,7 @@ final class PhaseThreeTests: XCTestCase {
             let anchor = try XCTUnwrap(callout.visiblePoint(in: projection, on: body.version, bodies: [body]))
             XCTAssertTrue(projection.pane.contains(anchor))
             let hit = try XCTUnwrap(projection.pick(at: anchor, kind: kind, in: [body], radius: kind == .edge ? 0.05 : 0))
-            XCTAssertEqual(hit.version, body.version)
-            XCTAssertEqual(hit.meshOrdinal, ordinal)
+            XCTAssertEqual(hit.version, body.version); XCTAssertEqual(hit.meshOrdinal, ordinal)
         }
         try checkLeader(rimCallout, ordinal: rimOrdinal, kind: .edge, in: top)
         try checkLeader(arcCallout, ordinal: arcOrdinal, kind: .edge, in: top)
@@ -3024,16 +2843,14 @@ final class PhaseThreeTests: XCTestCase {
         let lineReading = try await measure(line)
         XCTAssertEqual(lineReading, .failed("Select a circular edge to measure its diameter."))
         document.setDiameterSource(.face)
-        XCTAssertEqual(document.measurementPickKind, .face)
-        XCTAssertTrue(document.picks.isEmpty)
+        XCTAssertEqual(document.measurementPickKind, .face); XCTAssertTrue(document.picks.isEmpty)
         let wallReading = try await measure(wall)
         XCTAssertEqual(wallReading, rimReading)
         let planeReading = try await measure(plane)
         XCTAssertEqual(planeReading, .failed("Select a cylindrical or spherical face to measure its diameter."))
         document.setMeasurementMode(.automatic)
         guard case .reading(let area) = try await measure(wall) else { return XCTFail("Expected automatic area.") }
-        XCTAssertEqual(area.mode, .area)
-        XCTAssertEqual(area.magnitude, 10 * .pi * 8, accuracy: 1e-7)
+        XCTAssertEqual(area.mode, .area); XCTAssertEqual(area.magnitude, 10 * .pi * 8, accuracy: 1e-7)
         XCTAssertEqual(document.part.package.manifest.revision, revision)
         guard case .reading(let diameter) = wallReading else { return XCTFail("Expected diameter.") }
         XCTAssertEqual(diameter.formatted(in: .inch, locale: Locale(identifier: "en_US_POSIX")), "0.393701 in")
@@ -3041,7 +2858,7 @@ final class PhaseThreeTests: XCTestCase {
 
     @MainActor
     func testPinnedBlueprintDiameterUsesTheCurrentExactReferenceAndRejectsStaleOrdinals() async throws {
-        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let history = makeHistory(geometry: geometry)
         var draft = SketchDraft()
         try draft.positionedCircle(center: Point2(7, 3), radius: 5)
         let sketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
@@ -3049,8 +2866,7 @@ final class PhaseThreeTests: XCTestCase {
         try await append(sketch, to: history)
         try await append(extrusion, to: history)
 
-        let original = try XCTUnwrap(history.current.bodies.first)
-        let mesh = original.scene.mesh
+        let original = try XCTUnwrap(history.current.bodies.first), mesh = original.scene.mesh
         let rim = try XCTUnwrap(mesh.circularEdges.first { abs(mesh.worldPoint($0.center).z - 8) < 1e-8 })
         let key = try XCTUnwrap(mesh.edgeReferences[rim.key])
         let pick = SceneDocument.Pick(kind: .edge, version: original.version, key: "", meshOrdinal: rim.key)
@@ -3063,8 +2879,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(ordinalOnly.resolve(in: [original])?.ordinal, rim.key)
         XCTAssertNil(persistent.resolve(in: []))
         let otherBody = EvaluatedBody(version: BodyVersion(CADID(), original.version.featureId), scene: original.scene)
-        XCTAssertNil(persistent.resolve(in: [otherBody]))
-        XCTAssertNil(ordinalOnly.resolve(in: [otherBody]))
+        XCTAssertNil(persistent.resolve(in: [otherBody])); XCTAssertNil(ordinalOnly.resolve(in: [otherBody]))
 
         let remeshed = EvaluatedBody(version: original.version, scene: try await geometry.scene(for: original.scene.solid))
         XCTAssertNotEqual(remeshed.scene.mesh.id, mesh.id)
@@ -3106,30 +2921,23 @@ final class PhaseThreeTests: XCTestCase {
         document.setMeasurementMode(.distance)
         document.selectCurrent(a)
         document.select(b, additive: true, generation: document.viewportGeneration)
-        for _ in 0..<200 {
-            if case .reading = document.measurement { break }
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        await document.waitForMeasurement()
         guard case .reading(let reading) = document.measurement else { return XCTFail("Expected a distance reading.") }
-        XCTAssertEqual(reading.mode, .distance)
-        XCTAssertGreaterThan(reading.magnitude, 0)
+        XCTAssertEqual(reading.mode, .distance); XCTAssertGreaterThan(reading.magnitude, 0)
         document.select(nil, additive: true, generation: document.viewportGeneration)
-        XCTAssertEqual(document.picks, [a, b])
-        XCTAssertEqual(document.measurement, .reading(reading))
+        XCTAssertEqual(document.picks, [a, b]); XCTAssertEqual(document.measurement, .reading(reading))
         let other = bodies[2].id, staleGeneration = document.viewportGeneration
         document.toggleBodyVisibility(other)
         await document.waitUntilIdle()
         XCTAssertNotEqual(document.viewportGeneration, staleGeneration)
         document.select(endpoint(bodies[2]), additive: true, generation: staleGeneration)
-        XCTAssertEqual(document.picks, [a, b])
-        XCTAssertEqual(document.measurement, .reading(reading))
+        XCTAssertEqual(document.picks, [a, b]); XCTAssertEqual(document.measurement, .reading(reading))
         XCTAssertEqual(document.renameBody(other, to: "Reference plate"), "Reference plate")
         await document.waitUntilIdle()
         XCTAssertEqual(document.measurement, .reading(reading))
         document.toggleBodyVisibility(bodies[0].id)
         await document.waitUntilIdle()
-        XCTAssertEqual(document.picks, [b])
-        XCTAssertEqual(document.measurement, .ready)
+        XCTAssertEqual(document.picks, [b]); XCTAssertEqual(document.measurement, .ready)
         document.undo()
         XCTAssertEqual(document.picks, [b], "Showing the body again must not restore a dropped endpoint.")
         document.select(a, additive: true, generation: document.viewportGeneration)
@@ -3137,8 +2945,7 @@ final class PhaseThreeTests: XCTestCase {
         document.undo() // Visibility of the unrelated body
         XCTAssertEqual(document.picks, [b, a])
         document.undo() // Move / Rotate
-        XCTAssertEqual(document.part.bodies.first?.version, original.version)
-        XCTAssertEqual(document.picks, [b])
+        XCTAssertEqual(document.part.bodies.first?.version, original.version); XCTAssertEqual(document.picks, [b])
         XCTAssertEqual(document.measurement, .ready)
     }
 
@@ -3187,8 +2994,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testEdgeDistanceUsesFiniteTrimsAndPreservesWorldWitnessOrder() async throws {
-        let service = geometry
-        let origin = SIMD3<Double>(74_000, -51_000, 32_000)
+        let service = geometry, origin = SIMD3<Double>(74_000, -51_000, 32_000)
         func box(_ width: Double, _ depth: Double, _ height: Double, at location: SIMD3<Double>) async throws -> SolidScene {
             let solid = try await service.box(width: width, depth: depth, height: height)
             return try await service.scene(for: service.transform(solid, by: .init(translation: location)))
@@ -3278,8 +3084,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testMixedDistanceLetsViewportReplaceAndRemoveEitherEndpoint() async throws {
-        let history = makeHistory(geometry: geometry)
-        let stock = try Feature.rectSketch(.zero, Point2(24, 16))
+        let history = makeHistory(geometry: geometry), stock = try Feature.rectSketch(.zero, Point2(24, 16))
         try await append([stock, .extrude(stock.id, distance: 8)], to: history)
         let document = try await openDocument(copyOf: history.current.package, geometry: geometry, assertNoError: false)
         let body = try document.firstBody(), baseline = document.part.package.manifest
@@ -3304,8 +3109,7 @@ final class PhaseThreeTests: XCTestCase {
         let corner = try click(SIMD3(24, 0, 8), kind: .vertex, shift: true)
         XCTAssertEqual(document.picks, [corner, edge])
         try click(SIMD3(12, 16, 8), kind: .edge, shift: true)
-        XCTAssertEqual(document.picks, [corner])
-        XCTAssertEqual(document.measurementPickKind, .edge)
+        XCTAssertEqual(document.picks, [corner]); XCTAssertEqual(document.measurementPickKind, .edge)
 
         document.setDistanceSource(.vertexFace)
         let face = try click(SIMD3(12, 8, 8), kind: .face, shift: true)
@@ -3320,10 +3124,8 @@ final class PhaseThreeTests: XCTestCase {
         let otherEdge = try click(SIMD3(12, 0, 8), kind: .edge, shift: true)
         XCTAssertEqual(document.picks, [face, otherEdge])
         try click(SIMD3(12, 8, 8), kind: .face, shift: true)
-        XCTAssertEqual(document.picks, [otherEdge])
-        XCTAssertNil(document.additionalMeasurementViewportPickKind)
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.picks, [otherEdge]); XCTAssertNil(document.additionalMeasurementViewportPickKind)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertFalse(document.canUndo)
     }
 
     @MainActor func testVertexEdgeDistanceUsesFiniteTrimsAndReturnsOrderedWorldWitnesses() async throws {
@@ -3384,8 +3186,7 @@ final class PhaseThreeTests: XCTestCase {
                            expectedClosest: SIMD3(4, 0, 4), expectedDistance: sqrt(17))
         try await checkGap(from: arcContact, to: halfDisk, key: "", ordinal: topArc, expectedClosest: arcContact, expectedDistance: 0)
 
-        let corner = try vertex(in: stock, at: end)
-        let cornerKey = try XCTUnwrap(stock.mesh.vertexReferences[corner])
+        let corner = try vertex(in: stock, at: end), cornerKey = try XCTUnwrap(stock.mesh.vertexReferences[corner])
         let endpoint = try await service.vertexEdgeDistance(stock.solid, vertexKey: cornerKey, to: stock.solid, edgeKey: lineKey)
         XCTAssertEqual(endpoint.distance, 0)
         assertDistance(endpoint.vertexPoint, origin + end, accuracy: 1e-8)
@@ -3395,15 +3196,13 @@ final class PhaseThreeTests: XCTestCase {
             _ = try await service.vertexEdgeDistance(stock.solid, vertexKey: "stale-vertex", vertexMeshOrdinal: corner,
                                                      to: stock.solid, edgeKey: lineKey)
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .reference)
-            XCTAssertTrue(failure.message.contains("selected vertex"))
+            XCTAssertEqual(failure.kind, .reference); XCTAssertTrue(failure.message.contains("selected vertex"))
         }
         try await assertGeometryFailure("A stale edge name should fail even with a valid snapshot ordinal.") {
             _ = try await service.vertexEdgeDistance(stock.solid, vertexKey: cornerKey,
                                                      to: stock.solid, edgeKey: "stale-edge", edgeMeshOrdinal: line)
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .reference)
-            XCTAssertEqual(failure.fields, [.edges])
+            XCTAssertEqual(failure.kind, .reference); XCTAssertEqual(failure.fields, [.edges])
         }
     }
 
@@ -3530,20 +3329,17 @@ final class PhaseThreeTests: XCTestCase {
             _ = try await service.edgeFaceDistance(finiteEdge.solid, edgeKey: "missing-edge",
                                                      to: faceBody.solid, faceKey: "", faceMeshOrdinal: top)
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .reference)
-            XCTAssertEqual(failure.fields, [.edges])
+            XCTAssertEqual(failure.kind, .reference); XCTAssertEqual(failure.fields, [.edges])
         }
         try await assertGeometryFailure("A missing face must identify the face selection.") {
             _ = try await service.edgeFaceDistance(finiteEdge.solid, edgeKey: key, to: faceBody.solid, faceKey: "missing-face")
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .reference)
-            XCTAssertEqual(failure.fields, [.faces])
+            XCTAssertEqual(failure.kind, .reference); XCTAssertEqual(failure.fields, [.faces])
         }
     }
 
     @MainActor func testEdgeFaceDistanceUsesAnImportedArcAndTrimmedCylinder() async throws {
-        let service = geometry
-        let arc = SketchEntity(.arc(center: .zero, radius: 4, startAngle: 0, sweep: .pi))
+        let service = geometry, arc = SketchEntity(.arc(center: .zero, radius: 4, startAngle: 0, sweep: .pi))
         let chord = SketchEntity(.line(Point2(-4, 0), Point2(4, 0)))
         let halfDisks = try await service.extrude(SketchDraft(entities: [arc, chord]), frame: SketchFrame(.xy), distance: 8)
         let imported = try await roundTripSTEP(try XCTUnwrap(halfDisks.first?.solid), geometry: service)
@@ -3557,11 +3353,9 @@ final class PhaseThreeTests: XCTestCase {
         let gap = try await service.edgeFaceDistance(scene.solid, edgeKey: "", edgeMeshOrdinal: upperArc.key,
                                                        to: cylinder.solid, faceKey: "", faceMeshOrdinal: curvedFace)
         XCTAssertEqual(gap.distance, hypot(sqrt(116) - 2, 4), accuracy: 1e-7)
-        XCTAssertEqual(abs(gap.edgePoint.x), 4, accuracy: 1e-7)
-        XCTAssertEqual(gap.edgePoint.y, 0, accuracy: 1e-7)
+        XCTAssertEqual(abs(gap.edgePoint.x), 4, accuracy: 1e-7); XCTAssertEqual(gap.edgePoint.y, 0, accuracy: 1e-7)
         XCTAssertEqual(gap.edgePoint.z, 8, accuracy: 1e-7)
-        let center = SIMD3<Double>(0, -10, 4)
-        let radial = SIMD3<Double>(gap.edgePoint.x, gap.edgePoint.y + 10, 0)
+        let center = SIMD3<Double>(0, -10, 4), radial = SIMD3<Double>(gap.edgePoint.x, gap.edgePoint.y + 10, 0)
         assertDistance(gap.facePoint, center + 2 * simd_normalize(radial), accuracy: 1e-7)
     }
 
@@ -3580,36 +3374,22 @@ final class PhaseThreeTests: XCTestCase {
         document.select(first, additive: false, generation: document.viewportGeneration)
         document.select(second, additive: true, generation: document.viewportGeneration)
         document.measureFaceDistance()
-        XCTAssertEqual(document.measurementMode, .distance)
-        XCTAssertEqual(document.distanceSource, .faces)
-        XCTAssertEqual(document.measurementPickKind, .face)
-        XCTAssertEqual(document.picks, [first, second])
+        XCTAssertEqual(document.measurementMode, .distance); XCTAssertEqual(document.distanceSource, .faces)
+        XCTAssertEqual(document.measurementPickKind, .face); XCTAssertEqual(document.picks, [first, second])
         document.select(vertex, additive: true, generation: document.viewportGeneration)
         XCTAssertEqual(document.picks, [first, second])
-        for _ in 0..<200 {
-            switch document.measurement {
-            case .reading, .failed, .clearance, .massProperties, .physicalMassProperties, .pitchCircle: break
-            case .ready, .working:
-                try await Task.sleep(for: .milliseconds(5))
-                continue
-            }
-            break
-        }
+        await document.waitForMeasurement()
         guard case .reading(let reading) = document.measurement else {
             return XCTFail("Expected a face distance, received \(document.measurement).")
         }
-        XCTAssertEqual(reading.mode, .distance)
-        XCTAssertEqual(reading.magnitude, 6.35, accuracy: 1e-8)
+        XCTAssertEqual(reading.mode, .distance); XCTAssertEqual(reading.magnitude, 6.35, accuracy: 1e-8)
         XCTAssertEqual(reading.formatted(in: .inch, locale: Locale(identifier: "en_US_POSIX")), "0.25 in")
         let span = try XCTUnwrap(reading.span)
         assertDistance(span.delta, SIMD3(0, 0, 6.35), accuracy: 1e-8)
         document.setDistanceSource(.vertices)
-        XCTAssertEqual(document.distanceSource, .vertices)
-        XCTAssertEqual(document.measurementPickKind, .vertex)
-        XCTAssertTrue(document.picks.isEmpty)
-        XCTAssertEqual(document.measurement, .ready)
-        XCTAssertEqual(document.part.package.manifest, original)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.distanceSource, .vertices); XCTAssertEqual(document.measurementPickKind, .vertex)
+        XCTAssertTrue(document.picks.isEmpty); XCTAssertEqual(document.measurement, .ready)
+        XCTAssertEqual(document.part.package.manifest, original); XCTAssertFalse(document.canUndo)
     }
 
     @MainActor func testCenterDistanceUsesAnalyticRimsAcrossPlacedBodiesWithoutChangingHistory() async throws {
@@ -3658,40 +3438,30 @@ final class PhaseThreeTests: XCTestCase {
         let commands = CommandSearch.Command.matching("measure center distance", in: document)
         XCTAssertTrue(commands.contains(.measureCenterDistance))
         CommandSearch.Command.measureCenterDistance.run(in: document)
-        XCTAssertEqual(document.measurementMode, .distance)
-        XCTAssertEqual(document.distanceSource, .circleCenters)
-        XCTAssertEqual(document.measurementPickKind, .edge)
-        XCTAssertEqual(document.picks, [first, second])
+        XCTAssertEqual(document.measurementMode, .distance); XCTAssertEqual(document.distanceSource, .circleCenters)
+        XCTAssertEqual(document.measurementPickKind, .edge); XCTAssertEqual(document.picks, [first, second])
         func currentReading() async throws -> MeasurementReading {
-            for _ in 0..<200 {
-                switch document.measurement {
-                case .reading(let result): return result
-                case .ready, .working: try await Task.sleep(for: .milliseconds(5))
-                default: return try XCTUnwrap(nil, "Expected center distance, received \(document.measurement).")
-                }
-            }
+            let state = await document.waitForMeasurement()
+            if case .reading(let result) = state { return result }
+            return try XCTUnwrap(nil, "Expected center distance, received \(state).")
             return try XCTUnwrap(nil, "Center distance did not publish.")
         }
-        let reading = try await currentReading()
-        let span = try XCTUnwrap(reading.span)
-        XCTAssertEqual(reading.mode, .distance)
-        XCTAssertEqual(reading.magnitude, 22, accuracy: 1e-8)
+        let reading = try await currentReading(), span = try XCTUnwrap(reading.span)
+        XCTAssertEqual(reading.mode, .distance); XCTAssertEqual(reading.magnitude, 22, accuracy: 1e-8)
         XCTAssertEqual(reading.formatted(in: .cm, locale: Locale(identifier: "en_US_POSIX")), "2.2 cm")
         assertDistance(span.first, arcCenter, accuracy: 1e-8)
         assertDistance(span.second, rimCenter, accuracy: 1e-8)
         assertDistance(span.delta, SIMD3(12, 14, 12), accuracy: 1e-8)
         let straight = SceneDocument.Pick(kind: .edge, version: plate.version, key: "", meshOrdinal: line.key)
         document.select(straight, additive: true, generation: document.viewportGeneration)
-        XCTAssertEqual(document.picks, [first, second])
-        XCTAssertEqual(document.measurement, .reading(reading))
+        XCTAssertEqual(document.picks, [first, second]); XCTAssertEqual(document.measurement, .reading(reading))
         document.select(second, additive: false, generation: document.viewportGeneration)
         document.select(first, additive: true, generation: document.viewportGeneration)
         let reverse = try await currentReading()
         XCTAssertEqual(reverse.magnitude, reading.magnitude, accuracy: 1e-8)
         XCTAssertEqual(try XCTUnwrap(reverse.span).delta, -span.delta)
         document.finishMeasurement()
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertFalse(document.canUndo)
     }
 
     func testPitchCircleFitsAnUnevenTiltedPatternAndRejectsIncompatibleCenters() throws {
@@ -3753,23 +3523,17 @@ final class PhaseThreeTests: XCTestCase {
         }
         let first = try await pick(center: expected[0])
         let second = try await pick(center: expected[1], usesOrdinal: true)
-        let third = try await pick(center: expected[2])
-        let fourth = try await pick(center: expected[3])
+        let third = try await pick(center: expected[2]), fourth = try await pick(center: expected[3])
         let extra = try await pick(center: center)
         document.select(first, additive: false, generation: document.viewportGeneration)
         document.select(second, additive: true, generation: document.viewportGeneration)
         document.measurePitchCircle()
-        XCTAssertEqual(document.measurementMode, .pitchCircle)
-        XCTAssertEqual(document.measurementPickKind, .edge)
+        XCTAssertEqual(document.measurementMode, .pitchCircle); XCTAssertEqual(document.measurementPickKind, .edge)
         XCTAssertEqual(document.picks, [first, second])
         func settledMeasurement() async throws -> MeasurementState {
-            for _ in 0..<200 {
-                switch document.measurement {
-                case .ready, .working: try await Task.sleep(for: .milliseconds(5))
-                default: return document.measurement
-                }
-            }
-            return try XCTUnwrap(nil, "Pitch-circle measurement did not publish.")
+            let state = await document.waitForMeasurement()
+            if state == .ready || state == .working { return try XCTUnwrap(nil, "Pitch-circle measurement did not publish.") }
+            return state
         }
         document.select(third, additive: true, generation: document.viewportGeneration)
         guard case .pitchCircle(let triangle) = try await settledMeasurement() else {
@@ -3794,14 +3558,12 @@ final class PhaseThreeTests: XCTestCase {
         guard case .failed(let message) = try await settledMeasurement() else {
             return XCTFail("A concentric bore on the same face must not validate as another bolt rim.")
         }
-        XCTAssertTrue(message.contains("Rim 5"), message)
-        XCTAssertEqual(document.picks.last, extra)
+        XCTAssertTrue(message.contains("Rim 5"), message); XCTAssertEqual(document.picks.last, extra)
         document.select(extra, additive: true, generation: document.viewportGeneration)
         let repaired = try await settledMeasurement()
         XCTAssertEqual(repaired, .pitchCircle(circle))
         document.finishMeasurement()
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertEqual(document.canUndo, undoAfterImport)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertEqual(document.canUndo, undoAfterImport)
     }
 
     @MainActor func testPitchCircleKeepsTheFirstOutlierIdentifiedWhenAddingValidRims() async throws {
@@ -3829,8 +3591,7 @@ final class PhaseThreeTests: XCTestCase {
         for pick in picks.dropFirst(3) {
             document.selectCurrent(pick, additive: true)
             guard case .failed(let message) = try await settled() else { return XCTFail("Rim 4 is outside the pitch circle.") }
-            XCTAssertTrue(message.contains("Rim 4"), message)
-            XCTAssertNil(document.viewportPitchCircle)
+            XCTAssertTrue(message.contains("Rim 4"), message); XCTAssertNil(document.viewportPitchCircle)
         }
         XCTAssertEqual(document.picks, picks)
         document.selectCurrent(picks[3], additive: true)
@@ -3842,15 +3603,13 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(repaired.centers.count, expectedCenters.count)
         for (actual, expected) in zip(repaired.centers, expectedCenters) { assertDistance(actual, expected, accuracy: 1e-8) }
         XCTAssertEqual(document.viewportPitchCircle, repaired)
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertFalse(document.canUndo)
     }
 
     @MainActor func testViewportMeasureFiltersAnalyticGeometryBeforeRankingPicks() async throws {
         var rounded = SketchDraft()
         _ = try rounded.positionedRoundedRectangle(lowerLeft: .zero, width: 40, height: 24, radius: 5)
-        let frame = SketchFrame(.xy)
-        let prisms = try await geometry.extrude(rounded, frame: frame, distance: 4)
+        let frame = SketchFrame(.xy), prisms = try await geometry.extrude(rounded, frame: frame, distance: 4)
         let plates = try await geometry.extrude(.circleDraft(.zero, radius: 10), frame: frame, distance: 16)
         let flangeScene = try await geometry.scene(for: XCTUnwrap(prisms.first?.solid))
         let cylinderScene = try await geometry.scene(for: XCTUnwrap(plates.first?.solid))
@@ -3875,8 +3634,7 @@ final class PhaseThreeTests: XCTestCase {
             return hit
         }
 
-        let mesh = flange.scene.mesh
-        let nearArc = SIMD3<Double>(35 + 5 * sin(0.1), 5 - 5 * cos(0.1), 4)
+        let mesh = flange.scene.mesh, nearArc = SIMD3<Double>(35 + 5 * sin(0.1), 5 - 5 * cos(0.1), 4)
         document.setMeasurementMode(.angle)
         document.setAngleSource(.edges)
         let unrestrictedArc = try XCTUnwrap(pick(nearArc, on: flange, from: .top, filtered: false)?.meshOrdinal)
@@ -3943,13 +3701,9 @@ final class PhaseThreeTests: XCTestCase {
         func measure(_ first: SceneDocument.Pick, _ second: SceneDocument.Pick) async throws -> MeasurementState {
             document.select(first, additive: false, generation: document.viewportGeneration)
             document.select(second, additive: true, generation: document.viewportGeneration)
-            for _ in 0..<200 {
-                switch document.measurement {
-                case .reading, .clearance, .massProperties, .physicalMassProperties, .pitchCircle, .failed: return document.measurement
-                case .ready, .working: try await Task.sleep(for: .milliseconds(5))
-                }
-            }
-            return try XCTUnwrap(nil, "No angle measurement was published")
+            let state = await document.waitForMeasurement()
+            if state == .ready || state == .working { return try XCTUnwrap(nil, "No angle measurement was published") }
+            return state
         }
         let plateLeft = try await face(on: plate, normal: SIMD3(-1, 0, 0))
         let turnedRight = try await face(on: turned, normal: direction)
@@ -3969,8 +3723,7 @@ final class PhaseThreeTests: XCTestCase {
         }
         XCTAssertTrue(faceError.localizedCaseInsensitiveContains("planar"))
         document.setAngleSource(.edges)
-        XCTAssertEqual(document.measurementPickKind, .edge)
-        XCTAssertTrue(document.picks.isEmpty)
+        XCTAssertEqual(document.measurementPickKind, .edge); XCTAssertTrue(document.picks.isEmpty)
         let plateEdge = try edge(on: plate, direction: SIMD3(1, 0, 0))
         let turnedEdge = try edge(on: turned, direction: direction)
         guard case .reading(let lines) = try await measure(turnedEdge, plateEdge) else {
@@ -3984,8 +3737,7 @@ final class PhaseThreeTests: XCTestCase {
             return XCTFail("A circular edge should be rejected")
         }
         XCTAssertTrue(edgeError.localizedCaseInsensitiveContains("straight"))
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertFalse(document.canUndo)
     }
 
     @MainActor func testAngleFiltersIncompatiblePreselectionOnEntryAndSourceChange() async throws {
@@ -4020,16 +3772,8 @@ final class PhaseThreeTests: XCTestCase {
             return try XCTUnwrap(nil, "Missing straight STEP edge along \(direction).")
         }
         func expectRightAngle() async throws {
-            for _ in 0..<200 {
-                if case .reading(let reading) = document.measurement {
-                    XCTAssertEqual(reading.mode, .angle)
-                    XCTAssertEqual(reading.magnitude, .pi / 2, accuracy: 1e-8)
-                    return
-                }
-                if case .failed(let error) = document.measurement { return XCTFail(error) }
-                try await Task.sleep(for: .milliseconds(5))
-            }
-            XCTFail("No angle measurement was published.")
+            let reading = try await document.waitForMeasurementReading()
+            XCTAssertEqual(reading.mode, .angle); XCTAssertEqual(reading.magnitude, .pi / 2, accuracy: 1e-8)
         }
 
         let top = try await face(normal: SIMD3(0, 0, 1)), front = try await face(normal: SIMD3(0, -1, 0))
@@ -4039,8 +3783,7 @@ final class PhaseThreeTests: XCTestCase {
         document.selectCurrent(cylinder, additive: true)
         document.selectCurrent(front, additive: true)
         CommandSearch.Command.measureAngle.run(in: document)
-        XCTAssertEqual(document.measurementMode, .angle)
-        XCTAssertEqual(document.picks, [top, front])
+        XCTAssertEqual(document.measurementMode, .angle); XCTAssertEqual(document.picks, [top, front])
         try await expectRightAngle()
 
         let lineY = try await edge(along: SIMD3(0, 1, 0)), lineX = try await edge(along: SIMD3(1, 0, 0))
@@ -4055,13 +3798,11 @@ final class PhaseThreeTests: XCTestCase {
         document.selectCurrent(rim)
         document.selectCurrent(lineX, additive: true)
         CommandSearch.Command.measureAngle.run(in: document)
-        XCTAssertEqual(document.angleSource, .edges)
-        XCTAssertEqual(document.picks, [lineX])
+        XCTAssertEqual(document.angleSource, .edges); XCTAssertEqual(document.picks, [lineX])
         XCTAssertEqual(document.measurement, .ready)
         document.selectCurrent(lineY, additive: true)
         try await expectRightAngle()
-        XCTAssertEqual(document.part.package.manifest, original)
-        XCTAssertEqual(document.canUndo, couldUndo)
+        XCTAssertEqual(document.part.package.manifest, original); XCTAssertEqual(document.canUndo, couldUndo)
     }
 
     @MainActor func testCanceledMeasurementCannotReplaceTheCurrentReading() async throws {
@@ -4082,16 +3823,15 @@ final class PhaseThreeTests: XCTestCase {
         document.measure()
         document.setMeasurementMode(.length)
         hold.withLock { $0 = true }
-        document.select(.init(kind: .edge, version: body.version, key: edge), additive: false, generation: document.viewportGeneration)
+        document.selectEdge(body, key: edge)
         await fulfillment(of: [entered], timeout: 4)
         document.setMeasurementMode(.volume)
         let expected = MeasurementState.reading(.init(mode: .volume, magnitude: body.scene.properties.volume))
-        for _ in 0..<200 where document.measurement != expected { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { document.measurement == expected }
         XCTAssertEqual(document.measurement, expected)
         release.signal()
-        for _ in 0..<200 where service.isWorkerBusy { try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertFalse(service.isWorkerBusy)
-        XCTAssertEqual(document.measurement, expected)
+        try await waitUntil { !service.isWorkerBusy }
+        XCTAssertFalse(service.isWorkerBusy); XCTAssertEqual(document.measurement, expected)
     }
 
     @MainActor func testMassPropertiesFollowsBodySelectionAndNeverPublishesGeometry() async throws {
@@ -4127,18 +3867,12 @@ final class PhaseThreeTests: XCTestCase {
         document.selectBody(rear.id)
         document.setMeasurementMode(.volume)
         let expected = MeasurementState.reading(.init(mode: .volume, magnitude: rear.scene.properties.volume))
-        for _ in 0..<200 where document.measurement != expected { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { document.measurement == expected }
         XCTAssertEqual(document.measurement, expected)
         release.signal()
-        for _ in 0..<200 where service.isWorkerBusy { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { !service.isWorkerBusy }
         XCTAssertEqual(document.measurement, expected)
-        func reading() async throws -> BodyMassProperties {
-            for _ in 0..<200 {
-                if case .massProperties(let result) = document.measurement { return result }
-                try await Task.sleep(for: .milliseconds(5))
-            }
-            return try XCTUnwrap(nil, "Mass properties did not publish: \(document.measurement)")
-        }
+        func reading() async throws -> BodyMassProperties { try await document.waitForMassProperties() }
         document.measureMassProperties()
         let hidden = try await reading()
         XCTAssertEqual(hidden.volume, 100, accuracy: 1e-8)
@@ -4153,8 +3887,7 @@ final class PhaseThreeTests: XCTestCase {
         document.massDensityText = "2700"
         XCTAssertEqual(document.measurement, .massProperties(shown))
         document.finishMeasurement()
-        XCTAssertNil(document.viewportMassCentroid)
-        XCTAssertEqual(document.part.package.manifest, original)
+        XCTAssertNil(document.viewportMassCentroid); XCTAssertEqual(document.part.package.manifest, original)
         XCTAssertFalse(document.canUndo)
     }
 
@@ -4181,8 +3914,7 @@ final class PhaseThreeTests: XCTestCase {
         document.applyPreview()
         XCTAssertEqual(document.part.bodies.count, 3)
         let outputs = document.part.bodies.dropFirst().map(\.version)
-        XCTAssertEqual(document.inspectedBodies.map(\.version), outputs)
-        XCTAssertNil(document.selectedBody)
+        XCTAssertEqual(document.inspectedBodies.map(\.version), outputs); XCTAssertNil(document.selectedBody)
         XCTAssertNil(document.focusedBody)
         for format in [SceneDocument.ExchangeFormat.step, .stl] {
             document.chooseExport(format)
@@ -4203,8 +3935,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.changedBodyIndices(in: document.visibleGeometry), IndexSet(integersIn: 1...2))
         document.cancelEditing()
         document.selectBody(stock.id)
-        XCTAssertEqual(document.inspectedBodies.map(\.id), [stock.id])
-        XCTAssertNil(document.selectedFeature)
+        XCTAssertEqual(document.inspectedBodies.map(\.id), [stock.id]); XCTAssertNil(document.selectedFeature)
         XCTAssertEqual(document.exportScope().initialSelection, [stock.id])
         let other = try XCTUnwrap(document.part.versions[outputs[0]])
         let stockFace = try XCTUnwrap(stock.scene.mesh.faceReferences.values.first)
@@ -4222,12 +3953,10 @@ final class PhaseThreeTests: XCTestCase {
         var draft = BodyRenameDraft()
         draft.update(first, text: "Left Support")
         XCTAssertEqual(draft.submission(for: first, selected: first), "Left Support")
-        XCTAssertEqual(draft.text(for: second), "Stock")
-        XCTAssertNil(draft.submission(for: first, selected: second))
+        XCTAssertEqual(draft.text(for: second), "Stock"); XCTAssertNil(draft.submission(for: first, selected: second))
         XCTAssertNil(draft.submission(for: second, selected: second))
         draft.update(second)
-        XCTAssertEqual(draft.text(for: second), "Stock")
-        XCTAssertNil(draft.submission(for: first, selected: second))
+        XCTAssertEqual(draft.text(for: second), "Stock"); XCTAssertNil(draft.submission(for: first, selected: second))
         draft.update(second, text: renamed.name)
         XCTAssertEqual(draft.submission(for: second, selected: second), renamed.name)
         draft.update(renamed)
@@ -4247,24 +3976,19 @@ final class PhaseThreeTests: XCTestCase {
         let body = try firstBody(in: document.part)
         let bodyName = try XCTUnwrap(original.bodies.first { $0.id == body.id }?.name)
         document.selectFeature(feature.id)
-        XCTAssertNil(document.renameSelected("  "))
-        XCTAssertFalse(document.isWorking)
-        XCTAssertEqual(document.renameSelected("  \(feature.name)\n"), feature.name)
-        XCTAssertNil(document.error)
-        XCTAssertFalse(document.canUndo)
-        XCTAssertEqual(document.part.package.manifest.revision, original.revision)
+        XCTAssertNil(document.renameSelected("  ")); XCTAssertFalse(document.isWorking)
+        XCTAssertEqual(document.renameSelected("  \(feature.name)\n"), feature.name); XCTAssertNil(document.error)
+        XCTAssertFalse(document.canUndo); XCTAssertEqual(document.part.package.manifest.revision, original.revision)
         XCTAssertEqual(document.renameSelected("  Entry Radius  "), "Entry Radius")
         await document.waitUntilIdle()
         XCTAssertEqual(document.selectedRecord?.name, "Entry Radius")
         XCTAssertEqual(document.part.package.manifest.revision, original.revision + 1)
-        XCTAssertEqual(document.renameSelected("Entry Radius"), "Entry Radius")
-        XCTAssertFalse(document.isWorking)
+        XCTAssertEqual(document.renameSelected("Entry Radius"), "Entry Radius"); XCTAssertFalse(document.isWorking)
         XCTAssertEqual(document.part.package.manifest.revision, original.revision + 1)
         document.selectBody(body.id)
         XCTAssertNil(document.renameBody(body.id, to: String(repeating: "界", count: 129)))
         XCTAssertEqual(document.renameBody(body.id, to: " \(bodyName) "), bodyName)
-        XCTAssertFalse(document.isWorking)
-        XCTAssertNil(document.error)
+        XCTAssertFalse(document.isWorking); XCTAssertNil(document.error)
         XCTAssertEqual(document.part.package.manifest.revision, original.revision + 1)
         XCTAssertEqual(document.renameBody(body.id, to: "  Pocket Plate  "), "Pocket Plate")
         await document.waitUntilIdle()
@@ -4279,8 +4003,7 @@ final class PhaseThreeTests: XCTestCase {
         document.redo()
         document.redo()
         XCTAssertEqual(document.part.package.manifest.features.last?.name, "Entry Radius")
-        XCTAssertEqual(document.selectedBodyName, "Pocket Plate")
-        XCTAssertFalse(document.canRedo)
+        XCTAssertEqual(document.selectedBodyName, "Pocket Plate"); XCTAssertFalse(document.canRedo)
         XCTAssertEqual(document.part.bodies.first?.version, body.version)
         let properties = try XCTUnwrap(document.part.bodies.first?.scene.properties)
         XCTAssertEqual(properties.volume, body.scene.properties.volume, accuracy: 1e-8)
@@ -4303,6 +4026,9 @@ final class PhaseThreeTests: XCTestCase {
                           switched.label(for: second.id, includingVisibility: true))
     }
 
+}
+
+final class PhaseThreePartCTests: XCTestCase {
     @MainActor func testDuplicateHiddenCuttersKeepTheirLabelsAcrossBooleanRoleFilters() async throws {
         let history = makeHistory()
         for (start, end) in [(Point2.zero, Point2(60, 40)), (Point2(8, 5), Point2(14, 11)), (Point2(30, 10), Point2(38, 16))] {
@@ -4344,8 +4070,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest.bodies.map(\.name), ["Stock", "Cutter", "Cutter"])
         XCTAssertEqual(document.exportScope().bodies.map(\.item.name), ["Stock", "Cutter", "Cutter"])
         document.setCommandBody(first, for: .target)
-        XCTAssertNil(document.command?.tool)
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertNil(document.command?.tool); XCTAssertFalse(document.canApplyPreview)
         XCTAssertEqual(document.inputIssue?.fields, [.tool])
         XCTAssertEqual(document.inputIssue?.message, "Select a tool body.")
         document.cancelEditing()
@@ -4360,8 +4085,7 @@ final class PhaseThreeTests: XCTestCase {
         }
         let stock = try await addStock(.zero, Point2(10, 10), height: 10)
         let tool = try await addStock(Point2(4, -3), Point2(12, 8), height: 8)
-        let unrelated = try await addStock(Point2(25, 0), Point2(35, 10), height: 10)
-        let folder = try temporaryFolder()
+        let unrelated = try await addStock(Point2(25, 0), Point2(35, 10), height: 10), folder = try temporaryFolder()
         let document = try await openDocument(copyOf: history.current.package, geometry: service, recoveryRoot: folder, assertNoError: false)
         document.selectBody(stock.id)
         document.beginCommand(.boolean)
@@ -4369,16 +4093,14 @@ final class PhaseThreeTests: XCTestCase {
         await document.previewCommand { $0.operation = .intersect; $0.keepBooleanTool = true }
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         let preview = try document.firstPreviewBody()
-        XCTAssertEqual(preview.id, stock.id)
-        XCTAssertEqual(preview.scene.properties.volume, 384, accuracy: 1e-7)
+        XCTAssertEqual(preview.id, stock.id); XCTAssertEqual(preview.scene.properties.volume, 384, accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(document.previewRemovedVolume), 616, accuracy: 1e-7)
         XCTAssertEqual(document.removedBodyCount, 0)
         XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), [stock.id, unrelated.id])
         XCTAssertEqual(document.displayPart.active[tool.id], tool.version)
         document.setCommandBody(unrelated.version, for: .tool)
         await document.waitUntilIdle()
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.tool])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.tool])
         XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), [stock.id, unrelated.id])
         XCTAssertTrue(document.previewBodies.first?.scene.solid === preview.scene.solid)
         document.setCommandBody(tool.version, for: .tool)
@@ -4391,10 +4113,9 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), [stock.id, tool.id, unrelated.id])
         document.editSelected()
         XCTAssertEqual(document.command?.operation, .intersect)
-        XCTAssertEqual(document.command?.keepBooleanTool, true)
-        XCTAssertEqual(document.command?.tool, tool.version)
+        XCTAssertEqual(document.command?.keepBooleanTool, true); XCTAssertEqual(document.command?.tool, tool.version)
         document.cancelEditing()
-        history.open(try await history.prepareOpen(document.part.package))
+        try await history.reopen(document.part.package)
         let result = try XCTUnwrap(history.current.versions[preview.version])
         let cap = try await result.planarFace(normal: SIMD3(0, 0, 1), offset: 8, geometry: service)
         let capFrame = try await service.frame(of: cap, on: result.scene.solid)
@@ -4436,8 +4157,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     func testBooleanIntersectAcceptsContainmentAndRejectsContactAndDisjointCells() async throws {
-        let service = geometry
-        let stock = try await service.box(width: 10, depth: 10, height: 10)
+        let service = geometry, stock = try await service.box(width: 10, depth: 10, height: 10)
         let tool = try await service.box(width: 3, depth: 4, height: 5)
         let inside = try await service.transform(tool, by: .init(translation: SIMD3(1, 1, 1)))
         for (target, operand) in [(stock, inside), (inside, stock), (inside, inside)] {
@@ -4486,11 +4206,9 @@ final class PhaseThreeTests: XCTestCase {
         func checkKeptTools(_ part: PartEvaluation, depth: Double) async throws {
             XCTAssertEqual(part.states[cut.id], .valid)
             XCTAssertEqual(part.package.manifest.features[cutIndex].inputs, inputs)
-            XCTAssertEqual(part.active[stock.bodyId], cutVersion)
-            XCTAssertEqual(part.active[first.bodyId], first)
+            XCTAssertEqual(part.active[stock.bodyId], cutVersion); XCTAssertEqual(part.active[first.bodyId], first)
             XCTAssertEqual(part.active[second.bodyId], second)
-            XCTAssertEqual(part.active[replacement.bodyId], replacement)
-            XCTAssertNil(part.consumer(of: first))
+            XCTAssertEqual(part.active[replacement.bodyId], replacement); XCTAssertNil(part.consumer(of: first))
             XCTAssertNil(part.consumer(of: second))
             let body = try XCTUnwrap(part.versions[cutVersion])
             XCTAssertEqual(body.scene.properties.volume, 960 - 6 * depth, accuracy: 1e-7)
@@ -4543,10 +4261,8 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(consumed.downstreamProblems.map(\.id), [movedFirst.id, movedReplacement.id])
         try history.commit(consumed)
         func checkConsumedTools(_ part: PartEvaluation) {
-            XCTAssertEqual(part.consumer(of: first), cut.id)
-            XCTAssertEqual(part.consumer(of: replacement), cut.id)
-            XCTAssertNil(part.active[first.bodyId])
-            XCTAssertNil(part.active[replacement.bodyId])
+            XCTAssertEqual(part.consumer(of: first), cut.id); XCTAssertEqual(part.consumer(of: replacement), cut.id)
+            XCTAssertNil(part.active[first.bodyId]); XCTAssertNil(part.active[replacement.bodyId])
             XCTAssertEqual(part.bodies(before: movedFirst.id).map(\.version), [cutVersion])
         }
         checkConsumedTools(history.current)
@@ -4582,8 +4298,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(document.isPickingBooleanTools)
         pick(first)
         pick(second)
-        XCTAssertEqual(document.command?.booleanTools, [first, second])
-        XCTAssertTrue(document.isPickingBooleanTools)
+        XCTAssertEqual(document.command?.booleanTools, [first, second]); XCTAssertTrue(document.isPickingBooleanTools)
         document.toggleBooleanToolPicking()
         XCTAssertFalse(document.isPickingBooleanTools)
         await document.previewAndWait()
@@ -4597,8 +4312,7 @@ final class PhaseThreeTests: XCTestCase {
         pick(first)
         XCTAssertEqual(document.command?.booleanTools, [second])
         document.cancelCommand()
-        XCTAssertFalse(document.isWorking)
-        XCTAssertFalse(document.isPickingBooleanTools)
+        XCTAssertFalse(document.isWorking); XCTAssertFalse(document.isPickingBooleanTools)
         XCTAssertEqual(document.command?.booleanTools, [first, second])
         XCTAssertTrue(document.canApplyPreview, document.error ?? "Escape should restore the settled two-tool preview.")
         XCTAssertTrue(document.previewBodies.first?.scene.solid === settled.scene.solid)
@@ -4607,8 +4321,7 @@ final class PhaseThreeTests: XCTestCase {
         pick(second)
         pick(second)
         document.toggleBooleanToolPicking()
-        XCTAssertFalse(document.isWorking)
-        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertFalse(document.isWorking); XCTAssertTrue(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === settled.scene.solid)
         document.applyPreview()
         XCTAssertEqual(document.selectedRecord?.inputs, [.target(target), .tool(first), .tool(second)])
@@ -4637,11 +4350,9 @@ final class PhaseThreeTests: XCTestCase {
             BodyRecord(id: right.id, name: "Right Cutter", visible: false),
             BodyRecord(id: unrelated.id, name: "Fixture", visible: false)
         ]
-        let document = try await openDocument(copyOf: package)
-        let baseline = document.part.package.manifest
+        let document = try await openDocument(copyOf: package), baseline = document.part.package.manifest
         let operands = [stock.version, left.version, right.version]
-        XCTAssertTrue(document.visibleGeometry.isEmpty)
-        XCTAssertEqual(document.part.active[left.id], movedLeft)
+        XCTAssertTrue(document.visibleGeometry.isEmpty); XCTAssertEqual(document.part.active[left.id], movedLeft)
         document.editFeature(boolean.id)
         XCTAssertEqual(document.visibleGeometry.map(\.version), operands)
 
@@ -4661,8 +4372,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(document.canPickBody(for: .tool))
         document.toggleBooleanToolPicking()
         XCTAssertTrue(document.isPickingBooleanTools)
-        let camera = document.camera, size = CGSize(width: 512, height: 512)
-        let point = SIMD3<Double>(8, 8, 13)
+        let camera = document.camera, size = CGSize(width: 512, height: 512), point = SIMD3<Double>(8, 8, 13)
         let clip = camera.matrix(aspect: 1, relativeTo: camera.center) * SIMD4(SIMD3<Float>(point - camera.center), 1)
         let cursor = (SIMD2(clip.x, clip.y) / clip.w + 1) * 256
         guard case .solid(let pick)? = ViewportPick.findSelection(point: cursor, size: size, camera: camera,
@@ -4685,14 +4395,12 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(try document.firstPreviewBody().scene.properties.volume, 9120, accuracy: 1e-7)
         document.applyPreview()
         XCTAssertEqual(document.selectedRecord?.inputs, [.target(stock.version), .tool(right.version)])
-        XCTAssertEqual(document.part.active[left.id], movedLeft)
-        XCTAssertTrue(document.visibleGeometry.isEmpty)
+        XCTAssertEqual(document.part.active[left.id], movedLeft); XCTAssertTrue(document.visibleGeometry.isEmpty)
         XCTAssertEqual(document.part.package.manifest.bodies, baseline.bodies)
     }
 
     func testMultiToolBooleanUnionCombinesAnOverlappingChainInOneTarget() async throws {
-        let service = geometry
-        let stock = try await service.box(width: 10, depth: 10, height: 10)
+        let service = geometry, stock = try await service.box(width: 10, depth: 10, height: 10)
         let seed = try await service.box(width: 6, depth: 10, height: 10)
         let far = try await service.transform(seed, by: .init(translation: SIMD3(12, 0, 0)))
         let bridge = try await service.transform(seed, by: .init(translation: SIMD3(8, 0, 0)))
@@ -4761,20 +4469,17 @@ final class PhaseThreeTests: XCTestCase {
                                      bodies: document.visibleGeometry, kind: kind, target: nil)
         }
         let leftFace = try XCTUnwrap(pick(atX: 2, kind: .face)), rightFace = try XCTUnwrap(pick(atX: 13, kind: .face))
-        XCTAssertEqual(leftFace.version, left)
-        XCTAssertEqual(rightFace.version, right)
+        XCTAssertEqual(leftFace.version, left); XCTAssertEqual(rightFace.version, right)
         document.selectCurrent(rightFace)
         document.select(leftFace, additive: true, generation: document.viewportGeneration)
         XCTAssertEqual(document.selectedBody, left.bodyId)
         document.select(leftFace, additive: true, generation: document.viewportGeneration)
-        XCTAssertEqual(document.picks, [rightFace])
-        XCTAssertEqual(document.selectedBody, right.bodyId)
+        XCTAssertEqual(document.picks, [rightFace]); XCTAssertEqual(document.selectedBody, right.bodyId)
         document.beginCommand(.transform)
         XCTAssertEqual(document.command?.target, right)
         document.cancelEditing()
         document.select(rightFace, additive: true, generation: document.viewportGeneration)
-        XCTAssertTrue(document.picks.isEmpty)
-        XCTAssertNil(document.selectedBody)
+        XCTAssertTrue(document.picks.isEmpty); XCTAssertNil(document.selectedBody)
         document.beginCommand(.boolean) { $0.operation = .cut }
         func clickBody(_ x: Float) { document.selectCurrent(pick(atX: x, kind: .body)) }
         let stale = document.viewportGeneration
@@ -4782,24 +4487,19 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.bodyPickRole, .target)
         let pickGeneration = document.viewportGeneration, draft = document.command
         document.cancelCommand()
-        XCTAssertNil(document.bodyPickRole)
-        XCTAssertEqual(document.command, draft)
+        XCTAssertNil(document.bodyPickRole); XCTAssertEqual(document.command, draft)
         XCTAssertNotEqual(document.viewportGeneration, pickGeneration)
         document.toggleBodyPicking(for: .target)
         document.select(.init(kind: .body, version: right, key: ""), additive: false, generation: stale)
         XCTAssertEqual(document.command?.target, left)
         clickBody(13)
-        XCTAssertEqual(document.command?.target, right)
-        XCTAssertNil(document.command?.tool)
-        XCTAssertNil(document.bodyPickRole)
-        XCTAssertEqual(document.visibleGeometry.map(\.version), [left, right])
+        XCTAssertEqual(document.command?.target, right); XCTAssertNil(document.command?.tool)
+        XCTAssertNil(document.bodyPickRole); XCTAssertEqual(document.visibleGeometry.map(\.version), [left, right])
         document.toggleBodyPicking(for: .tool)
         clickBody(13)
-        XCTAssertEqual(document.inputIssue?.fields, [.tool])
-        XCTAssertNil(document.command?.tool)
+        XCTAssertEqual(document.inputIssue?.fields, [.tool]); XCTAssertNil(document.command?.tool)
         clickBody(2)
-        XCTAssertNil(document.inputIssue)
-        XCTAssertEqual(document.command?.tool, left)
+        XCTAssertNil(document.inputIssue); XCTAssertEqual(document.command?.tool, left)
         XCTAssertNil(document.bodyPickRole)
         await document.previewAndWait()
         XCTAssertTrue(document.canApplyPreview, document.error ?? "The Boolean should preview")
@@ -4807,8 +4507,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.changedBodyIndices(in: document.visibleGeometry), IndexSet(integer: 0))
         document.applyPreview()
         let boolean = try XCTUnwrap(document.part.package.manifest.features.last)
-        XCTAssertEqual(boolean.inputs, [.target(right), .tool(left)])
-        XCTAssertNil(document.part.active[left.bodyId])
+        XCTAssertEqual(boolean.inputs, [.target(right), .tool(left)]); XCTAssertNil(document.part.active[left.bodyId])
         XCTAssertEqual(document.part.active[hidden.bodyId], hidden)
         XCTAssertEqual(try XCTUnwrap(document.part.visibleBodies.first).scene.properties.volume, 250, accuracy: 1e-6)
         document.editFeature(boolean.id)
@@ -4829,8 +4528,7 @@ final class PhaseThreeTests: XCTestCase {
         document.select(.init(kind: .body, version: hidden, key: ""), additive: false, generation: document.viewportGeneration)
         XCTAssertEqual(document.command?.target, left)
         document.setCommandBody(hidden, for: .target)
-        XCTAssertEqual(document.command?.target, hidden)
-        XCTAssertNil(document.bodyPickRole)
+        XCTAssertEqual(document.command?.target, hidden); XCTAssertNil(document.bodyPickRole)
         XCTAssertEqual(document.visibleGeometry.map(\.version), [left, right])
         await document.previewCommand { $0.translation[2] = "5" }
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
@@ -4840,22 +4538,20 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.visibleGeometry.map(\.version), [left, right])
         XCTAssertEqual(document.part.package.manifest.bodies.first { $0.id == hidden.bodyId }?.visible, false)
         let applied = try XCTUnwrap(document.part.package.manifest.features.last)
-        XCTAssertEqual(document.selectedFeature, applied.id)
-        XCTAssertNil(document.selectedBody)
+        XCTAssertEqual(document.selectedFeature, applied.id); XCTAssertNil(document.selectedBody)
         XCTAssertEqual(document.focusedBody?.id, hidden.bodyId)
         XCTAssertEqual(document.inspectedBodies.map(\.id), [hidden.bodyId])
         let magnitude = try XCTUnwrap(document.focusedBody?.scene.properties.volume)
         XCTAssertEqual(magnitude, 800, accuracy: 1e-6)
         document.measure()
         let volume = MeasurementState.reading(.init(mode: .volume, magnitude: magnitude))
-        for _ in 0..<200 where document.measurement != volume { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { document.measurement == volume }
         XCTAssertEqual(document.measurement, volume)
         document.beginCommand(.transform)
         XCTAssertEqual(document.command?.target, document.part.active[hidden.bodyId])
         document.cancelEditing()
         document.undo()
-        XCTAssertNil(document.selectedFeature)
-        XCTAssertEqual(document.part.active[hidden.bodyId], hidden)
+        XCTAssertNil(document.selectedFeature); XCTAssertEqual(document.part.active[hidden.bodyId], hidden)
     }
 
     @MainActor func testCandidateReusesIndependentGeometryAndChecksThatTargetsAreStillActive() async throws {
@@ -4899,8 +4595,7 @@ final class PhaseThreeTests: XCTestCase {
         try await assertGeometryFailure("A previously consumed tool version cannot be reused.") {
             try await append(invalidCut, to: history)
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .reference)
-            XCTAssertEqual(failure.fields, [.tool])
+            XCTAssertEqual(failure.kind, .reference); XCTAssertEqual(failure.fields, [.tool])
             XCTAssertEqual(failure.message, "Stock offset already consumed the tool body version.")
         }
     }
@@ -4914,8 +4609,7 @@ final class PhaseThreeTests: XCTestCase {
             .init(solid: moved, name: "Blue tool", rgba: [0.1, 0.1, 0.8, 1])
         ], to: step)
         let document = try await openSTEPDocument(at: step, geometry: service, recoveryRoot: directory)
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.part.bodies.count, 2)
+        XCTAssertNil(document.error); XCTAssertEqual(document.part.bodies.count, 2)
         XCTAssertEqual(document.part.package.manifest.bodies.map(\.name), ["Red stock", "Blue tool"])
         let target = try firstBody(in: document.part), tool = try XCTUnwrap(document.part.bodies.last)
         XCTAssertEqual(tool.scene.properties.minimum.x, 5, accuracy: 1e-6)
@@ -4924,13 +4618,11 @@ final class PhaseThreeTests: XCTestCase {
         document.selectBody(target.id)
         document.beginCommand(.boolean)
         await document.previewCommand { $0.tool = tool.version }
-        XCTAssertNil(document.error)
-        XCTAssertNotNil(document.preview)
+        XCTAssertNil(document.error); XCTAssertNotNil(document.preview)
         document.applyPreview()
         XCTAssertEqual(document.part.bodies.count, 1)
         let union = try firstBody(in: document.part)
-        XCTAssertEqual(union.id, target.id)
-        XCTAssertEqual(union.rgba, target.rgba)
+        XCTAssertEqual(union.id, target.id); XCTAssertEqual(union.rgba, target.rgba)
         XCTAssertEqual(union.scene.properties.volume, 1500, accuracy: 1e-6)
         document.undo()
         XCTAssertEqual(document.part.bodies.count, 2)
@@ -4981,21 +4673,17 @@ final class PhaseThreeTests: XCTestCase {
         first.setUnits(.inch)
         await first.waitUntilIdle()
         let rejected = await first.savePart(to: native).value
-        XCTAssertFalse(rejected)
-        XCTAssertTrue(first.saveConflict)
+        XCTAssertFalse(rejected); XCTAssertTrue(first.saveConflict)
         XCTAssertTrue(first.dirty)
         let sameLocationCopy = await first.savePart(to: native, asCopy: true).value
-        XCTAssertFalse(sameLocationCopy)
-        XCTAssertFalse(first.saveConflict)
+        XCTAssertFalse(sameLocationCopy); XCTAssertFalse(first.saveConflict)
         XCTAssertTrue(first.error?.contains("different location") == true)
         await first.saveAndAssert(to: copy, asCopy: true)
-        XCTAssertFalse(first.dirty)
-        XCTAssertEqual(first.url, copy)
+        XCTAssertFalse(first.dirty); XCTAssertEqual(first.url, copy)
         XCTAssertNotEqual(first.part.package.manifest.documentId, package.manifest.documentId)
         XCTAssertTrue(first.canUndo)
         first.undo()
-        XCTAssertEqual(first.part.package.manifest.displayLengthUnit, .mm)
-        XCTAssertEqual(first.url, copy)
+        XCTAssertEqual(first.part.package.manifest.displayLengthUnit, .mm); XCTAssertEqual(first.url, copy)
         let currentDisk = try await NativePackage.open(native)
         XCTAssertEqual(currentDisk.manifest.displayLengthUnit, .cm)
         let root = directory.appendingPathComponent("Recovery")
@@ -5012,12 +4700,10 @@ final class PhaseThreeTests: XCTestCase {
         var newerSaved = saved.package
         newerSaved.manifest.revision = package.manifest.revision + 1
         try await NativePackage.save(newerSaved, to: native, expecting: .matching(saved.generation))
-        let newerDisk = try await NativePackage.open(native)
-        let offers = await RecoveryStore.offers(in: root)
+        let newerDisk = try await NativePackage.open(native), offers = await RecoveryStore.offers(in: root)
         let offer = try XCTUnwrap(offers.first)
         XCTAssertTrue(offer.divergent)
-        let claim = try RecoveryStore.claim(offer, in: root)
-        let recovered = try await claim.load()
+        let claim = try RecoveryStore.claim(offer, in: root), recovered = try await claim.load()
         XCTAssertEqual(recovered.manifest, package.manifest)
         XCTAssertLessThan(recovered.manifest.revision, newerDisk.manifest.revision)
         XCTAssertEqual(newerDisk.manifest.displayLengthUnit, .cm)
@@ -5037,8 +4723,7 @@ final class PhaseThreeTests: XCTestCase {
         let recovery = directory.appendingPathComponent("Recovery", isDirectory: true)
         let (history, _, extrusion) = try await makeStockHistory(size: Point2(10, 8), thickness: 6)
         let committed = history.current.package, bodyID = try XCTUnwrap(history.current.bodies.first?.id)
-        let generation = try await NativePackage.save(committed, to: native)
-        let otherSessionID = CADID()
+        let generation = try await NativePackage.save(committed, to: native), otherSessionID = CADID()
         weak var closedWindow: SceneDocument?
         do {
             let document = SceneDocument(geometry: geometry, recoveryRoot: recovery, recoveryDelay: .milliseconds(50))
@@ -5049,8 +4734,7 @@ final class PhaseThreeTests: XCTestCase {
             document.setUnits(.cm)
             await document.waitUntilIdle()
             document.undo()
-            XCTAssertTrue(document.dirty)
-            XCTAssertTrue(document.canUndo)
+            XCTAssertTrue(document.dirty); XCTAssertTrue(document.canUndo)
             XCTAssertTrue(document.canRedo)
             let discarded = document.part.package
             XCTAssertGreaterThan(discarded.manifest.revision, committed.manifest.revision)
@@ -5070,34 +4754,27 @@ final class PhaseThreeTests: XCTestCase {
             let sessions = try FileManager.default.contentsOfDirectory(at: recovery, includingPropertiesForKeys: nil)
             XCTAssertEqual(sessions.count, 1)
             let entry = try JSONDecoder().decode(RecoveryStore.Entry.self, from: Data(contentsOf: index))
-            XCTAssertEqual(entry.documentId, committed.manifest.documentId)
-            XCTAssertEqual(entry.source, native)
-            XCTAssertEqual(entry.generation, generation)
-            XCTAssertEqual(entry.revision, discarded.manifest.revision)
+            XCTAssertEqual(entry.documentId, committed.manifest.documentId); XCTAssertEqual(entry.source, native)
+            XCTAssertEqual(entry.generation, generation); XCTAssertEqual(entry.revision, discarded.manifest.revision)
             let snapshots = try FileManager.default.contentsOfDirectory(at: session, includingPropertiesForKeys: nil)
                 .filter { $0.pathExtension == "maccad" }
             XCTAssertEqual(snapshots.count, 1)
-            let snapshotURL = try XCTUnwrap(snapshots.first)
-            let snapshot = try await NativePackage.open(snapshotURL)
+            let snapshotURL = try XCTUnwrap(snapshots.first), snapshot = try await NativePackage.open(snapshotURL)
             XCTAssertEqual(snapshot.manifest, discarded.manifest)
             // An ended session for the same file must survive this window's Revert.
             var otherSession: RecoveryStore.Session? = RecoveryStore.Session(root: recovery, id: otherSessionID)
             try await otherSession?.snapshot(discarded, source: native, generation: generation, epoch: 0)
             otherSession = nil
             await document.openPart(native, replacing: true).value
-            XCTAssertNil(document.error)
-            XCTAssertNil(document.recoveryStatus)
-            XCTAssertEqual(document.url, native)
-            XCTAssertFalse(document.dirty)
-            XCTAssertFalse(document.canUndo)
-            XCTAssertFalse(document.canRedo)
+            XCTAssertNil(document.error); XCTAssertNil(document.recoveryStatus)
+            XCTAssertEqual(document.url, native); XCTAssertFalse(document.dirty)
+            XCTAssertFalse(document.canUndo); XCTAssertFalse(document.canRedo)
             var restored = document.part.package.manifest
             XCTAssertGreaterThan(restored.revision, discarded.manifest.revision)
             restored.revision = committed.manifest.revision
             XCTAssertEqual(restored, committed.manifest)
             let stock = try firstBody(in: document.part)
-            XCTAssertEqual(stock.id, bodyID)
-            XCTAssertEqual(stock.scene.properties.volume, 480, accuracy: 1e-6)
+            XCTAssertEqual(stock.id, bodyID); XCTAssertEqual(stock.scene.properties.volume, 480, accuracy: 1e-6)
             XCTAssertFalse(FileManager.default.fileExists(atPath: index.path))
             XCTAssertFalse(FileManager.default.fileExists(atPath: snapshotURL.path))
             document.cancelOperations()
@@ -5106,8 +4783,7 @@ final class PhaseThreeTests: XCTestCase {
         let offers = await RecoveryStore.offers(in: recovery)
         XCTAssertEqual(offers.map(\.id), [otherSessionID])
         let onDisk = try await NativePackage.load(native)
-        XCTAssertEqual(onDisk.generation, generation)
-        XCTAssertEqual(onDisk.package.manifest, committed.manifest)
+        XCTAssertEqual(onDisk.generation, generation); XCTAssertEqual(onDisk.package.manifest, committed.manifest)
     }
 
     @MainActor func testAbortedQuitPreservesRecoveryAndResumesTheSameDirtyRevision() async throws {
@@ -5128,8 +4804,7 @@ final class PhaseThreeTests: XCTestCase {
         await restored.openCopy(original, claim: claim).value
         sibling.setUnits(.cm)
         await sibling.waitUntilIdle()
-        XCTAssertTrue(restored.dirty)
-        XCTAssertTrue(sibling.dirty)
+        XCTAssertTrue(restored.dirty); XCTAssertTrue(sibling.dirty)
         let restoredIndex = try await waitForRecoveryIndex(in: recovery, matching: restored.part.package.manifest)
         let restoredBytes = try Data(contentsOf: restoredIndex)
         let siblingIndex = try await waitForRecoveryIndex(in: recovery, matching: sibling.part.package.manifest)
@@ -5137,13 +4812,11 @@ final class PhaseThreeTests: XCTestCase {
         restored.setUnits(.cm)
         await restored.waitUntilIdle()
         let dirty = restored.part.package.manifest
-        XCTAssertEqual(dirty.displayLengthUnit, .cm)
-        XCTAssertTrue(restored.beginCloseFinalization())
+        XCTAssertEqual(dirty.displayLengthUnit, .cm); XCTAssertTrue(restored.beginCloseFinalization())
         XCTAssertTrue(sibling.beginCloseFinalization())
         let restoredDiscards = try await restored.prepareRecoveryForQuit()
         let siblingDiscards = try await sibling.prepareRecoveryForQuit()
-        XCTAssertEqual(restoredDiscards.count, 2)
-        XCTAssertEqual(siblingDiscards.count, 1)
+        XCTAssertEqual(restoredDiscards.count, 2); XCTAssertEqual(siblingDiscards.count, 1)
         do {
             try await RecoveryStore.commitQuitDiscards(restoredDiscards + siblingDiscards, in: directory)
             XCTFail("Expected the recovery commit to reject a destination outside the prepared root.")
@@ -5153,15 +4826,12 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: originalIndex), originalBytes)
         restored.abortCloseFinalization()
         sibling.abortCloseFinalization()
-        XCTAssertTrue(restored.canUndo)
-        XCTAssertFalse(restored.fileFinalizing)
+        XCTAssertTrue(restored.canUndo); XCTAssertFalse(restored.fileFinalizing)
         let stillClaimed = try await claim.load()
         XCTAssertEqual(stillClaimed.manifest, original.manifest)
         let rescheduledIndex = try await waitForRecoveryIndex(in: recovery, matching: dirty)
-        XCTAssertEqual(rescheduledIndex, restoredIndex)
-        XCTAssertEqual(restored.part.package.manifest, dirty)
-        XCTAssertTrue(restored.beginCloseFinalization())
-        XCTAssertTrue(sibling.beginCloseFinalization())
+        XCTAssertEqual(rescheduledIndex, restoredIndex); XCTAssertEqual(restored.part.package.manifest, dirty)
+        XCTAssertTrue(restored.beginCloseFinalization()); XCTAssertTrue(sibling.beginCloseFinalization())
         let committedRestored = try await restored.prepareRecoveryForQuit()
         let committedSibling = try await sibling.prepareRecoveryForQuit()
         let snapshots = try FileManager.default.contentsOfDirectory(at: rescheduledIndex.deletingLastPathComponent(),
@@ -5196,15 +4866,13 @@ final class PhaseThreeTests: XCTestCase {
         let discarded = await document.discardRecovery()
         XCTAssertFalse(discarded)
         document.abortCloseFinalization()
-        XCTAssertTrue(document.dirty)
-        XCTAssertEqual(try Data(contentsOf: liveIndex), liveBytes)
+        XCTAssertTrue(document.dirty); XCTAssertEqual(try Data(contentsOf: liveIndex), liveBytes)
         XCTAssertEqual(try Data(contentsOf: originalIndex), originalBytes)
         await document.saveAndAssert(to: native)
         XCTAssertFalse(document.dirty)
         XCTAssertTrue(document.recoveryStatus?.contains("Recovery cleanup failed") == true)
         let savedPackage = try await NativePackage.open(native)
-        XCTAssertEqual(savedPackage.manifest, recovered)
-        XCTAssertEqual(try Data(contentsOf: liveIndex), liveBytes)
+        XCTAssertEqual(savedPackage.manifest, recovered); XCTAssertEqual(try Data(contentsOf: liveIndex), liveBytes)
         XCTAssertEqual(try Data(contentsOf: originalIndex), originalBytes)
         document.setUnits(.cm)
         await document.waitUntilIdle()
@@ -5212,31 +4880,24 @@ final class PhaseThreeTests: XCTestCase {
         await document.waitUntilIdle()
         document.undo()
         let edited = document.part.package.manifest
-        XCTAssertTrue(document.dirty)
-        XCTAssertTrue(document.canUndo)
+        XCTAssertTrue(document.dirty); XCTAssertTrue(document.canUndo)
         XCTAssertTrue(document.canRedo)
         let editedIndex = try await waitForRecoveryIndex(in: recovery, matching: edited)
         XCTAssertEqual(editedIndex, liveIndex)
         let editedBytes = try Data(contentsOf: editedIndex)
         await document.openPart(native, replacing: true).value
-        XCTAssertNotNil(document.error)
-        XCTAssertEqual(document.part.package.manifest, edited)
-        XCTAssertTrue(document.dirty)
-        XCTAssertTrue(document.canUndo)
-        XCTAssertTrue(document.canRedo)
-        XCTAssertEqual(try Data(contentsOf: liveIndex), editedBytes)
+        XCTAssertNotNil(document.error); XCTAssertEqual(document.part.package.manifest, edited)
+        XCTAssertTrue(document.dirty); XCTAssertTrue(document.canUndo)
+        XCTAssertTrue(document.canRedo); XCTAssertEqual(try Data(contentsOf: liveIndex), editedBytes)
         XCTAssertEqual(try Data(contentsOf: originalIndex), originalBytes)
         let stillClaimed = try await claim.load()
         XCTAssertEqual(stillClaimed.manifest, original.manifest)
         try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: recovery.path)
         await document.openPart(native, replacing: true).value
-        XCTAssertNil(document.error)
-        XCTAssertFalse(document.dirty)
-        XCTAssertFalse(document.canUndo)
-        XCTAssertFalse(document.canRedo)
+        XCTAssertNil(document.error); XCTAssertFalse(document.dirty)
+        XCTAssertFalse(document.canUndo); XCTAssertFalse(document.canRedo)
         XCTAssertGreaterThan(document.part.package.manifest.revision, edited.revision)
-        XCTAssertEqual(document.unit, .inch)
-        XCTAssertFalse(files.fileExists(atPath: liveIndex.path))
+        XCTAssertEqual(document.unit, .inch); XCTAssertFalse(files.fileExists(atPath: liveIndex.path))
         XCTAssertFalse(files.fileExists(atPath: originalIndex.path))
     }
 
@@ -5291,28 +4952,23 @@ final class PhaseThreeTests: XCTestCase {
             try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: recovery.path)
             defer { try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: recovery.path) }
             await document.saveAndAssert(to: native)
-            XCTAssertFalse(document.dirty)
-            XCTAssertTrue(document.hasPendingSaveRecovery)
+            XCTAssertFalse(document.dirty); XCTAssertTrue(document.hasPendingSaveRecovery)
             let manifest = native.appendingPathComponent("manifest.json"), savedBytes = try Data(contentsOf: manifest)
             XCTAssertTrue(files.fileExists(atPath: liveIndex.path))
             XCTAssertTrue(files.fileExists(atPath: originalIndex.path))
             if close {
                 XCTAssertTrue(document.beginCloseFinalization())
                 await document.finishPendingSaveRecovery()
-                XCTAssertTrue(document.hasPendingSaveRecovery)
-                XCTAssertFalse(document.dirty)
+                XCTAssertTrue(document.hasPendingSaveRecovery); XCTAssertFalse(document.dirty)
             }
             try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: recovery.path)
             if close {
                 await document.finishPendingSaveRecovery()
             } else {
-                let clock = ContinuousClock(), deadline = clock.now.advanced(by: .seconds(5))
-                while document.hasPendingSaveRecovery, clock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+                try await waitUntil(iterations: 1000) { !document.hasPendingSaveRecovery }
             }
-            XCTAssertFalse(document.hasPendingSaveRecovery)
-            XCTAssertNil(document.recoveryStatus)
-            XCTAssertFalse(document.dirty)
-            XCTAssertFalse(files.fileExists(atPath: liveIndex.path))
+            XCTAssertFalse(document.hasPendingSaveRecovery); XCTAssertNil(document.recoveryStatus)
+            XCTAssertFalse(document.dirty); XCTAssertFalse(files.fileExists(atPath: liveIndex.path))
             XCTAssertFalse(files.fileExists(atPath: originalIndex.path))
             XCTAssertEqual(try Data(contentsOf: manifest), savedBytes)
         }
@@ -5342,11 +4998,9 @@ final class PhaseThreeTests: XCTestCase {
         // A Finder Open event after the Save panel returns must find this window,
         // even while the existing destination still has its previous generation.
         XCTAssertTrue(document.ownsNativeLocation(destinationLocation))
-        XCTAssertTrue(document.ownsNativeLocation(originalLocation))
-        XCTAssertEqual(document.url, original)
+        XCTAssertTrue(document.ownsNativeLocation(originalLocation)); XCTAssertEqual(document.url, original)
         let replaced = await replacing.value
-        XCTAssertTrue(replaced, document.error ?? "")
-        XCTAssertEqual(document.url, destination)
+        XCTAssertTrue(replaced, document.error ?? ""); XCTAssertEqual(document.url, destination)
         XCTAssertTrue(document.ownsNativeLocation(NativeDocumentLocation(destination)))
         XCTAssertFalse(document.ownsNativeLocation(originalLocation))
         let installed = try await NativePackage.open(destination)
@@ -5373,10 +5027,8 @@ final class PhaseThreeTests: XCTestCase {
         let invalidLocation = NativeDocumentLocation(invalid), failing = document.savePart(to: invalid, asCopy: true)
         XCTAssertTrue(document.ownsNativeLocation(invalidLocation))
         let didSaveInvalid = await failing.value
-        XCTAssertFalse(didSaveInvalid)
-        XCTAssertFalse(document.ownsNativeLocation(invalidLocation))
-        XCTAssertEqual(try Data(contentsOf: invalid), originalBytes)
-        XCTAssertEqual(document.url, destination)
+        XCTAssertFalse(didSaveInvalid); XCTAssertFalse(document.ownsNativeLocation(invalidLocation))
+        XCTAssertEqual(try Data(contentsOf: invalid), originalBytes); XCTAssertEqual(document.url, destination)
         XCTAssertTrue(document.ownsNativeLocation(NativeDocumentLocation(renamed)))
     }
 
@@ -5394,16 +5046,13 @@ final class PhaseThreeTests: XCTestCase {
         document.setUnits(.cm)
         await document.waitUntilIdle()
         let aliasedCopy = await document.savePart(to: aliasOfOriginal, asCopy: true).value
-        XCTAssertFalse(aliasedCopy)
-        XCTAssertTrue(document.error?.contains("different location") == true)
+        XCTAssertFalse(aliasedCopy); XCTAssertTrue(document.error?.contains("different location") == true)
         let differentCase = real.appendingPathComponent("base.maccad", isDirectory: true)
         if FileManager.default.fileExists(atPath: differentCase.path) {
             let caseAliasedCopy = await document.savePart(to: differentCase, asCopy: true).value
-            XCTAssertFalse(caseAliasedCopy)
-            XCTAssertTrue(document.error?.contains("different location") == true)
+            XCTAssertFalse(caseAliasedCopy); XCTAssertTrue(document.error?.contains("different location") == true)
         }
-        XCTAssertTrue(document.dirty)
-        XCTAssertTrue(document.canUndo)
+        XCTAssertTrue(document.dirty); XCTAssertTrue(document.canUndo)
         XCTAssertEqual(document.url, original)
         XCTAssertEqual(document.part.package.manifest.documentId, initial.manifest.documentId)
         let preserved = try await NativePackage.load(original)
@@ -5417,10 +5066,8 @@ final class PhaseThreeTests: XCTestCase {
         document.setUnits(.inch)
         await document.waitUntilIdle()
         await document.saveAndAssert(to: distinct, asCopy: true)
-        XCTAssertEqual(document.url, distinct)
-        XCTAssertFalse(document.dirty)
-        let atSource = try await NativePackage.load(original)
-        let atCopy = try await NativePackage.load(distinct)
+        XCTAssertEqual(document.url, distinct); XCTAssertFalse(document.dirty)
+        let atSource = try await NativePackage.load(original), atCopy = try await NativePackage.load(distinct)
         XCTAssertEqual(atSource.generation, updated.generation)
         XCTAssertNotEqual(atCopy.package.manifest.documentId, initial.manifest.documentId)
         XCTAssertEqual(atCopy.package.manifest.displayLengthUnit, .inch)
@@ -5551,13 +5198,10 @@ final class PhaseThreeTests: XCTestCase {
                        ["colored-nested-occurrences.step (2)", "Stock Run", "Carrier B"])
         func checkDrawingBodies() {
             let choices = ShopDrawingBodyOption.options(in: document, retaining: nil)
-            XCTAssertEqual(Set(choices.map(\.name)).count, 6)
-            XCTAssertTrue(choices.allSatisfy(\.isAvailable))
-            XCTAssertEqual(choices.filter { $0.matches("carrier b") }.map(\.id),
-                           [first[1].bodyId, second[1].bodyId])
+            XCTAssertEqual(Set(choices.map(\.name)).count, 6); XCTAssertTrue(choices.allSatisfy(\.isAvailable))
+            XCTAssertEqual(choices.filter { $0.matches("carrier b") }.map(\.id), [first[1].bodyId, second[1].bodyId])
             XCTAssertEqual(choices.filter { $0.matches("step (2)") }.map(\.id), second.map(\.bodyId))
-            XCTAssertEqual(choices.filter { $0.matches("stock child (5 of 6)") }.map(\.id),
-                           [second[1].bodyId])
+            XCTAssertEqual(choices.filter { $0.matches("stock child (5 of 6)") }.map(\.id), [second[1].bodyId])
             XCTAssertTrue(choices.filter { $0.matches("carrier z") }.isEmpty)
         }
         checkDrawingBodies()
@@ -5651,16 +5295,14 @@ final class PhaseThreeTests: XCTestCase {
             (SIMD3<Double>(120, 0, 0), "Source Colors", blue),
             (SIMD3<Double>(140, 0, 0), "Source Colors", nil),
             (SIMD3<Double>(200, 10, 0), "Occurrence Green", green),
-            (SIMD3<Double>(220, 10, 0), "Occurrence Green", green),
-            (SIMD3<Double>(240, 10, 0), "Occurrence Green", green)
+            (SIMD3<Double>(220, 10, 0), "Occurrence Green", green), (SIMD3<Double>(240, 10, 0), "Occurrence Green", green)
         ].map { ExpectedBody(name: $0.1, volume: 120, minimum: $0.0, maximum: $0.0 + SIMD3(4, 5, 6), rgba: $0.2, expectNilRGBA: $0.2 == nil) }
         func checkBodies(in document: SceneDocument) throws { try assertBodies(in: document, matching: expected, sortedByX: true) }
         let document = try await openSTEPDocument(at: input, recoveryRoot: directory)
         try checkBodies(in: document)
         let imported = document.part.package.manifest, feature = try XCTUnwrap(imported.features.first)
         guard case .importSTEP(_, let solids) = feature.parameters else { return XCTFail("Expected a STEP import feature.") }
-        XCTAssertEqual(Set(solids.map(\.partKey)).count, 1)
-        XCTAssertEqual(Set(solids.map(\.instancePath)).count, 2)
+        XCTAssertEqual(Set(solids.map(\.partKey)).count, 1); XCTAssertEqual(Set(solids.map(\.instancePath)).count, 2)
         XCTAssertEqual(solids.filter { $0.rgba == nil }.count, 1)
         let (reopened, _) = try await saveAndReopenDocument(document, in: directory, named: "Multibody.maccad")
         XCTAssertEqual(reopened.part.package.manifest, imported)
@@ -5673,11 +5315,9 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testSTEPExportPreservesCoincidentBodiesSharingOneNativePayload() async throws {
-        let directory = try temporaryFolder()
-        let box = try await geometry.box(width: 10, depth: 8, height: 2)
+        let directory = try temporaryFolder(), box = try await geometry.box(width: 10, depth: 8, height: 2)
         let placed = try await geometry.transform(box, by: .init(translation: SIMD3(13, -6, 4)))
-        let bytes = try await geometry.encodeBRep(placed)
-        let payloadID = CADID()
+        let bytes = try await geometry.encodeBRep(placed), payloadID = CADID()
         let first = ImportedPart(bodyId: CADID(), partKey: "Shared Stock", payload: payloadID, instancePath: ["First"], rgba: [1, 0, 0, 1])
         let second = ImportedPart(bodyId: CADID(), partKey: "Shared Stock", payload: payloadID,
                                   instancePath: ["Second"], rgba: [0, 0, 1, 1])
@@ -5713,22 +5353,17 @@ final class PhaseThreeTests: XCTestCase {
         document.selectBody(stockA.id)
         document.select(faceA, additive: true, generation: document.viewportGeneration)
         document.selectBody(stockB.id)
-        XCTAssertEqual(document.focusedBody?.id, stockB.id)
-        XCTAssertEqual(document.picks, [faceA])
+        XCTAssertEqual(document.focusedBody?.id, stockB.id); XCTAssertEqual(document.picks, [faceA])
         document.select(faceB, additive: true, generation: document.viewportGeneration)
-        for _ in 0..<200 where document.measurement == .ready || document.measurement == .working {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        await document.waitForMeasurement()
         guard case .reading(let reading) = document.measurement else {
             return XCTFail("Expected a distance between the two body occurrences, received \(document.measurement).")
         }
-        XCTAssertEqual(document.picks, [faceA, faceB])
-        XCTAssertEqual(reading.magnitude, 0)
+        XCTAssertEqual(document.picks, [faceA, faceB]); XCTAssertEqual(reading.magnitude, 0)
         let span = try XCTUnwrap(reading.span)
         assertDistance(span.first, span.second, accuracy: 1e-8)
         document.selectBody(stockA.id)
-        XCTAssertEqual(document.measurement, .reading(reading))
-        XCTAssertEqual(document.picks, [faceA, faceB])
+        XCTAssertEqual(document.measurement, .reading(reading)); XCTAssertEqual(document.picks, [faceA, faceB])
         XCTAssertFalse(document.canUndo)
         document.finishMeasurement()
         let destination = directory.appendingPathComponent("Coincident Stock.step")
@@ -5741,11 +5376,9 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testDeletingOneImportKeepsTheSharedPayloadUntilTheLastReferenceIsRemoved() async throws {
-        let directory = try temporaryFolder()
-        let stock = try await geometry.box(width: 10, depth: 8, height: 2)
+        let directory = try temporaryFolder(), stock = try await geometry.box(width: 10, depth: 8, height: 2)
         let offcut = try await geometry.box(width: 3, depth: 2, height: 1)
-        let shared = try await geometry.encodeBRep(stock)
-        let unique = try await geometry.encodeBRep(offcut)
+        let shared = try await geometry.encodeBRep(stock), unique = try await geometry.encodeBRep(offcut)
         let sharedID = CADID()
         let first = ImportedPart(bodyId: CADID(), partKey: "Stock", payload: sharedID, instancePath: ["First Stock"])
         let second = ImportedPart(bodyId: CADID(), partKey: "Stock", payload: sharedID, instancePath: ["Second Stock"])
@@ -5774,11 +5407,9 @@ final class PhaseThreeTests: XCTestCase {
         document.selectFeature(deleted.id)
         document.deleteSelected()
         await document.waitUntilIdle()
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.part.package.manifest.features, [retained])
+        XCTAssertNil(document.error); XCTAssertEqual(document.part.package.manifest.features, [retained])
         XCTAssertEqual(document.part.package.manifest.payloads, [expected])
-        XCTAssertEqual(document.part.package.geometry, [second.payloadPath: shared])
-        XCTAssertTrue(document.canUndo)
+        XCTAssertEqual(document.part.package.geometry, [second.payloadPath: shared]); XCTAssertTrue(document.canUndo)
         document.undo()
         XCTAssertEqual(document.part.package.manifest.features, manifest.features)
         XCTAssertEqual(document.part.package.manifest.payloads, manifest.payloads)
@@ -5793,12 +5424,10 @@ final class PhaseThreeTests: XCTestCase {
         await reopened.waitUntilIdle()
         XCTAssertEqual(reopened.part.states[retained.id], .valid)
         let body = try firstBody(in: reopened.part)
-        XCTAssertEqual(body.id, second.bodyId)
-        XCTAssertEqual(body.scene.properties.volume, 160, accuracy: 1e-6)
+        XCTAssertEqual(body.id, second.bodyId); XCTAssertEqual(body.scene.properties.volume, 160, accuracy: 1e-6)
         reopened.deleteSelected()
         await reopened.waitUntilIdle()
-        XCTAssertNil(reopened.error)
-        XCTAssertTrue(reopened.part.package.manifest.features.isEmpty)
+        XCTAssertNil(reopened.error); XCTAssertTrue(reopened.part.package.manifest.features.isEmpty)
         XCTAssertTrue(reopened.part.package.manifest.bodies.isEmpty)
         XCTAssertTrue(reopened.part.package.manifest.payloads.isEmpty)
         XCTAssertTrue(reopened.part.package.geometry.isEmpty)
@@ -5879,16 +5508,14 @@ final class PhaseThreeTests: XCTestCase {
 
     @MainActor func testEmbeddedInstancesInchesAndPartialImport() async throws {
         let grid = try await geometry.importSTEP(fixtures.appendingPathComponent("Performance/plates-100-v1.step"))
-        XCTAssertEqual(grid.solids.count, 100)
-        XCTAssertTrue(grid.skipped.isEmpty)
+        XCTAssertEqual(grid.solids.count, 100); XCTAssertTrue(grid.skipped.isEmpty)
         XCTAssertEqual(Set(grid.solids.map(\.partKey)).count, 1)
         XCTAssertEqual(Set(grid.solids.map(\.instancePath)).count, 100)
         var faceCount = 0
         for (index, item) in grid.solids.enumerated() {
             let row = index / 10, col = index % 10
             XCTAssertEqual(item.name, "Plate-r\(row)-c\(col)")
-            let solid = try await geometry.decodeBRep(item.payload)
-            let scene = try await geometry.scene(for: solid)
+            let solid = try await geometry.decodeBRep(item.payload), scene = try await geometry.scene(for: solid)
             XCTAssertEqual(scene.properties.volume, 200, accuracy: 1e-6)
             assertXY(scene.properties.minimum, Double(col * 15), Double(row * 15), accuracy: 1e-6)
             for key in scene.mesh.faceReferences.values { _ = try await geometry.frame(of: key, on: solid) }
@@ -5897,8 +5524,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(faceCount, 600)
         let inches = try await geometry.importSTEP(fixtures.appendingPathComponent("Exchange/inch-plate.step"))
         let plate = try XCTUnwrap(inches.solids.first)
-        XCTAssertEqual(plate.sourceUnit, "in")
-        XCTAssertEqual(plate.scale, 25.4)
+        XCTAssertEqual(plate.sourceUnit, "in"); XCTAssertEqual(plate.scale, 25.4)
         let solid = try await geometry.decodeBRep(plate.payload)
         let properties = try await geometry.properties(of: solid)
         XCTAssertEqual(properties.maximum.x, 25.4, accuracy: 1e-6)
@@ -5906,18 +5532,15 @@ final class PhaseThreeTests: XCTestCase {
         let opening = doc.openSTEP(partial, asNewDocument: true)
         XCTAssertFalse(doc.canDuplicate)
         await opening.value
-        XCTAssertEqual(doc.validImportCount, 1)
-        XCTAssertEqual(doc.importIssues.count, 1)
+        XCTAssertEqual(doc.validImportCount, 1); XCTAssertEqual(doc.importIssues.count, 1)
         XCTAssertTrue(doc.importIssues.first?.contains("Open Surface") == true)
         XCTAssertFalse(doc.canDuplicate, "Open STEP has not published any committed part.")
         doc.resolveImport(accept: false)
-        XCTAssertTrue(doc.part.bodies.isEmpty)
-        XCTAssertFalse(doc.canDuplicate)
+        XCTAssertTrue(doc.part.bodies.isEmpty); XCTAssertFalse(doc.canDuplicate)
         await doc.openSTEP(partial, asNewDocument: true).value
         doc.resolveImport(accept: true)
         await doc.waitUntilIdle()
-        XCTAssertEqual(doc.part.bodies.count, 1)
-        XCTAssertEqual(doc.part.package.manifest.features.count, 1)
+        XCTAssertEqual(doc.part.bodies.count, 1); XCTAssertEqual(doc.part.package.manifest.features.count, 1)
         XCTAssertTrue(doc.canDuplicate)
         await doc.openSTEP(partial).value
         XCTAssertTrue(doc.canDuplicate, "Import STEP keeps the previously committed part available.")
@@ -5931,13 +5554,11 @@ final class PhaseThreeTests: XCTestCase {
         let directory = try temporaryFolder(), source = fixtures.appendingPathComponent("Exchange/partial-external.step")
         let missing = "missing-maccad-sibling.step", document = try makeDocument(recoveryRoot: directory)
         await document.openSTEP(source).value
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.validImportCount, 1)
+        XCTAssertNil(document.error); XCTAssertEqual(document.validImportCount, 1)
         XCTAssertEqual(document.importIssues, [missing + " (external reference)"])
         XCTAssertTrue(document.part.bodies.isEmpty)
         document.resolveImport(accept: false)
-        XCTAssertTrue(document.part.bodies.isEmpty)
-        XCTAssertFalse(document.dirty)
+        XCTAssertTrue(document.part.bodies.isEmpty); XCTAssertFalse(document.dirty)
         let readable = fixtures.appendingPathComponent("Exchange/colored-occurrences.step")
         let existingTarget = directory.appendingPathComponent("Has Real External Target.step")
         let sourceText = try String(contentsOf: source, encoding: .utf8)
@@ -5946,8 +5567,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertNotEqual(existingText, sourceText)
         try Data(existingText.utf8).write(to: existingTarget)
         await document.openSTEP(existingTarget).value
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.validImportCount, 1)
+        XCTAssertNil(document.error); XCTAssertEqual(document.validImportCount, 1)
         XCTAssertEqual(document.importIssues, [readable.path + " (external reference)"])
         XCTAssertTrue(document.part.bodies.isEmpty)
         document.resolveImport(accept: true)
@@ -5987,8 +5607,7 @@ final class PhaseThreeTests: XCTestCase {
             try Data(contents.utf8).write(to: file)
             await document.openSTEP(file).value
             let error = try XCTUnwrap(document.error, name)
-            XCTAssertTrue(error.contains(expected), name)
-            XCTAssertTrue(error.contains("external reference"), name)
+            XCTAssertTrue(error.contains(expected), name); XCTAssertTrue(error.contains("external reference"), name)
             XCTAssertLessThanOrEqual(error.utf8.count, 255, name)
             XCTAssertFalse(error.contains("\u{FFFD}"), name)
             XCTAssertEqual(document.part.package.manifest, original, name)
@@ -5999,8 +5618,7 @@ final class PhaseThreeTests: XCTestCase {
         try Data("not a STEP document".utf8).write(to: malformed)
         await document.openSTEP(malformed).value
         XCTAssertEqual(document.error, "OCCT could not read the STEP file.")
-        XCTAssertEqual(document.part.package.manifest, original)
-        XCTAssertTrue(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest, original); XCTAssertTrue(document.canUndo)
     }
 
     @MainActor func testSTEPReportsExternalChildrenForEveryReusedAssemblyOccurrence() async throws {
@@ -6036,10 +5654,8 @@ final class PhaseThreeTests: XCTestCase {
         }
         for accept in [false, true] {
             await document.openSTEP(source).value
-            XCTAssertNil(document.error)
-            XCTAssertEqual(document.validImportCount, 3)
-            XCTAssertEqual(document.importIssues, expected)
-            XCTAssertTrue(document.part.bodies.isEmpty)
+            XCTAssertNil(document.error); XCTAssertEqual(document.validImportCount, 3)
+            XCTAssertEqual(document.importIssues, expected); XCTAssertTrue(document.part.bodies.isEmpty)
             document.resolveImport(accept: accept)
             if !accept { XCTAssertTrue(document.part.bodies.isEmpty) }
         }
@@ -6063,8 +5679,7 @@ final class PhaseThreeTests: XCTestCase {
         let previous = document.part.package.manifest, previousBody = try firstBody(in: document.part)
         for accept in [false, true] {
             await document.openSTEP(input).value
-            XCTAssertNil(document.error)
-            XCTAssertEqual(document.validImportCount, 1)
+            XCTAssertNil(document.error); XCTAssertEqual(document.validImportCount, 1)
             XCTAssertEqual(document.importIssues, ["Open Surface (unresolved geometry)"])
             XCTAssertEqual(document.part.package.manifest, previous)
             document.resolveImport(accept: accept)
@@ -6102,8 +5717,7 @@ final class PhaseThreeTests: XCTestCase {
         let expected = ["Carrier A", "Carrier B", "Carrier C"].map { "\($0) / Missing Screw (unresolved geometry)" }
         for accept in [false, true] {
             await document.openSTEP(source).value
-            XCTAssertNil(document.error)
-            XCTAssertEqual(document.validImportCount, 3)
+            XCTAssertNil(document.error); XCTAssertEqual(document.validImportCount, 3)
             XCTAssertEqual(document.importIssues, expected)
             XCTAssertEqual(document.part.package.manifest, originalManifest)
             document.resolveImport(accept: accept)
@@ -6168,8 +5782,7 @@ final class PhaseThreeTests: XCTestCase {
         let centimeter = "#28 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.CENTI.,.METRE.) );"
         let mixed = text.replacingOccurrences(of: millimeter, with: centimeter)
         let missing = text.replacingOccurrences(of: "(#28,#29,#30)) REPRESENTATION_CONTEXT", with: "(#29,#30)) REPRESENTATION_CONTEXT")
-        XCTAssertNotEqual(mixed, text)
-        XCTAssertNotEqual(missing, text)
+        XCTAssertNotEqual(mixed, text); XCTAssertNotEqual(missing, text)
         let mixedFile = directory.appendingPathComponent("Centimeter Placements.step")
         let missingFile = directory.appendingPathComponent("Missing Placement Unit.step")
         try Data(mixed.utf8).write(to: mixedFile)
@@ -6195,8 +5808,7 @@ final class PhaseThreeTests: XCTestCase {
         let initial = document.part.package.manifest
         await document.openSTEP(missingFile).value
         XCTAssertTrue(document.error?.contains("source length unit for assembly placement Definition Red") == true)
-        XCTAssertEqual(document.part.package.manifest, initial)
-        XCTAssertTrue(document.importIssues.isEmpty)
+        XCTAssertEqual(document.part.package.manifest, initial); XCTAssertTrue(document.importIssues.isEmpty)
         XCTAssertTrue(document.canUndo)
         let rotated = missing.replacingOccurrences(of: "(-6.,4.,3.)", with: "(0.,0.,0.)")
             .replacingOccurrences(of: "(20.,-7.,0.)", with: "(0.,0.,0.)")
@@ -6207,6 +5819,9 @@ final class PhaseThreeTests: XCTestCase {
         try check(rotationOnly, bounds: ["Definition Red": .zero, "Override Blue": .zero, "Override Green": SIMD3(-8, 0, 0)])
     }
 
+}
+
+final class PhaseThreePartDTests: XCTestCase {
     func testScaledSTEPMappedSolidRetainsEvaluatedBoundsAtTheModelingLimit() async throws {
         let directory = try temporaryFolder()
         let source = try String(contentsOf: fixtures.appendingPathComponent("Exchange/colored-occurrences.step"), encoding: .utf8)
@@ -6229,8 +5844,7 @@ final class PhaseThreeTests: XCTestCase {
         let legalFile = directory.appendingPathComponent("Scaled Boundary Plate.step")
         try Data(legal.utf8).write(to: legalFile)
         let imported = try await geometry.importSTEP(legalFile)
-        XCTAssertTrue(imported.skipped.isEmpty)
-        XCTAssertEqual(imported.solids.count, 2)
+        XCTAssertTrue(imported.skipped.isEmpty); XCTAssertEqual(imported.solids.count, 2)
         XCTAssertEqual(Set(imported.solids.map(\.name)), ["Half Scale", "Full Scale"])
         XCTAssertTrue(imported.solids.allSatisfy { $0.sourceUnit == "mm" && $0.scale == 1 })
         var evaluated: [(solid: Solid, properties: SolidProperties)] = []
@@ -6249,8 +5863,7 @@ final class PhaseThreeTests: XCTestCase {
         let exported = directory.appendingPathComponent("Evaluated Plate.step")
         try await geometry.writeSTEP([.init(solid: scaled.solid, name: "Half Scale")], to: exported)
         let readBack = try await geometry.importSTEP(exported)
-        XCTAssertTrue(readBack.skipped.isEmpty)
-        XCTAssertEqual(readBack.solids.count, 1)
+        XCTAssertTrue(readBack.skipped.isEmpty); XCTAssertEqual(readBack.solids.count, 1)
         let body = try XCTUnwrap(readBack.solids.first)
         let restored = try await geometry.decodeBRep(body.payload, requiringSingleSolid: true)
         let properties = try await geometry.properties(of: restored)
@@ -6296,10 +5909,8 @@ final class PhaseThreeTests: XCTestCase {
             let native = directory.appendingPathComponent(item.unit + ".maccad", isDirectory: true)
             let expectedVolume = 508 * pow(item.scale / 25.4, 3)
             func check(_ document: SceneDocument) throws {
-                XCTAssertNil(document.error, item.unit)
-                XCTAssertTrue(document.importIssues.isEmpty, item.unit)
-                XCTAssertEqual(document.unit, .mm)
-                XCTAssertEqual(document.part.bodies.count, 1, item.unit)
+                XCTAssertNil(document.error, item.unit); XCTAssertTrue(document.importIssues.isEmpty, item.unit)
+                XCTAssertEqual(document.unit, .mm); XCTAssertEqual(document.part.bodies.count, 1, item.unit)
                 let body = try XCTUnwrap(document.part.bodies.first, item.unit), properties = body.scene.properties
                 XCTAssertEqual(properties.maximum.x - properties.minimum.x, item.scale, accuracy: 1e-7, item.unit)
                 XCTAssertEqual(properties.volume, expectedVolume, accuracy: max(1e-12, expectedVolume * 1e-8), item.unit)
@@ -6421,23 +6032,19 @@ final class PhaseThreeTests: XCTestCase {
         document.selectBody(stock.id)
         document.beginCommand(.transform)
         await document.previewCommand { $0.translation = ["1 cm", "0", "0"] }
-        let committed = document.part.package.manifest
-        let previewSolid = try document.firstPreviewBody().scene.solid
+        let committed = document.part.package.manifest, previewSolid = try document.firstPreviewBody().scene.solid
         let rejectedURL = locked.appendingPathComponent("Rejected.maccad")
         let failedFirst = await document.savePart(to: rejectedURL).value
         XCTAssertFalse(failedFirst)
-        XCTAssertEqual(document.saveLocationFailure, "MacCad can’t write to this folder.")
-        XCTAssertNil(document.url)
-        XCTAssertTrue(document.dirty)
-        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertEqual(document.saveLocationFailure, "MacCad can’t write to this folder."); XCTAssertNil(document.url)
+        XCTAssertTrue(document.dirty); XCTAssertTrue(document.canApplyPreview)
         XCTAssertTrue(try document.firstPreviewBody().scene.solid === previewSolid)
         XCTAssertEqual(document.part.package.manifest, committed)
 
         let first = directory.appendingPathComponent("First.maccad")
         await document.saveAndAssert(to: first)
         let savedFirst = try await NativePackage.load(first)
-        XCTAssertEqual(savedFirst.package.manifest, committed)
-        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertEqual(savedFirst.package.manifest, committed); XCTAssertTrue(document.canApplyPreview)
         document.cancelEditing()
         document.setUnits(.inch)
         await document.waitUntilIdle()
@@ -6446,26 +6053,21 @@ final class PhaseThreeTests: XCTestCase {
         await document.previewCommand { $0.translation = ["1 cm", "0", "0"] }
         let revised = document.part.package.manifest
         let failedCopy = await document.savePart(to: rejectedURL, asCopy: true).value
-        XCTAssertFalse(failedCopy)
-        XCTAssertEqual(document.saveLocationFailure, "MacCad can’t write to this folder.")
-        XCTAssertEqual(document.url, first)
-        XCTAssertEqual(document.part.package.manifest, revised)
-        XCTAssertTrue(document.dirty)
-        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertFalse(failedCopy); XCTAssertEqual(document.saveLocationFailure, "MacCad can’t write to this folder.")
+        XCTAssertEqual(document.url, first); XCTAssertEqual(document.part.package.manifest, revised)
+        XCTAssertTrue(document.dirty); XCTAssertTrue(document.canApplyPreview)
         XCTAssertFalse(manager.fileExists(atPath: rejectedURL.path))
         let unchangedFirst = try await NativePackage.load(first)
         XCTAssertEqual(unchangedFirst.generation, savedFirst.generation)
 
         let sameLocation = await document.savePart(to: first, asCopy: true).value
-        XCTAssertFalse(sameLocation)
-        XCTAssertNil(document.saveLocationFailure)
+        XCTAssertFalse(sameLocation); XCTAssertNil(document.saveLocationFailure)
         XCTAssertTrue(document.error?.contains("different location") == true)
         let copy = directory.appendingPathComponent("Retry.maccad")
         await document.saveAndAssert(to: copy, asCopy: true)
         await document.waitUntilIdle()
         XCTAssertNotEqual(document.part.package.manifest.documentId, committed.documentId)
-        XCTAssertEqual(document.url, copy)
-        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertEqual(document.url, copy); XCTAssertTrue(document.canApplyPreview)
         let savedCopy = try await NativePackage.open(copy)
         XCTAssertEqual(savedCopy.manifest, document.part.package.manifest)
         XCTAssertEqual(savedCopy.manifest.features, committed.features)
@@ -6490,18 +6092,14 @@ final class PhaseThreeTests: XCTestCase {
         await doc.previewCommand { $0.translation = ["1", "0", "0"] }
         XCTAssertNotNil(doc.preview)
         XCTAssertEqual(try XCTUnwrap(doc.preview?.result.bodies.first).scene.properties.minimum.x, 25.4, accuracy: 1e-6)
-        XCTAssertTrue(doc.canDuplicate)
-        XCTAssertTrue(DocumentWindow.canRequestClose(doc, hasAttachedSheet: false))
+        XCTAssertTrue(doc.canDuplicate); XCTAssertTrue(DocumentWindow.canRequestClose(doc, hasAttachedSheet: false))
         XCTAssertFalse(DocumentWindow.canRequestClose(doc, hasAttachedSheet: true))
         let saving = doc.savePart(to: destination)
-        XCTAssertTrue(doc.saving)
-        XCTAssertTrue(doc.canDuplicate)
+        XCTAssertTrue(doc.saving); XCTAssertTrue(doc.canDuplicate)
         XCTAssertFalse(DocumentWindow.canRequestClose(doc, hasAttachedSheet: false))
         let saved = await saving.value
-        XCTAssertTrue(saved)
-        XCTAssertNotNil(doc.preview)
-        XCTAssertFalse(doc.dirty)
-        XCTAssertTrue(DocumentWindow.canRequestClose(doc, hasAttachedSheet: false))
+        XCTAssertTrue(saved); XCTAssertNotNil(doc.preview)
+        XCTAssertFalse(doc.dirty); XCTAssertTrue(DocumentWindow.canRequestClose(doc, hasAttachedSheet: false))
         let other = try await openDocument(at: destination, recoveryRoot: directory, assertNoError: false)
         XCTAssertEqual(other.part.package.manifest, committed)
         XCTAssertEqual(try firstBody(in: other.part).scene.properties.minimum.x, 0, accuracy: 1e-6)
@@ -6511,20 +6109,15 @@ final class PhaseThreeTests: XCTestCase {
         let dirty = doc.part.package.manifest
         try Data("invalid".utf8).write(to: destination.appendingPathComponent("manifest.json"))
         await doc.openPart(destination, replacing: true).value
-        XCTAssertNotNil(doc.error)
-        XCTAssertEqual(doc.part.package.manifest, dirty)
-        XCTAssertTrue(doc.dirty)
-        XCTAssertTrue(doc.canUndo)
+        XCTAssertNotNil(doc.error); XCTAssertEqual(doc.part.package.manifest, dirty)
+        XCTAssertTrue(doc.dirty); XCTAssertTrue(doc.canUndo)
         XCTAssertTrue(doc.canDuplicate)
         try FileManager.default.removeItem(at: destination)
         try FileManager.default.copyItem(at: source, to: destination)
         await doc.openPart(destination, replacing: true).value
-        XCTAssertNil(doc.error)
-        XCTAssertFalse(doc.dirty)
-        XCTAssertFalse(doc.canUndo)
-        XCTAssertGreaterThan(doc.part.package.manifest.revision, dirty.revision)
-        XCTAssertEqual(doc.unit, .mm)
-        XCTAssertTrue(doc.beginCloseFinalization())
+        XCTAssertNil(doc.error); XCTAssertFalse(doc.dirty)
+        XCTAssertFalse(doc.canUndo); XCTAssertGreaterThan(doc.part.package.manifest.revision, dirty.revision)
+        XCTAssertEqual(doc.unit, .mm); XCTAssertTrue(doc.beginCloseFinalization())
         XCTAssertFalse(DocumentWindow.canRequestClose(doc, hasAttachedSheet: false))
         doc.abortCloseFinalization()
         XCTAssertTrue(DocumentWindow.canRequestClose(doc, hasAttachedSheet: false))
@@ -6557,13 +6150,11 @@ final class PhaseThreeTests: XCTestCase {
         hold.withLock { $0 = true }
         let open = source.openPart(original)
         await fulfillment(of: [entered], timeout: 4)
-        XCTAssertTrue(source.isWorking)
-        XCTAssertTrue(source.part.bodies.isEmpty)
+        XCTAssertTrue(source.isWorking); XCTAssertTrue(source.part.bodies.isEmpty)
         XCTAssertFalse(source.canDuplicate)
         release.signal()
         await open.value
-        XCTAssertNil(source.error)
-        XCTAssertTrue(source.canDuplicate)
+        XCTAssertNil(source.error); XCTAssertTrue(source.canDuplicate)
         XCTAssertEqual(source.part.bodies.count, 1)
         source.setUnits(.cm)
         await source.waitUntilIdle()
@@ -6572,15 +6163,12 @@ final class PhaseThreeTests: XCTestCase {
         let preparing = copy.openCopy(source.part.package)
         XCTAssertFalse(copy.canDuplicate)
         await preparing.value
-        XCTAssertTrue(copy.canDuplicate)
-        XCTAssertEqual(copy.part.bodies.count, 1)
+        XCTAssertTrue(copy.canDuplicate); XCTAssertEqual(copy.part.bodies.count, 1)
         XCTAssertNotEqual(copy.part.package.manifest.documentId, source.part.package.manifest.documentId)
-        XCTAssertNil(copy.url)
-        XCTAssertFalse(copy.canUndo)
+        XCTAssertNil(copy.url); XCTAssertFalse(copy.canUndo)
         XCTAssertFalse(copy.canRedo)
         source.undo()
-        XCTAssertEqual(source.unit, .mm)
-        XCTAssertEqual(copy.unit, .cm)
+        XCTAssertEqual(source.unit, .mm); XCTAssertEqual(copy.unit, .cm)
     }
 
     @MainActor func testSaveConflictAndReloadRefusalAfterExternalImportedPayloadChange() async throws {
@@ -6603,8 +6191,7 @@ final class PhaseThreeTests: XCTestCase {
         try await session?.snapshot(document.part.package, source: destination, generation: generation, epoch: 1)
         session = nil
         let intactOffers = await RecoveryStore.offers(in: recovery)
-        XCTAssertEqual(intactOffers.count, 1)
-        XCTAssertEqual(intactOffers.first?.divergent, false)
+        XCTAssertEqual(intactOffers.count, 1); XCTAssertEqual(intactOffers.first?.divergent, false)
         var corrupted = original
         let firstByte = try XCTUnwrap(corrupted.first)
         corrupted[corrupted.startIndex] = firstByte ^ 0xff
@@ -6617,22 +6204,17 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(divergentOffers.map(\.id), intactOffers.map(\.id))
         XCTAssertEqual(divergentOffers.first?.divergent, true)
         let savedOverChange = await document.savePart(to: destination).value
-        XCTAssertFalse(savedOverChange)
-        XCTAssertTrue(document.saveConflict)
-        XCTAssertNil(document.saveLocationFailure)
-        XCTAssertTrue(document.dirty)
-        XCTAssertTrue(document.canUndo)
-        XCTAssertEqual(document.part.package.manifest, editedModel)
+        XCTAssertFalse(savedOverChange); XCTAssertTrue(document.saveConflict)
+        XCTAssertNil(document.saveLocationFailure); XCTAssertTrue(document.dirty)
+        XCTAssertTrue(document.canUndo); XCTAssertEqual(document.part.package.manifest, editedModel)
         XCTAssertEqual(try Data(contentsOf: manifestURL), savedManifest)
         XCTAssertEqual(try Data(contentsOf: payloadURL), corrupted)
         await document.openPart(destination, replacing: true).value
-        XCTAssertTrue(document.error?.contains("digest") == true)
-        XCTAssertEqual(document.url, destination)
+        XCTAssertTrue(document.error?.contains("digest") == true); XCTAssertEqual(document.url, destination)
         XCTAssertEqual(document.part.package.manifest, editedModel)
         XCTAssertEqual(document.part.package.geometry[payload.path], original)
         XCTAssertEqual(document.part.bodies.first?.version, editedBody.version)
-        XCTAssertEqual(try Data(contentsOf: payloadURL), corrupted)
-        XCTAssertTrue(document.dirty)
+        XCTAssertEqual(try Data(contentsOf: payloadURL), corrupted); XCTAssertTrue(document.dirty)
         XCTAssertTrue(document.canUndo)
         document.undo()
         XCTAssertEqual(document.unit, savedUnit)
@@ -6640,8 +6222,7 @@ final class PhaseThreeTests: XCTestCase {
         document.redo()
         XCTAssertEqual(document.unit, .cm)
         await document.saveAndAssert(to: copy, asCopy: true)
-        XCTAssertFalse(document.dirty)
-        XCTAssertEqual(document.url, copy)
+        XCTAssertFalse(document.dirty); XCTAssertEqual(document.url, copy)
         let reopened = try await openDocument(at: copy, recoveryRoot: directory)
         XCTAssertEqual(reopened.unit, .cm)
         XCTAssertNotEqual(reopened.part.package.manifest.documentId, editedModel.documentId)
@@ -6705,8 +6286,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     func testSaveRejectsChangesToTheValidatedStagedManifestOrPayload() async throws {
-        let directory = try temporaryFolder()
-        let stock = try await geometry.box(width: 8, depth: 6, height: 4)
+        let directory = try temporaryFolder(), stock = try await geometry.box(width: 8, depth: 6, height: 4)
         let bytes = try await geometry.encodeBRep(stock)
         let body = CADID(), imported = ImportedPart(bodyId: body, partKey: "stock", payload: CADID())
         let output = FeatureOutput(body, .create, Provenance.imported(partKey: "stock", instancePath: [], slot: 0))
@@ -6735,8 +6315,7 @@ final class PhaseThreeTests: XCTestCase {
                         let field = try XCTUnwrap(modified.range(of: Data("\"revision\":1".utf8)))
                         modified.replaceSubrange(field, with: "\"revision\":9".utf8)
                     } else { modified[modified.startIndex] ^= 0xff }
-                    XCTAssertNotEqual(modified, stagedBytes)
-                    XCTAssertEqual(modified.count, stagedBytes.count)
+                    XCTAssertNotEqual(modified, stagedBytes); XCTAssertEqual(modified.count, stagedBytes.count)
                     let file = try FileHandle(forWritingTo: fileURL)
                     defer { try? file.close() }
                     try file.write(contentsOf: modified)
@@ -6771,11 +6350,9 @@ final class PhaseThreeTests: XCTestCase {
             let packageOnDisk = try await NativePackage.open(destination)
             XCTAssertEqual(packageOnDisk.geometry[payload.path], invalidBytes)
             await document.openPart(destination, replacing: true).value
-            XCTAssertTrue(document.error?.contains(payload.path) == true)
-            XCTAssertEqual(document.url, destination)
+            XCTAssertTrue(document.error?.contains(payload.path) == true); XCTAssertEqual(document.url, destination)
             XCTAssertEqual(document.part.package.manifest, editedModel)
-            XCTAssertEqual(document.part.bodies.first?.version, originalBody)
-            XCTAssertTrue(document.dirty)
+            XCTAssertEqual(document.part.bodies.first?.version, originalBody); XCTAssertTrue(document.dirty)
             XCTAssertTrue(document.canUndo)
         }
         document.undo()
@@ -6790,8 +6367,7 @@ final class PhaseThreeTests: XCTestCase {
         let left = try await geometry.box(width: 4, depth: 5, height: 6)
         let right = try await geometry.transform(left, by: .init(translation: SIMD3(20, 0, 0)))
         try await geometry.writeSTEP([.init(solid: left, name: "Left"), .init(solid: right, name: "Right")], to: source)
-        let aggregate = try await geometry.readSTEP(source)
-        let aggregateBytes = try await geometry.encodeBRep(aggregate)
+        let aggregate = try await geometry.readSTEP(source), aggregateBytes = try await geometry.encodeBRep(aggregate)
         let genericReplay = try await geometry.decodeBRep(aggregateBytes)
         let aggregateScene = try await geometry.scene(for: genericReplay)
         XCTAssertEqual(aggregateScene.properties.solidCount, 2)
@@ -6812,8 +6388,7 @@ final class PhaseThreeTests: XCTestCase {
         await document.waitUntilIdle()
         document.undo()
         let edited = document.part.package.manifest
-        XCTAssertTrue(document.dirty)
-        XCTAssertTrue(document.canUndo)
+        XCTAssertTrue(document.dirty); XCTAssertTrue(document.canUndo)
         XCTAssertTrue(document.canRedo)
         for enabled in [true, false] {
             invalid.manifest.features[0].enabled = enabled
@@ -6823,16 +6398,13 @@ final class PhaseThreeTests: XCTestCase {
             let newWindow = try makeDocument(recoveryRoot: directory), empty = newWindow.part.package.manifest
             await newWindow.openPart(destination).value
             XCTAssertTrue(newWindow.error?.contains("exactly one solid") == true)
-            XCTAssertEqual(newWindow.part.package.manifest, empty)
-            XCTAssertNil(newWindow.url)
+            XCTAssertEqual(newWindow.part.package.manifest, empty); XCTAssertNil(newWindow.url)
             await document.openPart(destination, replacing: true).value
             XCTAssertTrue(document.error?.contains("exactly one solid") == true)
-            XCTAssertEqual(document.url, destination)
-            XCTAssertEqual(document.part.package.manifest, edited)
+            XCTAssertEqual(document.url, destination); XCTAssertEqual(document.part.package.manifest, edited)
             XCTAssertTrue(document.part.bodies.first?.scene.solid === originalBody.scene.solid)
             XCTAssertEqual(document.part.package.geometry[payload.path], original.geometry[payload.path])
-            XCTAssertTrue(document.dirty)
-            XCTAssertTrue(document.canUndo)
+            XCTAssertTrue(document.dirty); XCTAssertTrue(document.canUndo)
             XCTAssertTrue(document.canRedo)
             XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent(payload.path)), aggregateBytes)
         }
@@ -6848,8 +6420,7 @@ final class PhaseThreeTests: XCTestCase {
         let bytes = try Data(contentsOf: fixtures.appendingPathComponent("Exchange/legacy-wrapped-solid.brep"))
         let legacy = try await geometry.decodeBRep(bytes)
         let imported = try await geometry.decodeBRep(bytes, requiringSingleSolid: true)
-        let legacyScene = try await geometry.scene(for: legacy)
-        let scene = try await geometry.scene(for: imported)
+        let legacyScene = try await geometry.scene(for: legacy), scene = try await geometry.scene(for: imported)
         let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         func keys(_ type: String, count: Int) -> Set<String> {
             Set((0..<count).map { ordinal in
@@ -6897,8 +6468,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(saved.mayShow(minimum: input.minimum, maximum: input.maximum, aspect: 1))
         document.editSelected()
         XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version])
-        XCTAssertEqual(document.camera.projection, .perspective)
-        XCTAssertEqual(document.camera.angles, saved.angles)
+        XCTAssertEqual(document.camera.projection, .perspective); XCTAssertEqual(document.camera.angles, saved.angles)
         XCTAssertTrue(document.camera.mayShow(minimum: input.minimum, maximum: input.maximum, aspect: 1))
         await document.previewAndAssert()
         XCTAssertEqual(document.visibleGeometry.map(\.version), [placed.version])
@@ -6906,8 +6476,7 @@ final class PhaseThreeTests: XCTestCase {
         document.showCommandInputs()
         XCTAssertTrue(document.camera.mayShow(minimum: input.minimum, maximum: input.maximum, aspect: 1))
         document.cancelEditing()
-        XCTAssertEqual(document.camera, saved)
-        XCTAssertEqual(document.part.package.manifest, original)
+        XCTAssertEqual(document.camera, saved); XCTAssertEqual(document.part.package.manifest, original)
         XCTAssertFalse(document.canUndo)
 
         document.editSelected()
@@ -6937,8 +6506,7 @@ final class PhaseThreeTests: XCTestCase {
         let key = try XCTUnwrap(mesh.edgeReferences[edge.key])
         document.beginCommand(.chamfer)
         document.selectCommandEdge(key, toggling: false)
-        XCTAssertTrue(document.picks.isEmpty)
-        XCTAssertEqual(document.viewportSubshapePicks.map(\.key), [key])
+        XCTAssertTrue(document.picks.isEmpty); XCTAssertEqual(document.viewportSubshapePicks.map(\.key), [key])
         XCTAssertTrue(document.canFitSelection)
         document.fitSelection()
         assertDistance(document.camera.center, SIMD3(30, 0, 10), accuracy: 1e-9)
@@ -6968,8 +6536,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.command?.translation[0], "1000")
         document.cancelEditing()
         XCTAssertEqual(document.camera, beforeMove, "Cancel should return to the committed view before the Move preview.")
-        XCTAssertEqual(document.selectedBody, stock.id)
-        XCTAssertEqual(document.part.package.manifest, committed)
+        XCTAssertEqual(document.selectedBody, stock.id); XCTAssertEqual(document.part.package.manifest, committed)
         XCTAssertFalse(document.canUndo)
     }
 
@@ -6999,8 +6566,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.visibleGeometry.map(\.version), [result, unrelated.version])
         XCTAssertEqual(document.previewViewportBodies.map(\.version), [result])
         XCTAssertEqual(try XCTUnwrap(document.previewViewportBodies.first).scene.properties.volume, 21_000, accuracy: 1e-6)
-        XCTAssertEqual(document.removedBodyCount, 0)
-        XCTAssertTrue(document.canFitSelection)
+        XCTAssertEqual(document.removedBodyCount, 0); XCTAssertTrue(document.canFitSelection)
         document.fitSelection()
         assertDistance(document.camera.center, SIMD3(30, 20, 5), accuracy: 1e-9)
         XCTAssertEqual(document.part.package.manifest, original)
@@ -7012,8 +6578,7 @@ final class PhaseThreeTests: XCTestCase {
         await document.waitUntilIdle()
         await previewMove()
         XCTAssertEqual(document.visibleGeometry.map(\.version), [unrelated.version])
-        XCTAssertTrue(document.previewViewportBodies.isEmpty)
-        XCTAssertFalse(document.canFitSelection)
+        XCTAssertTrue(document.previewViewportBodies.isEmpty); XCTAssertFalse(document.canFitSelection)
         document.cancelEditing()
         XCTAssertEqual(document.visibleGeometry.map(\.version), [unrelated.version])
         XCTAssertEqual(try XCTUnwrap(document.part.versions[result]).scene.properties.volume, 20_400, accuracy: 1e-6)
@@ -7040,22 +6605,18 @@ final class PhaseThreeTests: XCTestCase {
         let proposed = try XCTUnwrap(document.confirmation?.result.package.manifest)
         XCTAssertEqual(document.reviewFitView(for: cut.id), .proposed)
         document.fitReviewGeometry(for: cut.id)
-        XCTAssertEqual(document.reviewView, .proposed)
-        XCTAssertEqual(document.camera.center, SIMD3(30, 20, -4))
-        XCTAssertEqual(document.camera.projection, .perspective)
-        XCTAssertEqual(document.selectedFeature, sweep.id)
+        XCTAssertEqual(document.reviewView, .proposed); XCTAssertEqual(document.camera.center, SIMD3(30, 20, -4))
+        XCTAssertEqual(document.camera.projection, .perspective); XCTAssertEqual(document.selectedFeature, sweep.id)
         XCTAssertEqual(document.part.package.manifest, committed)
         XCTAssertEqual(document.confirmation?.result.package.manifest, proposed)
         let above = ViewportSection(axis: .z, offset: 2, keepPositive: true)
         XCTAssertEqual(document.reviewFitView(for: cut.id, section: above), .current)
         document.fitReviewGeometry(for: cut.id, section: above)
-        XCTAssertEqual(document.reviewView, .current)
-        XCTAssertEqual(document.camera.center, SIMD3(30, 20, 5))
+        XCTAssertEqual(document.reviewView, .current); XCTAssertEqual(document.camera.center, SIMD3(30, 20, 5))
         let below = ViewportSection(axis: .z, offset: -2, keepPositive: false)
         XCTAssertEqual(document.reviewFitView(for: cut.id, section: below), .proposed)
         document.fitReviewGeometry(for: cut.id, section: below)
-        XCTAssertEqual(document.reviewView, .proposed)
-        XCTAssertEqual(document.camera.center, SIMD3(30, 20, -5))
+        XCTAssertEqual(document.reviewView, .proposed); XCTAssertEqual(document.camera.center, SIMD3(30, 20, -5))
         let absent = ViewportSection(axis: .z, offset: 20, keepPositive: true)
         XCTAssertNil(document.reviewFitView(for: cut.id, section: absent))
         let clippedFraming = document.camera
@@ -7065,15 +6626,12 @@ final class PhaseThreeTests: XCTestCase {
         await document.saveAndAssert(to: copy, asCopy: true)
         let rebound = document.part.package.manifest
         XCTAssertNotEqual(rebound.documentId, committed.documentId)
-        XCTAssertEqual(rebound.features, committed.features)
-        XCTAssertTrue(document.canReturnToEditorFromReview)
+        XCTAssertEqual(rebound.features, committed.features); XCTAssertTrue(document.canReturnToEditorFromReview)
         document.returnToEditorFromReview()
-        XCTAssertNil(document.confirmation)
-        XCTAssertEqual(document.command?.direction, .reverse)
+        XCTAssertNil(document.confirmation); XCTAssertEqual(document.command?.direction, .reverse)
         XCTAssertEqual(document.camera.matrix(aspect: 1), framing)
         XCTAssertEqual(document.preview?.result.package.manifest.documentId, rebound.documentId)
-        XCTAssertTrue(document.canApplyPreview)
-        XCTAssertEqual(document.part.package.manifest, rebound)
+        XCTAssertTrue(document.canApplyPreview); XCTAssertEqual(document.part.package.manifest, rebound)
         document.applyPreview()
         XCTAssertEqual(document.confirmation?.downstreamProblems.map(\.id), [cut.id])
         document.fitReviewGeometry(for: cut.id)
@@ -7082,18 +6640,15 @@ final class PhaseThreeTests: XCTestCase {
         document.selectFeature(profile.id)
         document.toggleSuppressed()
         await document.waitUntilIdle()
-        XCTAssertFalse(document.canReturnToEditorFromReview)
-        XCTAssertFalse(document.canFitSelection)
+        XCTAssertFalse(document.canReturnToEditorFromReview); XCTAssertFalse(document.canFitSelection)
         XCTAssertEqual(document.visibleGeometry.map(\.version.featureId), [remoteSweep.id])
         XCTAssertEqual(document.reviewFitView(for: cut.id), .current)
         XCTAssertNil(document.reviewFitView(for: remoteSweep.id), "Only affected rows can focus geometry.")
         document.fitReviewGeometry(for: cut.id)
-        XCTAssertEqual(document.reviewView, .current)
-        XCTAssertEqual(document.camera.center, SIMD3(30, 20, 4))
+        XCTAssertEqual(document.reviewView, .current); XCTAssertEqual(document.camera.center, SIMD3(30, 20, 4))
         document.cancelEditing()
         XCTAssertEqual(document.camera.matrix(aspect: 1), framing)
-        XCTAssertEqual(document.part.package.manifest, rebound)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest, rebound); XCTAssertFalse(document.canUndo)
         document.toggleBodyVisibility(stock.id)
         await document.waitUntilIdle()
         document.toggleSuppressed()
@@ -7105,8 +6660,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testDownstreamReviewFitsTheProposedProfileGapWithoutCommitting() async throws {
-        let history = makeHistory()
-        let corners = [Point2(100, 15), Point2(160, 15), Point2(160, 55), Point2(100, 55)]
+        let history = makeHistory(), corners = [Point2(100, 15), Point2(160, 15), Point2(160, 55), Point2(100, 55)]
         let lines = corners.indices.map { SketchEntity(.line(corners[$0], corners[($0 + 1) % corners.count])) }
         let layout = Feature.sketch(SketchDraft(entities: [lines[1], lines[0], lines[2], lines[3]]))
         let extrusion = Feature.extrude(layout.id, distance: 8)
@@ -7136,12 +6690,10 @@ final class PhaseThreeTests: XCTestCase {
         document.setReviewView(.current)
         let before = document.camera
         document.fitReviewProfileIssue(for: extrusion.id, section: above)
-        XCTAssertEqual(document.camera, before)
-        XCTAssertEqual(document.reviewView, .current)
+        XCTAssertEqual(document.camera, before); XCTAssertEqual(document.reviewView, .current)
         document.fitReviewProfileIssue(for: extrusion.id)
         let affected: Set<String> = [lines[0].id.description, lines[2].id.description]
-        XCTAssertEqual(document.reviewView, .proposed)
-        XCTAssertEqual(document.camera.center, SIMD3(130, 35, 0))
+        XCTAssertEqual(document.reviewView, .proposed); XCTAssertEqual(document.camera.center, SIMD3(130, 35, 0))
         XCTAssertEqual(document.viewportProfileDiagnostic.sketch, layout.id)
         XCTAssertEqual(document.viewportProfileDiagnostic.curves, affected)
         XCTAssertEqual(document.viewportSketches.filter { $0.reference.profile == layout.id }.count, 3)
@@ -7161,14 +6713,12 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(document.viewportProfileDiagnostic.curves.isEmpty)
         document.fitReviewProfileIssue(for: extrusion.id)
         document.returnToEditorFromReview()
-        XCTAssertEqual(document.sketch?.draft.entities.count, 3)
-        XCTAssertEqual(document.profileIssues, affected)
+        XCTAssertEqual(document.sketch?.draft.entities.count, 3); XCTAssertEqual(document.profileIssues, affected)
         XCTAssertEqual(document.error, candidate.result.states[extrusion.id]?.message)
         XCTAssertNil(document.confirmation)
         document.cancelSketchEditing()
         XCTAssertEqual(document.part.package.manifest, committed)
-        XCTAssertTrue(document.viewportProfileDiagnostic.curves.isEmpty)
-        XCTAssertEqual(document.camera, camera)
+        XCTAssertTrue(document.viewportProfileDiagnostic.curves.isEmpty); XCTAssertEqual(document.camera, camera)
         XCTAssertFalse(document.canUndo)
     }
 
@@ -7187,24 +6737,18 @@ final class PhaseThreeTests: XCTestCase {
         await document.finishSketchAndWait()
         XCTAssertEqual(document.confirmation?.downstreamProblems.map(\.id), dependents)
         XCTAssertEqual(document.confirmation?.downstreamProblems.first?.state.title, "Failed")
-        XCTAssertNotNil(document.sketch)
-        XCTAssertFalse(document.showsSketchCanvas)
-        XCTAssertTrue(document.showsUncommittedGeometry)
-        XCTAssertTrue(document.visibleGeometry.isEmpty)
-        XCTAssertEqual(document.removedBodyCount, 1)
-        XCTAssertNil(document.legacyViewportScene)
+        XCTAssertNotNil(document.sketch); XCTAssertFalse(document.showsSketchCanvas)
+        XCTAssertTrue(document.showsUncommittedGeometry); XCTAssertTrue(document.visibleGeometry.isEmpty)
+        XCTAssertEqual(document.removedBodyCount, 1); XCTAssertNil(document.legacyViewportScene)
         XCTAssertFalse(document.canPickInViewport)
         document.setReviewView(.current)
-        XCTAssertFalse(document.showsUncommittedGeometry)
-        XCTAssertEqual(document.removedBodyCount, 0)
+        XCTAssertFalse(document.showsUncommittedGeometry); XCTAssertEqual(document.removedBodyCount, 0)
         XCTAssertEqual(document.visibleGeometry.map(\.version), [body.version])
         let draft = try XCTUnwrap(document.sketch?.draft)
         XCTAssertTrue(document.canReturnToEditorFromReview)
         document.returnToEditorFromReview()
-        XCTAssertNil(document.confirmation)
-        XCTAssertTrue(document.showsSketchCanvas)
-        XCTAssertEqual(document.sketch?.draft, draft)
-        XCTAssertEqual(document.part.package.manifest, original)
+        XCTAssertNil(document.confirmation); XCTAssertTrue(document.showsSketchCanvas)
+        XCTAssertEqual(document.sketch?.draft, draft); XCTAssertEqual(document.part.package.manifest, original)
         document.undo()
         XCTAssertEqual(document.sketch?.draft.entities.count, 4)
         document.redo()
@@ -7212,8 +6756,7 @@ final class PhaseThreeTests: XCTestCase {
         await document.finishSketchAndWait()
         XCTAssertEqual(document.confirmation?.downstreamProblems.map(\.id), dependents)
         document.cancelEditing()
-        XCTAssertEqual(document.part.package.manifest, original)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest, original); XCTAssertFalse(document.canUndo)
         document.toggleSuppressed()
         await document.waitUntilIdle()
         let suppressed = try XCTUnwrap(document.confirmation)
@@ -7234,10 +6777,8 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.confirmation?.result.package.manifest.documentId, committed.manifest.documentId)
         XCTAssertEqual(document.visibleGeometry.map(\.version), [body.version])
         document.keepChange()
-        XCTAssertNil(document.confirmation)
-        XCTAssertNil(document.part.states[profile.id])
-        XCTAssertTrue(document.visibleGeometry.isEmpty)
-        XCTAssertTrue(document.dirty)
+        XCTAssertNil(document.confirmation); XCTAssertNil(document.part.states[profile.id])
+        XCTAssertTrue(document.visibleGeometry.isEmpty); XCTAssertTrue(document.dirty)
         XCTAssertTrue(document.canUndo)
         document.undo()
         XCTAssertEqual(document.part.package.manifest.features, original.features)
@@ -7250,8 +6791,7 @@ final class PhaseThreeTests: XCTestCase {
         let legacy = RigidTransform(rotation: SIMD3(0, .pi / 2, 0), translation: SIMD3(1, 2, 3))
         let oldData = try encoder.encode(legacy)
         let oldWire = try XCTUnwrap(JSONSerialization.jsonObject(with: oldData) as? [String: Any])
-        XCTAssertNil(oldWire["pivot"])
-        XCTAssertEqual(try decoder.decode(RigidTransform.self, from: oldData), legacy)
+        XCTAssertNil(oldWire["pivot"]); XCTAssertEqual(try decoder.decode(RigidTransform.self, from: oldData), legacy)
         let alignedData = try encoder.encode(RigidTransform(faceAlignment: .init()))
         let alignedWire = try XCTUnwrap(JSONSerialization.jsonObject(with: alignedData) as? [String: Any])
         func decode(_ pivot: Any, with base: [String: Any] = oldWire) throws -> RigidTransform {
@@ -7302,8 +6842,7 @@ final class PhaseThreeTests: XCTestCase {
             guard case .transform(let transform) = stored.parameters else { return XCTFail("Expected a saved move.") }
             XCTAssertEqual(transform.pivot, .custom(pivot))
             XCTAssertEqual(stored.expressions, try capturedTestExpressions(expressions, in: part.package.manifest))
-            let placed = try XCTUnwrap(part.versions[version])
-            let pose = try XCTUnwrap(part.resolvedAxisMoves[move.id])
+            let placed = try XCTUnwrap(part.versions[version]), pose = try XCTUnwrap(part.resolvedAxisMoves[move.id])
             XCTAssertEqual(pose.pivot, pivot)
             assertDistance(pose.rotation.act(pivot) + pose.translation, pivot + translation, accuracy: 1e-8)
             for axis in [SIMD3<Double>(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)] {
@@ -7349,8 +6888,7 @@ final class PhaseThreeTests: XCTestCase {
         let offset = SIMD3<Double>(3, -7, 2)
         let move = try await add(.transform(.init(rotation: SIMD3(.pi / 2, 0, 0), translation: offset, pivot: .bodyCentroid)),
                                  inputs: [.target(stock.version)], to: history)
-        let version = BodyVersion(stock.id, move.id)
-        let moved = try XCTUnwrap(history.current.versions[version])
+        let version = BodyVersion(stock.id, move.id), moved = try XCTUnwrap(history.current.versions[version])
         let frame = try await service.frame(of: key, on: moved.scene.solid)
         let attached = try await add(.sketch(.init(frame: frame, draft: try .rectangle(.zero, Point2(2, 1)))),
                                      inputs: [.face(version, key)], to: history)
@@ -7387,8 +6925,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testBodyScaleKeepsImportedCylinderAnalyticAndMapped() async throws {
-        let service = geometry, history = makeHistory(geometry: service)
-        let center = Point2(12, -2)
+        let service = geometry, history = makeHistory(geometry: service), center = Point2(12, -2)
         let source = try await service.extrude(try .circle(center: center, radius: 4), frame: SketchFrame(.xy),
                                                start: 3, distance: 10)
         let rgba = [0.2, 0.4, 0.8, 1.0]
@@ -7399,8 +6936,7 @@ final class PhaseThreeTests: XCTestCase {
         let rim = try XCTUnwrap(original.scene.mesh.circularEdges.first {
             abs(original.scene.mesh.worldPoint($0.center).z - 13) < 1e-7
         })
-        let rimKey = try XCTUnwrap(original.scene.mesh.edgeReferences[rim.key])
-        let pivot = SIMD3<Double>(2, 3, -4)
+        let rimKey = try XCTUnwrap(original.scene.mesh.edgeReferences[rim.key]), pivot = SIMD3<Double>(2, 3, -4)
         let pivotX = try DocumentParameter(name: "scale_pivot_x", kind: .length, formula: .init("2 mm", unit: .mm))
         try await setParameters([pivotX], in: history)
         let expression = FeatureExpression(field: .pivot(0), formula: try .init("scale_pivot_x", unit: .mm))
@@ -7413,8 +6949,7 @@ final class PhaseThreeTests: XCTestCase {
             XCTAssertEqual(part.active, [input.bodyId: version])
             XCTAssertEqual(part.resolvedBodyScalePivots[scale.id], SIMD3(x, 3, -4))
             let record = try XCTUnwrap(part.package.manifest.bodies.first)
-            XCTAssertEqual(record.id, original.id)
-            XCTAssertEqual(record.name, "Cylinder")
+            XCTAssertEqual(record.id, original.id); XCTAssertEqual(record.name, "Cylinder")
             XCTAssertEqual(record.appearance, .steel)
             let scaled = try XCTUnwrap(part.versions[version])
             XCTAssertEqual(scaled.rgba, rgba)
@@ -7469,8 +7004,7 @@ final class PhaseThreeTests: XCTestCase {
             assertDistance(try XCTUnwrap(part.resolvedBodyScalePivots[scale.id]), pivot, accuracy: 1e-8)
             XCTAssertNil(part.historyPrefix(before: scale.id)?.resolvedBodyScalePivots[scale.id])
             XCTAssertEqual(part.historyPrefix(before: sketch.id)?.resolvedBodyScalePivots[scale.id], part.resolvedBodyScalePivots[scale.id])
-            let half = scaleFactor * SIMD3(6.0, 3.5, height / 2)
-            let scaled = try XCTUnwrap(part.versions[version])
+            let half = scaleFactor * SIMD3(6.0, 3.5, height / 2), scaled = try XCTUnwrap(part.versions[version])
             assertSolid(scaled.scene.properties, volume: 84 * height * pow(scaleFactor, 3), min: pivot - half, max: pivot + half)
             let support = try XCTUnwrap(part.sketches[sketch.id]).supportFrame
             XCTAssertEqual(support.origin.z, pivot.z + half.z, accuracy: 1e-8)
@@ -7504,8 +7038,7 @@ final class PhaseThreeTests: XCTestCase {
         let scale = Feature(.bodyScale(try .init(factor: 2)), inputs: [.target(stock.version)])
         let version = BodyVersion(stock.id, scale.id)
         let result = try await history.prepareInsertion(scale, before: fillet.id, continuingBody: true)
-        XCTAssertEqual(result.insertionContinuation, fillet.id)
-        XCTAssertTrue(result.downstreamProblems.isEmpty)
+        XCTAssertEqual(result.insertionContinuation, fillet.id); XCTAssertTrue(result.downstreamProblems.isEmpty)
         assertValid(result.result, scale.id, fillet.id)
         let scaled = try XCTUnwrap(result.result.versions[version])
         assertSolid(scaled.scene.properties, volume: 6912, min: .zero, max: SIMD3(24, 36, 8))
@@ -7515,8 +7048,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(result.result.active, [stock.id: active])
         try history.commit(result)
 
-        let before = history.current.package.manifest
-        let handle = try firstBody(in: history).scene.solid
+        let before = history.current.package.manifest, handle = try firstBody(in: history).scene.solid
         let oversized = Feature(.bodyScale(try .init(factor: 100_000)), inputs: [.target(active)])
         do {
             try await append(oversized, to: history)
@@ -7525,9 +7057,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(history.current.package.manifest, before)
         XCTAssertTrue(try firstBody(in: history).scene.solid === handle)
         let invalidFactors: [Double] = [0, -1, 1, .infinity, .nan]
-        for factor in invalidFactors {
-            XCTAssertThrowsError(try BodyScaleParameters(factor: factor))
-        }
+        for factor in invalidFactors { XCTAssertThrowsError(try BodyScaleParameters(factor: factor)) }
         XCTAssertThrowsError(try BodyScaleParameters(factor: 2, pivot: .custom(SIMD3(100_001, 0, 0))))
     }
 
@@ -7595,8 +7125,7 @@ final class PhaseThreeTests: XCTestCase {
             XCTAssertEqual(Set(alignRecord.expressions.map(\.field)), [.alignmentGap, .alignmentTwist])
             guard case .transform(let transform) = alignRecord.parameters,
                   let saved = transform.faceAlignment else { return XCTFail("Expected a saved face alignment.") }
-            XCTAssertEqual(saved.gap, gap, accuracy: 1e-10)
-            XCTAssertEqual(saved.twist, twist, accuracy: 1e-10)
+            XCTAssertEqual(saved.gap, gap, accuracy: 1e-10); XCTAssertEqual(saved.twist, twist, accuracy: 1e-10)
             let pose = try XCTUnwrap(part.resolvedFaceMoves[alignment.id])
             let predictedFixedCenter = tilt(fixedTrimCentroid) + fixedTranslation
             let predictedMovingCenter = predictedFixedCenter + gap * fixedNormal
@@ -7753,8 +7282,7 @@ final class PhaseThreeTests: XCTestCase {
             guard case .transform(let transform) = saved.parameters, let values = transform.faceAlignment else {
                 return XCTFail("Expected persisted circular edge placement.")
             }
-            XCTAssertEqual(values.referenceKind, .circularEdge)
-            XCTAssertEqual(values.gap, offset, accuracy: 1e-10)
+            XCTAssertEqual(values.referenceKind, .circularEdge); XCTAssertEqual(values.gap, offset, accuracy: 1e-10)
             XCTAssertEqual(values.twist, twist, accuracy: 1e-10)
             let result = try XCTUnwrap(part.versions[placedVersion])
             let fixedResult = try XCTUnwrap(part.versions[fixed.version])
@@ -7786,8 +7314,7 @@ final class PhaseThreeTests: XCTestCase {
             guideHistory.open(history.current)
             // The committed far cap is at Z27. An opposed preview at Z−2 leaves this +Z extrusion without an end face.
             let start = try Feature.rectSketch(Point2(5, 3), Point2(7, 5), offset: 26)
-            let capLimited = Feature.extrude(start.id, distance: 1, extent: .toFace,
-                                             extraInputs: [.face(placedVersion, farCap)])
+            let capLimited = Feature.extrude(start.id, distance: 1, extent: .toFace, extraInputs: [.face(placedVersion, farCap)])
             try await append([start, capLimited], to: guideHistory)
             let guideDocument = try await openDocument(copyOf: guideHistory.current.package, geometry: service)
             defer { guideDocument.cancelOperations() }
@@ -7820,26 +7347,17 @@ final class PhaseThreeTests: XCTestCase {
             XCTAssertFalse(guideDocument.isPickingAlignmentReference(.fixed))
             try checkGuides(at: committedCenter, pointing: fixedNormal)
 
-            await guideDocument.previewCommand {
-                $0.alignmentNormalRelation = .opposed
-                $0.alignmentGap = "-4 mm"
-            }
+            await guideDocument.previewCommand { $0.alignmentNormalRelation = .opposed; $0.alignmentGap = "-4 mm" }
             XCTAssertTrue(guideDocument.canApplyPreview, guideDocument.error ?? "")
             let proposedCenter = fixedCenter - 4 * fixedNormal
             try checkGuides(at: proposedCenter, pointing: -fixedNormal)
 
-            await guideDocument.previewCommand {
-                $0.alignmentNormalRelation = .same
-                $0.alignmentGap = "100001 mm"
-            }
+            await guideDocument.previewCommand { $0.alignmentNormalRelation = .same; $0.alignmentGap = "100001 mm" }
             XCTAssertEqual(guideDocument.inputIssue?.fields, [.alignmentGap])
             XCTAssertFalse(guideDocument.canApplyPreview)
             try checkGuides(at: proposedCenter, pointing: -fixedNormal)
 
-            await guideDocument.previewCommand {
-                $0.alignmentNormalRelation = .opposed
-                $0.alignmentGap = "-4 mm"
-            }
+            await guideDocument.previewCommand { $0.alignmentNormalRelation = .opposed; $0.alignmentGap = "-4 mm" }
             guideDocument.applyPreview()
             XCTAssertTrue(try XCTUnwrap(guideDocument.confirmation).downstreamProblems.contains { $0.id == capLimited.id })
             try checkGuides(at: proposedCenter, pointing: -fixedNormal)
@@ -7887,12 +7405,10 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(blocked.result.blockingReference(for: alignment.id)?.featureID, fixedPose.id)
         XCTAssertEqual(blocked.result.states[support.id]?.title, "Blocked")
 
-        let directory = try temporaryFolder()
-        let file = directory.appendingPathComponent("Hidden Fixture Rim.maccad")
+        let directory = try temporaryFolder(), file = directory.appendingPathComponent("Hidden Fixture Rim.maccad")
         _ = try await NativePackage.save(blocked.result.package, to: file)
         let document = try await openDocument(at: file)
-        XCTAssertTrue(document.visibleGeometry.isEmpty)
-        XCTAssertEqual(document.part.active[fixed.id], laterFixed)
+        XCTAssertTrue(document.visibleGeometry.isEmpty); XCTAssertEqual(document.part.active[fixed.id], laterFixed)
         document.editFeature(alignment.id)
         XCTAssertEqual(document.inputIssue?.fields, [.support])
         XCTAssertTrue(document.isPickingAlignmentReference(.fixed))
@@ -7949,8 +7465,7 @@ final class PhaseThreeTests: XCTestCase {
         let anotherShaft = try XCTUnwrap(copies.last)
         let document = try await openDocument(copyOf: history.current.package, geometry: service)
         defer { document.cancelOperations() }
-        let before = document.part
-        let baseline = before.package.manifest
+        let before = document.part, baseline = before.package.manifest
 
         document.selectCurrent(nil)
         XCTAssertTrue(document.focusedBodies.isEmpty)
@@ -7983,22 +7498,19 @@ final class PhaseThreeTests: XCTestCase {
         document.selectFeature(pattern.id)
         XCTAssertEqual(Set(document.focusedBodies.map(\.id)), Set(copies.map(\.id)))
         document.beginAlignment(.circularEdges)
-        XCTAssertEqual(document.command?.transformMode, .circularEdges)
-        XCTAssertNil(document.command?.target)
+        XCTAssertEqual(document.command?.transformMode, .circularEdges); XCTAssertNil(document.command?.target)
         document.cancelCommand()
 
         document.selectBody(block.id)
         await document.beginCommandAndWait(.transform)
-        let move = try XCTUnwrap(document.command?.id)
-        let movedVersion = BodyVersion(block.id, move)
+        let move = try XCTUnwrap(document.command?.id), movedVersion = BodyVersion(block.id, move)
         let shift = SIMD3<Double>(5, 0, 0)
         func checkMoved(_ part: PartEvaluation, file: StaticString = #filePath, line: UInt = #line) throws {
             let record = try XCTUnwrap(part.package.manifest.features.first { $0.id == move }, file: file, line: line)
             XCTAssertEqual(record.inputs, [.target(block.version)], file: file, line: line)
             XCTAssertEqual(part.active[block.id], movedVersion, file: file, line: line)
             let moved = try XCTUnwrap(part.versions[movedVersion], file: file, line: line)
-            assertDistance(moved.scene.properties.minimum, block.scene.properties.minimum + shift, accuracy: 1e-8, file: file, line: line)
-            assertDistance(moved.scene.properties.maximum, block.scene.properties.maximum + shift, accuracy: 1e-8, file: file, line: line)
+            assertBoundsDistance(moved.scene.properties, min: block.scene.properties.minimum + shift, max: block.scene.properties.maximum + shift, accuracy: 1e-8, file: file, line: line)
             for shaft in [cylinder] + copies {
                 XCTAssertEqual(part.active[shaft.id], shaft.version, file: file, line: line)
                 let original = try XCTUnwrap(before.versions[shaft.version], file: file, line: line)
@@ -8012,8 +7524,7 @@ final class PhaseThreeTests: XCTestCase {
         try checkMoved(originalPreview)
         document.setTransformMode(.circularEdges)
         await document.waitUntilIdle()
-        XCTAssertEqual(document.command?.target, block.version)
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.command?.target, block.version); XCTAssertFalse(document.canApplyPreview)
         XCTAssertTrue(document.preview?.result.versions[movedVersion]?.scene.solid === originalPreview.versions[movedVersion]?.scene.solid)
 
         document.setTransformMode(.axes)
@@ -8071,8 +7582,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(try parameters(in: document.part.package.manifest), original)
         document.applyPreview()
         XCTAssertEqual(try parameters(in: document.part.package.manifest), expected)
-        XCTAssertEqual(document.part.bodies.first?.id, stock.id)
-        XCTAssertEqual(document.unit, .m)
+        XCTAssertEqual(document.part.bodies.first?.id, stock.id); XCTAssertEqual(document.unit, .m)
         await document.saveAndAssert(to: url)
         let reopened = try await NativePackage.open(url)
         XCTAssertEqual(reopened.manifest.displayLengthUnit, .m)
@@ -8125,8 +7635,7 @@ final class PhaseThreeTests: XCTestCase {
         guard case .hole(let drilled) = try command.feature(unit: unit).parameters,
               case .rectangular(let pattern) = drilled.pattern else { return XCTFail("Expected a patterned hole.") }
         XCTAssertEqual(drilled.diameter.bitPattern, (original.diameter + 0.1).bitPattern)
-        XCTAssertEqual(drilled.center, original.center)
-        XCTAssertEqual(drilled.depth, original.depth)
+        XCTAssertEqual(drilled.center, original.center); XCTAssertEqual(drilled.depth, original.depth)
         XCTAssertEqual(drilled.entrance, original.entrance)
         XCTAssertEqual(pattern.columnSpacing.bitPattern, (-15.000499 + 1).bitPattern)
         command.columnSpacing = "-14 mm"
@@ -8159,11 +7668,9 @@ final class PhaseThreeTests: XCTestCase {
         let original = 9.123456789, bounds = 1...10.0
         var drag = DimensionDrag(value: original)
         func move(_ detents: Double, _ modifiers: NSEvent.ModifierFlags) -> Double? {
-            drag.update(distance: detents * DimensionDrag.detent, step: 1, bounds: bounds,
-                        integral: false, modifiers: modifiers)
+            drag.update(distance: detents * DimensionDrag.detent, step: 1, bounds: bounds, integral: false, modifiers: modifiers)
         }
-        XCTAssertEqual(move(1, [.option]), original + 0.1)
-        XCTAssertEqual(move(2, [.shift]), 10)
+        XCTAssertEqual(move(1, [.option]), original + 0.1); XCTAssertEqual(move(2, [.shift]), 10)
         XCTAssertEqual(move(1, [.shift]), original + 0.1)
         XCTAssertEqual(try XCTUnwrap(move(0, [.option])).bitPattern, original.bitPattern)
     }
@@ -8172,8 +7679,7 @@ final class PhaseThreeTests: XCTestCase {
         for direction in [-1.0, 1.0] {
             let history = makeHistory()
             let sketch = try await add(Feature.rectSketch(.zero, Point2(60, 40)), to: history)
-            let initialDegrees = direction * 28
-            let initialAngle = initialDegrees * .pi / 180
+            let initialDegrees = direction * 28, initialAngle = initialDegrees * .pi / 180
             try await setParameters([DocumentParameter(name: "wall_angle", kind: .angle,
                                                         formula: .init("\(Int(initialDegrees)) deg", unit: .mm))], in: history)
             let expression = try ParameterFormula("wall_angle", unit: .mm)
@@ -8181,8 +7687,7 @@ final class PhaseThreeTests: XCTestCase {
                                         name: "Tapered Blank", expressions: [.init(field: .extrudeDraftAngle, formula: expression)], to: history)
             let document = try await openDocument(copyOf: history.current.package)
             defer { document.cancelOperations() }
-            let original = document.part.package.manifest
-            let stock = try document.firstBody()
+            let original = document.part.package.manifest, stock = try document.firstBody()
             document.editFeature(feature.id)
             let command = try XCTUnwrap(document.command)
             let input = try XCTUnwrap(document.numericInput(.extrudeDraftAngle, for: command))
@@ -8220,9 +7725,11 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+}
+
+final class PhaseThreeTests: XCTestCase {
     @MainActor func testLinkedSolidScrubKeepsOneAdjustmentAndReplaysThroughReopen() async throws {
-        let history = makeHistory()
-        let profile = try await add(Feature.rectSketch(.zero, Point2(20, 10)), to: history)
+        let history = makeHistory(), profile = try await add(Feature.rectSketch(.zero, Point2(20, 10)), to: history)
         func height(_ text: String) throws -> DocumentParameter {
             try .init(name: "nominal_height", kind: .length, formula: .init(text, unit: .mm))
         }
@@ -8232,8 +7739,7 @@ final class PhaseThreeTests: XCTestCase {
         let extrusion = try await add(Feature.extrude(profile.id, distance: 18,
                                                      expressions: [.init(field: .amount, formula: source)]), to: history)
         let document = try await openDocument(copyOf: history.current.package)
-        let original = document.part.package.manifest
-        let body = try document.firstBody()
+        let original = document.part.package.manifest, body = try document.firstBody()
         XCTAssertEqual(document.unit, .mm)
         document.editFeature(extrusion.id)
         let command = try XCTUnwrap(document.command)
@@ -8260,14 +7766,12 @@ final class PhaseThreeTests: XCTestCase {
 
         await scrub(21, gesture: gesture)
         await scrub(0, gesture: gesture)
-        XCTAssertEqual(document.inputIssue?.fields, [.amount])
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.amount]); XCTAssertFalse(document.canApplyPreview)
         XCTAssertEqual(try document.firstPreviewBody().scene.properties.maximum.z, 21, accuracy: 1e-7)
         document.applyPreview()
         XCTAssertEqual(document.part.package.manifest, original)
         document.cancelCommand()
-        XCTAssertNil(document.preview)
-        XCTAssertNil(document.command)
+        XCTAssertNil(document.preview); XCTAssertNil(document.command)
         XCTAssertEqual(document.part.package.manifest, original)
 
         document.editFeature(extrusion.id)
@@ -8295,8 +7799,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(reopened.canApplyParameterPreview(edited), reopened.error ?? "")
         reopened.applyParameterPreview(edited)
         let replayed = try reopened.firstBody()
-        XCTAssertEqual(replayed.id, body.id)
-        XCTAssertEqual(replayed.scene.properties.maximum.z, 23, accuracy: 1e-7)
+        XCTAssertEqual(replayed.id, body.id); XCTAssertEqual(replayed.scene.properties.maximum.z, 23, accuracy: 1e-7)
         XCTAssertEqual(reopened.part.package.manifest.features.first { $0.id == extrusion.id }?.expressions,
                        try capturedTestExpressions([.init(field: .amount, formula: adjusted)], in: reopened.part.package.manifest))
     }
@@ -8356,8 +7859,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testApplyingAnUnchangedModelPreviewPreservesTheRevisionAndRedo() async throws {
-        let history = makeHistory()
-        let profile = try await add(Feature.rectSketch(.zero, Point2(20, 10)), to: history)
+        let history = makeHistory(), profile = try await add(Feature.rectSketch(.zero, Point2(20, 10)), to: history)
         let nominal = try DocumentParameter(name: "plate_height", kind: .length, formula: .init("8 mm", unit: .mm))
         try await setParameters([nominal], in: history)
         let expression = try FeatureExpression(field: .amount, formula: .init("plate_height", unit: .mm))
@@ -8365,16 +7867,12 @@ final class PhaseThreeTests: XCTestCase {
                                       to: history)
         let document = try await saveAndOpenDocument(history, named: "Unchanged Preview.maccad")
         defer { document.cancelOperations() }
-        let original = document.part.package.manifest
-        let originalBody = try document.firstBody()
+        let original = document.part.package.manifest, originalBody = try document.firstBody()
 
         document.editFeature(extrusion.id)
-        await document.previewAndAssert()
-        document.applyPreview()
-        XCTAssertNil(document.command)
-        XCTAssertEqual(document.selectedFeature, extrusion.id)
-        XCTAssertEqual(document.part.package.manifest.revision, original.revision)
-        XCTAssertFalse(document.dirty)
+        await document.applyAndWait()
+        XCTAssertNil(document.command); XCTAssertEqual(document.selectedFeature, extrusion.id)
+        XCTAssertEqual(document.part.package.manifest.revision, original.revision); XCTAssertFalse(document.dirty)
         XCTAssertFalse(document.canUndo)
         XCTAssertTrue(try document.firstBody().scene.solid === originalBody.scene.solid)
 
@@ -8388,8 +7886,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(try document.firstBody().scene.properties.maximum.z, 11, accuracy: 1e-7)
         document.undo()
         let afterUndo = document.part.package.manifest
-        XCTAssertTrue(document.canRedo)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertTrue(document.canRedo); XCTAssertFalse(document.canUndo)
 
         document.editFeature(extrusion.id)
         let gesture = UUID()
@@ -8398,13 +7895,10 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(try document.firstPreviewBody().scene.properties.maximum.z, 9, accuracy: 1e-7)
         document.scrubCommand(input, to: 8, gesture: gesture)
         await document.waitUntilIdle()
-        XCTAssertTrue(document.canApplyPreview)
-        XCTAssertEqual(document.preview?.result.package.manifest, afterUndo)
+        XCTAssertTrue(document.canApplyPreview); XCTAssertEqual(document.preview?.result.package.manifest, afterUndo)
         document.applyPreview()
-        XCTAssertNil(document.command)
-        XCTAssertEqual(document.part.package.manifest.revision, afterUndo.revision)
-        XCTAssertFalse(document.canUndo)
-        XCTAssertTrue(document.canRedo)
+        XCTAssertNil(document.command); XCTAssertEqual(document.part.package.manifest.revision, afterUndo.revision)
+        XCTAssertFalse(document.canUndo); XCTAssertTrue(document.canRedo)
         document.redo()
         XCTAssertEqual(document.part.package.manifest.revision, afterUndo.revision + 1)
         XCTAssertEqual(try document.firstBody().scene.properties.maximum.z, 11, accuracy: 1e-7)
@@ -8439,8 +7933,7 @@ final class PhaseThreeTests: XCTestCase {
         document.changeCommand(livePreview: true) { $0.amount = "9" }
         await fulfillment(of: [entered], timeout: 4)
         for amount in ["10", "11", "12"] { document.changeCommand(livePreview: true) { $0.amount = amount } }
-        XCTAssertTrue(document.isPreviewing)
-        XCTAssertEqual(document.command?.amount, "12")
+        XCTAssertTrue(document.isPreviewing); XCTAssertEqual(document.command?.amount, "12")
         XCTAssertFalse(document.canApplyPreview)
         XCTAssertEqual(try XCTUnwrap(document.preview?.result.bodies.first).scene.properties.maximum.z, 8, accuracy: 1e-6)
         document.applyPreview()
@@ -8460,8 +7953,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.inputIssue?.fields, [.amount])
         XCTAssertEqual(try XCTUnwrap(document.preview?.result.bodies.first).scene.properties.maximum.z, 12, accuracy: 1e-6)
         XCTAssertEqual(calls.withLock { $0 }, 6, "Invalid input must be rejected before scheduling an OCCT job.")
-        XCTAssertNotNil(document.error)
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertNotNil(document.error); XCTAssertFalse(document.canApplyPreview)
         document.applyPreview()
         XCTAssertEqual(document.part.package.manifest, committed)
         document.changeCommand(livePreview: true) { $0.amount = "13" }
@@ -8472,8 +7964,7 @@ final class PhaseThreeTests: XCTestCase {
         resume.signal()
         await document.waitUntilIdle()
         XCTAssertEqual(calls.withLock { $0 }, 9, "Returning to the in-flight depth should use just one sweep, property query and mesh.")
-        XCTAssertTrue(document.canApplyPreview)
-        XCTAssertNil(document.inputIssue)
+        XCTAssertTrue(document.canApplyPreview); XCTAssertNil(document.inputIssue)
         document.applyPreview()
         XCTAssertEqual(document.part.package.manifest.revision, committed.revision + 1)
         XCTAssertEqual(try firstBody(in: document.part).scene.properties.maximum.z, 13, accuracy: 1e-6)
@@ -8515,8 +8006,7 @@ final class PhaseThreeTests: XCTestCase {
         document.changeCommand(livePreview: true) { $0.translation[0] = "6 mm" }
         await fulfillment(of: [entered], timeout: 4)
         document.changeCommand(livePreview: true) { $0.translation[0] = "99999 mm" }
-        XCTAssertTrue(document.isPreviewing)
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.isPreviewing); XCTAssertFalse(document.canApplyPreview)
         release.signal()
         await fulfillment(of: [latestEntered], timeout: 4)
         let transient = try document.firstPreviewBody()
@@ -8571,8 +8061,7 @@ final class PhaseThreeTests: XCTestCase {
         document.changeCommand(livePreview: true) { $0.translation[0] = "90" }
         await fulfillment(of: [entered], timeout: 4)
         document.cancelEditing()
-        XCTAssertFalse(document.editing)
-        XCTAssertNil(document.preview)
+        XCTAssertFalse(document.editing); XCTAssertNil(document.preview)
         XCTAssertTrue(service.isWorkerBusy)
         document.beginCommand(.transform)
         document.changeCommand(livePreview: true) { $0.translation[0] = "7" }
@@ -8610,8 +8099,7 @@ final class PhaseThreeTests: XCTestCase {
             XCTFail("The injected pre-replacement error must propagate.")
         } catch let error as POSIXError { XCTAssertEqual(error.code, .ENOSPC) }
         let preserved = try await NativePackage.load(file)
-        XCTAssertEqual(preserved.generation, observed)
-        XCTAssertEqual(preserved.package.manifest, initial.manifest)
+        XCTAssertEqual(preserved.generation, observed); XCTAssertEqual(preserved.package.manifest, initial.manifest)
         let allocated = try FileHandle(forWritingTo: file.appendingPathComponent("manifest.json"))
         try allocated.truncate(atOffset: 32 * 1024 * 1024 + 1)
         try allocated.close()
@@ -8664,13 +8152,11 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(try history.setBodyAppearance(.copper, for: [stock.id, copy.id]))
         try await editFeature(extrusion.id, in: history) { $0.parameters = .extrude(.init(distance: 9)) }
         let replayed = try await roundTrip(history)
-        XCTAssertEqual(density(stock.id, in: replayed), 2700)
-        XCTAssertEqual(density(copy.id, in: replayed), 7800)
+        XCTAssertEqual(density(stock.id, in: replayed), 2700); XCTAssertEqual(density(copy.id, in: replayed), 7800)
     }
 
     func testBodyDensityRejectsInvalidRecords() throws {
-        let record = BodyRecord(id: CADID(), name: "Stock")
-        let encoder = JSONEncoder()
+        let record = BodyRecord(id: CADID(), name: "Stock"), encoder = JSONEncoder()
         var wire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(record)) as? [String: Any])
         for invalid in [0, -1, NSNull(), true, "2700"] as [Any] {
             wire["densityKgM3"] = invalid
@@ -8681,8 +8167,7 @@ final class PhaseThreeTests: XCTestCase {
 
     func testBodyAppearanceWireIsOptionalAndStrict() throws {
         let record = BodyRecord(id: CADID(), name: "Stock", visible: false)
-        let encoder = JSONEncoder(), decoder = JSONDecoder()
-        let oldData = try encoder.encode(record)
+        let encoder = JSONEncoder(), decoder = JSONDecoder(), oldData = try encoder.encode(record)
         let oldWire = try XCTUnwrap(JSONSerialization.jsonObject(with: oldData) as? [String: Any])
         XCTAssertEqual(Set(oldWire.keys), ["id", "name", "visible"])
         XCTAssertEqual(try decoder.decode(BodyRecord.self, from: oldData), record)
@@ -8701,8 +8186,7 @@ final class PhaseThreeTests: XCTestCase {
         }
         XCTAssertThrowsError(try BodyFinish(hex: "#ff0080", metallic: 0, roughness: 1, grainScale: 2))
         XCTAssertThrowsError(try BodyFinish(hex: "#ff0080", metallic: 0, roughness: 1, texture: .turned, grainScale: 0))
-        XCTAssertEqual(finish.hex, "#FF0080")
-        XCTAssertEqual(finish.rgb, SIMD3<Float>(1, 0, 128.0 / 255))
+        XCTAssertEqual(finish.hex, "#FF0080"); XCTAssertEqual(finish.rgb, SIMD3<Float>(1, 0, 128.0 / 255))
         XCTAssertThrowsError(try BodyFinish(hex: "#FF0080", metallic: .nan, roughness: 1))
         for invalid in ["chrome", "Steel", "custom", 2, NSNull(),
                         ["hex": "#12345g", "metallic": 1, "roughness": 0.1],
@@ -8718,11 +8202,9 @@ final class PhaseThreeTests: XCTestCase {
 
     @MainActor func testBodyAppearanceHistoryReusesGeometryAndSurvivesReplay() async throws {
         let (history, stock, extrusion) = try await makeStockHistory(thickness: 8)
-        let color = [0.2, 0.4, 0.8, 1.0]
-        let box = try await geometry.box(width: 4, depth: 6, height: 10)
+        let color = [0.2, 0.4, 0.8, 1.0], box = try await geometry.box(width: 4, depth: 6, height: 10)
         let (importedVersion, _) = try await addImportedBody(box, name: "Colored Import", rgba: color, to: history)
-        let before = history.current
-        let revision = before.package.manifest.revision
+        let before = history.current, revision = before.package.manifest.revision
         let originalStock = try XCTUnwrap(before.versions[stock.version])
         let originalImport = try XCTUnwrap(before.versions[importedVersion])
         func appearance(of id: CADID, in evaluation: PartEvaluation) -> BodyAppearancePreset? {
@@ -8787,16 +8269,13 @@ final class PhaseThreeTests: XCTestCase {
         document.selectBody(second.id)
         let generation = document.viewportGeneration
         document.isolateSelection()
-        XCTAssertTrue(document.showsBodyIsolation)
-        XCTAssertNotEqual(document.viewportGeneration, generation)
+        XCTAssertTrue(document.showsBodyIsolation); XCTAssertNotEqual(document.viewportGeneration, generation)
         XCTAssertEqual(document.visibleGeometry.map(\.id), [second.id])
         XCTAssertGreaterThan(document.camera.center.x, 40)
-        XCTAssertEqual(document.part.package.manifest.bodies, records)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest.bodies, records); XCTAssertFalse(document.canUndo)
         let edge = try XCTUnwrap(body.scene.mesh.edgeReferences.values.first)
         document.selectCurrent(.init(kind: .edge, version: body.version, key: edge))
-        XCTAssertTrue(document.picks.isEmpty)
-        XCTAssertEqual(document.selectedBody, second.id)
+        XCTAssertTrue(document.picks.isEmpty); XCTAssertEqual(document.selectedBody, second.id)
         document.chooseExport(.step)
         let scope = try XCTUnwrap(document.exportRequest?.scope)
         XCTAssertEqual(Set(scope.visible.map(\.name)), ["Local", "Distant"])
@@ -8806,21 +8285,18 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(document.showsBodyIsolation)
         XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), [first.id, second.id])
         document.cancelEditing()
-        XCTAssertTrue(document.showsBodyIsolation)
-        XCTAssertEqual(document.visibleGeometry.map(\.id), [second.id])
+        XCTAssertTrue(document.showsBodyIsolation); XCTAssertEqual(document.visibleGeometry.map(\.id), [second.id])
         document.selectBody(first.id)
         document.isolateSelection()
         XCTAssertEqual(document.visibleGeometry.map(\.id), [first.id])
         document.exitBodyIsolation()
-        XCTAssertEqual(document.camera, baseline)
-        XCTAssertEqual(document.part.package.manifest.revision, revision)
+        XCTAssertEqual(document.camera, baseline); XCTAssertEqual(document.part.package.manifest.revision, revision)
         XCTAssertFalse(document.canUndo)
         XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), [first.id, second.id])
         document.isolateSelection()
         document.toggleBodyVisibility(first.id)
         await document.waitUntilIdle()
-        XCTAssertFalse(document.showsBodyIsolation)
-        XCTAssertEqual(document.visibleGeometry.map(\.id), [second.id])
+        XCTAssertFalse(document.showsBodyIsolation); XCTAssertEqual(document.visibleGeometry.map(\.id), [second.id])
         document.undo()
         XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), [first.id, second.id])
     }
@@ -8860,8 +8336,7 @@ final class PhaseThreeTests: XCTestCase {
         let imported = try await geometry.importSTEP(step)
         XCTAssertEqual(imported.solids.count, 1)
         let roundTrip = try XCTUnwrap(imported.solids.first)
-        XCTAssertEqual(roundTrip.name, "Stock Child")
-        XCTAssertEqual(roundTrip.rgba, [0, 0, 1, 1])
+        XCTAssertEqual(roundTrip.name, "Stock Child"); XCTAssertEqual(roundTrip.rgba, [0, 0, 1, 1])
         let reopened = try await geometry.decodeBRep(roundTrip.payload)
         let bounds = try await geometry.properties(of: reopened)
         XCTAssertEqual(bounds.minimum, originalBody.scene.properties.minimum)
@@ -8930,19 +8405,16 @@ final class PhaseThreeTests: XCTestCase {
         checklist.setSelection(references, included: true)
         checklist.setSelection(references, included: false)
         checklist.selectedOnly = true
-        XCTAssertTrue(checklist.matching.isEmpty)
-        XCTAssertEqual(checklist.selected, [first.id, second.id])
+        XCTAssertTrue(checklist.matching.isEmpty); XCTAssertEqual(checklist.selected, [first.id, second.id])
         XCTAssertEqual(checklist.selectedCountOutside(Set(checklist.matching.map(\.id))), 2)
         checklist.reviewSelection()
-        XCTAssertEqual(checklist.query, "")
-        XCTAssertTrue(checklist.selectedOnly)
+        XCTAssertEqual(checklist.query, ""); XCTAssertTrue(checklist.selectedOnly)
         XCTAssertEqual(checklist.matching.map(\.label), ["Hidden A", "Hidden B"])
         XCTAssertEqual(checklist.selectedCountOutside(Set(checklist.matching.map(\.id))), 0)
         XCTAssertEqual(checklist.chosen.reduce(0) { $0 + $1.properties.volume }, 120, accuracy: 1e-6)
         let frozen = checklist.chosen.map(\.item)
         XCTAssertEqual(Set(frozen.map(\.name)), ["Hidden A", "Hidden B"])
-        XCTAssertTrue(request.scope.chosen([]).isEmpty)
-        XCTAssertEqual(document.selectedBody, first.id)
+        XCTAssertTrue(request.scope.chosen([]).isEmpty); XCTAssertEqual(document.selectedBody, first.id)
         XCTAssertEqual(document.part.visibleBodies.count, 1)
         document.exportRequest = nil
         document.beginCommand(.transform)
@@ -8978,8 +8450,7 @@ final class PhaseThreeTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(coordinates.count, 72)
-        XCTAssertEqual(coordinates.min(), 0)
+        XCTAssertEqual(coordinates.count, 72); XCTAssertEqual(coordinates.min(), 0)
         XCTAssertEqual(coordinates.max(), 15)
     }
 
@@ -9003,23 +8474,19 @@ final class PhaseThreeTests: XCTestCase {
         let saved = try await NativePackage.load(original)
         document.setUnits(.inch)
         await document.waitUntilIdle()
-        XCTAssertTrue(document.dirty)
-        XCTAssertTrue(document.canSave)
+        XCTAssertTrue(document.dirty); XCTAssertTrue(document.canSave)
         hold.withLock { $0 = true }
         let reload = document.openPart(original, replacing: true)
         XCTAssertFalse(document.canSave)
         await fulfillment(of: [entered], timeout: 4)
         let overwrote = await document.savePart(to: original).value
         let copied = await document.savePart(to: copy, asCopy: true).value
-        XCTAssertFalse(overwrote)
-        XCTAssertFalse(copied)
+        XCTAssertFalse(overwrote); XCTAssertFalse(copied)
         XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
         release.signal()
         await reload.value
-        XCTAssertNil(document.error)
-        XCTAssertTrue(document.canSave)
-        XCTAssertFalse(document.dirty)
-        XCTAssertEqual(document.unit, saved.package.manifest.displayLengthUnit)
+        XCTAssertNil(document.error); XCTAssertTrue(document.canSave)
+        XCTAssertFalse(document.dirty); XCTAssertEqual(document.unit, saved.package.manifest.displayLengthUnit)
         XCTAssertEqual(document.url, original)
         let onDisk = try await NativePackage.load(original)
         XCTAssertEqual(onDisk.generation, saved.generation)
@@ -9038,17 +8505,14 @@ final class PhaseThreeTests: XCTestCase {
         let document = SceneDocument(geometry: held), before = document.part.package.manifest
         let importing = document.openSTEP(source)
         await fulfillment(of: [reached], timeout: 3)
-        XCTAssertTrue(document.importingSTEP)
-        XCTAssertTrue(held.isWorkerBusy)
+        XCTAssertTrue(document.importingSTEP); XCTAssertTrue(held.isWorkerBusy)
         XCTAssertFalse(document.isPreviewing)
         document.cancelCommand()
-        XCTAssertFalse(document.importingSTEP)
-        XCTAssertFalse(document.editing)
+        XCTAssertFalse(document.importingSTEP); XCTAssertFalse(document.editing)
         XCTAssertTrue(held.isWorkerBusy)
         release.signal()
         await importing.value
-        XCTAssertEqual(document.part.package.manifest, before)
-        XCTAssertNil(document.error)
+        XCTAssertEqual(document.part.package.manifest, before); XCTAssertNil(document.error)
         XCTAssertFalse(document.canUndo)
     }
 
@@ -9068,19 +8532,15 @@ final class PhaseThreeTests: XCTestCase {
         let bodies = [GeometryService.ExchangeBody(solid: stock, name: "Stock")]
         let export = try XCTUnwrap(document.exportGeometry(bodies, format: .step, to: destination))
         await fulfillment(of: [reached], timeout: 3)
-        XCTAssertEqual(document.exportProgress, .writing)
-        XCTAssertTrue(held.isWorkerBusy)
+        XCTAssertEqual(document.exportProgress, .writing); XCTAssertTrue(held.isWorkerBusy)
         document.cancelExport()
-        XCTAssertEqual(document.exportProgress, .canceling)
-        XCTAssertTrue(held.isWorkerBusy)
+        XCTAssertEqual(document.exportProgress, .canceling); XCTAssertTrue(held.isWorkerBusy)
         XCTAssertNil(document.exportGeometry(bodies, format: .step, to: destination))
         XCTAssertEqual(try Data(contentsOf: destination), previous)
         release.signal()
         await export.value
-        XCTAssertNil(document.exportProgress)
-        XCTAssertNil(document.exportedName)
-        XCTAssertNil(document.error)
-        XCTAssertEqual(try Data(contentsOf: destination), previous)
+        XCTAssertNil(document.exportProgress); XCTAssertNil(document.exportedName)
+        XCTAssertNil(document.error); XCTAssertEqual(try Data(contentsOf: destination), previous)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["Existing.step"])
     }
 
@@ -9099,15 +8559,12 @@ final class PhaseThreeTests: XCTestCase {
         })
         await fulfillment(of: [installed], timeout: 5)
         let replacement = try Data(contentsOf: destination)
-        XCTAssertNotEqual(replacement, previous)
-        XCTAssertNil(document.exportedName)
+        XCTAssertNotEqual(replacement, previous); XCTAssertNil(document.exportedName)
         document.cancelExport()
-        XCTAssertEqual(document.exportProgress, .canceling)
-        XCTAssertTrue(export.isCancelled)
+        XCTAssertEqual(document.exportProgress, .canceling); XCTAssertTrue(export.isCancelled)
         release.continuation.finish()
         await export.value
-        XCTAssertNil(document.exportProgress)
-        XCTAssertNil(document.error)
+        XCTAssertNil(document.exportProgress); XCTAssertNil(document.error)
         XCTAssertEqual(document.exportedName, destination.path)
         XCTAssertEqual(try Data(contentsOf: destination), replacement)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["Existing.step"])
@@ -9141,8 +8598,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     func testStagedExportPreservesExistingFileChangedDuringFinalValidation() async throws {
-        let folder = try temporaryFolder()
-        let destination = folder.appendingPathComponent("Existing.step")
+        let folder = try temporaryFolder(), destination = folder.appendingPathComponent("Existing.step")
         let original = Data("existing export".utf8), replacement = Data("new export".utf8)
         let external = Data("external replacement".utf8)
         try original.write(to: destination)
@@ -9161,8 +8617,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     func testStagedExportPreservesExistingFileCanceledDuringFinalValidation() async throws {
-        let folder = try temporaryFolder()
-        let destination = folder.appendingPathComponent("Existing.stl")
+        let folder = try temporaryFolder(), destination = folder.appendingPathComponent("Existing.stl")
         let original = Data("earlier export".utf8), replacement = Data("canceled export".utf8)
         try original.write(to: destination)
         let writing = Task {
@@ -9178,18 +8633,15 @@ final class PhaseThreeTests: XCTestCase {
             try await writing.value
             XCTFail("Expected cancellation before installation.")
         } catch is CancellationError {}
-        XCTAssertTrue(writing.isCancelled)
-        XCTAssertEqual(try Data(contentsOf: destination), original)
+        XCTAssertTrue(writing.isCancelled); XCTAssertEqual(try Data(contentsOf: destination), original)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [destination.lastPathComponent])
     }
 
     func testShopDrawingPDFExportValidatesAtCoordinatedReplacement() async throws {
-        let folder = try temporaryFolder()
-        let destination = folder.appendingPathComponent("Drawing.pdf")
+        let folder = try temporaryFolder(), destination = folder.appendingPathComponent("Drawing.pdf")
 
         func makePDF(_ side: CGFloat) throws -> Data {
-            let bytes = NSMutableData()
-            let consumer = try XCTUnwrap(CGDataConsumer(data: bytes as CFMutableData))
+            let bytes = NSMutableData(), consumer = try XCTUnwrap(CGDataConsumer(data: bytes as CFMutableData))
             var rect = CGRect(x: 0, y: 0, width: side, height: side)
             let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &rect, nil))
             context.beginPDFPage(nil)
@@ -9214,8 +8666,7 @@ final class PhaseThreeTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: destination), earlier)
         }
 
-        let ticket = ShopDrawingExportTicket()
-        let staged = AsyncStream<Void>.makeStream()
+        let ticket = ShopDrawingExportTicket(), staged = AsyncStream<Void>.makeStream()
         let writing = Task {
             defer { staged.continuation.finish() }
             try await STEPDestination.write(to: destination, beforeReplacement: { try ticket.validate() }) { stage in
@@ -9278,8 +8729,7 @@ final class PhaseThreeTests: XCTestCase {
 
     func testRepeatedSTEPImportRespectsTheRemainingDocumentGeometryBudget() async throws {
         let source = fixtures.appendingPathComponent("Exchange/inch-plate.step")
-        let baseline = try await geometry.importSTEP(source)
-        let plate = try XCTUnwrap(baseline.solids.first)
+        let baseline = try await geometry.importSTEP(source), plate = try XCTUnwrap(baseline.solids.first)
         let size = plate.payload.count, maximum = ImportedGeometryBudget.maximumPayloadBytes
         func record(size: Int, purpose: PayloadRecord.Purpose) throws -> PayloadRecord {
             let folder = purpose == .importedBRep ? "geometry" : "cache"
@@ -9307,8 +8757,7 @@ final class PhaseThreeTests: XCTestCase {
         try await expectGeometryFailure("The next otherwise valid STEP import must exceed the combined document limit.") {
             _ = try await geometry.importSTEP(source, budget: depleted)
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .file)
-            XCTAssertTrue(failure.message.contains("1 GiB"))
+            XCTAssertEqual(failure.kind, .file); XCTAssertTrue(failure.message.contains("1 GiB"))
         }
     }
 
@@ -9334,8 +8783,7 @@ final class PhaseThreeTests: XCTestCase {
         let reopened = try await NativePackage.open(file)
         let evaluation = try await PartEvaluator(geometry: geometry).evaluate(reopened)
         XCTAssertEqual(evaluation.states.values.filter { $0 == .valid }.count, 25)
-        XCTAssertEqual(evaluation.bodies.count, 1)
-        XCTAssertTrue(reopened.geometry.isEmpty)
+        XCTAssertEqual(evaluation.bodies.count, 1); XCTAssertTrue(reopened.geometry.isEmpty)
         object["payloads"] = Array(repeating: payload, count: 10_001)
         try JSONSerialization.data(withJSONObject: object).write(to: manifest)
         do {
@@ -9378,8 +8826,7 @@ final class PhaseThreeTests: XCTestCase {
         let originalBody = GeometryService.ExchangeBody(solid: thin, name: "Thin Stock")
         let initialExport = try XCTUnwrap(document.exportGeometry([originalBody], format: .stl, to: destination))
         await initialExport.value
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.exportedName, destination.path)
+        XCTAssertNil(document.error); XCTAssertEqual(document.exportedName, destination.path)
         let previous = try Data(contentsOf: destination)
         XCTAssertEqual(previous.count, 84 + 12 * 50)
         guard previous.count >= 84 else { return }
@@ -9388,15 +8835,13 @@ final class PhaseThreeTests: XCTestCase {
         let failedExport = try XCTUnwrap(document.exportGeometry([originalBody, translated], format: .stl, to: destination))
         await failedExport.value
         XCTAssertTrue(document.error?.contains("STL precision") == true)
-        XCTAssertTrue(document.error?.contains("Export as STEP") == true)
-        XCTAssertNil(document.exportedName)
+        XCTAssertTrue(document.error?.contains("Export as STEP") == true); XCTAssertNil(document.exportedName)
         XCTAssertEqual(try Data(contentsOf: destination), previous)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [destination.lastPathComponent])
         let step = directory.appendingPathComponent("Translated Thin Stock.step")
         let exactExport = try XCTUnwrap(document.exportGeometry([translated], format: .step, to: step))
         await exactExport.value
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.exportedName, step.path)
+        XCTAssertNil(document.error); XCTAssertEqual(document.exportedName, step.path)
     }
 
     func testSTLRejectsATriangleThatReversesDuringWorldCoordinateRounding() async throws {
@@ -9412,8 +8857,7 @@ final class PhaseThreeTests: XCTestCase {
             try await service.writeSTL([.init(solid: moved, name: "Triangular Sliver")], to: staged)
             }
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .invalidShape)
-            XCTAssertTrue(failure.message.contains("STL precision"))
+            XCTAssertEqual(failure.kind, .invalidShape); XCTAssertTrue(failure.message.contains("STL precision"))
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
     }
@@ -9427,8 +8871,7 @@ final class PhaseThreeTests: XCTestCase {
                                                                control2: Point2(66, 56), end: Point2(58, 84)))])
         let body = try await service.loft([(CADID(), hex, plane), (CADID(), circle, plane.offsetAlongNormal(by: 84))],
                                           id: CADID(), wallThickness: 2, rail: (guide, SketchFrame(.xz)))
-        let exact = try await service.properties(of: body).volume
-        let standard = try await service.verifiedSTL(for: body)
+        let exact = try await service.properties(of: body).volume, standard = try await service.verifiedSTL(for: body)
         let fine = try await service.verifiedSTL(for: body, quality: .fine)
         XCTAssertGreaterThan(fine.triangleCount, standard.triangleCount)
         XCTAssertLessThan(abs(fine.volume - exact), abs(standard.volume - exact))
@@ -9446,13 +8889,11 @@ final class PhaseThreeTests: XCTestCase {
         let sphere = try XCTUnwrap(sweep.first?.solid)
         let destination = try temporaryFolder().appendingPathComponent("Sphere.stl")
         try await geometry.writeSTL([.init(solid: sphere, name: "Sphere")], to: destination)
-        let exact = try await geometry.properties(of: sphere)
-        let stl = try BinarySTL(contentsOf: destination)
+        let exact = try await geometry.properties(of: sphere), stl = try BinarySTL(contentsOf: destination)
         XCTAssertGreaterThan(stl.facets.count, 12)
         for facet in stl.facets {
             let cross = simd_cross(facet.b - facet.a, facet.c - facet.a)
-            XCTAssertGreaterThan(simd_dot(facet.normal, cross), 0)
-            XCTAssertGreaterThan(simd_dot(facet.a, cross), 0)
+            XCTAssertGreaterThan(simd_dot(facet.normal, cross), 0); XCTAssertGreaterThan(simd_dot(facet.a, cross), 0)
         }
         XCTAssertEqual(stl.signedVolume, exact.volume, accuracy: exact.volume * 0.05)
     }
@@ -9508,19 +8949,16 @@ final class PhaseThreeTests: XCTestCase {
         first.qualificationPresentations = firstFrames
         second.qualificationPresentations = secondFrames
         await first.openPart(plate).value
-        XCTAssertNil(first.error)
-        XCTAssertEqual(first.part.states.count, 25)
+        XCTAssertNil(first.error); XCTAssertEqual(first.part.states.count, 25)
         XCTAssertTrue(first.part.states.values.allSatisfy { $0 == .valid })
         XCTAssertEqual(first.part.visibleBodies.count, 1)
         var controlPlate = first.part.package
         controlPlate.manifest.features = Array(controlPlate.manifest.features.prefix(2))
         await second.openCopy(controlPlate).value
-        XCTAssertNil(second.error)
-        XCTAssertEqual(second.part.visibleBodies.count, 1)
+        XCTAssertNil(second.error); XCTAssertEqual(second.part.visibleBodies.count, 1)
         let original = first.part.package.manifest
         let originalGeometry = try XCTUnwrap(first.part.visibleBodies.first?.scene.solid)
-        let working = DocumentWindow(document: first, openSTEP: {}, exportToFile: { _ in }, save: { nil })
-        let controls = DocumentWindow(document: second, openSTEP: {}, exportToFile: { _ in }, save: { nil })
+        let working = makeDocumentWindow(first), controls = makeDocumentWindow(second)
         defer { working.close(); controls.close() }
         let workingWindow = try XCTUnwrap(working.window), controlWindow = try XCTUnwrap(controls.window)
         workingWindow.title = "MacCad Responsiveness — Cancel Preparation"
@@ -9562,8 +9000,7 @@ final class PhaseThreeTests: XCTestCase {
         func measure(_ press: PointerPress, presented: TimeInterval) -> Timing {
             let queue = (press.dispatch - press.timestamp) * 1_000, elapsed = (presented - press.timestamp) * 1_000
             XCTAssertGreaterThanOrEqual(queue, 0, "The pointer and Metal presentation must use the same host clock.")
-            XCTAssertGreaterThanOrEqual(presented, press.dispatch)
-            XCTAssertLessThanOrEqual(elapsed, 250)
+            XCTAssertGreaterThanOrEqual(presented, press.dispatch); XCTAssertLessThanOrEqual(elapsed, 250)
             XCTAssertTrue(press.workerBusy); XCTAssertTrue(held.isWorkerBusy)
             return Timing(queueMilliseconds: queue, presentedMilliseconds: elapsed, workerBusyAtPress: press.workerBusy,
                           workerBusyAtAcknowledgment: held.isWorkerBusy)
@@ -9611,8 +9048,7 @@ final class PhaseThreeTests: XCTestCase {
         var session: RecoveryStore.Session? = RecoveryStore.Session(root: root, id: id)
         try await session?.snapshot(package, source: nil, generation: nil, epoch: 0)
         session = nil
-        let available = await RecoveryStore.offers(in: root)
-        let staleOffer = try XCTUnwrap(available.first)
+        let available = await RecoveryStore.offers(in: root), staleOffer = try XCTUnwrap(available.first)
         var claim: RecoveryStore.Claim? = try RecoveryStore.claim(staleOffer, in: root)
         let directory = root.appendingPathComponent(id.description, isDirectory: true)
         let catalog = directory.appendingPathComponent("entry.json"), original = try Data(contentsOf: catalog)
@@ -9665,8 +9101,7 @@ final class PhaseThreeTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("discarded-\(UUID()).json"), withDestinationURL: target)
         let offers = await RecoveryStore.offers(in: root)
         XCTAssertEqual(offers.map(\.id), [recoverableID])
-        let claim = try RecoveryStore.claim(XCTUnwrap(offers.first), in: root)
-        let loaded = try await claim.load()
+        let claim = try RecoveryStore.claim(XCTUnwrap(offers.first), in: root), loaded = try await claim.load()
         XCTAssertEqual(loaded.manifest, recoverable.manifest)
         XCTAssertThrowsError(try RecoveryStore.claim(discardedOffer, in: root)) { error in
             XCTAssertEqual((error as? CocoaError)?.code, .fileReadNoSuchFile)
@@ -9695,10 +9130,8 @@ final class PhaseThreeTests: XCTestCase {
         func exists(_ file: String) -> Bool { FileManager.default.fileExists(atPath: root.appendingPathComponent(file).path) }
         func measure(_ press: Press, _ redraw: Redraw) -> Timing {
             let queue = (press.dispatched - press.timestamp) * 1_000, elapsed = (redraw.timestamp - press.timestamp) * 1_000
-            XCTAssertGreaterThanOrEqual(queue, 0)
-            XCTAssertGreaterThanOrEqual(redraw.timestamp, press.dispatched)
-            XCTAssertLessThanOrEqual(elapsed, 250)
-            XCTAssertTrue(press.workerBusy); XCTAssertTrue(redraw.workerBusy)
+            XCTAssertGreaterThanOrEqual(queue, 0); XCTAssertGreaterThanOrEqual(redraw.timestamp, press.dispatched)
+            XCTAssertLessThanOrEqual(elapsed, 250); XCTAssertTrue(press.workerBusy); XCTAssertTrue(redraw.workerBusy)
             return Timing(queueMilliseconds: queue, appKitRedrawMilliseconds: elapsed,
                           workerBusyAtPress: press.workerBusy, workerBusyAtRedraw: redraw.workerBusy)
         }
@@ -9709,8 +9142,7 @@ final class PhaseThreeTests: XCTestCase {
         document.observeExchangeRedraw = { status, timestamp in
             if lastRedraw?.status != status { lastRedraw = Redraw(status: status, timestamp: timestamp, workerBusy: held.isWorkerBusy) }
         }
-        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil })
-        let window = try XCTUnwrap(controller.window)
+        let controller = makeDocumentWindow(document), window = try XCTUnwrap(controller.window)
         defer { controller.close() }
         controller.showWindow(nil)
         window.title = "MacCad Exchange — Cancel Import and Export"
@@ -9738,8 +9170,7 @@ final class PhaseThreeTests: XCTestCase {
             return lastRedraw
         }
         let importTiming = measure(try XCTUnwrap(press), canceledImport)
-        XCTAssertFalse(document.editing)
-        XCTAssertEqual(document.part.package.manifest, original)
+        XCTAssertFalse(document.editing); XCTAssertEqual(document.part.package.manifest, original)
         try mark("cancel-import-observed")
         _ = try await waitForObservation("observe idle before moving to export") { exists("start-export") ? true : nil }
         gate.signal()
@@ -9766,10 +9197,8 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), previousBytes)
         XCTAssertEqual(document.part.package.manifest, original)
         XCTAssertTrue(document.part.visibleBodies.first?.scene.solid === originalGeometry)
-        XCTAssertNil(document.error)
-        XCTAssertNil(document.exportedName)
-        XCTAssertNil(document.exportProgress)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertNil(document.error); XCTAssertNil(document.exportedName)
+        XCTAssertNil(document.exportProgress); XCTAssertFalse(document.canUndo)
         let report = Report(cancelImport: importTiming, cancelExport: exportTiming)
         try JSONEncoder().encode(report).write(to: root.appendingPathComponent("report.json"), options: .withoutOverwriting)
     }
@@ -9789,18 +9218,15 @@ final class PhaseThreeTests: XCTestCase {
             return
         }
         let file = root.appendingPathComponent("Test.maccad"), recovery = root.appendingPathComponent("Recovery")
-        let ready = root.appendingPathComponent("ready")
-        let before = try await NativePackage.load(file)
+        let ready = root.appendingPathComponent("ready"), before = try await NativePackage.load(file)
         if env["MACCAD_FILE_DRIVER_VERIFY"] == "1" {
             let revision: UInt64 = phase == "afterReplacement" ? 26 : 25
             XCTAssertEqual(before.package.manifest.revision, revision)
             XCTAssertEqual(before.package.manifest.features.count, 25)
             if phase == "catalog" {
-                let offers = await RecoveryStore.offers(in: recovery)
-                let offer = try XCTUnwrap(offers.first)
+                let offers = await RecoveryStore.offers(in: recovery), offer = try XCTUnwrap(offers.first)
                 XCTAssertEqual(offers.count, 1)
-                let claim = try RecoveryStore.claim(offer, in: recovery)
-                let published = try await claim.load()
+                let claim = try RecoveryStore.claim(offer, in: recovery), published = try await claim.load()
                 XCTAssertEqual(published.manifest.revision, 25)
             }
             return
@@ -9856,10 +9282,8 @@ final class PhaseThreeTests: XCTestCase {
             try await waitForFileDriverMarker(root.appendingPathComponent("read"))
             let checkpoint = try JSONDecoder().decode(Checkpoint.self, from: Data(contentsOf: saved))
             await document.openPart(source).value
-            XCTAssertNil(document.error)
-            XCTAssertNil(document.preview)
-            XCTAssertFalse(document.dirty)
-            XCTAssertFalse(document.canUndo)
+            XCTAssertNil(document.error); XCTAssertNil(document.preview)
+            XCTAssertFalse(document.dirty); XCTAssertFalse(document.canUndo)
             XCTAssertEqual(document.fileGeneration, checkpoint.generation)
             XCTAssertEqual(document.part.package.manifest, checkpoint.manifest)
             XCTAssertEqual(document.part.package.manifest.revision, 26)
@@ -9872,8 +9296,7 @@ final class PhaseThreeTests: XCTestCase {
             return
         }
         await document.openPart(source).value
-        XCTAssertNil(document.error)
-        XCTAssertFalse(document.dirty)
+        XCTAssertNil(document.error); XCTAssertFalse(document.dirty)
         XCTAssertEqual(document.part.package.manifest.revision, 25)
         let bodyID = try XCTUnwrap(document.part.bodies.first?.id)
         func movePreview(_ millimeters: Int) async throws -> PartHistory.Candidate {
@@ -9887,16 +9310,14 @@ final class PhaseThreeTests: XCTestCase {
         document.applyPreview()
         XCTAssertTrue(document.dirty)
         let committed = document.part.package.manifest
-        XCTAssertEqual(committed.revision, 26)
-        XCTAssertEqual(committed.features.count, 26)
+        XCTAssertEqual(committed.revision, 26); XCTAssertEqual(committed.features.count, 26)
         try checkGeometry(document.part, bodyID: bodyID, translatedBy: 7)
         let preview = try await movePreview(19)
         XCTAssertEqual(preview.result.package.manifest.features.count, 27)
         try checkGeometry(preview.result, bodyID: bodyID, translatedBy: 26)
         let previewSolid = try XCTUnwrap(preview.result.bodies.first?.scene.solid)
         func checkPreview() throws {
-            XCTAssertTrue(document.canApplyPreview)
-            XCTAssertFalse(document.dirty)
+            XCTAssertTrue(document.canApplyPreview); XCTAssertFalse(document.dirty)
             XCTAssertEqual(document.part.package.manifest, committed)
             let retained = try XCTUnwrap(document.preview)
             XCTAssertEqual(retained.result.package.manifest, preview.result.package.manifest)
@@ -9926,11 +9347,9 @@ final class PhaseThreeTests: XCTestCase {
         let document = SceneDocument(geometry: service, recoveryRoot: recovery, recoveryDelay: .seconds(60))
         let offset: Double = role == "first" ? 7 : -9, peerOffset: Double = role == "first" ? -9 : 7
         await document.openPart(source).value
-        XCTAssertNil(document.error)
-        XCTAssertFalse(document.dirty)
+        XCTAssertNil(document.error); XCTAssertFalse(document.dirty)
         let original = document.part.package.manifest
-        XCTAssertEqual(original.revision, 25)
-        XCTAssertEqual(original.features.count, 25)
+        XCTAssertEqual(original.revision, 25); XCTAssertEqual(original.features.count, 25)
         let stock = try firstBody(in: document.part), before = stock.scene.properties
         let generation = try XCTUnwrap(document.fileGeneration)
         func checkGeometry(_ part: PartEvaluation, movedBy movement: Double) throws {
@@ -9946,55 +9365,44 @@ final class PhaseThreeTests: XCTestCase {
         document.beginCommand(.transform)
         await document.applyCommand { $0.translation[0] = "\(offset) mm" }
         let edited = document.part.package.manifest
-        XCTAssertEqual(edited.revision, original.revision + 1)
-        XCTAssertTrue(document.dirty)
+        XCTAssertEqual(edited.revision, original.revision + 1); XCTAssertTrue(document.dirty)
         XCTAssertTrue(document.canUndo)
         try checkGeometry(document.part, movedBy: offset)
         let generationEncoder = JSONEncoder()
         generationEncoder.outputFormatting = .sortedKeys
         try generationEncoder.encode(generation).write(to: root.appendingPathComponent(role + ".ready"), options: .atomic)
         try await waitForFileDriverMarker(root.appendingPathComponent("save"))
-        let saved = await document.savePart(to: source).value
-        let installed = try await NativePackage.load(source)
+        let saved = await document.savePart(to: source).value, installed = try await NativePackage.load(source)
         XCTAssertEqual(installed.package.manifest.documentId, original.documentId)
         XCTAssertEqual(installed.package.manifest.revision, edited.revision)
         XCTAssertNotEqual(installed.generation, generation)
         if saved {
-            XCTAssertFalse(document.dirty)
-            XCTAssertFalse(document.saveConflict)
-            XCTAssertTrue(document.canUndo)
-            XCTAssertEqual(installed.package.manifest, edited)
+            XCTAssertFalse(document.dirty); XCTAssertFalse(document.saveConflict)
+            XCTAssertTrue(document.canUndo); XCTAssertEqual(installed.package.manifest, edited)
             print("Save race \(role) process \(pid) won with \(offset) mm displacement and source ID \(original.documentId).")
             try Data("won".utf8).write(to: root.appendingPathComponent(role + ".result"), options: .atomic)
             return
         }
-        XCTAssertTrue(document.saveConflict)
-        XCTAssertNil(document.saveLocationFailure)
-        XCTAssertTrue(document.dirty)
-        XCTAssertTrue(document.canUndo)
-        XCTAssertEqual(document.url, source)
-        XCTAssertEqual(document.fileGeneration, generation)
+        XCTAssertTrue(document.saveConflict); XCTAssertNil(document.saveLocationFailure)
+        XCTAssertTrue(document.dirty); XCTAssertTrue(document.canUndo)
+        XCTAssertEqual(document.url, source); XCTAssertEqual(document.fileGeneration, generation)
         XCTAssertEqual(document.part.package.manifest, edited)
         try checkGeometry(document.part, movedBy: offset)
         let manifestURL = source.appendingPathComponent("manifest.json"), winnerBytes = try Data(contentsOf: manifestURL)
         let winner = try await openDocument(at: source, geometry: service, recoveryRoot: recovery)
         try checkGeometry(winner.part, movedBy: peerOffset)
         await document.saveAndAssert(to: copy, asCopy: true)
-        XCTAssertFalse(document.dirty)
-        XCTAssertEqual(document.url, copy)
+        XCTAssertFalse(document.dirty); XCTAssertEqual(document.url, copy)
         XCTAssertTrue(document.canUndo)
         let copyID = document.part.package.manifest.documentId
-        XCTAssertNotEqual(copyID, original.documentId)
-        XCTAssertEqual(try Data(contentsOf: manifestURL), winnerBytes)
+        XCTAssertNotEqual(copyID, original.documentId); XCTAssertEqual(try Data(contentsOf: manifestURL), winnerBytes)
         document.undo()
         try checkGeometry(document.part, movedBy: 0)
-        XCTAssertEqual(document.url, copy)
-        XCTAssertEqual(document.part.package.manifest.documentId, copyID)
+        XCTAssertEqual(document.url, copy); XCTAssertEqual(document.part.package.manifest.documentId, copyID)
         document.redo()
         try checkGeometry(document.part, movedBy: offset)
         let reopened = try await openDocument(at: copy, geometry: service, recoveryRoot: recovery)
-        XCTAssertFalse(reopened.dirty)
-        XCTAssertEqual(reopened.part.package.manifest.documentId, copyID)
+        XCTAssertFalse(reopened.dirty); XCTAssertEqual(reopened.part.package.manifest.documentId, copyID)
         XCTAssertEqual(reopened.part.package.manifest.revision, edited.revision)
         try checkGeometry(reopened.part, movedBy: offset)
         print("Save race \(role) process \(pid) retained its \(offset) mm edit and saved it as \(copyID).")
@@ -10009,7 +9417,14 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
-    @MainActor private func waitForRecoveryIndex(in root: URL, matching manifest: PartManifest) async throws -> URL {
+}
+
+func capturedTestExpressions(_ expressions: [FeatureExpression], in manifest: PartManifest) throws -> [FeatureExpression] {
+    try expressions.map { .init(field: $0.field, formula: try $0.formula.bindingParameters(to: manifest.parameterIDsByName)) }
+}
+
+extension XCTestCase {
+    @MainActor fileprivate func waitForRecoveryIndex(in root: URL, matching manifest: PartManifest) async throws -> URL {
         let clock = ContinuousClock(), deadline = clock.now.advanced(by: .seconds(10))
         while clock.now < deadline {
             let sessions = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
@@ -10025,13 +9440,6 @@ final class PhaseThreeTests: XCTestCase {
         throw CocoaError(.fileReadNoSuchFile)
     }
 
-}
-
-func capturedTestExpressions(_ expressions: [FeatureExpression], in manifest: PartManifest) throws -> [FeatureExpression] {
-    try expressions.map { .init(field: $0.field, formula: try $0.formula.bindingParameters(to: manifest.parameterIDsByName)) }
-}
-
-extension XCTestCase {
     func sweepSection(radius: Double = 3, center: Point2 = .zero, datum: DatumPlane = .yz) -> Feature {
         let draft = SketchDraft.circleDraft(center, radius: radius)
         return Feature(.sketch(.init(frame: SketchFrame(datum), draft: draft)), inputs: [.datum(datum)])

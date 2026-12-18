@@ -2,7 +2,6 @@
 """Run reusable design requirements on a disposable copy of a MacCad document."""
 
 import argparse
-import base64
 import json
 import os
 from pathlib import Path
@@ -11,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-from maccad_mcp import Client
+from maccad_mcp import Client, DEFAULT_APP, DocSession, decode_png, resolve_executable
 
 
 def unique_keys(items):
@@ -36,31 +35,27 @@ def verify(executable, model, path, failure_image=None, include_samples=True, al
             raise ValueError("Choose a new .png file outside the model package.")
         if failure_image.exists() or failure_image.is_symlink():
             raise ValueError("The failure image already exists. Choose a new file.")
-    if executable.suffix == ".app":
-        executable = executable / "Contents/MacOS/MacCad"
+    executable = resolve_executable(executable)
     with tempfile.TemporaryDirectory(prefix="maccad-design-") as folder:
         copy = shutil.copytree(model, Path(folder) / model.name, symlinks=True)
         with Client(executable, sys.stderr, "--mcp-tools", "inspect", timeout=240,
                     env=dict(os.environ, MACCAD_BACKGROUND_TESTS="1")) as client:
             client.initialize("MacCad design checks")
-            document = client.call("open_document", path=str(copy.resolve()), compact=True)
-            requirements = recipe["requirements"]
-            if path is None:
-                requirements = client.call("get_requirements", document=document["id"])["requirements"]
-                if not requirements:
-                    raise ValueError("No design checks are saved in this document. Supply a requirements file.")
-            if all_configurations:
-                recipe["configurations"] = "all"
-            result = client.call_with_content("verify_design", document=document["id"], revision=document["revision"],
-                                              includeFailureImage=failure_image is not None, includeSamples=include_samples, **recipe)
-            report = result["structuredContent"]
-            client.call("close_document", document=document["id"])
+            with DocSession.open(client, copy.resolve(), compact=True) as s:
+                requirements = recipe["requirements"]
+                if path is None:
+                    requirements = s.call("get_requirements")["requirements"]
+                    if not requirements:
+                        raise ValueError("No design checks are saved in this document. Supply a requirements file.")
+                if all_configurations:
+                    recipe["configurations"] = "all"
+                result = s.call_with_content("verify_design", revision=s.revision,
+                                             includeFailureImage=failure_image is not None,
+                                             includeSamples=include_samples, **recipe)
+                report = result["structuredContent"]
             if failure_image is not None and not report["passed"]:
-                image = next((item for item in result["content"] if item.get("mimeType") == "image/png"), None)
-                if image:
-                    png = base64.b64decode(image["data"], validate=True)
-                    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
-                        raise ValueError("Invalid failure image.")
+                png = decode_png(result, strict=True, optional=True)
+                if png is not None:
                     with failure_image.open("xb") as out:
                         out.write(png)
                     print(f"Saved failure image to {failure_image}", file=sys.stderr)
@@ -124,26 +119,22 @@ def describe_rows(rows, requirements):
                     label = f"Corner {check['index']}  {inputs}  "
                 if "error" in check:
                     print(f"    {label}{check['error']}")
-                    continue
-                if "fixture" in check:
+                elif "fixture" in check:
                     fixture = check["fixture"]
                     print(f"    {label}{fixture['pinCount']} pins  {fixture['failedCount']} failed  "
                           f"minimum gap {fixture['minimumGapMM']:.9g} mm")
                     for problem in check.get("problems", []):
                         print("    " + problem)
-                    continue
-                if "removal" in check:
+                elif "removal" in check:
                     plan = check["removal"]
                     steps = " → ".join(f"{' + '.join(s['names'])} {s['direction'].upper()} {s['distanceMM']:g} mm"
                                        for s in plan["steps"])
                     print(f"    {label}{plan['status']}  {steps or ', '.join(check['problems'])}")
-                    continue
-                if "assembly" in check:
+                elif "assembly" in check:
                     scan = check["assembly"]
                     outcome = ", ".join(check["problems"]) or "no overlap"
                     print(f"    {label}{scan['scopePairCount']} pairs in scope  {scan['solidProbes']} solid checks  {outcome}")
-                    continue
-                if "drive" in check:
+                elif "drive" in check:
                     scan = check["drive"]
                     low, high = scan["tightest"], scan["widest"]
                     print(f"    {label}{scan['sampleCount']} sampled poses  {low['distanceMM']:.9g} to "
@@ -151,20 +142,19 @@ def describe_rows(rows, requirements):
                     for key in ("problem", "warning"):
                         if key in scan:
                             print(f"    {scan[key]}")
-                    continue
-                if "stack" in check:
+                elif "stack" in check:
                     stack = check["stack"]
                     if "passage" in stack:
                         gauge = stack["passage"]
                         print(f"    {label}{gauge['status']}  {gauge['name']}  limit {gauge['limitingDiameterMM']:.9g} mm  "
                               f"radial margin {gauge['radialMarginMM']:.9g} mm")
-                        continue
-                    shift = stack.get("maxShiftMM", 0)
-                    result = ", ".join(check["problems"]) or f"max shift {shift if shift > 1e-10 else 0:.9g} mm"
-                    print(f"    {label}{stack['layerCount']} material spans  {result}")
-                    continue
-                fit = check["fit"]
-                print(f"    {label}{fit['status']}  {fit['body']}  {fit['limitingFace']} margin {fit['slackMM']:.9g} mm")
+                    else:
+                        shift = stack.get("maxShiftMM", 0)
+                        result = ", ".join(check["problems"]) or f"max shift {shift if shift > 1e-10 else 0:.9g} mm"
+                        print(f"    {label}{stack['layerCount']} material spans  {result}")
+                else:
+                    fit = check["fit"]
+                    print(f"    {label}{fit['status']}  {fit['body']}  {fit['limitingFace']} margin {fit['slackMM']:.9g} mm")
             continue
         if "travel" in row:
             path = row["travel"]
@@ -195,8 +185,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
     parser.add_argument("checks", type=Path, nargs="?", help="JSON requirements file, defaults to checks saved in the model")
-    parser.add_argument("--app", type=Path, default=Path(__file__).resolve().parents[1] /
-                        ".build/DerivedData/Build/Products/Debug/MacCad.app", help="MacCad.app or executable")
+    parser.add_argument("--app", type=Path, default=DEFAULT_APP, help="MacCad.app or executable")
     parser.add_argument("--failure-image", type=Path, help="Write a new PNG section, pin fixture, line probe or motion map for the first illustrated failure")
     parser.add_argument("--all-configurations", action="store_true",
                         help="Also run each check on every saved Product Configuration")

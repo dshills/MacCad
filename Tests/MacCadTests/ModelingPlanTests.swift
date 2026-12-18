@@ -42,8 +42,7 @@ final class ModelingPlanTests: XCTestCase {
         XCTAssertTrue(failed.issue?.contains("volumeMM3") == true, failed.issue ?? "")
         XCTAssertEqual(failed.completedSteps, steps.count)
         XCTAssertThrowsError(try document.applyModelingPlan(id: failed.id))
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertFalse(document.canUndo)
 
         try server.beginPlan(guardedPlan(maximum: 1350), in: document, revision: baseline.revision)
         try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
@@ -115,8 +114,7 @@ final class ModelingPlanTests: XCTestCase {
         let curved = try XCTUnwrap(geometry.first { $0.id != roundStock.id && $0.id != bevelStock.id })
         XCTAssertEqual(rounded.scene.properties.volume, 1920 - 180 * (1 - .pi / 4), accuracy: 1e-6)
         XCTAssertEqual(beveled.scene.properties.volume, 1860, accuracy: 1e-6)
-        let bevelMesh = beveled.scene.mesh
-        let corners = bevelMesh.corners.map(bevelMesh.worldPoint)
+        let bevelMesh = beveled.scene.mesh, corners = bevelMesh.corners.map(bevelMesh.worldPoint)
         for x in [0.0, 20] {
             XCTAssertTrue(corners.contains { simd_distance($0, SIMD3(x, -17, 8)) < 1e-8 })
             XCTAssertTrue(corners.contains { simd_distance($0, SIMD3(x, -20, 6)) < 1e-8 })
@@ -144,8 +142,7 @@ final class ModelingPlanTests: XCTestCase {
         let background = StudioSettings.clearColor(nil, light: false, increasedContrast: false, forPNG: true)
         let image = try await renderer.captureViewport(width: 1100, height: 720, camera: camera, framing: nil,
                                                        blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1)
-        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
-        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        try writePNG(image, toPath: path)
     }
 
     @MainActor func testStagedTopologyDiscoversAndChamfersANewBodyInOneUndo() async throws {
@@ -174,8 +171,7 @@ final class ModelingPlanTests: XCTestCase {
         try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: 0)
         try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
         let review = try XCTUnwrap(document.modelingPlan)
-        XCTAssertEqual(review.phase, .ready, review.issue ?? "")
-        XCTAssertEqual(review.completedSteps, steps.count)
+        XCTAssertEqual(review.phase, .ready, review.issue ?? ""); XCTAssertEqual(review.completedSteps, steps.count)
         let results = review.results
         XCTAssertEqual(results.count, steps.count)
         let stockID = try XCTUnwrap(results.dropFirst().first?["bodyID"] as? String)
@@ -183,11 +179,8 @@ final class ModelingPlanTests: XCTestCase {
         XCTAssertEqual(face["normal"] as? [Double], [0, 0, 1])
         let centroid = try XCTUnwrap(face["centroidMM"] as? [Double])
         XCTAssertEqual(centroid.count, 3)
-        for (coordinate, expected) in zip(centroid, [10.0, 6.0, 8.0]) {
-            XCTAssertEqual(coordinate, expected, accuracy: 1e-8)
-        }
-        XCTAssertTrue(document.part.package.manifest.features.isEmpty)
-        XCTAssertFalse(document.dirty)
+        for (coordinate, expected) in zip(centroid, [10.0, 6.0, 8.0]) { XCTAssertEqual(coordinate, expected, accuracy: 1e-8) }
+        XCTAssertTrue(document.part.package.manifest.features.isEmpty); XCTAssertFalse(document.dirty)
         document.setReviewView(.current)
         XCTAssertTrue(document.visibleGeometry.isEmpty)
         document.setReviewView(.proposed)
@@ -195,8 +188,7 @@ final class ModelingPlanTests: XCTestCase {
         let beveled = try XCTUnwrap(document.visibleGeometry.first)
         XCTAssertEqual(beveled.id.description, stockID)
         XCTAssertEqual(beveled.scene.properties.volume, 1_890, accuracy: 1e-7)
-        let mesh = beveled.scene.mesh
-        let corners = mesh.corners.map(mesh.worldPoint)
+        let mesh = beveled.scene.mesh, corners = mesh.corners.map(mesh.worldPoint)
         for x in [0.0, 20] {
             XCTAssertTrue(corners.contains { simd_distance($0, SIMD3(x, 3, 8)) < 1e-8 })
             XCTAssertTrue(corners.contains { simd_distance($0, SIMD3(x, 0, 7)) < 1e-8 })
@@ -209,8 +201,7 @@ final class ModelingPlanTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest.features.count, 3)
         XCTAssertEqual(document.part.active, [beveled.id: beveled.version])
         document.undo()
-        XCTAssertTrue(document.part.active.isEmpty)
-        XCTAssertTrue(document.part.package.manifest.features.isEmpty)
+        XCTAssertTrue(document.part.active.isEmpty); XCTAssertTrue(document.part.package.manifest.features.isEmpty)
         XCTAssertFalse(document.canUndo)
         document.redo()
         XCTAssertEqual(document.part.active, [beveled.id: beveled.version])
@@ -238,8 +229,7 @@ final class ModelingPlanTests: XCTestCase {
         let saved = try await roundTrip(history, named: "Bearing Plate.maccad")
         let document = try await openDocument(copyOf: saved.package)
         defer { document.cancelOperations() }
-        let baseline = document.part.package.manifest
-        let stock = try document.firstBody()
+        let baseline = document.part.package.manifest, stock = try document.firstBody()
         let plateArea = 46.0 * 26 - (4 - .pi) * 16
         func expectedVolume(_ radius: Double) -> Double { (plateArea - .pi * (radius * radius + 16)) * 6 }
 
@@ -273,8 +263,7 @@ final class ModelingPlanTests: XCTestCase {
         XCTAssertEqual(sketch.draft.constraints.map(\.id), draft.constraints.map(\.id))
         XCTAssertEqual(edited.expressions.first?.formula.text, "bore_radius")
         document.undo()
-        XCTAssertFalse(document.canUndo)
-        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
+        XCTAssertFalse(document.canUndo); XCTAssertEqual(document.part.package.manifest.features, baseline.features)
         XCTAssertEqual(try document.firstBody().scene.properties.volume, expectedVolume(3), accuracy: 1e-6)
         document.redo()
         XCTAssertEqual(try document.firstBody().version, stock.version)
@@ -293,13 +282,11 @@ final class ModelingPlanTests: XCTestCase {
         let background = StudioSettings.clearColor(nil, light: false, increasedContrast: false, forPNG: true)
         let image = try await renderer.captureViewport(width: 1100, height: 720, camera: camera, framing: nil,
                                                        blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1)
-        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
-        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        try writePNG(image, toPath: path)
     }
 
     @MainActor func testNativeReviewComparesAndAppliesAllStepsInOneUndo() async throws {
-        let document = try makeDocument()
-        let plan = try platePlan()
+        let document = try makeDocument(), plan = try platePlan()
         let sketch = try Feature.rectSketch(.zero, Point2(30, 20), on: .xy, dimensioned: true)
         let extrusion = Feature.extrude(sketch.id, distance: 4)
         try document.beginModelingPlan(plan, revision: 0) { history, progress in
@@ -311,8 +298,7 @@ final class ModelingPlanTests: XCTestCase {
         }
         try await waitUntil { document.modelingPlan?.phase == .ready }
         XCTAssertEqual(document.modelingPlan?.completedSteps, 2)
-        XCTAssertTrue(document.part.package.manifest.features.isEmpty)
-        XCTAssertFalse(document.dirty)
+        XCTAssertTrue(document.part.package.manifest.features.isEmpty); XCTAssertFalse(document.dirty)
         XCTAssertTrue(document.showsUncommittedGeometry)
         XCTAssertEqual(try XCTUnwrap(document.visibleGeometry.first).scene.properties.volume, 2_400, accuracy: 1e-7)
         document.setReviewView(.current)
@@ -320,13 +306,11 @@ final class ModelingPlanTests: XCTestCase {
         document.setReviewView(.proposed)
         XCTAssertEqual(document.visibleGeometry.count, 1)
         document.keepChange()
-        XCTAssertEqual(document.modelingPlan?.phase, .applied)
-        XCTAssertNil(document.confirmation)
+        XCTAssertEqual(document.modelingPlan?.phase, .applied); XCTAssertNil(document.confirmation)
         XCTAssertEqual(document.part.package.manifest.revision, 1)
         XCTAssertEqual(document.part.package.manifest.features.map(\.id), [sketch.id, extrusion.id])
         document.undo()
-        XCTAssertTrue(document.part.package.manifest.features.isEmpty)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertTrue(document.part.package.manifest.features.isEmpty); XCTAssertFalse(document.canUndo)
         document.redo()
         XCTAssertEqual(document.part.package.manifest.features.map(\.id), [sketch.id, extrusion.id])
         await assertDiscardRecovery(document)
@@ -346,10 +330,8 @@ final class ModelingPlanTests: XCTestCase {
         document.cancelCommand()
         try await waitUntil { workerCanceled }
         XCTAssertEqual(document.modelingPlan?.phase, .canceled)
-        XCTAssertTrue(document.part.package.manifest.features.isEmpty)
-        XCTAssertNil(document.confirmation)
-        XCTAssertTrue(document.canStartFeature)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertTrue(document.part.package.manifest.features.isEmpty); XCTAssertNil(document.confirmation)
+        XCTAssertTrue(document.canStartFeature); XCTAssertFalse(document.canUndo)
     }
 
     @MainActor func testSelectionChangeInvalidatesAReadyPlanAndItsApplyToken() async throws {
@@ -366,8 +348,7 @@ final class ModelingPlanTests: XCTestCase {
         let planID = try XCTUnwrap(document.modelingPlan?.id)
         document.selectFeature(sketch.id)
         XCTAssertEqual(document.selectedFeature, sketch.id)
-        XCTAssertEqual(document.modelingPlan?.phase, .invalidated)
-        XCTAssertNil(document.confirmation)
+        XCTAssertEqual(document.modelingPlan?.phase, .invalidated); XCTAssertNil(document.confirmation)
         XCTAssertThrowsError(try document.applyModelingPlan(id: planID))
         XCTAssertEqual(document.part.package.manifest.revision, revision)
         XCTAssertEqual(document.part.package.manifest.features.map(\.id), [sketch.id, extrusion.id])
@@ -384,24 +365,19 @@ final class ModelingPlanTests: XCTestCase {
             return []
         }
         try await waitUntil { document.modelingPlan?.phase == .failed }
-        XCTAssertEqual(document.modelingPlan?.completedSteps, 1)
-        XCTAssertNotNil(document.modelingPlan?.issue)
-        XCTAssertNil(document.confirmation)
-        XCTAssertTrue(document.part.package.manifest.features.isEmpty)
+        XCTAssertEqual(document.modelingPlan?.completedSteps, 1); XCTAssertNotNil(document.modelingPlan?.issue)
+        XCTAssertNil(document.confirmation); XCTAssertTrue(document.part.package.manifest.features.isEmpty)
         XCTAssertFalse(document.canUndo)
     }
 
     @MainActor func testPlanarFacePocketMatchesInteractiveCutAndFollowsStockDepth() async throws {
         let (history, _, stockFeature) = try await makeStockHistory(size: Point2(40, 30), thickness: 12)
-        let interactive = try await openDocument(copyOf: history.current.package)
-        let stock = try interactive.firstBody()
+        let interactive = try await openDocument(copyOf: history.current.package), stock = try interactive.firstBody()
         let top = try XCTUnwrap(interactive.part.shellOpenings(for: stock.version).end)
-        interactive.select(.init(kind: .face, version: stock.version, key: top), additive: false,
-                           generation: interactive.viewportGeneration)
+        interactive.selectFace(stock, key: top)
         interactive.beginSketch(onFace: true)
         try await waitUntil { interactive.sketch != nil && !interactive.isWorking }
-        let frame = try XCTUnwrap(interactive.sketch?.frame)
-        let center = SIMD3<Double>(20, 15, 12) - frame.origin
+        let frame = try XCTUnwrap(interactive.sketch?.frame), center = SIMD3<Double>(20, 15, 12) - frame.origin
         interactive.editSketch {
             try $0.positionedCircle(center: Point2(simd_dot(center, frame.xDirection), simd_dot(center, frame.yDirection)), radius: 3)
         }
@@ -413,8 +389,7 @@ final class ModelingPlanTests: XCTestCase {
         XCTAssertEqual(expected, 14_400 - 54 * .pi, accuracy: 1e-7)
 
         let document = try await openDocument(copyOf: history.current.package)
-        let revision = document.part.package.manifest.revision
-        let automation = MacCadMCP(application: Application())
+        let revision = document.part.package.manifest.revision, automation = MacCadMCP(application: Application())
         let objects: [MCPServer.Object] = [
             ["command": "maccad_create_face_sketch", "as": "outline",
              "arguments": ["shape": "circle", "radius": 3, "support": ["body": stock.id.description, "cap": "end"]]],
@@ -475,8 +450,7 @@ final class ModelingPlanTests: XCTestCase {
 
     private func platePlan() throws -> MacCadModelingPlan {
         try MacCadModelingPlan(label: "Build a plate", objects: [
-            ["command": "maccad_create_sketch", "arguments": [:]],
-            ["command": "maccad_extrude", "arguments": [:]]
+            ["command": "maccad_create_sketch", "arguments": [:]], ["command": "maccad_extrude", "arguments": [:]]
         ])
     }
 

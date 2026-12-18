@@ -11,8 +11,7 @@ final class DesignHistoryTests: XCTestCase {
     @MainActor func testExternalWorkshopFiltersRestrictEveryRankAndRetainPlanetaryPatterns() throws {
         var request: MacCadMCP.Object = ["layout":"reverted","reduction":9,"moduleMM":1.5,"faceWidthMM":7,
                                          "boreDiameterMM":8,"objective":"mass","maxGearPatterns":2]
-        let choices = try GearTrainSearch(.init(values:request)).solve().best
-        let first = try XCTUnwrap(choices.first)
+        let choices = try GearTrainSearch(.init(values:request)).solve().best, first = try XCTUnwrap(choices.first)
         XCTAssertEqual(first.reduction,9)
         XCTAssertTrue(choices.allSatisfy { $0.patterns == 2 })
         let masses = choices.filter { $0.reduction == 9 }.map(\.blankMass)
@@ -63,21 +62,17 @@ final class DesignHistoryTests: XCTestCase {
     }
 
     @MainActor func testSnapshotsSurviveReopeningAndRestoreIndependentEditableCopies() async throws {
-        let root = try temporaryFolder()
-        let store = DesignHistoryStore(root: root)
+        let root = try temporaryFolder(), store = DesignHistoryStore(root: root)
         let (history, stock, _) = try await makeStockHistory(thickness: 3)
-        let before = history.current.package
-        let doc = before.manifest.documentId
+        let before = history.current.package, doc = before.manifest.documentId
         let saved = try await store.capture(before, name: "  Original plate  ")
         XCTAssertEqual(saved.name, "Original plate")
         XCTAssertTrue(try history.setBodyAppearance(.steel, for: stock.id))
         try await makeStock(in: history, size: Point2(10, 20), origin: Point2(80, 0), thickness: 4)
         let latest = history.current
         let second = try await store.capture(latest.package, name: "With lug", parent:saved.id, rationale:"Fit second stop")
-        let reopened = DesignHistoryStore(root: root)
-        let rows = try await reopened.list(doc)
-        XCTAssertEqual(rows, [second, saved])
-        XCTAssertEqual(rows.first?.parent, saved.id)
+        let reopened = DesignHistoryStore(root: root), rows = try await reopened.list(doc)
+        XCTAssertEqual(rows, [second, saved]); XCTAssertEqual(rows.first?.parent, saved.id)
         XCTAssertEqual(rows.first?.rationale, "Fit second stop")
         do {
             _ = try await store.capture(latest.package, name:"Invalid", parent:CADID())
@@ -90,10 +85,8 @@ final class DesignHistoryTests: XCTestCase {
         XCTAssertEqual(review.report.current.volumeMM3 - review.report.snapshot.volumeMM3, 800, accuracy: 1e-6)
         let copy = try await openDocument(copyOf: original)
         defer { copy.cancelOperations() }
-        XCTAssertNotEqual(copy.part.package.manifest.documentId, doc)
-        XCTAssertNil(copy.url)
-        XCTAssertTrue(copy.dirty)
-        XCTAssertEqual(copy.part.package.manifest.features, before.manifest.features)
+        XCTAssertNotEqual(copy.part.package.manifest.documentId, doc); XCTAssertNil(copy.url)
+        XCTAssertTrue(copy.dirty); XCTAssertEqual(copy.part.package.manifest.features, before.manifest.features)
         XCTAssertEqual(history.current.package.manifest, latest.package.manifest)
         let isolated = try await reopened.list(copy.part.package.manifest.documentId)
         XCTAssertTrue(isolated.isEmpty)
@@ -103,16 +96,13 @@ final class DesignHistoryTests: XCTestCase {
     }
 
     @MainActor func testInvalidNamesForeignIDsAndChangedPackagesFailClosed() async throws {
-        let root = try temporaryFolder()
-        let store = DesignHistoryStore(root: root)
+        let root = try temporaryFolder(), store = DesignHistoryStore(root: root)
         let (history, _, _) = try await makeStockHistory(thickness: 3)
-        let before = history.current.package
-        let doc = before.manifest.documentId
+        let before = history.current.package, doc = before.manifest.documentId
         for name in ["   ", "a\nb", String(repeating: "a", count: 81)] {
             do { _ = try await store.capture(before, name: name); XCTFail("Accepted invalid name") } catch {}
         }
-        let parent = try await store.capture(before, name: "Original")
-        let plan = Data("[]".utf8)
+        let parent = try await store.capture(before, name: "Original"), plan = Data("[]".utf8)
         let saved = try await store.capture(before, name: "Test", parent: parent.id, replay: plan)
         let recorded = try await store.replay(saved.id, in: doc)
         XCTAssertEqual(recorded, plan)
@@ -128,18 +118,15 @@ final class DesignHistoryTests: XCTestCase {
     }
 
     @MainActor func testSnapshotCarriesImportedGeometryAndNeverPublishesAPartialCopy() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let source = try await NativePackage.open(root.appendingPathComponent("Examples/223 Chara Selector Plate.maccad"))
+        let source = try await NativePackage.open(exampleURL("223 Chara Selector Plate.maccad"))
         XCTAssertFalse(source.geometry.isEmpty)
-        let store = DesignHistoryStore(root: try temporaryFolder())
-        let id = source.manifest.documentId
+        let store = DesignHistoryStore(root: try temporaryFolder()), id = source.manifest.documentId
         let saved = try await store.capture(source, name: "Supplier")
         let restored = try await store.load(saved.id, in: id)
         XCTAssertEqual(restored.geometry, source.geometry)
         let doc = try await openDocument(copyOf: restored)
         defer { doc.cancelOperations() }
-        XCTAssertNil(doc.part.featureRebuildIssue)
-        XCTAssertEqual(doc.part.assembledBodies.count, 1)
+        XCTAssertNil(doc.part.featureRebuildIssue); XCTAssertEqual(doc.part.assembledBodies.count, 1)
         let incomplete = PartPackage(manifest: source.manifest)
         do { _ = try await store.capture(incomplete, name: "Missing import"); XCTFail("Saved incomplete data") } catch {}
         let entries = try await store.list(id)
@@ -147,13 +134,9 @@ final class DesignHistoryTests: XCTestCase {
     }
 
     @MainActor func testMirzamSlideChangesPlacementWithoutChangingVolumeOrTheSource() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let path = try temporaryFolder().appendingPathComponent("Copy.maccad")
-        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/224 Mirzam Slotted Crank.maccad"), to: path)
-        let doc = try await openDocument(at: path)
+        let (doc, _) = try await openExampleDocument("224 Mirzam Slotted Crank.maccad")
         defer { doc.cancelOperations() }
-        let store = DesignHistoryStore(root: try temporaryFolder())
-        let before = doc.part.package
+        let store = DesignHistoryStore(root: try temporaryFolder()), before = doc.part.package
         let entry = try await store.capture(before, name: "Long throw")
         let joint = try XCTUnwrap(doc.assemblyMotionJoints.first { $0.kind == .pinSlot })
         doc.beginMovingJoint()
@@ -163,43 +146,22 @@ final class DesignHistoryTests: XCTestCase {
         XCTAssertTrue(doc.canApplyJointPosition, doc.error ?? "")
         doc.applyAssemblyMotion()
         await doc.waitUntilIdle()
-        let after = doc.part.package.manifest
-        let saved = try await store.load(entry.id, in: before.manifest.documentId)
+        let after = doc.part.package.manifest, saved = try await store.load(entry.id, in: before.manifest.documentId)
         let review = try await DesignComparison.compare(saved, with: doc.part, using: doc.geometry, includeImages: true)
         XCTAssertEqual(review.report.current.volumeMM3, review.report.snapshot.volumeMM3, accuracy: 1e-6)
         XCTAssertEqual(review.report.changes.count, 8)
         XCTAssertTrue(review.report.changes.allSatisfy { $0.reasons == ["Moved"] })
         XCTAssertEqual(try XCTUnwrap(review.report.changes.first?.translationMM).x, -28, accuracy: 1e-6)
-        XCTAssertTrue(review.report.sections.contains("Assembly"))
-        XCTAssertEqual(review.frames.count, 2)
+        XCTAssertTrue(review.report.sections.contains("Assembly")); XCTAssertEqual(review.frames.count, 2)
         XCTAssertEqual(review.frames.first?.camera, review.frames.last?.camera)
-        XCTAssertEqual(doc.part.package.manifest, after)
-        XCTAssertTrue(doc.canUndo)
+        XCTAssertEqual(doc.part.package.manifest, after); XCTAssertTrue(doc.canUndo)
         if let shot = ProcessInfo.processInfo.environment["MACCAD_HISTORY_SHOT"] {
-            let sheet = DesignHistorySheet(document: doc, store: store) { _ in }
-            let host = NSHostingView(rootView: sheet.environment(\.colorScheme, .dark))
-            let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 920, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
-            window.contentView = host
-            window.appearance = NSAppearance(named: .darkAqua)
-            window.ignoresMouseEvents = true
-            window.alphaValue = 0
-            window.orderBack(nil)
-            defer { window.orderOut(nil) }
-            try await Task.sleep(for: .seconds(3))
-            host.layoutSubtreeIfNeeded()
-            host.displayIfNeeded()
-            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: shot))
+            try await captureSheet(DesignHistorySheet(document: doc, store: store) { _ in }, size: NSSize(width: 920, height: 640), delay: .seconds(3), path: shot)
         }
     }
 
     @MainActor func testJanusReviewDistinguishesNominalFromToleranceLimitWithoutEditing() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let name = "230 Janus Captive Slide.maccad"
-        let url = try temporaryFolder().appendingPathComponent(name)
-        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
-        let doc = try await openDocument(at: url)
+        let (doc, _) = try await openExampleDocument("230 Janus Captive Slide.maccad")
         defer { doc.cancelOperations() }
         let tools = MacCadMCP(application: Application())
         XCTAssertTrue(doc.canReviewChecks)
@@ -224,28 +186,21 @@ final class DesignHistoryTests: XCTestCase {
         let replay = try XCTUnwrap(corners[1]["pullInspection"] as? MacCadMCP.Object)
         XCTAssertEqual(replay["direction"] as? String, "-y")
         let widths = try XCTUnwrap(replay["variation"] as? [MacCadMCP.Object])
-        XCTAssertEqual(widths.first?["value"] as? Double, 14.55)
-        XCTAssertEqual(doc.part.package.manifest, manifest)
+        XCTAssertEqual(widths.first?["value"] as? Double, 14.55); XCTAssertEqual(doc.part.package.manifest, manifest)
         guard let shot = ProcessInfo.processInfo.environment["MACCAD_CHECKS_SHOT"] else { return }
         let view = DesignChecksSheet(document: doc, client: tools) {}
         try await captureSheet(view, size: NSSize(width: 1050, height: 750), path: shot)
     }
 
     @MainActor func testDiagnosticsMeasureCatalogJournalsOnAssembledAtlas() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let url = try temporaryFolder().appendingPathComponent("236 Atlas Bearing Cartridge.maccad")
-        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + url.lastPathComponent), to: url)
-        let doc = try await openDocument(at: url)
+        let (doc, _) = try await openExampleDocument("236 Atlas Bearing Cartridge.maccad")
         defer { doc.cancelOperations() }
         let screen = try await DesignDiagnostics.evaluate(doc.part, previous: nil)
-        XCTAssertEqual(screen.interfacesChecked, 2)
-        XCTAssertFalse(screen.findings.isEmpty)
+        XCTAssertEqual(screen.interfacesChecked, 2); XCTAssertFalse(screen.findings.isEmpty)
         XCTAssertTrue(screen.findings.allSatisfy { $0.kind == "extrusionThickness" && ($0.measuredMM ?? 1) < 1 })
         let custom = try await DesignDiagnostics.evaluate(doc.part, previous: nil, minimumWall: 0.1).findings
-        XCTAssertTrue(custom.isEmpty)
-        XCTAssertTrue(doc.saveAssemblyDrawing(AssemblyDrawingSettings()))
-        let baseline = doc.part
-        let first = try XCTUnwrap(baseline.package.manifest.features.first)
+        XCTAssertTrue(custom.isEmpty); XCTAssertTrue(doc.saveAssemblyDrawing(AssemblyDrawingSettings()))
+        let baseline = doc.part, first = try XCTUnwrap(baseline.package.manifest.features.first)
         guard case .sketch(let sketch) = first.parameters else { return XCTFail("Expected shaft profile") }
         let radius = try XCTUnwrap(sketch.constraints.first { $0.kind == .radius })
         let edit: MacCadMCP.Object = ["type": "setDimension", "constraint": radius.id.description,
@@ -284,11 +239,7 @@ final class DesignHistoryTests: XCTestCase {
     }
 
     @MainActor func testJanusRepairFindsPassingEditWithoutApplyingIt() async throws {
-        let root = URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let name = "230 Janus Captive Slide.maccad"
-        let url = try temporaryFolder().appendingPathComponent(name)
-        try FileManager.default.copyItem(at:root.appendingPathComponent("Examples/" + name),to:url)
-        let doc = try await openDocument(at:url)
+        let (doc, _) = try await openExampleDocument("230 Janus Captive Slide.maccad")
         defer { doc.cancelOperations() }
         let client = MacCadMCP(application:Application())
         let edit: MacCadMCP.Object = ["action":"set","name":"key_width","formula":["text":"14.4 mm","lengthUnit":"mm"]]
@@ -313,8 +264,7 @@ final class DesignHistoryTests: XCTestCase {
         let options = RepairSuggestions.options(receipt)
         XCTAssertEqual(options.map(\.value), [14.3, 14.2, 14.1])
         if let shot = ProcessInfo.processInfo.environment["MACCAD_REPAIR_OPTIONS"] {
-            let (_, data) = try await study.render(indices: options.map(\.id), includeBaseline: true,
-                                                   preset: .gallery, in: doc)
+            let (_, data) = try await study.render(indices: options.map(\.id), includeBaseline: true, preset: .gallery, in: doc)
             try data.write(to: URL(fileURLWithPath: shot))
         }
         try study.preview(XCTUnwrap((receipt["rankedIndices"] as? [Int])?.first),in:doc)
@@ -335,16 +285,14 @@ final class DesignHistoryTests: XCTestCase {
         }
     }
 
+}
+
+final class DesignHistoryPartBTests: XCTestCase {
     @MainActor func testSavedFixtureRejectsBothPinObstructionsAndLostSurroundingStock() async throws {
         typealias Object = MacCadMCP.Object
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let name = "233 Chertan Fixture Plate.maccad"
-        let url = try temporaryFolder().appendingPathComponent(name)
-        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
-        let doc = try await openDocument(at: url)
+        let (doc, _) = try await openExampleDocument("233 Chertan Fixture Plate.maccad")
         defer { doc.cancelOperations() }
-        let tools = MacCadMCP(application: Application())
-        let manifest = doc.part.package.manifest
+        let tools = MacCadMCP(application: Application()), manifest = doc.part.package.manifest
         let checks = try MacCadMCP.requirements(.init(values: ["requirements": "saved"]), in: manifest)
         XCTAssertEqual(checks.pinCount, 16)
         for value in [4.8, 6.5, 5.8] {
@@ -384,20 +332,14 @@ final class DesignHistoryTests: XCTestCase {
     }
 
     @MainActor func testLinkedKrazOpensWithCachedDimensionsAndFindsChertanByIdentity() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let dir = try temporaryFolder()
         let app = Application(documentRecoveryRoot: dir.appendingPathComponent("Recovery"))
         let client = MacCadMCP(application: app)
-        func copy(_ name: String) throws -> URL {
-            let url = dir.appendingPathComponent(name + ".maccad")
-            try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name + ".maccad"), to: url)
-            return url
-        }
+        func copy(_ name: String) throws -> URL { try copyExample(name, to: dir) }
         let doc = try await openDocument(at: copy("234 Kraz Adapter"))
         defer { doc.cancelOperations() }
         let manifest = doc.part.package.manifest
-        XCTAssertTrue(doc.canLinkDimensions)
-        XCTAssertEqual(manifest.dimensionLinks.count, 3)
+        XCTAssertTrue(doc.canLinkDimensions); XCTAssertEqual(manifest.dimensionLinks.count, 3)
         XCTAssertEqual(try XCTUnwrap(doc.part.assembledBodies.first?.scene.properties.volume), 57773.8889, accuracy: 0.0001)
         func states() throws -> [String] {
             let report = try client.listDimensionLinks(manifest)
@@ -441,14 +383,9 @@ final class DesignHistoryTests: XCTestCase {
     }
 
     @MainActor func testMotorCaseAndLinkedRuleSharePreviewAndUndo() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let name = "144 Mintaka Opposed Racks.maccad"
-        let url = try temporaryFolder().appendingPathComponent(name)
-        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
-        let doc = try await openDocument(at: url)
+        let (doc, _) = try await openExampleDocument("144 Mintaka Opposed Racks.maccad")
         defer { doc.closeMotor(); doc.cancelOperations() }
-        let original = doc.part, manifest = original.package.manifest
-        let client = MacCadMCP(application: Application())
+        let original = doc.part, manifest = original.package.manifest, client = MacCadMCP(application: Application())
         let motion = try XCTUnwrap(manifest.motorDrive).resolve(in: original)
         doc.beginMotor()
         let reading = try await MotorSpaceReading.measure(in: doc, motion: motion, caseID: nil, gap: 1)
@@ -472,8 +409,7 @@ final class DesignHistoryTests: XCTestCase {
         XCTAssertNil(original.active[rule.enclosure])
         let body = try XCTUnwrap(preview.active[rule.enclosure].flatMap(preview.assembledBody))
         let box = body.scene.properties, size = box.maximum - box.minimum
-        XCTAssertEqual(size.x, 173.362818, accuracy: 1e-5)
-        XCTAssertEqual(size.y, 96, accuracy: 1e-5)
+        XCTAssertEqual(size.x, 173.362818, accuracy: 1e-5); XCTAssertEqual(size.y, 96, accuracy: 1e-5)
         XCTAssertEqual(size.z, 35, accuracy: 1e-5)
         try doc.applyModelingPlan(id: plan.id)
         XCTAssertEqual(doc.part.active.count, original.active.count + 1)
@@ -486,14 +422,9 @@ final class DesignHistoryTests: XCTestCase {
     }
 
     @MainActor func testMintakaMotorSpaceTracksDraftAndUpdatesOnlyItsOwnCheck() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let name = "240 Mintaka Travel Case.maccad"
-        let url = try temporaryFolder().appendingPathComponent(name)
-        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
-        let doc = try await openDocument(at: url)
+        let (doc, _) = try await openExampleDocument("240 Mintaka Travel Case.maccad")
         defer { doc.closeMotor(); doc.cancelOperations() }
-        let manifest = doc.part.package.manifest
-        let rule = try XCTUnwrap(MotorSpaceReading.rules(manifest).first)
+        let manifest = doc.part.package.manifest, rule = try XCTUnwrap(MotorSpaceReading.rules(manifest).first)
         var draft = try XCTUnwrap(manifest.motorDrive)
         doc.beginMotor()
         let drive = try draft.resolve(in: doc.part)
@@ -513,8 +444,7 @@ final class DesignHistoryTests: XCTestCase {
         let limited = try await MacCadMCP.driveReport(.init(values: args), source: source, geometry: doc.geometry, includeSamples: false)
         XCTAssertEqual(limited["driveStatus"] as? String, "unresolved")
         let room = try await MotorSpaceReading.measure(in: doc, motion: drive, caseID: nil, gap: 2)
-        XCTAssertNil(room.map.fit)
-        XCTAssertEqual(room.map.bounds.size.x, 167.362818, accuracy: 1e-5)
+        XCTAssertNil(room.map.fit); XCTAssertEqual(room.map.bounds.size.x, 167.362818, accuracy: 1e-5)
         XCTAssertThrowsError(try doc.saveMotorCheck(room, name: "Missing case"))
         draft.turns *= 2
         let changed = try await MotorSpaceReading.measure(in: doc, motion: draft.resolve(in: doc.part),
@@ -529,14 +459,12 @@ final class DesignHistoryTests: XCTestCase {
         }
         let tight = try await MotorSpaceReading.measure(in: doc, motion: drive, caseID: rule.enclosure, gap: 2.5)
         let fit = try XCTUnwrap(tight.map.fit)
-        XCTAssertEqual(fit.status, "outside")
-        XCTAssertEqual(fit.slack, -0.5, accuracy: 1e-6)
+        XCTAssertEqual(fit.status, "outside"); XCTAssertEqual(fit.slack, -0.5, accuracy: 1e-6)
         XCTAssertThrowsError(try doc.saveMotorCheck(tight, name: "   "))
         try doc.saveMotorCheck(tight, name: "Service gap")
         XCTAssertNil(doc.motorEditorID)
         let saved = try MotorSpaceReading.rules(doc.part.package.manifest)
-        XCTAssertEqual(saved.map(\.name), ["Service gap"])
-        XCTAssertEqual(saved.first?.gap, 2.5)
+        XCTAssertEqual(saved.map(\.name), ["Service gap"]); XCTAssertEqual(saved.first?.gap, 2.5)
         doc.undo()
         XCTAssertEqual(doc.part.package.manifest.designRequirements, manifest.designRequirements)
         doc.beginMotor()
@@ -568,11 +496,7 @@ final class DesignHistoryTests: XCTestCase {
     }
 
     @MainActor func testPyxisSavedMotorRuleAndBetweenSampleFailureReplay() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let name = "91 Pyxis Corner Gauge.maccad"
-        let url = try temporaryFolder().appendingPathComponent(name)
-        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
-        let doc = try await openDocument(at: url)
+        let (doc, _) = try await openExampleDocument("91 Pyxis Corner Gauge.maccad")
         defer { doc.cancelOperations() }
         let part = doc.part, manifest = part.package.manifest
         let motion = try XCTUnwrap(manifest.motorDrive).resolve(in: part)
@@ -606,8 +530,7 @@ final class DesignHistoryTests: XCTestCase {
         }
         do { _ = try await cancelled.value; XCTFail("Expected cancelled scan") } catch is CancellationError {}
         doc.positionMotor(motion, at: 0.75)
-        XCTAssertEqual(doc.motorFraction, 0.75)
-        XCTAssertEqual(doc.part.package.manifest.revision, manifest.revision)
+        XCTAssertEqual(doc.motorFraction, 0.75); XCTAssertEqual(doc.part.package.manifest.revision, manifest.revision)
         if let path = ProcessInfo.processInfo.environment["MACCAD_GAP_SHOT"] {
             let panel = MotorEditor(document: doc, tab: .clearance)
                 .frame(width: 304, height: 760)
@@ -616,8 +539,7 @@ final class DesignHistoryTests: XCTestCase {
         }
         let target = try temporaryFolder().appendingPathComponent("Pyxis clearance.pdf")
         try await measurement.exportPDF(in: doc, title: "Pin allowance", to: target)
-        let bytes = try Data(contentsOf: target)
-        let pdf = try XCTUnwrap(PDFDocument(data: bytes))
+        let bytes = try Data(contentsOf: target), pdf = try XCTUnwrap(PDFDocument(data: bytes))
         XCTAssertEqual(pdf.pageCount, 1)
         let content = try XCTUnwrap(pdf.string)
         XCTAssertTrue(content.contains("Pin allowance") && content.contains("VIOLATION"))
@@ -632,8 +554,7 @@ final class DesignHistoryTests: XCTestCase {
         try doc.saveMotorCheck(measurement, name: "Pin allowance")
         XCTAssertNil(doc.motorEditorID)
         let updated = try MotorPairReading.Rule.editable(in: doc.part.package.manifest, motor: motion.drive)
-        XCTAssertEqual(updated.map(\.name), ["Pin allowance"])
-        XCTAssertEqual(updated.first?.minimum, 0.13)
+        XCTAssertEqual(updated.map(\.name), ["Pin allowance"]); XCTAssertEqual(updated.first?.minimum, 0.13)
         doc.undo()
         XCTAssertEqual(doc.part.package.manifest.designRequirements, manifest.designRequirements)
         doc.beginMotor()
@@ -646,11 +567,7 @@ final class DesignHistoryTests: XCTestCase {
     }
 
     @MainActor func testPlateMapSelectsBothLayoutsAndTheRecoveredBoltCircle() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let name = "233 Chertan Fixture Plate.maccad"
-        let url = try temporaryFolder().appendingPathComponent(name)
-        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
-        let doc = try await openDocument(at: url)
+        let (doc, _) = try await openExampleDocument("233 Chertan Fixture Plate.maccad")
         defer { doc.cancelOperations() }
         let body = try XCTUnwrap(doc.part.assembledBodies.first)
         let plate = try PlateRecipe(body.scene.mesh, linkMargins: true, inferCircles: true)
@@ -664,8 +581,7 @@ final class DesignHistoryTests: XCTestCase {
         XCTAssertEqual(plan.setups, ["Prep","Top","Bottom"])
         XCTAssertEqual(plan.operations.reduce(0) { $0 + $1.removedMM3 }, plan.stockVolumeMM3-volume, accuracy:0.001)
         let quote = try XCTUnwrap(plan.quoted(.init()).estimate)
-        XCTAssertEqual(quote.screening,"inspectionFailed")
-        XCTAssertEqual(quote.setupCount,3)
+        XCTAssertEqual(quote.screening,"inspectionFailed"); XCTAssertEqual(quote.setupCount,3)
         XCTAssertGreaterThan(quote.stationCount,plan.operations.count)
         XCTAssertTrue(quote.tooling.contains { $0.contains("end mill") })
         var rates = ShopEstimate.Rates()
@@ -693,26 +609,19 @@ final class DesignHistoryTests: XCTestCase {
         }
         XCTAssertNil(plot.pick(.zero))
         let circle = try XCTUnwrap(plate.holeGroups.first { $0.cuts.first?.ring != nil })
-        XCTAssertEqual(circle.cuts.count, 12)
-        XCTAssertTrue(circle.drill.top)
+        XCTAssertEqual(circle.cuts.count, 12); XCTAssertTrue(circle.drill.top)
         let linear = try PlateRecipe(body.scene.mesh, linkMargins: false, inferCircles: false)
-        XCTAssertTrue(linear.rings.isEmpty)
-        XCTAssertGreaterThan(linear.parameters.count, plate.parameters.count)
+        XCTAssertTrue(linear.rings.isEmpty); XCTAssertGreaterThan(linear.parameters.count, plate.parameters.count)
         guard let shot = ProcessInfo.processInfo.environment["MACCAD_PLATE_SHOT"] else { return }
         let view = SolidRecoverySheet(kind: .plate, document: doc, client: MacCadMCP(application: Application())) { _, _ in }
         try await captureSheet(view, size: NSSize(width: 1030, height: 660), path: shot)
     }
 
     @MainActor func testProximaRecoveryHighlightsLinkedLandsAndPreservesSelectedRibWhenUnlinked() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let name = "231 Proxima Spindle.maccad"
-        let url = try temporaryFolder().appendingPathComponent(name)
-        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
-        let doc = try await openDocument(at: url)
+        let (doc, _) = try await openExampleDocument("231 Proxima Spindle.maccad")
         defer { doc.cancelOperations() }
         XCTAssertTrue(doc.canRecoverSolid)
-        let tools = MacCadMCP(application: Application())
-        let manifest = doc.part.package.manifest
+        let tools = MacCadMCP(application: Application()), manifest = doc.part.package.manifest
         let id = try XCTUnwrap(manifest.bodies.first?.id)
         let inspected = try await tools.inspectTurning(.init(values: ["revision": manifest.revision, "body": id.description]), in: doc)
         let linked = inspected.profile(linked: true)
@@ -753,8 +662,7 @@ final class DesignHistoryTests: XCTestCase {
         let changes = try XCTUnwrap(pair.configurations.last?["changesMM"] as? [String: Double])
         XCTAssertEqual(changes, ["land_diameter_3": 14, "station_3": 12])
         let lengthOnly = try TurningProfile.Family(original, name: "A", variants: [("B", part(6, 10))], linked: true)
-        XCTAssertTrue(lengthOnly.splitDiameters.isEmpty)
-        XCTAssertEqual(lengthOnly.base.diameters.count, 2)
+        XCTAssertTrue(lengthOnly.splitDiameters.isEmpty); XCTAssertEqual(lengthOnly.base.diameters.count, 2)
         XCTAssertThrowsError(try TurningProfile.Family(original, name: "A", variants: [("a", altered)], linked: true))
         XCTAssertThrowsError(try TurningProfile.Family(original, name: "A", variants: [("B", original)], linked: true))
         XCTAssertThrowsError(try TurningProfile.Family(original, name: "A", variants: [("B", part(3, 8))], linked: true))
@@ -780,15 +688,11 @@ final class DesignHistoryTests: XCTestCase {
     }
 
     @MainActor func testShaulaRepairShowsSavedGeometryWithoutReplacingTheCurrentSize() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let name = "232 Shaula Mandrel Family.maccad"
-        let url = try temporaryFolder().appendingPathComponent(name)
-        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
-        let doc = try await openDocument(at: url)
+        let (doc, _) = try await openExampleDocument("232 Shaula Mandrel Family.maccad")
         defer { doc.cancelOperations() }
         let manifest = doc.part.package.manifest
         let size = try XCTUnwrap(manifest.configurations.first { $0.name == "Extended" })
-        let recipe = try Data(contentsOf: root.appendingPathComponent("Examples/requirements/232-shaula-fixture.json"))
+        let recipe = try Data(contentsOf: examplesDirectory.appendingPathComponent("requirements/232-shaula-fixture.json"))
         var args = try XCTUnwrap(JSONSerialization.jsonObject(with: recipe) as? MacCadMCP.Object)
         args["configurationID"] = size.id.description
         args["drivers"] = [["name": "station_35", "step": 4, "decrease": 1, "increase": 0] as MacCadMCP.Object,
@@ -804,8 +708,7 @@ final class DesignHistoryTests: XCTestCase {
         XCTAssertEqual(ConfigurationRepairReview.size(plan, in: doc)?.id, size.id)
         let tools = MacCadMCP(application: Application())
         let pair = try await tools.comparisonPair(.init(values: ["revision": manifest.revision, "planId": plan.id.uuidString]), in: doc)
-        let old = try XCTUnwrap(pair.0.assembledBodies.first)
-        let new = try XCTUnwrap(pair.1.part.assembledBodies.first)
+        let old = try XCTUnwrap(pair.0.assembledBodies.first), new = try XCTUnwrap(pair.1.part.assembledBodies.first)
         XCTAssertEqual(old.scene.properties.maximum.x, 114, accuracy: 1e-6)
         XCTAssertEqual(new.scene.properties.maximum.x, 110, accuracy: 1e-6)
         XCTAssertEqual(doc.part.package.manifest, manifest)
@@ -816,21 +719,10 @@ final class DesignHistoryTests: XCTestCase {
         doc.cancelEditing()
         XCTAssertEqual(doc.part.package.manifest, manifest)
     }
+}
 
-    @MainActor private func captureSheet(_ view: some View, size: NSSize, path shot: String) async throws {
-        let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
-        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
-        panel.contentView = host
-        panel.appearance = NSAppearance(named: .darkAqua)
-        panel.ignoresMouseEvents = true
-        panel.alphaValue = 0
-        panel.orderBack(nil)
-        defer { panel.orderOut(nil) }
-        try await Task.sleep(for: .seconds(5))
-        host.layoutSubtreeIfNeeded()
-        host.displayIfNeeded()
-        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: shot))
+private extension XCTestCase {
+    @MainActor func captureSheet(_ view: some View, size: NSSize, delay: Duration = .seconds(5), path shot: String) async throws {
+        try await captureHiddenPanel(view, size: size, delay: delay, toPath: shot)
     }
 }

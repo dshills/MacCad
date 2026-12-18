@@ -43,24 +43,19 @@ final class DesignStudyTests: XCTestCase {
                              outside: outside, bore: bore, thickness: 12, web: 2, rotate: !fixed)
         }
         let bad = try design(fixed: true)
-        XCTAssertFalse(bad.feasible)
-        XCTAssertLessThan(bad.chosenWeb, 0)
+        XCTAssertFalse(bad.feasible); XCTAssertLessThan(bad.chosenWeb, 0)
         XCTAssertEqual(bad.windows.count, 2)
         let cleared = try design()
-        XCTAssertTrue(cleared.feasible)
-        XCTAssertEqual(cleared.chosenWeb, 2.983032053, accuracy: 1e-8)
+        XCTAssertTrue(cleared.feasible); XCTAssertEqual(cleared.chosenWeb, 2.983032053, accuracy: 1e-8)
         XCTAssertEqual(cleared.turn(to: cleared.phase), -12, accuracy: 1e-8)
-        XCTAssertEqual(cleared.volume, 57773.8889, accuracy: 1e-4)
-        XCTAssertFalse(try design(outside: 93).feasible)
-        XCTAssertFalse(try design(bore: 64).feasible)
-        XCTAssertTrue(try design(recess: true).windows.isEmpty)
+        XCTAssertEqual(cleared.volume, 57773.8889, accuracy: 1e-4); XCTAssertFalse(try design(outside: 93).feasible)
+        XCTAssertFalse(try design(bore: 64).feasible); XCTAssertTrue(try design(recess: true).windows.isEmpty)
         XCTAssertThrowsError(try design(bore: 101))
     }
 
     func testBoltCircleToleranceCatchesAnInteriorMinimumAndClosesTheLastWindow() throws {
         let ring = PlateRecipe.Ring(count: 12, diameter: 80, phase: 15, cutRadius: 4, pitchName: "pitch", phaseName: "angle", holeDiameter: 8)
-        let fixed = [PlateRecipe.Cut(center: SIMD2(106, 65), radius: 3, ring: nil)]
-        let phase = Double.pi / 12
+        let fixed = [PlateRecipe.Cut(center: SIMD2(106, 65), radius: 3, ring: nil)], phase = Double.pi / 12
         var fit = PlateClocking(center: SIMD2(65, 65), ring: ring, fixed: fixed, radius: 40)
         for radius in [36.0, 44.0] {
             let endpoint = PlateClocking(center: fit.center, ring: ring, fixed: fixed, radius: radius)
@@ -70,8 +65,7 @@ final class DesignStudyTests: XCTestCase {
         let worst = fit.measure(phase)
         XCTAssertEqual(worst.web, 41 * sin(phase) - 7, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(worst.witness["atDiameterMM"] as? Double), 82 * cos(phase), accuracy: 1e-9)
-        XCTAssertTrue(fit.windows(web: 4).isEmpty)
-        XCTAssertFalse(fit.windows(web: 3.5).isEmpty)
+        XCTAssertTrue(fit.windows(web: 4).isEmpty); XCTAssertFalse(fit.windows(web: 3.5).isEmpty)
         fit.phaseTolerance = Double.pi / 180
         XCTAssertTrue(fit.windows(web: 3.5).isEmpty)
         XCTAssertEqual(fit.measure(phase).web, 41 * sin(phase - fit.phaseTolerance) - 7, accuracy: 1e-9)
@@ -85,8 +79,7 @@ final class DesignStudyTests: XCTestCase {
         let gap = 45 - 4 - 40 * cos(Double.pi / 12)
         XCTAssertEqual(edge.measure(best).web, gap, accuracy: 1e-8)
         let tiny = edge.windows(web: gap - 1e-7)
-        XCTAssertEqual(tiny.count, 1)
-        XCTAssertTrue(tiny[0].contains(best))
+        XCTAssertEqual(tiny.count, 1); XCTAssertTrue(tiny[0].contains(best))
         XCTAssertLessThan(tiny[0].upperBound - tiny[0].lowerBound, 1e-6)
         XCTAssertTrue(edge.windows(web: gap + 1e-7).isEmpty)
         let center = SIMD2(65.0, 65.0)
@@ -94,10 +87,8 @@ final class DesignStudyTests: XCTestCase {
                      PlateRecipe.Cut(center: center, radius: 34, ring: nil)]
         let fit = PlateClocking(center: center, ring: ring, fixed: fixed, radius: 40)
         XCTAssertTrue(fit.windows(web: 2.01).isEmpty)
-        let spans = fit.windows(web: 2)
-        let nearest = try XCTUnwrap(fit.nearest(in: spans, to: 0))
-        XCTAssertGreaterThan(nearest, fit.pitch / 2)
-        XCTAssertEqual(fit.measure(nearest).web, 2, accuracy: 1e-9)
+        let spans = fit.windows(web: 2), nearest = try XCTUnwrap(fit.nearest(in: spans, to: 0))
+        XCTAssertGreaterThan(nearest, fit.pitch / 2); XCTAssertEqual(fit.measure(nearest).web, 2, accuracy: 1e-9)
         for i in 0..<360 {
             let phase = fit.pitch * Double(i) / 360
             XCTAssertEqual(spans.contains { $0.contains(phase) }, fit.measure(phase).web >= 2 - 1e-10)
@@ -112,8 +103,7 @@ final class DesignStudyTests: XCTestCase {
                 return center + SIMD2(cos(angle), sin(angle)) * 39
             }
             let ring = try XCTUnwrap(PlateRecipe.boltCircle(points.reversed(), about: center))
-            XCTAssertEqual(ring.phase, phase, accuracy: 1e-7)
-            XCTAssertEqual(ring.diameter, 78, accuracy: 1e-7)
+            XCTAssertEqual(ring.phase, phase, accuracy: 1e-7); XCTAssertEqual(ring.diameter, 78, accuracy: 1e-7)
             XCTAssertEqual(ring.ordered, points)
             XCTAssertNil(PlateRecipe.boltCircle(Array(points.dropLast()), about: center))
             points[2].y += 0.005
@@ -136,10 +126,8 @@ final class DesignStudyTests: XCTestCase {
         XCTAssertEqual(r.candidates.map(\.offsets), [[0,0,0], [-1,0,0], [1,0,0], [0,-1,0], [0,1,0], [0,0,-1], [0,0,1], [-2,0,0]])
         let joint = try search([["name": "depth", "step": 0.4, "increase": 0, "decrease": 1],
                                 ["name": "width", "step": 0.1, "increase": 1, "decrease": 0]])
-        XCTAssertEqual(joint.candidates.last?.values, [9.6, 10.1])
-        XCTAssertEqual(joint.candidates.last?.steps, 2)
-        XCTAssertTrue(r.edits(at: 0).isEmpty)
-        XCTAssertEqual(r.edits(at: 7).first?["to"] as? Double, 9.5)
+        XCTAssertEqual(joint.candidates.last?.values, [9.6, 10.1]); XCTAssertEqual(joint.candidates.last?.steps, 2)
+        XCTAssertTrue(r.edits(at: 0).isEmpty); XCTAssertEqual(r.edits(at: 7).first?["to"] as? Double, 9.5)
         for (key, value) in [("increase", 17.0), ("decrease", -1.0), ("step", 0.0), ("step", 1e-22)] {
             var bad = drivers[0]
             bad[key] = value
@@ -208,18 +196,15 @@ final class DesignStudyTests: XCTestCase {
         study["deviations"] = [band]
         XCTAssertThrowsError(try DesignStudy(.init(values: study), part: h.current))
         let result = try await search(4.25)
-        XCTAssertEqual(result["passingMultiple"] as? Int, 5)
-        XCTAssertEqual(result["failingMultiple"] as? Int, 6)
+        XCTAssertEqual(result["passingMultiple"] as? Int, 5); XCTAssertEqual(result["failingMultiple"] as? Int, 6)
         let test = try DesignRequirements(.init(values: result))
         let replay = try await test.verify(source, geometry: service, requirePass: true)
         XCTAssertEqual(replay["passed"] as? Bool, true)
         let limited = try await search(5)
-        XCTAssertEqual(limited["status"] as? String, "atLimit")
-        XCTAssertNil(limited["failingMultiple"])
+        XCTAssertEqual(limited["status"] as? String, "atLimit"); XCTAssertNil(limited["failingMultiple"])
         for (limit, lower, reason) in [(3.9, -0.01, "nominalFailed"), (4.02, -0.01, "firstStepFailed"), (5.0, -1.0, "inconclusive")] {
             let stopped = try await search(limit, lower: lower)
-            XCTAssertEqual(stopped["status"] as? String, reason)
-            XCTAssertNil(stopped["requirements"])
+            XCTAssertEqual(stopped["status"] as? String, reason); XCTAssertNil(stopped["requirements"])
         }
         XCTAssertEqual(h.current.evaluationID, before)
     }
@@ -262,8 +247,7 @@ final class DesignStudyTests: XCTestCase {
         XCTAssertFalse(accepts(motion.merging(["deviations": Array(bands.prefix(3))]) { _, v in v }))
         let other = motion.merging(["name": "Return", "deviations": [bands[0]]]) { _, v in v }
         let bounded = try DesignRequirements(.init(values: ["requirements": [pathWithBands, other]]))
-        XCTAssertEqual(bounded.travelCount, 8)
-        XCTAssertEqual(bounded.cornerCount, 6)
+        XCTAssertEqual(bounded.travelCount, 8); XCTAssertEqual(bounded.cornerCount, 6)
         second = motion.merging(["name": "Step"]) { _, v in v }
         XCTAssertThrowsError(try DesignRequirements(.init(values: ["requirements": [pathWithBands, other, second]])))
         XCTAssertThrowsError(try DesignRequirements(.init(values: ["requirements": [first, other]])))
@@ -283,10 +267,8 @@ final class DesignStudyTests: XCTestCase {
         let stack = MaterialStack(start: .zero, end: end, layers: [
             layer(20, 21), layer(5, 10), layer(2, 6), layer(9, 14), layer(4, 7), layer(21, 24)
         ])
-        XCTAssertEqual(stack.material, 16)
-        XCTAssertEqual(stack.overlap, 4)
-        XCTAssertEqual(stack.gaps, [14...20])
-        XCTAssertEqual(stack.layers.first?.range, 2...6)
+        XCTAssertEqual(stack.material, 16); XCTAssertEqual(stack.overlap, 4)
+        XCTAssertEqual(stack.gaps, [14...20]); XCTAssertEqual(stack.layers.first?.range, 2...6)
         XCTAssertTrue(MaterialStack.intersects(.zero, .one, from: end, to: .zero))
         XCTAssertFalse(MaterialStack.intersects(.zero, .one, from: end, to: SIMD3(0, 0, 2)))
         XCTAssertFalse(MaterialStack.intersects(.one, SIMD3(repeating: 4), from: end, to: .zero))
@@ -308,27 +290,26 @@ final class DesignStudyTests: XCTestCase {
         var rim = PassageSearch(start: .zero, end: end, radius: 1)
         rim.observe(SIMD3(-3, 1, 0))
         let cap = rim.next()
-        XCTAssertEqual(cap.upperRadius, sqrt(13), accuracy: 1e-9)
-        XCTAssertEqual(cap.offset, SIMD3(0, -1, 0))
+        XCTAssertEqual(cap.upperRadius, sqrt(13), accuracy: 1e-9); XCTAssertEqual(cap.offset, SIMD3(0, -1, 0))
         rim.observe(SIMD3(13, -1, 0))
         let bisector = rim.next()
         XCTAssertEqual(bisector.upperRadius, sqrt(11), accuracy: 1e-9)
         XCTAssertEqual(abs(bisector.offset.z), 1, accuracy: 1e-9)
     }
 
+}
+
+final class DesignStudyPartBTests: XCTestCase {
     func testPassageChecksMidspanAndBothEndsOfTheFiniteSegment() async throws {
-        let service = geometry
-        let block = try await service.box(width: 10, depth: 6, height: 3)
+        let service = geometry, block = try await service.box(width: 10, depth: 6, height: 3)
         let start = SIMD3<Double>(-4, -3, 1), end = SIMD3<Double>(14, -3, 1)
         let side = try await service.segmentClearance(of: block, from: start, to: end)
-        XCTAssertEqual(side.distance, 3, accuracy: 1e-7)
-        XCTAssertEqual(side.axis.y, -3, accuracy: 1e-7)
+        XCTAssertEqual(side.distance, 3, accuracy: 1e-7); XCTAssertEqual(side.axis.y, -3, accuracy: 1e-7)
         XCTAssertEqual(side.wall.y, 0, accuracy: 1e-7)
         let far = start + SIMD3(0, -1, 0)
         for pair in [(start, far), (far, start)] {
             let tip = try await service.segmentClearance(of: block, from: pair.0, to: pair.1)
-            XCTAssertEqual(tip.distance, 5, accuracy: 1e-7)
-            XCTAssertEqual(tip.axis, start)
+            XCTAssertEqual(tip.distance, 5, accuracy: 1e-7); XCTAssertEqual(tip.axis, start)
         }
         let through = try await service.segmentClearance(of: block, from: start, to: SIMD3(14, 9, 1))
         XCTAssertEqual(through.distance, 0, accuracy: 1e-7)
@@ -337,8 +318,7 @@ final class DesignStudyTests: XCTestCase {
     }
 
     func testLineProbeHandlesTwoWallsClippedRaysAndBoundaryAmbiguity() async throws {
-        let service = geometry
-        let block = try await service.box(width: 10, depth: 6, height: 3)
+        let service = geometry, block = try await service.box(width: 10, depth: 6, height: 3)
         let core = try await service.box(width: 4, depth: 2, height: 5)
         let inset = try await service.transform(core, by: .init(translation: SIMD3(2, 2, -1)))
         let frame = try await service.cut(block, with: [inset])
@@ -362,28 +342,23 @@ final class DesignStudyTests: XCTestCase {
     }
 
     @MainActor func testMaterialDifferenceRetainsDisconnectedRegionsAndEmptyCuts() async throws {
-        let service = geometry
-        let block = try await service.box(width: 10, depth: 6, height: 3)
+        let service = geometry, block = try await service.box(width: 10, depth: 6, height: 3)
         let slab = try await service.box(width: 2, depth: 6, height: 3)
         let middle = try await service.transform(slab, by: .init(translation: SIMD3(4, 0, 0)))
         let ends = try await service.materialDifference(block, minus: middle, includeMesh: true)
-        XCTAssertEqual(ends.volume, 144, accuracy: 1e-7)
-        XCTAssertEqual(ends.properties?.solidCount, 2)
+        XCTAssertEqual(ends.volume, 144, accuracy: 1e-7); XCTAssertEqual(ends.properties?.solidCount, 2)
         XCTAssertNotNil(ends.mesh)
         let pieces = ends.regions.sorted { $0.minimum.x < $1.minimum.x }
-        XCTAssertEqual(pieces.count, 2)
-        XCTAssertEqual(try XCTUnwrap(pieces.first).maximum.x, 4, accuracy: 1e-7)
+        XCTAssertEqual(pieces.count, 2); XCTAssertEqual(try XCTUnwrap(pieces.first).maximum.x, 4, accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(pieces.last).minimum.x, 6, accuracy: 1e-7)
         for shape in [middle, block] {
             let empty = try await service.materialDifference(shape, minus: block, includeMesh: true)
-            XCTAssertEqual(empty.volume, 0)
-            XCTAssertTrue(empty.regions.isEmpty)
+            XCTAssertEqual(empty.volume, 0); XCTAssertTrue(empty.regions.isEmpty)
             XCTAssertNil(empty.mesh)
         }
         let moved = try await service.transform(block, by: .init(translation: SIMD3(100, 0, 0)))
         let isolated = try await service.materialDifference(moved, minus: block, includeMesh: false)
-        XCTAssertNil(isolated.mesh)
-        XCTAssertEqual(isolated.volume, 180, accuracy: 1e-7)
+        XCTAssertNil(isolated.mesh); XCTAssertEqual(isolated.volume, 180, accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(isolated.properties).minimum.x, 100, accuracy: 1e-5)
     }
 
@@ -398,10 +373,8 @@ final class DesignStudyTests: XCTestCase {
                                                ["metric": second, "target": 10, "tolerance": 1e-8]]
             return try PairedGoal(.init(values: ["drivers": drivers, "targets": targets]), in: history.current.package.manifest)
         }
-        XCTAssertThrowsError(try problem(upper: 3))
-        XCTAssertThrowsError(try problem(second: "widthMM"))
-        let base = DesignChecks.Reading(values: [.widthMM: 12, .depthMM: 12])
-        let solve = try problem()
+        XCTAssertThrowsError(try problem(upper: 3)); XCTAssertThrowsError(try problem(second: "widthMM"))
+        let base = DesignChecks.Reading(values: [.widthMM: 12, .depthMM: 12]), solve = try problem()
         var attempts = [[Double]]()
         let status = try await solve.solve(from: base, limit: 9) { v in
             attempts.append(v)
@@ -460,8 +433,7 @@ final class DesignStudyTests: XCTestCase {
             plan.accepts(["document": "d", "revision": 1,
                           "steps": [["command": "maccad_" + command, "arguments": [:]] as MacCadMCP.Object]])
         }
-        XCTAssertTrue(accepts("edit_parameter"))
-        XCTAssertTrue(accepts("check_design"))
+        XCTAssertTrue(accepts("edit_parameter")); XCTAssertTrue(accepts("check_design"))
         XCTAssertFalse(accepts("hole"))
     }
 
@@ -470,15 +442,12 @@ final class DesignStudyTests: XCTestCase {
         let same = DesignStudy.Score(index: 1, score: 4, secondary: 6)
         let lighter = DesignStudy.Score(index: 2, score: 3, secondary: 6)
         let closer = DesignStudy.Score(index: 3, score: 5, secondary: 2)
-        XCTAssertFalse(a.dominates(same))
-        XCTAssertTrue(lighter.dominates(a))
-        XCTAssertFalse(closer.dominates(lighter))
-        XCTAssertFalse(lighter.dominates(closer))
+        XCTAssertFalse(a.dominates(same)); XCTAssertTrue(lighter.dominates(a))
+        XCTAssertFalse(closer.dominates(lighter)); XCTAssertFalse(lighter.dominates(closer))
     }
 
     @MainActor func testBriefPagesAreRevisionBoundAndMetricsIncludeEveryMatch() async throws {
-        let h = makeHistory()
-        let service = geometry
+        let h = makeHistory(), service = geometry
         _ = try await addImportedBody(service.box(width: 2, depth: 3, height: 4), name: "Bearing 1", to: h)
         let (second, _) = try await addImportedBody(service.box(width: 4, depth: 3, height: 4), name: "Bearing 2", to: h)
         try await edit(h) { package in
@@ -490,8 +459,7 @@ final class DesignStudyTests: XCTestCase {
             try MacCadMCP.designBrief(.init(values: values), part: part)
         }
         let result = try brief(["query": "bEAR", "order": "largest", "limit": 1])
-        XCTAssertEqual(result["matches"] as? Int, 2)
-        XCTAssertEqual(result["nextOffset"] as? Int, 1)
+        XCTAssertEqual(result["matches"] as? Int, 2); XCTAssertEqual(result["nextOffset"] as? Int, 1)
         let page = try XCTUnwrap(result["items"] as? [MacCadMCP.Object])
         XCTAssertEqual(page.first?["id"] as? String, second.bodyId.description)
         let totals = try XCTUnwrap(result["scope"] as? MacCadMCP.Object)
@@ -515,8 +483,7 @@ final class DesignStudyTests: XCTestCase {
         var extrusion = Feature.extrude(profile.id, distance: 4)
         extrusion.expressions = [.init(field: .amount, formula: try .init("thickness", unit: .mm))]
         try await append(extrusion, to: h)
-        let stock = try firstBody(in: h)
-        let service = geometry
+        let stock = try firstBody(in: h), service = geometry
         let block = try await service.box(width: 10, depth: 6, height: 3)
         let roof = try await service.transform(block, by: .init(translation: SIMD3(0, 0, 10)))
         let (ceiling, _) = try await addImportedBody(roof, name: "Ceiling", to: h)
@@ -549,8 +516,7 @@ final class DesignStudyTests: XCTestCase {
             let run = try await solve(target: target, trials: trials, minimum: minimum)
             let result = run.receipt(in: doc.part)
             XCTAssertEqual(result["termination"] as? String, reason)
-            XCTAssertEqual(result["rankedIndices"] as? [Int], [])
-            XCTAssertThrowsError(try run.preview(0, in: doc))
+            XCTAssertEqual(result["rankedIndices"] as? [Int], []); XCTAssertThrowsError(try run.preview(0, in: doc))
         }
         func corners(_ low: Double, _ high: Double) throws -> DesignStudy {
             var options = request
@@ -559,8 +525,7 @@ final class DesignStudyTests: XCTestCase {
             options["deviations"] = [["name": "thickness", "lower": low, "upper": high] as MacCadMCP.Object]
             return try DesignStudy(.init(values: options), part: doc.part)
         }
-        XCTAssertThrowsError(try corners(1, 2))
-        XCTAssertThrowsError(try corners(-1, -0.1))
+        XCTAssertThrowsError(try corners(1, 2)); XCTAssertThrowsError(try corners(-1, -0.1))
         XCTAssertThrowsError(try corners(0, 0))
         let limits = try corners(0, 5)
         limits.start(in: doc)
@@ -587,8 +552,7 @@ final class DesignStudyTests: XCTestCase {
         let incomplete = try XCTUnwrap(invalid.receipt(in: doc.part)["corners"] as? MacCadMCP.Object)
         XCTAssertEqual(incomplete["failedIndices"] as? [Int], [0])
         XCTAssertEqual(incomplete["complete"] as? Bool, false)
-        XCTAssertEqual(incomplete["allSamplesPassed"] as? Bool, false)
-        XCTAssertNil(incomplete["minimum"])
+        XCTAssertEqual(incomplete["allSamplesPassed"] as? Bool, false); XCTAssertNil(incomplete["minimum"])
         XCTAssertNil(incomplete["effects"])
         func probe(_ step: Double) async throws -> (DesignStudy, MacCadMCP.Object) {
             let job = try DesignStudy(.init(values: ["stepMM": step, "objective": "gapMM",
@@ -596,8 +560,7 @@ final class DesignStudyTests: XCTestCase {
             job.start(in: doc)
             await job.task?.value
             let result = job.receipt(in: doc.part)
-            XCTAssertEqual(result["axes"] as? [String], ["thickness"])
-            XCTAssertNil(result["rankedIndices"])
+            XCTAssertEqual(result["axes"] as? [String], ["thickness"]); XCTAssertNil(result["rankedIndices"])
             return (job, try XCTUnwrap((result["effects"] as? [MacCadMCP.Object])?.first))
         }
         let (sweep, effect) = try await probe(0.25)
@@ -605,8 +568,7 @@ final class DesignStudyTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(effect["highChange"] as? Double), -0.25, accuracy: 1e-9)
         XCTAssertThrowsError(try sweep.preview(0, in: doc))
         let (_, badProbe) = try await probe(4)
-        XCTAssertEqual(badProbe["complete"] as? Bool, false)
-        XCTAssertNil(badProbe["slope"])
+        XCTAssertEqual(badProbe["complete"] as? Bool, false); XCTAssertNil(badProbe["slope"])
 
         // The 7 mm row meets the nominal gap but misses it at 8.25.
         // The 1 mm row must fail closed when its low corner cannot build.
@@ -645,20 +607,17 @@ final class DesignStudyTests: XCTestCase {
         let best = try XCTUnwrap(rows[2]["metrics"] as? MacCadMCP.Object)
         XCTAssertEqual(try XCTUnwrap(best["volumeMM3"] as? Double), 420, accuracy: 1e-6)
         XCTAssertEqual(try XCTUnwrap(best["gapMM"] as? Double), 3, accuracy: 1e-6)
-        XCTAssertEqual(doc.part.package.manifest, before)
-        XCTAssertFalse(doc.canUndo)
+        XCTAssertEqual(doc.part.package.manifest, before); XCTAssertFalse(doc.canUndo)
         XCTAssertThrowsError(try study.preview(3, in: doc))
         try study.preview(2, in: doc)
         try await waitUntil(iterations: 600) { doc.modelingPlan?.phase != .preparing }
         let plan = try XCTUnwrap(doc.modelingPlan)
-        XCTAssertEqual(plan.phase, .ready, plan.issue ?? "")
-        XCTAssertEqual(doc.part.package.manifest, before)
+        XCTAssertEqual(plan.phase, .ready, plan.issue ?? ""); XCTAssertEqual(doc.part.package.manifest, before)
         try doc.applyModelingPlan(id: plan.id)
         XCTAssertEqual(try doc.part.package.manifest.parameterValues()["dependent"]?.value, 14)
         XCTAssertThrowsError(try study.preview(2, in: doc))
         doc.undo()
-        XCTAssertEqual(doc.part.package.manifest.parameters, before.parameters)
-        XCTAssertFalse(doc.canUndo)
+        XCTAssertEqual(doc.part.package.manifest.parameters, before.parameters); XCTAssertFalse(doc.canUndo)
         _ = await doc.discardRecovery()
     }
 
@@ -679,15 +638,13 @@ final class DesignStudyTests: XCTestCase {
         }
         XCTAssertThrowsError(try study("driver", [1, 1]))
         XCTAssertThrowsError(try study("driver", (0...32).map(Double.init)))
-        XCTAssertThrowsError(try study("fixed", [2]))
-        XCTAssertThrowsError(try study("linked", [2]))
+        XCTAssertThrowsError(try study("fixed", [2])); XCTAssertThrowsError(try study("linked", [2]))
         func probes(_ name: String, _ step: Double) throws -> DesignStudy {
             try DesignStudy(.init(values: ["objective": "heightMM", "probes": [
                 ["name": name, "step": step] as MacCadMCP.Object
             ]]), part: doc.part, probing: true)
         }
-        XCTAssertThrowsError(try probes("fixed", 1))
-        XCTAssertThrowsError(try probes("linked", 1))
+        XCTAssertThrowsError(try probes("fixed", 1)); XCTAssertThrowsError(try probes("linked", 1))
         XCTAssertThrowsError(try probes("driver", 0))
         XCTAssertThrowsError(try probes("driver", -.leastNonzeroMagnitude))
         let run = try study("driver", [4, 5])
@@ -695,18 +652,16 @@ final class DesignStudyTests: XCTestCase {
         run.cancel()
         await run.task?.value
         XCTAssertEqual(run.receipt(in: doc.part)["state"] as? String, "canceled")
-        XCTAssertThrowsError(try run.preview(0, in: doc))
-        XCTAssertFalse(doc.canUndo)
+        XCTAssertThrowsError(try run.preview(0, in: doc)); XCTAssertFalse(doc.canUndo)
     }
 }
 
-extension DesignStudyTests {
+extension DesignStudyPartBTests {
     @MainActor func testBoundedSearchRespectsLimitsAndRefinesFeasibleRows() async throws {
         let axes = [DesignStudy.Axis(name:"gauge", values:[4,12]),DesignStudy.Axis(name:"span", values:[-5,5])]
         let search = try DesignStudy.Search(axes,trials:512)
         let points = (0..<512).map { search.point($0) }
-        XCTAssertEqual(Set(points).count,512)
-        XCTAssertEqual(points[3],[12,5])
+        XCTAssertEqual(Set(points).count,512); XCTAssertEqual(points[3],[12,5])
         let local = search.point(500,around:[4,2])
         XCTAssertTrue((4...4.004).contains(local[0]) && abs(local[1] - 2) < 0.004)
         XCTAssertThrowsError(try DesignStudy.Search(axes,trials:513))
@@ -732,18 +687,15 @@ extension DesignStudyTests {
         let study = try DesignStudy(.init(values:request),part:doc.part)
         study.start(in:doc)
         await study.task?.value
-        let result = study.receipt(in:doc.part)
-        let winner = try XCTUnwrap(result["best"] as? MacCadMCP.Object)
-        XCTAssertEqual(result["completed"] as? Int,32)
-        XCTAssertEqual(winner["status"] as? String,"feasible")
+        let result = study.receipt(in:doc.part), winner = try XCTUnwrap(result["best"] as? MacCadMCP.Object)
+        XCTAssertEqual(result["completed"] as? Int,32); XCTAssertEqual(winner["status"] as? String,"feasible")
         let value = try XCTUnwrap((winner["values"] as? [Double])?.first)
         XCTAssertTrue((6.25...6.5).contains(value))
-        XCTAssertLessThan(try XCTUnwrap(result["feasibleCount"] as? Int),32)
-        XCTAssertFalse(doc.canUndo)
+        XCTAssertLessThan(try XCTUnwrap(result["feasibleCount"] as? Int),32); XCTAssertFalse(doc.canUndo)
     }
 }
 
-extension DesignStudyTests {
+extension DesignStudyPartBTests {
     @MainActor func testLoadSearchRejectsUnknownClampAndStaleMetadataRevision() async throws {
         let history = makeHistory()
         let length = DocumentParameter(name: "depth", kind: .length, formula: try .init("4 mm", unit: .mm))
@@ -752,13 +704,11 @@ extension DesignStudyTests {
         var extrusion = Feature.extrude(profile.id, distance: 4)
         extrusion.expressions = [.init(field: .amount, formula: try .init("depth", unit: .mm))]
         try await append(extrusion, to: history)
-        let stock = try firstBody(in: history)
-        let doc = try await openDocument(copyOf: history.current.package)
+        let stock = try firstBody(in: history), doc = try await openDocument(copyOf: history.current.package)
         defer { doc.cancelOperations() }
         let request: MacCadMCP.Object = [
             "body": stock.id.description, "revision": doc.part.package.manifest.revision,
-            "drivers": [["name":"depth","low":5,"high":6,"steps":2] as MacCadMCP.Object],
-            "fixed":"middle", "loadsN":[[0,0,-10]]
+            "drivers": [["name":"depth","low":5,"high":6,"steps":2] as MacCadMCP.Object], "fixed":"middle", "loadsN":[[0,0,-10]]
         ]
         var images = [Data]()
         do {
@@ -768,14 +718,12 @@ extension DesignStudyTests {
         var settings = LoadOptimization.Settings(body:stock.id, drivers:[.init(name:"depth",low:5,high:6,steps:2)])
         settings.loads = [[0,0,-10]]
         settings.divisions = 8
-        let report = try await LoadOptimization.search(settings, in:doc)
-        let choice = try XCTUnwrap(report.best)
+        let report = try await LoadOptimization.search(settings, in:doc), choice = try XCTUnwrap(report.best)
         let cache = doc.drawingProjections
         doc.setBodyVisibility(false, for:[stock.id])
         XCTAssertEqual(report.evaluation, doc.part.evaluationID)
         XCTAssertNotEqual(report.revision, doc.part.package.manifest.revision)
-        XCTAssertFalse(cache === doc.drawingProjections)
-        XCTAssertThrowsError(try report.preview(choice.id, in:doc))
+        XCTAssertFalse(cache === doc.drawingProjections); XCTAssertThrowsError(try report.preview(choice.id, in:doc))
         XCTAssertNil(doc.modelingPlan)
     }
 
@@ -794,8 +742,7 @@ extension DesignStudyTests {
         let samples = [reading(100,0.3),reading(60,0.45),reading(80,0.5),reading(40,0.1,1),reading(55,0.6)]
         let rows = samples.enumerated().map { Study.Row(id:$0.offset,dimensions:[],reading:$0.element) }
         let ranked = Study.rank(rows,against:samples[0],settings:s)
-        XCTAssertEqual(ranked.first?.id,1)
-        XCTAssertEqual(ranked.filter(\.pareto).map(\.id),[1,0])
+        XCTAssertEqual(ranked.first?.id,1); XCTAssertEqual(ranked.filter(\.pareto).map(\.id),[1,0])
         XCTAssertEqual(ranked.filter { $0.score == nil }.map(\.id),[3,4])
         s.massWeight = 0
         XCTAssertEqual(Study.rank(rows,against:samples[0],settings:s).first?.id,0)

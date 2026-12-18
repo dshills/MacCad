@@ -9,8 +9,7 @@ final class SpatialSketchTests: XCTestCase {
         var route = SpatialSketch([.init([0,0,2]),.init([8,2,3],relation:.x,length:12),
                                    .init([7,3,6],relation:.perpendicular,length:10),.init([11,9,14],relation:.parallel)])
         let points = try route.solved()
-        XCTAssertEqual(points[1],[12,0,2])
-        XCTAssertEqual(simd_distance(points[2],[12,6,10]),0,accuracy:1e-9)
+        XCTAssertEqual(points[1],[12,0,2]); XCTAssertEqual(simd_distance(points[2],[12,6,10]),0,accuracy:1e-9)
         XCTAssertEqual(simd_length(simd_cross(points[3]-points[2],points[2]-points[1])),0,accuracy:1e-8)
         let samples = try route.samples()
         XCTAssertEqual(samples[24],points[2])
@@ -30,8 +29,7 @@ final class SpatialSketchTests: XCTestCase {
         package.manifest.features.append(decoded)
         let edit = try await history.prepare(package, editing:f.id)
         try history.commit(edit)
-        XCTAssertEqual(history.current.states[f.id],.valid)
-        XCTAssertTrue(history.current.active.isEmpty)
+        XCTAssertEqual(history.current.states[f.id],.valid); XCTAssertTrue(history.current.active.isEmpty)
         history.undo()
         XCTAssertNil(history.current.states[f.id])
     }
@@ -39,8 +37,7 @@ final class SpatialSketchTests: XCTestCase {
     @MainActor func testRouteFitAndViewportSelectionUseSolvedStations() async throws {
         let path = SpatialSketch([.init([210, 30, 4]), .init([250, 60, 15], relation: .x, length: 30),
                                   .init([258, 34, 20])], smooth: false)
-        let edit = SpatialEdit(.path(path))
-        let document = try makeDocument()
+        let edit = SpatialEdit(.path(path)), document = try makeDocument()
         defer { document.cancelOperations() }
         _ = try await edit.apply(document, revision: 0, preview: false)
         XCTAssertEqual(document.camera.center, [234, 32, 12])
@@ -49,15 +46,13 @@ final class SpatialSketchTests: XCTestCase {
         view.drawableSize = view.frame.size
         view.update(increasedContrast: false, light: false)
         let route = try XCTUnwrap(view.sketchPaths.first)
-        XCTAssertEqual(route.spans.first, try path.solved())
-        XCTAssertEqual(route.spans.count, 4)
+        XCTAssertEqual(route.spans.first, try path.solved()); XCTAssertEqual(route.spans.count, 4)
         document.selectSketchPath(route.reference, additive: true, generation: document.viewportGeneration)
         XCTAssertNil(document.selectedFeature)
         view.update(increasedContrast: false, light: false)
         XCTAssertEqual(view.sketchPaths.first?.spans.count, 1)
         document.selectSketchPath(route.reference, additive: false, generation: document.viewportGeneration)
-        XCTAssertEqual(document.selectedFeature, edit.id)
-        XCTAssertTrue(document.canFitSelection)
+        XCTAssertEqual(document.selectedFeature, edit.id); XCTAssertTrue(document.canFitSelection)
 
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
         var package = history.current.package
@@ -98,8 +93,7 @@ extension SpatialSketchTests {
         package.manifest.features[0].parameters = .spatial(.path(path))
         let edit = try await history.prepare(package, editing:source.id)
         let proposed = try XCTUnwrap(edit.result.versions.values.first)
-        XCTAssertEqual(original.id, proposed.id)
-        XCTAssertFalse(proposed.scene.solid === original.scene.solid)
+        XCTAssertEqual(original.id, proposed.id); XCTAssertFalse(proposed.scene.solid === original.scene.solid)
         XCTAssertEqual(proposed.scene.properties.volume,360 * .pi,accuracy:1e-4)
         XCTAssertEqual(history.current.versions.values.first?.scene.properties.volume, original.scene.properties.volume)
         try history.commit(edit)
@@ -117,8 +111,7 @@ extension SpatialSketchTests {
             let a = ring[0], b = next[0]
             rotation += atan2(a.x*b.y - a.y*b.x,a.x*b.x + a.y*b.y)
         }
-        XCTAssertEqual(rotation,4 * .pi,accuracy:1e-8)
-        XCTAssertThrowsError(try sweep.sections([SpatialSketch([])]))
+        XCTAssertEqual(rotation,4 * .pi,accuracy:1e-8); XCTAssertThrowsError(try sweep.sections([SpatialSketch([])]))
         XCTAssertThrowsError(try SpatialLoft(twist:360).sections([spine]))
         XCTAssertThrowsError(try SpatialLoft(width:10,endScale:0.5,wall:2.5).sections([spine]))
         let crossed = SpatialLoft(profile:.polygon, polygon:[[0,0],[5,4],[0,4],[6,0]])
@@ -128,19 +121,15 @@ extension SpatialSketchTests {
     func testGuidesMeetMatchedCornersOnTiltedSections() throws {
         let loops: [[SIMD3<Double>]] = [
             [[0,0,0],[20,0,0],[20,15,0],[0,15,0]],
-            [[7,0,25],[27,0,30],[27,15,30],[7,15,25]],
-            [[0,0,50],[20,0,55],[20,15,55],[0,15,50]]
+            [[7,0,25],[27,0,30],[27,15,30],[7,15,25]], [[0,0,50],[20,0,55],[20,15,55],[0,15,50]]
         ]
         let sections = loops.map { pts in SpatialSketch(pts.map { .init($0) }, smooth:false, closed:true) }
         let rails = [0,2].map { j in SpatialSketch(loops.map { .init($0[j]) }) }
-        let loft = SpatialLoft(profile:.sections, railCount:2)
-        let rings = try loft.sections(sections + rails)
+        let loft = SpatialLoft(profile:.sections, railCount:2), rings = try loft.sections(sections + rails)
         for (index,corner) in [0,2].enumerated() {
             let path = try rails[index].samples(subdivisions:6)
             XCTAssertEqual(rings.count,path.count)
-            for (ring,point) in zip(rings,path) {
-                XCTAssertEqual(simd_distance(ring[corner],point),0,accuracy:1e-9)
-            }
+            for (ring,point) in zip(rings,path) { XCTAssertEqual(simd_distance(ring[corner],point),0,accuracy:1e-9) }
         }
         XCTAssertThrowsError(try loft.sections(sections + [rails[0],rails[0]]))
         var reversed = sections
@@ -155,8 +144,7 @@ extension SpatialSketchTests {
                                   .init([40,25,16],relation:.angle,reference:2,equalLength:true,angleDegrees:60)],
                                  smooth:false)
         let solved = try path.solved()
-        XCTAssertEqual(solved[3].x,45,accuracy:1e-8)
-        XCTAssertEqual(solved[3].z,15*sqrt(3),accuracy:1e-8)
+        XCTAssertEqual(solved[3].x,45,accuracy:1e-8); XCTAssertEqual(solved[3].z,15*sqrt(3),accuracy:1e-8)
         path.stations[1].length = 36
         let later = try path.solved()
         XCTAssertEqual(simd_distance(later[2],later[3]),36,accuracy:1e-8)
@@ -170,14 +158,11 @@ extension SpatialSketchTests {
     func testRoutedHollowTubeMatchesBendScheduleInTwoPlanes() async throws {
         var path = SpatialSketch([.init(.zero),.init([50,0,0],bendRadius:10),
                                   .init([50,55,0],bendRadius:15),.init([50,55,40])],smooth:false)
-        let schedule = try path.schedule()
-        let length = 95 + 12.5 * Double.pi
+        let schedule = try path.schedule(), length = 95 + 12.5 * Double.pi
         XCTAssertEqual(schedule.lengthMM,length,accuracy:1e-8)
         XCTAssertEqual(schedule.legs.map { $0.straightMM },[40,30,25])
-        XCTAssertEqual(schedule.legs[0].bend?.normal,[0,0,1])
-        XCTAssertEqual(schedule.legs[1].bend?.normal,[1,0,0])
-        let service = geometry
-        let pipe = SpatialLoft(profile:.pipe,width:8,wall:1)
+        XCTAssertEqual(schedule.legs[0].bend?.normal,[0,0,1]); XCTAssertEqual(schedule.legs[1].bend?.normal,[1,0,0])
+        let service = geometry, pipe = SpatialLoft(profile:.pipe,width:8,wall:1)
         let body = try await service.spatialLoft(pipe,paths:[path],id:CADID())
         let properties = try await service.properties(of:body)
         assertSolid(properties,volume:7 * .pi * length,volumeAccuracy:0.005)
@@ -197,8 +182,7 @@ extension SpatialSketchTests {
         },smooth:false,closed:true)
         let schedule = try loop.pipeSchedule(diameter:6)
         XCTAssertEqual(schedule.lengthMM,128 + 18 * .pi,accuracy:1e-8)
-        let pipe = SpatialLoft(profile:.pipe,width:6,wall:1)
-        let service = geometry
+        let pipe = SpatialLoft(profile:.pipe,width:6,wall:1), service = geometry
         let body = try await service.spatialLoft(pipe,paths:[loop],id:CADID())
         let props = try await service.properties(of:body)
         assertSolid(props,volume:5 * .pi * schedule.lengthMM,volumeAccuracy:0.005)
@@ -253,8 +237,7 @@ extension SpatialSketchTests {
         let transition = SpatialLoft(profile:.sections,matchCorners:true)
         let matched = try transition.sections([bottom,top])
         XCTAssertEqual(matched.map(\.count),[6,6])
-        let service = geometry
-        let body = try await service.spatialLoft(transition,paths:[bottom,top],id:CADID())
+        let service = geometry, body = try await service.spatialLoft(transition,paths:[bottom,top],id:CADID())
         let props = try await service.properties(of:body)
         XCTAssertGreaterThan(props.volume,4000)
         var elevated = bottom
@@ -262,8 +245,7 @@ extension SpatialSketchTests {
         let guides = (0..<4).map { i in
             SpatialSketch([.init(bottom.stations[i].point,tangent:[Double(i),Double(-i),50]),elevated.stations[i]])
         }
-        let loft = SpatialLoft(profile:.sections,railCount:4)
-        let paths = [bottom,elevated]+guides
+        let loft = SpatialLoft(profile:.sections,railCount:4), paths = [bottom,elevated]+guides
         let rings = try loft.sections(paths)
         for i in 0..<4 {
             let curve = try guides[i].samples(subdivisions:6)
@@ -284,20 +266,15 @@ extension SpatialSketchTests {
             .init([0,0,4],link:.init(.between,source:2,pivot:4,fraction:0.25))
         ],smooth:false)
         let first = try path.solved()
-        XCTAssertEqual(first[1],[18,0,0])
-        XCTAssertEqual(simd_distance(first[2],[10,8,2]),0,accuracy:1e-8)
-        XCTAssertEqual(first[3],[2,0,0])
-        XCTAssertEqual(first[4],[14,0,4])
+        XCTAssertEqual(first[1],[18,0,0]); XCTAssertEqual(simd_distance(first[2],[10,8,2]),0,accuracy:1e-8)
+        XCTAssertEqual(first[3],[2,0,0]); XCTAssertEqual(first[4],[14,0,4])
         path.stations[0].point += [2,3,5]
         try path.changeStation(at:1,inserting:.init([13,3,5]))
         let changed = try path.solved()
-        for i in 1..<first.count {
-            XCTAssertEqual(simd_distance(first[i]+[2,3,5],changed[i+1]),0,accuracy:1e-8)
-        }
+        for i in 1..<first.count { XCTAssertEqual(simd_distance(first[i]+[2,3,5],changed[i+1]),0,accuracy:1e-8) }
         let saved = try JSONDecoder().decode(SpatialSketch.self,from:JSONEncoder().encode(path))
         XCTAssertThrowsError(try path.changeStation(at:2,inserting:nil))
-        XCTAssertThrowsError(try path.changeStation(at:0,inserting:nil))
-        XCTAssertEqual(path,saved)
+        XCTAssertThrowsError(try path.changeStation(at:0,inserting:nil)); XCTAssertEqual(path,saved)
         try path.changeStation(at:1,inserting:nil)
         XCTAssertEqual(path.stations[4].link?.pivot,4)
         path.stations[4].link?.source = Int.min
@@ -313,12 +290,9 @@ extension SpatialSketchTests {
         var path = SpatialSketch([.init([0,0,0]),.init([4,0,0]),.init([20,0,0],bendRadius:3),
                                   .init([20,20,0],bendRadius:5),.init([20,20,30],bendRadius:2),
                                   .init([10,20,30])],smooth:false)
-        let route = try path.schedule()
-        let layout = try XCTUnwrap(route.layout)
-        XCTAssertEqual(layout.rows.map(\.station),[3,4,5])
-        XCTAssertEqual(layout.rows.map(\.rollDegrees),[0,90,-90])
-        XCTAssertEqual(layout.rows.map(\.feedMM),[17,12,23])
-        XCTAssertEqual(layout.tailMM,8,accuracy:1e-8)
+        let route = try path.schedule(), layout = try XCTUnwrap(route.layout)
+        XCTAssertEqual(layout.rows.map(\.station),[3,4,5]); XCTAssertEqual(layout.rows.map(\.rollDegrees),[0,90,-90])
+        XCTAssertEqual(layout.rows.map(\.feedMM),[17,12,23]); XCTAssertEqual(layout.tailMM,8,accuracy:1e-8)
         XCTAssertEqual(layout.rows[2].developedMM+layout.tailMM,route.lengthMM,accuracy:1e-8)
         XCTAssertEqual(layout.csv.split(separator:"\n").count,5)
         XCTAssertTrue(layout.csv.contains("5,23.000000,-90.000000,90.000000,2.000000,"))
@@ -335,11 +309,9 @@ extension SpatialSketchTests {
         let bottom = loop(0,10), top = loop(40,20)
         var design = SpatialLoft(profile:.sections,cubic:true,startNormal:1,endNormal:1)
         let controls = try design.sections([bottom,top])
-        XCTAssertEqual(controls.count,4)
-        XCTAssertEqual(controls[1][1].x,10)
+        XCTAssertEqual(controls.count,4); XCTAssertEqual(controls[1][1].x,10)
         XCTAssertEqual(controls[2][1].x,20)
-        let service = geometry
-        let part = try await service.spatialLoft(design,paths:[bottom,top],id:CADID())
+        let service = geometry, part = try await service.spatialLoft(design,paths:[bottom,top],id:CADID())
         let stats = try await service.properties(of:part)
         assertSolid(stats,volume:6000,volumeAccuracy:0.01)
         // Thin annular sector with radial side faces. A rotated wall can
@@ -367,8 +339,7 @@ extension SpatialSketchTests {
         let poles = try design.sections(paths).map { $0[1] }
         let samples = try rail.samples(subdivisions:13)
         for k in 1..<13 {
-            let t = Double(k)/13, u = 1-t
-            let start = poles[0]*(u*u*u) + poles[1]*(3*u*u*t)
+            let t = Double(k)/13, u = 1-t, start = poles[0]*(u*u*u) + poles[1]*(3*u*u*t)
             let end = poles[2]*(3*u*t*t) + poles[3]*(t*t*t)
             XCTAssertEqual(simd_distance(start+end,samples[k]),0,accuracy:1e-9)
         }
@@ -378,19 +349,15 @@ extension SpatialSketchTests {
         assertSolid(props,volume:6300,volumeAccuracy:0.01)
         design.railCount = 0
         let spans = try design.sections([bottom,loop(16,13),top])
-        for i in 0..<4 {
-            XCTAssertEqual(simd_distance(spans[3][i]-spans[2][i],spans[4][i]-spans[3][i]),0,accuracy:1e-9)
-        }
+        for i in 0..<4 { XCTAssertEqual(simd_distance(spans[3][i]-spans[2][i],spans[4][i]-spans[3][i]),0,accuracy:1e-9) }
     }
 }
 
 extension SpatialSketchTests {
     func testIndependentSectionScalesAndLocalOffsetsFollowTwist() async throws {
         let path = SpatialSketch([.init([0,0,0]),.init([0,0,60])],smooth:false)
-        var p = SpatialLoft(profile:.rectangle,width:12,height:8,endScale:2,up:[1,0,0],
-                            endHeightScale:0.5,endOffset:[3,-4])
-        let service = geometry
-        let solid = try await service.spatialLoft(p,paths:[path],id:CADID())
+        var p = SpatialLoft(profile:.rectangle,width:12,height:8,endScale:2,up:[1,0,0], endHeightScale:0.5,endOffset:[3,-4])
+        let service = geometry, solid = try await service.spatialLoft(p,paths:[path],id:CADID())
         let stats = try await service.properties(of:solid)
         // Integral of (1+t)(1-t/2) on the unit interval equals 13/12.
         assertSolid(stats,volume:6240,volumeAccuracy:0.01)
@@ -415,13 +382,11 @@ extension SpatialSketchTests {
 
 extension SpatialSketchTests {
     func testCoincidentStationsCycleOnClickButDragTheSelectedPoint() throws {
-        let p = CGPoint(x:100,y:80)
-        let points = [p,CGPoint(x:100,y:81),CGPoint(x:70,y:35),p]
+        let p = CGPoint(x:100,y:80), points = [p,CGPoint(x:100,y:81),CGPoint(x:70,y:35),p]
         var selected = 2
         for next in [0,1,3,0] {
             let hit = try XCTUnwrap(SpatialStationHit(points,at:p,selected:selected))
-            XCTAssertEqual(hit.pressed,selected == 2 ? 0 : selected)
-            XCTAssertEqual(hit.clicked,next)
+            XCTAssertEqual(hit.pressed,selected == 2 ? 0 : selected); XCTAssertEqual(hit.clicked,next)
             selected = hit.clicked
         }
         XCTAssertNil(SpatialStationHit(points,at:.zero,selected:selected))
@@ -443,10 +408,8 @@ extension SpatialSketchTests {
                          .init(.deltaZ,stations:[2,1],value:0),
                          .init(.distance,stations:[1,3],value:12)])
         let solved = try sketch.solve()
-        XCTAssertEqual(solved.rank,9)
-        XCTAssertEqual(solved.degreesOfFreedom,0)
-        XCTAssertEqual(solved.mobility,[0,0,0])
-        XCTAssertEqual(solved.redundant,[8])
+        XCTAssertEqual(solved.rank,9); XCTAssertEqual(solved.degreesOfFreedom,0)
+        XCTAssertEqual(solved.mobility,[0,0,0]); XCTAssertEqual(solved.redundant,[8])
         XCTAssertLessThan(solved.maxResidual,1e-8)
         XCTAssertEqual(simd_distance(solved.points[0],[0,12,0]),0,accuracy:1e-7)
         XCTAssertEqual(simd_distance(solved.points[1],[12,0,0]),0,accuracy:1e-7)
@@ -466,20 +429,17 @@ extension SpatialSketchTests {
             .init([0,0,2],link:.init(.rotate,source:2,pivot:1,axis:.z,degrees:90))],smooth:false,
             constraints:[.init(.fixed,stations:[1],point:.zero),.init(.fixZ,stations:[2],value:0)])
         let report = try sketch.solve()
-        XCTAssertEqual(report.degreesOfFreedom,1)
-        XCTAssertEqual(report.mobility,[0,1,1])
+        XCTAssertEqual(report.degreesOfFreedom,1); XCTAssertEqual(report.mobility,[0,1,1])
         XCTAssertEqual(report.redundant,[])
         let before = sketch.stations[2].link
         try sketch.drag(station:3,to:[-10,0,2])
-        XCTAssertEqual(sketch.stations[2].link,before)
-        XCTAssertEqual(sketch.stations[2].point,[0,0,2])
+        XCTAssertEqual(sketch.stations[2].link,before); XCTAssertEqual(sketch.stations[2].point,[0,0,2])
         let moved = try sketch.solved()
         XCTAssertEqual(simd_distance(moved[1],[0,10,0]),0,accuracy:1e-5)
         XCTAssertEqual(simd_distance(moved[2],[-10,0,2]),0,accuracy:1e-5)
         try sketch.drag(station:2,to:[3,12,4])
         let projected = try sketch.solved()
-        XCTAssertEqual(simd_length(projected[1]),10,accuracy:1e-7)
-        XCTAssertEqual(projected[1].z,0,accuracy:1e-7)
+        XCTAssertEqual(simd_length(projected[1]),10,accuracy:1e-7); XCTAssertEqual(projected[1].z,0,accuracy:1e-7)
         XCTAssertEqual(projected[1].x,10/sqrt(17),accuracy:1e-3)
         XCTAssertThrowsError(try sketch.drag(station:0,to:.zero))
     }
@@ -492,10 +452,8 @@ extension SpatialSketchTests {
                          .init(.angle,stations:[1,2,1,4],value:60),.init(.distance,stations:[1,4],value:10),
                          .init(.midpoint,stations:[5,2,4]),.init(.pointOnLine,stations:[6,1,4])])
         let result = try sketch.solve(), points = result.points
-        XCTAssertEqual(result.degreesOfFreedom,1)
-        XCTAssertEqual(result.mobility,[0,0,0,0,0,1])
-        XCTAssertEqual(points[3].x,5,accuracy:1e-7)
-        XCTAssertEqual(points[3].y,points[3].z,accuracy:1e-7)
+        XCTAssertEqual(result.degreesOfFreedom,1); XCTAssertEqual(result.mobility,[0,0,0,0,0,1])
+        XCTAssertEqual(points[3].x,5,accuracy:1e-7); XCTAssertEqual(points[3].y,points[3].z,accuracy:1e-7)
         XCTAssertEqual(simd_distance(points[4],(points[1]+points[3])/2),0,accuracy:1e-7)
         XCTAssertEqual(simd_length(simd_cross(points[3],points[5])),0,accuracy:1e-6)
         sketch.constraints?[7] = .init(.parallel,stations:[1,4,1,6])
@@ -516,8 +474,7 @@ extension SpatialSketchTests {
         XCTAssertThrowsError(try SpatialFeature.path(sketch).validate(inputs:[.featureSource(two),.featureSource(one)]))
         try SpatialFeature.path(sketch).validate(inputs:[.featureSource(one),.featureSource(two)])
         let original = sketch
-        XCTAssertThrowsError(try sketch.changeStation(at:1,inserting:nil))
-        XCTAssertEqual(sketch,original)
+        XCTAssertThrowsError(try sketch.changeStation(at:1,inserting:nil)); XCTAssertEqual(sketch,original)
         try sketch.changeStation(at:1,inserting:.init([5,2,3]))
         XCTAssertEqual(sketch.constraints?.map(\.stations),[[3],[1],[4]])
         try sketch.changeStation(at:1,inserting:nil)
@@ -544,23 +501,18 @@ extension SpatialSketchTests {
             .init(.fixed,stations:[2],point:[7,8,9],pin:.init(source:source,u:0.7,v:0.2)),
             .init(.fixY,stations:[3],value:8),.init(.fixY,stations:[2],value:8)])
         let solution = try path.solve()
-        XCTAssertEqual(solution.rank,7)
-        XCTAssertEqual(solution.mobility,[0,0,2])
-        XCTAssertEqual(solution.redundant,[4])
-        XCTAssertEqual(solution.iterations,0)
+        XCTAssertEqual(solution.rank,7); XCTAssertEqual(solution.mobility,[0,0,2])
+        XCTAssertEqual(solution.redundant,[4]); XCTAssertEqual(solution.iterations,0)
         try path.drag(station:3,to:[15,13,10])
         XCTAssertEqual(try path.solved(),[[2,3,4],[7,8,9],[15,8,10]])
         path.constraints?[3].value = 12
         let before = path
-        XCTAssertThrowsError(try path.drag(station:3,to:[80,3,4]))
-        XCTAssertEqual(path,before)
+        XCTAssertThrowsError(try path.drag(station:3,to:[80,3,4])); XCTAssertEqual(path,before)
         let driven = SpatialSketch([.init(.zero),.init([4,5,6],relation:.x,length:5),
                                     .init([5,10,2],relation:.perpendicular,equalLength:true)])
         let report = try driven.solve()
-        XCTAssertEqual(report.rank,5)
-        XCTAssertEqual(report.degreesOfFreedom,4)
-        XCTAssertEqual(report.mobility,[3,3,3])
-        XCTAssertEqual(report.points,try driven.solved())
+        XCTAssertEqual(report.rank,5); XCTAssertEqual(report.degreesOfFreedom,4)
+        XCTAssertEqual(report.mobility,[3,3,3]); XCTAssertEqual(report.points,try driven.solved())
     }
 }
 
@@ -575,12 +527,10 @@ extension SpatialSketchTests {
         let target = SIMD3<Double>(5,10,0)
         try path.drag(station:n,to:target)
         let after = try path.solve()
-        XCTAssertEqual(after.rank,n+2)
-        XCTAssertEqual(simd_distance(after.points[0],.zero),0,accuracy:1e-7)
+        XCTAssertEqual(after.rank,n+2); XCTAssertEqual(simd_distance(after.points[0],.zero),0,accuracy:1e-7)
         XCTAssertEqual(simd_distance(after.points[n-1],target),0,accuracy:1e-5)
         for i in 1..<n {
-            XCTAssertEqual(simd_distance(after.points[i],after.points[i-1]),
-                           simd_distance(before[i],before[i-1]),accuracy:1e-7)
+            XCTAssertEqual(simd_distance(after.points[i],after.points[i-1]), simd_distance(before[i],before[i-1]),accuracy:1e-7)
         }
     }
 }
@@ -592,8 +542,7 @@ extension SpatialSketchTests {
         var package = empty
         var valid = [CADID]()
         for i in 1...6 {
-            let length = Double(i) * 10
-            let path = SpatialSketch([.init(.zero), .init([0,0,length])], smooth: false)
+            let length = Double(i) * 10, path = SpatialSketch([.init(.zero), .init([0,0,length])], smooth: false)
             var source = Feature(.spatial(.path(path)), inputs: [])
             source.enabled = i != 3
             let loft = Feature(.spatial(.loft(SpatialLoft(width: 10, wall: 1))), inputs: [.featureSource(source.id)])
@@ -602,8 +551,7 @@ extension SpatialSketchTests {
         }
         // A pinned path must wait for its surface, and its consumer can be
         // separated from it by other independent profiles in the same batch.
-        let panel = SurfaceDesign(width: 100, height: 40, depth: 3,
-                                  patches: [.init(heights: Array(repeating: 0, count: 16))])
+        let panel = SurfaceDesign(width: 100, height: 40, depth: 3, patches: [.init(heights: Array(repeating: 0, count: 16))])
         let surface = Feature(.spatial(.surface(panel)), inputs: [])
         let pin = SpatialSketch.Pin(source: surface.id, u: 0.75, v: 0.5, offset: 3)
         let path = SpatialSketch([.init([75,20,0]), .init([75,20,40])], smooth: false, constraints: [

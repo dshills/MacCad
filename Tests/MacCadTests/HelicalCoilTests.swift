@@ -15,8 +15,7 @@ final class HelicalCoilTests: XCTestCase {
             XCTAssertEqual((error as? ModelInputError)?.fields, [.coilPitch, .coilStripThickness])
         }
         let safe = try strip(4.04)
-        XCTAssertEqual(safe.innerDiameter, 10)
-        XCTAssertGreaterThan(safe.outerDiameter, 30)
+        XCTAssertEqual(safe.innerDiameter, 10); XCTAssertGreaterThan(safe.outerDiameter, 30)
         let encoded = try JSONEncoder().encode(safe)
         XCTAssertEqual(try JSONDecoder().decode(HelicalCoilParameters.self, from: encoded), safe)
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
@@ -34,8 +33,7 @@ final class HelicalCoilTests: XCTestCase {
         for (hand, thickness) in [(LeadScrewHand.right, 2.0), (.left, 3.5)] {
             let coil = try HelicalCoilParameters(meanDiameter: 36, wireDiameter: 8, pitch: 6, turns: 5.25,
                                                  hand: hand, phase: .pi / 3, stripThickness: thickness)
-            let solid = try await service.helicalCoil(coil, id: id)
-            let mesh = try await service.mesh(for: solid)
+            let solid = try await service.helicalCoil(coil, id: id), mesh = try await service.mesh(for: solid)
             let faces = Set(mesh.faceReferences.values)
             XCTAssertEqual(faces.count, 6)
             if let references { XCTAssertEqual(faces, references) }
@@ -44,8 +42,7 @@ final class HelicalCoilTests: XCTestCase {
             for key in mesh.planarFaceKeys {
                 let ref = try XCTUnwrap(mesh.faceReferences[key])
                 let cap = try await service.planarFaceCentroid(of: ref, on: solid)
-                let start = cap.centroid.z < coil.rise / 2
-                let sign = hand == .right ? 1.0 : -1.0
+                let start = cap.centroid.z < coil.rise / 2, sign = hand == .right ? 1.0 : -1.0
                 let angle = coil.phase + (start ? 0 : sign * 2 * .pi * coil.turns)
                 let center = SIMD3(18 * cos(angle), 18 * sin(angle), start ? 0 : coil.rise)
                 let tangent = simd_normalize(SIMD3(-sign * center.y, sign * center.x, coil.pitch / (2 * .pi)))
@@ -76,8 +73,7 @@ final class HelicalCoilTests: XCTestCase {
             XCTAssertTrue(rims.allSatisfy { !$0.displayIndices.isEmpty })
             var minimumAlignment = 1.0
             for i in stride(from: 0, to: mesh.indices.count, by: 3) {
-                let a = mesh.vertices[Int(mesh.indices[i])]
-                let b = mesh.vertices[Int(mesh.indices[i + 1])]
+                let a = mesh.vertices[Int(mesh.indices[i])], b = mesh.vertices[Int(mesh.indices[i + 1])]
                 let c = mesh.vertices[Int(mesh.indices[i + 2])]
                 let normal = simd_normalize(simd_cross(b.position - a.position, c.position - a.position))
                 for vertex in [a, b, c] {
@@ -103,8 +99,7 @@ final class HelicalCoilTests: XCTestCase {
                                           hand: .left, endMeanDiameter: 44, endPitch: 12)
         let wire = try await service.helicalCoil(p, id: CADID())
         let placed = try await service.transform(wire, by: .init(rotation: SIMD3(0.35, 0.7, 0), translation: SIMD3(10, 20, 30)))
-        let stl = try await service.verifiedSTL(for: placed)
-        let volume = 4 * Double.pi * p.wireLength
+        let stl = try await service.verifiedSTL(for: placed), volume = 4 * Double.pi * p.wireLength
         XCTAssertEqual(stl.volume, volume, accuracy: volume * 0.01)
     }
 
@@ -115,8 +110,7 @@ final class HelicalCoilTests: XCTestCase {
         XCTAssertThrowsError(try coil(3)) { error in
             XCTAssertEqual((error as? ModelInputError)?.fields, [.coilEndPitch, .coilWire])
         }
-        XCTAssertThrowsError(try coil(200, 0.25))
-        XCTAssertThrowsError(try coil(500, 40))
+        XCTAssertThrowsError(try coil(200, 0.25)); XCTAssertThrowsError(try coil(500, 40))
         XCTAssertEqual(try coil(6.0.nextUp).wireLength, try coil(6).wireLength, accuracy: 1e-10)
         let values: [String: ParameterValue] = ["opening": .init(kind: .length, value: 6)]
         var draft = ModelCommand(kind: .helicalCoil, amount: "").usingParameters(values)
@@ -139,18 +133,15 @@ final class HelicalCoilTests: XCTestCase {
             let p = try HelicalCoilParameters(meanDiameter: 32, wireDiameter: 4, pitch: start, turns: 2.5,
                                               hand: tapered ? .left : .right, wallThickness: tapered ? 0.5 : nil,
                                               endMeanDiameter: tapered ? 14 : nil, endPitch: end)
-            let solid = try await service.helicalCoil(p, id: CADID())
-            let props = try await service.properties(of: solid)
+            let solid = try await service.helicalCoil(p, id: CADID()), props = try await service.properties(of: solid)
             let delta = tapered ? -9.0 : 0
             var length = 0.0
             for i in 0..<10_000 {
-                let t = (Double(i) + 0.5) / 10_000
-                let circumferential = 5 * Double.pi * (16 + delta * t)
+                let t = (Double(i) + 0.5) / 10_000, circumferential = 5 * Double.pi * (16 + delta * t)
                 let axial = 2.5 * (start + (end - start) * t)
                 length += hypot(circumferential, hypot(delta, axial)) / 10_000
             }
-            XCTAssertEqual(p.wireLength, length, accuracy: 1e-6)
-            XCTAssertEqual(p.rise, 50)
+            XCTAssertEqual(p.wireLength, length, accuracy: 1e-6); XCTAssertEqual(p.rise, 50)
             XCTAssertEqual(props.maximum.z - props.minimum.z, p.overallHeight, accuracy: 0.001)
             let volume = length * .pi * (tapered ? 1.75 : 4)
             assertSolid(props, volume: volume, volumeAccuracy: volume * 1e-5)
@@ -158,10 +149,8 @@ final class HelicalCoilTests: XCTestCase {
             XCTAssertEqual(mesh.planarFaceKeys.count, 2)
             for key in mesh.planarFaceKeys {
                 let cap = try await service.planarFaceCentroid(of: XCTUnwrap(mesh.faceReferences[key]), on: solid)
-                let last = cap.centroid.z > 25
-                let r = last ? 16 + delta : 16
-                let k = (last ? end : start) / (2 * Double.pi)
-                let axial = k / hypot(hypot(r, delta / (5 * .pi)), k)
+                let last = cap.centroid.z > 25, r = last ? 16 + delta : 16
+                let k = (last ? end : start) / (2 * Double.pi), axial = k / hypot(hypot(r, delta / (5 * .pi)), k)
                 XCTAssertEqual(cap.normal.z, last ? axial : -axial, accuracy: 1e-6)
                 XCTAssertEqual(cap.centroid.z, last ? 50 : 0, accuracy: 1e-6)
             }
@@ -173,16 +162,13 @@ final class HelicalCoilTests: XCTestCase {
             try .init(meanDiameter: 50, wireDiameter: 4, pitch: 1, turns: 4, endMeanDiameter: end)
         }
         let nested = try winding(14)
-        XCTAssertEqual(nested.innerDiameter, 10)
-        XCTAssertEqual(nested.outerDiameter, 54)
+        XCTAssertEqual(nested.innerDiameter, 10); XCTAssertEqual(nested.outerDiameter, 54)
         XCTAssertEqual(try JSONDecoder().decode(HelicalCoilParameters.self, from: JSONEncoder().encode(nested)), nested)
         XCTAssertThrowsError(try winding(20)) // One turn advances 3.75 mm radially, 1 mm axially.
         XCTAssertThrowsError(try winding(7)) { error in
             XCTAssertEqual((error as? ModelInputError)?.fields, [.coilWire, .coilEndDiameter])
         }
-        for end in [Double.nan, .infinity, 1.99, 501] {
-            XCTAssertThrowsError(try winding(end))
-        }
+        for end in [Double.nan, .infinity, 1.99, 501] { XCTAssertThrowsError(try winding(end)) }
         let nominal = try HelicalCoilParameters(meanDiameter: 24, wireDiameter: 2, pitch: 5, turns: 3)
         for end in [24.0, 24.0.nextUp, 24.0.nextDown] {
             let p = try HelicalCoilParameters(meanDiameter: 24, wireDiameter: 2, pitch: 5, turns: 3, endMeanDiameter: end)
@@ -218,31 +204,24 @@ final class HelicalCoilTests: XCTestCase {
         let service = geometry, id = CADID()
         var original = Set<String>()
         let cases: [(Double?, LeadScrewHand, Double?, Double, Double)] = [
-            (nil, .right, nil, 1.25, 6), (16, .right, nil, 1.25, 6),
-            (54, .left, 0.55, 2.75, 8), (10, .left, nil, 3, 1)
+            (nil, .right, nil, 1.25, 6), (16, .right, nil, 1.25, 6), (54, .left, 0.55, 2.75, 8), (10, .left, nil, 3, 1)
         ]
         for (end, hand, wall, turns, pitch) in cases {
             let p = try HelicalCoilParameters(meanDiameter: 32, wireDiameter: 3, pitch: pitch, turns: turns,
                                               hand: hand, phase: .pi / 6, wallThickness: wall, endMeanDiameter: end)
-            let solid = try await service.helicalCoil(p, id: id)
-            let mesh = try await service.mesh(for: solid)
+            let solid = try await service.helicalCoil(p, id: id), mesh = try await service.mesh(for: solid)
             let keys = Set(mesh.faceReferences.values)
             if original.isEmpty { original = keys }
-            XCTAssertTrue(original.isSubset(of: keys))
-            XCTAssertEqual(keys.count, wall == nil ? 3 : 4)
+            XCTAssertTrue(original.isSubset(of: keys)); XCTAssertEqual(keys.count, wall == nil ? 3 : 4)
             XCTAssertEqual(mesh.circularEdges.count, wall == nil ? 2 : 4)
             XCTAssertEqual(mesh.planarFaceKeys.count, 2)
-            let turn = 2 * Double.pi * turns
-            let delta = ((end ?? 32) - 32) / 2
-            let dr = delta / turn, dz = pitch / (2 * Double.pi)
-            let sense = hand == .left ? -1.0 : 1.0
+            let turn = 2 * Double.pi * turns, delta = ((end ?? 32) - 32) / 2
+            let dr = delta / turn, dz = pitch / (2 * Double.pi), sense = hand == .left ? -1.0 : 1.0
             for key in mesh.planarFaceKeys {
                 let face = try XCTUnwrap(mesh.faceReferences[key])
                 let cap = try await service.planarFaceCentroid(of: face, on: solid)
-                let last = cap.centroid.z > p.rise / 2
-                let radius = last ? 16 + delta : 16
-                let a = p.phase + (last ? sense * turn : 0)
-                let c = cos(a), s = sin(a)
+                let last = cap.centroid.z > p.rise / 2, radius = last ? 16 + delta : 16
+                let a = p.phase + (last ? sense * turn : 0), c = cos(a), s = sin(a)
                 let tangent = SIMD3(dr * c - sense * radius * s, dr * s + sense * radius * c, dz)
                 let normal = simd_normalize(last ? tangent : -tangent)
                 let center = SIMD3(radius * c, radius * s, last ? p.rise : 0)
@@ -275,8 +254,7 @@ final class HelicalCoilTests: XCTestCase {
         }
         let short = try tightlyWound(1, turns: 0.5)
         XCTAssertEqual(short.rise, 0.5)
-        let valid = try tightlyWound(4.06)
-        let bytes = try JSONEncoder().encode(valid)
+        let valid = try tightlyWound(4.06), bytes = try JSONEncoder().encode(valid)
         XCTAssertEqual(try JSONDecoder().decode(HelicalCoilParameters.self, from: bytes), valid)
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
         for (key, value) in [("meanDiameter", 7.99), ("wireDiameter", 4.01), ("turns", 0.2),
@@ -286,21 +264,18 @@ final class HelicalCoilTests: XCTestCase {
             let data = try JSONSerialization.data(withJSONObject: changed)
             XCTAssertThrowsError(try JSONDecoder().decode(HelicalCoilParameters.self, from: data), key)
         }
-        XCTAssertThrowsError(try tightlyWound(251, turns: 40))
-        XCTAssertThrowsError(try tightlyWound(.infinity))
+        XCTAssertThrowsError(try tightlyWound(251, turns: 40)); XCTAssertThrowsError(try tightlyWound(.infinity))
     }
 
     func testFractionalCoilsPlaceBothCapsNormalToTheHelixAndPreserveTheirKeys() async throws {
         let service = geometry, id = CADID()
         var references = [String]()
         for hand in LeadScrewHand.allCases {
-            let phase = hand == .right ? Double.pi / 3 : -.pi / 9
-            let turns = hand == .right ? 3.25 : 2.75
+            let phase = hand == .right ? Double.pi / 3 : -.pi / 9, turns = hand == .right ? 3.25 : 2.75
             let pitch = hand == .right ? 6.0 : 9.0
             let coil = try HelicalCoilParameters(meanDiameter: 24, wireDiameter: 3, pitch: pitch,
                                                  turns: turns, hand: hand, phase: phase)
-            let solid = try await service.helicalCoil(coil, id: id)
-            let mesh = try await service.mesh(for: solid)
+            let solid = try await service.helicalCoil(coil, id: id), mesh = try await service.mesh(for: solid)
             XCTAssertEqual(mesh.planarFaceKeys.count, 2)
             var caps = [(String, SIMD3<Double>, SIMD3<Double>)]()
             for key in mesh.planarFaceKeys {
@@ -312,10 +287,8 @@ final class HelicalCoilTests: XCTestCase {
             if references.isEmpty { references = caps.map { $0.0 } }
             XCTAssertEqual(caps.map { $0.0 }, references)
             for (index, cap) in caps.enumerated() {
-                let direction = hand == .right ? 1.0 : -1.0
-                let t = index == 0 ? 0.0 : turns
-                let a = phase + direction * 2 * Double.pi * t
-                let center = SIMD3(12 * cos(a), 12 * sin(a), t * pitch)
+                let direction = hand == .right ? 1.0 : -1.0, t = index == 0 ? 0.0 : turns
+                let a = phase + direction * 2 * Double.pi * t, center = SIMD3(12 * cos(a), 12 * sin(a), t * pitch)
                 let slope = pitch / (2 * Double.pi)
                 let normal = simd_normalize(SIMD3(-12 * direction * sin(a), 12 * direction * cos(a), slope))
                 XCTAssertLessThan(simd_distance(cap.1, center), 1e-4)
@@ -356,8 +329,7 @@ final class HelicalCoilTests: XCTestCase {
         edited.loadHelicalCoil(coil, unit: .inch)
         let next = edited.usingParameters(["wraps": .init(kind: .number, value: 8)], expressions: feature.expressions)
         let changed = try next.resolvedHelicalCoil(unit: .inch)
-        XCTAssertEqual(changed.turns, 8.25)
-        XCTAssertEqual(changed.hand, .left)
+        XCTAssertEqual(changed.turns, 8.25); XCTAssertEqual(changed.hand, .left)
         XCTAssertEqual(changed.meanDiameter, coil.meanDiameter, accuracy: 1e-8)
     }
 
@@ -384,13 +356,11 @@ final class HelicalCoilTests: XCTestCase {
         XCTAssertFalse(doc.canApplyPreview)
         XCTAssertTrue(doc.previewBodies.first?.scene.solid === preview.scene.solid)
         await doc.changeAndApply { $0.coilPitch = "spacing" }
-        let feature = try XCTUnwrap(doc.selectedRecord)
-        let body = try doc.firstBody()
+        let feature = try XCTUnwrap(doc.selectedRecord), body = try doc.firstBody()
         doc.editFeature(feature.id)
-        XCTAssertEqual(doc.command?.coilPitch, "spacing")
-        XCTAssertEqual(doc.command?.coilHand, .left)
+        XCTAssertEqual(doc.command?.coilPitch, "spacing"); XCTAssertEqual(doc.command?.coilHand, .left)
         doc.cancelCommand()
-        history.open(try await history.prepareOpen(doc.part.package))
+        try await history.reopen(doc.part.package)
         try await setParameters(spacing("9 mm"), in: history, checkDownstream: true)
         let saved = try await roundTrip(history, named: "Adjustable coil.maccad")
         let taller = try XCTUnwrap(saved.versions[body.version])
@@ -412,8 +382,7 @@ extension HelicalCoilTests {
         for wall in [nil, 1.0, 0.5] as [Double?] {
             let p = try HelicalCoilParameters(meanDiameter: 40, wireDiameter: 6, pitch: 12, turns: 0.5,
                                               hand: .left, wallThickness: wall)
-            let solid = try await service.helicalCoil(p, id: id)
-            let mesh = try await service.mesh(for: solid)
+            let solid = try await service.helicalCoil(p, id: id), mesh = try await service.mesh(for: solid)
             let keys = Set(mesh.faceReferences.values)
             XCTAssertEqual(mesh.planarFaceKeys.count, 2)
             guard let wall else {
@@ -421,18 +390,13 @@ extension HelicalCoilTests {
                 originalKeys = keys
                 continue
             }
-            XCTAssertTrue(originalKeys.isSubset(of: keys))
-            XCTAssertEqual(keys.count, 4)
+            XCTAssertTrue(originalKeys.isSubset(of: keys)); XCTAssertEqual(keys.count, 4)
             let rims = mesh.circularEdges.map(\.radius).sorted()
             XCTAssertEqual(rims.count, 4)
-            for (actual, expected) in zip(rims, [3 - wall, 3 - wall, 3, 3]) {
-                XCTAssertEqual(actual, expected, accuracy: 1e-6)
-            }
-            let area = Double.pi * wall * (6 - wall)
-            let props = try await service.properties(of: solid)
+            for (actual, expected) in zip(rims, [3 - wall, 3 - wall, 3, 3]) { XCTAssertEqual(actual, expected, accuracy: 1e-6) }
+            let area = Double.pi * wall * (6 - wall), props = try await service.properties(of: solid)
             assertSolid(props, volume: area * p.wireLength, volumeAccuracy: 1e-4)
-            let middle = SIMD3(0.0, -20, 3)
-            let axis = simd_normalize(SIMD3(-20.0, 0, 6 / Double.pi))
+            let middle = SIMD3(0.0, -20, 3), axis = simd_normalize(SIMD3(-20.0, 0, 6 / Double.pi))
             let section = try await service.section(of: solid, origin: middle, normal: axis)
             let cut = try XCTUnwrap(section)
             XCTAssertEqual(cut.area, area, accuracy: 1e-4)
@@ -455,8 +419,7 @@ extension HelicalCoilTests {
             let data = try JSONSerialization.data(withJSONObject: fields)
             let p = try JSONDecoder().decode(HelicalCoilParameters.self, from: data)
             XCTAssertEqual(try XCTUnwrap(p.tubeInnerDiameter), 4 - 2 * wall, accuracy: 1e-12)
-            XCTAssertEqual(wire.outerDiameter, p.outerDiameter)
-            XCTAssertEqual(wire.innerDiameter, p.innerDiameter)
+            XCTAssertEqual(wire.outerDiameter, p.outerDiameter); XCTAssertEqual(wire.innerDiameter, p.innerDiameter)
         }
     }
 
@@ -475,14 +438,12 @@ extension HelicalCoilTests {
         var edited = ModelCommand(id: feature.id, kind: .helicalCoil, amount: "")
         edited.loadHelicalCoil(p, unit: .inch)
         edited = edited.usingParameters(values, expressions: feature.expressions)
-        XCTAssertTrue(edited.coilHollow)
-        XCTAssertEqual(edited.coilWall, "gauge")
+        XCTAssertTrue(edited.coilHollow); XCTAssertEqual(edited.coilWall, "gauge")
         edited.setCoilHollow(false, unit: .inch)
         let wire = try edited.feature(unit: .inch)
         XCTAssertEqual(wire.expressions.map(\.field), [.coilDiameter])
         XCTAssertFalse(InlineSolidDimension.fields(of: wire.parameters).contains { $0.0 == .coilWall })
         guard case .helicalCoil(let round) = wire.parameters else { return XCTFail("Expected a coil.") }
-        XCTAssertNil(round.wallThickness)
-        XCTAssertEqual(round.meanDiameter, 26)
+        XCTAssertNil(round.wallThickness); XCTAssertEqual(round.meanDiameter, 26)
     }
 }

@@ -1,8 +1,10 @@
 import AppKit
 import Foundation
+import ImageIO
 import os
 import QuartzCore
 import simd
+import SwiftUI
 import XCTest
 @testable import MacCad
 @testable import MacCadCore
@@ -14,6 +16,49 @@ extension XCTestCase {
     var geometry: GeometryService { GeometryService(resources: testResources) }
     var fixtures: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures", isDirectory: true)
+    }
+    var repoRoot: URL { fixtures.deletingLastPathComponent().deletingLastPathComponent() }
+    var examplesDirectory: URL { repoRoot.appendingPathComponent("Examples", isDirectory: true) }
+    func exampleURL(_ name: String) -> URL {
+        examplesDirectory.appendingPathComponent(name.hasSuffix(".maccad") ? name : "\(name).maccad")
+    }
+    func copyExample(_ name: String, to directory: URL? = nil, as fileName: String? = nil) throws -> URL {
+        let source = exampleURL(name)
+        let target = try (directory ?? temporaryFolder()).appendingPathComponent(fileName ?? source.lastPathComponent)
+        try FileManager.default.copyItem(at: source, to: target)
+        return target
+    }
+    @MainActor func openExampleDocument(_ name: String, geometry: GeometryService? = nil, assertNoError: Bool = true, file: StaticString = #filePath, line: UInt = #line) async throws -> (document: SceneDocument, url: URL) {
+        let folder = try temporaryFolder(), url = try copyExample(name, to: folder)
+        return (try await openDocument(at: url, geometry: geometry, recoveryRoot: folder, assertNoError: assertNoError, file: file, line: line), url)
+    }
+    func jsonRoundTrip<T: Codable>(_ value: T) throws -> T {
+        try JSONDecoder().decode(T.self, from: JSONEncoder().encode(value))
+    }
+    func roundTripDraft(_ draft: SketchDraft) throws -> SketchDraft {
+        SketchDraft(entities: try jsonRoundTrip(draft.entities), constraints: try jsonRoundTrip(draft.constraints))
+    }
+    func solveConstrained(_ draft: SketchDraft, file: StaticString = #filePath, line: UInt = #line) throws -> SketchSolution {
+        let solved = try SketchSolver().solve(draft)
+        XCTAssertEqual(solved.status, .fullyConstrained, file: file, line: line)
+        XCTAssertEqual(solved.degreesOfFreedom, 0, file: file, line: line)
+        return solved
+    }
+    func docParam(_ name: String, _ kind: ParameterKind = .length, _ formula: String, unit: LengthUnit = .mm) throws -> DocumentParameter {
+        try DocumentParameter(name: name, kind: kind, formula: ParameterFormula(formula, unit: unit))
+    }
+    func featureExpr(_ field: ModelInputError.Field, _ formula: String, unit: LengthUnit = .mm) throws -> FeatureExpression {
+        try FeatureExpression(field: field, formula: ParameterFormula(formula, unit: unit))
+    }
+    func makeLoft(_ profiles: [CADID], guide: CADID? = nil, hollow: String? = nil, unit: LengthUnit = .mm) throws -> Feature {
+        var cmd = ModelCommand(kind: .loft, amount: hollow ?? ""); cmd.loftProfiles = profiles; cmd.loftGuide = guide; cmd.loftHollow = hollow != nil
+        return try cmd.feature(unit: unit)
+    }
+    @MainActor func addHole(on stock: EvaluatedBody, at point: SIMD3<Double>, diameter: Double, depth: HoleParameters.Depth = .throughAll, entrance: HoleParameters.Entrance = .standard, pattern: CutPattern? = nil, in history: PartHistory, geometry: GeometryService? = nil, name: String? = nil, file: StaticString = #filePath, line: UInt = #line) async throws -> Feature {
+        let face = try await stock.topFace(at: point.z, geometry: geometry ?? self.geometry), offset = point - face.frame.origin
+        let center = Point2(simd_dot(offset, face.frame.xDirection), simd_dot(offset, face.frame.yDirection))
+        let hole = try HoleParameters(frame: face.frame, center: center, diameter: diameter, depth: depth, entrance: entrance, pattern: pattern)
+        return try await add(.hole(hole), inputs: [.target(stock.version), .face(stock.version, face.key)], name: name, to: history, file: file, line: line)
     }
     func temporaryFolder() throws -> URL {
         let url = try TestScratch.directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -142,10 +187,63 @@ extension XCTestCase {
         let file = try (directory ?? temporaryFolder()).appendingPathComponent(name)
         _ = try await NativePackage.save(document.part.package, to: file); await document.openPart(file).value
     }
-    @MainActor func waitUntil(iterations: Int = 200, interval: Duration = .milliseconds(5), _ condition: () -> Bool) async throws {
-        for _ in 0..<iterations where !condition() { try await Task.sleep(for: interval) }
+    @MainActor func waitUntil(iterations: Int = 200, interval: Duration? = nil, _ condition: () -> Bool) async throws {
+        if let interval { for _ in 0..<iterations where !condition() { try await Task.sleep(for: interval) }; return }
+        let clock = ContinuousClock(), deadline = clock.now.advanced(by: .milliseconds(max(iterations * 5, 1000)))
+        var delay = 1
+        while !condition(), clock.now < deadline { try await Task.sleep(for: .milliseconds(delay)); delay = min(delay * 2, 8) }
     }
     @MainActor func waitForWorker(_ document: SceneDocument, file: StaticString = #filePath, line: UInt = #line) async { await document.waitUntilIdle(file: file, line: line) }
+    func pngData(for image: CGImage, file: StaticString = #filePath, line: UInt = #line) throws -> Data {
+        try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]), file: file, line: line)
+    }
+    func writePNG(_ image: CGImage, to url: URL, file: StaticString = #filePath, line: UInt = #line) throws { try pngData(for: image, file: file, line: line).write(to: url, options: .atomic) }
+    func writePNG(_ image: CGImage, toPath path: String, file: StaticString = #filePath, line: UInt = #line) throws { try writePNG(image, to: URL(fileURLWithPath: path), file: file, line: line) }
+    @MainActor func makeDocumentWindow(_ document: SceneDocument, attachWorkspace: Bool = false) -> DocumentWindow {
+        DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil }, attachWorkspace: attachWorkspace)
+    }
+    @MainActor func hostViewport(_ document: SceneDocument, size: CGSize = CGSize(width: 720, height: 420), styleMask: NSWindow.StyleMask = [.borderless], origin: CGPoint = .zero, orderFront: Bool = false) throws -> (window: NSWindow, viewport: DrawableViewport) {
+        let frame = NSRect(origin: origin, size: size), viewport = try DrawableViewport(document: document)
+        let window = NSWindow(contentRect: frame, styleMask: styleMask, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = viewport
+        viewport.frame = NSRect(origin: .zero, size: size); viewport.drawableSize = size
+        if orderFront { window.orderFrontRegardless() }
+        return (window, viewport)
+    }
+    @MainActor func hostView(_ view: NSView, size: CGSize, styleMask: NSWindow.StyleMask = [.titled], dark: Bool = true, hidden: Bool = false) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: styleMask, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = view
+        if dark { window.appearance = NSAppearance(named: .darkAqua) }
+        if hidden { window.ignoresMouseEvents = true; window.alphaValue = 0; window.orderBack(nil) } else { window.orderFrontRegardless() }
+        return window
+    }
+    @MainActor func captureWindowWithViewport(_ window: NSWindow, viewport: DrawableViewport, model: CGImage, file: StaticString = #filePath, line: UInt = #line) throws -> Data {
+        try captureHostWithViewport(try XCTUnwrap(window.contentView, file: file, line: line), viewport: viewport, model: model, file: file, line: line)
+    }
+    @MainActor func captureHostWithViewport(_ host: NSView, viewport: DrawableViewport, model: CGImage, file: StaticString = #filePath, line: UInt = #line) throws -> Data {
+        let slot = try XCTUnwrap(viewport.superview, file: file, line: line), replacement = NSImageView(frame: viewport.frame)
+        replacement.imageScaling = .scaleAxesIndependently; replacement.image = NSImage(cgImage: model, size: viewport.bounds.size)
+        slot.addSubview(replacement, positioned: .above, relativeTo: viewport); viewport.isHidden = true
+        defer { replacement.removeFromSuperview(); viewport.isHidden = false }
+        return try host.capturePNGData(file: file, line: line)
+    }
+    @MainActor func captureLiveViewportHost(_ host: NSView, document: SceneDocument, file: StaticString = #filePath, line: UInt = #line) async throws -> Data {
+        host.layoutSubtreeIfNeeded()
+        let viewport = try XCTUnwrap(document.solidViewport, file: file, line: line)
+        viewport.update(increasedContrast: false, light: false)
+        let model = try await ViewportPNG.image(viewport.pngSnapshot(), resolution: .viewport)
+        return try captureHostWithViewport(host, viewport: viewport, model: model, file: file, line: line)
+    }
+    @MainActor func captureHiddenPanel<V: View>(_ view: V, size: CGSize? = nil, delay: Duration = .milliseconds(300), toPath path: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+        let panel = hostView(host, size: size ?? host.fittingSize, dark: true, hidden: true)
+        defer { panel.orderOut(nil) }
+        try await Task.sleep(for: delay)
+        try host.writePNG(toPath: path, file: file, line: line)
+    }
+    @MainActor func makeMouseEvent(_ type: NSEvent.EventType, at windowPoint: CGPoint, in window: NSWindow, modifiers: NSEvent.ModifierFlags = [], clickCount: Int = 1, timestamp: TimeInterval = 0, file: StaticString = #filePath, line: UInt = #line) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(with: type, location: windowPoint, modifierFlags: modifiers, timestamp: timestamp, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clickCount, pressure: 1), file: file, line: line)
+    }
     func boxPlate(from low: Point2, to high: Point2, start: Double, thickness: Double, geometry: GeometryService? = nil, file: StaticString = #filePath, line: UInt = #line) async throws -> EvaluatedBody {
         let service = geometry ?? self.geometry
         let outputs = try await service.extrude(try .rectangle(low, high), frame: SketchFrame(.xy), start: start, distance: thickness)
@@ -266,6 +364,13 @@ extension SketchDraft {
     }
     static func circleDraft(_ center: Point2 = .zero, radius: Double) -> SketchDraft { SketchDraft(entities: [SketchEntity(.circle(center: center, radius: radius))]) }
     static func polygon(_ points: [Point2]) -> SketchDraft { SketchDraft(entities: points.indices.map { SketchEntity(.line(points[$0], points[($0 + 1) % points.count])) }) }
+    mutating func setConstraints(_ updates: [CADID: SketchConstraint.Value]) {
+        for i in constraints.indices { if let value = updates[constraints[i].id] { constraints[i].value = value } }
+    }
+}
+
+extension PartHistory {
+    @MainActor func reopen(_ package: PartPackage) async throws { open(try await prepareOpen(package)) }
 }
 
 extension Feature {
@@ -283,8 +388,61 @@ extension Feature {
 @MainActor
 extension SceneDocument {
     func waitUntilIdle(file: StaticString = #filePath, line: UInt = #line) async {
-        for _ in 0..<500 where isWorking { try? await Task.sleep(for: .milliseconds(10)) }
+        let clock = ContinuousClock(), deadline = clock.now.advanced(by: .seconds(5)); var delay = 1
+        while isWorking, clock.now < deadline { try? await Task.sleep(for: .milliseconds(delay)); delay = min(delay * 2, 8) }
         XCTAssertFalse(isWorking, file: file, line: line)
+    }
+    func waitUntilSketchSolved(file: StaticString = #filePath, line: UInt = #line) async {
+        let clock = ContinuousClock(), deadline = clock.now.advanced(by: .seconds(5)); var delay = 1
+        while isSolvingSketchDraft, clock.now < deadline { try? await Task.sleep(for: .milliseconds(delay)); delay = min(delay * 2, 8) }
+        XCTAssertFalse(isSolvingSketchDraft, file: file, line: line)
+    }
+    @discardableResult func waitForMeasurement(timeout: Duration = .seconds(5)) async -> MeasurementState {
+        let clock = ContinuousClock(), deadline = clock.now.advanced(by: timeout); var delay = 1
+        while (measurement == .ready || measurement == .working), clock.now < deadline { try? await Task.sleep(for: .milliseconds(delay)); delay = min(delay * 2, 8) }
+        return measurement
+    }
+    func waitForMeasurementReading(mode: MeasurementMode? = nil, timeout: Duration = .seconds(5), file: StaticString = #filePath, line: UInt = #line) async throws -> MeasurementReading {
+        let clock = ContinuousClock(), deadline = clock.now.advanced(by: timeout); var delay = 1
+        while clock.now < deadline {
+            if case .reading(let value) = measurement, mode == nil || value.mode == mode { return value }
+            if case .failed(let message) = measurement { throw SketchError.invalid(message) }
+            try await Task.sleep(for: .milliseconds(delay)); delay = min(delay * 2, 8)
+        }
+        return try XCTUnwrap(nil, "Timed out waiting for measurement reading.", file: file, line: line)
+    }
+    func waitForMassProperties(timeout: Duration = .seconds(5), file: StaticString = #filePath, line: UInt = #line) async throws -> BodyMassProperties {
+        let clock = ContinuousClock(), deadline = clock.now.advanced(by: timeout); var delay = 1
+        while clock.now < deadline {
+            if case .massProperties(let value) = measurement { return value }
+            if case .failed(let message) = measurement { throw SketchError.invalid(message) }
+            try await Task.sleep(for: .milliseconds(delay)); delay = min(delay * 2, 8)
+        }
+        return try XCTUnwrap(nil, "Timed out waiting for mass properties.", file: file, line: line)
+    }
+    func waitForClearance(timeout: Duration = .seconds(5), file: StaticString = #filePath, line: UInt = #line) async throws -> BodyClearance {
+        let clock = ContinuousClock(), deadline = clock.now.advanced(by: timeout); var delay = 1
+        while clock.now < deadline {
+            if case .clearance(let value) = measurement { return value }
+            if case .failed(let message) = measurement { throw SketchError.invalid(message) }
+            try await Task.sleep(for: .milliseconds(delay)); delay = min(delay * 2, 8)
+        }
+        return try XCTUnwrap(nil, "Timed out waiting for clearance reading.", file: file, line: line)
+    }
+    func selectFace(_ body: EvaluatedBody, key: String, additive: Bool = false) { selectCurrent(.init(kind: .face, version: body.version, key: key), additive: additive) }
+    func selectEdge(_ body: EvaluatedBody, key: String, additive: Bool = false) { selectCurrent(.init(kind: .edge, version: body.version, key: key), additive: additive) }
+    func selectBody(_ body: EvaluatedBody, additive: Bool = false) { selectCurrent(.init(kind: .body, version: body.version, key: ""), additive: additive) }
+    func previewSketchMoveAndAssert(file: StaticString = #filePath, line: UInt = #line) async {
+        previewSketchMove(); await waitUntilIdle(file: file, line: line)
+        XCTAssertTrue(canApplySketchMove, error ?? "", file: file, line: line)
+    }
+    func assertUndoRedoActive(_ bodyID: CADID, before: BodyVersion?, after: BodyVersion?, file: StaticString = #filePath, line: UInt = #line) {
+        undo(); XCTAssertEqual(part.active[bodyID], before, file: file, line: line)
+        redo(); XCTAssertEqual(part.active[bodyID], after, file: file, line: line)
+    }
+    func assertBlockedPreview(unchanged manifest: PartManifest, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(canApplyPreview, file: file, line: line)
+        XCTAssertEqual(part.package.manifest, manifest, file: file, line: line)
     }
     func previewAndWait(file: StaticString = #filePath, line: UInt = #line) async { previewCommand(); await waitUntilIdle(file: file, line: line) }
     func previewAndAssert(file: StaticString = #filePath, line: UInt = #line) async {
@@ -328,11 +486,34 @@ extension SceneDocument {
 }
 
 extension DisplayMesh {
+    var planarFaceReferenceKeys: [String] { planarFaceKeys.sorted().compactMap { faceReferences[$0] } }
+    var cylindricalFaceReferenceKeys: [String] { cylindricalFaceKeys.sorted().compactMap { faceReferences[$0] } }
     func edgeKey(matching predicate: ([SIMD3<Double>]) -> Bool) throws -> String {
         for edge in edges where predicate(edgePoints[edge.points].map(worldPoint)) { if let key = edgeReferences[edge.key] { return key } }
         throw SketchError.invalid("Test edge has no unique provenance.")
     }
     func edgeKeys(matching predicate: ([SIMD3<Double>]) -> Bool) -> [String] { edges.compactMap { predicate(edgePoints[$0.points].map(worldPoint)) ? edgeReferences[$0.key] : nil } }
+    func circularEdge(radius: Double? = nil, near center: SIMD3<Double>? = nil, z: Double? = nil, accuracy: Double = 1e-6, file: StaticString = #filePath, line: UInt = #line) throws -> CircularEdge {
+        try XCTUnwrap(circularEdges.first { edge in
+            if let radius, abs(edge.radius - radius) >= accuracy { return false }
+            let world = worldPoint(edge.center)
+            if let center, simd_distance(world, center) >= accuracy { return false }
+            if let z, abs(world.z - z) >= accuracy { return false }
+            return true
+        }, file: file, line: line)
+    }
+    func circularEdgeKey(radius: Double? = nil, near center: SIMD3<Double>? = nil, z: Double? = nil, accuracy: Double = 1e-6, file: StaticString = #filePath, line: UInt = #line) throws -> String {
+        let edge = try circularEdge(radius: radius, near: center, z: z, accuracy: accuracy, file: file, line: line)
+        return try XCTUnwrap(edgeReferences[edge.key], file: file, line: line)
+    }
+    func straightEdgeKey(from start: SIMD3<Double>, to end: SIMD3<Double>, accuracy: Double = 1e-7, file: StaticString = #filePath, line: UInt = #line) throws -> String {
+        let edge = try XCTUnwrap(edges.first { edge in
+            let pts = edgePoints[edge.points].map(worldPoint)
+            guard edge.isStraight, let a = pts.first, let b = pts.last else { return false }
+            return min(simd_distance(a, start) + simd_distance(b, end), simd_distance(a, end) + simd_distance(b, start)) < accuracy
+        }, file: file, line: line)
+        return try XCTUnwrap(edgeReferences[edge.key], file: file, line: line)
+    }
 }
 
 extension EvaluatedBody {
@@ -362,6 +543,24 @@ extension EvaluatedBody {
     }
     func edgeKey(matching predicate: ([SIMD3<Double>]) -> Bool) throws -> String { try scene.mesh.edgeKey(matching: predicate) }
     func edgeKeys(matching predicate: ([SIMD3<Double>]) -> Bool) -> [String] { scene.mesh.edgeKeys(matching: predicate) }
+    func circularEdgeKey(radius: Double? = nil, near center: SIMD3<Double>? = nil, z: Double? = nil, accuracy: Double = 1e-6, file: StaticString = #filePath, line: UInt = #line) throws -> String {
+        try scene.mesh.circularEdgeKey(radius: radius, near: center, z: z, accuracy: accuracy, file: file, line: line)
+    }
+    func straightEdgeKey(from start: SIMD3<Double>, to end: SIMD3<Double>, accuracy: Double = 1e-7, file: StaticString = #filePath, line: UInt = #line) throws -> String {
+        try scene.mesh.straightEdgeKey(from: start, to: end, accuracy: accuracy, file: file, line: line)
+    }
+    func faceInputs(for ordinals: [UInt32], file: StaticString = #filePath, line: UInt = #line) throws -> [FeatureInput] {
+        try ordinals.map { .face(version, try XCTUnwrap(scene.mesh.faceReferences[$0], file: file, line: line)) }
+    }
+    func planarFace(withArea area: Double, near center: SIMD3<Double>? = nil, geometry: GeometryService, areaAccuracy: Double = 1e-6, centerAccuracy: Double = 1e-6, file: StaticString = #filePath, line: UInt = #line) async throws -> String {
+        for key in scene.mesh.planarFaceReferenceKeys {
+            let (measuredArea, measuredCenter) = try await geometry.measure(scene.solid, key: key, kind: .area)
+            guard abs(measuredArea - area) < areaAccuracy else { continue }
+            if let center, simd_distance(measuredCenter, center) >= centerAccuracy { continue }
+            return key
+        }
+        return try XCTUnwrap(nil, "No planar face matches the expected area.", file: file, line: line)
+    }
     func holeRim(center: Point2, height: Double, radius: Double = 2, file: StaticString = #filePath, line: UInt = #line) throws -> String {
         let mesh = scene.mesh
         let edge = try XCTUnwrap(mesh.edges.first { edge in
@@ -430,10 +629,91 @@ final class QualificationGate: @unchecked Sendable {
 
 @MainActor func waitForObservation<T>(_ checkpoint: String, until deadline: ContinuousClock.Instant, for observe: () -> T?) async throws -> T {
     let clock = ContinuousClock()
-    while clock.now < deadline { if let value = observe() { return value }; try await Task.sleep(for: .milliseconds(5)) }
+    var delay = 1
+    while clock.now < deadline {
+        if let value = observe() { return value }
+        try await Task.sleep(for: .milliseconds(delay))
+        delay = min(delay * 2, 8)
+    }
     throw ObservationTimeout(checkpoint: checkpoint)
 }
 
 @MainActor func waitForObservation<T>(_ checkpoint: String, timeout: Duration = .seconds(85), for observe: () -> T?) async throws -> T {
     try await waitForObservation(checkpoint, until: ContinuousClock().now.advanced(by: timeout), for: observe)
+}
+
+@MainActor
+extension NSView {
+    func localPoint(forScreen point: CGPoint) -> CGPoint { CGPoint(x: point.x, y: isFlipped ? point.y : bounds.height - point.y) }
+    func sendMouse(_ type: NSEvent.EventType, at local: CGPoint, in window: NSWindow, modifiers: NSEvent.ModifierFlags = [], clickCount: Int = 1, file: StaticString = #filePath, line: UInt = #line) throws {
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: convert(local, to: nil), modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clickCount, pressure: 1), file: file, line: line)
+        switch type {
+        case .leftMouseDown: mouseDown(with: event)
+        case .leftMouseDragged: mouseDragged(with: event)
+        case .leftMouseUp: mouseUp(with: event)
+        case .mouseMoved: mouseMoved(with: event)
+        case .rightMouseDown: rightMouseDown(with: event)
+        case .rightMouseDragged: rightMouseDragged(with: event)
+        case .rightMouseUp: rightMouseUp(with: event)
+        default: XCTFail("Unsupported mouse event type", file: file, line: line)
+        }
+    }
+    func click(at local: CGPoint, in window: NSWindow, modifiers: NSEvent.ModifierFlags = [], file: StaticString = #filePath, line: UInt = #line) throws {
+        try sendMouse(.leftMouseDown, at: local, in: window, modifiers: modifiers, file: file, line: line)
+        try sendMouse(.leftMouseUp, at: local, in: window, modifiers: modifiers, file: file, line: line)
+    }
+    func drag(from start: CGPoint, to end: CGPoint, in window: NSWindow, file: StaticString = #filePath, line: UInt = #line) throws {
+        try sendMouse(.leftMouseDown, at: start, in: window, file: file, line: line)
+        try sendMouse(.leftMouseDragged, at: end, in: window, file: file, line: line)
+        try sendMouse(.leftMouseUp, at: end, in: window, file: file, line: line)
+    }
+    func capturePNGData(file: StaticString = #filePath, line: UInt = #line) throws -> Data {
+        layoutSubtreeIfNeeded(); displayIfNeeded()
+        let bitmap = try XCTUnwrap(bitmapImageRepForCachingDisplay(in: bounds), file: file, line: line)
+        cacheDisplay(in: bounds, to: bitmap)
+        return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]), file: file, line: line)
+    }
+    func writePNG(toPath path: String, file: StaticString = #filePath, line: UInt = #line) throws {
+        try capturePNGData(file: file, line: line).write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
+}
+
+@MainActor
+extension DrawableViewport {
+    func localPoint(for world: SIMD3<Double>, camera: Camera, file: StaticString = #filePath, line: UInt = #line) throws -> CGPoint {
+        let size = bounds.size, aspect = Float(drawableSize.width / drawableSize.height)
+        let matrix = camera.matrix(aspect: aspect, relativeTo: camera.center)
+        let screen = try XCTUnwrap(camera.screenPoint(world, matrix: matrix, size: size), file: file, line: line)
+        return CGPoint(x: screen.x, y: isFlipped ? screen.y : size.height - screen.y)
+    }
+    func clickWorld(_ world: SIMD3<Double>, camera: Camera, in window: NSWindow, modifiers: NSEvent.ModifierFlags = [], updating: Bool = true, file: StaticString = #filePath, line: UInt = #line) throws {
+        if updating { update(increasedContrast: false, light: false) }
+        try click(at: try localPoint(for: world, camera: camera, file: file, line: line), in: window, modifiers: modifiers, file: file, line: line)
+    }
+}
+
+struct TestRaster {
+    let bytes: [UInt8], width: Int, height: Int
+    init(_ image: CGImage, file: StaticString = #filePath, line: UInt = #line) throws {
+        width = image.width; height = image.height
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB), file: file, line: line)
+        let info = CGBitmapInfo.byteOrder32Big.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue))
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        try pixels.withUnsafeMutableBytes { data in
+            let context = try XCTUnwrap(CGContext(data: data.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space, bitmapInfo: info.rawValue), file: file, line: line)
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        bytes = pixels
+    }
+    init(png data: Data?, file: StaticString = #filePath, line: UInt = #line) throws {
+        let png = try XCTUnwrap(data, file: file, line: line)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil), file: file, line: line)
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil), file: file, line: line)
+        try self.init(image, file: file, line: line)
+    }
+    var center: SIMD4<UInt8> { pixel(atX: width / 2, y: height / 2) }
+    func pixel(atX x: Int, y: Int) -> SIMD4<UInt8> {
+        let i = (y * width + x) * 4; return SIMD4(bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3])
+    }
+    func alpha(x: Int, y: Int) -> UInt8 { bytes[(y * width + x) * 4 + 3] }
 }

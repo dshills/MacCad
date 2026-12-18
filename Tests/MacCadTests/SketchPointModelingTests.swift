@@ -7,8 +7,7 @@ final class SketchPointModelingTests: XCTestCase {
     @MainActor func testMixedProfileIgnoresPointForNativeExtrudeSTEPAndDXF() async throws {
         let history = makeHistory()
         var draft = try SketchDraft.rectangle(.zero, Point2(30, 20))
-        let contour = draft.entities
-        let point = SketchEntity(.point(Point2(73, 12)))
+        let contour = draft.entities, point = SketchEntity(.point(Point2(73, 12)))
         draft.entities.insert(point, at: 0)
         let sketch = try await add(Feature.sketch(draft), to: history)
         let extrude = try await add(Feature.extrude(sketch.id, distance: 6), to: history)
@@ -20,14 +19,12 @@ final class SketchPointModelingTests: XCTestCase {
         XCTAssertFalse(SweepParameters.isPathSegment(point))
         XCTAssertTrue(SketchPathEndpoint.supportedPositions(for: point.curve).isEmpty)
         let properties = stock.scene.properties
-        XCTAssertEqual(properties.solidCount, 1)
-        XCTAssertEqual(properties.volume, 3_600, accuracy: 1e-8)
+        XCTAssertEqual(properties.solidCount, 1); XCTAssertEqual(properties.volume, 3_600, accuracy: 1e-8)
         assertDistance(properties.maximum, SIMD3(30, 20, 6))
 
         let step = try await roundTripSTEP(stock.scene.solid, named: "Rectangle With Sketch Point.step")
         let exchanged = try await geometry.properties(of: step)
-        XCTAssertEqual(exchanged.solidCount, 1)
-        XCTAssertEqual(exchanged.volume, properties.volume, accuracy: 1e-8)
+        XCTAssertEqual(exchanged.solidCount, 1); XCTAssertEqual(exchanged.volume, properties.volume, accuracy: 1e-8)
         assertDistance(exchanged.maximum, properties.maximum)
         let dxf = try SketchDXF.encode(solved.entities.map(\.curve), unit: .mm)
         XCTAssertEqual(try SketchDXF.decode(dxf).entities.map(\.curve), solved.entities.filter(\.contributesToProfile).map(\.curve))
@@ -44,8 +41,7 @@ final class SketchPointModelingTests: XCTestCase {
                 $0.parameters = .extrude(.init(distance: 6, profileCurveIDs: contour.map(\.id) + [point.id]))
             }
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .reference)
-            XCTAssertEqual(failure.fields, [.profile])
+            XCTAssertEqual(failure.kind, .reference); XCTAssertEqual(failure.fields, [.profile])
             XCTAssertTrue(failure.affectedSketchEntities.contains(point.id.description))
         }
         XCTAssertEqual(history.current.active[stock.id], stock.version)
@@ -53,10 +49,8 @@ final class SketchPointModelingTests: XCTestCase {
 
     @MainActor func testDisplacedPointOnlyLayoutProjectsOntoLegacyEntryFace() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(30, 20), thickness: 10)
-        let entry = try await stock.topFace(at: 10, geometry: geometry)
-        let position = Point2(10, 8)
-        let point = SketchEntity(.point(position))
-        let draft = SketchDraft(entities: [point])
+        let entry = try await stock.topFace(at: 10, geometry: geometry), position = Point2(10, 8)
+        let point = SketchEntity(.point(position)), draft = SketchDraft(entities: [point])
         let layout = try await add(Feature.sketch(draft, offset: 17), to: history)
         let placed = try XCTUnwrap(history.current.sketches[layout.id])
         XCTAssertEqual(placed.frame.origin.z, 17, accuracy: 1e-8)
@@ -77,8 +71,7 @@ final class SketchPointModelingTests: XCTestCase {
         try await assertGeometryFailure("A point-only layout cannot create a profile solid.") {
             _ = try await prepareEdit(history, editing: extrusion.id) { $0.manifest.features.append(extrusion) }
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .missingInput)
-            XCTAssertEqual(failure.fields, [.profile])
+            XCTAssertEqual(failure.kind, .missingInput); XCTAssertEqual(failure.fields, [.profile])
         }
     }
 
@@ -105,8 +98,7 @@ final class SketchPointModelingTests: XCTestCase {
         try await assertGeometryFailure("A point laid out above the stock must drill in Reverse.") {
             _ = try await prepareEdit(history, editing: wrongSide.id) { $0.manifest.features.append(wrongSide) }
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .noMaterialEffect)
-            XCTAssertEqual(failure.fields, [.target])
+            XCTAssertEqual(failure.kind, .noMaterialEffect); XCTAssertEqual(failure.fields, [.target])
         }
         let drilled = try await add(.hole(hole(point.id, direction: .reverse)),
                                     inputs: [.target(stock.version), .profile(layout.id)], to: history)
@@ -117,8 +109,7 @@ final class SketchPointModelingTests: XCTestCase {
         try await setParameters([parameter(18)], in: history, checkDownstream: true)
         let solved = try XCTUnwrap(history.current.sketches[layout.id]?.solution.sketch.entities.first)
         let moved = try XCTUnwrap(solved.curve.point(.point))
-        XCTAssertEqual(moved.x, 18, accuracy: 1e-8)
-        XCTAssertEqual(moved.y, 14, accuracy: 1e-8)
+        XCTAssertEqual(moved.x, 18, accuracy: 1e-8); XCTAssertEqual(moved.y, 14, accuracy: 1e-8)
         try checkRepeatedHole(repeatFeature.id, in: history.current, seedX: 18)
         let reopened = try await roundTrip(history, named: "Named Point Hole Repeat.maccad")
         try checkRepeatedHole(repeatFeature.id, in: reopened, seedX: 18)

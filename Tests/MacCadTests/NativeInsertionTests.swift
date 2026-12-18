@@ -20,17 +20,15 @@ final class NativeInsertionTests: XCTestCase {
         let receiving = makeHistory(geometry: service)
         var earlier = sourceHistory.current.package
         earlier.manifest.reidentify(CADID())
-        receiving.open(try await receiving.prepareOpen(earlier))
+        try await receiving.reopen(earlier)
         let before = receiving.current
 
         try await setParameters([], in: sourceHistory, checkDownstream: false)
         XCTAssertEqual(sourceHistory.current.states[extrusion.id]?.title, "Blocked")
         let candidate = try await receiving.prepareNativeInsertion(sourceHistory.current, selection: .all)
-        let copiedManifest = candidate.result.package.manifest
-        let copied = try XCTUnwrap(copiedManifest.features.last)
+        let copiedManifest = candidate.result.package.manifest, copied = try XCTUnwrap(copiedManifest.features.last)
         let missingID = try XCTUnwrap(copied.expressions.first?.formula.parameterBindings?["stock_depth"])
-        XCTAssertNotEqual(missingID, sharedID)
-        XCTAssertNil(copiedManifest.parameterName(for: missingID))
+        XCTAssertNotEqual(missingID, sharedID); XCTAssertNil(copiedManifest.parameterName(for: missingID))
         XCTAssertEqual(copiedManifest.parameterIdentity(named: "stock_depth"), sharedID)
         XCTAssertEqual(candidate.result.states[copied.id]?.title, "Blocked")
         XCTAssertEqual(candidate.result.active, before.active)
@@ -61,8 +59,7 @@ final class NativeInsertionTests: XCTestCase {
         try await edit(destination) { $0.manifest.displayLengthUnit = .inch }
         try await setParameters(try [parameter("sheet_thickness", "16 mm"), parameter("sheet_thickness_2", "4 mm"),
                                      parameter("bore_size", "9 mm")], in: destination)
-        let original = destination.current
-        let source = try await destination.prepareOpen(NativePackage.open(sourceURL))
+        let original = destination.current, source = try await destination.prepareOpen(NativePackage.open(sourceURL))
         let sourceFeatures = source.package.manifest.features
 
         let first = try await destination.prepareNativeInsertion(source, selection: .body(sourceBody.id))
@@ -86,8 +83,7 @@ final class NativeInsertionTests: XCTestCase {
         let features = Array(destination.current.package.manifest.features.dropFirst(original.package.manifest.features.count))
         let firstBranch = Array(features.prefix(sourceFeatures.count)), secondBranch = Array(features.suffix(sourceFeatures.count))
         let sourceIDs = Set(sourceFeatures.map(\.id)), copiedIDs = Set(features.map(\.id))
-        XCTAssertTrue(sourceIDs.isDisjoint(with: copiedIDs))
-        XCTAssertEqual(copiedIDs.count, 2 * sourceIDs.count)
+        XCTAssertTrue(sourceIDs.isDisjoint(with: copiedIDs)); XCTAssertEqual(copiedIDs.count, 2 * sourceIDs.count)
         XCTAssertEqual(firstBranch.sorted { $0.id < $1.id }.map(\.name), sourceFeatures.sorted { $0.id < $1.id }.map(\.name))
         guard case .sketch(let originalSketch) = sourceFeatures[0].parameters,
               case .sketch(let copiedSketch) = firstBranch[0].parameters,
@@ -156,8 +152,7 @@ final class NativeInsertionTests: XCTestCase {
         let child = try await anchor(runner, normal: SIMD3(0, 0, -1), using: service)
         let slider = try AssemblyJoint(name: "Travel", kind: .slider, parent: parent, child: child, position: 12, maximum: 12)
         try sourceHistory.commit(await sourceHistory.prepareAssemblyJoints([slider]))
-        let source = sourceHistory.current
-        let destination = makeHistory(geometry: service)
+        let source = sourceHistory.current, destination = makeHistory(geometry: service)
         do {
             _ = try await destination.prepareNativeInsertion(source, selection: .body(runner.id))
             XCTFail("A single joint endpoint cannot be inserted without the assembly.")
@@ -165,14 +160,10 @@ final class NativeInsertionTests: XCTestCase {
             XCTAssertTrue(error.localizedDescription.localizedCaseInsensitiveContains("joint"), error.localizedDescription)
         }
         try destination.commit(await destination.prepareNativeInsertion(source, selection: .all))
-        let first = destination.current
-        let copied = try XCTUnwrap(first.package.manifest.assemblyJoints.first)
-        XCTAssertNotEqual(copied.id, slider.id)
-        XCTAssertNotEqual(copied.parent.bodyID, slider.parent.bodyID)
-        XCTAssertNotEqual(copied.child.bodyID, slider.child.bodyID)
-        XCTAssertNotNil(copied.parent.clockingEdgeKey)
-        XCTAssertNotNil(copied.child.clockingEdgeKey)
-        XCTAssertEqual(copied.position, 12)
+        let first = destination.current, copied = try XCTUnwrap(first.package.manifest.assemblyJoints.first)
+        XCTAssertNotEqual(copied.id, slider.id); XCTAssertNotEqual(copied.parent.bodyID, slider.parent.bodyID)
+        XCTAssertNotEqual(copied.child.bodyID, slider.child.bodyID); XCTAssertNotNil(copied.parent.clockingEdgeKey)
+        XCTAssertNotNil(copied.child.clockingEdgeKey); XCTAssertEqual(copied.position, 12)
         let copiedRunner = try XCTUnwrap(first.assembledBodies.first { $0.id == copied.child.bodyID })
         let originalRunner = try XCTUnwrap(source.assembledBody(runner.version))
         try compare(copiedRunner, originalRunner)
@@ -196,14 +187,12 @@ final class NativeInsertionTests: XCTestCase {
         let reopened = try await roundTrip(destination, named: "Reused Slide.maccad")
         XCTAssertEqual(reopened.package.manifest.assemblyJoints.count, 2)
         XCTAssertTrue(reopened.assembly.diagnostics.isEmpty)
-        XCTAssertEqual(reopened.package.manifest.payloads.count, 1)
-        XCTAssertEqual(reopened.bodies.count, 5)
+        XCTAssertEqual(reopened.package.manifest.payloads.count, 1); XCTAssertEqual(reopened.bodies.count, 5)
         XCTAssertEqual(reopened.bodies.filter { $0.rgba == [0.8, 0.3, 0.1, 1] }.count, 1)
     }
 
     @MainActor func testNativeInsertionReplaysOnlyAClosedEditableFittedGroup() async throws {
-        let service = geometry
-        let source = makeHistory(geometry: service)
+        let service = geometry, source = makeHistory(geometry: service)
         try await setParameters(try [parameter("plate_depth", "source_depth * 2"), parameter("source_depth", "2.5 mm"),
                                      parameter("other_depth", "3 mm")], in: source)
         let profile = try await add(Feature.rectSketch(.zero, Point2(20, 10), name: "Group Profile"), to: source)
@@ -218,8 +207,7 @@ final class NativeInsertionTests: XCTestCase {
         let otherRow = try await add(Feature.extrude(otherProfile.id, distance: 3, name: "Unrelated Stock", expressions: [
             .init(field: .amount, formula: .init("other_depth", unit: .mm))
         ]), to: source)
-        let other = try bodyFor(otherRow.id, in: source)
-        let original = source.current
+        let other = try bodyFor(otherRow.id, in: source), original = source.current
 
         let (destination, existing, _) = try await makeStockHistory(size: Point2(4, 5), origin: Point2(-30, 0),
                                                                    thickness: 2, geometry: service)
@@ -264,8 +252,7 @@ final class NativeInsertionTests: XCTestCase {
         let definitions = try XCTUnwrap(destination.current.package.manifest.parameters)
         try await setParameters(try definitions.map { $0.name == copiedParameter ? try parameter(copiedParameter, "8 mm") : $0 },
                                 in: destination)
-        let edited = destination.current
-        let editedStock = try XCTUnwrap(edited.assembledBody(link.source))
+        let edited = destination.current, editedStock = try XCTUnwrap(edited.assembledBody(link.source))
         let editedSleeve = try XCTUnwrap(edited.assembledBody(link.child))
         XCTAssertEqual(editedStock.scene.properties.maximum.z, 8, accuracy: 1e-7)
         XCTAssertEqual(editedSleeve.scene.properties.volume, 2016, accuracy: 1e-6)
@@ -284,8 +271,7 @@ final class NativeInsertionTests: XCTestCase {
         XCTAssertTrue(document.canApplyNativeInsertion, document.error ?? "")
         XCTAssertEqual(document.nativeInsertionPreviewBodies.count, 2)
         document.setNativeInsertionSelection(.bodies([]))
-        XCTAssertFalse(document.canPreviewNativeInsertion)
-        XCTAssertFalse(document.canApplyNativeInsertion)
+        XCTAssertFalse(document.canPreviewNativeInsertion); XCTAssertFalse(document.canApplyNativeInsertion)
         XCTAssertTrue(document.nativeInsertionPreviewBodies.isEmpty)
         XCTAssertEqual(document.part.package.manifest, editorBaseline)
         document.cancelNativeInsertion()
@@ -304,18 +290,15 @@ final class NativeInsertionTests: XCTestCase {
 
         let loading = try XCTUnwrap(document.beginNativeInsertion(from: url))
         await loading.value
-        XCTAssertNil(document.error)
-        XCTAssertNotNil(document.nativeInsertion)
+        XCTAssertNil(document.error); XCTAssertNotNil(document.nativeInsertion)
         XCTAssertFalse(document.canStartFeature)
         document.setNativeInsertionSelection(.body(first.id))
         let preview = try XCTUnwrap(document.previewNativeInsertion())
         await preview.value
         XCTAssertTrue(document.canApplyNativeInsertion, document.error ?? "")
-        XCTAssertEqual(document.visibleGeometry.count, 1)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(document.visibleGeometry.count, 1); XCTAssertEqual(document.part.package.manifest, baseline)
         document.cancelNativeInsertion()
-        XCTAssertNil(document.nativeInsertion)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertNil(document.nativeInsertion); XCTAssertEqual(document.part.package.manifest, baseline)
         XCTAssertEqual(document.camera, camera)
 
         await (try XCTUnwrap(document.beginNativeInsertion(from: url))).value
@@ -338,21 +321,18 @@ final class NativeInsertionTests: XCTestCase {
         let destination = try makeDocument(geometry: service)
         defer { source.cancelOperations(); destination.cancelOperations() }
         let sourceManifest = source.part.package.manifest
-        let capture = try await source.captureLibraryPart(bodyID: stock.id)
-        let png = try XCTUnwrap(capture.thumbnail)
+        let capture = try await source.captureLibraryPart(bodyID: stock.id), png = try XCTUnwrap(capture.thumbnail)
         XCTAssertEqual(Array(png.prefix(8)), [137, 80, 78, 71, 13, 10, 26, 10])
         let store = ComponentLibraryStore(root: try temporaryFolder())
         let entry = try await store.add(name: "Adjustable Plate", package: capture.package, thumbnail: png)
         XCTAssertEqual(source.part.package.manifest, sourceManifest)
         XCTAssertEqual(CommandSearch.Command.matching("Part Library", in: destination).first, .partLibrary)
-        let drag = PartLibraryWindow.dragItem(for: entry.id)
-        let type = PartLibraryWindow.entryDragType
+        let drag = PartLibraryWindow.dragItem(for: entry.id), type = PartLibraryWindow.entryDragType
         XCTAssertEqual(drag.types, [type])
         XCTAssertEqual(PartLibraryWindow.draggedEntryID(drag.data(forType: type)), entry.id)
         XCTAssertNil(PartLibraryWindow.draggedEntryID(Data(repeating: 0, count: 37)))
 
-        let baseline = destination.part.package.manifest
-        let target = SIMD3<Double>(12, 20, 0)
+        let baseline = destination.part.package.manifest, target = SIMD3<Double>(12, 20, 0)
         let size = CGSize(width: 800, height: 640)
         var camera = Camera()
         camera.projection = .perspective
@@ -361,8 +341,7 @@ final class NativeInsertionTests: XCTestCase {
         let drawableSize = CGSize(width: size.width * 2, height: size.height * 2)
         let placement = try XCTUnwrap(DrawableViewport.libraryGroundPoint(under: cursor, size: size, drawableSize: drawableSize,
                                                                          split: 0.05, camera: camera))
-        XCTAssertEqual(placement.x, target.x, accuracy: 1e-5)
-        XCTAssertEqual(placement.y, target.y, accuracy: 1e-5)
+        XCTAssertEqual(placement.x, target.x, accuracy: 1e-5); XCTAssertEqual(placement.y, target.y, accuracy: 1e-5)
         XCTAssertEqual(placement.z, 0, accuracy: 1e-7)
         camera.angles = Camera.Orientation.front.angles
         camera.projection = .orthographic
@@ -390,11 +369,9 @@ final class NativeInsertionTests: XCTestCase {
     }
 
     @MainActor func testReusableExamplesReplaySweepPatternSplitAndMachining() async throws {
-        let service = geometry
-        let examples = fixtures.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")
+        let service = geometry, examples = examplesDirectory
         for name in ["06 Modular Pin Fixture", "08 Split Transition Duct", "11 Tangent Spline Tube", "13 Face-Offset Fixture"] {
-            let destination = makeHistory(geometry: service)
-            let url = examples.appendingPathComponent(name + ".maccad")
+            let destination = makeHistory(geometry: service), url = examples.appendingPathComponent(name + ".maccad")
             let source = try await destination.prepareOpen(NativePackage.open(url))
             do {
                 let candidate = try await destination.prepareNativeInsertion(source, selection: .all)
@@ -456,8 +433,7 @@ final class NativeInsertionTests: XCTestCase {
         var extrusion = Feature.extrude(plate.id, distance: 8)
         extrusion.expressions = [.init(field: .amount, formula: try .init("blank_depth", unit: .mm))]
         try await append(extrusion, to: history)
-        let stock = try firstBody(in: history)
-        let top = try await stock.topFace(at: 8, geometry: service)
+        let stock = try firstBody(in: history), top = try await stock.topFace(at: 8, geometry: service)
         let offset = SIMD3<Double>(20, 15, 8) - top.frame.origin
         let center = Point2(simd_dot(offset, top.frame.xDirection), simd_dot(offset, top.frame.yDirection))
         let hole = try await add(.hole(.init(frame: top.frame, center: center, diameter: 6, depth: .throughAll)),

@@ -7,17 +7,14 @@ import XCTest
 
 final class DirectPlacementViewportTests: XCTestCase {
     @MainActor func testMetalRotationMatchesExactSolidWithSharedMeshAndLargeWorldCoordinates() async throws {
-        let service = geometry
-        let stock = try await service.box(width: 76, depth: 22, height: 14)
+        let service = geometry, stock = try await service.box(width: 76, depth: 22, height: 14)
         let origin = SIMD3<Double>(96_000, -94_000, 81_000)
         let translated = try await service.transform(stock, by: .init(rotation: .zero, translation: origin))
-        let initial = try await service.scene(for: translated)
-        let pivot = origin + SIMD3(15, 4, 3)
+        let initial = try await service.scene(for: translated), pivot = origin + SIMD3(15, 4, 3)
         let angle = Double.pi / 2
         let turned = try await service.transform(translated, by: .init(rotation: SIMD3(0, 0, angle), translation: .zero,
                                                                       pivot: .custom(pivot)))
-        let exact = try await service.scene(for: turned)
-        let otherOffset = SIMD3<Double>(15, 80, 0)
+        let exact = try await service.scene(for: turned), otherOffset = SIMD3<Double>(15, 80, 0)
         let colors: [SIMD3<Float>?] = [SIMD3(0.93, 0.26, 0.1), SIMD3(0.1, 0.4, 0.92)]
         var camera = Camera()
         camera.fit(minimum: origin - SIMD3(12, 20, 0), maximum: origin + SIMD3(100, 125, 16))
@@ -54,52 +51,37 @@ final class DirectPlacementViewportTests: XCTestCase {
         let (history, body, _) = try await makeStockHistory(size: Point2(20, 12), thickness: 4, geometry: service)
         let document = try await openDocument(copyOf: history.current.package, geometry: service)
         let frame = NSRect(x: 0, y: 0, width: 640, height: 420)
-        let viewport = try DrawableViewport(document: document)
-        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = viewport
-        viewport.frame = frame
-        viewport.drawableSize = frame.size
+        let (window, viewport) = try hostViewport(document, size: frame.size)
         defer { window.close(); document.cancelOperations() }
         let baseline = document.part.package.manifest
         document.beginCommand(.transform)
         document.orient(.top, animated: false)
         viewport.update(increasedContrast: false, light: false)
 
-        let guide = try XCTUnwrap(document.directBodyPlacementGuide)
-        let camera = document.camera
+        let guide = try XCTUnwrap(document.directBodyPlacementGuide), camera = document.camera
         let layout = try XCTUnwrap(viewport.placementHandles(camera: camera, size: frame.size))
         let handle = try XCTUnwrap(layout.handles.first { $0.axis == .x })
         let matrix = camera.matrix(aspect: Float(frame.width / frame.height), relativeTo: camera.center)
         let start = try XCTUnwrap(camera.screenPoint(guide.origin, matrix: matrix, size: frame.size))
         let end = try XCTUnwrap(camera.screenPoint(guide.origin + SIMD3(15, 0, 0), matrix: matrix, size: frame.size))
         let target = CGPoint(x: handle.tip.x + end.x - start.x, y: handle.tip.y + end.y - start.y)
-        func event(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
-            let local = CGPoint(x: point.x, y: viewport.isFlipped ? point.y : frame.height - point.y)
-            return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: viewport.convert(local, to: nil), modifierFlags: [],
-                                                    timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
-                                                    clickCount: 1, pressure: 1))
-        }
+        let startPt = viewport.localPoint(forScreen: handle.tip), endPt = viewport.localPoint(forScreen: target)
 
-        viewport.mouseDown(with: try event(.leftMouseDown, at: handle.tip))
+        try viewport.sendMouse(.leftMouseDown, at: startPt, in: window)
         XCTAssertEqual(document.directBodyPlacementActiveAxis, 0)
-        viewport.mouseDragged(with: try event(.leftMouseDragged, at: target))
+        try viewport.sendMouse(.leftMouseDragged, at: endPt, in: window)
         XCTAssertEqual(document.directBodyPlacementDelta.x, 15, accuracy: 1e-6)
         XCTAssertEqual(document.directBodyPlacementDelta.y, 0)
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertFalse(document.isWorking)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertFalse(document.isWorking)
         let uploadCount = viewport.meshUploadCount
         viewport.update(increasedContrast: false, light: false)
         XCTAssertEqual(viewport.meshUploadCount, uploadCount)
         document.cancelCommand()
-        XCTAssertNotNil(document.command)
-        XCTAssertEqual(document.directBodyPlacementDelta, .zero)
-        viewport.mouseUp(with: try event(.leftMouseUp, at: target))
+        XCTAssertNotNil(document.command); XCTAssertEqual(document.directBodyPlacementDelta, .zero)
+        try viewport.sendMouse(.leftMouseUp, at: endPt, in: window)
         XCTAssertEqual(document.part.package.manifest, baseline)
 
-        viewport.mouseDown(with: try event(.leftMouseDown, at: handle.tip))
-        viewport.mouseDragged(with: try event(.leftMouseDragged, at: target))
-        viewport.mouseUp(with: try event(.leftMouseUp, at: target))
+        try viewport.drag(from: startPt, to: endPt, in: window)
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         XCTAssertEqual(try document.firstPreviewBody().scene.properties.minimum.x, 15, accuracy: 1e-6)
@@ -115,12 +97,7 @@ final class DirectPlacementViewportTests: XCTestCase {
         let (history, body, _) = try await makeStockHistory(size: Point2(20, 12), thickness: 4, geometry: service)
         let document = try await openDocument(copyOf: history.current.package, geometry: service)
         let frame = NSRect(x: 0, y: 0, width: 640, height: 420)
-        let viewport = try DrawableViewport(document: document)
-        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = viewport
-        viewport.frame = frame
-        viewport.drawableSize = frame.size
+        let (window, viewport) = try hostViewport(document, size: frame.size)
         defer { window.close(); document.cancelOperations() }
 
         let baseline = document.part.package.manifest
@@ -133,46 +110,35 @@ final class DirectPlacementViewportTests: XCTestCase {
         await document.previewAndAssert()
         document.orient(.front, animated: false)
         viewport.update(increasedContrast: false, light: false)
-        let camera = document.camera
-        let guide = try XCTUnwrap(document.directBodyPlacementGuide)
+        let camera = document.camera, guide = try XCTUnwrap(document.directBodyPlacementGuide)
         let rings = try XCTUnwrap(viewport.rotationHandles(camera: camera, size: frame.size))
         let arrows = try XCTUnwrap(viewport.placementHandles(camera: camera, size: frame.size))
         let ring = try XCTUnwrap(rings.rings.first(where: { $0.axis == .x }))
         let start = try XCTUnwrap(([ring.labelPoint] + ring.segments.map(\.start)).first {
             rings.hitTest($0) == .x && arrows.axis(at: $0) == nil
         })
-        let pivot = try XCTUnwrap(guide.rotationPivot)
-        let axis = guide.rotationAxes[0]
+        let pivot = try XCTUnwrap(guide.rotationPivot), axis = guide.rotationAxes[0]
         let matrix = camera.matrix(aspect: Float(frame.width / frame.height), relativeTo: camera.center)
         let point = try XCTUnwrap(camera.point(onPlaneAt: pivot, normal: axis, under: start, size: frame.size, matrix: matrix))
         let rotatedPoint = pivot + simd_quatd(angle: .pi / 2, axis: axis).act(point - pivot)
         let finish = try XCTUnwrap(camera.screenPoint(rotatedPoint, matrix: matrix, size: frame.size))
-        func event(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
-            let local = CGPoint(x: point.x, y: viewport.isFlipped ? point.y : frame.height - point.y)
-            return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: viewport.convert(local, to: nil), modifierFlags: [],
-                                                    timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
-                                                    clickCount: 1, pressure: 1))
-        }
+        let startPt = viewport.localPoint(forScreen: start), finishPt = viewport.localPoint(forScreen: finish)
 
         let uploadCount = viewport.meshUploadCount
-        viewport.mouseDown(with: try event(.leftMouseDown, at: start))
+        try viewport.sendMouse(.leftMouseDown, at: startPt, in: window)
         XCTAssertEqual(document.directBodyRotationActiveAxis, 0)
-        viewport.mouseDragged(with: try event(.leftMouseDragged, at: finish))
+        try viewport.sendMouse(.leftMouseDragged, at: finishPt, in: window)
         XCTAssertEqual(try XCTUnwrap(document.directBodyPlacementWorldRotation?.angle), .pi / 2, accuracy: 1e-6)
         XCTAssertEqual(try XCTUnwrap(document.directBodyRotationAngle), .pi / 2, accuracy: 1e-6)
         viewport.update(increasedContrast: false, light: false)
-        XCTAssertEqual(viewport.meshUploadCount, uploadCount)
-        XCTAssertFalse(document.isWorking)
+        XCTAssertEqual(viewport.meshUploadCount, uploadCount); XCTAssertFalse(document.isWorking)
         XCTAssertThrowsError(try viewport.pngSnapshot())
         document.cancelCommand()
-        viewport.mouseUp(with: try event(.leftMouseUp, at: finish))
-        XCTAssertNil(document.directBodyPlacementWorldRotation)
-        XCTAssertNil(document.directBodyRotationAngle)
+        try viewport.sendMouse(.leftMouseUp, at: finishPt, in: window)
+        XCTAssertNil(document.directBodyPlacementWorldRotation); XCTAssertNil(document.directBodyRotationAngle)
         XCTAssertEqual(document.part.package.manifest, baseline)
 
-        viewport.mouseDown(with: try event(.leftMouseDown, at: start))
-        viewport.mouseDragged(with: try event(.leftMouseDragged, at: finish))
-        viewport.mouseUp(with: try event(.leftMouseUp, at: finish))
+        try viewport.drag(from: startPt, to: finishPt, in: window)
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         let result = try document.firstPreviewBody()

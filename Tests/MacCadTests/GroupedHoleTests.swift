@@ -6,8 +6,7 @@ import XCTest
 
 final class GroupedHoleTests: XCTestCase {
     @MainActor func testGridAngleResolvesOmittedCellsOnStackedStock() async throws {
-        let history = makeHistory()
-        let entry = try await plate(x: 0, offset: 8, height: 6, in: history)
+        let history = makeHistory(), entry = try await plate(x: 0, offset: 8, height: 6, in: history)
         let rear = try await plate(x: 20, offset: 0, height: 5, in: history)
         let support = try await entry.topFace(at: 14, geometry: geometry)
         // The grid columns advance up the entry plate and the second row
@@ -27,15 +26,12 @@ final class GroupedHoleTests: XCTestCase {
     }
 
     @MainActor func testThroughStackKeepsSeatOnEntryAndReplaysEachBody() async throws {
-        let history = makeHistory()
-        let rear = try await plate(x: 20, offset: 0, height: 5, in: history)
+        let history = makeHistory(), rear = try await plate(x: 20, offset: 0, height: 5, in: history)
         let entry = try await plate(x: 0, offset: 8, height: 6, in: history)
-        let support = try await entry.topFace(at: 14, geometry: geometry)
-        let baseline = history.current
+        let support = try await entry.topFace(at: 14, geometry: geometry), baseline = history.current
         let feature = try hole(entry: entry, key: support.key, extras: [rear], center: Point2(25, 10),
                                entrance: .counterbore(diameter: 6, depth: 2))
-        let candidate = try await prepare(feature, in: history)
-        let result = candidate.result
+        let candidate = try await prepare(feature, in: history), result = candidate.result
         XCTAssertEqual(history.current.active, baseline.active)
         let targets = [entry.version, rear.version]
         let versions = targets.map { BodyVersion($0.bodyId, feature.id) }
@@ -71,8 +67,7 @@ final class GroupedHoleTests: XCTestCase {
     }
 
     @MainActor func testNamedBlindDepthAndMissingTargetRepair() async throws {
-        let history = makeHistory()
-        let entry = try await plate(x: 0, offset: 8, height: 6, in: history)
+        let history = makeHistory(), entry = try await plate(x: 0, offset: 8, height: 6, in: history)
         let rear = try await plate(x: 20, offset: 0, height: 5, in: history)
         let spare = try await plate(x: 22, offset: -7, height: 5, in: history)
         let support = try await entry.topFace(at: 14, geometry: geometry)
@@ -112,8 +107,7 @@ final class GroupedHoleTests: XCTestCase {
     }
 
     @MainActor func testLayoutCentersCanDrillDifferentBodiesButCannotMissTheStack() async throws {
-        let history = makeHistory()
-        let entry = try await plate(x: 0, offset: 8, height: 6, in: history)
+        let history = makeHistory(), entry = try await plate(x: 0, offset: 8, height: 6, in: history)
         let rear = try await plate(x: 20, offset: 0, height: 5, in: history)
         let support = try await entry.topFace(at: 14, geometry: geometry)
         let curves = [40.0, 10.0, 65.0].map { SketchEntity(.circle(center: Point2($0, 10), radius: 3)) }
@@ -125,8 +119,7 @@ final class GroupedHoleTests: XCTestCase {
             _ = try await prepare(bad, in: history)
             XCTFail("The third center missed every stock.")
         } catch let failure as GeometryFailure {
-            XCTAssertEqual(failure.fields, [.profile])
-            XCTAssertEqual(failure.inputIndex, 2)
+            XCTAssertEqual(failure.fields, [.profile]); XCTAssertEqual(failure.inputIndex, 2)
             XCTAssertTrue(failure.affectedSketchEntities.contains(curves[2].id.description))
         }
         XCTAssertEqual(history.current.active, baseline.active)
@@ -142,11 +135,9 @@ final class GroupedHoleTests: XCTestCase {
     }
 
     @MainActor func testCircularOmissionInXZAndLateDisjointTargetAreAtomic() async throws {
-        let history = makeHistory()
-        let entry = try await plate(x: 0, offset: 8, height: 6, on: .xz, in: history)
+        let history = makeHistory(), entry = try await plate(x: 0, offset: 8, height: 6, on: .xz, in: history)
         let rear = try await plate(x: 20, offset: 0, height: 5, on: .xz, in: history)
-        let disjoint = try await plate(x: 65, offset: -4, height: 3, on: .xz, in: history)
-        let frame = SketchFrame(.xz)
+        let disjoint = try await plate(x: 65, offset: -4, height: 3, on: .xz, in: history), frame = SketchFrame(.xz)
         let key = try await entry.planarFace(normal: frame.normal, offset: 14, geometry: geometry)
         let pattern = try CutPattern.circular(.init(count: 3, center: Point2(25, 10), sweep: .pi))
         let omitted: Set<HolePatternPosition> = [.circular(instance: 2)]
@@ -155,15 +146,13 @@ final class GroupedHoleTests: XCTestCase {
         var package = history.current.package
         package.manifest.features.append(failed)
         let result = try await PartEvaluator(geometry: geometry).evaluate(package)
-        XCTAssertEqual(result.active, history.current.active)
-        XCTAssertTrue(result.holeCutPositionOffsets.isEmpty)
+        XCTAssertEqual(result.active, history.current.active); XCTAssertTrue(result.holeCutPositionOffsets.isEmpty)
         XCTAssertNil(result.scopedCutRemovals[failed.id])
         do {
             _ = try await prepare(failed, in: history)
             XCTFail("The last target is outside the circular array.")
         } catch let failure as GeometryFailure {
-            XCTAssertEqual(failure.fields, [.target])
-            XCTAssertEqual(failure.inputIndex, 2)
+            XCTAssertEqual(failure.fields, [.target]); XCTAssertEqual(failure.inputIndex, 2)
         }
         let valid = try hole(entry: entry, key: key, extras: [rear], frame: frame, center: Point2(10, 10),
                              pattern: pattern, omitted: omitted)

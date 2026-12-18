@@ -12,10 +12,8 @@ final class StudioGroundShadowTests: XCTestCase {
         let scene = try await stockScene()
         var camera = Camera()
         camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
-        let size = CGSize(width: 256, height: 220)
-        let body = ViewportPNG.Body(mesh: scene.mesh)
-        let clean = ViewportPNG.Snapshot(bodies: [body], camera: camera, viewportSize: size,
-                                         studio: .init(transparentPNG: true))
+        let size = CGSize(width: 256, height: 220), body = ViewportPNG.Body(mesh: scene.mesh)
+        let clean = ViewportPNG.Snapshot(bodies: [body], camera: camera, viewportSize: size, studio: .init(transparentPNG: true))
         let before = try await Pixels(ViewportPNG.image(clean, resolution: .viewport))
         let snapshot = ViewportPNG.Snapshot(bodies: [body], camera: camera, viewportSize: size,
                                             studio: .init(transparentPNG: true, showsGroundShadow: true))
@@ -23,8 +21,7 @@ final class StudioGroundShadowTests: XCTestCase {
         try await ViewportPNG.write(snapshot, resolution: .viewport, to: file)
         let source = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
         let output = try Pixels(XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil)))
-        XCTAssertEqual(output.alpha(x: 0, y: 0), 0)
-        XCTAssertGreaterThan(output.shadowPixelCount(), 100)
+        XCTAssertEqual(output.alpha(x: 0, y: 0), 0); XCTAssertGreaterThan(output.shadowPixelCount(), 100)
         var changedSolidPixels = 0
         for pixel in stride(from: 0, to: before.bytes.count, by: 4) where before.bytes[pixel + 3] == 255 {
             let matches = (0..<3).allSatisfy { abs(Int(before.bytes[pixel + $0]) - Int(output.bytes[pixel + $0])) <= 1 }
@@ -34,8 +31,7 @@ final class StudioGroundShadowTests: XCTestCase {
     }
 
     @MainActor func testStudioGroundShadowCachesThroughOrbitAndExposureAndFollowsPlacedScope() async throws {
-        let scene = try await stockScene()
-        let renderer = try ViewportRenderer()
+        let scene = try await stockScene(), renderer = try ViewportRenderer()
         try renderer.setMeshes([scene.mesh])
         var camera = Camera()
         camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
@@ -58,13 +54,11 @@ final class StudioGroundShadowTests: XCTestCase {
         let below = try await render(renderer, camera: camera, studio: studio)
         studio.showsGroundShadow = false
         let unshadowed = try await render(renderer, camera: camera, studio: studio)
-        XCTAssertEqual(below.bytes, unshadowed.bytes)
-        XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 2)
+        XCTAssertEqual(below.bytes, unshadowed.bytes); XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 2)
     }
 
     @MainActor func testGroundShadowTracksRotationAndFilteredLightBalance() async throws {
-        let scene = try await stockScene()
-        let renderer = try ViewportRenderer()
+        let scene = try await stockScene(), renderer = try ViewportRenderer()
         try renderer.setMeshes([scene.mesh])
         var camera = Camera()
         camera.angles = Camera.Orientation.top.angles
@@ -90,21 +84,18 @@ final class StudioGroundShadowTests: XCTestCase {
         XCTAssertGreaterThan(horizontalOffset(original), 5)
         studio.lightRotation = 180
         let reversed = try await render(renderer, camera: camera, studio: studio)
-        XCTAssertLessThan(horizontalOffset(reversed), -5)
-        XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 2)
+        XCTAssertLessThan(horizontalOffset(reversed), -5); XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 2)
 
         studio.keyFilter = OpaqueSRGB(0, 0, 0)
         let ambient = try await render(renderer, camera: camera, studio: studio)
         XCTAssertEqual(horizontalOffset(ambient), 0, accuracy: 1)
         studio.fillIntensity = 100
         let fill = try await render(renderer, camera: camera, studio: studio)
-        XCTAssertGreaterThan(horizontalOffset(fill), 5)
-        XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 4)
+        XCTAssertGreaterThan(horizontalOffset(fill), 5); XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 4)
     }
 
     @MainActor func testRaisedBodyLosesContactShadowButRetainsSoftFalloff() async throws {
-        let scene = try await stockScene()
-        let renderer = try ViewportRenderer()
+        let scene = try await stockScene(), renderer = try ViewportRenderer()
         try renderer.setMeshes([scene.mesh, scene.mesh])
         let lift = SIMD3<Double>(48, 0, 18)
         renderer.setBodyOffsets([.zero, lift])
@@ -118,8 +109,7 @@ final class StudioGroundShadowTests: XCTestCase {
         studio.rimIntensity = 0
         let pixels = try await render(renderer, camera: camera, studio: studio)
         studio.showsGroundShadow = false
-        let silhouette = try await render(renderer, camera: camera, studio: studio)
-        let row = pixels.height / 2
+        let silhouette = try await render(renderer, camera: camera, studio: studio), row = pixels.height / 2
         func edgeAlpha(_ columns: Range<Int>) throws -> Int {
             let last = try XCTUnwrap(columns.last { silhouette.alpha(x: $0, y: row) > 0 })
             let next = try XCTUnwrap(columns.first { $0 > last })
@@ -127,15 +117,12 @@ final class StudioGroundShadowTests: XCTestCase {
         }
         let contact = try edgeAlpha(0..<(pixels.width / 2))
         let elevated = try edgeAlpha((pixels.width / 2)..<pixels.width)
-        XCTAssertGreaterThan(elevated, 5)
-        XCTAssertGreaterThan(contact, 2 * elevated)
+        XCTAssertGreaterThan(elevated, 5); XCTAssertGreaterThan(contact, 2 * elevated)
     }
 
     @MainActor func testStudioGroundShadowClipsCasterTrianglesAndDoesNotLeaveHiddenGhosts() async throws {
-        let service = geometry
-        let solid = try await service.box(width: 18, depth: 12, height: 14)
-        let scene = try await service.scene(for: solid)
-        let offset = SIMD3<Double>(39, 0, 0)
+        let service = geometry, solid = try await service.box(width: 18, depth: 12, height: 14)
+        let scene = try await service.scene(for: solid), offset = SIMD3<Double>(39, 0, 0)
         let second = try await service.transform(solid, by: .init(translation: offset))
         let renderer = try ViewportRenderer()
         try renderer.setMeshes([scene.mesh, scene.mesh])
@@ -155,8 +142,7 @@ final class StudioGroundShadowTests: XCTestCase {
         let cap = try XCTUnwrap(surface)
         try renderer.setSection(.init(surfaces: [.init(body: BodyVersion(CADID(), CADID()), surface: cap)]))
         let cut = try await render(renderer, camera: camera, studio: studio, section: section)
-        XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 2)
-        XCTAssertGreaterThan(cut.shadowPixelCount(), 0)
+        XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 2); XCTAssertGreaterThan(cut.shadowPixelCount(), 0)
         XCTAssertEqual(cut.shadowPixelCount(startingAtX: Int(right.x)), 0)
 
         try renderer.setMeshes([scene.mesh])
@@ -181,33 +167,15 @@ final class StudioGroundShadowTests: XCTestCase {
     }
 
     private struct Pixels {
-        let bytes: [UInt8]
-        let width: Int
-        let height: Int
-
-        init(_ image: CGImage) throws {
-            width = image.width; height = image.height
-            let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-            let info = CGBitmapInfo.byteOrder32Big.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue))
-            var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
-            try pixels.withUnsafeMutableBytes { data in
-                let context = try XCTUnwrap(CGContext(data: data.baseAddress, width: image.width, height: image.height,
-                                                      bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space,
-                                                      bitmapInfo: info.rawValue))
-                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-            }
-            bytes = pixels
-        }
-
-        func alpha(x: Int, y: Int) -> UInt8 { bytes[(y * width + x) * 4 + 3] }
-
-        // The floor shadow is black. Partially covered solid edges also have
-        // fractional alpha but carry the color of the fixture.
+        let raster: TestRaster
+        var bytes: [UInt8] { raster.bytes }
+        var width: Int { raster.width }
+        var height: Int { raster.height }
+        init(_ image: CGImage) throws { raster = try TestRaster(image) }
+        func alpha(x: Int, y: Int) -> UInt8 { raster.alpha(x: x, y: y) }
         func shadowAlpha(x: Int, y: Int) -> UInt8 {
-            let i = (y * width + x) * 4
-            return bytes[i] == 0 && bytes[i+1] == 0 && bytes[i+2] == 0 ? bytes[i+3] : 0
+            let p = raster.pixel(atX: x, y: y); return p.x == 0 && p.y == 0 && p.z == 0 ? p.w : 0
         }
-
         func shadowPixelCount(startingAtX start: Int = 0) -> Int {
             var count = 0
             for y in 0..<height {

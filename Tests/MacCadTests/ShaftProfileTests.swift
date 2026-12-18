@@ -11,31 +11,22 @@ final class ShaftProfileTests: XCTestCase {
                 var draft = SketchDraft()
                 let ids = try draft.positionedTBoneRectangle(anchor: .zero, placement: placement,
                                                              width: 60, height: 20, radius: 2, axis: axis)
-                let encoder = JSONEncoder(), decoder = JSONDecoder()
-                draft = SketchDraft(
-                    entities: try decoder.decode([SketchEntity].self, from: encoder.encode(draft.entities)),
-                    constraints: try decoder.decode([SketchConstraint].self, from: encoder.encode(draft.constraints))
-                )
+                draft = try roundTripDraft(draft)
                 draft.entities.reverse()
                 draft.constraints.reverse()
                 let anchor = Point2(28, -11), width = 18.0, height = 42.0, radius = 4.0
                 let values: [CADID: SketchConstraint.Value] = [
                     ids.anchor: .point(anchor), ids.width: .scalar(width), ids.height: .scalar(height), ids.radius: .scalar(radius)
                 ]
-                for i in draft.constraints.indices {
-                    if let value = values[draft.constraints[i].id] { draft.constraints[i].value = value }
-                }
-                let solved = try SketchSolver().solve(draft)
-                XCTAssertEqual(solved.status, .fullyConstrained)
-                XCTAssertEqual(solved.degreesOfFreedom, 0)
+                draft.setConstraints(values)
+                let solved = try solveConstrained(draft)
                 XCTAssertEqual(solved.sketch.dimensionedTBoneRectangles(), [ids])
                 XCTAssertTrue(solved.sketch.dimensionedDogboneRectangles().isEmpty)
                 let profile = solved.sketch.entities.reversed().filter(\.contributesToProfile)
                 XCTAssertEqual(profile.map(\.id), ids.edgeIDs)
                 let origin = placement == .center ? anchor - Point2(width, height) / 2 : anchor
                 let dx = axis == .vertical ? radius : 0, dy = axis == .horizontal ? radius : 0
-                let centers = [Point2(width - dx, dy), Point2(width - dx, height - dy),
-                               Point2(dx, height - dy), Point2(dx, dy)]
+                let centers = [Point2(width - dx, dy), Point2(width - dx, height - dy), Point2(dx, height - dy), Point2(dx, dy)]
                 for i in 0..<4 {
                     guard case .line(let a, let b) = profile[2 * i].curve,
                           case .arc(let center, let r, _, let sweep) = profile[2 * i + 1].curve else {
@@ -43,8 +34,7 @@ final class ShaftProfileTests: XCTestCase {
                     }
                     XCTAssertEqual(simd_distance(a, b), i.isMultiple(of: 2) ? width - 4 * dx : height - 4 * dy, accuracy: 1e-7)
                     XCTAssertLessThan(simd_distance(center, origin + centers[i]), 1e-7)
-                    XCTAssertEqual(r, radius, accuracy: 1e-8)
-                    XCTAssertEqual(sweep, .pi, accuracy: 1e-8)
+                    XCTAssertEqual(r, radius, accuracy: 1e-8); XCTAssertEqual(sweep, .pi, accuracy: 1e-8)
                 }
                 let regions = try SketchRegions.find(in: solved.sketch)
                 XCTAssertEqual(regions.count, 1)
@@ -69,17 +59,14 @@ final class ShaftProfileTests: XCTestCase {
             edited.constraints[index].value = .scalar(value)
         }
         let result = try SketchSolver().solve(edited)
-        XCTAssertTrue(result.status.accepted)
-        XCTAssertEqual(result.sketch.dimensionedTBoneRectangles().count, 2)
+        XCTAssertTrue(result.status.accepted); XCTAssertEqual(result.sketch.dimensionedTBoneRectangles().count, 2)
         let curves = Dictionary(uniqueKeysWithValues: result.sketch.entities.map { ($0.id, $0.curve) })
         let relief = try XCTUnwrap(copy.entityIDs[ids.edgeIDs[1]])
         guard case .arc(let center, let radius, _, let sweep) = curves[relief],
               case .arc(let original, _, _, let turn) = curves[ids.edgeIDs[1]] else { return XCTFail("Missing relief.") }
         XCTAssertLessThan(simd_distance(center, Point2(56, 4)), 1e-7)
-        XCTAssertLessThan(simd_distance(original, Point2(8, 52)), 1e-7)
-        XCTAssertEqual(radius, 3, accuracy: 1e-8)
-        XCTAssertEqual(sweep, -.pi, accuracy: 1e-8)
-        XCTAssertEqual(turn, .pi, accuracy: 1e-8)
+        XCTAssertLessThan(simd_distance(original, Point2(8, 52)), 1e-7); XCTAssertEqual(radius, 3, accuracy: 1e-8)
+        XCTAssertEqual(sweep, -.pi, accuracy: 1e-8); XCTAssertEqual(turn, .pi, accuracy: 1e-8)
         XCTAssertEqual(try SketchRegions.find(in: result.sketch).count, 2)
     }
 
@@ -91,10 +78,8 @@ final class ShaftProfileTests: XCTestCase {
                                                     width: axis == .horizontal ? span : straight,
                                                     height: axis == .horizontal ? straight : span, radius: 3, axis: axis)
             }
-            XCTAssertThrowsError(try add(5.999, 14))
-            XCTAssertThrowsError(try add(6, 12.0009))
-            XCTAssertThrowsError(try add(6, 14, Point2(-99_999, -99_999)))
-            XCTAssertEqual(draft, SketchDraft())
+            XCTAssertThrowsError(try add(5.999, 14)); XCTAssertThrowsError(try add(6, 12.0009))
+            XCTAssertThrowsError(try add(6, 14, Point2(-99_999, -99_999))); XCTAssertEqual(draft, SketchDraft())
             let ids = try add(6, 12.001)
             XCTAssertEqual(try SketchSolver().solve(draft).status, .fullyConstrained)
             let span = axis == .horizontal ? ids.width : ids.height
@@ -114,16 +99,10 @@ final class ShaftProfileTests: XCTestCase {
     func testDogboneRectangleReliefsAndStableEdits() throws {
         for placement in SketchDraft.RectanglePlacement.allCases {
             var draft = SketchDraft()
-            let ids = try draft.positionedDogboneRectangle(anchor: .zero, placement: placement,
-                                                           width: 60, height: 20, radius: 2)
-            XCTAssertNil(ids.angle)
-            XCTAssertEqual(ids.edgeIDs.count, 8)
+            let ids = try draft.positionedDogboneRectangle(anchor: .zero, placement: placement, width: 60, height: 20, radius: 2)
+            XCTAssertNil(ids.angle); XCTAssertEqual(ids.edgeIDs.count, 8)
             let original = draft.entities.map(\.id)
-            let encoder = JSONEncoder(), decoder = JSONDecoder()
-            draft = SketchDraft(
-                entities: try decoder.decode([SketchEntity].self, from: encoder.encode(draft.entities)),
-                constraints: try decoder.decode([SketchConstraint].self, from: encoder.encode(draft.constraints))
-            )
+            draft = try roundTripDraft(draft)
             draft.entities.reverse()
             draft.constraints.reverse()
             let edits: [(Point2, Double, Double, Double)] = [
@@ -133,12 +112,8 @@ final class ShaftProfileTests: XCTestCase {
                 let values: [CADID: SketchConstraint.Value] = [
                     ids.anchor: .point(anchor), ids.width: .scalar(width), ids.height: .scalar(height), ids.radius: .scalar(radius)
                 ]
-                for i in draft.constraints.indices {
-                    if let value = values[draft.constraints[i].id] { draft.constraints[i].value = value }
-                }
-                let solved = try SketchSolver().solve(draft)
-                XCTAssertEqual(solved.status, .fullyConstrained)
-                XCTAssertEqual(solved.degreesOfFreedom, 0)
+                draft.setConstraints(values)
+                let solved = try solveConstrained(draft)
                 draft = solved.sketch
                 XCTAssertEqual(draft.dimensionedDogboneRectangles(), [ids])
                 XCTAssertEqual(draft.entities.reversed().map(\.id), original)
@@ -153,10 +128,8 @@ final class ShaftProfileTests: XCTestCase {
                     }
                     let nominal = i.isMultiple(of: 2) ? width : height
                     XCTAssertEqual(simd_distance(a, b), nominal - 2 * sqrt(2.0) * radius, accuracy: 1e-7)
-                    XCTAssertEqual(r, radius, accuracy: 1e-8)
-                    XCTAssertEqual(sweep, .pi, accuracy: 1e-8)
-                    let middle = start + sweep / 2
-                    let corner = center + r * Point2(cos(middle), sin(middle))
+                    XCTAssertEqual(r, radius, accuracy: 1e-8); XCTAssertEqual(sweep, .pi, accuracy: 1e-8)
+                    let middle = start + sweep / 2, corner = center + r * Point2(cos(middle), sin(middle))
                     XCTAssertLessThan(simd_distance(corner, corners[i]), 1e-7)
                 }
                 let regions = try SketchRegions.find(in: draft)
@@ -182,8 +155,7 @@ final class ShaftProfileTests: XCTestCase {
             edited.constraints[index].value = .scalar(value)
         }
         let result = try SketchSolver().solve(edited)
-        XCTAssertTrue(result.status.accepted)
-        XCTAssertEqual(result.sketch.dimensionedDogboneRectangles().count, 2)
+        XCTAssertTrue(result.status.accepted); XCTAssertEqual(result.sketch.dimensionedDogboneRectangles().count, 2)
         let curves = Dictionary(uniqueKeysWithValues: result.sketch.entities.map { ($0.id, $0.curve) })
         let side = try XCTUnwrap(copy.entityIDs[ids.edgeIDs[0]])
         let relief = try XCTUnwrap(copy.entityIDs[ids.edgeIDs[1]])
@@ -191,10 +163,8 @@ final class ShaftProfileTests: XCTestCase {
               case .arc(_, let original, _, let turn) = curves[ids.edgeIDs[1]] else { return XCTFail("Missing relief.") }
         XCTAssertLessThan(simd_distance(a, Point2(-5, 24 + 3 * sqrt(2.0))), 1e-7)
         XCTAssertLessThan(simd_distance(b, Point2(-5, 56 - 3 * sqrt(2.0))), 1e-7)
-        XCTAssertEqual(r, 3, accuracy: 1e-8)
-        XCTAssertEqual(sweep, -.pi, accuracy: 1e-8)
-        XCTAssertEqual(original, 2, accuracy: 1e-8)
-        XCTAssertEqual(turn, .pi, accuracy: 1e-8)
+        XCTAssertEqual(r, 3, accuracy: 1e-8); XCTAssertEqual(sweep, -.pi, accuracy: 1e-8)
+        XCTAssertEqual(original, 2, accuracy: 1e-8); XCTAssertEqual(turn, .pi, accuracy: 1e-8)
         XCTAssertEqual(try SketchRegions.find(in: result.sketch).count, 2)
     }
 
@@ -209,8 +179,7 @@ final class ShaftProfileTests: XCTestCase {
         XCTAssertThrowsError(try draft.positionedDogboneRectangle(anchor: Point2(99_979.5, 0), placement: .lowerLeft,
                                                                   width: 20, height: 16, radius: 3))
         XCTAssertEqual(draft, SketchDraft())
-        let ids = try draft.positionedDogboneRectangle(anchor: .zero, placement: .lowerLeft,
-                                                       width: 20, height: 16, radius: 3)
+        let ids = try draft.positionedDogboneRectangle(anchor: .zero, placement: .lowerLeft, width: 20, height: 16, radius: 3)
         for (id, value) in [(ids.width, trim), (ids.height, trim), (ids.radius, 6.0)] {
             var edit = draft
             let i = try XCTUnwrap(edit.constraints.firstIndex { $0.id == id })
@@ -231,25 +200,18 @@ final class ShaftProfileTests: XCTestCase {
             var draft = SketchDraft()
             let ids = try draft.positionedBelt(center: .zero, firstRadius: 5, secondRadius: 35, centerDistance: 50, side: side)
             let original = draft.entities.map(\.id)
-            let encoder = JSONEncoder(), decoder = JSONDecoder()
-            draft = SketchDraft(
-                entities: try decoder.decode([SketchEntity].self, from: encoder.encode(draft.entities)),
-                constraints: try decoder.decode([SketchConstraint].self, from: encoder.encode(draft.constraints))
-            )
+            draft = try roundTripDraft(draft)
             draft.entities.reverse()
             draft.constraints.reverse()
             let edits: [(Point2, Double, Double, Double)] = [
-                (.zero, 5, 35, 50), (Point2(-9, 22), 10, 10, 75), (Point2(13, -34), 35, 5, 50),
-                (Point2(-22, 10), 3, 17, 20.001)
+                (.zero, 5, 35, 50), (Point2(-9, 22), 10, 10, 75), (Point2(13, -34), 35, 5, 50), (Point2(-22, 10), 3, 17, 20.001)
             ]
             for (center, a, b, d) in edits {
                 let values: [CADID: SketchConstraint.Value] = [
                     ids.anchor: .point(center), ids.firstRadius: .scalar(a), ids.secondRadius: .scalar(b),
                     ids.centerDistance: .scalar(d)
                 ]
-                for i in draft.constraints.indices {
-                    if let value = values[draft.constraints[i].id] { draft.constraints[i].value = value }
-                }
+                draft.setConstraints(values)
                 let result = try SketchSolver().solve(draft)
                 XCTAssertEqual(result.status, .fullyConstrained)
                 draft = result.sketch
@@ -260,8 +222,7 @@ final class ShaftProfileTests: XCTestCase {
                       case .arc(let second, let r2, _, let wrap2) = curves[1] else { return XCTFail("Expected two contact arcs.") }
                 XCTAssertLessThan(simd_distance(first, center), 1e-8)
                 XCTAssertLessThan(simd_distance(second, center + d * direction), 1e-8)
-                XCTAssertEqual(r1, a, accuracy: 1e-8)
-                XCTAssertEqual(r2, b, accuracy: 1e-8)
+                XCTAssertEqual(r1, a, accuracy: 1e-8); XCTAssertEqual(r2, b, accuracy: 1e-8)
                 XCTAssertEqual(wrap1, .pi + 2 * asin((a - b) / d), accuracy: 1e-8)
                 XCTAssertEqual(wrap1 + wrap2, 2 * .pi, accuracy: 1e-8)
                 for i in curves.indices {
@@ -280,8 +241,7 @@ final class ShaftProfileTests: XCTestCase {
     func testBeltOutsideThinWallUsesExactContactLength() async throws {
         var draft = SketchDraft()
         try draft.positionedBelt(center: .zero, firstRadius: 35, secondRadius: 5, centerDistance: 50)
-        let face = try draft.thinWallProfile(thickness: 2, placement: .outside)
-        let service = geometry
+        let face = try draft.thinWallProfile(thickness: 2, placement: .outside), service = geometry
         let parts = try await service.extrude(face, frame: SketchFrame(.xy), distance: 8)
         XCTAssertEqual(parts.count, 1)
         let solid = try XCTUnwrap(parts.first?.solid)
@@ -301,19 +261,16 @@ final class ShaftProfileTests: XCTestCase {
         let i = try XCTUnwrap(edited.constraints.firstIndex { $0.id == mapped })
         edited.constraints[i].value = .scalar(20)
         let result = try SketchSolver().solve(edited)
-        XCTAssertTrue(result.status.accepted)
-        XCTAssertEqual(result.sketch.dimensionedBelts().count, 2)
+        XCTAssertTrue(result.status.accepted); XCTAssertEqual(result.sketch.dimensionedBelts().count, 2)
         let first = draft.entities[3].id, second = draft.entities[1].id
         let a = try XCTUnwrap(copy.entityIDs[first]), b = try XCTUnwrap(copy.entityIDs[second])
         let curves = Dictionary(uniqueKeysWithValues: result.sketch.entities.map { ($0.id, $0.curve) })
         guard case .arc(_, let source, _, let turn) = curves[first],
               case .arc(let c1, let r, _, let wrap) = curves[a],
               case .arc(let c2, _, _, _) = curves[b] else { return XCTFail("Expected mirrored contact arcs.") }
-        XCTAssertEqual(source, 6, accuracy: 1e-8)
-        XCTAssertEqual(r, 20, accuracy: 1e-8)
+        XCTAssertEqual(source, 6, accuracy: 1e-8); XCTAssertEqual(r, 20, accuracy: 1e-8)
         XCTAssertLessThan(simd_distance(c1, Point2(60, -80)), 1e-8)
-        XCTAssertLessThan(simd_distance(c2, Point2(60, -40)), 1e-8)
-        XCTAssertGreaterThan(turn, 0)
+        XCTAssertLessThan(simd_distance(c2, Point2(60, -40)), 1e-8); XCTAssertGreaterThan(turn, 0)
         XCTAssertLessThan(wrap, -.pi)
     }
 
@@ -347,11 +304,7 @@ final class ShaftProfileTests: XCTestCase {
             var draft = SketchDraft()
             let ids = try draft.positionedKeyhole(center: .zero, radius: 5, width: 6, centerDistance: 12, side: side)
             let original = draft.entities.map(\.id)
-            let encoder = JSONEncoder(), decoder = JSONDecoder()
-            draft = SketchDraft(
-                entities: try decoder.decode([SketchEntity].self, from: encoder.encode(draft.entities)),
-                constraints: try decoder.decode([SketchConstraint].self, from: encoder.encode(draft.constraints))
-            )
+            draft = try roundTripDraft(draft)
             draft.entities.reverse()
             draft.constraints.reverse()
             let edits: [(Point2, Double, Double, Double)] = [
@@ -362,22 +315,18 @@ final class ShaftProfileTests: XCTestCase {
                     ids.anchor: .point(center), ids.radius: .scalar(radius), ids.width: .scalar(width),
                     ids.centerDistance: .scalar(distance)
                 ]
-                for i in draft.constraints.indices {
-                    if let value = values[draft.constraints[i].id] { draft.constraints[i].value = value }
-                }
+                draft.setConstraints(values)
                 let result = try SketchSolver().solve(draft)
                 XCTAssertEqual(result.status, .fullyConstrained)
                 draft = result.sketch
-                XCTAssertEqual(draft.dimensionedKeyholes(), [ids])
-                XCTAssertTrue(draft.dimensionedKeyways().isEmpty)
+                XCTAssertEqual(draft.dimensionedKeyholes(), [ids]); XCTAssertTrue(draft.dimensionedKeyways().isEmpty)
                 XCTAssertEqual(draft.entities.reversed().map(\.id), original)
                 let profile = draft.entities.reversed().filter(\.contributesToProfile).map(\.curve)
                 guard profile.count == 4, case .arc(let cap, let r, _, let sweep) = profile[1],
                       case .arc(let origin, let head, _, let turn) = profile[3] else { return XCTFail("Expected two arcs.") }
                 XCTAssertLessThan(simd_distance(origin, center), 1e-8)
                 XCTAssertLessThan(simd_distance(cap, center + distance * direction), 1e-8)
-                XCTAssertEqual(head, radius, accuracy: 1e-8)
-                XCTAssertEqual(r, width / 2, accuracy: 1e-8)
+                XCTAssertEqual(head, radius, accuracy: 1e-8); XCTAssertEqual(r, width / 2, accuracy: 1e-8)
                 XCTAssertEqual(sweep, .pi, accuracy: 1e-8)
                 let angle = asin(width / (2 * radius)), mouth = sqrt(radius * radius - width * width / 4)
                 XCTAssertEqual(turn, 2 * .pi - 2 * angle, accuracy: 1e-8)
@@ -403,25 +352,21 @@ final class ShaftProfileTests: XCTestCase {
             edited.constraints[i].value = .scalar(value)
         }
         let result = try SketchSolver().solve(edited)
-        XCTAssertTrue(result.status.accepted)
-        XCTAssertEqual(result.sketch.dimensionedKeyholes().count, 2)
+        XCTAssertTrue(result.status.accepted); XCTAssertEqual(result.sketch.dimensionedKeyholes().count, 2)
         let original = draft.entities[1].id, reflected = try XCTUnwrap(copy.entityIDs[original])
         let curves = Dictionary(uniqueKeysWithValues: result.sketch.entities.map { ($0.id, $0.curve) })
         guard case .arc(let a, let r, _, let turn) = curves[original],
               case .arc(let b, let s, _, let reflectedTurn) = curves[reflected] else { return XCTFail("Expected both caps.") }
         XCTAssertLessThan(simd_distance(a, Point2(0, 32)), 1e-8)
-        XCTAssertLessThan(simd_distance(b, Point2(43, 0)), 1e-8)
-        XCTAssertEqual(r, 3, accuracy: 1e-8)
-        XCTAssertEqual(s, 2, accuracy: 1e-8)
-        XCTAssertEqual(turn, .pi, accuracy: 1e-8)
+        XCTAssertLessThan(simd_distance(b, Point2(43, 0)), 1e-8); XCTAssertEqual(r, 3, accuracy: 1e-8)
+        XCTAssertEqual(s, 2, accuracy: 1e-8); XCTAssertEqual(turn, .pi, accuracy: 1e-8)
         XCTAssertEqual(reflectedTurn, -.pi, accuracy: 1e-8)
         XCTAssertEqual(try SketchRegions.find(in: result.sketch).count, 2)
     }
 
     func testKeyholeRejectsInvalidGeometryAndEditsWithoutPartialMutation() throws {
         var draft = SketchDraft()
-        let ids = try draft.positionedKeyhole(center: .zero, radius: 5, width: 6, centerDistance: 12)
-        let before = draft
+        let ids = try draft.positionedKeyhole(center: .zero, radius: 5, width: 6, centerDistance: 12), before = draft
         XCTAssertThrowsError(try draft.positionedKeyhole(center: .zero, radius: 5, width: 6, centerDistance: 12))
         XCTAssertEqual(draft, before)
         let invalid: [(Point2, Double, Double, Double)] = [
@@ -449,14 +394,9 @@ final class ShaftProfileTests: XCTestCase {
         for teeth in [4, 7, 16] {
             var draft = SketchDraft()
             let ids = try draft.positionedSplinedShaft(center: .zero, rootRadius: 10, tipRadius: 12, width: 3, teeth: teeth)
-            XCTAssertEqual(ids.teeth, teeth)
-            XCTAssertNil(ids.angle)
+            XCTAssertEqual(ids.teeth, teeth); XCTAssertNil(ids.angle)
             let original = draft.entities.map(\.id)
-            let encoder = JSONEncoder(), decoder = JSONDecoder()
-            draft = SketchDraft(
-                entities: try decoder.decode([SketchEntity].self, from: encoder.encode(draft.entities)),
-                constraints: try decoder.decode([SketchConstraint].self, from: encoder.encode(draft.constraints))
-            )
+            draft = try roundTripDraft(draft)
             draft.entities.reverse()
             draft.constraints.reverse()
             let edits: [(Point2, Double, Double, Double)] = [
@@ -466,9 +406,7 @@ final class ShaftProfileTests: XCTestCase {
                 let changes: [CADID: SketchConstraint.Value] = [
                     ids.anchor: .point(center), ids.rootRadius: .scalar(root), ids.tipRadius: .scalar(tip), ids.width: .scalar(width)
                 ]
-                for i in draft.constraints.indices {
-                    if let value = changes[draft.constraints[i].id] { draft.constraints[i].value = value }
-                }
+                draft.setConstraints(changes)
                 let solved = try SketchSolver().solve(draft)
                 XCTAssertEqual(solved.status, .fullyConstrained, "\(teeth) teeth")
                 XCTAssertEqual(solved.degreesOfFreedom, 0)
@@ -488,8 +426,7 @@ final class ShaftProfileTests: XCTestCase {
                     let normal = Point2(cos(Double(i) * pitch), sin(Double(i) * pitch))
                     let across = Point2(-normal.y, normal.x)
                     XCTAssertLessThan(simd_distance(c, center), 1e-7)
-                    XCTAssertLessThan(simd_distance(f, center), 1e-7)
-                    XCTAssertEqual(tipRadius, tip, accuracy: 1e-8)
+                    XCTAssertLessThan(simd_distance(f, center), 1e-7); XCTAssertEqual(tipRadius, tip, accuracy: 1e-8)
                     XCTAssertEqual(rootRadius, root, accuracy: 1e-8)
                     XCTAssertEqual(tipArc, 2 * asin(half / tip), accuracy: 1e-8)
                     XCTAssertEqual(gap, pitch - 2 * asin(half / root), accuracy: 1e-8)
@@ -513,13 +450,8 @@ final class ShaftProfileTests: XCTestCase {
         var draft = SketchDraft()
         let ids = try draft.positionedSplinedShaft(center: .zero, rootRadius: 8, tipRadius: 11, width: 2,
                                                    teeth: 7, angle: 350 * .pi / 180)
-        let angleID = try XCTUnwrap(ids.angle)
-        let original = draft.entities.map(\.id)
-        let encoder = JSONEncoder(), decoder = JSONDecoder()
-        draft = SketchDraft(
-            entities: try decoder.decode([SketchEntity].self, from: encoder.encode(draft.entities)),
-            constraints: try decoder.decode([SketchConstraint].self, from: encoder.encode(draft.constraints))
-        )
+        let angleID = try XCTUnwrap(ids.angle), original = draft.entities.map(\.id)
+        draft = try roundTripDraft(draft)
         draft.entities.reverse()
         draft.constraints.reverse()
         let center = Point2(37, -16)
@@ -528,12 +460,8 @@ final class ShaftProfileTests: XCTestCase {
                 ids.anchor: .point(center), ids.rootRadius: .scalar(12), ids.tipRadius: .scalar(19),
                 ids.width: .scalar(4), angleID: .scalar(angle)
             ]
-            for i in draft.constraints.indices {
-                if let value = changes[draft.constraints[i].id] { draft.constraints[i].value = value }
-            }
-            let solved = try SketchSolver().solve(draft)
-            XCTAssertEqual(solved.status, .fullyConstrained)
-            XCTAssertEqual(solved.degreesOfFreedom, 0)
+            draft.setConstraints(changes)
+            let solved = try solveConstrained(draft)
             draft = solved.sketch
             XCTAssertEqual(draft.dimensionedSplinedShafts(), [ids])
             XCTAssertEqual(draft.entities.reversed().map(\.id), original)
@@ -546,8 +474,7 @@ final class ShaftProfileTests: XCTestCase {
                 let bearing = angle + 2 * .pi * Double(i) / Double(ids.teeth)
                 let direction = Point2(cos(bearing), sin(bearing))
                 XCTAssertLessThan(simd_distance(simd_normalize(b - a), direction), 1e-8)
-                XCTAssertLessThan(simd_distance(c, center), 1e-7)
-                XCTAssertEqual(tip, 19, accuracy: 1e-7)
+                XCTAssertLessThan(simd_distance(c, center), 1e-7); XCTAssertEqual(tip, 19, accuracy: 1e-7)
                 XCTAssertEqual(sweep, 2 * asin(2.0 / 19), accuracy: 1e-8)
                 XCTAssertEqual(cos(start + sweep / 2 - bearing), 1, accuracy: 1e-12)
             }
@@ -571,14 +498,12 @@ final class ShaftProfileTests: XCTestCase {
         XCTAssertEqual(value, 2 * .pi - .pi / 6, accuracy: 1e-10)
         edited.constraints[index].value = .scalar(.pi / 3)
         let solved = try SketchSolver().solve(edited)
-        XCTAssertTrue(solved.status.accepted)
-        XCTAssertEqual(solved.sketch.dimensionedSplinedShafts().count, 2)
+        XCTAssertTrue(solved.status.accepted); XCTAssertEqual(solved.sketch.dimensionedSplinedShafts().count, 2)
         let curves = Dictionary(uniqueKeysWithValues: solved.sketch.entities.map { ($0.id, $0.curve) })
         let mirroredTip = try XCTUnwrap(mirror.entityIDs[tip])
         guard case .arc(_, _, let start, let sweep) = curves[tip],
               case .arc(_, _, let reflected, let turn) = curves[mirroredTip] else { return XCTFail("Missing tip.") }
-        XCTAssertGreaterThan(sweep, 0)
-        XCTAssertLessThan(turn, 0)
+        XCTAssertGreaterThan(sweep, 0); XCTAssertLessThan(turn, 0)
         XCTAssertEqual(cos(start + sweep / 2 - (.pi / 2 + .pi / 6)), 1, accuracy: 1e-12)
         XCTAssertEqual(cos(reflected + turn / 2 - (-.pi / 2 + .pi / 3)), 1, accuracy: 1e-12)
         XCTAssertEqual(try SketchRegions.find(in: solved.sketch).count, 2)
@@ -616,8 +541,7 @@ final class ShaftProfileTests: XCTestCase {
         let index = try XCTUnwrap(edited.constraints.firstIndex { $0.id == width })
         edited.constraints[index].value = .scalar(4)
         let solved = try SketchSolver().solve(edited)
-        XCTAssertTrue(solved.status.accepted)
-        XCTAssertEqual(solved.sketch.dimensionedSplinedShafts().count, 2)
+        XCTAssertTrue(solved.status.accepted); XCTAssertEqual(solved.sketch.dimensionedSplinedShafts().count, 2)
         let curves = Dictionary(uniqueKeysWithValues: solved.sketch.entities.map { ($0.id, $0.curve) })
         let mirroredTip = try XCTUnwrap(mirror.entityIDs[tip])
         guard case .arc(let a, _, let start, let sweep) = curves[tip],
@@ -672,11 +596,7 @@ final class ShaftProfileTests: XCTestCase {
             let ids = try draft.positionedKeyway(center: .zero, radius: 10, width: 6, offset: 8, side: side)
             XCTAssertNil(ids.angle)
             let entities = draft.entities.map(\.id)
-            let encoder = JSONEncoder(), decoder = JSONDecoder()
-            draft = SketchDraft(
-                entities: try decoder.decode([SketchEntity].self, from: encoder.encode(draft.entities)),
-                constraints: try decoder.decode([SketchConstraint].self, from: encoder.encode(draft.constraints))
-            )
+            draft = try roundTripDraft(draft)
             draft.constraints.reverse()
             let edits: [(Point2, Double, Double, Double)] = [
                 (.zero, 10, 6, 8), (Point2(-12, 18), 4, 2, 7), (Point2(9, -5), 25, 48, 1)
@@ -685,20 +605,14 @@ final class ShaftProfileTests: XCTestCase {
                 let changes: [CADID: SketchConstraint.Value] = [
                     ids.anchor: .point(center), ids.radius: .scalar(radius), ids.width: .scalar(width), ids.offset: .scalar(offset)
                 ]
-                for i in draft.constraints.indices {
-                    if let change = changes[draft.constraints[i].id] { draft.constraints[i].value = change }
-                }
-                let solved = try SketchSolver().solve(draft)
-                XCTAssertEqual(solved.status, .fullyConstrained)
-                XCTAssertEqual(solved.degreesOfFreedom, 0)
+                draft.setConstraints(changes)
+                let solved = try solveConstrained(draft)
                 draft = solved.sketch
-                XCTAssertEqual(draft.entities.map(\.id), entities)
-                XCTAssertEqual(draft.dimensionedKeyways(), [ids])
+                XCTAssertEqual(draft.entities.map(\.id), entities); XCTAssertEqual(draft.dimensionedKeyways(), [ids])
                 let edges = draft.entities.filter(\.contributesToProfile).map(\.curve)
                 guard edges.count == 4, case .line(let p, let q) = edges[1],
                       case .arc(let origin, let r, _, let sweep) = edges[3] else { return XCTFail("Expected a keyed shaft.") }
-                XCTAssertLessThan(simd_distance(origin, center), 1e-8)
-                XCTAssertEqual(r, radius, accuracy: 1e-8)
+                XCTAssertLessThan(simd_distance(origin, center), 1e-8); XCTAssertEqual(r, radius, accuracy: 1e-8)
                 XCTAssertLessThan(simd_distance((p + q) / 2, center + offset * normal), 1e-8)
                 XCTAssertLessThan(simd_distance(q - p, width * Point2(-normal.y, normal.x)), 1e-8)
                 let angle = asin(width / (2 * radius))
@@ -716,13 +630,8 @@ final class ShaftProfileTests: XCTestCase {
     func testAngledKeywayRebuildsFromSeatToBore() throws {
         var draft = SketchDraft()
         let ids = try draft.positionedKeyway(center: .zero, radius: 10, width: 6, offset: 8, angle: .pi / 8)
-        let angleID = try XCTUnwrap(ids.angle)
-        let original = draft.entities.map(\.id)
-        let encoder = JSONEncoder(), decoder = JSONDecoder()
-        draft = SketchDraft(
-            entities: try decoder.decode([SketchEntity].self, from: encoder.encode(draft.entities)),
-            constraints: try decoder.decode([SketchConstraint].self, from: encoder.encode(draft.constraints))
-        )
+        let angleID = try XCTUnwrap(ids.angle), original = draft.entities.map(\.id)
+        draft = try roundTripDraft(draft)
         draft.entities.reverse()
         draft.constraints.reverse()
         let center = Point2(23, -19)
@@ -731,22 +640,16 @@ final class ShaftProfileTests: XCTestCase {
                 ids.anchor: .point(center), ids.radius: .scalar(13), ids.width: .scalar(10),
                 ids.offset: .scalar(offset), angleID: .scalar(angle)
             ]
-            for i in draft.constraints.indices {
-                if let change = changes[draft.constraints[i].id] { draft.constraints[i].value = change }
-            }
-            let solved = try SketchSolver().solve(draft)
-            XCTAssertEqual(solved.status, .fullyConstrained)
-            XCTAssertEqual(solved.degreesOfFreedom, 0)
+            draft.setConstraints(changes)
+            let solved = try solveConstrained(draft)
             draft = solved.sketch
             XCTAssertEqual(draft.entities.reversed().map(\.id), original)
-            XCTAssertEqual(draft.dimensionedKeyways(), [ids])
-            XCTAssertTrue(draft.dimensionedKeyholes().isEmpty)
+            XCTAssertEqual(draft.dimensionedKeyways(), [ids]); XCTAssertTrue(draft.dimensionedKeyholes().isEmpty)
             let curves = draft.entities.reversed().map(\.curve)
             guard case .line(let a, let b) = curves[0], case .line(_, let c) = curves[1],
                   case .arc(let origin, let radius, _, let sweep) = curves[3] else { return XCTFail("Missing keyway.") }
             let normal = Point2(cos(angle), sin(angle))
-            XCTAssertLessThan(simd_distance(origin, center), 1e-8)
-            XCTAssertEqual(radius, 13, accuracy: 1e-8)
+            XCTAssertLessThan(simd_distance(origin, center), 1e-8); XCTAssertEqual(radius, 13, accuracy: 1e-8)
             XCTAssertEqual(sweep, 2 * .pi - 2 * asin(5.0 / 13), accuracy: 1e-8)
             XCTAssertLessThan(simd_distance(b - a, (offset - 12) * normal), 1e-8)
             XCTAssertLessThan(simd_distance((b + c) / 2, center + offset * normal), 1e-8)
@@ -771,10 +674,8 @@ final class ShaftProfileTests: XCTestCase {
         XCTAssertEqual(reflected, 2 * .pi - .pi / 6, accuracy: 1e-10)
         edited.constraints[index].value = .scalar(.pi / 4)
         let solved = try SketchSolver().solve(edited)
-        XCTAssertTrue(solved.status.accepted)
-        XCTAssertEqual(solved.sketch.dimensionedKeyways().count, 2)
-        let flat = draft.entities[1].id
-        let mirrored = try XCTUnwrap(copy.entityIDs[flat])
+        XCTAssertTrue(solved.status.accepted); XCTAssertEqual(solved.sketch.dimensionedKeyways().count, 2)
+        let flat = draft.entities[1].id, mirrored = try XCTUnwrap(copy.entityIDs[flat])
         let arc = try XCTUnwrap(copy.entityIDs[draft.entities[3].id])
         let curves = Dictionary(uniqueKeysWithValues: solved.sketch.entities.map { ($0.id, $0.curve) })
         guard case .line(let a, let b) = curves[flat], case .line(let p, let q) = curves[mirrored],
@@ -782,8 +683,7 @@ final class ShaftProfileTests: XCTestCase {
         let source = Point2(0, 20) + 3 * Point2(cos(.pi / 6), sin(.pi / 6))
         let target = Point2(20, 0) + 3 * Point2(cos(3 * .pi / 4), sin(3 * .pi / 4))
         XCTAssertLessThan(simd_distance((a + b) / 2, source), 1e-8)
-        XCTAssertLessThan(simd_distance((p + q) / 2, target), 1e-8)
-        XCTAssertLessThan(sweep, -.pi)
+        XCTAssertLessThan(simd_distance((p + q) / 2, target), 1e-8); XCTAssertLessThan(sweep, -.pi)
         XCTAssertEqual(try SketchRegions.find(in: solved.sketch).count, 2)
     }
 
@@ -817,10 +717,8 @@ final class ShaftProfileTests: XCTestCase {
         let index = try XCTUnwrap(edited.constraints.firstIndex { $0.id == offset })
         edited.constraints[index].value = .scalar(7)
         let result = try SketchSolver().solve(edited)
-        XCTAssertTrue(result.status.accepted)
-        XCTAssertEqual(result.sketch.dimensionedKeyways().count, 2)
-        let original = draft.entities[1].id
-        let mirrored = try XCTUnwrap(copy.entityIDs[original])
+        XCTAssertTrue(result.status.accepted); XCTAssertEqual(result.sketch.dimensionedKeyways().count, 2)
+        let original = draft.entities[1].id, mirrored = try XCTUnwrap(copy.entityIDs[original])
         let arc = try XCTUnwrap(copy.entityIDs[draft.entities[3].id])
         let curves = Dictionary(uniqueKeysWithValues: result.sketch.entities.map { ($0.id, $0.curve) })
         guard case .line(let start, let end) = curves[original],
@@ -830,8 +728,7 @@ final class ShaftProfileTests: XCTestCase {
         XCTAssertLessThan(simd_distance(start, Point2(3, 23)), 1e-8)
         XCTAssertLessThan(simd_distance(end, Point2(-3, 23)), 1e-8)
         XCTAssertLessThan(simd_distance(a, Point2(27, 3)), 1e-8)
-        XCTAssertLessThan(simd_distance(b, Point2(27, -3)), 1e-8)
-        XCTAssertLessThan(turn, -.pi)
+        XCTAssertLessThan(simd_distance(b, Point2(27, -3)), 1e-8); XCTAssertLessThan(turn, -.pi)
         XCTAssertEqual(try SketchRegions.find(in: result.sketch).count, 2)
     }
 
@@ -846,14 +743,12 @@ final class ShaftProfileTests: XCTestCase {
         let solved = try SketchSolver().solve(draft)
         XCTAssertEqual(solved.status, .fullyConstrained)
         guard case .line(let a, let b) = solved.sketch.entities[0].curve else { return XCTFail("Missing wall.") }
-        XCTAssertEqual(a.y, 4, accuracy: 1e-8)
-        XCTAssertEqual(b.y, -3, accuracy: 1e-8)
+        XCTAssertEqual(a.y, 4, accuracy: 1e-8); XCTAssertEqual(b.y, -3, accuracy: 1e-8)
     }
 
     func testKeywayRejectsCollapsedWallsAmbiguousOffsetsAndInvalidEdits() throws {
         var draft = SketchDraft()
-        let ids = try draft.positionedKeyway(center: .zero, radius: 5, width: 6, offset: 3)
-        let before = draft
+        let ids = try draft.positionedKeyway(center: .zero, radius: 5, width: 6, offset: 3), before = draft
         XCTAssertThrowsError(try draft.positionedKeyway(center: .zero, radius: 5, width: 6, offset: 3))
         XCTAssertEqual(draft, before)
         let invalid: [(Point2, Double, Double, Double)] = [
@@ -891,10 +786,8 @@ final class ShaftProfileTests: XCTestCase {
             }
             for doubleFlat in [false, true] {
                 var draft = SketchDraft()
-                let ids = try draft.positionedShaft(center: .zero, radius: 10, flatOffset: 6,
-                                                    flat: flat, doubleFlat: doubleFlat)
-                let entityIDs = draft.entities.map(\.id)
-                let original = try solver.solve(draft)
+                let ids = try draft.positionedShaft(center: .zero, radius: 10, flatOffset: 6, flat: flat, doubleFlat: doubleFlat)
+                let entityIDs = draft.entities.map(\.id), original = try solver.solve(draft)
                 XCTAssertEqual(original.status, .fullyConstrained)
                 let encoder = JSONEncoder(), decoder = JSONDecoder()
                 var edited = SketchDraft(
@@ -908,9 +801,7 @@ final class ShaftProfileTests: XCTestCase {
                     let changes: [CADID: SketchConstraint.Value] = [
                         ids.anchor: .point(center), ids.radius: .scalar(radius), ids.flatOffset: .scalar(offset)
                     ]
-                    for index in edited.constraints.indices {
-                        if let value = changes[edited.constraints[index].id] { edited.constraints[index].value = value }
-                    }
+                    edited.setConstraints(changes)
                     let result = try solver.solve(edited)
                     let context = "\(flat), double \(doubleFlat), radius \(radius), offset \(offset)"
                     guard result.status == .fullyConstrained else { return XCTFail("\(context) produced \(result.status)") }
@@ -926,8 +817,7 @@ final class ShaftProfileTests: XCTestCase {
 
     func testShaftRejectsCollapsedAndDuplicateFlatsWithoutChangingTheSketch() throws {
         var draft = SketchDraft()
-        let ids = try draft.positionedShaft(center: .zero, radius: 8, flatOffset: 6, flat: .top)
-        let before = draft
+        let ids = try draft.positionedShaft(center: .zero, radius: 8, flatOffset: 6, flat: .top), before = draft
         let invalid: [(Point2, Double, Double)] = [
             (.zero, 8, 6), (.zero, 8, 0), (.zero, 8, -2), (.zero, 8, .nan),
             (.zero, 8, 0.0009), (.zero, 8, 7.9991), (.zero, 8, 8), (.zero, 8, 9),
@@ -979,8 +869,7 @@ final class ShaftProfileTests: XCTestCase {
         let outline = solved.sketch.entities.filter { $0.contributesToProfile && copies.contains($0.id) }
         guard outline.count == 4, case .line(let a, let b) = outline[0].curve,
               case .arc(_, _, _, let turn) = outline[1].curve else { return XCTFail("Expected the mirrored shaft.") }
-        XCTAssertEqual(a.y, -19, accuracy: 1e-8)
-        XCTAssertEqual(b.y, -19, accuracy: 1e-8)
+        XCTAssertEqual(a.y, -19, accuracy: 1e-8); XCTAssertEqual(b.y, -19, accuracy: 1e-8)
         XCTAssertEqual(turn, -2 * asin(1.0 / 8), accuracy: 1e-8)
         let regions = try SketchRegions.find(in: solved.sketch)
         XCTAssertEqual(regions.count, 2)
@@ -988,11 +877,9 @@ final class ShaftProfileTests: XCTestCase {
 
     private func checkShaft(_ draft: SketchDraft, center: Point2, radius: Double, offset: Double, direction: Point2,
                             doubleFlat: Bool, context: String) throws {
-        let count = doubleFlat ? 2 : 1
-        let edges = draft.entities.filter(\.contributesToProfile).map(\.curve)
+        let count = doubleFlat ? 2 : 1, edges = draft.entities.filter(\.contributesToProfile).map(\.curve)
         guard edges.count == count * 2 else { return XCTFail(context) }
-        let halfWidth = sqrt((radius - offset) * (radius + offset))
-        let cutAngle = 2 * acos(offset / radius)
+        let halfWidth = sqrt((radius - offset) * (radius + offset)), cutAngle = 2 * acos(offset / radius)
         let expectedSweep = 2 * Double.pi / Double(count) - cutAngle
         for i in 0..<count {
             guard case .line(let a, let b) = edges[2 * i],

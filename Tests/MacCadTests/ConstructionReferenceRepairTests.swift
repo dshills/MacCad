@@ -32,8 +32,7 @@ final class ConstructionReferenceRepairTests: XCTestCase {
         document.previewConstructionRepair()
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyConstructionRepair, document.error ?? "")
-        XCTAssertTrue(document.hasConstructionRepairPreview)
-        XCTAssertEqual(document.part.package.manifest, blocked)
+        XCTAssertTrue(document.hasConstructionRepairPreview); XCTAssertEqual(document.part.package.manifest, blocked)
         XCTAssertEqual(document.part.states[fixture.extrusion.id]?.title, "Blocked")
         try assertMidplane(fixture, in: document.displayPart, original: original)
         try await waitUntil { document.viewportReferenceRepairOverlay?.original.isEmpty == false }
@@ -47,8 +46,7 @@ final class ConstructionReferenceRepairTests: XCTestCase {
         try await captureIfRequested(document, overlay: overlay)
 
         document.showConstructionRepairInputs()
-        XCTAssertFalse(document.hasConstructionRepairPreview)
-        XCTAssertEqual(document.camera, pickingCamera)
+        XCTAssertFalse(document.hasConstructionRepairPreview); XCTAssertEqual(document.camera, pickingCamera)
         document.setMidplaneFace(nil, for: .second)
         XCTAssertFalse(document.canApplyConstructionRepair)
         try await chooseMidplaneFace(fixture.replacements[1], slot: .second, in: document)
@@ -60,8 +58,7 @@ final class ConstructionReferenceRepairTests: XCTestCase {
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyConstructionRepair, document.error ?? "")
         document.applyConstructionRepair()
-        XCTAssertNil(document.error)
-        XCTAssertFalse(document.hasConstructionRepairPreview)
+        XCTAssertNil(document.error); XCTAssertFalse(document.hasConstructionRepairPreview)
         XCTAssertEqual(document.part.package.manifest.revision, blocked.revision + 1)
         XCTAssertEqual(document.part.package.manifest.features.map(\.id), blocked.features.map(\.id))
         try assertMidplane(fixture, in: document.part, original: original)
@@ -79,15 +76,13 @@ final class ConstructionReferenceRepairTests: XCTestCase {
     @MainActor func testAngledRepairKeepsTheNamedAngleSignedOffsetAndStraightHinge() async throws {
         let fixture = try await angledFixture()
         let sketch = fixture.sketch, tab = fixture.extrusion, output = fixture.output
-        let source = fixture.source, spare = fixture.replacement
-        let angle = fixture.angle, offset = fixture.offset
+        let source = fixture.source, spare = fixture.replacement, angle = fixture.angle, offset = fixture.offset
         let document = try await openDocument(copyOf: fixture.history.current.package)
         defer { document.cancelOperations() }
         let original = try XCTUnwrap(document.part.sketches[sketch.id])
         let originalRecord = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == sketch.id })
         await suppress(fixture.first, in: document)
-        let blocked = document.part.package.manifest
-        let camera = document.camera
+        let blocked = document.part.package.manifest, camera = document.camera
         XCTAssertEqual(document.part.states[tab.id]?.title, "Blocked")
 
         func chooseReplacement() async {
@@ -113,8 +108,7 @@ final class ConstructionReferenceRepairTests: XCTestCase {
             guard case .sketch(let parameters) = record.parameters else { return XCTFail("Repair must preserve the sketch.") }
             XCTAssertEqual(try XCTUnwrap(parameters.planeAngle), angle, accuracy: 1e-9)
             XCTAssertEqual(parameters.planeOffset, offset)
-            let repaired = try XCTUnwrap(part.sketches[sketch.id])
-            let expected = try spare.hinge.frame(angle: angle)
+            let repaired = try XCTUnwrap(part.sketches[sketch.id]), expected = try spare.hinge.frame(angle: angle)
             assertDistance(repaired.supportFrame.origin, expected.origin, accuracy: 1e-8)
             assertDistance(repaired.supportFrame.normal, expected.normal, accuracy: 1e-8)
             assertDistance(repaired.supportFrame.xDirection, expected.xDirection, accuracy: 1e-8)
@@ -136,15 +130,12 @@ final class ConstructionReferenceRepairTests: XCTestCase {
                 && path.contains { simd_distance($0, hinge.end) < 1e-7 } }, "The guide should trace the original straight hinge.")
         }
         document.cancelEditing()
-        XCTAssertEqual(document.part.package.manifest, blocked)
-        XCTAssertEqual(document.camera, camera)
-        XCTAssertFalse(document.canApplyConstructionRepair)
-        XCTAssertNil(document.viewportReferenceRepairOverlay)
+        XCTAssertEqual(document.part.package.manifest, blocked); XCTAssertEqual(document.camera, camera)
+        XCTAssertFalse(document.canApplyConstructionRepair); XCTAssertNil(document.viewportReferenceRepairOverlay)
 
         await chooseReplacement()
         document.applyConstructionRepair()
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.part.package.manifest.revision, blocked.revision + 1)
+        XCTAssertNil(document.error); XCTAssertEqual(document.part.package.manifest.revision, blocked.revision + 1)
         try assertTab(in: document.part)
         document.undo()
         XCTAssertEqual(document.part.package.manifest.features, blocked.features)
@@ -170,8 +161,7 @@ final class ConstructionReferenceRepairTests: XCTestCase {
         XCTAssertTrue(document.canPreviewConstructionRepair, document.error ?? "The proposed support pair should form a plane.")
         document.previewConstructionRepair()
         await document.waitUntilIdle()
-        XCTAssertFalse(document.hasConstructionRepairPreview)
-        XCTAssertFalse(document.canApplyConstructionRepair)
+        XCTAssertFalse(document.hasConstructionRepairPreview); XCTAssertFalse(document.canApplyConstructionRepair)
         XCTAssertTrue(document.error?.contains(fixture.extrusion.name) == true, document.error ?? "Expected a downstream join error.")
         document.applyConstructionRepair()
         XCTAssertEqual(document.part.package.manifest, blocked)
@@ -191,8 +181,7 @@ final class ConstructionReferenceRepairTests: XCTestCase {
         let opened = try document.mcpReferenceRepairStatus()
         XCTAssertEqual(opened["kind"] as? String, "midplane")
         let id = try uuid("repairId", in: opened)
-        XCTAssertEqual(try orderedChoices(in: opened), [nil, nil])
-        XCTAssertNil(opened["proofId"])
+        XCTAssertEqual(try orderedChoices(in: opened), [nil, nil]); XCTAssertNil(opened["proofId"])
         XCTAssertThrowsError(try document.previewMCPReferenceRepair(id: id))
         let choices = try fixture.replacements.map { try choiceID(for: $0, in: opened) }
 
@@ -211,8 +200,7 @@ final class ConstructionReferenceRepairTests: XCTestCase {
         XCTAssertEqual(ready["status"] as? String, "ready", document.error ?? "")
         XCTAssertEqual(try orderedChoices(in: ready), choices.map(Optional.some))
         let obsolete = try uuid("proofId", in: ready)
-        XCTAssertTrue(document.canApplyConstructionRepair)
-        XCTAssertEqual(document.part.package.manifest, blocked)
+        XCTAssertTrue(document.canApplyConstructionRepair); XCTAssertEqual(document.part.package.manifest, blocked)
         try assertMidplane(fixture, in: document.displayPart, original: original)
         try await waitUntil { document.viewportReferenceRepairOverlay?.original.isEmpty == false }
         let overlay = try XCTUnwrap(document.viewportReferenceRepairOverlay)
@@ -247,8 +235,7 @@ final class ConstructionReferenceRepairTests: XCTestCase {
         let document = try await openDocument(copyOf: fixture.history.current.package)
         defer { document.cancelOperations() }
         await suppress(fixture.first, in: document)
-        let blocked = document.part.package.manifest
-        let camera = document.camera, spare = fixture.replacement
+        let blocked = document.part.package.manifest, camera = document.camera, spare = fixture.replacement
         let body = try XCTUnwrap(document.part.versions[spare.body])
         let side = try await body.planarFace(normal: SIMD3(0, -1, 0), geometry: geometry)
 
@@ -256,8 +243,7 @@ final class ConstructionReferenceRepairTests: XCTestCase {
         let opened = try document.mcpReferenceRepairStatus()
         XCTAssertEqual(opened["kind"] as? String, "angled")
         XCTAssertEqual(try orderedChoices(in: opened), [nil, nil])
-        let id = try uuid("repairId", in: opened)
-        let face = try choiceID(for: .face(spare.body, spare.face), in: opened)
+        let id = try uuid("repairId", in: opened), face = try choiceID(for: .face(spare.body, spare.face), in: opened)
         let sideFace = try choiceID(for: .face(spare.body, side), in: opened)
 
         try document.selectMCPReferenceRepair(id: id, choices: [face])
@@ -290,8 +276,7 @@ final class ConstructionReferenceRepairTests: XCTestCase {
         XCTAssertEqual(ready["status"] as? String, "ready", document.error ?? "")
         XCTAssertEqual(try orderedChoices(in: ready), [face, currentHinge])
         let proof = try uuid("proofId", in: ready)
-        XCTAssertTrue(document.canApplyConstructionRepair)
-        XCTAssertEqual(document.part.package.manifest, blocked)
+        XCTAssertTrue(document.canApplyConstructionRepair); XCTAssertEqual(document.part.package.manifest, blocked)
         assertValid(document.displayPart, fixture.sketch.id, fixture.extrusion.id)
         let proposed = try XCTUnwrap(document.displayPart.sketches[fixture.sketch.id])
         let expected = try spare.hinge.frame(angle: fixture.angle)
@@ -307,8 +292,7 @@ final class ConstructionReferenceRepairTests: XCTestCase {
         try document.cancelMCPReferenceRepair(id: id)
         XCTAssertEqual(try document.mcpReferenceRepairStatus()["status"] as? String, "closed")
         XCTAssertThrowsError(try document.applyMCPReferenceRepair(id: id, proof: proof))
-        XCTAssertEqual(document.part.package.manifest, blocked)
-        XCTAssertEqual(document.camera, camera)
+        XCTAssertEqual(document.part.package.manifest, blocked); XCTAssertEqual(document.camera, camera)
         XCTAssertNil(document.viewportReferenceRepairOverlay)
     }
 
@@ -346,8 +330,7 @@ final class ConstructionReferenceRepairTests: XCTestCase {
     }
 
     @MainActor private func midplaneFixture(join: Bool = false) async throws -> MidplaneFixture {
-        let history = makeHistory()
-        let left = Point2(-14, 0), right = Point2(13, 0), stockSize = Point2(11, 12)
+        let history = makeHistory(), left = Point2(-14, 0), right = Point2(13, 0), stockSize = Point2(11, 12)
         let (_, first) = try await makeStock(in: history, size: stockSize, origin: left, thickness: 4)
         let (_, second) = try await makeStock(in: history, size: stockSize, origin: right, thickness: 10)
         let (_, spareFirst) = try await makeStock(in: history, size: stockSize, origin: left, thickness: 8)
@@ -428,8 +411,7 @@ final class ConstructionReferenceRepairTests: XCTestCase {
     }
 
     @MainActor private func angledFixture() async throws -> AngledFixture {
-        let history = makeHistory()
-        let angle = Double.pi / 6, offset = -1.5
+        let history = makeHistory(), angle = Double.pi / 6, offset = -1.5
         try await setParameters([.init(name: "tab_angle", kind: .angle, formula: try ParameterFormula("30 deg", unit: .mm))], in: history)
         let (_, first) = try await makeStock(in: history, size: Point2(14, 9), origin: Point2(-20, 0), thickness: 6)
         let (_, second) = try await makeStock(in: history, size: Point2(20, 12), origin: Point2(1, 0), thickness: 14)
@@ -464,7 +446,6 @@ final class ConstructionReferenceRepairTests: XCTestCase {
         let background = StudioSettings.clearColor(nil, light: false, increasedContrast: false, forPNG: true)
         let image = try await renderer.captureViewport(width: 1100, height: 680, camera: document.camera, framing: nil,
                                                        blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1)
-        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
-        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        try writePNG(image, toPath: path)
     }
 }

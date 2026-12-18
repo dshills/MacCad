@@ -14,8 +14,7 @@ final class MotorDriveTests: XCTestCase {
         }
         let mid = try sample(.rotor, ["positionMM":120, "torqueNm":0])
         let beam = try sample(.shaft, ["spanMM":240, "diameterMM":30, "boreMM":0, "loadN":900])
-        XCTAssertEqual(mid["leftN"],450)
-        XCTAssertEqual(mid["rightN"],450)
+        XCTAssertEqual(mid["leftN"],450); XCTAssertEqual(mid["rightN"],450)
         XCTAssertEqual(try XCTUnwrap(mid["loadDeflectionMM"]),try XCTUnwrap(beam["midspanMM"]),accuracy:1e-10)
         XCTAssertEqual(mid["vonMisesMPa"],mid["bendingMPa"])
         XCTAssertThrowsError(try sample(.rotor, ["positionMM":240]))
@@ -50,8 +49,7 @@ final class MotorDriveTests: XCTestCase {
         let pose = motion.pose(at: 0.25)
         XCTAssertEqual(try XCTUnwrap(pose[ids[0]]).angle, .pi / 2, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(pose[ids[1]]).angle, .pi / 3, accuracy: 1e-9)
-        XCTAssertEqual(pose[ids[1]], pose[ids[3]])
-        XCTAssertEqual(pose[ids[1]], motion.pose(at: 0.75)[ids[1]])
+        XCTAssertEqual(pose[ids[1]], pose[ids[3]]); XCTAssertEqual(pose[ids[1]], motion.pose(at: 0.75)[ids[1]])
         XCTAssertEqual(motion.pose(at: 0.5)[ids[1]]?.angle, 0)
         XCTAssertEqual(motion.pose(at: 0.5)[ids[2]]?.translation.x, -20)
         XCTAssertEqual(motion.pose(at: 1)[ids[2]]?.translation.x, 0)
@@ -69,8 +67,7 @@ final class MotorDriveTests: XCTestCase {
         XCTAssertEqual(stroke.envelope.minimum.x, stroke.start.minimum.x - 20, accuracy: 1e-8)
         XCTAssertEqual(stroke.envelope.maximum, stroke.start.maximum)
         let swing = try XCTUnwrap(spaces.first { $0.id == pin.id })
-        XCTAssertGreaterThan(swing.envelope.size.x, swing.start.size.x)
-        XCTAssertEqual(swing.curvatureAllowance.z, 0)
+        XCTAssertGreaterThan(swing.envelope.size.x, swing.start.size.x); XCTAssertEqual(swing.curvatureAllowance.z, 0)
         XCTAssertLessThan(motion.gapTravelBound(between: arm, and: slideBody, in: 0.25...0.5), complete / 2)
         drive.stages[1].track?.keys[2].value = 45
         XCTAssertThrowsError(try drive.validate())
@@ -88,14 +85,9 @@ final class MotorDriveTests: XCTestCase {
         await doc.openTemplate(.parametricBox).value
         let body = try XCTUnwrap(doc.part.assembledBodies.first)
         let drive = MotorDrive(rpm: -24, turns: 1.5, stages: [.init(body: body.id, kind: .motor, axis: .z)])
-        let motion = try drive.resolve(in: doc.part)
-        let crank = HandCrank(step: motion.steps[0], bodies: [body])
+        let motion = try drive.resolve(in: doc.part), crank = HandCrank(step: motion.steps[0], bodies: [body])
         let size = CGSize(width: 960, height: 720)
-        let viewport = try DrawableViewport(document: doc)
-        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = viewport
+        let (window, viewport) = try hostViewport(doc, size: size)
         defer { window.close() }
         doc.beginMotor()
         doc.playbackDrive = motion
@@ -107,19 +99,14 @@ final class MotorDriveTests: XCTestCase {
             camera = try XCTUnwrap(camera.framedForMotor([body], travel: motion.pose(at: 1), aspect: 4.0 / 3))
             let matrix = camera.matrix(aspect: 4.0 / 3, relativeTo: camera.center)
             doc.camera = camera
-            func mouse(_ type: NSEvent.EventType, degrees: Double) throws -> NSEvent {
-                var point = try XCTUnwrap(camera.screenPoint(crank.point(degrees * .pi / 180), matrix: matrix, size: size))
-                if !viewport.isFlipped { point.y = size.height - point.y }
-                return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: viewport.convert(point, to: nil),
-                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            func point(degrees: Double) throws -> CGPoint {
+                viewport.localPoint(forScreen: try XCTUnwrap(camera.screenPoint(crank.point(degrees * .pi / 180), matrix: matrix, size: size)))
             }
             doc.positionMotor(motion, at: 0)
-            viewport.mouseDown(with: try mouse(.leftMouseDown, degrees: -170))
-            viewport.mouseDragged(with: try mouse(.leftMouseDragged, degrees: 180))
-            viewport.mouseUp(with: try mouse(.leftMouseUp, degrees: 170))
-            XCTAssertEqual(doc.camera, camera)
-            XCTAssertEqual(doc.motorFraction, 20.0 / 540, accuracy: 1e-5)
+            try viewport.sendMouse(.leftMouseDown, at: try point(degrees: -170), in: window)
+            try viewport.sendMouse(.leftMouseDragged, at: try point(degrees: 180), in: window)
+            try viewport.sendMouse(.leftMouseUp, at: try point(degrees: 170), in: window)
+            XCTAssertEqual(doc.camera, camera); XCTAssertEqual(doc.motorFraction, 20.0 / 540, accuracy: 1e-5)
             doc.turnMotor(motion, radians: -4 * .pi)
             XCTAssertEqual(doc.motorFraction, 1)
             doc.turnMotor(motion, radians: 4 * .pi)
@@ -176,8 +163,7 @@ final class MotorDriveTests: XCTestCase {
         XCTAssertNotEqual(independent[moon], independent[arm])
         drive.stages[2].spinTurns = 1
         let locked = try drive.resolve(in: doc.part).rigidGroups()
-        XCTAssertEqual(try XCTUnwrap(locked[moon]), locked[arm])
-        XCTAssertNotEqual(locked[input], locked[arm])
+        XCTAssertEqual(try XCTUnwrap(locked[moon]), locked[arm]); XCTAssertNotEqual(locked[input], locked[arm])
         drive.stages[2].spinTurns = 0
         drive.rpm = -20
         let stationary = try XCTUnwrap(drive.resolve(in: doc.part).pose(at: 1.0 / 12)[moon])
@@ -196,16 +182,14 @@ final class MotorDriveTests: XCTestCase {
         let document = try makeDocument()
         defer { document.cancelOperations() }
         await document.openTemplate(.parametricBox).value
-        let body = try XCTUnwrap(document.part.assembledBodies.first)
-        let bounds = body.scene.properties
+        let body = try XCTUnwrap(document.part.assembledBodies.first), bounds = body.scene.properties
         let pivot = bounds.maximum + SIMD3(200, 0, 0)
         for (projection, rpm, turns) in [(Camera.Projection.orthographic, 30.0, 1.0), (.perspective, -30, 0.7)] {
             document.camera.projection = projection
             try document.saveMotor(.init(rpm: rpm, turns: turns, stages: [
                 .init(body: body.id, kind: .motor, axis: .z, pivot: pivot)
             ]))
-            let movie = try MotionMovie(document: document, mode: .motor, seconds: 1, fps: 12)
-            let camera = movie.camera
+            let movie = try MotionMovie(document: document, mode: .motor, seconds: 1, fps: 12), camera = movie.camera
             let cutaway = try MotionMovie(document: document, mode: .cinematicCutaway, seconds: 1, fps: 12)
             let matrix = camera.matrix(aspect: 16.0 / 9, relativeTo: camera.center)
             var extent: Float = 0
@@ -247,28 +231,22 @@ final class MotorDriveTests: XCTestCase {
         XCTAssertEqual(play, .playDrive)
         play.run(in: document)
         XCTAssertTrue(document.motorPlaying)
-        let session = try XCTUnwrap(document.motorEditorID)
-        let playing = try XCTUnwrap(document.playbackDrive)
+        let session = try XCTUnwrap(document.motorEditorID), playing = try XCTUnwrap(document.playbackDrive)
         document.pauseMotor()
         document.positionMotor(playing, at: 0.4)
         document.playbackRate = 0.5
         document.playbackLoops = true
         document.editPlayingDrive()
-        XCTAssertNil(document.playbackDrive)
-        XCTAssertEqual(document.motorEditorID, session)
-        XCTAssertEqual(document.motorFraction, 0.4)
-        XCTAssertEqual(document.motorPose, playing.pose(at: 0.4))
-        XCTAssertEqual(document.playbackRate, 1)
-        XCTAssertFalse(document.playbackLoops)
+        XCTAssertNil(document.playbackDrive); XCTAssertEqual(document.motorEditorID, session)
+        XCTAssertEqual(document.motorFraction, 0.4); XCTAssertEqual(document.motorPose, playing.pose(at: 0.4))
+        XCTAssertEqual(document.playbackRate, 1); XCTAssertFalse(document.playbackLoops)
         XCTAssertNil(document.effectiveStudioSettings)
         document.showSection(true)
         document.showBlueprint(true)
-        XCTAssertNil(document.viewportSection)
-        XCTAssertNil(document.blueprintSplit)
+        XCTAssertNil(document.viewportSection); XCTAssertNil(document.blueprintSplit)
         document.closeMotor()
         XCTAssertEqual(document.effectiveStudioSettings, settings)
-        XCTAssertEqual(document.part.package.manifest, before)
-        XCTAssertFalse(document.motorPlaying)
+        XCTAssertEqual(document.part.package.manifest, before); XCTAssertFalse(document.motorPlaying)
         XCTAssertTrue(document.motorPose.isEmpty)
         try await captureMotionIfRequested()
     }
@@ -285,67 +263,41 @@ final class MotorDriveTests: XCTestCase {
         document.beginExplodedView()
         XCTAssertTrue(document.saveExplodedView(layout))
         document.closeExplodedEditor()
-        let camera = document.camera
-        let revision = document.part.package.manifest.revision
+        let camera = document.camera, revision = document.part.package.manifest.revision
         let command = try XCTUnwrap(CommandSearch.Command.search("play", in: document).defaultCommand)
         XCTAssertEqual(command, .playExplosion)
         command.run(in: document)
-        XCTAssertTrue(document.explosionPlaying)
-        XCTAssertTrue(document.isShowingExplodedView)
+        XCTAssertTrue(document.explosionPlaying); XCTAssertTrue(document.isShowingExplodedView)
         document.closeExplodedEditor()
-        XCTAssertFalse(document.explosionPlaying)
-        XCTAssertFalse(document.isShowingExplodedView)
-        XCTAssertEqual(document.camera, camera)
-        XCTAssertEqual(document.part.package.manifest.revision, revision)
+        XCTAssertFalse(document.explosionPlaying); XCTAssertFalse(document.isShowingExplodedView)
+        XCTAssertEqual(document.camera, camera); XCTAssertEqual(document.part.package.manifest.revision, revision)
     }
 
     @MainActor private func captureMotionIfRequested() async throws {
         guard let folder = ProcessInfo.processInfo.environment["MACCAD_MOTION_SCREENSHOT"] else { return }
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let url = try temporaryFolder().appendingPathComponent("Motion.maccad")
-        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/209 Monarch Open Drive.maccad"), to: url)
-        let document = try await openDocument(at: url)
-        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil }, attachWorkspace: true)
+        let (document, _) = try await openExampleDocument("209 Monarch Open Drive.maccad")
+        let controller = makeDocumentWindow(document, attachWorkspace: true)
         let window = try XCTUnwrap(controller.window)
-        window.ignoresMouseEvents = true
-        window.alphaValue = 0
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.setContentSize(NSSize(width: 1390, height: 740))
-        window.orderBack(nil)
+        window.ignoresMouseEvents = true; window.alphaValue = 0; window.appearance = NSAppearance(named: .darkAqua)
+        window.setContentSize(NSSize(width: 1390, height: 740)); window.orderBack(nil)
         defer { window.orderOut(nil); controller.close(); document.cancelOperations() }
-        let host = try XCTUnwrap(window.contentView)
         let view = try XCTUnwrap(document.part.package.manifest.savedCameraViews.first { $0.name == "Power feed" })
         document.recallCameraView(view.id)
         if document.showsStudio { document.toggleStudio() }
         document.camera.zoom(-0.23, anchoredAt: .init(x: 500, y: 350), in: .init(width: 1000, height: 700))
         for name in ["workspace", "playback"] {
             if name == "playback" {
-                document.playSavedDrive()
-                XCTAssertTrue(document.motorPlaying)
-                try await Task.sleep(for: .milliseconds(900))
-                document.pauseMotor()
+                document.playSavedDrive(); XCTAssertTrue(document.motorPlaying)
+                try await Task.sleep(for: .milliseconds(900)); document.pauseMotor()
             }
             try await Task.sleep(for: .milliseconds(360))
-            host.layoutSubtreeIfNeeded()
             let viewport = try XCTUnwrap(document.solidViewport)
             viewport.update(increasedContrast: false, light: false)
             let model = try await ViewportPNG.image(viewport.pngSnapshot(), resolution: .viewport)
-            let slot = try XCTUnwrap(viewport.superview)
-            let frame = NSImageView(frame: viewport.frame)
-            frame.imageScaling = .scaleAxesIndependently
-            frame.image = NSImage(cgImage: model, size: viewport.bounds.size)
-            slot.addSubview(frame, positioned: .above, relativeTo: viewport)
-            defer { frame.removeFromSuperview() }
-            host.displayIfNeeded()
-            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            let png = try captureWindowWithViewport(window, viewport: viewport, model: model)
             try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("motion-" + name + ".png"))
         }
-        document.closeMotor()
-        document.playSavedExplosion()
-        XCTAssertTrue(document.explosionPlaying)
-        document.closeExplodedEditor()
+        document.closeMotor(); document.playSavedExplosion(); XCTAssertTrue(document.explosionPlaying); document.closeExplodedEditor()
     }
 
     @MainActor func testNativeGearsResolveAndCarryFollowersThroughSaveAndUndo() async throws {
@@ -381,8 +333,7 @@ final class MotorDriveTests: XCTestCase {
         reopened.playMotor(motion)
         XCTAssertTrue(reopened.motorPlaying)
         reopened.cancelEditing()
-        XCTAssertFalse(reopened.motorPlaying)
-        XCTAssertTrue(reopened.motorPose.isEmpty)
+        XCTAssertFalse(reopened.motorPlaying); XCTAssertTrue(reopened.motorPose.isEmpty)
         XCTAssertEqual(reopened.part.package.manifest.revision, rev)
     }
 
@@ -405,8 +356,7 @@ final class MotorDriveTests: XCTestCase {
         let stale = try await original.check(at: 0, in: suppressed, using: geometry)
         XCTAssertFalse(stale.isComplete)
         let invalid = try await original.sweep(in: suppressed, using: geometry)
-        XCTAssertEqual(invalid.status, .unresolved)
-        XCTAssertEqual(invalid.probes, 0)
+        XCTAssertEqual(invalid.status, .unresolved); XCTAssertEqual(invalid.probes, 0)
         let fresh = try await drive.resolve(in: suppressed).check(at: 0, in: suppressed, using: geometry)
         XCTAssertTrue(fresh.isComplete)
     }
@@ -445,8 +395,7 @@ final class MotorDriveTests: XCTestCase {
         }
         request["maxOutsideDiameterMM"] = 30.0
         let failed = try await MacCadMCP.designPlanetary(.init(values:request))
-        XCTAssertEqual(failed["status"] as? String,"noLayout")
-        XCTAssertNil(failed["inputSteps"])
+        XCTAssertEqual(failed["status"] as? String,"noLayout"); XCTAssertNil(failed["inputSteps"])
     }
 
     @MainActor func testPlanetaryCountsPhaseSpacingAndDriveValidation() throws {
@@ -464,10 +413,8 @@ final class MotorDriveTests: XCTestCase {
                 XCTAssertEqual((candidate.ring + candidate.sun) % n, 0)
                 XCTAssertGreaterThan(2 * candidate.orbit * sin(.pi / Double(n)), Double(candidate.planet + 2) * 2)
                 for i in 0..<n {
-                    let a = Double(i) * 360 / Double(n)
-                    let phase = candidate.phase(at: a)
-                    let sun = a * Double(candidate.sun)
-                    let inner = (a + 180 - phase) * Double(candidate.planet)
+                    let a = Double(i) * 360 / Double(n), phase = candidate.phase(at: a)
+                    let sun = a * Double(candidate.sun), inner = (a + 180 - phase) * Double(candidate.planet)
                     let ring = a * Double(candidate.ring) - (candidate.planet.isMultiple(of: 2) ? 0 : 180)
                     let outer = (a - phase) * Double(candidate.planet)
                     XCTAssertEqual((sun + inner - 180).remainder(dividingBy: 360), 0, accuracy: 1e-8)
@@ -502,8 +449,7 @@ final class MotorDriveTests: XCTestCase {
 
     @MainActor func testInterferencePlacementMatchesAFullMoveWithoutChangingTheAuthoredSolid() async throws {
         let (_, plate, _) = try await makeStockHistory(size: Point2(7, 12), origin: Point2(2, 8), thickness: 3)
-        let service = geometry
-        let source = plate.scene.properties
+        let service = geometry, source = plate.scene.properties
         for angle in [0.0, 0.5, -4.7] {
             let motion = MotorDrive.Motion(pivot: SIMD3(3, 4, -8), axis: SIMD3(1, 0, 0), angle: angle,
                                            translation: SIMD3(-7, 8, 1.5), carrierPivot: nil)
@@ -516,14 +462,12 @@ final class MotorDriveTests: XCTestCase {
             XCTAssertEqual(volume, source.volume, accuracy: 1e-6)
         }
         let original = try await service.properties(of: plate.scene.solid)
-        XCTAssertEqual(original.minimum, source.minimum)
-        XCTAssertEqual(original.maximum, source.maximum)
+        XCTAssertEqual(original.minimum, source.minimum); XCTAssertEqual(original.maximum, source.maximum)
     }
 
     @MainActor func testMotionBatchesPreserveOrderAndInvalidateOnlyChangedGeometry() async throws {
         let (_, plate, _) = try await makeStockHistory(size: Point2(7, 12), origin: Point2(2, 8), thickness: 3)
-        let service = geometry
-        let source = plate.scene.solid
+        let service = geometry, source = plate.scene.solid
         func shift(_ x: Double) -> MotorDrive.Motion {
             .init(pivot: .zero, axis: SIMD3(0, 0, 1), angle: 0, translation: SIMD3(x, 0, 0), carrierPivot: nil)
         }
@@ -538,8 +482,7 @@ final class MotorDriveTests: XCTestCase {
         }
         let moved = try await service.interferencePose(plate, motion: shift(6.75))
         let mixed = try await service.overlapVolumes([pairs[17], (source, moved.solid), pairs[0]])
-        XCTAssertEqual(try mixed[0].get(), 0)
-        XCTAssertEqual(try mixed[1].get(), 9, accuracy: 1e-6)
+        XCTAssertEqual(try mixed[0].get(), 0); XCTAssertEqual(try mixed[1].get(), 9, accuracy: 1e-6)
         XCTAssertEqual(try mixed[2].get(), 234, accuracy: 1e-6)
         do {
             _ = try await service.interferencePose(plate, motion: shift(100_000))
@@ -571,15 +514,16 @@ final class MotorDriveTests: XCTestCase {
         }
     }
 
+}
+
+final class MotorDrivePartBTests: XCTestCase {
     @MainActor func testSamplerStillChecksRigidFollowersAgainstTheFrameAndRetainsFailedPairs() async throws {
         let (history, hub, _) = try await makeStockHistory(size: Point2(4, 4), origin: Point2(-2, -2), thickness: 2)
         let arm = try Feature.rectSketch(Point2(10, -2), Point2(15, 2))
         let stop = try Feature.rectSketch(Point2(-13, -1), Point2(-9, 1))
-        let follower = Feature.extrude(arm.id, distance: 2)
-        let fixed = Feature.extrude(stop.id, distance: 2)
+        let follower = Feature.extrude(arm.id, distance: 2), fixed = Feature.extrude(stop.id, distance: 2)
         try await append([arm, follower, stop, fixed], to: history)
-        let id = try bodyFor(follower.id, in: history).id
-        let obstacle = try bodyFor(fixed.id, in: history).id
+        let id = try bodyFor(follower.id, in: history).id, obstacle = try bodyFor(fixed.id, in: history).id
         let drive = MotorDrive(rpm: 1, turns: 1, stages: [
             .init(body: hub.id, kind: .motor, axis: .z, followers: [id], pivot: .zero)
         ])
@@ -599,8 +543,7 @@ final class MotorDriveTests: XCTestCase {
         fast.rpm = 3000
         let motion = try fast.resolve(in: part)
         let limited = try await motion.sweep(in: part, budget: 2, using: geometry)
-        XCTAssertEqual(limited.status, .unresolved)
-        XCTAssertNotNil(limited.diagnostic)
+        XCTAssertEqual(limited.status, .unresolved); XCTAssertNotNil(limited.diagnostic)
         let sweep = try await motion.sweep(in: part, using: geometry)
         XCTAssertEqual(sweep.status, .blocked)
         let witness = try XCTUnwrap(sweep.witness)
@@ -611,8 +554,7 @@ final class MotorDriveTests: XCTestCase {
         XCTAssertLessThanOrEqual(bracket.upperBound - bracket.lowerBound, 1e-6)
         fast.turns = 0.25
         let clear = try await fast.resolve(in: part).sweep(in: part, using: geometry)
-        XCTAssertEqual(clear.status, .clear)
-        XCTAssertNil(clear.interval)
+        XCTAssertEqual(clear.status, .clear); XCTAssertNil(clear.interval)
 
         // The end poses are both clear. A sampled drive check must identify the
         // follower, the halfway pose and the actual volume inside the fixed stop.
@@ -622,10 +564,8 @@ final class MotorDriveTests: XCTestCase {
             "bodyIDs": [id.description, obstacle.description], "samples": 5
         ]), source: source, geometry: geometry, includeSamples: false)
         let hit = try XCTUnwrap(scan["tightest"] as? MacCadMCP.Object)
-        XCTAssertEqual(scan["failedSamples"] as? Int, 1)
-        XCTAssertNil(scan["samples"])
-        XCTAssertEqual(hit["status"] as? String, "overlap")
-        XCTAssertEqual(hit["inputDegrees"] as? Double, 180)
+        XCTAssertEqual(scan["failedSamples"] as? Int, 1); XCTAssertNil(scan["samples"])
+        XCTAssertEqual(hit["status"] as? String, "overlap"); XCTAssertEqual(hit["inputDegrees"] as? Double, 180)
         XCTAssertEqual(try XCTUnwrap(hit["overlapMM3"] as? Double), 12, accuracy: 1e-6)
 
         let pair = [id.description, obstacle.description]
@@ -656,8 +596,7 @@ final class MotorDriveTests: XCTestCase {
             .init(body: hub.id, kind: .motor, axis: .z, followers: [bossID], pivot: .zero)
         ])
         let internalHit = try await conflict.resolve(in: history.current).sweep(in: history.current, using: geometry)
-        XCTAssertEqual(internalHit.status, .blocked)
-        XCTAssertEqual(internalHit.interval, 0...0)
+        XCTAssertEqual(internalHit.status, .blocked); XCTAssertEqual(internalHit.interval, 0...0)
         var repeated = try conflict.resolve(in: history.current).sampler(in: history.current)
         for fraction in [0.0, 0.32] {
             let report = try await repeated.check(at: fraction, using: geometry)
@@ -670,11 +609,9 @@ final class MotorDriveTests: XCTestCase {
         let runner = try Feature.rectSketch(Point2(0, 15), Point2(1, 16))
         let near = try Feature.rectSketch(Point2(11, 15), Point2(12, 16))
         let far = try Feature.rectSketch(Point2(25, 15), Point2(26, 16))
-        let slider = Feature.extrude(runner.id, distance: 2)
-        let stop = Feature.extrude(near.id, distance: 2)
+        let slider = Feature.extrude(runner.id, distance: 2), stop = Feature.extrude(near.id, distance: 2)
         try await append([runner, slider, far, Feature.extrude(far.id, distance: 2), near, stop], to: history)
-        let id = try bodyFor(slider.id, in: history).id
-        let obstacle = try bodyFor(stop.id, in: history).id
+        let id = try bodyFor(slider.id, in: history).id, obstacle = try bodyFor(stop.id, in: history).id
         let track = MotorDrive.Track(keys: [.init(fraction: 0, value: 0), .init(fraction: 0.5, value: 32),
                                             .init(fraction: 1, value: 0)], cycles: 8, curve: .linear)
         let drive = MotorDrive(rpm: 60, turns: 1, stages: [
@@ -688,8 +625,7 @@ final class MotorDriveTests: XCTestCase {
             XCTAssertEqual(Set([hit.first, hit.second]), [id, obstacle])
             let bracket = try XCTUnwrap(sweep.interval)
             XCTAssertTrue(bracket.contains((10 - gap) / 512))
-            XCTAssertLessThanOrEqual(bracket.upperBound - bracket.lowerBound, 1e-6)
-            XCTAssertNil(sweep.diagnostic)
+            XCTAssertLessThanOrEqual(bracket.upperBound - bracket.lowerBound, 1e-6); XCTAssertNil(sweep.diagnostic)
         }
     }
 
@@ -713,8 +649,7 @@ final class MotorDriveTests: XCTestCase {
         let feed = try drive.resolve(in: part)
         for fraction in [0.0, 0.5, 1.0] {
             let result = try await feed.check(at: fraction, in: part, using: geometry)
-            XCTAssertTrue(result.isComplete)
-            XCTAssertEqual(result.overlaps.isEmpty, fraction != 0.5)
+            XCTAssertTrue(result.isComplete); XCTAssertEqual(result.overlaps.isEmpty, fraction != 0.5)
         }
         drive.stages[0].followers = [slider.id]
         XCTAssertThrowsError(try drive.resolve(in: part))
@@ -730,15 +665,12 @@ final class MotorDriveTests: XCTestCase {
         let doc = try makeDocument()
         defer { doc.cancelOperations() }
         await doc.openTemplate(.parametricBox).value
-        let originalCamera = doc.camera
-        let sweep = try MotionMovie(document: doc, mode: .cutaway, seconds: 0.5, fps: 12)
-        XCTAssertNil(sweep.sweepPlane(0))
-        XCTAssertNotNil(sweep.sweepPlane(0.5))
+        let originalCamera = doc.camera, sweep = try MotionMovie(document: doc, mode: .cutaway, seconds: 0.5, fps: 12)
+        XCTAssertNil(sweep.sweepPlane(0)); XCTAssertNotNil(sweep.sweepPlane(0.5))
         XCTAssertNil(sweep.sweepPlane(1))
         let cut = try await sweep.image(at: 3)
         XCTAssertEqual(cut.width, 1920)
-        let originalPresets = doc.viewportAppearancePresets
-        let shell = try XCTUnwrap(doc.visibleGeometry.first?.id)
+        let originalPresets = doc.viewportAppearancePresets, shell = try XCTUnwrap(doc.visibleGeometry.first?.id)
         let ghost = try MotionMovie(document: doc, mode: .cinematicCutaway, seconds: 0.5, fps: 12, ghostBodyIDs: [shell])
         XCTAssertNotNil(ghost.sweepPlane(0.5))
         _ = try await ghost.image(at: 3)
@@ -752,34 +684,27 @@ final class MotorDriveTests: XCTestCase {
         _ = try await orbit.image(at: 2)
         XCTAssertEqual(originalCamera,doc.camera)
         let movie = try MotionMovie(document: doc, mode: .turntable, seconds: 0.5, fps: 12)
-        let url = try temporaryFolder().appendingPathComponent("Orbit.mp4")
-        let original = doc.camera
+        let url = try temporaryFolder().appendingPathComponent("Orbit.mp4"), original = doc.camera
         try await doc.writeMovie(movie, to: url, overwrite: false, ticket: .init())
-        let asset = AVURLAsset(url: url)
-        let tracks = try await asset.loadTracks(withMediaType: .video)
-        let track = try XCTUnwrap(tracks.first)
-        let size = try await track.load(.naturalSize)
+        let asset = AVURLAsset(url: url), tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first), size = try await track.load(.naturalSize)
         let duration = try await asset.load(.duration)
         XCTAssertEqual(size, CGSize(width: 1920, height: 1080))
-        XCTAssertEqual(duration.seconds, 0.5, accuracy: 0.001)
-        XCTAssertEqual(doc.camera, original)
-        let previous = try Data(contentsOf: url)
-        let ticket = ShopDrawingExportTicket()
+        XCTAssertEqual(duration.seconds, 0.5, accuracy: 0.001); XCTAssertEqual(doc.camera, original)
+        let previous = try Data(contentsOf: url), ticket = ShopDrawingExportTicket()
         ticket.stop(.canceled)
         do {
             try await doc.writeMovie(movie, to: url, overwrite: true, ticket: ticket)
             XCTFail("Expected cancellation")
         } catch ShopDrawingExportTicket.Interruption.canceled {}
-        XCTAssertEqual(try Data(contentsOf: url), previous)
-        XCTAssertFalse(doc.isExporting)
+        XCTAssertEqual(try Data(contentsOf: url), previous); XCTAssertFalse(doc.isExporting)
     }
 }
 
-extension MotorDriveTests {
+extension MotorDrivePartBTests {
     func testSuspensionClosesBothWheelLoopsAndMovesBoundSolids() throws {
         var study = SuspensionStudy()
-        let h = study.points
-        let ids = [CADID(),CADID(),CADID()]
+        let h = study.points, ids = [CADID(),CADID(),CADID()]
         study.bindings = [.init(side:1,member:.tieRod,bodies:[ids[0]]),
                           .init(side:-1,member:.upright,bodies:[ids[1]]),
                           .init(side:-1,member:.rocker,bodies:[ids[2]])]
@@ -790,8 +715,7 @@ extension MotorDriveTests {
             XCTAssertEqual(simd_distance(sample.lowerBall,sample.upperBall),simd_distance(h.lowerBall,h.upperBall),accuracy:1e-7)
             XCTAssertEqual(simd_distance(sample.pushrodFoot,sample.rockerInput),simd_distance(h.pushrodFoot,h.rockerInput),accuracy:1e-7)
             XCTAssertEqual(simd_distance(sample.rack,sample.steeringArm),simd_distance(h.rack,h.steeringArm),accuracy:1e-7)
-            XCTAssertEqual(sample.rack.x,h.rack.x*side+20,accuracy:1e-9)
-            XCTAssertGreaterThan(sample.dampingN,0)
+            XCTAssertEqual(sample.rack.x,h.rack.x*side+20,accuracy:1e-9); XCTAssertGreaterThan(sample.dampingN,0)
         }
         let sign = SIMD3<Double>(-1,1,1)
         for (i,start,end) in [(0,h.steeringArm,pose.positive.steeringArm),
@@ -812,11 +736,9 @@ extension MotorDriveTests {
         XCTAssertEqual(baseline.minimumGap,402.5,accuracy:1e-7)
         XCTAssertEqual(baseline.positive.toeDegrees,0,accuracy:1e-7)
         let sweep = try study.sweep()
-        XCTAssertEqual(sweep.count,41)
-        XCTAssertEqual(sweep.last?.positive.camberDegrees ?? 0,-0.52586,accuracy:1e-4)
+        XCTAssertEqual(sweep.count,41); XCTAssertEqual(sweep.last?.positive.camberDegrees ?? 0,-0.52586,accuracy:1e-4)
         let candidate = try study.optimize()
-        XCTAssertEqual(candidate.evaluated,49)
-        XCTAssertEqual(candidate.best.count,5)
+        XCTAssertEqual(candidate.evaluated,49); XCTAssertEqual(candidate.best.count,5)
         XCTAssertLessThan(try XCTUnwrap(candidate.best.first).peakToeChangeDegrees,try XCTUnwrap(candidate.baseline).peakToeChangeDegrees)
         study.setup.obstacleCenter = [645,0,360]
         study.setup.obstacleRadius = 4
@@ -827,14 +749,13 @@ extension MotorDriveTests {
         XCTAssertEqual(mirrored.positive.tireGapMM, -1.5, accuracy: 1e-7)
         XCTAssertEqual(mirrored.negative.tireGapMM, -1.5, accuracy: 1e-7)
         XCTAssertEqual(try study.optimize().clearanceRejected, 49)
-        XCTAssertThrowsError(try study.optimize(divisions:4097))
-        XCTAssertThrowsError(try study.pose(positive:500))
+        XCTAssertThrowsError(try study.optimize(divisions:4097)); XCTAssertThrowsError(try study.pose(positive:500))
         study.points.upperRear = study.points.upperFront
         XCTAssertThrowsError(try study.validate())
     }
 }
 
-extension MotorDriveTests {
+extension MotorDrivePartBTests {
     @MainActor func testSuspensionPreviewPairAndSaveRoundTrip() async throws {
         let doc = try makeDocument()
         defer { doc.cancelOperations() }
@@ -848,14 +769,12 @@ extension MotorDriveTests {
             args["revision"] = doc.part.package.manifest.revision
             return try await mcp.suspension(.init(values:args),in:doc)
         }
-        let saved = SuspensionStudy.Binding(side:1,member:.rack,bodies:[ids[0]])
-        let binding = try mcp.json([saved])
+        let saved = SuspensionStudy.Binding(side:1,member:.rack,bodies:[ids[0]]), binding = try mcp.json([saved])
         _ = try await call("save",["bindings":binding,"preview":true])
         XCTAssertNil(doc.part.package.manifest.suspension)
         _ = try await call("save",["bindings":binding])
         XCTAssertEqual(doc.part.package.manifest.suspension?.bindings,[saved])
-        let before = doc.part.package.manifest.revision
-        let pair = ids.map(\.description)
+        let before = doc.part.package.manifest.revision, pair = ids.map(\.description)
         let result = try await call("sweep",["pair":pair,"count":3,"rack":1.5])
         let exact = try XCTUnwrap(result["pairClearance"] as? MacCadMCP.Object)
         let geometry = try XCTUnwrap(result["axleGeometry"] as? [MacCadMCP.Object])
@@ -881,17 +800,14 @@ extension MotorDriveTests {
         XCTAssertEqual(ranked.compactMap { $0["name"] as? String }, ["Reduced toe", "Baseline", "Collapsed arm"])
         XCTAssertEqual(try XCTUnwrap(ranked.first?["score"] as? Double), 0.68677, accuracy: 0.0001)
         for row in ranked.dropFirst() {
-            XCTAssertNil(row["score"])
-            XCTAssertFalse(try XCTUnwrap(row["violations"] as? [String]).isEmpty)
+            XCTAssertNil(row["score"]); XCTAssertFalse(try XCTUnwrap(row["violations"] as? [String]).isEmpty)
         }
         _ = try await call("show",["rack":1.5,"trails":false])
-        XCTAssertFalse(doc.suspensionShowsTrails)
-        XCTAssertEqual(doc.viewportMotion[ids[0]]?.translation.x,1.5)
+        XCTAssertFalse(doc.suspensionShowsTrails); XCTAssertEqual(doc.viewportMotion[ids[0]]?.translation.x,1.5)
         _ = try await call("show",["rack":2.5])
         XCTAssertEqual(doc.viewportMotion[ids[0]]?.translation.x,2.5)
         _ = try await call("close")
-        XCTAssertEqual(before,doc.part.package.manifest.revision)
-        XCTAssertTrue(doc.suspensionPose.isEmpty)
+        XCTAssertEqual(before,doc.part.package.manifest.revision); XCTAssertTrue(doc.suspensionPose.isEmpty)
         _ = try await call("save",["points":["rack":[196,117,310]]])
         XCTAssertEqual(try doc.part.package.manifest.suspension?.pose().motion[ids[0]]?.translation,[0,-15,-5])
         let (restored,_) = try await saveAndReopenDocument(doc,named:"Suspension.maccad")
@@ -904,7 +820,7 @@ extension MotorDriveTests {
     }
 }
 
-extension MotorDriveTests {
+extension MotorDrivePartBTests {
     func testSuspensionWheelDragFollowsVerticalRailWithoutMovingOppositeCorner() throws {
         let size = CGSize(width:640,height:360)
         var camera = Camera()
@@ -916,14 +832,12 @@ extension MotorDriveTests {
         let input = SuspensionControls(positive:8,negative:-2,rack:4,playing:true)
         let drag = try XCTUnwrap(SuspensionWheelDrag(controls:input,side:-1,origin:.zero,cursor:try point(0),camera:camera,size:size))
         let end = drag.update(at:try point(10))
-        XCTAssertEqual(end.negative,8,accuracy:1e-6)
-        XCTAssertEqual(end.positive,8)
-        XCTAssertEqual(end.rack,4)
-        XCTAssertFalse(end.playing)
+        XCTAssertEqual(end.negative,8,accuracy:1e-6); XCTAssertEqual(end.positive,8)
+        XCTAssertEqual(end.rack,4); XCTAssertFalse(end.playing)
     }
 }
 
-extension MotorDriveTests {
+extension MotorDrivePartBTests {
     func testSuspensionPicksThePosedSolidForTheNextDrag() async throws {
         let shape = try await boxPlate(from:Point2(9,-1),to:Point2(11,1),start:-1,thickness:2)
         let size = CGSize(width:600,height:400), camera = Camera()
@@ -937,7 +851,7 @@ extension MotorDriveTests {
     }
 }
 
-extension MotorDriveTests {
+extension MotorDrivePartBTests {
     func testBatchedSweepMatchesIndependentCornerSolutionsAtSteeringAndCenter() throws {
         var study = SuspensionStudy()
         study.setup.obstacleCenter = [610, 180, 350]
@@ -952,29 +866,25 @@ extension MotorDriveTests {
                 XCTAssertEqual(try encoder.encode(sample.negative), try encoder.encode(reference.negative))
             }
         }
-        let search = try study.optimize(count: 6, divisions: 3)
-        let baseline = try XCTUnwrap(search.baseline)
+        let search = try study.optimize(count: 6, divisions: 3), baseline = try XCTUnwrap(search.baseline)
         let samples = try study.sweep(travel: 25, count: 6)
-        XCTAssertEqual(baseline.peakToeChangeDegrees,
-                       samples.map { abs($0.positive.toeDegrees) }.max() ?? 0, accuracy: 1e-8)
+        XCTAssertEqual(baseline.peakToeChangeDegrees, samples.map { abs($0.positive.toeDegrees) }.max() ?? 0, accuracy: 1e-8)
     }
 }
 
-extension MotorDriveTests {
+extension MotorDrivePartBTests {
     func testSuspensionProjectedGeometryAndWheelRates() throws {
         var study = SuspensionStudy()
         let straight = try study.pose()
         let c = straight.positive
         // Intersect the two front-view arm lines and continue from the contact
         // patch at (800, 0) to determine height on the car's centerline.
-        let lower = -10.0 / 465, upper = 35.0 / 410
-        let x = (470 - upper * 240 - 220 + lower * 215) / (lower - upper)
+        let lower = -10.0 / 465, upper = 35.0 / 410, x = (470 - upper * 240 - 220 + lower * 215) / (lower - upper)
         let z = 220 + lower * (x - 215)
         XCTAssertEqual(try XCTUnwrap(straight.geometry.rollHeightMM), 800*z/(800-x), accuracy: 1e-6)
         XCTAssertEqual(try XCTUnwrap(straight.geometry.rollCenter).x, 0, accuracy: 1e-6)
         XCTAssertEqual(try XCTUnwrap(straight.geometry.positiveAntiDivePercent), 0, accuracy: 1e-7)
-        let a = try study.pose(positive:0.01).positive
-        let b = try study.pose(positive:-0.01).positive
+        let a = try study.pose(positive:0.01).positive, b = try study.pose(positive:-0.01).positive
         XCTAssertEqual(c.camberGainDegreesPerMM, (a.camberDegrees-b.camberDegrees)/0.02, accuracy: 1e-6)
         XCTAssertEqual(c.wheelRateNPerMM, c.motionRatio*(a.springN-b.springN)/0.02, accuracy: 0.001)
         study.setup.preloadN = 0
@@ -990,7 +900,7 @@ extension MotorDriveTests {
     }
 }
 
-extension MotorDriveTests {
+extension MotorDrivePartBTests {
     func testContinuousSuspensionFindsOverlapBetweenThreeClearKeys() async throws {
         let service = geometry
         let wheel = try await boxPlate(from:Point2(799,-1),to:Point2(801,1),start:359,thickness:2,geometry:service)
@@ -1005,15 +915,12 @@ extension MotorDriveTests {
         let report = try await study.continuousClearance(between:wheel,and:stop,using:service,count:3)
         XCTAssertEqual(report.status,.contact)
         let hit = try XCTUnwrap(report.hit)
-        XCTAssertGreaterThan(hit.overlapMM3,0)
-        XCTAssertEqual(hit.positiveMM,10,accuracy:0.02)
+        XCTAssertGreaterThan(hit.overlapMM3,0); XCTAssertEqual(hit.positiveMM,10,accuracy:0.02)
         XCTAssertLessThan(try XCTUnwrap(report.clearThroughMM),hit.travelMM)
         let limited = try await study.continuousClearance(between:wheel,and:stop,using:service,count:3,budget:3)
-        XCTAssertEqual(limited.status,.unresolved)
-        XCTAssertEqual(limited.probes,3)
+        XCTAssertEqual(limited.status,.unresolved); XCTAssertEqual(limited.probes,3)
         let far = try await boxPlate(from:Point2(835,-1),to:Point2(837,1),start:371,thickness:2,geometry:service)
         let clear = try await study.continuousClearance(between:wheel,and:far,using:service,count:3,clearanceMM:2)
-        XCTAssertEqual(clear.status,.clear)
-        XCTAssertEqual(clear.clearThroughMM,25)
+        XCTAssertEqual(clear.status,.clear); XCTAssertEqual(clear.clearThroughMM,25)
     }
 }

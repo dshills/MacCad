@@ -15,10 +15,8 @@ final class ScopedProfileCutDraftTests: XCTestCase {
 
         let feature = try draft.feature(unit: .mm)
         guard case .extrude(let extrusion) = feature.parameters else { return XCTFail("Expected a profile cut.") }
-        XCTAssertTrue(extrusion.multipleTargets)
-        XCTAssertEqual(extrusion.mode, .cut)
-        XCTAssertEqual(extrusion.direction, .reverse)
-        XCTAssertEqual(extrusion.extent, .distance)
+        XCTAssertTrue(extrusion.multipleTargets); XCTAssertEqual(extrusion.mode, .cut)
+        XCTAssertEqual(extrusion.direction, .reverse); XCTAssertEqual(extrusion.extent, .distance)
         XCTAssertEqual(extrusion.distance, 6)
         XCTAssertEqual(feature.inputs, [.profile(sketch), .target(rear), .target(front)])
         XCTAssertEqual(feature.expressions, [.init(field: .amount, formula: formula)])
@@ -26,8 +24,7 @@ final class ScopedProfileCutDraftTests: XCTestCase {
 
         var reopened = ModelCommand(kind: .cut, profile: sketch, target: rear, amount: "6")
         reopened.loadProfileCutScope(feature)
-        XCTAssertTrue(reopened.isScopedProfileCut)
-        XCTAssertEqual(reopened.profileCutTargets, [rear, front])
+        XCTAssertTrue(reopened.isScopedProfileCut); XCTAssertEqual(reopened.profileCutTargets, [rear, front])
     }
 
     func testThroughAllRequiresDistinctTargetsAndLegacyModesUseSingleSelection() throws {
@@ -48,14 +45,12 @@ final class ScopedProfileCutDraftTests: XCTestCase {
         draft.profileCutTargets = [first, second]
         let cut = try draft.feature(unit: .mm)
         guard case .extrude(let extrusion) = cut.parameters else { return XCTFail("Expected a profile cut.") }
-        XCTAssertEqual(extrusion.extent, .throughAll)
-        XCTAssertEqual(extrusion.direction, .symmetric)
+        XCTAssertEqual(extrusion.extent, .throughAll); XCTAssertEqual(extrusion.direction, .symmetric)
         XCTAssertTrue(extrusion.multipleTargets)
 
         draft.patternKind = .rectangular
         guard case .extrude(let patterned) = try draft.feature(unit: .mm).parameters else { return XCTFail("Expected a patterned cut.") }
-        XCTAssertNotNil(patterned.pattern)
-        XCTAssertTrue(patterned.multipleTargets)
+        XCTAssertNotNil(patterned.pattern); XCTAssertTrue(patterned.multipleTargets)
         draft.patternKind = .none
         draft.extent = .toFace
         XCTAssertThrowsError(try draft.feature(unit: .mm))
@@ -63,10 +58,8 @@ final class ScopedProfileCutDraftTests: XCTestCase {
         draft.mode = .join
         let joined = try draft.feature(unit: .mm)
         guard case .extrude(let join) = joined.parameters else { return XCTFail("Expected an extrusion.") }
-        XCTAssertEqual(join.mode, .join)
-        XCTAssertFalse(join.multipleTargets)
-        XCTAssertEqual(joined.inputs, [.profile(sketch), .target(first)])
-        XCTAssertTrue(draft.accepts(.target))
+        XCTAssertEqual(join.mode, .join); XCTAssertFalse(join.multipleTargets)
+        XCTAssertEqual(joined.inputs, [.profile(sketch), .target(first)]); XCTAssertTrue(draft.accepts(.target))
 
         draft.mode = .cut
         draft.usesMultipleCutTargets = false
@@ -82,17 +75,13 @@ final class ScopedProfileCutDraftTests: XCTestCase {
         let formula = try ParameterFormula("cutter_depth", unit: .mm)
         draft = draft.usingParameters(["cutter_depth": .init(kind: .length, value: 7)],
                                       expressions: [.init(field: .amount, formula: formula)])
-        XCTAssertTrue(draft.canCaptureProfileCutTargets)
-        XCTAssertThrowsError(try draft.feature(unit: .mm))
+        XCTAssertTrue(draft.canCaptureProfileCutTargets); XCTAssertThrowsError(try draft.feature(unit: .mm))
         let single = try draft.profileCutCaptureFeature(unit: .mm)
         guard case .extrude(let extrusion) = single.parameters else { return XCTFail("Expected an Extrude Cut tool.") }
-        XCTAssertEqual(single.inputs, [.profile(sketch)])
-        XCTAssertTrue(single.outputs.isEmpty)
+        XCTAssertEqual(single.inputs, [.profile(sketch)]); XCTAssertTrue(single.outputs.isEmpty)
         XCTAssertEqual(single.expressions, [.init(field: .amount, formula: formula)])
-        XCTAssertEqual(extrusion.mode, .cut)
-        XCTAssertEqual(extrusion.direction, .reverse)
-        XCTAssertEqual(extrusion.distance, 7)
-        XCTAssertNotNil(extrusion.pattern)
+        XCTAssertEqual(extrusion.mode, .cut); XCTAssertEqual(extrusion.direction, .reverse)
+        XCTAssertEqual(extrusion.distance, 7); XCTAssertNotNil(extrusion.pattern)
         XCTAssertFalse(extrusion.multipleTargets)
 
         draft.usesMultipleCutTargets = true
@@ -114,29 +103,24 @@ final class ScopedProfileCutDraftTests: XCTestCase {
         draft.patternKind = .rectangular
         XCTAssertFalse(draft.canCaptureProfileCutTargets)
         draft.revolveAxisEdge = .init(body: axisBody, key: axisKey)
-        XCTAssertTrue(draft.isScopedProfileCut)
-        XCTAssertTrue(draft.supportsProfilePattern)
+        XCTAssertTrue(draft.isScopedProfileCut); XCTAssertTrue(draft.supportsProfilePattern)
         XCTAssertTrue(draft.canCaptureProfileCutTargets)
 
         let cut = try draft.feature(unit: .mm)
         guard case .revolve(let revolution) = cut.parameters else { return XCTFail("Expected a Revolve Cut.") }
         XCTAssertEqual(cut.inputs, [.profile(profile), .target(second), .target(first), .edge(axisBody, axisKey)])
-        XCTAssertEqual(cut.profileCutTargets, [second, first])
-        XCTAssertTrue(revolution.multipleTargets)
-        XCTAssertEqual(revolution.angle, -.pi / 2, accuracy: 1e-12)
-        XCTAssertNotNil(revolution.pattern)
+        XCTAssertEqual(cut.profileCutTargets, [second, first]); XCTAssertTrue(revolution.multipleTargets)
+        XCTAssertEqual(revolution.angle, -.pi / 2, accuracy: 1e-12); XCTAssertNotNil(revolution.pattern)
         let capture = try draft.profileCutCaptureFeature(unit: .mm)
         guard case .revolve(let cutter) = capture.parameters else { return XCTFail("Expected a Revolve Cut tool.") }
         XCTAssertEqual(capture.inputs, [.profile(profile), .edge(axisBody, axisKey)])
-        XCTAssertFalse(cutter.multipleTargets)
-        XCTAssertEqual(cutter.pattern, revolution.pattern)
+        XCTAssertFalse(cutter.multipleTargets); XCTAssertEqual(cutter.pattern, revolution.pattern)
         XCTAssertTrue(capture.outputs.isEmpty)
 
         var reopened = ModelCommand(kind: .revolve, profile: profile, target: second, amount: "-90")
         reopened.mode = .cut
         reopened.loadProfileCutScope(cut)
-        XCTAssertTrue(reopened.isScopedProfileCut)
-        XCTAssertEqual(reopened.profileCutTargets, [second, first])
+        XCTAssertTrue(reopened.isScopedProfileCut); XCTAssertEqual(reopened.profileCutTargets, [second, first])
         draft.mode = .join
         XCTAssertFalse(draft.canCaptureProfileCutTargets)
         let joined = try draft.feature(unit: .mm)

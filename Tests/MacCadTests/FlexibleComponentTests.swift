@@ -37,8 +37,7 @@ final class FlexibleComponentTests: XCTestCase {
         let empty = try await frame()
         renderer.flexibleScene = FlexibleScene(items: panels)
         let initial = try await frame()
-        XCTAssertEqual(renderer.gpuMembraneCount, 56)
-        XCTAssertFalse(initial == empty)
+        XCTAssertEqual(renderer.gpuMembraneCount, 56); XCTAssertFalse(initial == empty)
         renderer.setBodyOffsets([[0,0,5]])
         let moved = try await frame()
         XCTAssertFalse(initial == moved)
@@ -56,14 +55,11 @@ final class FlexibleComponentTests: XCTestCase {
         rope.restMM = 110; rope.rateNPerMM = 3
         let free = try rope.evaluate()
         let path = zip(free.path, free.path.dropFirst()).reduce(0.0) { $0 + simd_distance($1.0, $1.1) }
-        XCTAssertEqual(path, 110, accuracy: 1e-7)
-        XCTAssertLessThan(free.path[12].z, 0)
-        XCTAssertEqual(free.report.slackMM, 10)
-        XCTAssertEqual(free.report.forceN, 0)
+        XCTAssertEqual(path, 110, accuracy: 1e-7); XCTAssertLessThan(free.path[12].z, 0)
+        XCTAssertEqual(free.report.slackMM, 10); XCTAssertEqual(free.report.forceN, 0)
         let pose = AssemblyRigidPose(rotation: simd_quatd(angle: .pi / 2, axis: [0,0,1]), translation: [0,20,0])
         let taut = try rope.evaluate(placements: [support: pose])
-        XCTAssertEqual(taut.path.count, 2)
-        XCTAssertEqual(try XCTUnwrap(taut.report.forceN), 30, accuracy: 1e-7)
+        XCTAssertEqual(taut.path.count, 2); XCTAssertEqual(try XCTUnwrap(taut.report.forceN), 30, accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(taut.report.energyJ), 0.15, accuracy: 1e-7)
         XCTAssertThrowsError(try Flex.validate([rope], bodies: []))
     }
@@ -72,8 +68,7 @@ final class FlexibleComponentTests: XCTestCase {
         var belt = Flex(name: "Belt", kind: .belt, anchors: [
             .init(point: .zero, pulleyMM: 10), .init(point: [100,0,0], pulleyMM: 20)
         ])
-        let expected = 2 * sqrt(9900.0) + 30 * Double.pi + 20 * asin(0.1)
-        let shape = try belt.evaluate()
+        let expected = 2 * sqrt(9900.0) + 30 * Double.pi + 20 * asin(0.1), shape = try belt.evaluate()
         XCTAssertEqual(try XCTUnwrap(shape.report.lengthMM), expected, accuracy: 1e-8)
         XCTAssertEqual(try XCTUnwrap(shape.report.wrapsDegrees).reduce(0,+), 360, accuracy: 1e-7)
         XCTAssertLessThan(simd_distance(try XCTUnwrap(shape.path.first), try XCTUnwrap(shape.path.last)), 1e-9)

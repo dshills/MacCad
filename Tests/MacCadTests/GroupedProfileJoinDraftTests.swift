@@ -14,8 +14,7 @@ final class GroupedProfileJoinDraftTests: XCTestCase {
         XCTAssertEqual(try draft.feature(unit: .mm).profileCutTargets, [first, second])
 
         draft.mode = .join
-        XCTAssertFalse(draft.isScopedProfileOperation)
-        XCTAssertTrue(draft.accepts(.target))
+        XCTAssertFalse(draft.isScopedProfileOperation); XCTAssertTrue(draft.accepts(.target))
         let singleJoin = try draft.feature(unit: .mm)
         XCTAssertFalse(singleJoin.isScopedProfileJoin)
         XCTAssertEqual(singleJoin.inputs, [.profile(profile), .target(single)])
@@ -25,12 +24,10 @@ final class GroupedProfileJoinDraftTests: XCTestCase {
         draft.patternKind = .rectangular
         let grouped = try draft.feature(unit: .mm)
         guard case .extrude(let extrusion) = grouped.parameters else { return XCTFail("Expected an Extrude Join.") }
-        XCTAssertEqual(extrusion.mode, .join)
-        XCTAssertTrue(extrusion.multipleTargets)
+        XCTAssertEqual(extrusion.mode, .join); XCTAssertTrue(extrusion.multipleTargets)
         XCTAssertNotNil(extrusion.pattern)
         XCTAssertEqual(grouped.inputs, [.profile(profile), .target(third), .target(first), .target(second)])
-        XCTAssertEqual(draft.profileOperationTargets, [third, first, second])
-        XCTAssertFalse(draft.accepts(.target))
+        XCTAssertEqual(draft.profileOperationTargets, [third, first, second]); XCTAssertFalse(draft.accepts(.target))
 
         draft.mode = .cut
         XCTAssertEqual(try draft.feature(unit: .mm).profileCutTargets, [first, second])
@@ -49,13 +46,11 @@ final class GroupedProfileJoinDraftTests: XCTestCase {
         draft.patternKind = .circular
         draft = draft.usingParameters(["join_sweep": .init(kind: .angle, value: .pi / 2)],
                                       expressions: [.init(field: .amount, formula: angle)])
-        XCTAssertTrue(draft.canCaptureProfileJoinTargets)
-        XCTAssertFalse(draft.canCaptureProfileCutTargets)
+        XCTAssertTrue(draft.canCaptureProfileJoinTargets); XCTAssertFalse(draft.canCaptureProfileCutTargets)
         XCTAssertThrowsError(try draft.feature(unit: .mm))
         let probe = try draft.profileJoinCaptureFeature(unit: .mm)
         guard case .revolve(let cutter) = probe.parameters else { return XCTFail("Expected a Revolve Join tool.") }
-        XCTAssertEqual(cutter.mode, .join)
-        XCTAssertNotNil(cutter.pattern)
+        XCTAssertEqual(cutter.mode, .join); XCTAssertNotNil(cutter.pattern)
         XCTAssertFalse(cutter.multipleTargets)
         XCTAssertEqual(probe.inputs, [.profile(profile), .edge(owner, axisKey)])
         XCTAssertEqual(probe.expressions, [.init(field: .amount, formula: angle)])
@@ -67,8 +62,7 @@ final class GroupedProfileJoinDraftTests: XCTestCase {
         var reopened = ModelCommand(kind: .revolve, profile: profile, target: primary, amount: "90")
         reopened.mode = .join
         reopened.loadProfileJoinScope(grouped)
-        XCTAssertEqual(reopened.profileJoinTargets, [primary, secondary])
-        XCTAssertTrue(reopened.isScopedProfileJoin)
+        XCTAssertEqual(reopened.profileJoinTargets, [primary, secondary]); XCTAssertTrue(reopened.isScopedProfileJoin)
     }
 
     func testGroupedExtrudeRejectsRepeatedOrToFaceStock() throws {

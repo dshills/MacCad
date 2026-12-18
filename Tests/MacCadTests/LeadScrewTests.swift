@@ -7,8 +7,7 @@ import XCTest
 
 final class LeadScrewTests: XCTestCase {
     @MainActor func testFourStartTrapezoidalPairHasSeparateNativeSolidsAndOpenReliefs() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let shaftParameters = try LeadScrewParameters(family: .trapezoidal, nominalDiameter: 8, pitch: 2,
                                                       starts: 4, hand: .right, length: 18)
         let nutParameters = try MatchingNutParameters(length: 10, radialClearance: 0.1)
@@ -26,40 +25,32 @@ final class LeadScrewTests: XCTestCase {
             XCTFail("A cached nut must not bypass validation of a different shaft.")
         } catch is GeometryFailure {}
 
-        XCTAssertEqual(shaftParameters.lead, 8, accuracy: 1e-12)
-        XCTAssertEqual(history.current.bodies.count, 2)
+        XCTAssertEqual(shaftParameters.lead, 8, accuracy: 1e-12); XCTAssertEqual(history.current.bodies.count, 2)
         XCTAssertEqual(history.current.active[pair.screw.id], pair.screw.version)
         XCTAssertEqual(history.current.active[pair.nut.id], pair.nut.version)
         XCTAssertNil(history.current.consumer(of: pair.screw.version))
         let shaft = pair.screw.scene.properties, nut = pair.nut.scene.properties
-        XCTAssertEqual(shaft.solidCount, 1)
-        XCTAssertGreaterThan(shaft.volume, .pi * 3 * 3 * 18)
+        XCTAssertEqual(shaft.solidCount, 1); XCTAssertGreaterThan(shaft.volume, .pi * 3 * 3 * 18)
         XCTAssertLessThan(shaft.volume, .pi * 4 * 4 * 18)
         assertBounds(shaft, min: SIMD3(-4, -4, 0), max: SIMD3(4, 4, 18), accuracy: 1e-5)
-        XCTAssertEqual(nut.solidCount, 1)
-        XCTAssertGreaterThan(nut.volume, 0)
-        XCTAssertLessThan(nut.volume, .pi * 6 * 6 * 10)
-        XCTAssertGreaterThan(nut.minimum.x, shaft.maximum.x)
-        XCTAssertEqual(nut.minimum.z, 0, accuracy: 1e-5)
-        XCTAssertEqual(nut.maximum.z, 10, accuracy: 1e-5)
+        XCTAssertEqual(nut.solidCount, 1); XCTAssertGreaterThan(nut.volume, 0)
+        XCTAssertLessThan(nut.volume, .pi * 6 * 6 * 10); XCTAssertGreaterThan(nut.minimum.x, shaft.maximum.x)
+        XCTAssertEqual(nut.minimum.z, 0, accuracy: 1e-5); XCTAssertEqual(nut.maximum.z, 10, accuracy: 1e-5)
         let common = try await service.overlapVolume(between: pair.screw.scene.solid, and: pair.nut.scene.solid)
         XCTAssertEqual(common, 0)
 
         let center = (nut.minimum + nut.maximum) / 2
         for (normal, z) in [(SIMD3<Double>(0, 0, -1), 0.0), (SIMD3<Double>(0, 0, 1), 10.0)] {
             let face = try await pair.nut.planarFace(normal: normal, offset: normal.z * z, geometry: service, accuracy: 1e-6)
-            let hole = SIMD3(center.x, center.y, z)
-            let stock = SIMD3(nut.maximum.x - 0.25, center.y, z)
+            let hole = SIMD3(center.x, center.y, z), stock = SIMD3(nut.maximum.x - 0.25, center.y, z)
             let containsHole = try await service.contains(hole, onPlanarFace: face, of: pair.nut.scene.solid)
             let containsStock = try await service.contains(stock, onPlanarFace: face, of: pair.nut.scene.solid)
-            XCTAssertFalse(containsHole)
-            XCTAssertTrue(containsStock)
+            XCTAssertFalse(containsHole); XCTAssertTrue(containsStock)
         }
     }
 
     @MainActor func testLinkedLeftHandedAcmePairRebuildsAndKeepsFeatureBodyAndEndFaceIdentities() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         func definitions(diameter: String, nutLength: String, clearance: String) throws -> [DocumentParameter] {
             try [lengthParameter("shaft_diameter", diameter), lengthParameter("nut_length", nutLength),
                  lengthParameter("nut_clearance", clearance),
@@ -83,8 +74,7 @@ final class LeadScrewTests: XCTestCase {
                                 in: history, checkDownstream: true)
         let newScrew = try bodyFor(pair.screw.version.featureId, in: history)
         let newNut = try bodyFor(pair.nut.version.featureId, in: history)
-        XCTAssertEqual(newScrew.version, pair.screw.version)
-        XCTAssertEqual(newNut.version, pair.nut.version)
+        XCTAssertEqual(newScrew.version, pair.screw.version); XCTAssertEqual(newNut.version, pair.nut.version)
         XCTAssertEqual(history.current.package.manifest.features.map(\.outputs), initial.package.manifest.features.map(\.outputs))
         XCTAssertEqual(history.current.package.manifest.features.last?.inputs, [.target(pair.screw.version)])
         XCTAssertGreaterThan(newScrew.scene.properties.volume, pair.screw.scene.properties.volume)
@@ -100,10 +90,8 @@ final class LeadScrewTests: XCTestCase {
         guard case .leadScrew(let editedScrew)? = history.current.package.manifest.features.first?.parameters else {
             return XCTFail("The shaft is missing its editable lead-screw parameters.")
         }
-        XCTAssertEqual(editedScrew.family, .acme)
-        XCTAssertEqual(editedScrew.hand, .left)
-        XCTAssertEqual(editedScrew.starts, 2)
-        XCTAssertEqual(editedScrew.nominalDiameter, 8.5, accuracy: 1e-12)
+        XCTAssertEqual(editedScrew.family, .acme); XCTAssertEqual(editedScrew.hand, .left)
+        XCTAssertEqual(editedScrew.starts, 2); XCTAssertEqual(editedScrew.nominalDiameter, 8.5, accuracy: 1e-12)
 
         history.undo()
         XCTAssertEqual(try bodyFor(pair.nut.version.featureId, in: history).scene.properties.volume,
@@ -118,8 +106,7 @@ final class LeadScrewTests: XCTestCase {
     }
 
     @MainActor func testShortLeadPairInsertionRemapsItsLinkAndMissingSourceStaysRepairable() async throws {
-        let service = geometry
-        let original = makeHistory(geometry: service)
+        let service = geometry, original = makeHistory(geometry: service)
         let pair = try await addPair(.init(family: .trapezoidal, nominalDiameter: 6, pitch: 1,
                                           starts: 1, hand: .right, length: 7),
                                      .init(length: 5, radialClearance: 0.05), to: original)
@@ -136,21 +123,18 @@ final class LeadScrewTests: XCTestCase {
         try destination.commit(candidate)
         let copiedFeatures = destination.current.package.manifest.features
         XCTAssertEqual(copiedFeatures.count, 2)
-        let screwFeature = try XCTUnwrap(copiedFeatures.first)
-        let nutFeature = try XCTUnwrap(copiedFeatures.last)
+        let screwFeature = try XCTUnwrap(copiedFeatures.first), nutFeature = try XCTUnwrap(copiedFeatures.last)
         let copiedScrew = try bodyFor(screwFeature.id, in: destination)
         let copiedNut = try bodyFor(nutFeature.id, in: destination)
         XCTAssertNotEqual(copiedScrew.version.featureId, pair.screw.version.featureId)
         XCTAssertNotEqual(copiedNut.version.featureId, pair.nut.version.featureId)
-        XCTAssertNotEqual(copiedScrew.id, pair.screw.id)
-        XCTAssertNotEqual(copiedNut.id, pair.nut.id)
+        XCTAssertNotEqual(copiedScrew.id, pair.screw.id); XCTAssertNotEqual(copiedNut.id, pair.nut.id)
         XCTAssertEqual(nutFeature.inputs, [.target(copiedScrew.version)])
         XCTAssertEqual(destination.current.active[copiedScrew.id], copiedScrew.version)
         XCTAssertNil(destination.current.consumer(of: copiedScrew.version))
         for (copy, source) in [(copiedScrew, pair.screw), (copiedNut, pair.nut)] {
             let expected = source.scene.properties, actual = copy.scene.properties
-            XCTAssertEqual(actual.solidCount, 1)
-            XCTAssertEqual(actual.volume, expected.volume, accuracy: 1e-6)
+            XCTAssertEqual(actual.solidCount, 1); XCTAssertEqual(actual.volume, expected.volume, accuracy: 1e-6)
             assertBounds(actual, min: expected.minimum, max: expected.maximum, accuracy: 1e-6)
         }
 
@@ -177,8 +161,7 @@ final class LeadScrewTests: XCTestCase {
         XCTAssertTrue(removed.downstreamProblems.contains { $0.id == nutFeature.id && $0.isFailure })
         let reopened = try await roundTrip(destination, named: "Missing lead-screw source.maccad")
         XCTAssertEqual(reopened.package.manifest.features.first?.inputs, [.target(copiedScrew.version)])
-        XCTAssertEqual(reopened.states[nutFeature.id]?.title, "Blocked")
-        XCTAssertNil(reopened.active[copiedNut.id])
+        XCTAssertEqual(reopened.states[nutFeature.id]?.title, "Blocked"); XCTAssertNil(reopened.active[copiedNut.id])
     }
 
     @MainActor func testThreeStartShortPairAndCoupledParameterLimits() async throws {
@@ -202,8 +185,7 @@ final class LeadScrewTests: XCTestCase {
                                            starts: 3, hand: .right, length: 7)
         XCTAssertEqual(shaft.lead, 3, accuracy: 1e-12)
         let screwFeature = try await add(.leadScrew(shaft), inputs: [], to: history)
-        let screw = try bodyFor(screwFeature.id, in: history)
-        let before = history.current
+        let screw = try bodyFor(screwFeature.id, in: history), before = history.current
         for dimensions in [(length: 6.5, clearance: 0.05), (length: 5.0, clearance: 0.15)] {
             do {
                 let nut = try MatchingNutParameters(length: dimensions.length, radialClearance: dimensions.clearance)
@@ -216,14 +198,12 @@ final class LeadScrewTests: XCTestCase {
         }
         let nut = try await add(.matchingNut(.init(length: 5, radialClearance: 0.05)), inputs: [.target(screw.version)], to: history)
         let matched = try bodyFor(nut.id, in: history)
-        XCTAssertEqual(screw.scene.properties.solidCount, 1)
-        XCTAssertEqual(matched.scene.properties.solidCount, 1)
+        XCTAssertEqual(screw.scene.properties.solidCount, 1); XCTAssertEqual(matched.scene.properties.solidCount, 1)
         XCTAssertEqual(matched.scene.properties.maximum.z, 5, accuracy: 1e-5)
     }
 
     @MainActor func testLeadHardwareCommandDerivesNutDefaultsAndPreservesPreviewThroughInvalidInput() async throws {
-        let service = geometry
-        let document = try makeDocument(geometry: service)
+        let service = geometry, document = try makeDocument(geometry: service)
         defer { document.cancelOperations() }
         document.setUnits(.inch)
         await document.waitUntilIdle()
@@ -241,17 +221,14 @@ final class LeadScrewTests: XCTestCase {
             pitch.setText("1 mm", in: &$0)
             length.setText("7 mm", in: &$0)
         }
-        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
-        XCTAssertTrue(document.part.bodies.isEmpty)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? ""); XCTAssertTrue(document.part.bodies.isEmpty)
         await document.applyCommand { _ in }
-        let screw = try document.firstBody()
-        let savedScrew = document.part.package.manifest
+        let screw = try document.firstBody(), savedScrew = document.part.package.manifest
         XCTAssertTrue(document.canBeginMatchingNut(from: screw.id))
 
         document.beginMatchingNut(from: screw.id)
         let nutDraft = try XCTUnwrap(document.command)
-        XCTAssertEqual(nutDraft.kind, .matchingNut)
-        XCTAssertEqual(nutDraft.target, screw.version)
+        XCTAssertEqual(nutDraft.kind, .matchingNut); XCTAssertEqual(nutDraft.target, screw.version)
         XCTAssertEqual(try nutDraft.dimensionValue(.threadLength, unit: document.unit), 5, accuracy: 1e-12)
         XCTAssertEqual(try nutDraft.dimensionValue(.nutClearance, unit: document.unit), 0.05, accuracy: 1e-12)
         let clearance = try XCTUnwrap(document.numericInput(.nutClearance, for: nutDraft))
@@ -260,8 +237,7 @@ final class LeadScrewTests: XCTestCase {
         let proposed = try document.firstPreviewBody()
         XCTAssertEqual(document.part.package.manifest, savedScrew)
         await document.changeAndWait { clearance.setText("0.2 mm", in: &$0) }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertTrue(document.inputIssue != nil || document.error != nil)
+        XCTAssertFalse(document.canApplyPreview); XCTAssertTrue(document.inputIssue != nil || document.error != nil)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === proposed.scene.solid)
         document.cancelCommand()
         XCTAssertEqual(document.part.package.manifest, savedScrew)
@@ -271,8 +247,7 @@ final class LeadScrewTests: XCTestCase {
         let nut = try XCTUnwrap(document.part.bodies.first { $0.id != screw.id })
         document.editFeature(nut.version.featureId)
         let editor = try XCTUnwrap(document.command)
-        XCTAssertEqual(editor.kind, .matchingNut)
-        XCTAssertEqual(editor.target, screw.version)
+        XCTAssertEqual(editor.kind, .matchingNut); XCTAssertEqual(editor.target, screw.version)
         XCTAssertEqual(try editor.dimensionValue(.nutClearance, unit: document.unit), 0.0508, accuracy: 1e-12)
         let nutLength = try XCTUnwrap(document.numericInput(.threadLength, for: editor))
         await document.applyCommand { nutLength.setText("0.21 in", in: &$0) }
@@ -280,8 +255,7 @@ final class LeadScrewTests: XCTestCase {
         XCTAssertEqual(edited.scene.properties.maximum.z, 5.334, accuracy: 1e-5)
         let (reopened, _) = try await saveAndReopenDocument(document, named: "Machined lead pair.maccad", geometry: service)
         defer { reopened.cancelOperations() }
-        XCTAssertEqual(reopened.unit, .inch)
-        XCTAssertEqual(reopened.part.active[screw.id], screw.version)
+        XCTAssertEqual(reopened.unit, .inch); XCTAssertEqual(reopened.part.active[screw.id], screw.version)
         XCTAssertEqual(reopened.part.active[nut.id], nut.version)
         XCTAssertEqual(reopened.part.package.manifest.features.last?.inputs, [.target(screw.version)])
         XCTAssertEqual(try XCTUnwrap(reopened.part.versions[nut.version]).scene.properties.volume,
@@ -300,15 +274,12 @@ final class LeadScrewTests: XCTestCase {
 final class FinePitchLeadTests: XCTestCase {
     @MainActor func testWideFinePitchAcmePairTrimsBothStartsAndKeepsTheMatch() async throws {
         let history = makeHistory()
-        let screw = try LeadScrewParameters(family: .acme, nominalDiameter: 50, pitch: 0.5,
-                                           starts: 2, hand: .right, length: 7)
+        let screw = try LeadScrewParameters(family: .acme, nominalDiameter: 50, pitch: 0.5, starts: 2, hand: .right, length: 7)
         let pair = try await addPair(screw, MatchingNutParameters(length: 4, radialClearance: 0.05), to: history)
         let shaft = pair.screw.scene.properties, nut = pair.nut.scene.properties
-        XCTAssertEqual(shaft.solidCount, 1)
-        XCTAssertEqual(nut.solidCount, 1)
+        XCTAssertEqual(shaft.solidCount, 1); XCTAssertEqual(nut.solidCount, 1)
         XCTAssertEqual(shaft.maximum.x - shaft.minimum.x, 50, accuracy: 1e-5)
-        XCTAssertEqual(shaft.maximum.z, 7, accuracy: 1e-5)
-        XCTAssertEqual(nut.maximum.z, 4, accuracy: 1e-5)
+        XCTAssertEqual(shaft.maximum.z, 7, accuracy: 1e-5); XCTAssertEqual(nut.maximum.z, 4, accuracy: 1e-5)
         XCTAssertEqual(nut.minimum.x - shaft.maximum.x, 0.5, accuracy: 1e-5)
         XCTAssertLessThan(shaft.volume, .pi * 25 * 25 * 7)
         XCTAssertLessThan(nut.volume, .pi * (25.5 * 25.5 - 24.8 * 24.8) * 4)

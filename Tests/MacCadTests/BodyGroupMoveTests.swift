@@ -27,15 +27,13 @@ final class BodyGroupMoveTests: XCTestCase {
         document.commandSearch = true
         XCTAssertEqual(CommandSearch.Command.search("Move Bodies", in: document).defaultCommand, .moveBodies)
         CommandSearch.Command.moveBodies.run(in: document)
-        XCTAssertFalse(document.commandSearch)
-        XCTAssertTrue(document.takeBodyGroupMoveRequest())
+        XCTAssertFalse(document.commandSearch); XCTAssertTrue(document.takeBodyGroupMoveRequest())
         XCTAssertFalse(document.takeBodyGroupMoveRequest())
 
         let preview = try XCTUnwrap(document.previewBodyGroupMove(targets, transform: move, revision: base.revision))
         await preview.value
         let candidate = try XCTUnwrap(document.confirmation, document.error ?? "")
-        XCTAssertEqual(candidate.bodyGroupMoveCount, 2)
-        XCTAssertEqual(document.part.package.manifest, base)
+        XCTAssertEqual(candidate.bodyGroupMoveCount, 2); XCTAssertEqual(document.part.package.manifest, base)
         func checkPose(_ part: PartEvaluation, firstThickness: Double = 4) throws {
             try assertBody(first.id, in: part, volume: 200 * firstThickness, min: SIMD3(7, 17, 2), max: SIMD3(17, 37, 2 + firstThickness))
             try assertBody(second.id, in: part, volume: 300, min: SIMD3(12, 47, 2), max: SIMD3(17, 57, 8))
@@ -52,8 +50,7 @@ final class BodyGroupMoveTests: XCTestCase {
         document.setReviewView(.current)
         XCTAssertEqual(document.displayPart.active[first.id], first.version)
         document.cancelCommand()
-        XCTAssertNil(document.confirmation)
-        XCTAssertEqual(document.part.package.manifest, base)
+        XCTAssertNil(document.confirmation); XCTAssertEqual(document.part.package.manifest, base)
         XCTAssertFalse(document.canUndo)
 
         let retry = try XCTUnwrap(document.previewBodyGroupMove(targets, transform: move, revision: base.revision))
@@ -74,8 +71,7 @@ final class BodyGroupMoveTests: XCTestCase {
         try checkPose(document.part)
         document.undo()
         XCTAssertEqual(document.part.active[first.id], first.version)
-        XCTAssertEqual(document.part.active[second.id], second.version)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.active[second.id], second.version); XCTAssertFalse(document.canUndo)
         document.redo()
         XCTAssertEqual(document.part.active, movedVersions)
         try checkPose(document.part)
@@ -100,10 +96,8 @@ final class BodyGroupMoveTests: XCTestCase {
         let request = try XCTUnwrap(document.previewBodyGroupMove([first.version, last.version],
             transform: .init(translation: SIMD3(20, 0, 0)), revision: base.revision))
         await request.value
-        XCTAssertNotNil(document.error)
-        XCTAssertNil(document.confirmation)
-        XCTAssertFalse(document.isPreparingBodyGroupMove)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertNotNil(document.error); XCTAssertNil(document.confirmation)
+        XCTAssertFalse(document.isPreparingBodyGroupMove); XCTAssertFalse(document.canUndo)
         XCTAssertEqual(document.part.package.manifest, base)
         XCTAssertEqual(Set(document.part.active.values), [first.version, last.version])
     }
@@ -112,8 +106,7 @@ final class BodyGroupMoveTests: XCTestCase {
         let history = makeHistory()
         let (first, _) = try await makeStock(in: history, size: .init(10, 10), thickness: 4, direction: .reverse)
         let (_, extrusion) = try await makeStock(in: history, size: .init(10, 10), origin: .init(40, 0), thickness: 4)
-        let second = try bodyFor(extrusion.id, in: history)
-        let transform = RigidTransform(translation: SIMD3(8, 0, 0))
+        let second = try bodyFor(extrusion.id, in: history), transform = RigidTransform(translation: SIMD3(8, 0, 0))
         do {
             _ = try await history.prepareBodyGroupMove([BodyVersion(first.id, CADID()), second.version], transform: transform)
             XCTFail("A stale body version must fail the whole preview.")
@@ -146,21 +139,7 @@ final class BodyGroupMoveTests: XCTestCase {
         window.orderFrontRegardless()
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(150))
-        host.layoutSubtreeIfNeeded()
-        let viewport = try XCTUnwrap(document.solidViewport)
-        viewport.update(increasedContrast: false, light: false)
-        let model = try await ViewportPNG.image(viewport.pngSnapshot(), resolution: .viewport)
-        let slot = try XCTUnwrap(viewport.superview)
-        let frame = NSImageView(frame: viewport.frame)
-        frame.imageScaling = .scaleAxesIndependently
-        frame.image = NSImage(cgImage: model, size: viewport.bounds.size)
-        slot.addSubview(frame, positioned: .above, relativeTo: viewport)
-        defer { frame.removeFromSuperview() }
-        host.displayIfNeeded()
-        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        try png.write(to: URL(fileURLWithPath: output))
+        try await captureLiveViewportHost(host, document: document).write(to: URL(fileURLWithPath: output))
     }
 
     private func assertBody(_ id: CADID, in evaluation: PartEvaluation, volume: Double,

@@ -8,20 +8,17 @@ final class AdvancedGearTests: XCTestCase {
     func testNautilusBevelSolidPreservesBoreAndScalesOuterSection() async throws {
         let service = geometry
         for angle in [0.0, Double.pi / 9] {
-            let unbored = try SpurGearParameters(teeth: 24, module: 4, faceWidth: 19.2,
-                                                 helixAngle: angle, bevelMateTeeth: 32)
+            let unbored = try SpurGearParameters(teeth: 24, module: 4, faceWidth: 19.2, helixAngle: angle, bevelMateTeeth: 32)
             let blank = try await service.spurGear(unbored, id: CADID())
             let properties = try await service.properties(of: blank)
             let expected = properties.volume - Double.pi * 16 * 16 * 19.2
             let gear = try SpurGearParameters(teeth: 24, module: 4, faceWidth: 19.2, boreDiameter: 32,
                                               helixAngle: angle, bevelMateTeeth: 32)
-            XCTAssertEqual(gear.apexDistance, 64)
-            XCTAssertEqual(gear.endScale, 0.7, accuracy: 1e-12)
+            XCTAssertEqual(gear.apexDistance, 64); XCTAssertEqual(gear.endScale, 0.7, accuracy: 1e-12)
             XCTAssertEqual(try JSONDecoder().decode(SpurGearParameters.self, from: JSONEncoder().encode(gear)), gear)
             let solid = try await service.spurGear(gear, id: CADID())
             let result = try await service.properties(of: solid)
-            XCTAssertEqual(result.solidCount, 1)
-            XCTAssertEqual(result.volume, expected, accuracy: expected * 1e-5)
+            XCTAssertEqual(result.solidCount, 1); XCTAssertEqual(result.volume, expected, accuracy: expected * 1e-5)
             XCTAssertEqual(result.maximum.z, 19.2, accuracy: 1e-4)
         }
     }
@@ -43,8 +40,7 @@ final class AdvancedGearTests: XCTestCase {
                 for j in 0...30 {
                     let v = 1 - 0.01 * Double(j)
                     for y in -20...20 {
-                        let t = Double(y)
-                        let r = hypot(u * b, t) / v, s = hypot(v * a, t) / u
+                        let t = Double(y), r = hypot(u * b, t) / v, s = hypot(v * a, t) / u
                         if r > pinion.tipDiameter / 2 || s > crown.tipDiameter / 2 { continue }
                         let hp = p.common * log(r / b), hq = q.common * log(s / a)
                         let tiltP = p.phase(r) + pinion.faceTwist * log(v) / log(pinion.endScale)
@@ -55,8 +51,7 @@ final class AdvancedGearTests: XCTestCase {
                     }
                 }
             }
-            XCTAssertGreaterThan(minimum, 0.44)
-            XCTAssertLessThanOrEqual(minimum, 0.500001)
+            XCTAssertGreaterThan(minimum, 0.44); XCTAssertLessThanOrEqual(minimum, 0.500001)
         }
     }
 
@@ -67,8 +62,7 @@ final class AdvancedGearTests: XCTestCase {
             XCTAssertEqual(worm.faceTwist, 10 / Double(starts), accuracy: 1e-10)
             let solid = try await service.spurGear(worm, id: CADID())
             let result = try await service.properties(of: solid)
-            XCTAssertEqual(result.solidCount, 1)
-            XCTAssertGreaterThan(result.volume, .pi * (9.5 * 9.5 - 16) * 10)
+            XCTAssertEqual(result.solidCount, 1); XCTAssertGreaterThan(result.volume, .pi * (9.5 * 9.5 - 16) * 10)
             XCTAssertLessThan(result.volume, .pi * (14 * 14 - 16) * 10)
         }
     }

@@ -9,14 +9,12 @@ final class StructuralStudyTests: XCTestCase {
     private let material = StructuralStudy.Material(youngMPa: 100_000, poisson: 0, yieldMPa: 250)
 
     func testAxialPatchAndReactionsOnTranslatedBody() async throws {
-        let g = geometry
-        let box = try await g.box(width: 100, depth: 10, height: 10)
+        let g = geometry, box = try await g.box(width: 100, depth: 10, height: 10)
         let original = try await g.scene(for: box)
         let scene = try await g.translatedScene(of: original, by: [1024, 0, -120])
         for reverse in [true, false] {
             let r = try StructuralStudy.solve(scene, axis: 0, fixedMax: reverse, forceN: [1000,0,0], material: material)
-            XCTAssertEqual(r.maxStressMPa, 10, accuracy: 1e-7)
-            XCTAssertEqual(r.minSafetyFactor, 25, accuracy: 1e-7)
+            XCTAssertEqual(r.maxStressMPa, 10, accuracy: 1e-7); XCTAssertEqual(r.minSafetyFactor, 25, accuracy: 1e-7)
             XCTAssertEqual(r.maxDisplacementMM, 0.01, accuracy: 1e-8)
             XCTAssertEqual(r.volumeMM3, 10_000, accuracy: 1e-6)
             XCTAssertLessThan(simd_length(r.reactionN + r.forceN), 1e-6)
@@ -28,8 +26,7 @@ final class StructuralStudyTests: XCTestCase {
     }
 
     func testBendingConvergesTowardBeamSolutionAndDoublesWithLoad() async throws {
-        let g = geometry
-        let beam = try await g.box(width: 10, depth: 100, height: 10)
+        let g = geometry, beam = try await g.box(width: 10, depth: 100, height: 10)
         let scene = try await g.scene(for: beam)
         func solve(_ n: Int, _ load: Double) throws -> StructuralStudy.Result {
             try StructuralStudy.solve(scene, axis: 1, fixedMax: false, forceN: [0,0,-load], material: material, divisions: n)
@@ -41,14 +38,12 @@ final class StructuralStudyTests: XCTestCase {
         XCTAssertEqual(fine.maxDisplacementMM, 0.4, accuracy: 0.03)
         XCTAssertEqual(fine.maxDisplacementMM * 2, doubled.maxDisplacementMM, accuracy: 1e-7)
         XCTAssertEqual(fine.maxStressMPa * 2, doubled.maxStressMPa, accuracy: 1e-7)
-        XCTAssertThrowsError(try solve(5,100))
-        XCTAssertThrowsError(try solve(16,0))
+        XCTAssertThrowsError(try solve(5,100)); XCTAssertThrowsError(try solve(16,0))
         XCTAssertThrowsError(try solve(16,.nan))
     }
 
     func testSharedFactorizationKeepsForcesAndSolutionsIndependent() async throws {
-        let g = geometry
-        let spar = try await g.box(width: 60, depth: 16, height: 12)
+        let g = geometry, spar = try await g.box(width: 60, depth: 16, height: 12)
         let scene = try await g.scene(for: spar)
         let forces: [StructuralStudy.Point] = [[0,0,-500], [0,250,0], [50,25,5], [0,0,500]]
         let cases = try StructuralStudy.solveCases(scene, axis: 0, fixedMax: true, loads: forces, divisions: 12)
@@ -59,9 +54,7 @@ final class StructuralStudyTests: XCTestCase {
             XCTAssertEqual(r.maxDisplacementMM, single.maxDisplacementMM, accuracy: 1e-10)
             XCTAssertLessThan(simd_length(r.reactionN + force), 1e-6)
         }
-        for (a,b) in zip(cases[0].displacements, cases[3].displacements) {
-            XCTAssertLessThan(simd_length(a + b), 1e-10)
-        }
+        for (a,b) in zip(cases[0].displacements, cases[3].displacements) { XCTAssertLessThan(simd_length(a + b), 1e-10) }
         for invalid in [[], [forces[0], .zero], forces + [forces[0]]] {
             XCTAssertThrowsError(try StructuralStudy.solveCases(scene, axis: 0, fixedMax: false, loads: invalid))
         }

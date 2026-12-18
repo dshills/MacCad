@@ -7,8 +7,7 @@ import XCTest
 
 final class FeatureRepeatDraftTests: XCTestCase {
     func testArrangementSweepUnwrapsBothWaysAndClampsAtOneTurn() throws {
-        let frame = SketchFrame(.xz)
-        let outline = SketchEntity(.circle(center: Point2(20, 0), radius: 2))
+        let frame = SketchFrame(.xz), outline = SketchEntity(.circle(center: Point2(20, 0), radius: 2))
         for sign in [-1.0, 1.0] {
             let circle = try CircularCutPattern(count: 4, center: .zero, sweep: sign * .pi * 175 / 180)
             let layout = SketchPatternLayout(profile: CADID(), frame: frame, entities: [outline], pattern: .circular(circle))
@@ -33,8 +32,7 @@ final class FeatureRepeatDraftTests: XCTestCase {
         draft.repeatSource = source
         draft.repeatTargets = [second, first]
         let count = try ParameterFormula("copies", unit: .mm)
-        let spacing = try ParameterFormula("signed_step", unit: .mm)
-        let angle = try ParameterFormula("tilt", unit: .mm)
+        let spacing = try ParameterFormula("signed_step", unit: .mm), angle = try ParameterFormula("tilt", unit: .mm)
         let values: [String: ParameterValue] = ["copies": .init(kind: .number, value: 4),
                                                 "tilt": .init(kind: .angle, value: -.pi / 6),
                                                 "signed_step": .init(kind: .length, value: -12.5)]
@@ -47,8 +45,7 @@ final class FeatureRepeatDraftTests: XCTestCase {
         draft.setRepeatArrangement(.linearY)
         let feature = try draft.feature(unit: .mm)
         XCTAssertEqual(feature.inputs, [.featureSource(source), .target(second), .target(first)])
-        XCTAssertEqual(feature.repeatTargets, [second, first])
-        XCTAssertEqual(feature.repeatSourceID, source)
+        XCTAssertEqual(feature.repeatTargets, [second, first]); XCTAssertEqual(feature.repeatSourceID, source)
         XCTAssertEqual(feature.parameters, .repeatFeature(try .init(mode: .cut, arrangement: .linearY, count: 4,
                                                                     spacing: -12.5, gridAngle: -.pi / 6)))
         let expressions = Dictionary(uniqueKeysWithValues: feature.expressions.map { ($0.field, $0.formula) })
@@ -120,8 +117,7 @@ final class FeatureRepeatDraftTests: XCTestCase {
         draft.allowsRepeatLiteralPlacement = true
         draft.placeRepeatCenter(Point2(10, 4), unit: .mm)
         let shifted = try draft.feature(unit: .mm)
-        XCTAssertFalse(draft.allowsRepeatLiteralPlacement)
-        XCTAssertTrue(draft.repeatCenterHasExpressions)
+        XCTAssertFalse(draft.allowsRepeatLiteralPlacement); XCTAssertTrue(draft.repeatCenterHasExpressions)
         XCTAssertEqual(shifted.expressions, [.init(field: .patternCenterY, formula: y)])
         XCTAssertEqual(shifted.parameters, .repeatFeature(try .init(mode: .join, arrangement: .circular, count: 6,
                                                                    center: Point2(10, 4), sweep: -.pi)))

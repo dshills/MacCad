@@ -7,8 +7,7 @@ final class LearningTourTests: XCTestCase {
         let suite = "LearningTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let tours = LearningTours(defaults: defaults)
-        let plate = try makeDocument(), other = try makeDocument()
+        let tours = LearningTours(defaults: defaults), plate = try makeDocument(), other = try makeDocument()
         defer { plate.cancelOperations(); other.cancelOperations() }
 
         tours.start(.firstPart, in: plate)
@@ -19,16 +18,12 @@ final class LearningTourTests: XCTestCase {
         try tours.control("next", in: plate)
         XCTAssertEqual(tours.status(in: plate)["step"] as? Int, 2)
         try tours.control("pause", in: plate)
-        XCTAssertFalse(tours.isActive(in: plate))
-        XCTAssertNil(tours.target(in: plate))
-        XCTAssertThrowsError(try tours.control("perform", in: plate))
-        XCTAssertFalse(tours.dismiss(in: other))
-        XCTAssertTrue(tours.dismiss(in: plate))
-        XCTAssertFalse(tours.dismiss(in: plate))
+        XCTAssertFalse(tours.isActive(in: plate)); XCTAssertNil(tours.target(in: plate))
+        XCTAssertThrowsError(try tours.control("perform", in: plate)); XCTAssertFalse(tours.dismiss(in: other))
+        XCTAssertTrue(tours.dismiss(in: plate)); XCTAssertFalse(tours.dismiss(in: plate))
         XCTAssertTrue(tours.canResume(.firstPart, in: plate))
         try tours.control("resume", in: plate)
-        XCTAssertEqual(plate.sketch?.id, sketch)
-        XCTAssertEqual(tours.target(in: plate), "Precision")
+        XCTAssertEqual(plate.sketch?.id, sketch); XCTAssertEqual(tours.target(in: plate), "Precision")
         try tours.control("skip", in: plate)
         try tours.control("back", in: plate)
         tours.remove(in: plate)
@@ -36,14 +31,12 @@ final class LearningTourTests: XCTestCase {
 
         let reopened = LearningTours(defaults: defaults)
         reopened.start(.firstPart, in: other, resume: true)
-        XCTAssertEqual(reopened.savedStep(for: .firstPart), 1)
-        XCTAssertNil(other.sketch)
+        XCTAssertEqual(reopened.savedStep(for: .firstPart), 1); XCTAssertNil(other.sketch)
         XCTAssertEqual(reopened.status(in: other)["actionTitle"] as? String, TutorialAction.startSketch.title)
         XCTAssertTrue(JSONSerialization.isValidJSONObject(reopened.status(in: other)))
         try reopened.control("restart", in: other)
         for _ in LearningTour.firstPart.steps { try reopened.control("skip", in: other) }
-        XCTAssertNil(reopened.savedStep(for: .firstPart))
-        XCTAssertFalse(reopened.canResume(.firstPart, in: other))
+        XCTAssertNil(reopened.savedStep(for: .firstPart)); XCTAssertFalse(reopened.canResume(.firstPart, in: other))
     }
 
     @MainActor
@@ -77,8 +70,7 @@ final class LearningTourTests: XCTestCase {
                 case .runLinkage:
                     let graph = try XCTUnwrap(model["mechanism"] as? [String: Any])
                     let study = try XCTUnwrap(graph["study"] as? [String: Any])
-                    XCTAssertEqual(study["steps"] as? Int, 120)
-                    XCTAssertEqual(study["rpm"] as? Int, 15)
+                    XCTAssertEqual(study["steps"] as? Int, 120); XCTAssertEqual(study["rpm"] as? Int, 15)
                     let drives = try XCTUnwrap(study["drivers"] as? [[String: Any]])
                     XCTAssertEqual(drives.compactMap { $0["ratio"] as? Int }, [1,-3,1,1,3,-3,-3,1])
                     let cams = drives.compactMap { $0["cam"] as? [String:Int] }

@@ -14,14 +14,12 @@ final class LearningCenterTests: XCTestCase {
         preferences.set(true, forKey: LearningCenter.launchKey)
         XCTAssertTrue(LearningCenter.shouldWelcome(preferences))
 
-        let app = Application(documentRecoveryRoot: try temporaryFolder())
-        let center = app.learning
+        let app = Application(documentRecoveryRoot: try temporaryFolder()), center = app.learning
         defer { center.close() }
         for page in LearningCenter.Page.allCases {
             center.show(page, query: page == .help ? "hollow out a solid" : "")
             let window = try XCTUnwrap(center.window)
-            XCTAssertEqual(center.page, page)
-            XCTAssertNil(window.sheetParent)
+            XCTAssertEqual(center.page, page); XCTAssertNil(window.sheetParent)
             XCTAssertTrue(app.mcpWindows.isEmpty)
             try await capture(window, name: page.rawValue)
             try escape(window)
@@ -30,10 +28,8 @@ final class LearningCenterTests: XCTestCase {
     }
 
     @MainActor func testEscAndResumePreserveTheSketchAndAnUnrelatedWindow() async throws {
-        let app = Application(documentRecoveryRoot: try temporaryFolder())
-        let user = try app.mcpNewWindow()
-        let original = user.sceneDocument.part.package.manifest
-        let tours = LearningTours.shared
+        let app = Application(documentRecoveryRoot: try temporaryFolder()), user = try app.mcpNewWindow()
+        let original = user.sceneDocument.part.package.manifest, tours = LearningTours.shared
         let lesson = try await app.openLearning(tour: .firstPart)
         defer { lesson.window?.close(); user.window?.close() }
         let d = lesson.sceneDocument
@@ -43,10 +39,8 @@ final class LearningCenterTests: XCTestCase {
         try escape(XCTUnwrap(lesson.window))
         XCTAssertFalse(tours.isActive(in: d))
         let resumed = try await app.openLearning(tour: .firstPart, resume: true)
-        XCTAssertTrue(resumed === lesson)
-        XCTAssertEqual(d.sketch?.id, id)
-        XCTAssertEqual(user.sceneDocument.part.package.manifest, original)
-        XCTAssertEqual(app.mcpWindows.count, 2)
+        XCTAssertTrue(resumed === lesson); XCTAssertEqual(d.sketch?.id, id)
+        XCTAssertEqual(user.sceneDocument.part.package.manifest, original); XCTAssertEqual(app.mcpWindows.count, 2)
         XCTAssertTrue(tours.isActive(in: d))
         try tours.control("restart", in: d)
         for _ in LearningTour.firstPart.steps { try tours.control("skip", in: d) }
@@ -59,8 +53,7 @@ final class LearningCenterTests: XCTestCase {
         doc.editSketch { draft in _ = try draft.positionedCircle(center: .zero, radius: 17) }
         try await waitUntil { !doc.isSolvingSketchDraft }
         let outline = LearningGuidance.evaluate(.firstPart, step: 1, in: doc)
-        XCTAssertTrue(outline.complete)
-        XCTAssertTrue(outline.exploring)
+        XCTAssertTrue(outline.complete); XCTAssertTrue(outline.exploring)
         XCTAssertEqual(outline.suggestedStep, 3)
         XCTAssertFalse(LearningGuidance.evaluate(.firstPart, step: 2, in: doc).complete)
         doc.editSketch { draft in _ = try draft.positionedCircle(center: .zero, radius: 6) }
@@ -71,12 +64,10 @@ final class LearningCenterTests: XCTestCase {
         let copy = try await app.openLearning(tour: .spindle)
         defer { copy.window?.close() }
         let d = copy.sceneDocument
-        XCTAssertNil(d.url)
-        XCTAssertFalse(d.dirty)
+        XCTAssertNil(d.url); XCTAssertFalse(d.dirty)
         let manifest = d.part.package.manifest
         d.showSection(true)
-        let tours = LearningTours.shared
-        let window = try XCTUnwrap(copy.window)
+        let tours = LearningTours.shared, window = try XCTUnwrap(copy.window)
         window.setContentSize(NSSize(width: 790, height: 510))
         await Task.yield()
         window.contentView?.layoutSubtreeIfNeeded()
@@ -93,14 +84,12 @@ final class LearningCenterTests: XCTestCase {
         try tours.control("follow", in: d)
         XCTAssertEqual(tours.status(in: d)["step"] as? Int, 2)
         XCTAssertTrue(try XCTUnwrap(tours.status(in: d)["complete"] as? Bool))
-        XCTAssertEqual(d.part.package.manifest, manifest)
-        XCTAssertNotNil(d.viewportSection)
+        XCTAssertEqual(d.part.package.manifest, manifest); XCTAssertNotNil(d.viewportSection)
         for _ in 1..<LearningTour.spindle.steps.count { try tours.control("skip", in: d) }
     }
 
     @MainActor func testToolCatalogAndGuidanceAreConsistent() async throws {
-        let app = Application(documentRecoveryRoot: try temporaryFolder())
-        let api = MacCadMCP(application: app)
+        let app = Application(documentRecoveryRoot: try temporaryFolder()), api = MacCadMCP(application: app)
         let names = Set(MacCadMCP.tools.map(\.name))
         for group in MacCadMCP.Toolset.allCases {
             XCTAssertTrue(Set(["maccad_help", "maccad_examples", "maccad_tour"]).isSubset(of: MacCadMCP.catalog([group]).map(\.name)))

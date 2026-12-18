@@ -22,12 +22,10 @@ final class ShapeStudyTests: XCTestCase {
         options.fixedPoles = [6]
         let old = try XCTUnwrap(crown.cage?.poles)
         for index in 1...options.count {
-            let trial = try ShapeStudy.variant(crown,options,index:index)
-            let poles = try XCTUnwrap(trial.cage?.poles)
+            let trial = try ShapeStudy.variant(crown,options,index:index), poles = try XCTUnwrap(trial.cage?.poles)
             for (i,p) in poles.enumerated() {
                 if ![6,9,10].contains(i) { XCTAssertEqual(p,old[i]) }
-                XCTAssertEqual(p.x,old[i].x)
-                XCTAssertEqual(p.y,old[i].y)
+                XCTAssertEqual(p.x,old[i].x); XCTAssertEqual(p.y,old[i].y)
                 XCTAssertLessThanOrEqual(abs(p.z-old[i].z),options.travelMM+1e-10)
             }
         }
@@ -51,11 +49,9 @@ final class ShapeStudyTests: XCTestCase {
     func testRanksMeasuredSolidsByScoreAndExplainsRejections() async throws {
         var options = ShapeStudy.Options()
         options.goal = .mass
-        let service = geometry
-        let report = try await ShapeStudy.solve(crown,options:options,geometry:service)
+        let service = geometry, report = try await ShapeStudy.solve(crown,options:options,geometry:service)
         let scores = try report.rankedIndices.map { try XCTUnwrap(report.trials[$0-1].metrics).massGrams }
-        XCTAssertEqual(scores.count,options.count)
-        XCTAssertEqual(scores,scores.sorted())
+        XCTAssertEqual(scores.count,options.count); XCTAssertEqual(scores,scores.sorted())
         XCTAssertEqual(report.baseline.massGrams,report.baseline.volumeMM3*0.00065,accuracy:1e-8)
         options.minVolumeMM3 = 1e12
         options.count = 1

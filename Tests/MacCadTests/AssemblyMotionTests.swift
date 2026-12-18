@@ -14,8 +14,7 @@ final class AssemblyMotionTests: XCTestCase {
         let parent = try await anchor(base, normal: .init(0, 0, 1), service: service)
         let child = try await anchor(arm, normal: .init(0, 0, -1), service: service)
         let spin = AssemblyJoint.Coordinate(position: .pi / 2, minimum: 0, maximum: .pi)
-        let v = AssemblyJoint.Coordinate(position: -3, minimum: -4, maximum: 0)
-        let center = SIMD3<Double>(84, 2, 0)
+        let v = AssemblyJoint.Coordinate(position: -3, minimum: -4, maximum: 0), center = SIMD3<Double>(84, 2, 0)
         let up = SIMD3<Double>(0, 0, 1)
         let cases: [(AssemblyJoint.Kind, [String: AssemblyJoint.Coordinate], SIMD3<Double>, SIMD3<Double>)] = [
             (.cylindrical, ["spin": spin], .init(30, 20, 24), .init(0, 1, 0)),
@@ -34,13 +33,11 @@ final class AssemblyMotionTests: XCTestCase {
             assertDistance(placement.rotation.act(.init(1, 0, 0)), direction, accuracy: 1e-7)
             if kind == .ball { assertDistance(placement.rotation.act(up), .init(0, -1, 0), accuracy: 1e-7) }
             let interactive = try InteractiveMotion(id: joint.id, in: reopened)
-            let target = kind == .ball ? Double.pi / 2 : 1
-            let configuration = try interactive.configuration(at: target)
+            let target = kind == .ball ? Double.pi / 2 : 1, configuration = try interactive.configuration(at: target)
             XCTAssertEqual(configuration.joints.first?.axes, axes)
             let result = try await AssemblyJoint.solve(configuration.joints, in: reopened, using: service)
             let solved = try XCTUnwrap(result.placements[arm.id])
-            let movement = try XCTUnwrap(interactive.pose(at: target)[arm.id])
-            let point = center + SIMD3(0, 2, 1)
+            let movement = try XCTUnwrap(interactive.pose(at: target)[arm.id]), point = center + SIMD3(0, 2, 1)
             let turn = simd_quatd(angle: movement.angle, axis: movement.axis)
             let shown = movement.pivot + turn.act(placement.point(point) - movement.pivot) + movement.translation
             assertDistance(shown, solved.point(point), accuracy: 1e-7)
@@ -49,8 +46,7 @@ final class AssemblyMotionTests: XCTestCase {
                 let secondary = try InteractiveMotion(id: joint.id, in: reopened, coordinate: axis)
                 let value = axis.isAngular ? 0.35 : -1.25
                 XCTAssertThrowsError(try secondary.configuration(at: secondary.limits.upperBound + 0.1))
-                let proposed = try secondary.configuration(at: value)
-                let moved = try XCTUnwrap(proposed.joints.first)
+                let proposed = try secondary.configuration(at: value), moved = try XCTUnwrap(proposed.joints.first)
                 XCTAssertEqual(moved.position, joint.position)
                 for other in kind.secondaryAxes where other != axis {
                     XCTAssertEqual(try moved.coordinate(other), try joint.coordinate(other))
@@ -63,8 +59,7 @@ final class AssemblyMotionTests: XCTestCase {
                 let path = try await AssemblyInterference.checkTravel(joint.id, in: reopened,
                     baseline: reopened.package.manifest.assemblyConfiguration, configuration: proposed,
                     adaptive: false, coordinate: axis, using: service)
-                XCTAssertEqual(path.first?.value, secondary.saved)
-                XCTAssertEqual(path.last?.value, value)
+                XCTAssertEqual(path.first?.value, secondary.saved); XCTAssertEqual(path.last?.value, value)
             }
         }
         for invalid in [["spin": spin], ["pitch": .init(position: 2, minimum: 0, maximum: 1)],
@@ -79,8 +74,7 @@ final class AssemblyMotionTests: XCTestCase {
         let (_, runnerFeature) = try await makeStock(in: history, size: .init(14, 5), origin: .init(70, 0), thickness: 4)
         let (_, capFeature) = try await makeStock(in: history, size: .init(5, 3), origin: .init(90, 0), thickness: 2)
         let (_, postFeature) = try await makeStock(in: history, size: .init(5, 4), origin: .init(100, 0), thickness: 3)
-        let runner = try bodyFor(runnerFeature.id, in: history)
-        let cap = try bodyFor(capFeature.id, in: history)
+        let runner = try bodyFor(runnerFeature.id, in: history), cap = try bodyFor(capFeature.id, in: history)
         let post = try bodyFor(postFeature.id, in: history)
         let top = try await anchor(base, normal: SIMD3(0, 0, 1), service: service)
         let slide = try await AssemblyJoint(name: "Lift", kind: .slider, parent: top,
@@ -91,8 +85,7 @@ final class AssemblyMotionTests: XCTestCase {
         let support = try await AssemblyJoint(name: "Post", kind: .fixed, parent: top,
             child: anchor(post, normal: SIMD3(0, 0, -1), service: service))
         try history.commit(await history.prepareAssemblyJoints([support, follower, slide]))
-        let initial = history.current
-        let stationary = try XCTUnwrap(initial.assembly.bodies[post.id])
+        let initial = history.current, stationary = try XCTUnwrap(initial.assembly.bodies[post.id])
         XCTAssertFalse(stationary.scene.solid === post.scene.solid)
 
         try history.commit(await history.prepareAssemblyJoints([support, follower, slide.withPosition(6)]))
@@ -108,8 +101,7 @@ final class AssemblyMotionTests: XCTestCase {
 
         // Changing post thickness preserves its ID, version and seating pose.
         try await editFeature(postFeature.id, in: history) { $0.parameters = .extrude(.init(distance: 7)) }
-        let resized = history.current
-        let replacement = try XCTUnwrap(resized.assembly.bodies[post.id])
+        let resized = history.current, replacement = try XCTUnwrap(resized.assembly.bodies[post.id])
         XCTAssertEqual(replacement.version, post.version)
         XCTAssertEqual(replacement.scene.properties.volume, 140, accuracy: 1e-6)
         XCTAssertFalse(replacement.scene.solid === stationary.scene.solid)
@@ -122,8 +114,7 @@ final class AssemblyMotionTests: XCTestCase {
     }
 
     @MainActor func testSuggestedHingeUsesOffCenterBoreAndRetainsInsertionDepth() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         func turn(_ name: String, _ circles: [(Double, Double)], z: Double, height: Double) async throws -> EvaluatedBody {
             let sketch = SketchDraft(entities: circles.map { SketchEntity(.circle(center: Point2($0.0, 0), radius: $0.1)) })
             let profile = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: sketch, planeOffset: z)),
@@ -145,8 +136,7 @@ final class AssemblyMotionTests: XCTestCase {
         assertBounds(aligned.scene.properties, min: SIMD3(31, -4, 12), max: SIMD3(39, 4, 16), accuracy: 1e-6)
         let options = try await AssemblyJoint.suggestions(parent: hub.id, child: pin.id, in: history.current, using: service)
         let fit = try XCTUnwrap(options.first)
-        XCTAssertEqual(fit.kind, .hinge)
-        XCTAssertEqual(try XCTUnwrap(fit.radialClearance), 0.25, accuracy: 1e-7)
+        XCTAssertEqual(fit.kind, .hinge); XCTAssertEqual(try XCTUnwrap(fit.radialClearance), 0.25, accuracy: 1e-7)
         XCTAssertEqual(fit.travelMM, 27, accuracy: 1e-7)
         let joint = try AssemblyJoint(name: "Hinge", kind: .hinge, parent: fit.parent, child: fit.child,
                                       position: .pi / 2, minimum: -.pi, maximum: .pi)
@@ -193,8 +183,7 @@ final class AssemblyMotionTests: XCTestCase {
         let (history, base, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5, direction: .reverse, geometry: service)
         let (_, rotorFeature) = try await makeStock(in: history, size: Point2(12, 6), origin: Point2(60, 0), thickness: 2)
         let (_, capFeature) = try await makeStock(in: history, size: Point2(8, 4), origin: Point2(90, 0), thickness: 1)
-        let rotor = try bodyFor(rotorFeature.id, in: history)
-        let cap = try bodyFor(capFeature.id, in: history)
+        let rotor = try bodyFor(rotorFeature.id, in: history), cap = try bodyFor(capFeature.id, in: history)
         let parent = try await anchor(base, normal: SIMD3(0, 0, 1), service: service)
         let child = try await anchor(rotor, normal: SIMD3(0, 0, -1), service: service)
         for badLead in [nil, 0, Double.nan, Double.infinity, 60_000] as [Double?] {
@@ -271,8 +260,7 @@ final class AssemblyMotionTests: XCTestCase {
         let (history, base, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5, direction: .reverse)
         let (_, runnerFeature) = try await makeStock(in: history, size: Point2(20, 10), origin: Point2(60, 0), thickness: 4)
         let (_, capFeature) = try await makeStock(in: history, size: Point2(8, 6), origin: Point2(90, 0), thickness: 2)
-        let runner = try bodyFor(runnerFeature.id, in: history)
-        let cap = try bodyFor(capFeature.id, in: history)
+        let runner = try bodyFor(runnerFeature.id, in: history), cap = try bodyFor(capFeature.id, in: history)
         let document = try await openDocument(copyOf: history.current.package)
         defer { document.cancelOperations() }
         let baseline = document.part.package.manifest
@@ -321,8 +309,7 @@ final class AssemblyMotionTests: XCTestCase {
         let (history, base, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5, direction: .reverse, geometry: service)
         let (_, runnerFeature) = try await makeStock(in: history, size: Point2(20, 10), origin: Point2(60, 0), thickness: 4)
         let (_, armFeature) = try await makeStock(in: history, size: Point2(16, 2), origin: Point2(90, 0), thickness: 2)
-        let runner = try bodyFor(runnerFeature.id, in: history)
-        let arm = try bodyFor(armFeature.id, in: history)
+        let runner = try bodyFor(runnerFeature.id, in: history), arm = try bodyFor(armFeature.id, in: history)
         let slider = try await AssemblyJoint(name: "Lift", kind: .slider,
             parent: anchor(base, normal: SIMD3(0, 0, 1), service: service),
             child: anchor(runner, normal: SIMD3(0, 0, -1), service: service), maximum: 12)
@@ -332,8 +319,7 @@ final class AssemblyMotionTests: XCTestCase {
         try history.commit(await history.prepareAssemblyJoints([slider, hinge]))
         let document = try await openDocument(copyOf: history.current.package, geometry: service)
         defer { document.cancelOperations() }
-        let baseline = document.part.package.manifest
-        let mcp = MacCadMCP(application: Application())
+        let baseline = document.part.package.manifest, mcp = MacCadMCP(application: Application())
         func stage(angle: Double) async throws {
             let steps: [MacCadMCP.Object] = [
                 ["command": "maccad_list_motions", "as": "start", "arguments": MacCadMCP.Object()],
@@ -394,18 +380,15 @@ final class AssemblyMotionTests: XCTestCase {
         XCTAssertEqual(document.assemblyMotionInterference?.overlaps.count, 0)
         document.pickAssemblyMotionFace(.parent, jointID: joint.id, excluding: runner.id)
         XCTAssertTrue(document.canPickInViewport)
-        document.select(.init(kind: .face, version: runner.version, key: child.faceKey), additive: false,
-                        generation: document.viewportGeneration)
+        document.selectFace(runner, key: child.faceKey)
         XCTAssertNil(document.assemblyMotionFaceSelection)
-        document.select(.init(kind: .face, version: base.version, key: parent.faceKey), additive: false,
-                        generation: document.viewportGeneration)
+        document.selectFace(base, key: parent.faceKey)
         XCTAssertEqual(document.assemblyMotionFaceSelection?.bodyID, base.id)
         XCTAssertFalse(document.canPickInViewport)
         let moved = try joint.withPosition(12)
         document.previewAssemblyMotion([moved])
         try await waitUntil(iterations: 800) { !document.isWorking }
-        XCTAssertNil(document.error)
-        XCTAssertTrue(document.canApplyAssemblyMotion([moved]))
+        XCTAssertNil(document.error); XCTAssertTrue(document.canApplyAssemblyMotion([moved]))
         XCTAssertEqual(document.part.package.manifest, before.package.manifest)
         XCTAssertEqual(try XCTUnwrap(document.visibleGeometry.first { $0.id == runner.id }).scene.properties.minimum.z, 12, accuracy: 1e-7)
         document.checkAssemblyTravel(joint.id, joints: [moved])
@@ -520,8 +503,7 @@ final class AssemblyMotionTests: XCTestCase {
             try history.commit(await history.prepareAssemblyJoints([from]))
             let document = try await openDocument(copyOf: history.current.package, geometry: service)
             defer { document.cancelOperations() }
-            let proposal = AssemblyConfiguration(joints: [to], drives: [])
-            let before = document.part.package.manifest
+            let proposal = AssemblyConfiguration(joints: [to], drives: []), before = document.part.package.manifest
             let quick = try await document.assemblyTravelSamples(from.id, configuration: proposal, adaptive: false)
             XCTAssertEqual(quick.count, 5)
             XCTAssertTrue(quick.allSatisfy { $0.report.isComplete && $0.report.overlaps.isEmpty })
@@ -534,8 +516,7 @@ final class AssemblyMotionTests: XCTestCase {
             XCTAssertTrue(adaptive.dropLast().allSatisfy { $0.toNext != nil })
             let values = adaptive.map(\.value)
             XCTAssertEqual(values, Set(values).sorted(by: from.position < to.position ? (<) : (>)))
-            XCTAssertEqual(values.first, from.position)
-            XCTAssertEqual(values.last, to.position)
+            XCTAssertEqual(values.first, from.position); XCTAssertEqual(values.last, to.position)
             let first = try XCTUnwrap(adaptive.first { !$0.report.overlaps.isEmpty })
             XCTAssertEqual(first.value, from.position < to.position ? 17.2 : 17.5, accuracy: 0.001)
             XCTAssertEqual(first.report.collidingBodyIDs, [runner.id, blocker.id])
@@ -544,8 +525,7 @@ final class AssemblyMotionTests: XCTestCase {
                                                                   minimumClearance: 1, clearanceBodyID: base.id)
             XCTAssertEqual(AssemblyInterference.travelCoverage(scoped), .observedOverlap)
             XCTAssertEqual(scoped.first { !$0.report.overlaps.isEmpty }?.report.collidingBodyIDs, [runner.id, blocker.id])
-            XCTAssertEqual(document.part.package.manifest, before)
-            XCTAssertNil(document.assemblyMotionEditorID)
+            XCTAssertEqual(document.part.package.manifest, before); XCTAssertNil(document.assemblyMotionEditorID)
 
             // Live motion must not flash the far pose while the path check runs.
             document.beginMovingJoint()
@@ -555,23 +535,20 @@ final class AssemblyMotionTests: XCTestCase {
             XCTAssertFalse(document.canApplyJointPosition)
             await document.waitUntilIdle()
             let limit = try XCTUnwrap(document.jointPlayback?.contact, document.error ?? "Expected an enforced contact stop")
-            XCTAssertEqual(limit.status, .observedOverlap)
-            XCTAssertEqual(Set(limit.pair), [runner.id, blocker.id])
+            XCTAssertEqual(limit.status, .observedOverlap); XCTAssertEqual(Set(limit.pair), [runner.id, blocker.id])
             XCTAssertEqual(limit.position, from.position < to.position ? 17.2 : 17.5, accuracy: 0.001)
             XCTAssertLessThanOrEqual(try XCTUnwrap(limit.gapMM), 0.0011)
             XCTAssertTrue(document.canApplyJointPosition, document.error ?? "")
             let retreat = (from.position + limit.position) / 2
             document.scrubJoint(to: retreat)
-            XCTAssertEqual(document.jointPlayback?.position, retreat)
-            XCTAssertNil(document.jointPlayback?.contact)
+            XCTAssertEqual(document.jointPlayback?.position, retreat); XCTAssertNil(document.jointPlayback?.contact)
             document.cancelAssemblyMotion()
             XCTAssertEqual(document.part.package.manifest, before)
         }
     }
 
     func testTransverseSlideChecksTheInteriorOfAFilletAndAThroughBore() async throws {
-        let service = geometry
-        let axis = AssemblyAxis(origin: .zero, direction: simd_normalize(SIMD3(1, -1, 0)))
+        let service = geometry, axis = AssemblyAxis(origin: .zero, direction: simd_normalize(SIMD3(1, -1, 0)))
         let closest = 47.37
         func body(_ draft: SketchDraft) async throws -> EvaluatedBody {
             let stock = try await service.extrude(draft, frame: SketchFrame(.xy), distance: 2)
@@ -667,8 +644,7 @@ final class AssemblyMotionTests: XCTestCase {
     }
 
     func testOrbitingPinChecksClosestApproachBetweenStationsInEitherDirection() async throws {
-        let service = geometry
-        let axis = AssemblyAxis(origin: SIMD3(24, -16, 0), direction: SIMD3(0, 0, 1))
+        let service = geometry, axis = AssemblyAxis(origin: SIMD3(24, -16, 0), direction: SIMD3(0, 0, 1))
         let closest = 7.37 * Double.pi / 180
         func pin(_ radius: Double, _ angle: Double) async throws -> EvaluatedBody {
             let point = Point2(24 + radius * cos(angle), -16 + radius * sin(angle))
@@ -676,8 +652,7 @@ final class AssemblyMotionTests: XCTestCase {
             let scene = try await service.scene(for: XCTUnwrap(extrusion.first?.solid))
             return EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene)
         }
-        let moving = try await pin(90, 0)
-        let stop = try await pin(90.6, closest)
+        let moving = try await pin(90, 0), stop = try await pin(90.6, closest)
         let obstruction = try await pin(90.2, closest)
         func travel(_ start: Double, _ end: Double, _ fixed: EvaluatedBody, _ gap: Double) async throws -> [AssemblyInterference.Sample] {
             try await AssemblyInterference.checkMotion(from: start, to: end, moving: [moving.id],
@@ -703,8 +678,7 @@ final class AssemblyMotionTests: XCTestCase {
     }
 
     func testOrbitingPinFindsFlatWallCornerAndThinRibBetweenPoses() async throws {
-        let service = geometry
-        let axis = AssemblyAxis(origin: .zero, direction: SIMD3(0, 0, 1))
+        let service = geometry, axis = AssemblyAxis(origin: .zero, direction: SIMD3(0, 0, 1))
         let critical = 7.37 * Double.pi / 180
         func body(_ profile: SketchDraft, turned: Double = 0) async throws -> EvaluatedBody {
             let solids = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 2)
@@ -748,10 +722,8 @@ final class AssemblyMotionTests: XCTestCase {
     }
 
     func testPinInsideOffsetRaceProbesFarAlignmentAndCrossingOfThinWall() async throws {
-        let service = geometry
-        let axis = AssemblyAxis(origin: .zero, direction: SIMD3(0, 0, 1))
-        let critical = 7.37 * Double.pi / 180
-        let unit = Point2(cos(critical), sin(critical))
+        let service = geometry, axis = AssemblyAxis(origin: .zero, direction: SIMD3(0, 0, 1))
+        let critical = 7.37 * Double.pi / 180, unit = Point2(cos(critical), sin(critical))
         func body(_ center: Point2, _ radius: Double, _ bore: Double = 0, _ shift: Double = 0) async throws -> EvaluatedBody {
             var curves = [SketchEntity(.circle(center: center, radius: radius))]
             if bore > 0 { curves.append(SketchEntity(.circle(center: center + Point2(shift, 0), radius: bore))) }
@@ -759,10 +731,8 @@ final class AssemblyMotionTests: XCTestCase {
             let scene = try await service.scene(for: XCTUnwrap(stock.first?.solid))
             return EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene)
         }
-        let pin = try await body(Point2(90, 0), 0.25)
-        let race = try await body(-4 * unit, 96, 94.35)
-        let wall = try await body(90 * unit, 2.05, 1.95)
-        let thinEccentric = try await body(90 * unit, 2.05, 1.95, 0.02)
+        let pin = try await body(Point2(90, 0), 0.25), race = try await body(-4 * unit, 96, 94.35)
+        let wall = try await body(90 * unit, 2.05, 1.95), thinEccentric = try await body(90 * unit, 2.05, 1.95, 0.02)
         let eccentric = try await body(-4 * unit, 96, 94.35, 0.01)
         let station = try await service.pinOrbitStation(pin.scene.solid, past: eccentric.scene.solid, about: axis, radians: .pi)
         let centerAngle = atan2(4 * sin(critical), 4 * cos(critical) - 0.01)
@@ -792,6 +762,9 @@ final class AssemblyMotionTests: XCTestCase {
         }
     }
 
+}
+
+final class AssemblyMotionPartBTests: XCTestCase {
     @MainActor func testHingeProvesAGapToAConcentricRaceButRejectsAnOffsetAxis() async throws {
         let service = geometry
         let (history, arm, _) = try await makeStockHistory(size: Point2(16, 12), origin: Point2(-8, -6),
@@ -800,13 +773,11 @@ final class AssemblyMotionTests: XCTestCase {
                                            SketchEntity(.circle(center: .zero, radius: 14))])
         let profile = try await add(Feature.sketch(rings), to: history)
         let turned = try await add(Feature.extrude(profile.id, distance: 3), to: history)
-        let race = try bodyFor(turned.id, in: history)
-        let axis = AssemblyAxis(origin: .zero, direction: SIMD3(0, 0, 1))
+        let race = try bodyFor(turned.id, in: history), axis = AssemblyAxis(origin: .zero, direction: SIMD3(0, 0, 1))
         let offCenter = AssemblyAxis(origin: SIMD3(0.001, 0, 0), direction: axis.direction)
         let eccentric = try await service.isRotationInvariant(race.scene.solid, about: offCenter)
         let rectangular = try await service.isRotationInvariant(arm.scene.solid, about: axis)
-        XCTAssertFalse(eccentric)
-        XCTAssertFalse(rectangular)
+        XCTAssertFalse(eccentric); XCTAssertFalse(rectangular)
         func motorScan(_ moving: EvaluatedBody, _ pivot: SIMD3<Double>) async throws -> DriveClearanceScan {
             let motor = MotorDrive(rpm: 20, turns: 32, stages: [
                 .init(body: moving.id, kind: .motor, axis: .z, pivot: pivot)
@@ -820,8 +791,7 @@ final class AssemblyMotionTests: XCTestCase {
         // the rectangular arm even when the arm itself has no axial symmetry.
         for moving in [arm, race] {
             let gap = try await motorScan(moving, .zero)
-            XCTAssertEqual(gap.status, "clear")
-            XCTAssertEqual(gap.samples.count, 2)
+            XCTAssertEqual(gap.status, "clear"); XCTAssertEqual(gap.samples.count, 2)
             XCTAssertEqual(gap.symmetry?.body, race.id)
         }
         let small = try await motorScan(race, SIMD3(0.002, 0, 0))
@@ -831,10 +801,8 @@ final class AssemblyMotionTests: XCTestCase {
         // All nine dyadic samples would coincide after 32 turns. Measure the
         // first half-turn and keep both resulting intervals in the report.
         let runout = try await motorScan(race, SIMD3(0.05, 0, 0))
-        XCTAssertNil(runout.symmetry)
-        XCTAssertEqual(runout.status, "violation")
-        XCTAssertLessThan(runout.low.gap.distance, 0.19)
-        XCTAssertEqual(runout.low.degrees, 180, accuracy: 1e-8)
+        XCTAssertNil(runout.symmetry); XCTAssertEqual(runout.status, "violation")
+        XCTAssertLessThan(runout.low.gap.distance, 0.19); XCTAssertEqual(runout.low.degrees, 180, accuracy: 1e-8)
         XCTAssertEqual(runout.intervals.map(\.range.lowerBound), [0, 1.0 / 64])
         XCTAssertEqual(runout.intervals.map(\.range.upperBound), [1.0 / 64, 1])
         // A corner of the rectangular arm stays at radius 10 throughout the turn.
@@ -852,8 +820,7 @@ final class AssemblyMotionTests: XCTestCase {
     }
 
     func testPerforatedBezelClearsPerforatedRotorWithoutAssumingSymmetry() async throws {
-        let service = geometry
-        let axis = AssemblyAxis(origin: SIMD3(25, -10, 0), direction: SIMD3(0, 0, 1))
+        let service = geometry, axis = AssemblyAxis(origin: SIMD3(25, -10, 0), direction: SIMD3(0, 0, 1))
         let center = Point2(25, -10)
         func body(_ rings: [(Point2, Double)]) async throws -> EvaluatedBody {
             let profile = SketchDraft(entities: rings.map { SketchEntity(.circle(center: $0.0, radius: $0.1)) })
@@ -882,8 +849,7 @@ final class AssemblyMotionTests: XCTestCase {
         }
         for (moving, fixed) in [(rotor, ring), (ring, rotor)] {
             let clear = try await travel(moving, fixed, 0.249)
-            XCTAssertEqual(AssemblyInterference.travelCoverage(clear), .clear)
-            XCTAssertEqual(clear.count, 17)
+            XCTAssertEqual(AssemblyInterference.travelCoverage(clear), .clear); XCTAssertEqual(clear.count, 17)
         }
         let short = try await travel(rotor, ring, 0.251)
         XCTAssertEqual(AssemblyInterference.travelCoverage(short), .belowMinimum)
@@ -892,8 +858,7 @@ final class AssemblyMotionTests: XCTestCase {
     }
 
     func testTiltedBearingFacesAllowSpinButStillEnforceRunningGap() async throws {
-        let service = geometry
-        let profile = try SketchDraft.rectangle(Point2(-4, -3), Point2(4, 3))
+        let service = geometry, profile = try SketchDraft.rectangle(Point2(-4, -3), Point2(4, 3))
         let solids = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 2)
         let scene = try await service.scene(for: XCTUnwrap(solids.first?.solid))
         let base = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene)
@@ -912,14 +877,10 @@ final class AssemblyMotionTests: XCTestCase {
             }
             return AssemblyInterference.travelCoverage(samples)
         }
-        let flush = try await spin(0, minimum: 0)
-        let rubbing = try await spin(0, minimum: 0.01)
-        let running = try await spin(0.05, minimum: 0.05)
-        let cutting = try await spin(-0.01, minimum: 0)
-        XCTAssertEqual(flush, .clear)
-        XCTAssertEqual(rubbing, .belowMinimum)
-        XCTAssertEqual(running, .clear)
-        XCTAssertEqual(cutting, .observedOverlap)
+        let flush = try await spin(0, minimum: 0), rubbing = try await spin(0, minimum: 0.01)
+        let running = try await spin(0.05, minimum: 0.05), cutting = try await spin(-0.01, minimum: 0)
+        XCTAssertEqual(flush, .clear); XCTAssertEqual(rubbing, .belowMinimum)
+        XCTAssertEqual(running, .clear); XCTAssertEqual(cutting, .observedOverlap)
     }
 
     @MainActor func testAdaptiveHingeSubdividesToFindAStopBetweenItsInitialAngles() async throws {
@@ -963,8 +924,7 @@ final class AssemblyMotionTests: XCTestCase {
         let offset = 2 * sqrt(2.0) + 0.1
         // The short diagonal rail creates intermediate bounding-box windows.
         // Its exact swept separation should avoid solving those extra poses.
-        let (_, railFeature) = try await makeStock(in: history, size: Point2(40, 6),
-                                                  origin: Point2(33, offset), thickness: 3)
+        let (_, railFeature) = try await makeStock(in: history, size: Point2(40, 6), origin: Point2(33, offset), thickness: 3)
         let rail = try bodyFor(railFeature.id, in: history)
         let turn = AssemblyRigidPose(rotation: simd_quatd(angle: .pi / 4, axis: SIMD3(0, 0, 1)), translation: .zero)
         let guide = try await turn.placed(rail, using: service)
@@ -980,8 +940,7 @@ final class AssemblyMotionTests: XCTestCase {
             XCTAssertEqual(AssemblyInterference.travelCoverage(samples), .clear)
             XCTAssertEqual(samples.count, AssemblyInterference.travelSampleCount)
         }
-        let notch = SketchDraft.polygon([Point2(0, 0), Point2(6, 0), Point2(6, 2),
-                                         Point2(3, 2), Point2(3, 4), Point2(0, 4)])
+        let notch = SketchDraft.polygon([Point2(0, 0), Point2(6, 0), Point2(6, 2), Point2(3, 2), Point2(3, 4), Point2(0, 4)])
         let sketch = try await add(Feature.sketch(notch), to: history)
         let block = try await add(Feature.extrude(sketch.id, distance: 3), to: history)
         let elbow = try bodyFor(block.id, in: history)
@@ -1002,8 +961,7 @@ final class AssemblyMotionTests: XCTestCase {
             for (axis, area) in [(SIMD3<Double>(1, 0, 0), 150.0), (SIMD3<Double>(0, 0, 1), 400.0)] {
                 let travel = axis * (sign * 30)
                 let sweep = try await service.sliderEnvelope(of: shoe.scene.solid, travel: travel)
-                let envelope = try XCTUnwrap(sweep)
-                let swept = try await service.properties(of: envelope)
+                let envelope = try XCTUnwrap(sweep), swept = try await service.properties(of: envelope)
                 XCTAssertEqual(swept.volume, volume + area * 30, accuracy: 1e-5)
                 let pose = AssemblyRigidPose(rotation: simd_quatd(angle: 0, axis: axis), translation: travel * 0.37)
                 let moving = try await pose.placed(shoe, using: service)
@@ -1022,8 +980,7 @@ final class AssemblyMotionTests: XCTestCase {
         let studs = try await service.extrude(.circleDraft(Point2(3, 0), radius: 1.9), frame: frame, start: 0, distance: 4)
         let stud = try XCTUnwrap(studs.first?.solid)
         for stroke in [6.0, 10, 14] {
-            let travel = SIMD3(stroke, 0, 0)
-            let swept = try await service.sliderEnvelope(of: sleeve, travel: travel)
+            let travel = SIMD3(stroke, 0, 0), swept = try await service.sliderEnvelope(of: sleeve, travel: travel)
             let envelope = try XCTUnwrap(swept)
             let properties = try await service.properties(of: envelope)
             // At 6 mm the intersection of the two bore disks consists
@@ -1032,8 +989,7 @@ final class AssemblyMotionTests: XCTestCase {
             XCTAssertEqual(properties.volume, 4 * (64 * .pi + 16 * stroke - empty), accuracy: 1e-5)
             let relation = try await service.stlShellRelation(between: envelope, and: stud)
             if stroke == 6 {
-                XCTAssertEqual(relation.distance, 0.1, accuracy: 1e-6)
-                XCTAssertEqual(relation.overlap, 0)
+                XCTAssertEqual(relation.distance, 0.1, accuracy: 1e-6); XCTAssertEqual(relation.overlap, 0)
             } else {
                 XCTAssertGreaterThan(relation.overlap, 0)
             }
@@ -1044,8 +1000,7 @@ final class AssemblyMotionTests: XCTestCase {
     }
 
     @MainActor func testLongSleeveSlideProvesTheRunningGapInBothDirections() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let pin = try await add(Feature.sketch(.circleDraft(radius: 4)), to: history)
         let shaft = try await add(Feature.extrude(pin.id, distance: 120), to: history)
         let rings = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 4.1)),
@@ -1115,8 +1070,7 @@ final class AssemblyMotionTests: XCTestCase {
         let hinge = try AssemblyJoint(name: "Swing", kind: .hinge, parent: top, child: side, maximum: .pi)
         let fixed = try AssemblyJoint(name: "Tool tip", kind: .fixed, parent: armEnd, child: tipFoot)
         try history.commit(await history.prepareAssemblyJoints([fixed, hinge]))
-        let rest = history.current
-        let rotation = simd_quatd(angle: .pi / 2, axis: SIMD3(0, 0, 1))
+        let rest = history.current, rotation = simd_quatd(angle: .pi / 2, axis: SIMD3(0, 0, 1))
         let shift = SIMD3<Double>(9, -4, 6)
         _ = try await add(.transform(.init(rotation: SIMD3(0, 0, .pi / 2), translation: shift)), inputs: [.target(base.version)], to: history)
         let reposed = history.current
@@ -1129,8 +1083,7 @@ final class AssemblyMotionTests: XCTestCase {
         }
 
         try history.commit(await history.prepareAssemblyJoints([fixed, hinge.withPosition(.pi / 2)]))
-        let beforeDetach = history.current
-        let assemblyAxis = try XCTUnwrap(beforeDetach.assembly.axisByJoint[hinge.id])
+        let beforeDetach = history.current, assemblyAxis = try XCTUnwrap(beforeDetach.assembly.axisByJoint[hinge.id])
         let swing = simd_quatd(angle: .pi / 2, axis: assemblyAxis.direction)
         let restArm = try XCTUnwrap(reposed.assembly.placements[arm.id])
         let turned = try XCTUnwrap(beforeDetach.assembly.placements[arm.id])
@@ -1168,22 +1121,23 @@ final class AssemblyMotionTests: XCTestCase {
             package.manifest.features[index].enabled = false
         }
         let reopened = try await roundTrip(history, named: "Repairable joint.maccad")
-        XCTAssertNotNil(reopened.assembly.diagnostics[joint.id])
-        XCTAssertTrue(reopened.assembly.placements.isEmpty)
+        XCTAssertNotNil(reopened.assembly.diagnostics[joint.id]); XCTAssertTrue(reopened.assembly.placements.isEmpty)
         XCTAssertEqual(reopened.package.manifest.assemblyJoints, [joint])
         let survivor = try XCTUnwrap(reopened.assembledBody(child.version))
         assertDistance(survivor.scene.properties.minimum, child.scene.properties.minimum, accuracy: 1e-7)
         try history.commit(await history.prepareAssemblyJoints([]))
         XCTAssertTrue(history.current.assembly.diagnostics.isEmpty)
     }
+}
 
-    @MainActor private func anchor(_ body: EvaluatedBody, normal: SIMD3<Double>, service: GeometryService) async throws -> AssemblyJoint.Anchor {
+private extension XCTestCase {
+    @MainActor func anchor(_ body: EvaluatedBody, normal: SIMD3<Double>, service: GeometryService) async throws -> AssemblyJoint.Anchor {
         let key = try await body.planarFace(normal: normal, geometry: service)
         return try await AssemblyJoint.Anchor(bodyID: body.id, faceKey: key).capturingClocking(for: body, using: service)
     }
 }
 
-extension AssemblyMotionTests {
+extension AssemblyMotionPartBTests {
     @MainActor func testPlaneConstraintsPreserveFreeCoordinatesAndFollowThickness() async throws {
         let service = geometry
         let (history, base, extrude) = try await makeStockHistory(size: Point2(30, 20), thickness: 6, geometry: service)
@@ -1206,8 +1160,7 @@ extension AssemblyMotionTests {
     }
 
     @MainActor func testExternalTangentAndConcentricKeepAxialSlide() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         func wheel(_ center: Double, _ radii: [Double], _ z: Double) async throws -> EvaluatedBody {
             let draft = SketchDraft(entities: radii.map { SketchEntity(.circle(center: Point2(center, 0), radius: $0)) })
             let sketch = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: draft, planeOffset: z)),
@@ -1215,8 +1168,7 @@ extension AssemblyMotionTests {
             let feature = try await add(Feature.extrude(sketch.id, distance: 12), to: history)
             return try bodyFor(feature.id, in: history)
         }
-        let bearing = try await wheel(0, [8, 3.2], 0)
-        let shaft = try await wheel(25, [3], 2)
+        let bearing = try await wheel(0, [8, 3.2], 0), shaft = try await wheel(25, [3], 2)
         let choices = try await AssemblyJoint.suggestions(parent: bearing.id, child: shaft.id, in: history.current, using: service)
         for (kind, x) in [(AssemblyJoint.Kind.tangent, 11.0), (.concentric, 0)] {
             let match = try XCTUnwrap(choices.first { $0.kind == (kind == .tangent ? .tangent : .hinge) })
@@ -1228,8 +1180,7 @@ extension AssemblyMotionTests {
     }
 
     @MainActor func testGearMeshTracksToothCountAndPhaseAndRejectsMismatchedModules() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         func gear(_ count: Int, _ module: Double = 2) throws -> Feature.Parameters {
             .spurGear(try .init(teeth: count, module: module, faceWidth: 6, boreDiameter: 8, toothThinning: 0.1, phase: 0.13))
         }
@@ -1254,8 +1205,7 @@ extension AssemblyMotionTests {
     }
 
     @MainActor func testFastenerSuggestionKeepsUndersideOnSeatWhenLengthChanges() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let disk = SketchDraft(entities: [SketchEntity(.circle(center: Point2(20, 0), radius: 10)),
                                           SketchEntity(.circle(center: Point2(20, 0), radius: 2.25))])
         let sketch = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: disk)), inputs: [.datum(.xy)], to: history)
@@ -1288,7 +1238,7 @@ extension AssemblyMotionTests {
     }
 }
 
-extension AssemblyMotionTests {
+extension AssemblyMotionPartBTests {
     func testFourBarMechanismClosesThroughTwoPathsAndKeepsItsBranch() throws {
         typealias M = AssemblyMechanism
         let a = CADID(), b = CADID(), c = CADID(), cap = CADID()
@@ -1299,8 +1249,7 @@ extension AssemblyMotionTests {
                                .init(name:"Follower",bodies:[c])],
                        constraints:[hinge(nil,a,.zero),hinge(a,b,[0,20,0]),hinge(b,c,[40,20,0]),hinge(c,nil,[40,0,0])])
         let solution = try moving.solve(drag:.init(body:a,point:[0,20,0],to:[12,16,0]))
-        XCTAssertEqual(solution.degreesOfFreedom,1)
-        XCTAssertEqual(solution.mobility,[1,1,1])
+        XCTAssertEqual(solution.degreesOfFreedom,1); XCTAssertEqual(solution.mobility,[1,1,1])
         XCTAssertLessThan(solution.maxResidual,1e-7)
         assertDistance(try XCTUnwrap(solution.dragPoint),[12,16,0],accuracy:1e-6)
         for id in [b,cap,c] {
@@ -1316,15 +1265,13 @@ extension AssemblyMotionTests {
 
     func testAssemblyMechanismDegreesConflictAndDrive() throws {
         typealias M = AssemblyMechanism
-        let id = CADID()
-        let base = M.Anchor(point:.zero,axis:[0,0,1])
+        let id = CADID(), base = M.Anchor(point:.zero,axis:[0,0,1])
         let local = M.Anchor(body:id,point:.zero,axis:[1,0,0])
         var model = M(groups:[.init(name:"Arm",bodies:[id])],constraints:[])
         for (kind,n) in [(M.Kind.spherical,3),(.universal,2),(.parallel,4),(.fixed,0),(.slider,1),(.hinge,1)] {
             model.constraints = [.init(kind:kind,a:base,b:local)]
             let result = try model.solve()
-            XCTAssertEqual(result.degreesOfFreedom,n,"\(kind)")
-            XCTAssertEqual(result.mobility,[n],"\(kind)")
+            XCTAssertEqual(result.degreesOfFreedom,n,"\(kind)"); XCTAssertEqual(result.mobility,[n],"\(kind)")
         }
         model.constraints = [.init(kind:.hinge,a:base,b:.init(body:id,point:.zero,axis:[0,0,1]))]
         let half = try model.solve(drag:.init(body:id,point:[20,0,0],to:[-20,0,0]))
@@ -1332,8 +1279,7 @@ extension AssemblyMotionTests {
         model.constraints = [.init(kind:.slider,a:base,b:local),.init(kind:.offset,a:base,b:local,value:-8)]
         model.constraints.append(model.constraints[1])
         let driven = try model.solve()
-        XCTAssertEqual(driven.redundant,[3])
-        XCTAssertEqual(driven.degreesOfFreedom,0)
+        XCTAssertEqual(driven.redundant,[3]); XCTAssertEqual(driven.degreesOfFreedom,0)
         assertDistance(try XCTUnwrap(driven.placements[id]).translation,[0,0,-8],accuracy:1e-7)
         model.constraints[2].value = 4
         XCTAssertThrowsError(try model.solve()) { error in

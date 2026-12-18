@@ -12,12 +12,10 @@ final class SolidOperationDropTests: XCTestCase {
         defer { document.cancelOperations() }
         let (window, viewport) = try await hostWorkspace(document)
         defer { window.close() }
-        let baseline = document.part.package.manifest
-        let content = try XCTUnwrap(window.contentView)
+        let baseline = document.part.package.manifest, content = try XCTUnwrap(window.contentView)
         let button = try XCTUnwrap(toolButtons(in: content).first { $0.tool == .extrude })
         try click(button, in: window)
-        XCTAssertNil(button.operationSource)
-        XCTAssertEqual(document.command?.kind, .extrude)
+        XCTAssertNil(button.operationSource); XCTAssertEqual(document.command?.kind, .extrude)
         XCTAssertNil(document.command?.profileRegion)
         document.cancelCommand()
         viewport.update(increasedContrast: false, light: false)
@@ -29,8 +27,7 @@ final class SolidOperationDropTests: XCTestCase {
 
         XCTAssertTrue(viewport.updateSolidOperationDrop(source, at: cursor))
         XCTAssertEqual(document.solidOperationDropIndicator.value?.hit.target, .region(sketch: sketch, boundary: region.reference))
-        XCTAssertNil(document.command)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertNil(document.command); XCTAssertEqual(document.part.package.manifest, baseline)
         try await captureIfRequested(window, viewport: viewport, document: document,
                                      named: "Drop Extrude on the smaller XZ outline")
         viewport.draggingExited(nil)
@@ -41,14 +38,12 @@ final class SolidOperationDropTests: XCTestCase {
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         XCTAssertNil(document.solidOperationDropIndicator.value)
         XCTAssertEqual(document.command?.profileRegion, region.reference)
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertTrue(document.part.bodies.isEmpty)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertTrue(document.part.bodies.isEmpty)
         assertSmallXZPlate(try document.firstPreviewBody())
         try await captureIfRequested(window, viewport: viewport, document: document,
                                      named: "Extrude drop before Apply", showDepth: true)
         document.cancelCommand()
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertTrue(document.part.bodies.isEmpty)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertTrue(document.part.bodies.isEmpty)
 
         viewport.update(increasedContrast: false, light: false)
         XCTAssertFalse(viewport.performSolidOperationDrop(source, at: cursor), "A closed draft must retire the original drag source.")
@@ -94,8 +89,7 @@ final class SolidOperationDropTests: XCTestCase {
         XCTAssertFalse(viewport.performSolidOperationDrop(source, at: hidden))
         XCTAssertFalse(viewport.performSolidOperationDrop(source, at: empty))
         XCTAssertFalse(viewport.performSolidOperationDrop(try XCTUnwrap(foreign.solidOperationSource(for: .extrude)), at: cursor))
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertNil(document.command)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertNil(document.command)
 
         document.toggleSketchVisibility(sketch)
         await document.waitUntilIdle()
@@ -114,14 +108,8 @@ final class SolidOperationDropTests: XCTestCase {
         defer { document.cancelOperations() }
         let (window, viewport) = try host(document, fitMinimum: SIMD3(80, -8, 0), fitMaximum: SIMD3(100, 0, 10))
         defer { window.close() }
-        let baseline = document.part.package.manifest
-        let body = try document.firstBody()
-        let mesh = body.scene.mesh
-        let edge = try XCTUnwrap(mesh.edges.first { edge in
-            let points = mesh.edgePoints[edge.points].map(mesh.worldPoint)
-            return edge.isStraight && !points.isEmpty && points.allSatisfy { abs($0.y + 8) < 1e-8 && abs($0.z - 10) < 1e-8 }
-        })
-        let key = try XCTUnwrap(mesh.edgeReferences[edge.key])
+        let baseline = document.part.package.manifest, body = try document.firstBody()
+        let key = try body.edgeKey { $0.count == 2 && $0.allSatisfy { abs($0.y + 8) < 1e-8 && abs($0.z - 10) < 1e-8 } }
         let cursor = try project(SIMD3(90, -8, 10), in: viewport, document: document)
         let corner = try project(SIMD3(100, -8, 10), in: viewport, document: document)
         let interior = try project(SIMD3(90, -8, 5), in: viewport, document: document)
@@ -129,8 +117,7 @@ final class SolidOperationDropTests: XCTestCase {
 
         XCTAssertFalse(viewport.updateSolidOperationDrop(fillet, at: interior))
         XCTAssertFalse(viewport.updateSolidOperationDrop(fillet, at: corner))
-        XCTAssertFalse(viewport.performSolidOperationDrop(fillet, at: corner))
-        XCTAssertNil(document.command)
+        XCTAssertFalse(viewport.performSolidOperationDrop(fillet, at: corner)); XCTAssertNil(document.command)
         XCTAssertTrue(viewport.updateSolidOperationDrop(fillet, at: cursor))
         XCTAssertEqual(document.solidOperationDropIndicator.value?.hit.target, .edge(body: body.version, key: key))
         XCTAssertTrue(viewport.performSolidOperationDrop(fillet, at: cursor))
@@ -155,8 +142,7 @@ final class SolidOperationDropTests: XCTestCase {
     }
 
     @MainActor private func twoRegionDocument(addingObstruction: Bool = false) async throws -> (SceneDocument, CADID) {
-        let history = makeHistory()
-        let large = try SketchDraft.rectangle(.zero, Point2(60, 40))
+        let history = makeHistory(), large = try SketchDraft.rectangle(.zero, Point2(60, 40))
         let small = try SketchDraft.rectangle(Point2(80, 0), Point2(100, 10))
         let draft = SketchDraft(entities: large.entities + small.entities, constraints: large.constraints + small.constraints)
         let sketch = try await add(Feature.sketch(draft, on: .xz, name: "Two plate outlines"), to: history)
@@ -169,12 +155,8 @@ final class SolidOperationDropTests: XCTestCase {
 
     @MainActor private func host(_ document: SceneDocument, fitMinimum: SIMD3<Double> = .zero,
                                  fitMaximum: SIMD3<Double> = SIMD3(100, 0, 40)) throws -> (NSWindow, DrawableViewport) {
-        let viewport = try DrawableViewport(document: document)
-        let window = NSWindow(contentRect: CGRect(x: 100, y: 100, width: 900, height: 700),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = viewport
-        window.orderFrontRegardless()
+        let (window, viewport) = try hostViewport(document, size: CGSize(width: 900, height: 700), styleMask: [.titled],
+                                                  origin: CGPoint(x: 100, y: 100), orderFront: true)
         document.camera.fit(minimum: fitMinimum, maximum: fitMaximum)
         document.orient(.front, animated: false)
         viewport.update(increasedContrast: false, light: false)
@@ -215,16 +197,8 @@ final class SolidOperationDropTests: XCTestCase {
     }
 
     @MainActor private func click(_ button: SolidOperationDragButton, in window: NSWindow) throws {
-        let center = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
-        let jitter = CGPoint(x: center.x + 2, y: center.y)
-        func event(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
-            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                                            context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-        }
-        button.mouseDown(with: try event(.leftMouseDown, at: center))
-        button.mouseDragged(with: try event(.leftMouseDragged, at: jitter))
-        button.mouseUp(with: try event(.leftMouseUp, at: jitter))
+        let center = CGPoint(x: button.bounds.midX, y: button.bounds.midY), jitter = CGPoint(x: center.x + 2, y: center.y)
+        try button.drag(from: center, to: jitter, in: window)
     }
 
     @MainActor private func captureIfRequested(_ window: NSWindow, viewport: DrawableViewport, document: SceneDocument,
@@ -232,16 +206,10 @@ final class SolidOperationDropTests: XCTestCase {
         guard ProcessInfo.processInfo.environment["MACCAD_OPERATION_DROP_SCREENSHOT"] == "1" else { return }
         let camera = document.camera
         defer { if showDepth { document.camera = camera } }
-        if showDepth {
-            document.orient(.isometric, animated: false)
-            document.fit()
-        }
+        if showDepth { document.orient(.isometric, animated: false); document.fit() }
         try await Task.sleep(for: .milliseconds(150))
-        let content = try XCTUnwrap(window.contentView)
-        content.layoutSubtreeIfNeeded()
         viewport.update(increasedContrast: false, light: false)
-        let bodies = document.visibleGeometry
-        let renderer = try ViewportRenderer()
+        let bodies = document.visibleGeometry, renderer = try ViewportRenderer()
         try renderer.setMeshes(bodies.map(\.scene.mesh))
         renderer.bodyAppearance.changedBodies = document.changedBodyIndices(in: bodies)
         try renderer.setSketchPaths(viewport.sketchPaths, profile: document.viewportHighlightedProfile)
@@ -249,22 +217,9 @@ final class SolidOperationDropTests: XCTestCase {
         let frame = try await renderer.captureViewport(width: Int(size.width.rounded()), height: Int(size.height.rounded()),
                                                        camera: document.camera, framing: nil, blueprintSplit: nil,
                                                        section: nil, clearColor: ViewportRenderer.background, contourWidth: 1)
-        // A hosted window may have no screen. Give AppKit's bitmap capture the
-        // Metal frame at the viewport's location, underneath the live SwiftUI controls.
-        let replacement = NSImageView(frame: viewport.frame)
-        replacement.imageScaling = .scaleAxesIndependently
-        replacement.image = NSImage(cgImage: frame, size: size)
-        let container = try XCTUnwrap(viewport.superview)
-        container.addSubview(replacement, positioned: .above, relativeTo: viewport)
-        viewport.isHidden = true
-        defer { replacement.removeFromSuperview(); viewport.isHidden = false }
-        let bitmap = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-        content.cacheDisplay(in: content.bounds, to: bitmap)
-        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        let png = try captureWindowWithViewport(window, viewport: viewport, model: frame)
         let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
 
     @MainActor private func project(_ point: SIMD3<Double>, in viewport: DrawableViewport, document: SceneDocument) throws -> CGPoint {

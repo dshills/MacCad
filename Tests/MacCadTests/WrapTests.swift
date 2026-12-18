@@ -27,8 +27,7 @@ final class WrapTests: XCTestCase {
         XCTAssertEqual(applied.change, 7 * 12 * 0.4 * 1.01, accuracy: 0.0001)
         let saved = doc.part.package.manifest
         mark = try XCTUnwrap(WrapEdit.existing(mark.id, in: doc.part))
-        XCTAssertEqual(mark.pattern.omitted, [1,8])
-        XCTAssertEqual(mark.pattern.pitchDegrees, -20)
+        XCTAssertEqual(mark.pattern.omitted, [1,8]); XCTAssertEqual(mark.pattern.pitchDegrees, -20)
         mark.pattern.stagger = false
         mark.pattern.rowPhase = 360
         for step in [2.5, 4.0] {
@@ -79,15 +78,13 @@ final class WrapTests: XCTestCase {
         var relief = WrappedRelief(loops: [[[0,0],[1,0],[0,1]]])
         let legacy = #"{"copies":4,"scale":1,"mirrored":false,"reverseAxis":false,"normalDepth":false,"alignment":"origin","zeroReference":"automatic"}"#
         var layout = try JSONDecoder().decode(WrappedRelief.Layout.self, from: Data(legacy.utf8))
-        XCTAssertNil(layout.pattern)
-        XCTAssertEqual(layout.pitchDegrees, 90)
+        XCTAssertNil(layout.pattern); XCTAssertEqual(layout.pitchDegrees, 90)
         var pattern = WrappedRelief.Layout.Pattern()
         pattern.rows = 30
         pattern.omitted = [64, 65, 120]
         layout.pattern = pattern
         relief.layout = layout
-        XCTAssertNoThrow(try relief.validate())
-        XCTAssertEqual(layout.instanceCount, 117)
+        XCTAssertNoThrow(try relief.validate()); XCTAssertEqual(layout.instanceCount, 117)
         for cells in [[0], [121], [4,4], Array(1...120)] {
             relief.layout?.pattern?.omitted = cells
             XCTAssertThrowsError(try relief.validate())
@@ -157,8 +154,7 @@ final class WrapTests: XCTestCase {
         var mark = WrapEdit(version: body.version, key: key, label: .init(text: "A", height: 5))
         let before = doc.part.package.manifest
         let preview = try await mark.run(in: doc, revision: before.revision, preview: true)
-        XCTAssertGreaterThan(preview.change, 0)
-        XCTAssertEqual(before, doc.part.package.manifest)
+        XCTAssertGreaterThan(preview.change, 0); XCTAssertEqual(before, doc.part.package.manifest)
         let applied = try await mark.run(in: doc, revision: before.revision, preview: false)
         XCTAssertEqual(applied.change, preview.change, accuracy: 0.00001)
         mark = try XCTUnwrap(WrapEdit.existing(mark.id, in: doc.part))
@@ -194,8 +190,7 @@ final class WrapTests: XCTestCase {
         let history = makeHistory()
         let disk = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20))]))
         try await append([disk, .extrude(disk.id, distance: 12)], to: history)
-        let stock = try firstBody(in: history)
-        let mesh = stock.scene.mesh
+        let stock = try firstBody(in: history), mesh = stock.scene.mesh
         let key = try XCTUnwrap(mesh.cylindricalFaceKeys.first.flatMap { mesh.faceReferences[$0] })
         let outline: [[Point2]] = [[[-5,-4],[5,-4],[5,4],[-5,4]], [[-2,-1],[2,-1],[2,1],[-2,1]]]
         for d in [1.0, -1.0] {

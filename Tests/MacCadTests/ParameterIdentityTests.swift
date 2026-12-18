@@ -5,17 +5,14 @@ import XCTest
 
 final class ParameterIdentityTests: XCTestCase {
     func testWireRoundTripRetainsTokenIdentityAndExactAdjustedValue() throws {
-        let originalID = CADID(), replacementID = CADID()
-        let raw = try formula("stock + 1e-2 in", unit: .inch)
+        let originalID = CADID(), replacementID = CADID(), raw = try formula("stock + 1e-2 in", unit: .inch)
         let authored = try raw.bindingParameters(to: ["stock": originalID])
-        let values = ["stock": ParameterValue(kind: .length, value: 90),
-                      "plate_stock": ParameterValue(kind: .length, value: 5)]
+        let values = ["stock": ParameterValue(kind: .length, value: 90), "plate_stock": ParameterValue(kind: .length, value: 5)]
         let ids = [originalID: "plate_stock", replacementID: "stock"]
         XCTAssertEqual(try authored.evaluate(as: .length, parameters: values, namesByID: ids), 5.254, accuracy: 1e-9)
         let linked = try authored.adjusted(from: 5.254, to: 6.754, as: .length)
         let reopened = try JSONDecoder().decode(ParameterFormula.self, from: JSONEncoder().encode(linked))
-        XCTAssertEqual(reopened, linked)
-        XCTAssertEqual(reopened.parameterBindings, ["stock": originalID])
+        XCTAssertEqual(reopened, linked); XCTAssertEqual(reopened.parameterBindings, ["stock": originalID])
         XCTAssertEqual(reopened.lengthUnit, .inch)
         XCTAssertEqual(try reopened.evaluate(as: .length, parameters: values, namesByID: ids), 6.754, accuracy: 1e-9)
         XCTAssertThrowsError(try reopened.evaluate(as: .length, parameters: values, namesByID: [replacementID: "stock"])) {
@@ -55,8 +52,7 @@ final class ParameterIdentityTests: XCTestCase {
         part.setParameters([try stockWithCurrentLink(in: part), try parameter("original_blank", "40 mm")])
         try part.bindParameterReferences()
         let newID = try XCTUnwrap(part.parameterIdentity(named: "original_blank"))
-        XCTAssertNotEqual(initial, newID)
-        XCTAssertEqual(part.parameterIdentity(named: "stock"), stockID)
+        XCTAssertNotEqual(initial, newID); XCTAssertEqual(part.parameterIdentity(named: "stock"), stockID)
         XCTAssertEqual(try part.missingParameterBindings(), [.init(symbol: "original_blank", parameterID: initial)])
         let reloaded = try JSONDecoder().decode(PartManifest.self, from: JSONEncoder().encode(part))
         XCTAssertEqual(reloaded, part)
@@ -106,10 +102,8 @@ final class ParameterIdentityTests: XCTestCase {
         part.setParameters([mixed])
         part.revision += 1
         part.setParameters([mixed, try parameter("width", "19 mm")])
-        let replacement = try XCTUnwrap(part.parameterIdentity(named: "width"))
-        let before = part
-        XCTAssertThrowsError(try part.rebindMissingParameter(gapID, to: replacement))
-        XCTAssertEqual(part, before)
+        let replacement = try XCTUnwrap(part.parameterIdentity(named: "width")), before = part
+        XCTAssertThrowsError(try part.rebindMissingParameter(gapID, to: replacement)); XCTAssertEqual(part, before)
         try part.rebindMissingParameter(oldWidth, to: replacement)
         try part.rebindMissingParameter(gapID, to: replacement)
         XCTAssertEqual(part.parameters?.first?.formula.text, "width + width")
@@ -118,8 +112,7 @@ final class ParameterIdentityTests: XCTestCase {
     }
 
     func testWireRejectsBindingsToNonTokensAndNonParameterObjects() throws {
-        let id = CADID()
-        let raw = try formula("stock + 1e-2 in")
+        let id = CADID(), raw = try formula("stock + 1e-2 in")
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(raw)) as? [String: Any])
         json["parameterBindings"] = ["in": id.description]
         XCTAssertThrowsError(try JSONDecoder().decode(ParameterFormula.self, from: JSONSerialization.data(withJSONObject: json)))
@@ -138,11 +131,9 @@ final class ParameterIdentityTests: XCTestCase {
         var part = PartManifest(occt: "test")
         let unbound = try formula("height + 1 mm").bindingParameters(to: [:])
         part.setParameters([try parameter("height", "7 mm"), .init(name: "offset", kind: .length, formula: unbound)])
-        let graph = DependencyGraph(part)
-        let realHeight = graph.parameter(named: "height")
+        let graph = DependencyGraph(part), realHeight = graph.parameter(named: "height")
         let fromOffset = graph.trace(from: graph.parameter(named: "offset"), in: .inputs).entries
-        XCTAssertEqual(fromOffset.count, 1)
-        XCTAssertEqual(fromOffset.first?.node.id, .unboundParameter("height"))
+        XCTAssertEqual(fromOffset.count, 1); XCTAssertEqual(fromOffset.first?.node.id, .unboundParameter("height"))
         XCTAssertEqual(fromOffset.first?.node.status, .missing)
         XCTAssertNotEqual(fromOffset.first?.node.id, realHeight)
         XCTAssertThrowsError(try part.parameterResolution()) { XCTAssertFalse($0 is MissingParameterBinding) }

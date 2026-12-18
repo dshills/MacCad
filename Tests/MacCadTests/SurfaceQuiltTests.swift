@@ -23,8 +23,7 @@ final class SurfaceQuiltTests: XCTestCase {
                 let face=try SurfaceDesign.boundary([[a,c],[b,d],[a,b],[c,d]])
                 let sheet=try await service.surfaceDesign(face,id:CADID())
                 let scene=try await service.scene(for:sheet)
-                XCTAssertEqual(scene.properties.solidCount,0)
-                XCTAssertEqual(scene.properties.volume,0)
+                XCTAssertEqual(scene.properties.solidCount,0); XCTAssertEqual(scene.properties.volume,0)
                 XCTAssertEqual(scene.mesh.faceReferences.count,1)
                 sheets.append(sheet)
             }
@@ -35,8 +34,7 @@ final class SurfaceQuiltTests: XCTestCase {
         } catch { XCTAssertTrue(error.localizedDescription.contains("closed shell")) }
         let solid=try await service.sewSheets(sheets,id:CADID())
         let properties=try await service.properties(of:solid)
-        XCTAssertEqual(properties.solidCount,1)
-        XCTAssertEqual(properties.volume,1000,accuracy:1e-6)
+        XCTAssertEqual(properties.solidCount,1); XCTAssertEqual(properties.volume,1000,accuracy:1e-6)
         let exported=try await service.verifiedSTL(for:solid)
         XCTAssertEqual(exported.volume,1000,accuracy:1e-4)
     }

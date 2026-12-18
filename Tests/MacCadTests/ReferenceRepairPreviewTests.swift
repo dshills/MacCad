@@ -59,8 +59,7 @@ final class ReferenceRepairPreviewTests: XCTestCase {
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyFaceRepair, document.error ?? "")
         document.applyFaceRepair()
-        XCTAssertNil(document.faceRepair)
-        XCTAssertNil(document.error)
+        XCTAssertNil(document.faceRepair); XCTAssertNil(document.error)
         XCTAssertEqual(document.part.package.manifest.revision, blocked.revision + 1)
         XCTAssertEqual(document.part.package.manifest.features.map(\.id), blocked.features.map(\.id))
         try assertRaisedPart(document.part, body: originalBody)
@@ -87,8 +86,7 @@ final class ReferenceRepairPreviewTests: XCTestCase {
         reopened.selectReplacementFace(face.key)
         await reopened.waitUntilIdle()
         reopened.previewFaceRepair()
-        XCTAssertFalse(reopened.canApplyFaceRepair)
-        XCTAssertEqual(reopened.part.package.manifest, saved)
+        XCTAssertFalse(reopened.canApplyFaceRepair); XCTAssertEqual(reopened.part.package.manifest, saved)
     }
 
     @MainActor func testFaceRepairWithholdsApplyWhenReplacementBreaksDownstreamJoin() async throws {
@@ -106,8 +104,7 @@ final class ReferenceRepairPreviewTests: XCTestCase {
         XCTAssertNotNil(document.faceRepair?.frame)
         document.previewFaceRepair()
         await document.waitUntilIdle()
-        XCTAssertFalse(document.canApplyFaceRepair)
-        XCTAssertNotNil(document.error)
+        XCTAssertFalse(document.canApplyFaceRepair); XCTAssertNotNil(document.error)
         XCTAssertEqual(document.part.package.manifest, blocked)
         document.applyFaceRepair()
         XCTAssertEqual(document.part.package.manifest, blocked)
@@ -264,7 +261,6 @@ final class ReferenceRepairPreviewTests: XCTestCase {
         let background = StudioSettings.clearColor(nil, light: false, increasedContrast: false, forPNG: true)
         let image = try await renderer.captureViewport(width: 1100, height: 680, camera: camera, framing: nil,
                                                        blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1)
-        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
-        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        try writePNG(image, toPath: path)
     }
 }

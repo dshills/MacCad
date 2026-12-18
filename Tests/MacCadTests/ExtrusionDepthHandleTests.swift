@@ -16,10 +16,8 @@ final class ExtrusionDepthHandleTests: XCTestCase {
         document.beginCommand(.extrude) { $0.amount = "8 mm" }
         await document.previewAndAssert()
         let guide = try XCTUnwrap(document.extrusionDepthGuides.first)
-        XCTAssertEqual(guide.field, .amount)
-        XCTAssertEqual(guide.end.y, -8, accuracy: 1e-8)
-        XCTAssertEqual(guide.direction, SIMD3(0, -1, 0))
-        XCTAssertEqual(guide.depthScale, 1)
+        XCTAssertEqual(guide.field, .amount); XCTAssertEqual(guide.end.y, -8, accuracy: 1e-8)
+        XCTAssertEqual(guide.direction, SIMD3(0, -1, 0)); XCTAssertEqual(guide.depthScale, 1)
         assertPlate(try document.firstPreviewBody(), minimumY: -8, maximumY: 0)
 
         let viewport = try DrawableViewport(document: document)
@@ -34,8 +32,7 @@ final class ExtrusionDepthHandleTests: XCTestCase {
         let camera = document.camera
         let handles = try XCTUnwrap(viewport.extrusionDepthHandles(camera: camera, size: viewport.bounds.size))
         let handle = try XCTUnwrap(handles.handles.first { $0.guide.field == .amount })
-        let size = viewport.bounds.size
-        let aspect = Float(viewport.drawableSize.width / viewport.drawableSize.height)
+        let size = viewport.bounds.size, aspect = Float(viewport.drawableSize.width / viewport.drawableSize.height)
         let projection = camera.matrix(aspect: aspect, relativeTo: camera.center)
         let cap = try XCTUnwrap(camera.screenPoint(guide.end, matrix: projection, size: size))
         let capAt12 = try XCTUnwrap(camera.screenPoint(guide.end + 4 * guide.direction, matrix: projection, size: size))
@@ -53,8 +50,7 @@ final class ExtrusionDepthHandleTests: XCTestCase {
         viewport.mouseDragged(with: try mouse(.leftMouseDragged, at: destination))
         XCTAssertEqual(document.activeExtrusionDepthField, .amount)
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
-        XCTAssertNil(document.activeExtrusionDepthField)
-        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertNil(document.activeExtrusionDepthField); XCTAssertTrue(document.canApplyPreview)
         assertPlate(try document.firstPreviewBody(), minimumY: -8, maximumY: 0)
         viewport.update(increasedContrast: false, light: false)
 
@@ -62,17 +58,14 @@ final class ExtrusionDepthHandleTests: XCTestCase {
         viewport.mouseDragged(with: try mouse(.leftMouseDragged, at: destination))
         XCTAssertEqual(document.activeExtrusionDepthField, .amount)
         viewport.mtkView(viewport, drawableSizeWillChange: CGSize(width: size.width + 1, height: size.height))
-        XCTAssertNil(document.activeExtrusionDepthField)
-        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertNil(document.activeExtrusionDepthField); XCTAssertTrue(document.canApplyPreview)
         assertPlate(try document.firstPreviewBody(), minimumY: -8, maximumY: 0)
         viewport.update(increasedContrast: false, light: false)
 
         viewport.mouseDown(with: try mouse(.leftMouseDown, at: anchor))
-        XCTAssertEqual(document.activeExtrusionDepthField, .amount)
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.activeExtrusionDepthField, .amount); XCTAssertFalse(document.canApplyPreview)
         viewport.mouseDragged(with: try mouse(.leftMouseDragged, at: destination))
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertFalse(document.canApplyPreview)
         viewport.mouseUp(with: try mouse(.leftMouseUp, at: destination))
         await document.waitUntilIdle()
         XCTAssertNil(document.activeExtrusionDepthField)
@@ -130,40 +123,25 @@ final class ExtrusionDepthHandleTests: XCTestCase {
         let document = try await openDocument(copyOf: history.current.package)
         defer { document.cancelOperations() }
         document.editFeature(extrusion.id)
-        await document.previewCommand {
-            $0.direction = .reverse
-            $0.usesStartOffset = true
-            $0.startOffset = "2 mm"
-        }
+        await document.previewCommand { $0.direction = .reverse; $0.usesStartOffset = true; $0.startOffset = "2 mm" }
         let reverse = try XCTUnwrap(document.extrusionDepthGuides.first)
-        XCTAssertEqual(reverse.direction, SIMD3(0, 1, 0))
-        XCTAssertEqual(reverse.end.y, 6, accuracy: 1e-8)
+        XCTAssertEqual(reverse.direction, SIMD3(0, 1, 0)); XCTAssertEqual(reverse.end.y, 6, accuracy: 1e-8)
         XCTAssertEqual(reverse.depthScale, 1)
         try await drag(.amount, to: 12, in: document)
         assertPlate(try document.firstPreviewBody(), minimumY: -2, maximumY: 10)
 
-        await document.previewCommand {
-            $0.direction = .symmetric
-            $0.usesStartOffset = false
-            $0.amount = "8 mm"
-        }
+        await document.previewCommand { $0.direction = .symmetric; $0.usesStartOffset = false; $0.amount = "8 mm" }
         let symmetric = try XCTUnwrap(document.extrusionDepthGuides.first)
-        XCTAssertEqual(symmetric.depthScale, 2)
-        XCTAssertEqual(abs(symmetric.end.y), 4, accuracy: 1e-8)
+        XCTAssertEqual(symmetric.depthScale, 2); XCTAssertEqual(abs(symmetric.end.y), 4, accuracy: 1e-8)
         try await drag(.amount, to: 12, in: document)
         assertPlate(try document.firstPreviewBody(), minimumY: -6, maximumY: 6)
 
-        await document.previewCommand {
-            $0.direction = .twoSides
-            $0.amount = "8 mm"
-            $0.reverseDistance = "4 mm"
-        }
+        await document.previewCommand { $0.direction = .twoSides; $0.amount = "8 mm"; $0.reverseDistance = "4 mm" }
         let guides = document.extrusionDepthGuides
         XCTAssertEqual(Set(guides.map(\.field)), [.amount, .reverseDistance])
         let forward = try XCTUnwrap(guides.first { $0.field == .amount })
         let backward = try XCTUnwrap(guides.first { $0.field == .reverseDistance })
-        XCTAssertEqual(forward.direction, SIMD3(0, -1, 0))
-        XCTAssertEqual(backward.direction, SIMD3(0, 1, 0))
+        XCTAssertEqual(forward.direction, SIMD3(0, -1, 0)); XCTAssertEqual(backward.direction, SIMD3(0, 1, 0))
         XCTAssertEqual(backward.end.y, 4, accuracy: 1e-8)
         try await drag(.reverseDistance, to: 6, in: document)
         XCTAssertEqual(try document.command?.dimensionValue(.amount, unit: document.unit), 8)
@@ -178,22 +156,19 @@ final class ExtrusionDepthHandleTests: XCTestCase {
         defer { gate.signal(); document.cancelOperations() }
         document.editFeature(extrusion.id)
         await document.previewAndAssert()
-        let baseline = document.part.package.manifest
-        let originalCommand = document.command
+        let baseline = document.part.package.manifest, originalCommand = document.command
         let token = try XCTUnwrap(document.beginExtrusionDepthDrag(.amount))
         gate.arm()
         XCTAssertTrue(document.updateExtrusionDepthDrag(token, to: 11))
         _ = try await waitForObservation("the depth drag reaches native extrusion evaluation", timeout: .seconds(5)) {
             gate.isEntered ? true : nil
         }
-        XCTAssertTrue(document.updateExtrusionDepthDrag(token, to: 17))
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.updateExtrusionDepthDrag(token, to: 17)); XCTAssertFalse(document.canApplyPreview)
         document.applyPreview()
         XCTAssertEqual(document.part.package.manifest, baseline)
 
         document.cancelCommand()
-        XCTAssertNil(document.activeExtrusionDepthField)
-        XCTAssertEqual(document.command, originalCommand)
+        XCTAssertNil(document.activeExtrusionDepthField); XCTAssertEqual(document.command, originalCommand)
         XCTAssertFalse(document.updateExtrusionDepthDrag(token, to: 20))
         gate.signal()
         await document.waitUntilIdle()
@@ -226,8 +201,7 @@ final class ExtrusionDepthHandleTests: XCTestCase {
         document.editFeature(feature.id)
         await document.previewAndAssert()
         let guide = try XCTUnwrap(document.extrusionDepthGuides.first)
-        XCTAssertTrue(guide.isLinked)
-        XCTAssertNil(document.beginExtrusionDepthDrag(.amount))
+        XCTAssertTrue(guide.isLinked); XCTAssertNil(document.beginExtrusionDepthDrag(.amount))
         XCTAssertFalse(document.nudgeExtrusionDepth(.amount, by: 1))
         XCTAssertEqual(try document.command?.feature(unit: document.unit).expressions,
                        baseline.features.first { $0.id == feature.id }?.expressions)
@@ -236,8 +210,7 @@ final class ExtrusionDepthHandleTests: XCTestCase {
 
         document.editFeature(cut.id)
         await document.previewAndAssert()
-        XCTAssertTrue(document.extrusionDepthGuides.isEmpty)
-        XCTAssertNil(document.beginExtrusionDepthDrag(.amount))
+        XCTAssertTrue(document.extrusionDepthGuides.isEmpty); XCTAssertNil(document.beginExtrusionDepthDrag(.amount))
         XCTAssertFalse(document.nudgeExtrusionDepth(.amount, by: 1))
         XCTAssertEqual(try document.firstPreviewBody().scene.properties.volume, (600 - 9 * .pi) * 8, accuracy: 1e-5)
     }
@@ -248,8 +221,7 @@ final class ExtrusionDepthHandleTests: XCTestCase {
         camera.fit(minimum: SIMD3(-15, -4, -10), maximum: SIMD3(15, 4, 10))
         let guide = ExtrusionDepthGuide(field: .amount, end: SIMD3(0, -4, 0), direction: SIMD3(0, -1, 0),
                                         value: 8, depthScale: 2, isLinked: false)
-        let size = CGSize(width: 900, height: 700)
-        let aspect = Float(size.width / size.height)
+        let size = CGSize(width: 900, height: 700), aspect = Float(size.width / size.height)
         let handles = ExtrusionDepthHandles(camera: camera, guides: [guide], size: size, aspect: aspect)
         let handle = try XCTUnwrap(handles.handles.first)
         let lens = camera.matrix(aspect: aspect, relativeTo: camera.center)

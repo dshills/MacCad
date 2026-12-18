@@ -8,8 +8,7 @@ import XCTest
 
 final class SketchLabelPlacementTests: XCTestCase {
     @MainActor func testRemovingDrivingDimensionClearsItsFocusAndRetainsTheSelectedCurve() async throws {
-        let history = makeHistory()
-        let circle = SketchEntity(.circle(center: .zero, radius: 8))
+        let history = makeHistory(), circle = SketchEntity(.circle(center: .zero, radius: 8))
         let radius = SketchConstraint(.radius, [circle.wholeReference], .scalar(8))
         let feature = try await add(Feature.sketch(SketchDraft(entities: [circle], constraints: [radius])), to: history)
         let document = try await openDocument(copyOf: history.current.package)
@@ -21,8 +20,7 @@ final class SketchLabelPlacementTests: XCTestCase {
 
         document.replaceSketchConstraint(radius.id, with: nil, scrubbing: false)
         try await waitUntil { document.sketch?.draft.constraints.isEmpty == true && !document.isSolvingSketchDraft }
-        XCTAssertNil(document.sketchTools.focusedConstraint)
-        XCTAssertNil(document.sketchTools.highlightedConstraint)
+        XCTAssertNil(document.sketchTools.focusedConstraint); XCTAssertNil(document.sketchTools.highlightedConstraint)
         XCTAssertEqual(document.sketchTools.selection, [circle.wholeReference])
         XCTAssertEqual(document.sketch?.draft.entities, [circle])
         document.undo()
@@ -43,8 +41,7 @@ final class SketchLabelPlacementTests: XCTestCase {
         let relation = try XCTUnwrap(moved.first { $0.id == horizontal.id })
         let relocatedWidth = try XCTUnwrap(moved.first { $0.id == width.id })
         XCTAssertEqual(relation.labelPosition, originalWidth.labelPosition)
-        XCTAssertFalse(relation.labelFrame.intersects(relocatedWidth.labelFrame))
-        XCTAssertFalse(relation.crowded)
+        XCTAssertFalse(relation.labelFrame.intersects(relocatedWidth.labelFrame)); XCTAssertFalse(relation.crowded)
         XCTAssertTrue(relation.path.boundingRect.insetBy(dx: -0.01, dy: -0.01).contains(paper.screen(Point2(0, -12))))
         XCTAssertTrue(relation.path.boundingRect.insetBy(dx: -0.01, dy: -0.01).contains(relation.labelPosition))
 
@@ -72,8 +69,7 @@ final class SketchLabelPlacementTests: XCTestCase {
         let frame = CGRect(x: reachable.x - mark.labelSize.width / 2, y: reachable.y - mark.labelSize.height / 2,
                            width: mark.labelSize.width, height: mark.labelSize.height)
         XCTAssertTrue(CGRect(x: 4, y: 29, width: 422, height: 245).contains(frame))
-        XCTAssertFalse(overlays[0].intersects(frame))
-        XCTAssertTrue(placement.cancel())
+        XCTAssertFalse(overlays[0].intersects(frame)); XCTAssertTrue(placement.cancel())
         XCTAssertTrue(placement.displayedPositions.isEmpty)
         XCTAssertNil(placement.finish(at: CGPoint(x: 520, y: -100), in: paper, avoiding: overlays))
 
@@ -95,10 +91,8 @@ final class SketchLabelPlacementTests: XCTestCase {
         let dimensions = lines.map { SketchConstraint(.length, [$0.wholeReference], .scalar(32)) }
         let relations = lines.map { SketchConstraint(.horizontal, [$0.wholeReference]) }
         let draft = SketchDraft(entities: lines, constraints: dimensions + relations)
-        let overlay = CGRect(x: 340, y: 14, width: 130, height: 60)
-        let retained = try XCTUnwrap(relations.last?.id)
-        let focus = try XCTUnwrap(dimensions.last?.id)
-        let manual = paper.world(CGPoint(x: 420, y: 42))
+        let overlay = CGRect(x: 340, y: 14, width: 130, height: 60), retained = try XCTUnwrap(relations.last?.id)
+        let focus = try XCTUnwrap(dimensions.last?.id), manual = paper.world(CGPoint(x: 420, y: 42))
         let layout = SketchDimensionMark.canvasLayout(for: draft, in: paper, unit: .mm, active: focus,
                                                        avoiding: [overlay], manualPositions: [.constraint(retained): manual])
         XCTAssertEqual(layout.hiddenCount, 4)
@@ -125,10 +119,8 @@ final class SketchLabelPlacementTests: XCTestCase {
         let document = try await openDocument(copyOf: history.current.package)
         defer { document.cancelOperations() }
         document.editFeature(feature.id)
-        let before = try XCTUnwrap(document.sketch)
-        let baseline = document.part.package.manifest
-        let solid = try document.firstBody()
-        let volume = solid.scene.properties.volume
+        let before = try XCTUnwrap(document.sketch), baseline = document.part.package.manifest
+        let solid = try document.firstBody(), volume = solid.scene.properties.volume
 
         let window = KeyboardWindow(contentRect: NSRect(x: 80, y: 100, width: 1140, height: 690),
                                     styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -228,10 +220,8 @@ final class SketchLabelPlacementTests: XCTestCase {
         try pointer(.leftMouseDown, at: radiusMark.labelPosition, in: returned)
         try pointer(.leftMouseUp, at: radiusMark.labelPosition, in: returned)
         XCTAssertEqual(document.sketchTools.focusedConstraint, radius.id)
-        XCTAssertEqual(document.sketch?.draft, before.draft)
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertFalse(document.canUndo)
-        XCTAssertEqual(try document.firstBody().id, solid.id)
+        XCTAssertEqual(document.sketch?.draft, before.draft); XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.canUndo); XCTAssertEqual(try document.firstBody().id, solid.id)
         XCTAssertEqual(try document.firstBody().scene.properties.volume, volume, accuracy: 1e-8)
     }
 

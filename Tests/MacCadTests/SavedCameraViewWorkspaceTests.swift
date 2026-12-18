@@ -16,8 +16,7 @@ final class SavedCameraViewWorkspaceTests: XCTestCase {
         let viewport = CGSize(width: 930, height: 520)
         document.camera.pan(horizontal: 37, vertical: -48, viewport: viewport)
         document.camera.zoom(0.28, anchoredAt: CGPoint(x: 735, y: 98), in: viewport)
-        let expected = document.camera
-        let evaluation = document.part.evaluationID
+        let expected = document.camera, evaluation = document.part.evaluationID
         let features = document.part.package.manifest.features
         try document.saveCameraView(named: "Tool access")
         let view = try XCTUnwrap(document.part.package.manifest.savedCameraViews.first)
@@ -37,8 +36,7 @@ final class SavedCameraViewWorkspaceTests: XCTestCase {
         XCTAssertEqual(reopened.camera, expected)
         let actualMatrix = reopened.camera.matrix(aspect: Float(viewport.width / viewport.height), relativeTo: expected.center)
         let expectedMatrix = expected.matrix(aspect: Float(viewport.width / viewport.height), relativeTo: expected.center)
-        XCTAssertEqual(actualMatrix, expectedMatrix)
-        XCTAssertEqual(reopened.blueprintSplit, 0.65)
+        XCTAssertEqual(actualMatrix, expectedMatrix); XCTAssertEqual(reopened.blueprintSplit, 0.65)
         XCTAssertEqual(reopened.viewportSection, section)
         XCTAssertEqual(reopened.part.package.manifest.revision, revision)
         XCTAssertEqual(reopened.part.package.manifest.features, features)

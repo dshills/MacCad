@@ -21,8 +21,7 @@ final class SurfaceShellTests: XCTestCase {
         let original = toggled.amount
         toggled.setShellDirection(.twoSided, unit: .mm)
         toggled.setShellDirection(.symmetric, unit: .mm)
-        XCTAssertEqual(toggled.amount, original)
-        XCTAssertTrue(toggled.shellOutwardThickness.isEmpty)
+        XCTAssertEqual(toggled.amount, original); XCTAssertTrue(toggled.shellOutwardThickness.isEmpty)
         await doc.applyCommand { $0.setShellDirection(.twoSided, unit: .mm) }
         let split = try XCTUnwrap(doc.part.package.manifest.features.first { $0.id == layer.id })
         XCTAssertEqual(InlineSolidDimension.fields(of: split.parameters).map { $0.0 }, [.amount, .outwardThickness])
@@ -41,11 +40,9 @@ final class SurfaceShellTests: XCTestCase {
         let ring = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20)),
                                                         SketchEntity(.circle(center: .zero, radius: 10))]))
         try await append([ring, .extrude(ring.id, distance: 12)], to: history)
-        let stock = try firstBody(in: history)
-        let mesh = stock.scene.mesh
+        let stock = try firstBody(in: history), mesh = stock.scene.mesh
         let boreTriangle = try XCTUnwrap(mesh.faceKeys.indices.first { i in
-            let v = mesh.vertices[Int(mesh.indices[i * 3])]
-            let p = mesh.worldPoint(v.position)
+            let v = mesh.vertices[Int(mesh.indices[i * 3])], p = mesh.worldPoint(v.position)
             return mesh.cylindricalFaceKeys.contains(mesh.faceKeys[i]) && hypot(p.x, p.y) < 11
         })
         let key = try XCTUnwrap(mesh.faceReferences[mesh.faceKeys[boreTriangle]])
@@ -60,14 +57,12 @@ final class SurfaceShellTests: XCTestCase {
                                          method: .thickenTwoSided, outwardThickness: 10, id: CADID())
             XCTFail("Outward offset reached the bore axis")
         } catch let failure as GeometryFailure {
-            XCTAssertEqual(failure.kind, .invalidShape)
-            XCTAssertEqual(failure.fields, [.outwardThickness])
+            XCTAssertEqual(failure.kind, .invalidShape); XCTAssertEqual(failure.fields, [.outwardThickness])
         }
     }
 
     @MainActor func testTwoSidedLoftRetainsIndependentDimensionsThroughEditAndReopen() async throws {
-        let history = try await guidedStock(round: true)
-        let stock = try firstBody(in: history)
+        let history = try await guidedStock(round: true), stock = try firstBody(in: history)
         let mesh = stock.scene.mesh
         let key = try XCTUnwrap(mesh.freeformFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
         var command = ModelCommand(kind: .shell, target: stock.version, amount: "2")
@@ -78,26 +73,22 @@ final class SurfaceShellTests: XCTestCase {
         command.shellOutwardThickness = "1"
         let layer = try command.feature(unit: .mm)
         try await append([layer], to: history)
-        let reopened = try await roundTrip(history)
-        let doc = try await openDocument(copyOf: reopened.package)
+        let reopened = try await roundTrip(history), doc = try await openDocument(copyOf: reopened.package)
         defer { doc.cancelOperations() }
         doc.editFeature(layer.id)
         XCTAssertEqual(doc.command?.shellDirection, .twoSided)
         XCTAssertEqual(doc.command?.amountLabel, "Inward thickness")
-        let before = try doc.firstBody()
-        let origin = SIMD3<Double>(0, 0, 15), up = SIMD3<Double>(0, 0, 1)
+        let before = try doc.firstBody(), origin = SIMD3<Double>(0, 0, 15), up = SIMD3<Double>(0, 0, 1)
         let first = try await geometry.section(of: before.scene.solid, origin: origin, normal: up)
         XCTAssertEqual(try XCTUnwrap(first).area, 33 * .pi, accuracy: 0.001)
         // A 3 mm inward step would fold at the steep end of this guide.
         await doc.changeAndWait { $0.amount = "3" }
-        XCTAssertFalse(doc.canApplyPreview)
-        XCTAssertEqual(try doc.firstBody().version, before.version)
+        XCTAssertFalse(doc.canApplyPreview); XCTAssertEqual(try doc.firstBody().version, before.version)
         await doc.applyCommand { $0.amount = "1.5" }
         let after = try doc.firstBody()
         let second = try await geometry.section(of: after.scene.solid, origin: origin, normal: up)
         XCTAssertEqual(try XCTUnwrap(second).area, (49 - 4.5 * 4.5) * .pi, accuracy: 0.001)
-        XCTAssertEqual(after.scene.properties.maximum.x, 16, accuracy: 1e-4)
-        XCTAssertEqual(after.id, before.id)
+        XCTAssertEqual(after.scene.properties.maximum.x, 16, accuracy: 1e-4); XCTAssertEqual(after.id, before.id)
     }
 
     @MainActor private func guidedStock(round: Bool) async throws -> PartHistory {
@@ -107,8 +98,7 @@ final class SurfaceShellTests: XCTestCase {
             return try Feature.rectSketch(Point2(-6, -4), Point2(6, 4), offset: z)
         }
         let rail = Feature.sketch(SketchDraft(entities: [
-            SketchEntity(.spline(start: Point2(6, 0), control1: Point2(18, 10),
-                                 control2: Point2(18, 20), end: Point2(6, 30)))
+            SketchEntity(.spline(start: Point2(6, 0), control1: Point2(18, 10), control2: Point2(18, 20), end: Point2(6, 30)))
         ]), on: .xz)
         var loft = ModelCommand(kind: .loft, amount: "")
         loft.loftProfiles = sections.map(\.id)
@@ -121,16 +111,14 @@ final class SurfaceShellTests: XCTestCase {
         let history = try await guidedStock(round: false)
         let doc = try await openDocument(copyOf: history.current.package)
         defer { doc.cancelOperations() }
-        let stock = try doc.firstBody()
-        let mesh = stock.scene.mesh
+        let stock = try doc.firstBody(), mesh = stock.scene.mesh
         let triangle = try XCTUnwrap(mesh.faceKeys.indices.first { i in
             mesh.freeformFaceKeys.contains(mesh.faceKeys[i]) && mesh.vertices[Int(mesh.indices[i * 3])].normal.x > 0.5
         })
         let key = try XCTUnwrap(mesh.faceReferences[mesh.faceKeys[triangle]])
-        doc.select(.init(kind: .face, version: stock.version, key: key), additive: false, generation: doc.viewportGeneration)
+        doc.selectFace(stock, key: key)
         doc.beginCommand(.shell)
-        XCTAssertTrue(doc.command?.thickenFace == true)
-        XCTAssertEqual(doc.command?.shellOpening, key)
+        XCTAssertTrue(doc.command?.thickenFace == true); XCTAssertEqual(doc.command?.shellOpening, key)
         XCTAssertTrue(doc.shellOpeningLabel(key, on: stock.version).hasPrefix("Freeform"))
         doc.setShellMode(.general)
         XCTAssertNil(doc.command?.shellOpening)
@@ -150,8 +138,7 @@ final class SurfaceShellTests: XCTestCase {
     }
 
     @MainActor func testGuidedBSplineSkinSurvivesReopenAndKeepsItsOuterRadius() async throws {
-        let history = try await guidedStock(round: true)
-        let stock = try firstBody(in: history)
+        let history = try await guidedStock(round: true), stock = try firstBody(in: history)
         let mesh = stock.scene.mesh
         let key = try XCTUnwrap(mesh.freeformFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
         var command = ModelCommand(kind: .shell, target: stock.version, amount: "1")
@@ -159,8 +146,7 @@ final class SurfaceShellTests: XCTestCase {
         command.thickenFace = true
         command.shellOpening = key
         try await append([command.feature(unit: .mm)], to: history)
-        let reopened = try await roundTrip(history)
-        let result = try firstBody(in: reopened)
+        let reopened = try await roundTrip(history), result = try firstBody(in: reopened)
         XCTAssertEqual(result.scene.properties.maximum.x, 15, accuracy: 1e-4)
         let section = try await geometry.section(of: result.scene.solid, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
         XCTAssertEqual(try XCTUnwrap(section).area, .pi * 11, accuracy: 0.001)
@@ -197,8 +183,7 @@ final class SurfaceShellTests: XCTestCase {
         try await editFeature(layer.id, in: history, checkDownstream: true) {
             $0.parameters = .shell(try ShellParameters(thickness: 6, method: .thickenSymmetric))
         }
-        let reopened = try await roundTrip(history)
-        let result = try firstBody(in: reopened)
+        let reopened = try await roundTrip(history), result = try firstBody(in: reopened)
         XCTAssertEqual(result.id, stock.id)
         XCTAssertEqual(result.scene.properties.volume, 1800 * .pi, accuracy: 1e-5)
         for (sketch, z) in zip(witnesses, [9.0, 15.0]) {
@@ -210,13 +195,11 @@ final class SurfaceShellTests: XCTestCase {
         XCTAssertEqual(doc.command?.shellDirection, .symmetric)
         XCTAssertEqual(doc.command?.amountLabel, "Total thickness")
         doc.setShellMode(.general)
-        XCTAssertEqual(doc.command?.shellDirection, .inward)
-        XCTAssertEqual(doc.command?.shellMethod, .offset)
+        XCTAssertEqual(doc.command?.shellDirection, .inward); XCTAssertEqual(doc.command?.shellMethod, .offset)
     }
 
     @MainActor func testSymmetricGuidedSleeveStraddlesTheOriginalSection() async throws {
-        let history = try await guidedStock(round: true)
-        let stock = try firstBody(in: history)
+        let history = try await guidedStock(round: true), stock = try firstBody(in: history)
         let mesh = stock.scene.mesh
         let key = try XCTUnwrap(mesh.freeformFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
         let solid = try await geometry.shell(stock.scene.solid, opening: key, frame: nil, thickness: 2,
@@ -241,8 +224,7 @@ final class SurfaceShellTests: XCTestCase {
         command.shellOpening = try await body.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
         let layer = try command.feature(unit: .mm)
         try await append([layer], to: history)
-        let reopened = try await roundTrip(history)
-        let result = try firstBody(in: reopened)
+        let reopened = try await roundTrip(history), result = try firstBody(in: reopened)
         XCTAssertEqual(result.scene.properties.volume, 600 * .pi, accuracy: 1e-5)
         XCTAssertEqual(result.scene.properties.maximum.z, 14, accuracy: 1e-5)
         let doc = try await openDocument(copyOf: reopened.package)
@@ -252,8 +234,7 @@ final class SurfaceShellTests: XCTestCase {
         doc.changeCommand { $0.outwardShell = false }
         await doc.applyCommand { _ in }
         let changed = try doc.firstBody()
-        XCTAssertEqual(changed.id, body.id)
-        XCTAssertEqual(changed.scene.properties.minimum.z, 10, accuracy: 1e-5)
+        XCTAssertEqual(changed.id, body.id); XCTAssertEqual(changed.scene.properties.minimum.z, 10, accuracy: 1e-5)
         XCTAssertEqual(changed.scene.properties.maximum.z, 12, accuracy: 1e-5)
     }
 
@@ -261,8 +242,7 @@ final class SurfaceShellTests: XCTestCase {
         let history = makeHistory()
         let sketch = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20))]))
         try await append([sketch, .extrude(sketch.id, distance: 12)], to: history)
-        let stock = try firstBody(in: history)
-        let mesh = stock.scene.mesh
+        let stock = try firstBody(in: history), mesh = stock.scene.mesh
         let face = try XCTUnwrap(mesh.cylindricalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
         var command = ModelCommand(kind: .shell, target: stock.version, amount: "2")
         command.offsetShell = true
@@ -289,8 +269,7 @@ final class SurfaceShellTests: XCTestCase {
     }
 
     @MainActor func testDraftedConeThickensOnTheRequestedSide() async throws {
-        let history = makeHistory()
-        let sketch = Feature.sketch(.circleDraft(.zero, radius: 32))
+        let history = makeHistory(), sketch = Feature.sketch(.circleDraft(.zero, radius: 32))
         try await append([sketch, .extrude(sketch.id, distance: 48)], to: history)
         let blank = try firstBody(in: history)
         let bottom = try await blank.planarFace(normal: SIMD3(0, 0, -1), geometry: geometry)
@@ -298,8 +277,7 @@ final class SurfaceShellTests: XCTestCase {
         let draft = Feature(.draft(try DraftParameters(angle: atan(0.25))),
                             inputs: [.target(blank.version), .face(blank.version, bottom), .face(blank.version, wall)])
         try await append([draft], to: history)
-        let stock = try firstBody(in: history)
-        let mesh = stock.scene.mesh
+        let stock = try firstBody(in: history), mesh = stock.scene.mesh
         let cone = try XCTUnwrap(mesh.conicalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
         for method in [ShellParameters.Method.thickenInward, .thickenOutward, .thickenSymmetric] {
             let layer = try await geometry.shell(stock.scene.solid, opening: cone, frame: nil,
@@ -311,8 +289,7 @@ final class SurfaceShellTests: XCTestCase {
     }
 
     @MainActor func testRoundOutsideJoinsPreserveTheCavityAndDifferFromSharpCorners() async throws {
-        let history = makeHistory()
-        let sketch = try Feature.rectSketch(.zero, Point2(40, 30))
+        let history = makeHistory(), sketch = try Feature.rectSketch(.zero, Point2(40, 30))
         try await append([sketch, .extrude(sketch.id, distance: 12)], to: history)
         let stock = try firstBody(in: history)
         var command = ModelCommand(kind: .shell, target: stock.version, amount: "2")
@@ -322,8 +299,7 @@ final class SurfaceShellTests: XCTestCase {
         command.shellOpening = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
         let shell = try command.feature(unit: .mm)
         try await append([shell], to: history)
-        let reopened = try await roundTrip(history)
-        let rounded = try firstBody(in: reopened)
+        let reopened = try await roundTrip(history), rounded = try firstBody(in: reopened)
         XCTAssertEqual(rounded.scene.properties.minimum.z, -2, accuracy: 1e-5)
         XCTAssertFalse(rounded.scene.mesh.cylindricalFaceKeys.isEmpty)
         XCTAssertLessThan(rounded.scene.properties.volume, 44 * 34 * 14 - 40 * 30 * 12)
@@ -331,15 +307,14 @@ final class SurfaceShellTests: XCTestCase {
     }
 }
 
-extension SurfaceShellTests {
+final class SurfaceShellPartBTests: XCTestCase {
     @MainActor private func sphericalStock(_ service: GeometryService, _ entities: [SketchEntity],
                                           origin: SIMD3<Double> = .zero) async throws -> (Solid, String) {
         let frame = SketchFrame(origin: origin, xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
         let turned = try await service.revolve(SketchDraft(entities: entities), frame: frame,
                                                axis: (.zero, Point2(0, 12)), angle: 2 * .pi,
                                                mode: .newBody, outputs: [])
-        let stock = try XCTUnwrap(turned.first?.solid)
-        let mesh = try await service.scene(for: stock).mesh
+        let stock = try XCTUnwrap(turned.first?.solid), mesh = try await service.scene(for: stock).mesh
         let key = try XCTUnwrap(mesh.sphericalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
         return (stock, key)
     }
@@ -351,15 +326,13 @@ extension SurfaceShellTests {
             SketchEntity(.line(Point2(0, 10), Point2(0, 6))), SketchEntity(.line(Point2(0, 6), Point2(8, 6)))
         ])
         // The cut follows the original radial rays, so the inner lip moves to y = 0.6 × 6.
-        let cap = try await service.shell(stock, opening: key, frame: nil, thickness: 4,
-                                          method: .thickenInward, id: CADID())
+        let cap = try await service.shell(stock, opening: key, frame: nil, thickness: 4, method: .thickenInward, id: CADID())
         let scene = try await service.scene(for: cap)
         assertSolid(scene.properties, volume: 0.8 * .pi * (1000 - 216) / 3)
         XCTAssertEqual(scene.properties.minimum.y, 3.6, accuracy: 1e-5)
         XCTAssertEqual(scene.mesh.sphericalFaceKeys.count, 2)
         let pole = try await service.wallThickness(of: cap, faceKey: key, at: SIMD3(0, 10, 0))
-        XCTAssertEqual(pole.distance, 4, accuracy: 1e-5)
-        XCTAssertEqual(pole.secondPoint.y, 6, accuracy: 1e-5)
+        XCTAssertEqual(pole.distance, 4, accuracy: 1e-5); XCTAssertEqual(pole.secondPoint.y, 6, accuracy: 1e-5)
     }
 
     @MainActor func testSphericalBeltThickensBothRimsAndKeepsReferencesAcrossEdits() async throws {
@@ -374,8 +347,7 @@ extension SurfaceShellTests {
         for total in [2.0, 6.0] {
             let belt = try await service.shell(stock, opening: key, frame: nil, thickness: total,
                                                method: .thickenSymmetric, id: seed)
-            let scene = try await service.scene(for: belt)
-            let outer = 10 + total / 2, inner = 10 - total / 2
+            let scene = try await service.scene(for: belt), outer = 10 + total / 2, inner = 10 - total / 2
             let sector = outer * outer * outer - inner * inner * inner
             assertSolid(scene.properties, volume: 0.8 * .pi * sector)
             XCTAssertEqual(scene.properties.minimum.y, -0.6 * outer, accuracy: 1e-5)
@@ -387,26 +359,21 @@ extension SurfaceShellTests {
             references = faces
         }
         do {
-            _ = try await service.shell(stock, opening: key, frame: nil, thickness: 20,
-                                        method: .thickenSymmetric, id: seed)
+            _ = try await service.shell(stock, opening: key, frame: nil, thickness: 20, method: .thickenSymmetric, id: seed)
             XCTFail("The inner radius reached zero")
         } catch let failure as GeometryFailure {
-            XCTAssertEqual(failure.kind, .invalidShape)
-            XCTAssertEqual(failure.fields, [.amount])
+            XCTAssertEqual(failure.kind, .invalidShape); XCTAssertEqual(failure.fields, [.amount])
         }
     }
 
     @MainActor func testWholeSphereKeepsClosedCavityAndReversesDirectionOnConcaveSkin() async throws {
-        let service = geometry
-        let center = SIMD3<Double>(48, -37, 25)
+        let service = geometry, center = SIMD3<Double>(48, -37, 25)
         let (stock, key) = try await sphericalStock(service, [
             SketchEntity(.arc(center: .zero, radius: 10, startAngle: -.pi / 2, sweep: .pi)),
             SketchEntity(.line(Point2(0, 10), Point2(0, -10)))
         ], origin: center)
-        let shell = try await service.shell(stock, opening: key, frame: nil, thickness: 2,
-                                            method: .thickenOutward, id: CADID())
-        let scene = try await service.scene(for: shell)
-        let span = SIMD3<Double>(repeating: 12)
+        let shell = try await service.shell(stock, opening: key, frame: nil, thickness: 2, method: .thickenOutward, id: CADID())
+        let scene = try await service.scene(for: shell), span = SIMD3<Double>(repeating: 12)
         assertSolid(scene.properties, volume: 4 * .pi * (1728 - 1000) / 3, min: center - span, max: center + span)
         let section = try await service.section(of: shell, origin: center, normal: SIMD3(0, 0, 1))
         XCTAssertEqual(try XCTUnwrap(section).area, 44 * .pi, accuracy: 1e-4)
@@ -420,13 +387,12 @@ extension SurfaceShellTests {
                                         method: .thickenTwoSided, outwardThickness: 10, id: CADID())
             XCTFail("The concave wall passed through the sphere center")
         } catch let failure as GeometryFailure {
-            XCTAssertEqual(failure.kind, .invalidShape)
-            XCTAssertEqual(failure.fields, [.outwardThickness])
+            XCTAssertEqual(failure.kind, .invalidShape); XCTAssertEqual(failure.fields, [.outwardThickness])
         }
     }
 }
 
-extension SurfaceShellTests {
+extension SurfaceShellPartBTests {
     @MainActor func testSpherePreselectionChoosesThickenWhileUnselectedStockDefaultsToSealed() async throws {
         let history = makeHistory()
         let profile = Feature.sketch(SketchDraft(entities: [
@@ -437,23 +403,21 @@ extension SurfaceShellTests {
         try await addBody(.revolve(.init(angle: 2 * .pi, axis: .sketchY)), inputs: [.profile(profile.id)], to: history)
         let doc = try await openDocument(copyOf: history.current.package)
         defer { doc.cancelOperations() }
-        let stock = try doc.firstBody()
-        let mesh = stock.scene.mesh
+        let stock = try doc.firstBody(), mesh = stock.scene.mesh
         let key = try XCTUnwrap(mesh.sphericalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
         doc.beginCommand(.shell)
         XCTAssertTrue(doc.command?.sealedShell == true)
         doc.cancelCommand()
         doc.selectCurrent(.init(kind: .face, version: stock.version, key: key))
         doc.beginCommand(.shell)
-        XCTAssertTrue(doc.command?.thickenFace == true)
-        XCTAssertEqual(doc.command?.shellOpening, key)
+        XCTAssertTrue(doc.command?.thickenFace == true); XCTAssertEqual(doc.command?.shellOpening, key)
         XCTAssertTrue(doc.shellOpeningLabel(key, on: stock.version).hasPrefix("Sphere"))
         await doc.applyCommand { $0.amount = "2" }
         assertSolid(try doc.firstBody().scene.properties, volume: 4 * .pi * (1000 - 512) / 3)
     }
 }
 
-extension SurfaceShellTests {
+extension SurfaceShellPartBTests {
     @MainActor func testReverseOpeningBossArrayAddsPostsAndCutsBlindPilots() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 12)
         let key = try await stock.planarFace(normal: SIMD3(0, 0, -1), geometry: geometry)
@@ -467,17 +431,12 @@ extension SurfaceShellTests {
         defer { doc.cancelOperations() }
         doc.editFeature(feature.id)
         let draft = try XCTUnwrap(doc.command)
-        XCTAssertTrue(draft.mountsEnabled)
-        XCTAssertEqual(draft.mounts, mounts)
-        await doc.applyCommand {
-            $0.columnSpacing = "30"
-            $0.mounts.ribLength = 2
-        }
+        XCTAssertTrue(draft.mountsEnabled); XCTAssertEqual(draft.mounts, mounts)
+        await doc.applyCommand { $0.columnSpacing = "30"; $0.mounts.ribLength = 2 }
         XCTAssertGreaterThan(try doc.firstBody().scene.properties.volume, properties.volume)
         doc.editFeature(feature.id)
         let revised = try XCTUnwrap(doc.command)
-        XCTAssertEqual(revised.mounts.pitchX, 30)
-        XCTAssertEqual(revised.mounts.ribLength, 2)
+        XCTAssertEqual(revised.mounts.pitchX, 30); XCTAssertEqual(revised.mounts.ribLength, 2)
         await doc.applyCommand { $0.mountsEnabled = false }
         XCTAssertEqual(try doc.firstBody().scene.properties.volume, 60 * 40 * 12 - 56 * 36 * 10, accuracy: 0.001)
         XCTAssertThrowsError(try ShellParameters(thickness: 1, mounts: mounts))
@@ -486,7 +445,7 @@ extension SurfaceShellTests {
     }
 }
 
-extension SurfaceShellTests {
+extension SurfaceShellPartBTests {
     @MainActor func testLocalFaceEditsOnImportedRingPreviewReplayAndUndo() async throws {
         let history = makeHistory()
         let ring = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20)),
@@ -494,8 +453,7 @@ extension SurfaceShellTests {
         try await append([ring, .extrude(ring.id, distance: 12)], to: history)
         let url = try temporaryFolder().appendingPathComponent("Ring.step")
         try await geometry.writeSTEP(firstBody(in: history).scene.solid, to: url)
-        let input = try Data(contentsOf: url)
-        let doc = try await openSTEPDocument(at: url)
+        let input = try Data(contentsOf: url), doc = try await openSTEPDocument(at: url)
         defer { doc.cancelOperations() }
         let source = try doc.firstBody()
         let top = try await source.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
@@ -508,8 +466,7 @@ extension SurfaceShellTests {
         let proof = try await move.run(in: doc, revision: start, preview: true)
         XCTAssertEqual(proof.change, -600 * .pi, accuracy: 0.0001)
         XCTAssertEqual(doc.part.package.manifest.revision, start)
-        let moved = try await move.run(in: doc, revision: start, preview: false).body
-        let mesh = moved.scene.mesh
+        let moved = try await move.run(in: doc, revision: start, preview: false).body, mesh = moved.scene.mesh
         func wall(inner: Bool) throws -> String {
             let i = try XCTUnwrap(mesh.faceKeys.indices.first { i in
                 let p = mesh.worldPoint(mesh.vertices[Int(mesh.indices[i * 3])].position)
@@ -533,8 +490,7 @@ extension SurfaceShellTests {
         XCTAssertEqual(try reopened.firstBody().scene.properties.volume, 4000 * .pi, accuracy: 0.0001)
         doc.undo()
         await doc.waitUntilIdle()
-        XCTAssertEqual(try doc.firstBody().version, moved.version)
-        XCTAssertEqual(try Data(contentsOf: url), input)
+        XCTAssertEqual(try doc.firstBody().version, moved.version); XCTAssertEqual(try Data(contentsOf: url), input)
     }
 
     func testSTLReferenceScaleBoundaryAndSection() throws {
@@ -550,8 +506,7 @@ extension SurfaceShellTests {
         endsolid wedge
         """.utf8)
         let mesh = try MeshReference(data: ascii, scale: 25.4, offset: SIMD3(1,2,3))
-        XCTAssertEqual(mesh.open.count, 3)
-        XCTAssertEqual(mesh.maximum, SIMD3(26.4,2,28.4))
+        XCTAssertEqual(mesh.open.count, 3); XCTAssertEqual(mesh.maximum, SIMD3(26.4,2,28.4))
         let line = try XCTUnwrap(mesh.section(z: 15.7).first)
         XCTAssertEqual(simd_distance(line.a, line.b), 12.7, accuracy: 1e-10)
         XCTAssertThrowsError(try MeshReference(data: ascii, scale: 0))
@@ -601,7 +556,7 @@ extension SurfaceShellTests {
     }
 }
 
-extension SurfaceShellTests {
+extension SurfaceShellPartBTests {
     @MainActor func testDeleteImportedFilletsAndKeepSourceImmutable() async throws {
         let (_, blank, _) = try await makeStockHistory(thickness: 8)
         let sides = blank.edgeKeys { points in
@@ -639,8 +594,7 @@ extension SurfaceShellTests {
         let (history, blank, _) = try await makeStockHistory(thickness: 8)
         let step = try Feature.rectSketch(Point2(10, 10), Point2(30, 20))
         try await append([step, .extrude(step.id, distance: 11, mode: .join, extraInputs: [.target(blank.version)])], to: history)
-        let stock = try firstBody(in: history)
-        let top = try await stock.topFace(at: 11, geometry: geometry).key
+        let stock = try firstBody(in: history), top = try await stock.topFace(at: 11, geometry: geometry).key
         let move = Feature(.localFace(try .init(operation: .move, distance: 2)),
                            inputs: [.target(stock.version), .face(stock.version, top)])
         try await append([move], to: history)
@@ -655,20 +609,17 @@ extension SurfaceShellTests {
         let replace = Feature(.localFace(try .init(operation: .replace, distance: -1)),
                               inputs: [.target(moved.version), .face(moved.version, raised), .face(reference.version, guide)])
         try await append([replace], to: history)
-        let checked = try await roundTrip(history)
-        let edited = try bodyFor(replace.id, in: checked)
+        let checked = try await roundTrip(history), edited = try bodyFor(replace.id, in: checked)
         XCTAssertEqual(edited.scene.properties.maximum.z, 15, accuracy: 1e-5)
         XCTAssertEqual(edited.scene.properties.volume, 60 * 40 * 8 + 20 * 10 * 7, accuracy: 1e-5)
-        try await editFeature(other.id, in: history, checkDownstream: true) {
-            $0.parameters = .extrude(.init(distance: 11))
-        }
+        try await editFeature(other.id, in: history, checkDownstream: true) { $0.parameters = .extrude(.init(distance: 11)) }
         let trimmed = try bodyFor(replace.id, in: history)
         XCTAssertEqual(trimmed.scene.properties.maximum.z, 10, accuracy: 1e-5)
         XCTAssertEqual(trimmed.scene.properties.volume, 60 * 40 * 8 + 20 * 10 * 2, accuracy: 1e-5)
     }
 }
 
-extension SurfaceShellTests {
+extension SurfaceShellPartBTests {
     @MainActor func testInclinedFaceReplacementRejectsAnIntersectingPlane() async throws {
         let (_, stock, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 10)
         let top = try await stock.topFace(at: 10, geometry: geometry).key
@@ -689,7 +640,7 @@ extension SurfaceShellTests {
     }
 }
 
-extension SurfaceShellTests {
+extension SurfaceShellPartBTests {
     @MainActor func testImportedCylinderSizePreservesOppositeWallAndDownstreamEdit() async throws {
         let history = makeHistory()
         let ring = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20)),
@@ -699,8 +650,7 @@ extension SurfaceShellTests {
         try await geometry.writeSTEP(firstBody(in: history).scene.solid, to: file)
         let doc = try await openSTEPDocument(at: file)
         defer { doc.cancelOperations() }
-        let source = try doc.firstBody()
-        let mesh = source.scene.mesh
+        let source = try doc.firstBody(), mesh = source.scene.mesh
         var walls: [Int: String] = [:]
         for ordinal in mesh.cylindricalFaceKeys {
             let key = try XCTUnwrap(mesh.faceReferences[ordinal])
@@ -769,7 +719,7 @@ extension SurfaceShellTests {
     }
 }
 
-extension SurfaceShellTests {
+extension SurfaceShellPartBTests {
     @MainActor private func importedBlindSeat() async throws -> SceneDocument {
         let (history, stock, _) = try await makeStockHistory(thickness: 12)
         let pilot = Feature.sketch(try .circle(center: Point2(30, 20), radius: 3))
@@ -804,7 +754,7 @@ extension SurfaceShellTests {
     }
 }
 
-extension SurfaceShellTests {
+extension SurfaceShellPartBTests {
     @MainActor func testMoveAndPatternOneImportedStepSelectionPreservesDepthsAndFaceReferences() async throws {
         let doc = try await importedBlindSeat()
         defer { doc.cancelOperations() }

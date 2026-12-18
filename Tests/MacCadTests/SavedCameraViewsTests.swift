@@ -29,8 +29,7 @@ final class SavedCameraViewsTests: XCTestCase {
         fields["draftDirection"] = "-Y"
         fields["draftAngle"] = 0.75
         let draft = try decode(fields)
-        XCTAssertTrue(draft.draftAnalysis)
-        XCTAssertEqual(draft.draftDirection.vector, SIMD3(0, -1, 0))
+        XCTAssertTrue(draft.draftAnalysis); XCTAssertEqual(draft.draftDirection.vector, SIMD3(0, -1, 0))
         XCTAssertEqual(draft.draftAngle, 0.75)
         fields["draftDirection"] = "Y"
         XCTAssertThrowsError(try decode(fields))
@@ -38,20 +37,15 @@ final class SavedCameraViewsTests: XCTestCase {
             fields.removeValue(forKey: key)
         }
         let legacy = try decode(fields)
-        XCTAssertFalse(legacy.zebraStripes)
-        XCTAssertEqual(legacy.zebraAngle, 0)
-        XCTAssertEqual(legacy.zebraCount, 16)
-        XCTAssertFalse(legacy.draftAnalysis)
-        XCTAssertEqual(legacy.draftDirection, .positiveZ)
-        XCTAssertEqual(legacy.draftAngle, 3)
-        XCTAssertTrue(legacy.rayTracing)
-        XCTAssertEqual(legacy.lightRotation, 75)
+        XCTAssertFalse(legacy.zebraStripes); XCTAssertEqual(legacy.zebraAngle, 0)
+        XCTAssertEqual(legacy.zebraCount, 16); XCTAssertFalse(legacy.draftAnalysis)
+        XCTAssertEqual(legacy.draftDirection, .positiveZ); XCTAssertEqual(legacy.draftAngle, 3)
+        XCTAssertTrue(legacy.rayTracing); XCTAssertEqual(legacy.lightRotation, 75)
     }
 
     @MainActor func testMetadataEditsRetainExactNativeGeometryAndUseOneUndoEach() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 6)
-        let initial = history.current
-        let firstPose = try pose(.orthographic)
+        let initial = history.current, firstPose = try pose(.orthographic)
         let secondPose = try pose(.perspective)
         let added = try history.addSavedCameraView(name: "  Working face ", pose: firstPose)
         XCTAssertEqual(added.name, "Working face")
@@ -64,10 +58,8 @@ final class SavedCameraViewsTests: XCTestCase {
         XCTAssertTrue(try history.updateSavedCameraView(added.id, pose: secondPose))
         XCTAssertFalse(try history.updateSavedCameraView(added.id, pose: secondPose))
         let updated = try XCTUnwrap(history.current.package.manifest.savedCameraViews.first)
-        XCTAssertEqual(updated.id, added.id)
-        XCTAssertEqual(updated.name, "Detail")
-        XCTAssertEqual(updated.pose, secondPose)
-        XCTAssertTrue(try history.removeSavedCameraView(added.id))
+        XCTAssertEqual(updated.id, added.id); XCTAssertEqual(updated.name, "Detail")
+        XCTAssertEqual(updated.pose, secondPose); XCTAssertTrue(try history.removeSavedCameraView(added.id))
         XCTAssertFalse(try history.removeSavedCameraView(added.id))
         XCTAssertTrue(history.current.package.manifest.savedCameraViews.isEmpty)
         XCTAssertEqual(history.current.package.manifest.revision, initial.package.manifest.revision + 4)
@@ -87,14 +79,11 @@ final class SavedCameraViewsTests: XCTestCase {
         history.redo()
         XCTAssertTrue(history.current.package.manifest.savedCameraViews.isEmpty)
 
-        let final = history.current
-        let unchanged = try firstBody(in: final)
-        XCTAssertEqual(final.evaluationID, initial.evaluationID)
-        XCTAssertEqual(final.active, initial.active)
+        let final = history.current, unchanged = try firstBody(in: final)
+        XCTAssertEqual(final.evaluationID, initial.evaluationID); XCTAssertEqual(final.active, initial.active)
         XCTAssertEqual(final.states, initial.states)
         XCTAssertEqual(final.package.manifest.features, initial.package.manifest.features)
-        XCTAssertEqual(unchanged.version, stock.version)
-        XCTAssertEqual(unchanged.scene.mesh.id, stock.scene.mesh.id)
+        XCTAssertEqual(unchanged.version, stock.version); XCTAssertEqual(unchanged.scene.mesh.id, stock.scene.mesh.id)
         XCTAssertTrue(unchanged.scene.solid === stock.scene.solid)
     }
 
@@ -121,15 +110,12 @@ final class SavedCameraViewsTests: XCTestCase {
         try destination.commit(await destination.prepareNativeInsertion(reopened, selection: .all))
         XCTAssertEqual(destination.current.package.manifest.savedCameraViews, [existing])
         let captured = try await source.captureLibraryPart(bodyID: stock.id)
-        XCTAssertTrue(captured.package.manifest.savedCameraViews.isEmpty)
-        XCTAssertEqual(captured.bodies.count, 1)
+        XCTAssertTrue(captured.package.manifest.savedCameraViews.isEmpty); XCTAssertEqual(captured.bodies.count, 1)
     }
 
     func testManifestWireAcceptsLegacyAndRejectsInvalidSavedViews() throws {
-        let write = JSONEncoder()
-        let read = JSONDecoder()
-        let manifest = PartManifest(occt: "7.9.0")
-        let legacy = try write.encode(manifest)
+        let write = JSONEncoder(), read = JSONDecoder()
+        let manifest = PartManifest(occt: "7.9.0"), legacy = try write.encode(manifest)
         let base = try dictionary(legacy)
         XCTAssertNil(base["savedCameraViews"])
         XCTAssertEqual(try read.decode(PartManifest.self, from: legacy), manifest)

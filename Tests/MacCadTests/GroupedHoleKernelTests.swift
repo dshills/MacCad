@@ -44,8 +44,7 @@ final class GroupedHoleKernelTests: XCTestCase {
         let base = try await geometry.box(width: 20, depth: 20, height: 4)
         let upper = try await geometry.transform(base, by: .init(translation: SIMD3(0, 0, 8)))
         let lower = try await geometry.transform(base, by: .init(translation: SIMD3(0, 0, 1)))
-        let origin = SIMD3<Double>(10, 10, 12)
-        let location = (id: CADID(), center: origin)
+        let origin = SIMD3<Double>(10, 10, 12), location = (id: CADID(), center: origin)
         let variants: [(HoleParameters.Entrance, HoleParameters.Depth, Double, Double?, Double, Double)] = [
             (.standard, .throughAll, 11.01, nil, 16, 16),
             (.counterbore(diameter: 8, depth: 2), .throughAll, 11.01, nil, 40, 16),
@@ -59,8 +58,7 @@ final class GroupedHoleKernelTests: XCTestCase {
             XCTAssertEqual(result.positions, [[0], [0]])
             let first = try await geometry.properties(of: result.solids[0])
             let second = try await geometry.properties(of: result.solids[1])
-            XCTAssertEqual(first.solidCount, 1)
-            XCTAssertEqual(second.solidCount, 1)
+            XCTAssertEqual(first.solidCount, 1); XCTAssertEqual(second.solidCount, 1)
             XCTAssertEqual(first.volume, 1_600 - upperLoss * .pi, accuracy: 1e-7)
             XCTAssertEqual(second.volume, 1_600 - lowerLoss * .pi, accuracy: 1e-7)
             if entrance == .standard, depth == .throughAll {
@@ -99,38 +97,32 @@ final class GroupedHoleKernelTests: XCTestCase {
         XCTAssertEqual(cut.positions, [[0], [0]])
         let front = try await geometry.properties(of: cut.solids[0])
         let rear = try await geometry.properties(of: cut.solids[1])
-        XCTAssertEqual(front.solidCount, 1)
-        XCTAssertEqual(rear.solidCount, 1)
+        XCTAssertEqual(front.solidCount, 1); XCTAssertEqual(rear.solidCount, 1)
         XCTAssertEqual(front.volume, 1_600 - 40 * .pi, accuracy: 1e-7)
         XCTAssertEqual(rear.volume, 1_600 - 10 * .pi / 3, accuracy: 1e-7)
     }
 
     func testRearStockRetainsItsAuthoredSideFaceKeyAfterDrilling() async throws {
-        let frame = SketchFrame(.xy)
-        let corners = [Point2(20, 0), Point2(50, 0), Point2(50, 20), Point2(20, 20)]
+        let frame = SketchFrame(.xy), corners = [Point2(20, 0), Point2(50, 0), Point2(50, 20), Point2(20, 20)]
         let profile = SketchDraft(entities: zip(corners, Array(corners.dropFirst()) + [corners[0]]).map {
             SketchEntity(.line($0.0, $0.1))
         })
         let extrusions = try await geometry.extrude(profile, frame: frame, distance: 5)
-        let rear = try XCTUnwrap(extrusions.first?.solid)
-        let rearMesh = try await geometry.mesh(for: rear)
+        let rear = try XCTUnwrap(extrusions.first?.solid), rearMesh = try await geometry.mesh(for: rear)
         var sideKey: String?
         for ordinal in rearMesh.planarFaceKeys {
             guard let key = rearMesh.faceReferences[ordinal] else { continue }
             let face = try await geometry.planarFaceCentroid(of: key, on: rear)
             if face.normal.x > 0.9, abs(face.centroid.x - 50) < 1e-8 { sideKey = key }
         }
-        let key = try XCTUnwrap(sideKey)
-        let box = try await geometry.box(width: 30, depth: 20, height: 6)
+        let key = try XCTUnwrap(sideKey), box = try await geometry.box(width: 30, depth: 20, height: 6)
         let front = try await geometry.transform(box, by: .init(translation: SIMD3(0, 0, 8)))
         let origin = SIMD3<Double>(25, 10, 14)
         let cutter = try await hole(at: origin, depth: .throughAll, entrance: .counterbore(diameter: 6, depth: 2), length: 14.01)
         let cut = try await geometry.cutGroupedHole([front, rear], cutter: cutter, at: [(CADID(), origin)], origin: origin)
         let face = try await geometry.planarFaceCentroid(of: key, on: cut.solids[1])
-        XCTAssertEqual(face.centroid.x, 50, accuracy: 1e-8)
-        XCTAssertEqual(face.centroid.y, 10, accuracy: 1e-8)
-        XCTAssertEqual(face.centroid.z, 2.5, accuracy: 1e-8)
-        XCTAssertEqual(face.normal.x, 1, accuracy: 1e-8)
+        XCTAssertEqual(face.centroid.x, 50, accuracy: 1e-8); XCTAssertEqual(face.centroid.y, 10, accuracy: 1e-8)
+        XCTAssertEqual(face.centroid.z, 2.5, accuracy: 1e-8); XCTAssertEqual(face.normal.x, 1, accuracy: 1e-8)
     }
 
     func testGroupedHoleRejectsAnUncutStockAndATangentOnlyCenter() async throws {
@@ -139,20 +131,17 @@ final class GroupedHoleKernelTests: XCTestCase {
             _ = try await geometry.cutGroupedHole([left, right], cutter: cutter, at: [(CADID(), origin)], origin: origin)
             XCTFail("A selected stock must lose material.")
         } catch let failure as GeometryFailure {
-            XCTAssertEqual(failure.kind, .noMaterialEffect)
-            XCTAssertEqual(failure.fields, [.target])
+            XCTAssertEqual(failure.kind, .noMaterialEffect); XCTAssertEqual(failure.fields, [.target])
             XCTAssertEqual(failure.inputIndex, 1)
         }
 
-        let tangent = SIMD3<Double>(14, 6, 4)
-        let rightCenter = SIMD3<Double>(22, 6, 4)
+        let tangent = SIMD3<Double>(14, 6, 4), rightCenter = SIMD3<Double>(22, 6, 4)
         do {
             _ = try await geometry.cutGroupedHole([left, right], cutter: cutter,
                 at: [(CADID(), origin), (CADID(), tangent), (CADID(), rightCenter)], origin: origin)
             XCTFail("A tangent-only center cannot count as drilled in either body.")
         } catch let failure as GeometryFailure {
-            XCTAssertEqual(failure.kind, .noMaterialEffect)
-            XCTAssertEqual(failure.fields, [.profile])
+            XCTAssertEqual(failure.kind, .noMaterialEffect); XCTAssertEqual(failure.fields, [.profile])
             XCTAssertEqual(failure.inputIndex, 1)
         }
         for stock in [left, right] {
@@ -163,15 +152,13 @@ final class GroupedHoleKernelTests: XCTestCase {
 
     func testTangentEffectiveHolesRejectZeroThicknessStock() async throws {
         let (left, right, origin, cutter) = try await lateralStock()
-        let touch = SIMD3<Double>(9, 6, 4)
-        let rightCenter = SIMD3<Double>(22, 6, 4)
+        let touch = SIMD3<Double>(9, 6, 4), rightCenter = SIMD3<Double>(22, 6, 4)
         do {
             _ = try await geometry.cutGroupedHole([left, right], cutter: cutter,
                 at: [(CADID(), origin), (CADID(), touch), (CADID(), rightCenter)], origin: origin)
             XCTFail("Two effective holes cannot leave a zero-thickness edge.")
         } catch let failure as GeometryFailure {
-            XCTAssertEqual(failure.kind, .invalidShape)
-            XCTAssertEqual(failure.fields, [.target])
+            XCTAssertEqual(failure.kind, .invalidShape); XCTAssertEqual(failure.fields, [.target])
             XCTAssertEqual(failure.inputIndex, 0)
         }
     }

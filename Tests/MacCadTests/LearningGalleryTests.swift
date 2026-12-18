@@ -16,8 +16,7 @@ final class LearningGalleryTests: XCTestCase {
         XCTAssertEqual(gallery.search("Portofino", tag: "Shape Study").map(\.id), [278])
         XCTAssertEqual(gallery.search("Levante", tag: "Sculpt").map(\.id), [280])
         let cars = gallery.search("grand maranello", difficulty: "advanced", tag: "suspension")
-        XCTAssertEqual(cars.map(\.id), [273])
-        XCTAssertTrue(try XCTUnwrap(cars.first).exercise.contains("500 N"))
+        XCTAssertEqual(cars.map(\.id), [273]); XCTAssertTrue(try XCTUnwrap(cars.first).exercise.contains("500 N"))
         XCTAssertTrue(gallery.search("Maranello", difficulty: "Beginner").isEmpty)
         XCTAssertEqual(gallery.search("denebola gears").map(\.id), [213])
         XCTAssertTrue(gallery.search("", tag: "Sheet metal").count > 1)
@@ -27,8 +26,7 @@ final class LearningGalleryTests: XCTestCase {
         let gallery = LearningGallery.shared
         let directory = try TestScratch.directory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let regent = try XCTUnwrap(gallery.example(247))
-        let copy = try gallery.makeCopy(regent, in: directory)
+        let regent = try XCTUnwrap(gallery.example(247)), copy = try gallery.makeCopy(regent, in: directory)
         let package = try await NativePackage.open(copy)
         XCTAssertEqual(package.manifest.bodies.count, regent.bodyCount)
         for id in [245, 246] {
@@ -36,8 +34,7 @@ final class LearningGalleryTests: XCTestCase {
             let source = copy.deletingLastPathComponent().appendingPathComponent(upstream.fileName)
             XCTAssertTrue(FileManager.default.isReadableFile(atPath: source.appendingPathComponent("manifest.json").path))
         }
-        let plate = try XCTUnwrap(gallery.example(1))
-        let first = try gallery.makeCopy(plate, in: directory)
+        let plate = try XCTUnwrap(gallery.example(1)), first = try gallery.makeCopy(plate, in: directory)
         let second = try gallery.makeCopy(plate, in: directory)
         try Data("edited".utf8).write(to: first.appendingPathComponent("manifest.json"))
         let original = try Data(contentsOf: gallery.modelURL(plate).appendingPathComponent("manifest.json"))

@@ -16,12 +16,9 @@ final class InlineSolidDimensionTests: XCTestCase {
         punch.kind = .keyhole
         punch.along = "2.5" // Fits at the start because the neck extends only toward the end.
         draft.punches = [punch]
-        let sheet = try draft.parameters(thickness: 1, unit: .mm)
-        let next = sheet.suggestedPunch()
-        XCTAssertEqual(next.kind, .keyhole)
-        XCTAssertEqual(next.along, 2.5)
-        XCTAssertEqual(next.windowWidth, 2)
-        XCTAssertEqual(next.centerDistance, 4)
+        let sheet = try draft.parameters(thickness: 1, unit: .mm), next = sheet.suggestedPunch()
+        XCTAssertEqual(next.kind, .keyhole); XCTAssertEqual(next.along, 2.5)
+        XCTAssertEqual(next.windowWidth, 2); XCTAssertEqual(next.centerDistance, 4)
         draft.punches.append(.init(next, unit: .mm))
         XCTAssertEqual(try draft.parameters(thickness: 1, unit: .mm).cutouts.count, 2)
         draft.punches[0].kind = .window
@@ -104,8 +101,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         var edit = ModelCommand(id: feature.id, kind: .helicalCoil, amount: "")
         edit.loadHelicalCoil(strip, unit: .inch)
         edit = edit.usingParameters(values, expressions: feature.expressions)
-        XCTAssertEqual(edit.coilSection, .strip)
-        XCTAssertEqual(try edit.feature(unit: .inch), feature)
+        XCTAssertEqual(edit.coilSection, .strip); XCTAssertEqual(try edit.feature(unit: .inch), feature)
         let thickness = try XCTUnwrap(ModelNumericInput(.coilStripThickness, for: edit, sketchSpace: .datum, unit: .inch))
         XCTAssertEqual(thickness.bounds(at: 1.2), 0.2...12)
         _ = try thickness.scrub(to: 1.5, unit: .inch, gesture: nil, previous: nil, in: &edit)
@@ -132,15 +128,13 @@ final class InlineSolidDimensionTests: XCTestCase {
         var edit = ModelCommand(id: feature.id, kind: .bodyPattern, target: target, amount: "")
         edit.loadPattern(body.pattern, unit: .inch)
         edit = edit.usingParameters(values, expressions: feature.expressions)
-        XCTAssertEqual(edit.gridAngle, "slope")
-        XCTAssertEqual(try edit.feature(unit: .inch), feature)
+        XCTAssertEqual(edit.gridAngle, "slope"); XCTAssertEqual(try edit.feature(unit: .inch), feature)
         edit.setPatternKind(.circular, unit: .inch)
         XCTAssertNil(ModelNumericInput(.gridAngle, for: edit, sketchSpace: .datum))
         XCTAssertTrue(try edit.feature(unit: .inch).expressions.isEmpty)
         edit.setPatternKind(.rectangular, unit: .inch)
         let angle = try XCTUnwrap(ModelNumericInput(.gridAngle, for: edit, sketchSpace: .datum, unit: .inch))
-        XCTAssertEqual(angle.kind, .angle)
-        XCTAssertEqual(angle.bounds(at: 0), RectangularCutPattern.angleRange)
+        XCTAssertEqual(angle.kind, .angle); XCTAssertEqual(angle.bounds(at: 0), RectangularCutPattern.angleRange)
         _ = try angle.scrub(to: 0, unit: .inch, gesture: nil, previous: nil, in: &edit)
         XCTAssertNotNil(angle.linkedExpression(in: edit, unit: .inch))
         let straight = try edit.feature(unit: .inch)
@@ -148,9 +142,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         let inline = InlineSolidDimension.fields(of: straight.parameters)
         XCTAssertEqual(try XCTUnwrap(inline.first { $0.0 == .gridAngle }?.2), 0, accuracy: 1e-12)
         edit.gridAngle = "361 deg"
-        XCTAssertThrowsError(try edit.feature(unit: .inch)) {
-            XCTAssertEqual(($0 as? ModelInputError)?.fields, [.gridAngle])
-        }
+        XCTAssertThrowsError(try edit.feature(unit: .inch)) { XCTAssertEqual(($0 as? ModelInputError)?.fields, [.gridAngle]) }
         for kind in [ModelCommand.Kind.extrude, .revolve] {
             var profile = ModelCommand(kind: kind, profile: CADID(), target: target, amount: kind == .revolve ? "90" : "2")
             profile.mode = .cut
@@ -167,8 +159,7 @@ final class InlineSolidDimensionTests: XCTestCase {
     }
 
     func testVariablePitchScrubPreservesLoopSeamAndLinkedEndPitchAcrossUnits() throws {
-        let rail = SketchEntity(.circle(center: .zero, radius: 10))
-        let sketch = SketchDraft(entities: [rail])
+        let rail = SketchEntity(.circle(center: .zero, radius: 10)), sketch = SketchDraft(entities: [rail])
         let values: [String: ParameterValue] = ["gap": .init(kind: .length, value: 12)]
         var edit = ModelCommand(kind: .pathPattern, amount: "").usingParameters(values)
         edit.pathPatternEntity = rail.id
@@ -204,23 +195,20 @@ final class InlineSolidDimensionTests: XCTestCase {
         draft.setHerringbone(true, unit: .mm)
         let feature = try draft.feature(unit: .mm)
         guard case .spurGear(let straight) = feature.parameters else { return XCTFail("Expected a gear.") }
-        XCTAssertTrue(straight.herringbone)
-        XCTAssertEqual(straight.helixAngle, 0)
+        XCTAssertTrue(straight.herringbone); XCTAssertEqual(straight.helixAngle, 0)
         var edit = ModelCommand(id: feature.id, kind: .spurGear, amount: "")
         edit.loadSpurGear(straight, unit: .inch)
         edit = edit.usingParameters(["lean": .init(kind: .angle, value: -.pi / 6)], expressions: feature.expressions)
         XCTAssertEqual(edit.gearHelix, "lean")
         let mirrored = try edit.resolvedSpurGear(unit: .inch)
-        XCTAssertTrue(mirrored.herringbone)
-        XCTAssertLessThan(mirrored.centerTwist, -.pi / 4)
+        XCTAssertTrue(mirrored.herringbone); XCTAssertLessThan(mirrored.centerTwist, -.pi / 4)
         XCTAssertEqual(mirrored.faceTwist, 0)
         let angle = try XCTUnwrap(ModelNumericInput(.gearHelix, for: edit, sketchSpace: .datum, unit: .inch))
         let maximum = angle.bounds(at: mirrored.helixAngle).upperBound
         XCTAssertEqual(maximum, atan(.pi * mirrored.pitchDiameter / (2 * mirrored.faceWidth)), accuracy: 1e-12)
         edit.setInternalGear(true, unit: .inch)
         let ring = try edit.resolvedSpurGear(unit: .inch)
-        XCTAssertTrue(ring.herringbone)
-        XCTAssertEqual(ring.helixAngle, mirrored.helixAngle)
+        XCTAssertTrue(ring.herringbone); XCTAssertEqual(ring.helixAngle, mirrored.helixAngle)
         XCTAssertEqual(ring.centerTwist * ring.pitchDiameter, mirrored.centerTwist * mirrored.pitchDiameter, accuracy: 1e-12)
         XCTAssertEqual(ring.faceTwist, 0)
         edit.setHerringbone(false, unit: .inch)
@@ -232,8 +220,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         edit.setInternalGear(false, unit: .inch)
         XCTAssertEqual(try edit.resolvedSpurGear(unit: .inch), mirrored)
         edit.setHerringbone(false, unit: .inch)
-        XCTAssertThrowsError(try edit.resolvedSpurGear(unit: .inch))
-        XCTAssertEqual(edit.gearHelix, "lean")
+        XCTAssertThrowsError(try edit.resolvedSpurGear(unit: .inch)); XCTAssertEqual(edit.gearHelix, "lean")
     }
 
     @MainActor func testHelixAngleKeepsItsDriverAcrossUnitsAndRingTypeChanges() throws {
@@ -256,8 +243,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         var edit = ModelCommand(id: feature.id, kind: .spurGear, amount: "")
         edit.loadSpurGear(gear, unit: .inch)
         edit = edit.usingParameters(values, expressions: feature.expressions)
-        XCTAssertEqual(edit.gearHelix, "tooth_lean")
-        XCTAssertEqual(try edit.feature(unit: .inch), feature)
+        XCTAssertEqual(edit.gearHelix, "tooth_lean"); XCTAssertEqual(try edit.feature(unit: .inch), feature)
         let angle = try XCTUnwrap(ModelNumericInput(.gearHelix, for: edit, sketchSpace: .datum, unit: .inch))
         XCTAssertEqual(angle.kind, .angle)
         XCTAssertEqual(angle.bounds(at: gear.helixAngle), SpurGearParameters.helixAngleRange)
@@ -268,8 +254,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         edit.setInternalGear(true, unit: .inch)
         let ring = try edit.feature(unit: .inch)
         guard case .spurGear(let internalGear) = ring.parameters else { return XCTFail("Expected a ring gear.") }
-        XCTAssertTrue(internalGear.isInternal)
-        XCTAssertLessThan(internalGear.faceTwist, 0)
+        XCTAssertTrue(internalGear.isInternal); XCTAssertLessThan(internalGear.faceTwist, 0)
         XCTAssertEqual(ring.expressions, left.expressions)
         let ringFields = InlineSolidDimension.fields(of: ring.parameters)
         XCTAssertEqual(try XCTUnwrap(ringFields.first { $0.0 == .gearHelix }?.2), -.pi / 6, accuracy: 1e-12)
@@ -310,11 +295,9 @@ final class InlineSolidDimensionTests: XCTestCase {
         var edit = ModelCommand(id: feature.id, kind: .spurGear, amount: "")
         edit.loadSpurGear(pinion, unit: .inch)
         edit = edit.usingParameters(values, expressions: feature.expressions)
-        XCTAssertEqual(edit.gearProfileShift, "pinion_shift")
-        XCTAssertEqual(try edit.feature(unit: .inch), feature)
+        XCTAssertEqual(edit.gearProfileShift, "pinion_shift"); XCTAssertEqual(try edit.feature(unit: .inch), feature)
         let shift = try XCTUnwrap(ModelNumericInput(.gearProfileShift, for: edit, sketchSpace: .datum, unit: .inch))
-        XCTAssertEqual(shift.kind, .number)
-        XCTAssertEqual(shift.bounds(at: 0.35), -0.5...0.5)
+        XCTAssertEqual(shift.kind, .number); XCTAssertEqual(shift.bounds(at: 0.35), -0.5...0.5)
         _ = try shift.scrub(to: 0.4, unit: .inch, gesture: nil, previous: nil, in: &edit)
         let bore = try XCTUnwrap(ModelNumericInput(.gearBore, for: edit, sketchSpace: .datum, unit: .inch))
         XCTAssertEqual(bore.bounds(at: 10).upperBound, 20.4, accuracy: 1e-10)
@@ -343,8 +326,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         XCTAssertEqual(draft.gearTeeth, "32")
         draft.gearTeeth = "teeth_count"
         draft.setInternalGear(true, unit: .mm)
-        XCTAssertEqual(draft.gearTeeth, "teeth_count")
-        XCTAssertThrowsError(try draft.resolvedSpurGear(unit: .mm))
+        XCTAssertEqual(draft.gearTeeth, "teeth_count"); XCTAssertThrowsError(try draft.resolvedSpurGear(unit: .mm))
         draft.gearTeeth = "60"
         draft.setInternalGear(false, unit: .mm)
         XCTAssertEqual(draft.gearTeeth, "60")
@@ -361,8 +343,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         rack.loadGearRack(nil, unit: .mm)
         rack.gearModule = "2"
         rack.gearPressure = "mesh_angle"
-        let gearFeature = try pinion.feature(unit: .mm)
-        let rackFeature = try rack.feature(unit: .mm)
+        let gearFeature = try pinion.feature(unit: .mm), rackFeature = try rack.feature(unit: .mm)
         guard case .spurGear(let gear) = gearFeature.parameters,
               case .gearRack(let rail) = rackFeature.parameters else { return XCTFail("Expected rack and pinion.") }
 
@@ -426,6 +407,9 @@ final class InlineSolidDimensionTests: XCTestCase {
         XCTAssertEqual(wide.bounds(at: -lean), GearRackParameters.helixAngleRange)
     }
 
+}
+
+final class InlineSolidDimensionPartBTests: XCTestCase {
     func testGearRackExtensionsScrubIndependentlyAndKeepToothCenterAcrossUnits() throws {
         let values: [String: ParameterValue] = ["mount": .init(kind: .length, value: 12)]
         var draft = ModelCommand(kind: .gearRack, amount: "").usingParameters(values)
@@ -437,8 +421,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         let feature = try draft.feature(unit: .mm)
         guard case .gearRack(let rack) = feature.parameters else { return XCTFail("Expected a gear rack.") }
         let inline = Dictionary(uniqueKeysWithValues: InlineSolidDimension.fields(of: feature.parameters).map { ($0.0, $0.2) })
-        XCTAssertEqual(inline[.rackLeftExtension], 12)
-        XCTAssertEqual(inline[.rackRightExtension], 6)
+        XCTAssertEqual(inline[.rackLeftExtension], 12); XCTAssertEqual(inline[.rackRightExtension], 6)
         var edit = ModelCommand(id: feature.id, kind: .gearRack, amount: "")
         edit.loadGearRack(rack, unit: .inch)
         edit = edit.usingParameters(values, expressions: feature.expressions)
@@ -451,8 +434,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         let result = try updated.resolvedGearRack(unit: .inch)
         XCTAssertEqual(result.leftEnd, teeth.leftEnd - 18, accuracy: 1e-10)
         XCTAssertEqual(result.rightEnd, teeth.rightEnd + 8, accuracy: 1e-10)
-        XCTAssertEqual(result.length, teeth.toothedLength + 26, accuracy: 1e-10)
-        XCTAssertEqual(result.travel, 7)
+        XCTAssertEqual(result.length, teeth.toothedLength + 26, accuracy: 1e-10); XCTAssertEqual(result.travel, 7)
         edit.rackRightExtension = "-1 mm"
         XCTAssertThrowsError(try edit.feature(unit: .inch)) { error in
             XCTAssertEqual((error as? ModelInputError)?.fields, [.rackRightExtension])
@@ -471,14 +453,12 @@ final class InlineSolidDimensionTests: XCTestCase {
         let feature = try draft.feature(unit: .mm)
         guard case .gearRack(let rack) = feature.parameters else { return XCTFail("Expected a gear rack.") }
         let inline = Dictionary(uniqueKeysWithValues: InlineSolidDimension.fields(of: feature.parameters).map { ($0.0, $0.2) })
-        XCTAssertEqual(inline[.rackTravel], -6)
-        XCTAssertEqual(inline[.rackBase], 6)
+        XCTAssertEqual(inline[.rackTravel], -6); XCTAssertEqual(inline[.rackBase], 6)
 
         var reopened = ModelCommand(id: feature.id, kind: .gearRack, amount: "")
         reopened.loadGearRack(rack, unit: .inch)
         reopened = reopened.usingParameters(values, expressions: feature.expressions)
-        XCTAssertEqual(reopened.rackBase, "3 mm * 2")
-        XCTAssertEqual(try reopened.feature(unit: .inch), feature)
+        XCTAssertEqual(reopened.rackBase, "3 mm * 2"); XCTAssertEqual(try reopened.feature(unit: .inch), feature)
         let moved = reopened.usingParameters(["pitch_offset": .init(kind: .length, value: 12)], expressions: feature.expressions)
         XCTAssertEqual(try moved.resolvedGearRack(unit: .inch).travel, 2)
     }
@@ -500,8 +480,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         reopened.loadSpurGear(gear, unit: .inch)
         XCTAssertEqual(try reopened.resolvedSpurGear(unit: .inch), gear)
         reopened = reopened.usingParameters(values, expressions: feature.expressions)
-        XCTAssertEqual(reopened.gearThinning, "pair_play / 2")
-        XCTAssertEqual(reopened.gearPhase, "clocking")
+        XCTAssertEqual(reopened.gearThinning, "pair_play / 2"); XCTAssertEqual(reopened.gearPhase, "clocking")
         XCTAssertEqual(try reopened.feature(unit: .inch), feature)
         reopened.gearModule = "1 mm"
         let thinning = try XCTUnwrap(ModelNumericInput(.gearThinning, for: reopened, sketchSpace: .datum, unit: .inch))
@@ -511,12 +490,10 @@ final class InlineSolidDimensionTests: XCTestCase {
     }
 
     @MainActor func testSharedParameterAndFeatureFormulaPreviewRebuildDependentSolids() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         try await setParameters([
             try parameter("stock_thickness", "6 mm"),
-            try parameter("shim_height", "stock_thickness / 2"),
-            try parameter("alternate_depth", "9 mm")
+            try parameter("shim_height", "stock_thickness / 2"), try parameter("alternate_depth", "9 mm")
         ], in: history)
         let stockSketch = try await add(Feature.rectSketch(.zero, Point2(30, 20)), to: history)
         let stock = try await add(Feature.extrude(stockSketch.id, distance: 6, name: "Main Stock", expressions: [
@@ -536,16 +513,13 @@ final class InlineSolidDimensionTests: XCTestCase {
         let original = document.part.package.manifest
         let originalBinding = try XCTUnwrap(original.features.first { $0.id == stock.id }?.expressions.first)
         let parameterID = try XCTUnwrap(original.parameterIdentity(named: "stock_thickness"))
-        let bodyVersions = document.part.active
-        let area = 600 - 4 * Double.pi
+        let bodyVersions = document.part.active, area = 600 - 4 * Double.pi
 
         document.selectFeature(stock.id)
         let dimension = try XCTUnwrap(document.inlineSolidDimensions.first { $0.field == .amount })
-        XCTAssertEqual(dimension.featureID, stock.id)
-        XCTAssertEqual(dimension.value, 6, accuracy: 1e-8)
+        XCTAssertEqual(dimension.featureID, stock.id); XCTAssertEqual(dimension.value, 6, accuracy: 1e-8)
         XCTAssertTrue(document.beginInlineSolidDimension(dimension))
-        XCTAssertNil(document.inlineSolidDimensionDraft?.target)
-        XCTAssertNil(document.previewInlineSolidDimension())
+        XCTAssertNil(document.inlineSolidDimensionDraft?.target); XCTAssertNil(document.previewInlineSolidDimension())
         XCTAssertFalse(document.canApplyInlineSolidDimension)
 
         document.setInlineDimensionTarget(.parameter("stock_thickness"))
@@ -562,8 +536,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         XCTAssertEqual(try volume(stockBody.id, in: document.displayPart), area * 8, accuracy: 1e-6)
         document.applyInlineSolidDimension()
         let changed = document.part.package.manifest
-        XCTAssertNil(document.inlineSolidDimensionDraft)
-        XCTAssertEqual(changed.revision, original.revision + 1)
+        XCTAssertNil(document.inlineSolidDimensionDraft); XCTAssertEqual(changed.revision, original.revision + 1)
         XCTAssertEqual(changed.parameterIdentity(named: "stock_thickness"), parameterID)
         XCTAssertEqual(changed.features.first { $0.id == stock.id }?.expressions, [originalBinding])
         XCTAssertEqual(document.part.active, bodyVersions)
@@ -638,13 +611,11 @@ final class InlineSolidDimensionTests: XCTestCase {
         XCTAssertTrue(document.canApplyInlineSolidDimension, document.error ?? "")
         XCTAssertEqual(try volume(stock.id, in: document.displayPart), 6_600, accuracy: 1e-6)
         document.selectFeature(other.id)
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertFalse(document.canApplyInlineSolidDimension)
+        XCTAssertFalse(document.canApplyPreview); XCTAssertFalse(document.canApplyInlineSolidDimension)
         XCTAssertEqual(try volume(stock.id, in: document.displayPart), 3_600, accuracy: 1e-6)
         document.applyPreview()
         document.cancelEditing()
-        XCTAssertNil(document.inlineSolidDimensionDraft)
-        XCTAssertEqual(document.part.package.manifest, original)
+        XCTAssertNil(document.inlineSolidDimensionDraft); XCTAssertEqual(document.part.package.manifest, original)
         XCTAssertEqual(try volume(stock.id, in: document.displayPart), 3_600, accuracy: 1e-6)
     }
 
@@ -677,12 +648,10 @@ final class InlineSolidDimensionTests: XCTestCase {
     }
 
     @MainActor func testLockedAndDerivedInputsRequireAFeatureFormulaEdit() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         try await setParameters([
             try parameter("locked_thickness", "6 mm"),
-            try parameter("clearance", "1 mm"),
-            try parameter("computed_allowance", "2 * clearance")
+            try parameter("clearance", "1 mm"), try parameter("computed_allowance", "2 * clearance")
         ], in: history)
         try await edit(history) { try $0.manifest.setParameterLocked("locked_thickness", locked: true) }
         let sketch = try await add(Feature.rectSketch(.zero, Point2(30, 20)), to: history)
@@ -714,8 +683,7 @@ final class InlineSolidDimensionTests: XCTestCase {
     }
 
     @MainActor func testHoleRevolveAndEdgeFinishesPreviewTheirAuthoredDimensions() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let (plate, _) = try await makeStock(in: history, size: Point2(30, 20), thickness: 10)
         let blind = try await drill(plate, at: SIMD3(10, 10, 10), depth: .blind(3), in: history, geometry: service)
         let drilled = try bodyFor(blind.id, in: history)
@@ -752,21 +720,22 @@ final class InlineSolidDimensionTests: XCTestCase {
             document.cancelEditing()
         }
     }
+}
 
-    private func parameter(_ name: String, _ formula: String) throws -> DocumentParameter {
-        .init(name: name, kind: .length, formula: try .init(formula, unit: .mm))
+private extension XCTestCase {
+    func parameter(_ name: String, _ formula: String) throws -> DocumentParameter {
+        try docParam(name, .length, formula)
     }
 
-    @MainActor private func drill(_ stock: EvaluatedBody, at point: SIMD3<Double>, depth: HoleParameters.Depth,
-                                  in history: PartHistory, geometry service: GeometryService) async throws -> Feature {
-        let face = try await stock.topFace(at: point.z, geometry: service)
-        let offset = point - face.frame.origin
+    @MainActor func drill(_ stock: EvaluatedBody, at point: SIMD3<Double>, depth: HoleParameters.Depth,
+                          in history: PartHistory, geometry service: GeometryService) async throws -> Feature {
+        let face = try await stock.topFace(at: point.z, geometry: service), offset = point - face.frame.origin
         let center = Point2(simd_dot(offset, face.frame.xDirection), simd_dot(offset, face.frame.yDirection))
         let hole = try HoleParameters(frame: face.frame, center: center, diameter: 4, depth: depth)
         return try await add(.hole(hole), inputs: [.target(stock.version), .face(stock.version, face.key)], to: history)
     }
 
-    @MainActor private func edgeFinish(chamfer: Bool, at x: Double, in history: PartHistory) async throws -> (EvaluatedBody, Feature) {
+    @MainActor func edgeFinish(chamfer: Bool, at x: Double, in history: PartHistory) async throws -> (EvaluatedBody, Feature) {
         let (_, extrusion) = try await makeStock(in: history, size: Point2(30, 20), origin: Point2(x, 0), thickness: 10)
         let stock = try bodyFor(extrusion.id, in: history)
         let edge = try stock.edgeKey { points in
@@ -775,13 +744,13 @@ final class InlineSolidDimensionTests: XCTestCase {
         return (stock, try await add(chamfer ? .chamfer(1) : .fillet(1), inputs: [.target(stock.version), .edge(stock.version, edge)], to: history))
     }
 
-    private func volume(_ body: CADID, in evaluation: PartEvaluation) throws -> Double {
+    func volume(_ body: CADID, in evaluation: PartEvaluation) throws -> Double {
         let active = try XCTUnwrap(evaluation.active[body])
         return try XCTUnwrap(evaluation.assembledBody(active)).scene.properties.volume
     }
 }
 
-extension InlineSolidDimensionTests {
+extension InlineSolidDimensionPartBTests {
     @MainActor private func faceEdit(_ ordinal: UInt32, of body: EvaluatedBody, in document: SceneDocument) async throws -> DirectFaceEdit {
         let key = try XCTUnwrap(body.scene.mesh.faceReferences[ordinal])
         let pick = SceneDocument.Pick(kind: .face, version: body.version, key: key, meshOrdinal: ordinal)
@@ -791,8 +760,7 @@ extension InlineSolidDimensionTests {
     }
 
     @MainActor func testDirectFaceFollowsEqualBoresAndRetainedCapThroughLaterCuts() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let (plate, stock) = try await makeStock(in: history, size: Point2(30, 20), thickness: 10)
         let first = try await drill(plate, at: SIMD3(10, 10, 10), depth: .blind(3), in: history, geometry: service)
         let second = try await drill(try bodyFor(first.id, in: history), at: SIMD3(20, 10, 10), depth: .throughAll, in: history, geometry: service)
@@ -823,8 +791,7 @@ extension InlineSolidDimensionTests {
     }
 
     @MainActor func testDirectRadiusAndSketchDiameterDriveThePickedSolids() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let profile = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 6))])
         let sketch = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: profile)), inputs: [.datum(.xy)], to: history)
         let stock = try await add(Feature.extrude(sketch.id, distance: 10), to: history)
@@ -833,8 +800,7 @@ extension InlineSolidDimensionTests {
         defer { document.cancelOperations() }
         let fillet = try XCTUnwrap(document.part.assembledBody(BodyVersion(block.id, finish.id)))
         let round = try await faceEdit(try XCTUnwrap(fillet.scene.mesh.filletFaceKeys.first), of: fillet, in: document)
-        XCTAssertEqual(round.dimension.featureID, finish.id)
-        XCTAssertEqual(round.dimension.title, "Radius")
+        XCTAssertEqual(round.dimension.featureID, finish.id); XCTAssertEqual(round.dimension.title, "Radius")
         XCTAssertTrue(document.beginInlineSolidDimension(round.dimension))
         document.setInlineDimensionText("3 mm")
         await document.previewInlineSolidDimension()?.value
@@ -855,19 +821,13 @@ extension InlineSolidDimensionTests {
     }
 }
 
-extension InlineSolidDimensionTests {
+extension InlineSolidDimensionPartBTests {
     @MainActor func testDragPlateCapPreviewsCounterboresWithoutCommitting() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let url = try temporaryFolder().appendingPathComponent("Plate.maccad")
-        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/02 Counterbored Mounting Plate.maccad"), to: url)
-        let document = try await openDocument(at: url)
-        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil }, attachWorkspace: true)
+        let (document, _) = try await openExampleDocument("02 Counterbored Mounting Plate.maccad")
+        let controller = makeDocumentWindow(document, attachWorkspace: true)
         let window = try XCTUnwrap(controller.window)
-        window.ignoresMouseEvents = true
-        window.alphaValue = 0
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.setContentSize(NSSize(width: 1470, height: 850))
-        window.orderBack(nil)
+        window.ignoresMouseEvents = true; window.alphaValue = 0; window.appearance = NSAppearance(named: .darkAqua)
+        window.setContentSize(NSSize(width: 1470, height: 850)); window.orderBack(nil)
         defer { window.orderOut(nil); controller.close(); document.cancelOperations() }
         let host = try XCTUnwrap(window.contentView)
         try await waitUntil { document.solidViewport != nil && !document.isWorking }
@@ -881,15 +841,9 @@ extension InlineSolidDimensionTests {
             let size = viewport.bounds.size
             let matrix = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
             let p = try XCTUnwrap(camera.screenPoint(xyz, matrix: matrix, size: size))
-            let q = viewport.convert(CGPoint(x: p.x, y: viewport.isFlipped ? p.y : size.height - p.y), to: nil)
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: q, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: clicks, pressure: 1))
-            if type == .leftMouseDown { viewport.mouseDown(with: event) }
-            else if type == .leftMouseDragged { viewport.mouseDragged(with: event) }
-            else { viewport.mouseUp(with: event) }
+            try viewport.sendMouse(type, at: viewport.localPoint(forScreen: p), in: window, clickCount: clicks)
         }
-        let start = SIMD3<Double>(50, 26, 10)
-        let end = SIMD3<Double>(50, 26, 17)
+        let start = SIMD3<Double>(50, 26, 10), end = SIMD3<Double>(50, 26, 17)
         try send(.leftMouseDown, at: start)
         try send(.leftMouseUp, at: start)
         try await waitUntil { document.selectedFaceEdit != nil }

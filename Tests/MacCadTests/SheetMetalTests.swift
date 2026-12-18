@@ -13,8 +13,7 @@ final class SheetMetalTests: XCTestCase {
         await document.waitUntilIdle()
         document.beginCommand(.sheetMetal)
         await document.previewCommand { $0.sheet.bends[1].angle = "-90" }
-        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
-        XCTAssertTrue(document.part.bodies.isEmpty)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? ""); XCTAssertTrue(document.part.bodies.isEmpty)
         await document.applyCommand { _ in }
         let folded = try document.firstBody()
         document.editFeature(folded.version.featureId)
@@ -53,8 +52,7 @@ final class SheetMetalTests: XCTestCase {
         await document.waitUntilIdle()
         document.editFeature(body.version.featureId)
         await document.applyCommand {
-            XCTAssertEqual($0.sheet.bends[1].run, "span + 2")
-            XCTAssertEqual($0.sheet.bends[1].radius, "span / 5")
+            XCTAssertEqual($0.sheet.bends[1].run, "span + 2"); XCTAssertEqual($0.sheet.bends[1].radius, "span / 5")
             $0.sheet.bends.removeFirst()
             $0.sheet.flat = true
         }
@@ -80,8 +78,7 @@ final class SheetMetalTests: XCTestCase {
                 runs: runs, bendDegrees: [90, -60], punches: holes, bendRadii: [nil, 4],
                 bendDeductions: [3, 1.5], runBasis: basis)
         }
-        let leg = 6 / sqrt(3.0)
-        let outside = try panel([20, 44, 18])
+        let leg = 6 / sqrt(3.0), outside = try panel([20, 44, 18])
         let reference = try panel([16, 40 - leg, 18 - leg], basis: .tangent)
         XCTAssertEqual(outside.flatLength, 82 - 4.5, accuracy: 1e-10)
         for (a, b) in zip(outside.runs, reference.runs) { XCTAssertEqual(a, b, accuracy: 1e-10) }
@@ -127,11 +124,8 @@ final class SheetMetalTests: XCTestCase {
                 punches: [cut],
                 bendRadii: [nil, radius], bendKFactors: [nil, k], bendAllowances: [nil, ba], bendDeductions: values)
         }
-        for invalid: [Double?] in [[2], [nil, 1], [nil, 6], [nil, .nan]] {
-            XCTAssertThrowsError(try stock(invalid))
-        }
-        XCTAssertThrowsError(try stock([nil, 4], k: 0.4))
-        XCTAssertThrowsError(try stock([nil, 4], ba: 6))
+        for invalid: [Double?] in [[2], [nil, 1], [nil, 6], [nil, .nan]] { XCTAssertThrowsError(try stock(invalid)) }
+        XCTAssertThrowsError(try stock([nil, 4], k: 0.4)); XCTAssertThrowsError(try stock([nil, 4], ba: 6))
         let sheet = try stock([1.5, 4])
         XCTAssertEqual(try JSONDecoder().decode(SheetMetalParameters.self, from: JSONEncoder().encode(sheet)), sheet)
         let revised = try stock([1.5, 4], radius: 4)
@@ -154,10 +148,8 @@ final class SheetMetalTests: XCTestCase {
                 bendDegrees: [90, -90], punches: [cut],
                 bendRadii: [nil, 3], bendKFactors: factors, bendAllowances: lengths)
         }
-        XCTAssertThrowsError(try stock([nil]))
-        XCTAssertThrowsError(try stock([nil, 4]))
-        XCTAssertThrowsError(try stock([nil, 8]))
-        XCTAssertThrowsError(try stock([nil, .nan]))
+        XCTAssertThrowsError(try stock([nil])); XCTAssertThrowsError(try stock([nil, 4]))
+        XCTAssertThrowsError(try stock([nil, 8])); XCTAssertThrowsError(try stock([nil, .nan]))
         XCTAssertThrowsError(try stock([nil, 6], [nil, 0.5]))
         let sheet = try stock([nil, 6])
         XCTAssertEqual(sheet.bendStations[1].kFactor, (12 / .pi - 3) / 2, accuracy: 1e-12)
@@ -181,10 +173,8 @@ final class SheetMetalTests: XCTestCase {
             try SheetMetalParameters(width: 25, thickness: 2, insideRadius: 3, kFactor: 0.4,
                 runs: [12, 20, 10], bendDegrees: [90, -90], punches: cuts, bendKFactors: factors)
         }
-        XCTAssertThrowsError(try stock([1]))
-        XCTAssertThrowsError(try stock([nil, -0.1]))
-        XCTAssertThrowsError(try stock([1.1, nil]))
-        XCTAssertThrowsError(try stock([nil, .nan]))
+        XCTAssertThrowsError(try stock([1])); XCTAssertThrowsError(try stock([nil, -0.1]))
+        XCTAssertThrowsError(try stock([1.1, nil])); XCTAssertThrowsError(try stock([nil, .nan]))
         let baseline = try stock(nil)
         XCTAssertEqual(try stock([nil, nil]), baseline)
         let sheet = try stock([nil, 0.7])
@@ -210,14 +200,11 @@ final class SheetMetalTests: XCTestCase {
                                      runs: [12, 20, 8], bendDegrees: [90, -90],
                                      punches: [.init(run: 3, along: 4, across: 10, diameter: 2)], bendRadii: radii)
         }
-        XCTAssertThrowsError(try stock([1]))
-        XCTAssertThrowsError(try stock([nil, 0]))
-        XCTAssertThrowsError(try stock([.infinity, nil]))
-        XCTAssertEqual(try stock(nil).bendRadii, [nil, nil])
+        XCTAssertThrowsError(try stock([1])); XCTAssertThrowsError(try stock([nil, 0]))
+        XCTAssertThrowsError(try stock([.infinity, nil])); XCTAssertEqual(try stock(nil).bendRadii, [nil, nil])
         let legacy = try JSONEncoder().encode(stock([nil, nil]))
         XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("radiusOverrides"))
-        let sheet = try stock([nil, 8])
-        let history = makeHistory()
+        let sheet = try stock([nil, 8]), history = makeHistory()
         let (body, _) = try await addBody(.sheetMetal(sheet), inputs: [], to: history)
         let developed = 40 + 6.3 * Double.pi
         XCTAssertEqual(sheet.flatLength, developed, accuracy: 1e-8)
@@ -265,16 +252,13 @@ final class SheetMetalTests: XCTestCase {
                                          runs: [10, 40, 12], bendDegrees: [60, -120])
         let outline = try p.flatDXF(includeBends: false)
         XCTAssertEqual(try SketchDXF.decode(outline).entities.count, 4)
-        let data = try p.flatDXF(includeBends: true)
-        let text = String(decoding: data, as: UTF8.self)
-        XCTAssertTrue(text.contains("BEND_UP"))
-        XCTAssertTrue(text.contains("BEND_DOWN"))
+        let data = try p.flatDXF(includeBends: true), text = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(text.contains("BEND_UP")); XCTAssertTrue(text.contains("BEND_DOWN"))
         let curves = try SketchDXF.decode(data).entities.map(\.curve)
         XCTAssertEqual(curves.count, 6)
         for (curve, x) in zip(curves.suffix(2), [10 + Double.pi / 2, 50 + 2 * Double.pi]) {
             guard case .line(let a, let b) = curve else { return XCTFail("Missing bend line") }
-            XCTAssertEqual(a.x, x, accuracy: 1e-9)
-            XCTAssertEqual(b.x, x, accuracy: 1e-9)
+            XCTAssertEqual(a.x, x, accuracy: 1e-9); XCTAssertEqual(b.x, x, accuracy: 1e-9)
             XCTAssertEqual(b.y - a.y, 30)
         }
     }
@@ -292,10 +276,8 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(flat.cutouts.map(\.id), formed.cutouts.map(\.id))
         // Subtract the removed circular segment from the head, then add
         // the two parallel walls' rectangle and the semicircular cap.
-        let angle = atan2(3.0, 4.0)
-        let area = 25 * (Double.pi - angle) + 12 + 6 * (12 - 4) + 4.5 * Double.pi
-        let volume = 2 * (flat.flatLength * flat.width - 4 * area)
-        let history = makeHistory()
+        let angle = atan2(3.0, 4.0), area = 25 * (Double.pi - angle) + 12 + 6 * (12 - 4) + 4.5 * Double.pi
+        let volume = 2 * (flat.flatLength * flat.width - 4 * area), history = makeHistory()
         let (body, feature) = try await addBody(.sheetMetal(formed), inputs: [], to: history)
         XCTAssertEqual(body.scene.properties.volume, volume, accuracy: 1e-5)
         try await editFeature(feature.id, in: history) { $0.parameters = .sheetMetal(flat) }
@@ -309,12 +291,10 @@ final class SheetMetalTests: XCTestCase {
         var heads = [Point2](), caps = [Point2]()
         for case .arc(let center, let radius, _, let sweep) in curves {
             if radius > 4 {
-                XCTAssertEqual(radius, 5, accuracy: 1e-8)
-                XCTAssertEqual(sweep, 2 * (.pi - angle), accuracy: 1e-8)
+                XCTAssertEqual(radius, 5, accuracy: 1e-8); XCTAssertEqual(sweep, 2 * (.pi - angle), accuracy: 1e-8)
                 heads.append(center)
             } else {
-                XCTAssertEqual(radius, 3, accuracy: 1e-8)
-                XCTAssertEqual(sweep, .pi, accuracy: 1e-8)
+                XCTAssertEqual(radius, 3, accuracy: 1e-8); XCTAssertEqual(sweep, .pi, accuracy: 1e-8)
                 caps.append(center)
             }
         }
@@ -349,8 +329,7 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertThrowsError(try sheet([seed, .init(run: 1, along: 38, across: 13, diameter: 2)]))
         let raw = Feature.Parameters.sheetMetal(try sheet([seed]))
         let fields = Dictionary(uniqueKeysWithValues: raw.expressionFields)
-        XCTAssertEqual(fields[.punchWidth(seed.id)], .length)
-        XCTAssertNil(fields[.punchLength(seed.id)])
+        XCTAssertEqual(fields[.punchWidth(seed.id)], .length); XCTAssertNil(fields[.punchLength(seed.id)])
         let neck = FeatureExpression(field: .punchWidth(seed.id), formula: try .init("neck", unit: .mm))
         let reach = FeatureExpression(field: .punchSpan(seed.id), formula: try .init("11 mm", unit: .mm))
         func edit(_ value: Double) throws -> Feature.Parameters {
@@ -435,8 +414,7 @@ final class SheetMetalTests: XCTestCase {
             XCTAssertLessThan(simd_distance(b, corners[(i + 1) % corners.count]), 1e-6)
         }
         let svg = String(decoding: flat.flatSVG(includeBends: false), as: UTF8.self)
-        XCTAssertEqual(svg.components(separatedBy: "<polygon").count, 2)
-        XCTAssertFalse(svg.contains("<rect"))
+        XCTAssertEqual(svg.components(separatedBy: "<polygon").count, 2); XCTAssertFalse(svg.contains("<rect"))
         draft.punches[0].windowWidth = "55"
         XCTAssertThrowsError(try draft.parameters(thickness: 2, unit: .mm))
         draft.punches[0].windowWidth = "7"
@@ -455,8 +433,7 @@ final class SheetMetalTests: XCTestCase {
                                    acrossFrom: far ? .far : .near))
             }
         }
-        let seat = Punch(run: 1, along: 0, across: 25, diameter: 8, kind: .endNotch,
-                         windowLength: 8, windowWidth: 10)
+        let seat = Punch(run: 1, along: 0, across: 25, diameter: 8, kind: .endNotch, windowLength: 8, windowWidth: 10)
         func sheet(_ more: [Punch]) throws -> SheetMetalParameters {
             try SheetMetalParameters(width: 50, thickness: 2, insideRadius: 3, kFactor: 0.5,
                                      runs: [20, 40, 20], bendDegrees: [90, 90], punches: clips + [seat] + more)
@@ -478,8 +455,7 @@ final class SheetMetalTests: XCTestCase {
         let replay = try await roundTrip(history, named: "Clipped carrier.maccad")
         XCTAssertEqual(try firstBody(in: replay).scene.properties.volume, 2 * (flat.flatLength * 60 - removed), accuracy: 1e-5)
         let perimeter = flat.blankPerimeter
-        XCTAssertEqual(perimeter.count, 12)
-        XCTAssertEqual(perimeter.first?.point(.start), Point2(9, 0))
+        XCTAssertEqual(perimeter.count, 12); XCTAssertEqual(perimeter.first?.point(.start), Point2(9, 0))
         XCTAssertEqual(perimeter.last?.point(.end), Point2(9, 0))
         XCTAssertTrue(String(decoding: flat.flatSVG(includeBends: true), as: UTF8.self).contains("M 9.0 60.0"))
         let dxf = try SketchDXF.decode(flat.flatDXF(includeBends: false))
@@ -513,8 +489,7 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(flat.flatPunchCenters[2], Point2(flat.flatLength, 52))
         let path = flat.blankPerimeter
         for i in path.indices {
-            let a = try XCTUnwrap(path[i].point(.end))
-            let b = try XCTUnwrap(path[(i + 1) % path.count].point(.start))
+            let a = try XCTUnwrap(path[i].point(.end)), b = try XCTUnwrap(path[(i + 1) % path.count].point(.start))
             XCTAssertLessThan(simd_distance(a, b), 1e-8)
         }
         let dxf = try SketchDXF.decode(flat.flatDXF(includeBends: false))
@@ -529,8 +504,7 @@ final class SheetMetalTests: XCTestCase {
 
     @MainActor func testVNotchesCutOnlyTheTriangleAndClearHolesBesideTheSlope() async throws {
         typealias Punch = SheetMetalParameters.Punch
-        let near = Punch(run: 1, along: 14, across: 0, diameter: 0, kind: .vNotch,
-                         windowLength: 16, windowWidth: 8)
+        let near = Punch(run: 1, along: 14, across: 0, diameter: 0, kind: .vNotch, windowLength: 16, windowWidth: 8)
         let far = Punch(run: 2, along: 20, across: 0, diameter: 0, kind: .vNotch,
                         windowLength: 12, windowWidth: 10, acrossFrom: .far)
         func blank(_ hole: Punch) throws -> SheetMetalParameters {
@@ -541,8 +515,7 @@ final class SheetMetalTests: XCTestCase {
         let hole = Punch(run: 1, along: 20, across: 6, diameter: 4)
         XCTAssertEqual(near.edgeGap(to: hole), 2 * sqrt(2.0) - 2, accuracy: 1e-9)
         XCTAssertThrowsError(try blank(Punch(run: 1, along: 18, across: 6, diameter: 4)))
-        let sheet = try blank(hole)
-        let draft = SheetMetalDraft(sheet, unit: .mm)
+        let sheet = try blank(hole), draft = SheetMetalDraft(sheet, unit: .mm)
         XCTAssertEqual(try draft.parameters(thickness: 2, unit: .mm), sheet)
         let (formed, _) = try await addBody(.sheetMetal(sheet), inputs: [], to: makeHistory())
         let area = 40 * sheet.flatLength - 64 - 60 - 4 * .pi
@@ -575,8 +548,7 @@ final class SheetMetalTests: XCTestCase {
             draft.punches[1].diameter = String(diameter)
             let rounded = try draft.parameters(thickness: 2, unit: .mm)
             try await editFeature(feature.id, in: history) { $0.parameters = .sheetMetal(rounded) }
-            let body = try firstBody(in: history)
-            let r = diameter / 2, removed = 12 * 16 - (2 - Double.pi / 2) * r * r
+            let body = try firstBody(in: history), r = diameter / 2, removed = 12 * 16 - (2 - Double.pi / 2) * r * r
             XCTAssertEqual(body.scene.properties.volume, 2 * (52 * base.flatLength - 2 * removed), accuracy: 1e-5)
             let lost = sides.subtracting(body.scene.mesh.faceReferences.values)
             XCTAssertEqual(lost.count, diameter == 12 ? 2 : 0)
@@ -603,13 +575,10 @@ final class SheetMetalTests: XCTestCase {
         let (rounded, feature) = try await addBody(.sheetMetal(sheet), inputs: [], to: history)
         var draft = SheetMetalDraft(sheet, unit: .mm)
         draft.punches[0].diameter = "0"
-        let sharp = try draft.parameters(thickness: 2, unit: .mm)
-        let next = sharp.suggestedPunch()
-        XCTAssertEqual(next.kind, .window)
-        XCTAssertGreaterThanOrEqual(next.edgeGap(to: sharp.cutouts[0]), 0.01)
+        let sharp = try draft.parameters(thickness: 2, unit: .mm), next = sharp.suggestedPunch()
+        XCTAssertEqual(next.kind, .window); XCTAssertGreaterThanOrEqual(next.edgeGap(to: sharp.cutouts[0]), 0.01)
         try await editFeature(feature.id, in: history) { $0.parameters = .sheetMetal(sharp) }
-        let body = try firstBody(in: history)
-        let expected = (sheet.flatLength * 68 - 16 * 20) * 2
+        let body = try firstBody(in: history), expected = (sheet.flatLength * 68 - 16 * 20) * 2
         XCTAssertEqual(body.scene.properties.volume, expected, accuracy: 1e-5)
         let original = Set(rounded.scene.mesh.faceReferences.values)
         XCTAssertTrue(Set(body.scene.mesh.faceReferences.values).isSubset(of: original))
@@ -648,8 +617,7 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(curves.count, 12)
         let arcs = curves.compactMap { curve -> Point2? in
             guard case .arc(let center, let r, _, let sweep) = curve else { return nil }
-            XCTAssertEqual(r, 2, accuracy: 1e-8)
-            XCTAssertEqual(abs(sweep), .pi / 2, accuracy: 1e-8)
+            XCTAssertEqual(r, 2, accuracy: 1e-8); XCTAssertEqual(abs(sweep), .pi / 2, accuracy: 1e-8)
             return center
         }
         XCTAssertEqual(arcs.count, 4)
@@ -664,10 +632,8 @@ final class SheetMetalTests: XCTestCase {
         let flat = try draft.parameters(thickness: 2, unit: .inch)
         XCTAssertEqual(flat.cutouts, sheet.cutouts)
         try await edit(history, editing: feature.id) { $0.manifest.features[0].parameters = .sheetMetal(flat) }
-        let reopened = try await roundTrip(history, named: "Window.maccad")
-        let blank = try firstBody(in: reopened)
-        XCTAssertEqual(blank.id, body.id)
-        XCTAssertEqual(blank.scene.properties.volume, volume, accuracy: 1e-5)
+        let reopened = try await roundTrip(history, named: "Window.maccad"), blank = try firstBody(in: reopened)
+        XCTAssertEqual(blank.id, body.id); XCTAssertEqual(blank.scene.properties.volume, volume, accuracy: 1e-5)
         draft.punches[0].windowLength = "0.5 in"
         let resized = try draft.parameters(thickness: 2, unit: .inch)
         XCTAssertEqual(resized.cutouts.first?.windowLength, 12.7)
@@ -688,18 +654,15 @@ final class SheetMetalTests: XCTestCase {
         draft.punches[0].columns = 3
         draft.flat = true
         let flat = try draft.parameters(thickness: 2, unit: .inch)
-        XCTAssertEqual(flat.cutouts.count, 9)
-        XCTAssertEqual(Set(flat.cutouts.map(\.id)).count, 9)
+        XCTAssertEqual(flat.cutouts.count, 9); XCTAssertEqual(Set(flat.cutouts.map(\.id)).count, 9)
         for (i, old) in sheet.cutouts.enumerated() {
             let index = i / 2 * 3 + i % 2
             XCTAssertEqual(flat.cutouts[index].id, old.id)
             XCTAssertEqual(flat.flatPunchCenters[index], sheet.flatPunchCenters[i])
         }
         let centers = flat.flatPunchCenters
-        XCTAssertEqual(centers[8].x, 53 + 2 * Double.pi, accuracy: 1e-6)
-        XCTAssertEqual(centers[8].y, 38)
-        XCTAssertEqual(centers[3].x - centers[0].x, 6.5, accuracy: 1e-8)
-        XCTAssertEqual(centers[6].x, centers[0].x)
+        XCTAssertEqual(centers[8].x, 53 + 2 * Double.pi, accuracy: 1e-6); XCTAssertEqual(centers[8].y, 38)
+        XCTAssertEqual(centers[3].x - centers[0].x, 6.5, accuracy: 1e-8); XCTAssertEqual(centers[6].x, centers[0].x)
         draft.punches[0].rowOffset = "-0.05 in"
         let reversed = try draft.parameters(thickness: 2, unit: .inch)
         XCTAssertEqual(reversed.flatPunchCenters[3].x - centers[0].x, -1.27, accuracy: 1e-8)
@@ -712,8 +675,7 @@ final class SheetMetalTests: XCTestCase {
         let svg = String(decoding: flat.flatSVG(includeBends: false), as: UTF8.self)
         XCTAssertEqual(svg.components(separatedBy: "<rect ").count - 1, 10)
         try await edit(history, editing: feature.id) { $0.manifest.features[0].parameters = .sheetMetal(flat) }
-        let reopened = try await roundTrip(history, named: "Flange slots.maccad")
-        let blank = try firstBody(in: reopened)
+        let reopened = try await roundTrip(history, named: "Flange slots.maccad"), blank = try firstBody(in: reopened)
         XCTAssertEqual(blank.id, body.id)
         XCTAssertEqual(blank.scene.properties.volume, (60 * flat.flatLength - 9 * slot) * 2, accuracy: 1e-5)
         guard case .sheetMetal(let saved) = reopened.package.manifest.features.first?.parameters else { return XCTFail() }
@@ -747,8 +709,7 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(saved, edited)
         draft.punches[0].circular = false
         let single = try draft.parameters(thickness: 2, unit: .inch)
-        XCTAssertEqual(single.cutouts.count, 1)
-        XCTAssertNil(single.cutouts[0].ring)
+        XCTAssertEqual(single.cutouts.count, 1); XCTAssertNil(single.cutouts[0].ring)
     }
 
     @MainActor func testRotatingSlotRingChecksTheCutAndKeepsItsAngleThroughBlankAndReopen() async throws {
@@ -758,8 +719,7 @@ final class SheetMetalTests: XCTestCase {
                     .init(run: 1, along: 40 + radius, across: 40, diameter: 3, kind: .slotAlong, centerDistance: 20,
                           ring: .init(count: count, centerAlong: 40, centerAcross: 40, rotateCopies: true))])
         }
-        let sheet = try ring(20)
-        let first = sheet.cutouts[0], diagonal = sheet.cutouts[1]
+        let sheet = try ring(20), first = sheet.cutouts[0], diagonal = sheet.cutouts[1]
         XCTAssertEqual(diagonal.rotation, .pi / 4, accuracy: 1e-12)
         XCTAssertEqual(first.edgeGap(to: diagonal), 20 * sin(.pi / 8) - 3, accuracy: 1e-8)
         XCTAssertEqual(diagonal.edgeGap(to: first), first.edgeGap(to: diagonal), accuracy: 1e-10)
@@ -790,6 +750,9 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(saved, flat)
     }
 
+}
+
+final class SheetMetalPartBTests: XCTestCase {
     func testPunchScheduleUsesDevelopedCoordinatesAndSlotLengthAxis() throws {
         let across = SheetMetalParameters.Punch(run: 2, along: 15, across: 16, diameter: 4, kind: .slotAcross,
             centerDistance: 8, grid: .init(columns: 2, rows: 1, alongPitch: 18), rotationDegrees: -30)
@@ -860,9 +823,7 @@ final class SheetMetalTests: XCTestCase {
         let original = try JSONEncoder().encode(arc(360))
         XCTAssertFalse(String(decoding: original, as: UTF8.self).contains("sweepDegrees"))
         XCTAssertEqual(try JSONDecoder().decode(SheetMetalParameters.self, from: original), try arc(360))
-        for bad in [0, -361, 361, 0.1, 359.99, .nan, .infinity] {
-            XCTAssertThrowsError(try arc(bad))
-        }
+        for bad in [0, -361, 361, 0.1, 359.99, .nan, .infinity] { XCTAssertThrowsError(try arc(bad)) }
     }
 
     func testSheetRingRejectsInvalidCountsAndCopiesOutsideTheStock() throws {
@@ -871,10 +832,8 @@ final class SheetMetalTests: XCTestCase {
                       punches: [.init(run: 1, along: 45, across: 30, diameter: 4, grid: grid,
                                       ring: .init(count: count, centerAlong: center, centerAcross: 30))])
         }
-        XCTAssertThrowsError(try ring(Int.max, 30))
-        XCTAssertThrowsError(try ring(1, 30))
-        XCTAssertThrowsError(try ring(4, 45))
-        XCTAssertThrowsError(try ring(4, 20))
+        XCTAssertThrowsError(try ring(Int.max, 30)); XCTAssertThrowsError(try ring(1, 30))
+        XCTAssertThrowsError(try ring(4, 45)); XCTAssertThrowsError(try ring(4, 20))
         XCTAssertThrowsError(try ring(64, 30))
         XCTAssertThrowsError(try ring(4, 30, grid: .init(columns: 2, rows: 1, alongPitch: 6)))
     }
@@ -889,8 +848,7 @@ final class SheetMetalTests: XCTestCase {
         var draft = SheetMetalDraft(sheet, unit: .mm)
         draft.punches[0].skipped = [2, 5, 6]
         draft.punches[1].skipped = [2, 4, 6, 8]
-        let reduced = try draft.parameters(thickness: 2, unit: .mm)
-        let kept = [0, 2, 3, 6, 8, 10, 12]
+        let reduced = try draft.parameters(thickness: 2, unit: .mm), kept = [0, 2, 3, 6, 8, 10, 12]
         XCTAssertEqual(reduced.cutouts.map(\.id), kept.map { sheet.cutouts[$0].id })
         XCTAssertEqual(reduced.flatPunchCenters, kept.map { sheet.flatPunchCenters[$0] })
         XCTAssertEqual(reduced.cutouts[4].degrees, 90, accuracy: 1e-8)
@@ -919,9 +877,7 @@ final class SheetMetalTests: XCTestCase {
                 .init(run: 1, along: 75, across: 75, diameter: 7)])
         }
         XCTAssertEqual(try plate([64]).cutouts.count, 64)
-        for invalid in [[1, 64], [64, 64], [64, 65], [63]] {
-            XCTAssertThrowsError(try plate(invalid))
-        }
+        for invalid in [[1, 64], [64, 64], [64, 65], [63]] { XCTAssertThrowsError(try plate(invalid)) }
     }
 
     func testGridAngleRotatesCentersAndStaggerButPreservesSlotDirections() throws {
@@ -937,14 +893,12 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(straight.cutouts.map(\.id), turned.cutouts.map(\.id))
         for (index, p) in turned.cutouts.enumerated() {
             XCTAssertEqual(p.along, [30, 30, 45, 45, 45][index], accuracy: 1e-8)
-            XCTAssertEqual(p.across, [30, 40, 33, 43, 53][index], accuracy: 1e-8)
-            XCTAssertEqual(p.degrees, -25)
+            XCTAssertEqual(p.across, [30, 40, 33, 43, 53][index], accuracy: 1e-8); XCTAssertEqual(p.degrees, -25)
         }
         let data = try JSONEncoder().encode(turned)
         XCTAssertEqual(try JSONDecoder().decode(SheetMetalParameters.self, from: data), turned)
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(straight), as: UTF8.self).contains("angleDegrees"))
-        XCTAssertThrowsError(try rotate(-361))
-        XCTAssertThrowsError(try rotate(.nan))
+        XCTAssertThrowsError(try rotate(-361)); XCTAssertThrowsError(try rotate(.nan))
     }
 
     func testSignedGridKeepsCellIdentityAndSkipOrderInEveryDirection() throws {
@@ -967,8 +921,7 @@ final class SheetMetalTests: XCTestCase {
             }
         }
         for bad in [0.0, -.infinity, .nan, -20] {
-            XCTAssertThrowsError(try build(bad, 14))
-            XCTAssertThrowsError(try build(12, bad))
+            XCTAssertThrowsError(try build(bad, 14)); XCTAssertThrowsError(try build(12, bad))
         }
     }
 
@@ -1065,8 +1018,7 @@ final class SheetMetalTests: XCTestCase {
         try await edit(history, editing: feature.id) { $0.manifest.features[0].parameters = .sheetMetal(flat) }
         let reopened = try await roundTrip(history, named: "Slotted bridge.maccad")
         let blank = try firstBody(in: reopened)
-        XCTAssertEqual(blank.id, body.id)
-        XCTAssertEqual(blank.scene.properties.volume, volume, accuracy: 1e-5)
+        XCTAssertEqual(blank.id, body.id); XCTAssertEqual(blank.scene.properties.volume, volume, accuracy: 1e-5)
     }
 
     func testSheetSlotsRejectCrossingSpansAndBendOverrunsButAllowStaggeredEnds() throws {
@@ -1080,10 +1032,8 @@ final class SheetMetalTests: XCTestCase {
         let stock = try SheetMetalParameters(width: 40, thickness: 2, insideRadius: 3, kFactor: 0.5,
                                              runs: [40, 16], bendDegrees: [90], punches: [y])
         let next = stock.suggestedPunch()
-        XCTAssertEqual(next.kind, .slotAcross)
-        XCTAssertEqual(next.centerDistance, y.centerDistance)
-        XCTAssertEqual(next.along, 30)
-        XCTAssertNoThrow(try check([y, next]))
+        XCTAssertEqual(next.kind, .slotAcross); XCTAssertEqual(next.centerDistance, y.centerDistance)
+        XCTAssertEqual(next.along, 30); XCTAssertNoThrow(try check([y, next]))
         XCTAssertThrowsError(try check([x, y]))
         XCTAssertThrowsError(try check([x, .init(run: 1, along: 24, across: 15, diameter: 2)]))
         XCTAssertNoThrow(try check([x, .init(run: 1, along: 27, across: 15, diameter: 4)]))
@@ -1116,8 +1066,7 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(flat.roundPunches, p.roundPunches)
         try await edit(history, editing: feature.id) { package in package.manifest.features[0].parameters = .sheetMetal(flat) }
         let blank = try firstBody(in: history)
-        XCTAssertEqual(blank.id, body.id)
-        XCTAssertEqual(blank.scene.properties.volume, expected, accuracy: 1e-5)
+        XCTAssertEqual(blank.id, body.id); XCTAssertEqual(blank.scene.properties.volume, expected, accuracy: 1e-5)
         let circles = try SketchDXF.decode(p.flatDXF(includeBends: true)).entities.compactMap { entity -> Point2? in
             if case .circle(let center, _) = entity.curve { return center }
             return nil
@@ -1142,14 +1091,12 @@ final class SheetMetalTests: XCTestCase {
         var draft = SheetMetalDraft(sheet)
         draft.punches.append(.init(sheet.suggestedPunch(), unit: .mm))
         let revised = try draft.parameters(thickness: 2, unit: .mm)
-        XCTAssertEqual(revised.roundPunches.count, 8)
-        XCTAssertEqual(revised.roundPunches.last?.diameter, 8)
+        XCTAssertEqual(revised.roundPunches.count, 8); XCTAssertEqual(revised.roundPunches.last?.diameter, 8)
     }
 
     func testPunchesRejectEdgeBreakoutsOverlapAndMissingRuns() throws {
         func sheet(_ holes: [SheetMetalParameters.Punch]) throws -> SheetMetalParameters {
-            try .init(width: 20, thickness: 1, insideRadius: 1, kFactor: 0.4,
-                      runs: [10, 20], bendDegrees: [-90], punches: holes)
+            try .init(width: 20, thickness: 1, insideRadius: 1, kFactor: 0.4, runs: [10, 20], bendDegrees: [-90], punches: holes)
         }
         let p = SheetMetalParameters.Punch(run: 1, along: 4, across: 5, diameter: 4)
         XCTAssertThrowsError(try sheet([p, p]))
@@ -1165,16 +1112,13 @@ final class SheetMetalTests: XCTestCase {
         let sheet = try SheetMetalParameters(width: 40, thickness: 2, insideRadius: 3, kFactor: 0.5,
                                              runs: [12, 25, 4], bendDegrees: [45, -90])
         let stations = sheet.bendStations
-        XCTAssertEqual(stations.map(\.direction), ["Up", "Down"])
-        XCTAssertEqual(stations.map(\.degrees), [45, -90])
-        XCTAssertEqual(stations[0].start, 12)
-        XCTAssertEqual(stations[0].end, 12 + .pi, accuracy: 1e-9)
+        XCTAssertEqual(stations.map(\.direction), ["Up", "Down"]); XCTAssertEqual(stations.map(\.degrees), [45, -90])
+        XCTAssertEqual(stations[0].start, 12); XCTAssertEqual(stations[0].end, 12 + .pi, accuracy: 1e-9)
         XCTAssertEqual(stations[1].start - stations[0].end, 25, accuracy: 1e-9)
         XCTAssertEqual(stations[1].center, 37 + 2 * .pi, accuracy: 1e-9)
         XCTAssertEqual(sheet.flatLength - stations[1].end, 4, accuracy: 1e-9)
         let csv = String(decoding: sheet.bendCSV(), as: UTF8.self).components(separatedBy: "\r\n")
-        XCTAssertEqual(csv.count, 4)
-        XCTAssertTrue(csv[0].hasSuffix("OutsideSetback_mm,Deduction_mm"))
+        XCTAssertEqual(csv.count, 4); XCTAssertTrue(csv[0].hasSuffix("OutsideSetback_mm,Deduction_mm"))
         XCTAssertTrue(csv[2].hasSuffix(",5.000000000,3.716814693"))
         XCTAssertTrue(csv[2].hasPrefix("2,Down,-90.000000000,40.141592654,43.283185307,46.424777961,6.283185307,"))
     }
@@ -1184,8 +1128,7 @@ final class SheetMetalTests: XCTestCase {
             runs: [45, 70, 45], bendDegrees: [180, -180],
             punches: [.init(run: 3, along: 15, across: 12, diameter: 4, alongFrom: .outsideStart)],
             runBasis: .outside)
-        XCTAssertEqual(sheet.runs, [40, 60, 40])
-        XCTAssertEqual(sheet.cutouts[0].along, 10)
+        XCTAssertEqual(sheet.runs, [40, 60, 40]); XCTAssertEqual(sheet.cutouts[0].along, 10)
         XCTAssertEqual(sheet.bendStations.compactMap(\.openHemGap), [6, 6])
         XCTAssertEqual(sheet.flatLength, 140 + 8 * .pi, accuracy: 1e-9)
         let history = makeHistory()
@@ -1211,8 +1154,7 @@ final class SheetMetalTests: XCTestCase {
             let sheet = try SheetMetalParameters(width: 30, thickness: 2, insideRadius: 10, kFactor: 0.5,
                 runs: [52, 15], bendDegrees: [turn], runBasis: .outside)
             let bend = try XCTUnwrap(sheet.bendStations.first)
-            XCTAssertNil(bend.openHemGap)
-            XCTAssertEqual(bend.curlOpeningDegrees, 360 - abs(turn))
+            XCTAssertNil(bend.openHemGap); XCTAssertEqual(bend.curlOpeningDegrees, 360 - abs(turn))
             XCTAssertEqual(sheet.runs, [40, 3])
             let length = 43 + 11 * abs(turn) * .pi / 180
             XCTAssertEqual(sheet.flatLength, length, accuracy: 1e-8)
@@ -1253,11 +1195,10 @@ final class SheetMetalTests: XCTestCase {
     }
 }
 
-extension SheetMetalTests {
+extension SheetMetalPartBTests {
     @MainActor func testFourEdgeTrayRoundTripAndDevelopedGeometry() async throws {
         let sides = SheetMetalParameters.Edge.allCases.map { edge in
-            SheetMetalParameters.Flange(edge: edge, height: 16, relief: 2,
-                                        holes: [.init(along: 14, rise: 7, diameter: 4)])
+            SheetMetalParameters.Flange(edge: edge, height: 16, relief: 2, holes: [.init(along: 14, rise: 7, diameter: 4)])
         }
         let folded = try SheetMetalParameters(width: 60, thickness: 2, insideRadius: 3, kFactor: 0.5,
                                               runs: [100], bendDegrees: [], flat: false,
@@ -1267,8 +1208,7 @@ extension SheetMetalTests {
         XCTAssertEqual(reopened, folded)
         var draft = SheetMetalDraft(reopened, unit: .inch)
         draft.flat = true
-        let flat = try draft.parameters(thickness: 2, unit: .inch)
-        let leg = 16 + 2 * Double.pi
+        let flat = try draft.parameters(thickness: 2, unit: .inch), leg = 16 + 2 * Double.pi
         XCTAssertEqual(flat.flatLength, 100 + 2 * leg, accuracy: 1e-8)
         XCTAssertEqual(flat.blankWidth, 60 + 2 * leg, accuracy: 1e-8)
         XCTAssertEqual(flat.flatPunchCenters.first, Point2(10 + leg, 20 + leg))
@@ -1318,8 +1258,7 @@ extension SheetMetalTests {
                                      runs: [50], bendDegrees: [], flat: false, flanges: sides)
         }
         var side = SheetMetalParameters.Flange(edge: .right, height: 10, relief: 1)
-        XCTAssertEqual(try stock([side]).blankWidth, 30)
-        XCTAssertThrowsError(try stock([side, side]))
+        XCTAssertEqual(try stock([side]).blankWidth, 30); XCTAssertThrowsError(try stock([side, side]))
         side.holes = [.init(along: 3, rise: 5, diameter: 4)]
         XCTAssertThrowsError(try stock([side]))
         side.holes = [.init(along: 10, rise: 1, diameter: 4)]

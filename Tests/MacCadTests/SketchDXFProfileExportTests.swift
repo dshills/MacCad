@@ -14,8 +14,7 @@ final class SketchDXFProfileExportTests: XCTestCase {
         }
         let (document, profile) = try await openProfile(draft, name: "Mortises")
         defer { document.cancelOperations() }
-        let offered = await document.sketchDXFExportOptions()
-        let options = try XCTUnwrap(offered)
+        let offered = await document.sketchDXFExportOptions(), options = try XCTUnwrap(offered)
         for (x, dx, dy) in [(20.0, 15.0, 8.0), (60.0, 12.0, 11.0)] {
             let slot = try region(in: document, for: profile, containing: Point2(x, 15))
             let url = try temporaryFolder().appendingPathComponent("Mortise-\(x).dxf")
@@ -37,10 +36,8 @@ final class SketchDXFProfileExportTests: XCTestCase {
         defer { document.cancelOperations() }
         let manifest = document.part.package.manifest
         let lens = try region(in: document, for: profile, containing: Point2(20, 20))
-        let offered = await document.sketchDXFExportOptions()
-        let options = try XCTUnwrap(offered)
-        XCTAssertEqual(options.name, "Lens Outline")
-        XCTAssertEqual(Set(options.regions.map(\.reference)).count, 3)
+        let offered = await document.sketchDXFExportOptions(), options = try XCTUnwrap(offered)
+        XCTAssertEqual(options.name, "Lens Outline"); XCTAssertEqual(Set(options.regions.map(\.reference)).count, 3)
         XCTAssertTrue(options.regions.contains { $0.reference == lens.reference && !$0.title.isEmpty })
         let destination = try temporaryFolder().appendingPathComponent("Bounded Lens.dxf")
 
@@ -51,12 +48,10 @@ final class SketchDXFProfileExportTests: XCTestCase {
         XCTAssertEqual(try SketchDXF.declaredUnit(in: bytes), .inch)
         XCTAssertEqual(dxfEntityTypes(bytes), ["ARC", "ARC"])
         let decoded = try SketchDXF.decode(bytes)
-        XCTAssertEqual(decoded.entities.map(\.curve.kind), [.arc, .arc])
-        XCTAssertEqual(decoded.constraints.count, 2)
+        XCTAssertEqual(decoded.entities.map(\.curve.kind), [.arc, .arc]); XCTAssertEqual(decoded.constraints.count, 2)
         for entity in decoded.entities {
             guard case .arc(_, let radius, _, let sweep) = entity.curve else { return XCTFail("Expected an analytic arc.") }
-            XCTAssertEqual(radius, 10, accuracy: 1e-8)
-            XCTAssertEqual(sweep, 2 * .pi / 3, accuracy: 1e-8)
+            XCTAssertEqual(radius, 10, accuracy: 1e-8); XCTAssertEqual(sweep, 2 * .pi / 3, accuracy: 1e-8)
         }
         let screenshot = ProcessInfo.processInfo.environment["MACCAD_SKETCH_DXF_PROFILE_SCREENSHOT"]
         let solid = try await reimportAndExtrude(destination, distance: 6, screenshot: screenshot)
@@ -75,8 +70,7 @@ final class SketchDXFProfileExportTests: XCTestCase {
         defer { document.cancelOperations() }
         let annulus = try region(in: document, for: profile, containing: Point2(22, 16))
         XCTAssertEqual(annulus.boundaries.count, 2)
-        let offered = await document.sketchDXFExportOptions()
-        let options = try XCTUnwrap(offered)
+        let offered = await document.sketchDXFExportOptions(), options = try XCTUnwrap(offered)
         XCTAssertTrue(options.regions.contains { $0.reference == annulus.reference })
         let destination = try temporaryFolder().appendingPathComponent("Bushing Profile.dxf")
 
@@ -101,8 +95,7 @@ final class SketchDXFProfileExportTests: XCTestCase {
         let manifest = document.part.package.manifest
         let lens = try region(in: document, for: profile, containing: Point2(20, 20))
         document.editFeature(profile)
-        let initialOptions = await document.sketchDXFExportOptions()
-        let original = try XCTUnwrap(initialOptions)
+        let initialOptions = await document.sketchDXFExportOptions(), original = try XCTUnwrap(initialOptions)
         XCTAssertTrue(original.regions.contains { $0.reference == lens.reference })
         let destination = try temporaryFolder().appendingPathComponent("Existing Profile.dxf")
         let sentinel = try SketchDXF.encode([.circle(center: Point2(2, 2), radius: 1)], unit: .mm)
@@ -116,8 +109,7 @@ final class SketchDXFProfileExportTests: XCTestCase {
         XCTAssertFalse(document.isSolvingSketchDraft)
         let draft = try XCTUnwrap(document.sketch?.draft)
         XCTAssertEqual(draft.entities.first { $0.id == right.id }?.curve.radius, 12)
-        let currentOptions = await document.sketchDXFExportOptions()
-        let fresh = try XCTUnwrap(currentOptions)
+        let currentOptions = await document.sketchDXFExportOptions(), fresh = try XCTUnwrap(currentOptions)
         XCTAssertTrue(fresh.regions.contains { $0.reference == lens.reference }, "The trim kept the same stable region identity.")
 
         do {
@@ -131,8 +123,7 @@ final class SketchDXFProfileExportTests: XCTestCase {
         let radii = curves.compactMap(\.radius).sorted()
         XCTAssertEqual(radii.count, 2)
         if radii.count == 2 {
-            XCTAssertEqual(radii[0], 10, accuracy: 1e-8)
-            XCTAssertEqual(radii[1], 12, accuracy: 1e-8)
+            XCTAssertEqual(radii[0], 10, accuracy: 1e-8); XCTAssertEqual(radii[1], 12, accuracy: 1e-8)
         }
         XCTAssertEqual(document.part.package.manifest, manifest)
     }
@@ -141,8 +132,7 @@ final class SketchDXFProfileExportTests: XCTestCase {
         let gate = QualificationGate(resources: testResources, holdTimeout: .seconds(12))
         let (document, sketch, other) = try await openSketchesForExplicitExport(geometry: gate.geometry)
         defer { gate.signal(); document.cancelOperations() }
-        let baseline = document.part.package.manifest
-        let folder = try temporaryFolder()
+        let baseline = document.part.package.manifest, folder = try temporaryFolder()
         let destination = folder.appendingPathComponent("Existing.dxf")
         let original = Data("previous sketch export".utf8)
         try original.write(to: destination)
@@ -178,13 +168,10 @@ final class SketchDXFProfileExportTests: XCTestCase {
         }
         document.selectFeature(other)
         gate.signal()
-        let curveCount = try await retry.value
-        let data = try Data(contentsOf: destination)
-        XCTAssertEqual(curveCount, 1)
-        XCTAssertEqual(try SketchDXF.declaredUnit(in: data), .inch)
+        let curveCount = try await retry.value, data = try Data(contentsOf: destination)
+        XCTAssertEqual(curveCount, 1); XCTAssertEqual(try SketchDXF.declaredUnit(in: data), .inch)
         let circle = try XCTUnwrap(SketchDXF.decode(data).entities.first?.curve.radius)
-        XCTAssertEqual(circle, 12, accuracy: 1e-9)
-        XCTAssertEqual(document.selectedFeature, other)
+        XCTAssertEqual(circle, 12, accuracy: 1e-9); XCTAssertEqual(document.selectedFeature, other)
         XCTAssertEqual(document.part.package.manifest, baseline)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [destination.lastPathComponent])
     }
@@ -193,8 +180,7 @@ final class SketchDXFProfileExportTests: XCTestCase {
         let gate = QualificationGate(resources: testResources, holdTimeout: .seconds(12))
         let (document, sketch, _) = try await openSketchesForExplicitExport(geometry: gate.geometry)
         defer { gate.signal(); document.cancelOperations() }
-        let revision = document.part.package.manifest.revision
-        let folder = try temporaryFolder()
+        let revision = document.part.package.manifest.revision, folder = try temporaryFolder()
         let destination = folder.appendingPathComponent("Existing.dxf")
         let original = Data("previous sketch export".utf8)
         try original.write(to: destination)
@@ -230,8 +216,7 @@ final class SketchDXFProfileExportTests: XCTestCase {
         let source = try temporaryFolder().appendingPathComponent("Slotted Plate.dxf")
         try SketchDXF.encode(outline.entities.filter(\.contributesToProfile).map(\.curve), unit: .inch).write(to: source)
 
-        let history = makeHistory()
-        let rootSketch = try Feature.rectSketch(.zero, Point2(4, 4), name: "Root Layout")
+        let history = makeHistory(), rootSketch = try Feature.rectSketch(.zero, Point2(4, 4), name: "Root Layout")
         try await append(rootSketch, to: history)
         let (create, owner) = try await history.prepareCreateComponent(name: "Fixture")
         try history.commit(create)
@@ -262,10 +247,8 @@ final class SketchDXFProfileExportTests: XCTestCase {
 
         let planID = try XCTUnwrap(document.modelingPlan?.id)
         let proposed = try XCTUnwrap(document.displayPart.package.manifest.features.last)
-        XCTAssertEqual(proposed.name, "Slotted Plate")
-        XCTAssertEqual(proposed.componentID, owner)
-        XCTAssertEqual(proposed.inputs, [.datum(.xz)])
-        XCTAssertTrue(document.showsUncommittedGeometry)
+        XCTAssertEqual(proposed.name, "Slotted Plate"); XCTAssertEqual(proposed.componentID, owner)
+        XCTAssertEqual(proposed.inputs, [.datum(.xz)]); XCTAssertTrue(document.showsUncommittedGeometry)
         XCTAssertFalse(document.viewportSketches.contains { $0.reference.profile == rootSketch.id })
         let proposedCurves = document.viewportSketches.filter { $0.reference.profile == proposed.id }
         XCTAssertEqual(proposedCurves.count, 5)
@@ -298,10 +281,8 @@ final class SketchDXFProfileExportTests: XCTestCase {
 
     @MainActor private func captureProposedDXFIfRequested(_ sketches: [ViewportSketch]) async throws {
         guard let path = ProcessInfo.processInfo.environment["MACCAD_MCP_DXF_SCREENSHOT"] else { return }
-        let size = CGSize(width: 1100, height: 680)
-        let points = sketches.flatMap(\.extentPoints)
-        let first = try XCTUnwrap(points.first)
-        let frame = try XCTUnwrap(sketches.first?.frame)
+        let size = CGSize(width: 1100, height: 680), points = sketches.flatMap(\.extentPoints)
+        let first = try XCTUnwrap(points.first), frame = try XCTUnwrap(sketches.first?.frame)
         var camera = Camera()
         camera.angles = Camera.angles(facing: frame.normal)
         camera.fit(minimum: points.reduce(first, simd_min), maximum: points.reduce(first, simd_max))
@@ -312,8 +293,7 @@ final class SketchDXFProfileExportTests: XCTestCase {
         let background = StudioSettings.clearColor(nil, light: false, increasedContrast: false, forPNG: true)
         let image = try await renderer.captureViewport(width: Int(size.width), height: Int(size.height), camera: camera, framing: nil,
                                                        blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1)
-        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
-        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        try writePNG(image, toPath: path)
     }
 
     @MainActor private func openSketchesForExplicitExport(geometry: GeometryService) async throws -> (SceneDocument, CADID, CADID) {
@@ -321,8 +301,7 @@ final class SketchDXFProfileExportTests: XCTestCase {
             let draft = SketchDraft(entities: [.init(.circle(center: .zero, radius: radius))])
             return Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)], name: name)
         }
-        let history = makeHistory(geometry: geometry)
-        let first = circle(12, name: "Specified Sketch")
+        let history = makeHistory(geometry: geometry), first = circle(12, name: "Specified Sketch")
         let second = circle(3, name: "Selected Sketch")
         try await append([first, second], to: history)
         let document = try await openDocument(copyOf: history.current.package, geometry: geometry)
@@ -357,21 +336,17 @@ final class SketchDXFProfileExportTests: XCTestCase {
         defer { document.cancelOperations() }
         let operation = try XCTUnwrap(document.importSketchDXF(url, plane: .xy))
         await operation.value
-        XCTAssertNil(document.error)
-        XCTAssertNotNil(document.sketch)
+        XCTAssertNil(document.error); XCTAssertNotNil(document.sketch)
         if let screenshot {
-            let request = try document.imageExportRequest(for: .sketch)
-            let output = URL(fileURLWithPath: screenshot)
+            let request = try document.imageExportRequest(for: .sketch), output = URL(fileURLWithPath: screenshot)
             let export = try XCTUnwrap(document.exportImage(request, resolution: .hd, to: output, replacingExisting: true))
             await export.value
-            XCTAssertNil(document.error)
-            XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
+            XCTAssertNil(document.error); XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
         }
         await document.finishSketchAndWait()
         XCTAssertNil(document.error)
         document.beginCommand(.extrude) { $0.amount = "\(distance) mm" }
-        await document.previewAndAssert()
-        document.applyPreview()
+        await document.applyAndWait()
         XCTAssertNil(document.error)
         let body = try document.firstBody()
         XCTAssertEqual(body.scene.properties.solidCount, 1)

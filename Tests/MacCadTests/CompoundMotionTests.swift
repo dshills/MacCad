@@ -42,12 +42,10 @@ final class CompoundMotionTests: XCTestCase {
 
 extension CompoundMotionTests {
     @MainActor func testGalleryRigAndIndependentPoseControls() async throws {
-        let gallery = LearningGallery.shared
-        let model = try XCTUnwrap(gallery.example(275))
+        let gallery = LearningGallery.shared, model = try XCTUnwrap(gallery.example(275))
         let package = try gallery.makeCopy(model, in: temporaryFolder())
         let manifest = try JSONDecoder().decode(PartManifest.self, from: Data(contentsOf: package.appendingPathComponent("manifest.json")))
-        let rig = try XCTUnwrap(manifest.compoundMotion)
-        let controls = rig.pose([0,90,-45])
+        let rig = try XCTUnwrap(manifest.compoundMotion), controls = rig.pose([0,90,-45])
         let propeller = try XCTUnwrap(manifest.bodies.first { $0.name == "Spinner" })
         let moved = try XCTUnwrap(controls[propeller.id])
         // 90° steering carries the shaft and induces 50° of spin at 20:36.
@@ -57,18 +55,11 @@ extension CompoundMotionTests {
         let doc = try await openDocument(at: package)
         defer { doc.cancelOperations() }
         func capture<V: View>(_ root: V, _ name: String, _ width: CGFloat, _ height: CGFloat) async throws {
-            let frame = CGRect(x: 0, y: 0, width: width, height: height)
-            let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
             let view = NSHostingView(rootView: root.frame(width: width, height: height))
-            window.appearance = NSAppearance(named:.darkAqua)
-            window.contentView = view
+            let window = hostView(view, size: CGSize(width: width, height: height), styleMask: [.borderless])
             defer { window.contentView = nil }
             try await Task.sleep(for: .milliseconds(220))
-            view.layoutSubtreeIfNeeded()
-            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-            try png.write(to:URL(fileURLWithPath:path).appendingPathComponent(name+".png"))
+            try view.capturePNGData().write(to: URL(fileURLWithPath: path).appendingPathComponent(name + ".png"))
         }
         let race = try XCTUnwrap(manifest.bodies.first { $0.name == "Hub race 3" })
         try await capture(DriveEngineeringView(document: doc) {}, "drive", 1030, 710)

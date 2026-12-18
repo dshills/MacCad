@@ -12,7 +12,7 @@ final class PrintingSTLExportTests: XCTestCase {
         let history = makeHistory(geometry: gate.geometry)
         let box = try await addBox(10, at: .zero, name: "Box", to: history, geometry: gate.geometry)
         let document = try await openDocument(copyOf: history.current.package, geometry: gate.geometry)
-        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil })
+        let controller = makeDocumentWindow(document)
         defer { gate.signal(); controller.close(); document.cancelOperations() }
         let output = try temporaryFolder().appendingPathComponent("Existing.stl")
         let original = Data("previous model".utf8)
@@ -56,8 +56,7 @@ final class PrintingSTLExportTests: XCTestCase {
             _ = try await pending.value
             XCTFail("A stale staged file must not produce a receipt.")
         } catch { XCTAssertTrue(error.localizedDescription.contains("changed during export")) }
-        XCTAssertFalse(document.isExporting)
-        XCTAssertEqual(try Data(contentsOf: output), original)
+        XCTAssertFalse(document.isExporting); XCTAssertEqual(try Data(contentsOf: output), original)
 
         let current = document.exportScope().selectedBodies([box.bodyId])
         let id = document.part.evaluationID, version = document.part.package.manifest.revision
@@ -72,8 +71,7 @@ final class PrintingSTLExportTests: XCTestCase {
         let receipt = try await document.writePrintingSTL(current, evaluationID: id, revision: version,
                                                          mode: .perBody, quality: .fine, to: output, replacingExisting: true)
         let mesh = try BinarySTL(contentsOf: output)
-        XCTAssertEqual(receipt.fileCount, 1)
-        XCTAssertEqual(receipt.triangleCount, mesh.facets.count)
+        XCTAssertEqual(receipt.fileCount, 1); XCTAssertEqual(receipt.triangleCount, mesh.facets.count)
         XCTAssertEqual(receipt.volumeMM3, mesh.signedVolume, accuracy: 1e-8)
         XCTAssertEqual(document.exportedName, output.path)
     }
@@ -88,18 +86,15 @@ final class PrintingSTLExportTests: XCTestCase {
         defer { document.cancelOperations() }
         let folder = try temporaryFolder()
         document.chooseExport(.stl)
-        let request = try XCTUnwrap(document.exportRequest)
-        let ids = request.scope.visibleBodies.map(\.id)
-        let first = try XCTUnwrap(ids.first)
-        let review = try await document.inspectExportShells(request, bodyIDs: ids)
+        let request = try XCTUnwrap(document.exportRequest), ids = request.scope.visibleBodies.map(\.id)
+        let first = try XCTUnwrap(ids.first), review = try await document.inspectExportShells(request, bodyIDs: ids)
         document.exportRequest = nil
 
         var single = saveJob(request, ids: [first], mode: .perBody)
         single.stlQuality = .fine
         let fineURL = folder.appendingPathComponent("Fine.stl")
         try await save(single, with: document, to: fineURL)
-        let fine = try BinarySTL(contentsOf: fineURL)
-        let standardURL = folder.appendingPathComponent("Default.stl")
+        let fine = try BinarySTL(contentsOf: fineURL), standardURL = folder.appendingPathComponent("Default.stl")
         try await save(saveJob(request, ids: [first], mode: .perBody), with: document, to: standardURL)
         let standard = try BinarySTL(contentsOf: standardURL)
         XCTAssertGreaterThan(fine.facets.count, standard.facets.count)
@@ -127,8 +122,7 @@ final class PrintingSTLExportTests: XCTestCase {
     }
 
     @MainActor func testNativeExportWritesEachVerifiedSTLAndKeepsWorldPosesInAllThreeModes() async throws {
-        let geometry = geometry
-        let history = makeHistory(geometry: geometry)
+        let geometry = geometry, history = makeHistory(geometry: geometry)
         let farBlank = try await geometry.box(width: 6, depth: 4, height: 5)
         let far = try await geometry.transform(farBlank, by: .init(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(32, 3, 0)))
         let farBody = try await addImportedBody(far, name: "Cón", to: history, geometry: geometry).0
@@ -138,16 +132,14 @@ final class PrintingSTLExportTests: XCTestCase {
         let document = try await openDocument(copyOf: history.current.package, geometry: geometry)
         defer { document.cancelOperations() }
         document.setBodyVisibility(false, for: [farBody.bodyId])
-        let ids = [farBody.bodyId, base.bodyId, overlap.bodyId, contained.bodyId]
-        let folder = try temporaryFolder()
+        let ids = [farBody.bodyId, base.bodyId, overlap.bodyId, contained.bodyId], folder = try temporaryFolder()
 
         document.chooseExport(.stl)
         let request = try XCTUnwrap(document.exportRequest)
         XCTAssertFalse(request.scope.visibleBodies.contains { $0.id == farBody.bodyId })
         XCTAssertEqual(request.scope.selectedBodies(Set(ids)).map(\.id), ids)
         let zipJob = saveJob(request, ids: ids, mode: .perBody)
-        XCTAssertEqual(zipJob.fileExtension, "zip")
-        XCTAssertTrue(zipJob.fileName.hasSuffix("-STL.zip"))
+        XCTAssertEqual(zipJob.fileExtension, "zip"); XCTAssertTrue(zipJob.fileName.hasSuffix("-STL.zip"))
         XCTAssertEqual(saveJob(request, ids: [farBody.bodyId], mode: .perBody).fileExtension, "stl")
         document.exportRequest = nil
         let zipURL = folder.appendingPathComponent(zipJob.fileName)
@@ -166,8 +158,7 @@ final class PrintingSTLExportTests: XCTestCase {
         let review = try await document.inspectExportShells(shellsRequest, bodyIDs: ids)
         XCTAssertEqual(review.report.findingCount, 2)
         XCTAssertEqual(review.report.sample.map(\.finding), [.overlap, .containment])
-        let shellsURL = folder.appendingPathComponent("Shells.stl")
-        let sentinel = Data("previous STL".utf8)
+        let shellsURL = folder.appendingPathComponent("Shells.stl"), sentinel = Data("previous STL".utf8)
         try sentinel.write(to: shellsURL)
         document.exportRequest = nil
         let unacknowledged = saveJob(shellsRequest, ids: ids, mode: .separateShells, review: review)
@@ -179,8 +170,7 @@ final class PrintingSTLExportTests: XCTestCase {
         let reviewed = saveJob(shellsRequest, ids: ids, mode: .separateShells, review: review, acknowledged: true)
         try await save(reviewed, with: document, to: shellsURL)
         let shells = try BinarySTL(contentsOf: shellsURL)
-        XCTAssertEqual(shells.facets.count, 48)
-        XCTAssertEqual(shells.signedVolume, 2_128, accuracy: 1e-8)
+        XCTAssertEqual(shells.facets.count, 48); XCTAssertEqual(shells.signedVolume, 2_128, accuracy: 1e-8)
         assertDistance(shells.bounds.maximum, SIMD3(32, 10, 10), accuracy: 1e-6)
 
         document.chooseExport(.stl)
@@ -192,20 +182,17 @@ final class PrintingSTLExportTests: XCTestCase {
         XCTAssertEqual(union.signedVolume, 1_620, accuracy: 1e-8)
         assertDistance(union.bounds.minimum, .zero, accuracy: 1e-6)
         assertDistance(union.bounds.maximum, SIMD3(32, 10, 10), accuracy: 1e-6)
-        XCTAssertEqual(document.part.active.count, 4)
-        XCTAssertEqual(document.part.active[farBody.bodyId], farBody)
+        XCTAssertEqual(document.part.active.count, 4); XCTAssertEqual(document.part.active[farBody.bodyId], farBody)
     }
 
     @MainActor func testContactReviewAndNonManifoldUnionKeepAnExistingDestination() async throws {
-        let geometry = geometry
-        let history = makeHistory(geometry: geometry)
+        let geometry = geometry, history = makeHistory(geometry: geometry)
         let base = try await addBox(10, at: .zero, name: "Base", to: history, geometry: geometry)
         let touch = try await addBox(10, at: SIMD3(10, 10, 0), name: "Edge contact", to: history, geometry: geometry)
         let document = try await openDocument(copyOf: history.current.package, geometry: geometry)
         defer { document.cancelOperations() }
         document.chooseExport(.stl)
-        let request = try XCTUnwrap(document.exportRequest)
-        let ids = [base.bodyId, touch.bodyId]
+        let request = try XCTUnwrap(document.exportRequest), ids = [base.bodyId, touch.bodyId]
         let review = try await document.inspectExportShells(request, bodyIDs: ids)
         XCTAssertEqual(review.report.sample.map(\.finding), [.contact])
         XCTAssertEqual(review.report.sample.first?.second, "Edge contact")
@@ -216,8 +203,7 @@ final class PrintingSTLExportTests: XCTestCase {
         document.exportRequest = nil
         let failed = try XCTUnwrap(document.exportSelection(saveJob(request, ids: ids, mode: .nativeUnion), to: output))
         await failed.value
-        XCTAssertNil(document.exportedName)
-        XCTAssertNotNil(document.error)
+        XCTAssertNil(document.exportedName); XCTAssertNotNil(document.error)
         XCTAssertEqual(try Data(contentsOf: output), existing)
         try await save(saveJob(request, ids: ids, mode: .separateShells, review: review, acknowledged: true), with: document, to: output)
         XCTAssertEqual(try BinarySTL(contentsOf: output).signedVolume, 2_000, accuracy: 1e-8)
@@ -236,8 +222,7 @@ final class PrintingSTLExportTests: XCTestCase {
         let ids = [a.bodyId, b.bodyId]
         for cancel in [true, false] {
             document.chooseExport(.stl)
-            let request = try XCTUnwrap(document.exportRequest)
-            let job = saveJob(request, ids: ids, mode: .perBody)
+            let request = try XCTUnwrap(document.exportRequest), job = saveJob(request, ids: ids, mode: .perBody)
             document.exportRequest = nil
             gate.arm()
             let export = try XCTUnwrap(document.exportSelection(job, to: output))
@@ -246,8 +231,7 @@ final class PrintingSTLExportTests: XCTestCase {
             else { document.setBodyVisibility(false, for: [a.bodyId]) }
             gate.signal()
             await export.value
-            XCTAssertFalse(document.isExporting)
-            XCTAssertNil(document.exportedName)
+            XCTAssertFalse(document.isExporting); XCTAssertNil(document.exportedName)
             XCTAssertEqual(try Data(contentsOf: output), original)
             if !cancel {
                 XCTAssertTrue(document.error?.contains("changed during export") == true)
@@ -271,8 +255,7 @@ final class PrintingSTLExportTests: XCTestCase {
     @MainActor private func save(_ job: SceneDocument.ExchangeSaveJob, with document: SceneDocument, to url: URL) async throws {
         let operation = try XCTUnwrap(document.exportSelection(job, to: url), document.error ?? "")
         await operation.value
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.exportedName, url.path)
+        XCTAssertNil(document.error); XCTAssertEqual(document.exportedName, url.path)
     }
 
     private func unzip(_ arguments: [String]) throws -> Data {

@@ -11,10 +11,8 @@ final class AdvancedThreadTests: XCTestCase {
         let encoder = JSONEncoder(), decoder = JSONDecoder()
         let legacyData = Data(#"{"nominalDiameter":10,"pitch":1.5,"length":48}"#.utf8)
         let legacy = try decoder.decode(ThreadParameters.self, from: legacyData)
-        XCTAssertEqual(legacy.hand, .right)
-        XCTAssertFalse(legacy.usesAdvancedGeometry)
-        XCTAssertNil(legacy.startOffset)
-        XCTAssertEqual(legacy.length, 32 * legacy.pitch)
+        XCTAssertEqual(legacy.hand, .right); XCTAssertFalse(legacy.usesAdvancedGeometry)
+        XCTAssertNil(legacy.startOffset); XCTAssertEqual(legacy.length, 32 * legacy.pitch)
         let legacyRecord = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(legacy)) as? [String: Double])
         XCTAssertEqual(legacyRecord, ["nominalDiameter": 10, "pitch": 1.5, "length": 48])
 
@@ -41,13 +39,11 @@ final class AdvancedThreadTests: XCTestCase {
     }
 
     func testBothM3HandsRotateTheNativeGrooveAndProduceMatchingLeadIns() async throws {
-        let service = geometry
-        let stock = try await cylinder(outer: 1.5, depth: 5, using: service)
+        let service = geometry, stock = try await cylinder(outer: 1.5, depth: 5, using: service)
         let pilot = try await cylinder(outer: 2.75, inner: 1.25, depth: 5, using: service)
         let shaft = try await support(of: stock, diameter: 3, at: 0, using: service)
         let bore = try await support(of: pilot, diameter: 2.5, at: 0, using: service)
-        let pitch = 0.5, nominalRadius = 1.5
-        let entryEnd = 0.75 + (0.55 + 0.19) * pitch
+        let pitch = 0.5, nominalRadius = 1.5, entryEnd = 0.75 + (0.55 + 0.19) * pitch
         let shaftEntry = nominalRadius - (0.613434661 + 0.02) * pitch
         let boreEntry = nominalRadius + (0.04 + 0.02) * pitch
         for hand: ThreadParameters.Hand in [.right, .left] {
@@ -56,10 +52,8 @@ final class AdvancedThreadTests: XCTestCase {
             let internalThread = try await service.thread(pilot, wall: bore.wall, start: bore.rim, parameters: setup, id: CADID())
             let outer = try await service.properties(of: external)
             let inner = try await service.properties(of: internalThread)
-            XCTAssertEqual(outer.solidCount, 1)
-            XCTAssertEqual(inner.solidCount, 1)
-            XCTAssertEqual(outer.minimum.z, 0, accuracy: 2e-7)
-            XCTAssertEqual(outer.maximum.z, 5, accuracy: 2e-7)
+            XCTAssertEqual(outer.solidCount, 1); XCTAssertEqual(inner.solidCount, 1)
+            XCTAssertEqual(outer.minimum.z, 0, accuracy: 2e-7); XCTAssertEqual(outer.maximum.z, 5, accuracy: 2e-7)
             XCTAssertEqual(outer.volume, Double.pi * nominalRadius * nominalRadius * 5 - 2.7731108511 - 2.8485742486, accuracy: 2e-5)
             XCTAssertEqual(inner.volume, Double.pi * (2.75 * 2.75 - 1.25 * 1.25) * 5 - 2.0227749514 - 2.6390081829, accuracy: 2e-5)
 
@@ -70,8 +64,7 @@ final class AdvancedThreadTests: XCTestCase {
             let far = try await section(external, at: 4, using: service)
             XCTAssertEqual(far.area, Double.pi * nominalRadius * nominalRadius, accuracy: 1e-7)
 
-            let z = 0.75 + 0.55 * pitch + 0.7 * pitch
-            let externalRadius = nominalRadius - 0.613434661 * pitch / 2
+            let z = 0.75 + 0.55 * pitch + 0.7 * pitch, externalRadius = nominalRadius - 0.613434661 * pitch / 2
             let internalRadius = (1.25 + nominalRadius + 0.04 * pitch) / 2
             for (solid, radius) in [(external, externalRadius), (internalThread, internalRadius)] {
                 let start = try await section(solid, at: z, using: service)
@@ -90,8 +83,7 @@ final class AdvancedThreadTests: XCTestCase {
     }
 
     func testCatalogThreadRejectsWrongStockBlockedEntryAndInsufficientRunout() async throws {
-        let service = geometry
-        let setup = try ThreadParameters(size: .m3, length: 2, startOffset: 0.75)
+        let service = geometry, setup = try ThreadParameters(size: .m3, length: 2, startOffset: 0.75)
         let wrongPilot = try await cylinder(outer: 2.75, inner: 1.255, depth: 5, using: service)
         let wrongRim = try await support(of: wrongPilot, diameter: 2.51, at: 0, using: service)
         let thinWall = try await cylinder(outer: 1.515, inner: 1.25, depth: 5, using: service)
@@ -112,21 +104,17 @@ final class AdvancedThreadTests: XCTestCase {
     }
 
     func testUnifiedFinePilotThreadsAndRoundTripsAsOneSolid() async throws {
-        let service = geometry
-        let size = HolePreset.Size.unfQuarter28
+        let service = geometry, size = HolePreset.Size.unfQuarter28
         let setup = try ThreadParameters(size: size, length: 3 * size.pitch, hand: .left, startOffset: 0)
         let pilotDiameter = try XCTUnwrap(setup.catalogPilotDiameter)
         let pilot = try await cylinder(outer: 5.5, inner: pilotDiameter / 2, depth: 6.5, using: service)
         let rim = try await support(of: pilot, diameter: pilotDiameter, at: 0, using: service)
         let finished = try await service.thread(pilot, wall: rim.wall, start: rim.rim, parameters: setup, id: CADID())
-        let original = try await service.properties(of: pilot)
-        let threaded = try await service.properties(of: finished)
-        XCTAssertEqual(threaded.solidCount, 1)
-        XCTAssertLessThan(threaded.volume, original.volume)
+        let original = try await service.properties(of: pilot), threaded = try await service.properties(of: finished)
+        XCTAssertEqual(threaded.solidCount, 1); XCTAssertLessThan(threaded.volume, original.volume)
         let imported = try await roundTripSTEP(finished, named: "Quarter-28 UNF pilot.step", geometry: service)
         let roundTrip = try await service.properties(of: imported)
-        XCTAssertEqual(roundTrip.solidCount, 1)
-        XCTAssertEqual(roundTrip.volume, threaded.volume, accuracy: 0.005)
+        XCTAssertEqual(roundTrip.solidCount, 1); XCTAssertEqual(roundTrip.volume, threaded.volume, accuracy: 0.005)
         for axis in 0..<3 {
             XCTAssertEqual(roundTrip.minimum[axis], threaded.minimum[axis], accuracy: 1e-6)
             XCTAssertEqual(roundTrip.maximum[axis], threaded.maximum[axis], accuracy: 1e-6)
@@ -155,10 +143,7 @@ final class AdvancedThreadTests: XCTestCase {
         let draft = try XCTUnwrap(document.command)
         let length = try XCTUnwrap(document.numericInput(.threadLength, for: draft))
         let offset = try XCTUnwrap(document.numericInput(.threadStartOffset, for: draft))
-        await document.previewCommand {
-            length.setText("2 mm", in: &$0)
-            offset.setText("thread_setback", in: &$0)
-        }
+        await document.previewCommand { length.setText("2 mm", in: &$0); offset.setText("thread_setback", in: &$0) }
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         let preview = try document.firstPreviewBody()
         XCTAssertEqual(preview.id, stock.id)
@@ -166,22 +151,17 @@ final class AdvancedThreadTests: XCTestCase {
         XCTAssertFalse(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === preview.scene.solid)
         await document.changeAndApply { offset.setText("thread_setback", in: &$0) }
-        let committed = try XCTUnwrap(document.selectedRecord)
-        let result = try document.firstBody()
+        let committed = try XCTUnwrap(document.selectedRecord), result = try document.firstBody()
         guard case .thread(let saved) = committed.parameters else { return XCTFail("Expected modeled Thread.") }
-        XCTAssertEqual(saved.size, .m3)
-        XCTAssertEqual(saved.hand, .left)
+        XCTAssertEqual(saved.size, .m3); XCTAssertEqual(saved.hand, .left)
         XCTAssertEqual(saved.startOffset, 0.75)
-        XCTAssertEqual(committed.expressions.map(\.field), [.threadStartOffset])
-        XCTAssertEqual(result.id, stock.id)
+        XCTAssertEqual(committed.expressions.map(\.field), [.threadStartOffset]); XCTAssertEqual(result.id, stock.id)
         XCTAssertEqual(committed.inputs, [.target(stock.version), .face(stock.version, request.wall), .edge(stock.version, rim.key)])
 
         let sheet = try await ShopDrawingSheet.prepare(for: result, named: "Left-hand catalog shaft", sectionFraction: 0.5,
                                                        in: document.part, geometry: service)
-        let note = try XCTUnwrap(sheet.threads.first)
-        let entry = try XCTUnwrap(note.entry)
-        XCTAssertNil(note.issue)
-        XCTAssertEqual(entry.center.z, 5, accuracy: 1e-7)
+        let note = try XCTUnwrap(sheet.threads.first), entry = try XCTUnwrap(note.entry)
+        XCTAssertNil(note.issue); XCTAssertEqual(entry.center.z, 5, accuracy: 1e-7)
         XCTAssertEqual(entry.radius, 1.5 - (0.613434661 + 0.02) * 0.5, accuracy: 1e-6)
         let placedNote = note.placed(by: .init(rotation: simd_quatd(angle: 0, axis: SIMD3(0, 0, 1)), translation: SIMD3(0, 0, 10)))
         XCTAssertEqual(try XCTUnwrap(placedNote.entry).center.z, 15, accuracy: 1e-7)
@@ -213,15 +193,13 @@ final class AdvancedThreadTests: XCTestCase {
         XCTAssertEqual(try reopened.firstBody().version, moved.version)
         let replayed = try XCTUnwrap(reopened.part.package.manifest.features.first { $0.id == committed.id })
         guard case .thread(let rebuilt) = replayed.parameters else { return XCTFail("Expected saved Thread.") }
-        XCTAssertEqual(rebuilt.startOffset, 0.95)
-        XCTAssertEqual(rebuilt.hand, .left)
+        XCTAssertEqual(rebuilt.startOffset, 0.95); XCTAssertEqual(rebuilt.hand, .left)
         let receiving = makeHistory(geometry: service)
         let insertion = try await receiving.prepareNativeInsertion(reopened.part, selection: .all)
         try receiving.commit(insertion)
         let inserted = try XCTUnwrap(receiving.current.package.manifest.features.last)
         guard case .thread(let copied) = inserted.parameters else { return XCTFail("Expected an editable inserted Thread.") }
-        XCTAssertEqual(copied, rebuilt)
-        XCTAssertNotEqual(try firstBody(in: receiving).id, moved.id)
+        XCTAssertEqual(copied, rebuilt); XCTAssertNotEqual(try firstBody(in: receiving).id, moved.id)
         XCTAssertEqual(try firstBody(in: receiving).scene.properties.volume, moved.scene.properties.volume, accuracy: 1e-6)
 
         let copies = makeHistory(geometry: service)
@@ -251,8 +229,7 @@ final class AdvancedThreadTests: XCTestCase {
         let damaged = try bodyFor(intersectingCut.id, in: copies)
         let damagedNotes = try await ShopDrawingThread.resolve(for: damaged, in: copies.current, using: service)
         let damagedNote = try XCTUnwrap(damagedNotes.first)
-        XCTAssertNotNil(damagedNote.issue)
-        XCTAssertTrue(damagedNote.lines.isEmpty)
+        XCTAssertNotNil(damagedNote.issue); XCTAssertTrue(damagedNote.lines.isEmpty)
         copies.open(checked)
 
         let split = try await add(.bodySplit(.init(offset: 2.2, result: .keepPositive)),
@@ -260,8 +237,7 @@ final class AdvancedThreadTests: XCTestCase {
         let trimmed = try bodyFor(split.id, in: copies)
         let trimmedNotes = try await ShopDrawingThread.resolve(for: trimmed, in: copies.current, using: service)
         let stale = try XCTUnwrap(trimmedNotes.first)
-        XCTAssertNotNil(stale.issue)
-        XCTAssertTrue(stale.lines.isEmpty)
+        XCTAssertNotNil(stale.issue); XCTAssertTrue(stale.lines.isEmpty)
     }
 
     private func cylinder(outer: Double, inner: Double? = nil, depth: Double, using service: GeometryService) async throws -> Solid {
@@ -304,8 +280,7 @@ final class AdvancedThreadTests: XCTestCase {
         var groove = SIMD2<Double>.zero
         var count = 0
         for index in 0..<sites {
-            let angle = 2 * Double.pi * Double(index) / Double(sites)
-            let direction = SIMD2(cos(angle), sin(angle))
+            let angle = 2 * Double.pi * Double(index) / Double(sites), direction = SIMD2(cos(angle), sin(angle))
             let point = radius * direction
             let inMaterial = triangles.contains { a, b, c in
                 guard abs(cross(b - a, c - a)) > 1e-12 else { return false }

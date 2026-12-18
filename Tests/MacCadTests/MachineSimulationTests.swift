@@ -13,8 +13,7 @@ final class MachineSimulationTests: XCTestCase {
         var previous = 0.0
         for i in 0...1000 {
             let t = Double(i) / 1000, a = g.angle(at: t)
-            XCTAssertEqual(a, -back.angle(at: t))
-            XCTAssertLessThanOrEqual(a, previous)
+            XCTAssertEqual(a, -back.angle(at: t)); XCTAssertLessThanOrEqual(a, previous)
             previous = a
             if (g.entry...g.exit).contains(t) {
                 let theta = t * 2 * Double.pi, slot = a + g.halfPitch
@@ -40,8 +39,7 @@ extension MachineSimulationTests {
             XCTAssertEqual(clock.position(clock.seconds(at: f) / clock.duration), f, accuracy: 1e-10)
         }
         let blocked = MotorDrive.Clock(rpm: -5, turns: 1, load: .init(torqueNm: 0.2, resistanceNm: 0.21))
-        XCTAssertTrue(blocked.stalled)
-        XCTAssertEqual(blocked.position(1), 0)
+        XCTAssertTrue(blocked.stalled); XCTAssertEqual(blocked.position(1), 0)
     }
 
     func testGravitySpringEquilibriumStictionAndStops() throws {
@@ -64,8 +62,7 @@ extension MachineSimulationTests {
         let input = MotorDrive.Track(keys: [.init(fraction: 0,value: 0), .init(fraction: 0.5,value: 93),
                                             .init(fraction: 1,value: 0)], curve: .linear)
         let output = try MotorDrive.Response.transmit(.init(backlashDegrees: 5), command: input).track
-        XCTAssertEqual(output.value(at: 0.51), 93, accuracy: 1e-9)
-        XCTAssertEqual(output.value(at: 1), 5)
+        XCTAssertEqual(output.value(at: 0.51), 93, accuracy: 1e-9); XCTAssertEqual(output.value(at: 1), 5)
         let latched = try MotorDrive.Response.transmit(.init(ratchetTeeth: 12), command: input).track
         XCTAssertEqual(latched.value(at: 1), 90)
         let disk = MotorDrive.Cam(command: input, radius: 10, a: -10, b: 0)
@@ -76,8 +73,7 @@ extension MachineSimulationTests {
 
 extension MachineSimulationTests {
     @MainActor func testLoadedMotionAndIndexRanking() async throws {
-        let goal = MotorDrive.Intent()
-        let choices = try IndexAlternative.rank(goal, objective: "precision")
+        let goal = MotorDrive.Intent(), choices = try IndexAlternative.rank(goal, objective: "precision")
         XCTAssertGreaterThanOrEqual(choices.count, 3)
         XCTAssertTrue(zip(choices, choices.dropFirst()).allSatisfy { $0.lostDegrees <= $1.lostDegrees })
         XCTAssertTrue(choices.allSatisfy { $0.span <= 150 && $0.geometry.clearanceMM >= 0.099999 })
@@ -112,13 +108,11 @@ extension MachineSimulationTests {
         guard let path = ProcessInfo.processInfo.environment["MACCAD_SIMULATION_CAPTURE"] else {
             throw XCTSkip("Opt in with a local example package path.")
         }
-        let folder = try temporaryFolder()
-        let copy = folder.appendingPathComponent("Index.maccad")
+        let folder = try temporaryFolder(), copy = folder.appendingPathComponent("Index.maccad")
         try FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: copy)
         let app = Application(documentRecoveryRoot:folder.appendingPathComponent("Recovery"))
         defer { for c in app.mcpWindows { c.window?.close() } }
-        let controller = try await app.mcpOpen(copy)
-        let window = try XCTUnwrap(controller.window)
+        let controller = try await app.mcpOpen(copy), window = try XCTUnwrap(controller.window)
         window.appearance = NSAppearance(named:.darkAqua)
         window.setContentSize(NSSize(width:1450,height:1010))
         let doc = controller.sceneDocument
@@ -130,12 +124,10 @@ extension MachineSimulationTests {
         doc.simulationDrive = motion
         doc.positionMotor(motion, at:0.5)
         try await Task.sleep(for:.milliseconds(800))
-        let viewport = try XCTUnwrap(doc.solidViewport)
-        let content = try XCTUnwrap(window.contentView)
+        let viewport = try XCTUnwrap(doc.solidViewport), content = try XCTUnwrap(window.contentView)
         content.layoutSubtreeIfNeeded()
         viewport.update(increasedContrast:false,light:false)
-        let bodies = doc.visibleGeometry
-        let renderer = try ViewportRenderer()
+        let bodies = doc.visibleGeometry, renderer = try ViewportRenderer()
         try renderer.setMeshes(bodies.map(\.scene.mesh))
         var rotations = [Int:ViewportRenderer.BodyRotation]()
         for (i,b) in bodies.enumerated() {
@@ -149,20 +141,12 @@ extension MachineSimulationTests {
             sources:bodies.map { ($0.id,$0.scene.mesh) })
         let frame = try await renderer.captureViewport(width:Int(viewport.bounds.width),height:Int(viewport.bounds.height),
             camera:doc.camera, framing:nil, blueprintSplit:nil, section:nil, clearColor:ViewportRenderer.background, contourWidth:1)
-        let replacement = NSImageView(frame:viewport.frame)
-        replacement.imageScaling = .scaleAxesIndependently
-        replacement.image = NSImage(cgImage:frame,size:viewport.bounds.size)
-        viewport.superview?.addSubview(replacement,positioned:.above,relativeTo:viewport)
-        viewport.isHidden = true
-        defer { replacement.removeFromSuperview(); viewport.isHidden = false; doc.closeMotor() }
-        let bitmap = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in:content.bounds))
-        content.cacheDisplay(in:content.bounds,to:bitmap)
-        let data = try XCTUnwrap(bitmap.representation(using:.png,properties:[:]))
-        let image = XCTAttachment(data:data,uniformTypeIdentifier:"public.png")
+        defer { doc.closeMotor() }
+        let data = try captureHostWithViewport(content, viewport: viewport, model: frame)
+        let image = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
         image.name = "Simulation workspace"
         image.lifetime = .keepAlways
         add(image)
-        XCTAssertNotNil(doc.simulationTrail)
-        XCTAssertTrue(motion.findings.allSatisfy(\.passed))
+        XCTAssertNotNil(doc.simulationTrail); XCTAssertTrue(motion.findings.allSatisfy(\.passed))
     }
 }

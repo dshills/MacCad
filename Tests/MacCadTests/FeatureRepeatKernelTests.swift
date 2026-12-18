@@ -11,8 +11,7 @@ final class FeatureRepeatKernelTests: XCTestCase {
         XCTAssertEqual(result.positions, [[1], [2]])
         let first = try await geometry.properties(of: result.solids[0])
         let second = try await geometry.properties(of: result.solids[1])
-        XCTAssertEqual(first.solidCount, 1)
-        XCTAssertEqual(second.solidCount, 1)
+        XCTAssertEqual(first.solidCount, 1); XCTAssertEqual(second.solidCount, 1)
         XCTAssertEqual(first.volume, 576 - 32 * .pi, accuracy: 1e-8)
         XCTAssertEqual(second.volume, 576 - 16 * .pi, accuracy: 1e-8)
     }
@@ -22,16 +21,14 @@ final class FeatureRepeatKernelTests: XCTestCase {
         let invalid: [([ResolvedFaceMove], GeometryFailure.Kind, ModelInputError.Field, Int)] = [
             ([move(), move(x: 2)], .noMaterialEffect, .profile, 1),
             ([move(), move(x: 7), move(x: 9)], .noMaterialEffect, .profile, 2),
-            ([move(), move(x: 4)], .invalidShape, .target, 0),
-            ([move(), move(x: 5), move(x: 29)], .noMaterialEffect, .profile, 2)
+            ([move(), move(x: 4)], .invalidShape, .target, 0), ([move(), move(x: 5), move(x: 29)], .noMaterialEffect, .profile, 2)
         ]
         for (placements, kind, field, index) in invalid {
             do {
                 _ = try await geometry.repeatFeature(stocks: [left], seed: seed, placements: placements, mode: .cut, id: CADID())
                 XCTFail("This Repeat must reject the entire candidate.")
             } catch let failure as GeometryFailure {
-                XCTAssertEqual(failure.kind, kind)
-                XCTAssertEqual(failure.fields, [field])
+                XCTAssertEqual(failure.kind, kind); XCTAssertEqual(failure.fields, [field])
                 XCTAssertEqual(failure.inputIndex, index)
             }
         }
@@ -47,8 +44,7 @@ final class FeatureRepeatKernelTests: XCTestCase {
         let hole = try HoleParameters(frame: frame, center: .zero, diameter: 2, depth: .throughAll)
         let seed = try await geometry.holeTool(hole, frame: frame, length: 6.01, id: CADID())
         let source = try await geometry.cut(stock, with: [seed])
-        let rotate = simd_quatd(angle: -.pi / 2, axis: SIMD3(1, 0, 0))
-        let pivot = SIMD3<Double>(6, 0, 0)
+        let rotate = simd_quatd(angle: -.pi / 2, axis: SIMD3(1, 0, 0)), pivot = SIMD3<Double>(6, 0, 0)
         let placements = [move(), ResolvedFaceMove(rotation: rotate, translation: pivot - rotate.act(pivot))]
         let result = try await geometry.repeatFeature(stocks: [source], seed: seed, placements: placements, mode: .cut, id: CADID())
         XCTAssertEqual(result.positions, [[1]])
@@ -68,8 +64,7 @@ final class FeatureRepeatKernelTests: XCTestCase {
             placements: [move(), move(x: 3), move(x: 6)], mode: .join, id: CADID())
         XCTAssertEqual(result.positions, [[1, 2]])
         let joined = try await geometry.properties(of: result.solids[0])
-        XCTAssertEqual(joined.solidCount, 1)
-        XCTAssertEqual(joined.volume, 96, accuracy: 1e-8)
+        XCTAssertEqual(joined.solidCount, 1); XCTAssertEqual(joined.volume, 96, accuracy: 1e-8)
         XCTAssertEqual(joined.maximum.x, 12, accuracy: 1e-8)
 
         do {
@@ -77,8 +72,7 @@ final class FeatureRepeatKernelTests: XCTestCase {
                 placements: [move(), move(x: 3), move(x: 15)], mode: .join, id: CADID())
             XCTFail("A later disconnected copy must reject the whole Repeat.")
         } catch let failure as GeometryFailure {
-            XCTAssertEqual(failure.kind, .multipleResults)
-            XCTAssertEqual(failure.fields, [.profile])
+            XCTAssertEqual(failure.kind, .multipleResults); XCTAssertEqual(failure.fields, [.profile])
             XCTAssertEqual(failure.inputIndex, 2)
         }
         let unchanged = try await geometry.properties(of: source)

@@ -29,8 +29,7 @@ final class PhaseOneTests: XCTestCase {
         for invalid in ["١٬٢٥٠٫٠١", "١٫٢٫٥", "١٢.٥", "١٢٫٥ parsecs", "①", "١-"] {
             XCTAssertThrowsError(try Dimensions.length(invalid, unit: .mm, locale: arabic), invalid)
         }
-        XCTAssertNil(Dimensions.integer("١٬٢٥٠"))
-        XCTAssertNil(Dimensions.integer("١٫٢"))
+        XCTAssertNil(Dimensions.integer("١٬٢٥٠")); XCTAssertNil(Dimensions.integer("١٫٢"))
     }
 
     func testUnitAwareDimensionExpressions() throws {
@@ -108,8 +107,7 @@ final class PhaseOneTests: XCTestCase {
             try .init(name: name, kind: kind, formula: .init(text, unit: .mm))
         }
         var manifest = PartManifest(occt: "8.0.2")
-        let tilt = try parameter("tilt", .angle, "atan(rise / 4 mm)")
-        let stock = try parameter("sin", .length, "10 mm")
+        let tilt = try parameter("tilt", .angle, "atan(rise / 4 mm)"), stock = try parameter("sin", .length, "10 mm")
         let rise = try parameter("rise", .length, "3 mm")
         manifest.setParameters([tilt, stock, rise])
         let expression = FeatureExpression(field: .amount, formula: try .init("sin * sin(tilt)", unit: .mm))
@@ -145,8 +143,7 @@ final class PhaseOneTests: XCTestCase {
         let copied = try Dimensions.explicitLengthFormula(formula.text, unit: .inch, locale: wire, resolve: resolve)
         XCTAssertEqual(copied, "abs(base + (0.5) in) * sin(tilt + 15) + (sqrt(4)) in")
         let evaluated = try Dimensions.evaluateFormula(copied, kind: .length, unit: .mm, locale: wire, resolve: resolve)
-        XCTAssertTrue(evaluated.usesParameters)
-        XCTAssertEqual(evaluated.value, 63.5, accuracy: 1e-12)
+        XCTAssertTrue(evaluated.usesParameters); XCTAssertEqual(evaluated.value, 63.5, accuracy: 1e-12)
     }
 
     func testParameterRenameTargetsIdentifiersWithoutChangingNumericTokens() throws {
@@ -155,8 +152,7 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(try formula.references(), ["e", "e_extra"])
         let updated = try formula.renamingReference("e", to: "factor")
         XCTAssertEqual(updated.text, "factor + 1e-3 + e_extra - factor + 2 mm / 4 mm")
-        XCTAssertEqual(updated.lengthUnit, .cm)
-        XCTAssertEqual(try updated.references(), ["factor", "e_extra"])
+        XCTAssertEqual(updated.lengthUnit, .cm); XCTAssertEqual(try updated.references(), ["factor", "e_extra"])
         let stock = try DocumentParameter(name: "stock", kind: .length, formula: .init("60 mm", unit: .mm))
         let wall = try DocumentParameter(name: "wall", kind: .length, formula: .init("stock + unbound", unit: .mm))
         var manifest = PartManifest(occt: "8.0.2")
@@ -187,14 +183,12 @@ final class PhaseOneTests: XCTestCase {
         try manifest.resolveParameters()
         guard case .extrude(let collapsed) = manifest.features[0].parameters,
               case .rectangular(let narrow)? = collapsed.pattern else { return XCTFail("Expected rectangular cut.") }
-        XCTAssertEqual(narrow.columns, 1)
-        XCTAssertEqual(narrow.columnSpacing, 0)
+        XCTAssertEqual(narrow.columns, 1); XCTAssertEqual(narrow.columnSpacing, 0)
         manifest.setParameters(try [definition("0.3 mm / 0.1 mm + 1")])
         try manifest.resolveParameters()
         guard case .extrude(let resolved) = manifest.features[0].parameters,
               case .rectangular(let expanded)? = resolved.pattern else { return XCTFail("Expected rectangular cut.") }
-        XCTAssertEqual(expanded.columns, 4)
-        XCTAssertEqual(expanded.columnSpacing, 21)
+        XCTAssertEqual(expanded.columns, 4); XCTAssertEqual(expanded.columnSpacing, 21)
     }
 
     func testHostedRunUsesManagedScratch() throws {
@@ -205,11 +199,6 @@ final class PhaseOneTests: XCTestCase {
         if let inherited = ProcessInfo.processInfo.environment["MACCAD_TEST_SCRATCH"] {
             XCTAssertEqual(scratch.path, URL(fileURLWithPath: inherited).resolvingSymlinksInPath().path)
         }
-    }
-
-    private func assertBox(_ properties: SolidProperties, file: StaticString = #filePath, line: UInt = #line) {
-        assertSolid(properties, volume: 60_000, min: .zero, max: SIMD3(60, 40, 25),
-                    volumeAccuracy: 0.0001, boundsAccuracy: 0.00001, file: file, line: line)
     }
 
     func testMeasurementReadoutsPreserveSmallNonzeroValues() {
@@ -228,8 +217,7 @@ final class PhaseOneTests: XCTestCase {
         let offset = SIMD3<Double>(90_000, 91_000, 92_000)
         let moved = try await geometry.transform(sphere, by: .init(rotation: SIMD3(0.521, 0.634, 0.731), translation: offset))
         for (body, expectedCenter) in [(sphere, .zero), (moved, offset)] {
-            let mesh = try await geometry.mesh(for: body)
-            let faces = Set(mesh.faceKeys)
+            let mesh = try await geometry.mesh(for: body), faces = Set(mesh.faceKeys)
             XCTAssertEqual(faces.count, 1)
             let face = try XCTUnwrap(faces.first)
             let (area, center) = try await geometry.measure(body, key: "", kind: .area, meshOrdinal: face)
@@ -247,8 +235,7 @@ final class PhaseOneTests: XCTestCase {
         try profile.rectangle(.zero, Point2(5, 30))
         let revolved = try await geometry.revolve(profile, frame: SketchFrame(.xz), axis: stockAxis.id, angle: 2 * .pi)
         let stock = try XCTUnwrap(revolved.first?.solid)
-        let cutter = try await geometry.box(width: 100, depth: 100, height: 100)
-        let slope = Double.pi / 3
+        let cutter = try await geometry.box(width: 100, depth: 100, height: 100), slope = Double.pi / 3
         let bevel = try await geometry.transform(cutter, by: .init(rotation: SIMD3(0, slope, 0),
                                                                    translation: SIMD3(-50 * cos(slope), -50, 15 + 50 * sin(slope))))
         let full = try await geometry.cut(stock, with: [bevel])
@@ -337,8 +324,7 @@ final class PhaseOneTests: XCTestCase {
             return abs(start.x - end.x) < 1e-10 && abs(start.y - end.y) < 1e-10
         })
         let (height, midpoint) = try await geometry.measure(plate, key: "", kind: .length, meshOrdinal: vertical.key)
-        XCTAssertEqual(height, 8, accuracy: 1e-10)
-        XCTAssertEqual(midpoint.z, 4, accuracy: 1e-10)
+        XCTAssertEqual(height, 8, accuracy: 1e-10); XCTAssertEqual(midpoint.z, 4, accuracy: 1e-10)
     }
 
     func testConicRimsMeasureParabolicAndHyperbolicCutsAfterPlacement() async throws {
@@ -384,32 +370,26 @@ final class PhaseOneTests: XCTestCase {
 
     func testBridgeProducesClosedBoxMeshAndBRepRoundTrip() async throws {
         XCTAssertEqual(geometry.version, "8.0.2")
-        let box = try await geometry.box(width: 60, depth: 40, height: 25)
-        let scene = try await geometry.scene(for: box)
+        let box = try await geometry.box(width: 60, depth: 40, height: 25), scene = try await geometry.scene(for: box)
         assertBox(scene.properties)
-        XCTAssertEqual(scene.mesh.indices.count, 36)
-        XCTAssertEqual(Set(scene.mesh.faceKeys).count, 6)
+        XCTAssertEqual(scene.mesh.indices.count, 36); XCTAssertEqual(Set(scene.mesh.faceKeys).count, 6)
         XCTAssertEqual(Set(scene.mesh.edges.map(\.key)).count, 12)
         XCTAssertTrue(scene.mesh.indices.allSatisfy { Int($0) < scene.mesh.vertices.count })
-        let data = try await geometry.encodeBRep(box)
-        let replay = try await geometry.decodeBRep(data)
+        let data = try await geometry.encodeBRep(box), replay = try await geometry.decodeBRep(data)
         try await assertBox(geometry.properties(of: replay))
     }
 
     private func asymmetricMassPair(_ service: GeometryService, at offset: SIMD3<Double>) async throws -> [Solid] {
         let first = try await service.box(width: 2, depth: 3, height: 4)
-        let second = try await service.box(width: 8, depth: 3, height: 2)
-        let rotation = SIMD3<Double>(0, 0, .pi / 4)
-        let rotatedCenter = SIMD3(2.5 / sqrt(2.0), 5.5 / sqrt(2.0), 1)
-        let separation = SIMD3<Double>(12, -9, 6)
+        let second = try await service.box(width: 8, depth: 3, height: 2), rotation = SIMD3<Double>(0, 0, .pi / 4)
+        let rotatedCenter = SIMD3(2.5 / sqrt(2.0), 5.5 / sqrt(2.0), 1), separation = SIMD3<Double>(12, -9, 6)
         let a = try await service.transform(first, by: .init(translation: offset - SIMD3(1, 1.5, 2)))
         let b = try await service.transform(second, by: .init(rotation: rotation, translation: offset + separation - rotatedCenter))
         return [a, b]
     }
 
     func testPhysicalMassPropertiesUseEachDensityAndMetricDisplacements() async throws {
-        let service = geometry
-        let offset = SIMD3<Double>(72_000, -56_000, 41_000)
+        let service = geometry, offset = SIMD3<Double>(72_000, -56_000, 41_000)
         let pair = try await asymmetricMassPair(service, at: offset)
         let combined = try await service.combinedMassProperties(of: pair)
         let mixed = try await service.physicalMassProperties(of: pair, densitiesKgM3: [4000, 1000])
@@ -445,9 +425,7 @@ final class PhaseOneTests: XCTestCase {
         try await reject([cube], [])
         try await reject([cube], [1000, 2000])
         try await reject([cube, cube], [1000])
-        for invalid in [0.0, -1, .nan, .infinity, .leastNonzeroMagnitude] {
-            try await reject([cube, cube], [1000, invalid])
-        }
+        for invalid in [0.0, -1, .nan, .infinity, .leastNonzeroMagnitude] { try await reject([cube, cube], [1000, invalid]) }
         // Each 0.512 m³ cube is measurable. The sum can overflow, and so
         // can the shifted inertia even if the mass itself remains finite.
         let high = Double.greatestFiniteMagnitude
@@ -512,8 +490,7 @@ final class PhaseOneTests: XCTestCase {
     }
 
     func testBodyMassPropertiesOfQuarterTurnExtrudedBracket() async throws {
-        let service = geometry
-        let profile = try SketchDraft.rectangle(Point2(3, 2), Point2(23, 12))
+        let service = geometry, profile = try SketchDraft.rectangle(Point2(3, 2), Point2(23, 12))
         let parts = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 4)
         let bracket = try XCTUnwrap(parts.first?.solid)
         let pose = RigidTransform(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(40, 10, 3))
@@ -527,8 +504,7 @@ final class PhaseOneTests: XCTestCase {
     }
 
     func testBodyMassPropertiesRotateTheCentroidalTensorAndIgnoreTranslation() async throws {
-        let stock = try await geometry.box(width: 60, depth: 40, height: 25)
-        let volume = 60_000.0
+        let stock = try await geometry.box(width: 60, depth: 40, height: 25), volume = 60_000.0
         let diagonal = volume / 12 * SIMD3<Double>(40 * 40 + 25 * 25, 60 * 60 + 25 * 25, 60 * 60 + 40 * 40)
         let angle = 0.37, sine = sin(angle), cosine = cos(angle), translation = SIMD3<Double>(72_000, -56_000, 41_000)
         let rotated = try await geometry.transform(stock, by: .init(rotation: SIMD3(0, 0, angle)))
@@ -627,19 +603,15 @@ final class PhaseOneTests: XCTestCase {
         }
         var volume = 0.0, first = 0.0, second = 0.0, polar = 0.0
         for (t, weight) in samples {
-            let z = t * (84 + t * (24 - 16 * t)), dz = weight * (84 + 48 * t * (1 - t))
-            let span = 22 - 48 * t * (1 - t)
-            let outer = span * span, inner = (span - 2) * (span - 2)
-            let breadth = (1 - t) / cos(angle) + t
+            let z = t * (84 + t * (24 - 16 * t)), dz = weight * (84 + 48 * t * (1 - t)), span = 22 - 48 * t * (1 - t)
+            let outer = span * span, inner = (span - 2) * (span - 2), breadth = (1 - t) / cos(angle) + t
             for (fraction, angularWeight) in samples {
                 // Blend a unit-apothem flat and unit arc at matching chord
                 // fractions. By Green's theorem dA = (x dy − y dx) / 2,
                 // and the polar second moment uses (x² + y²) dA / 2.
-                let theta = fraction * angle
-                let x = 1 - t + t * cos(theta), y = breadth * sin(theta)
+                let theta = fraction * angle, x = 1 - t + t * cos(theta), y = breadth * sin(theta)
                 let jacobian = breadth * ((1 - t) * cos(theta) + t)
-                let unit = 12 * angle * angularWeight * jacobian * dz / 2
-                let dv = unit * (outer - inner)
+                let unit = 12 * angle * angularWeight * jacobian * dz / 2, dv = unit * (outer - inner)
                 volume += dv
                 first += z * dv
                 second += z * z * dv
@@ -677,8 +649,7 @@ final class PhaseOneTests: XCTestCase {
             let angle = try Dimensions.angle(text, locale: Locale(identifier: "en_US"))
             let moved = try await geometry.transform(stock, by: RigidTransform(rotation: SIMD3(0, 0, angle)))
             let properties = try await geometry.properties(of: moved)
-            XCTAssertEqual(properties.minimum, minimum, text)
-            XCTAssertEqual(properties.maximum, maximum, text)
+            XCTAssertEqual(properties.minimum, minimum, text); XCTAssertEqual(properties.maximum, maximum, text)
             XCTAssertEqual(properties.volume, 1_000, accuracy: 1e-8, text)
         }
         let composite = RigidTransform(rotation: SIMD3(repeating: .pi / 2), translation: SIMD3(3, -4, 2))
@@ -715,8 +686,7 @@ final class PhaseOneTests: XCTestCase {
         let shallowTools = try await geometry.extrude(toolProfile, frame: frame, start: thickness - 2e-7, distance: thickness)
         let target = try XCTUnwrap(targets.first?.solid), tool = try XCTUnwrap(tools.first?.solid)
         let shallowTool = try XCTUnwrap(shallowTools.first?.solid)
-        XCTAssertGreaterThan(overlap * commonArea, 1e-6)
-        XCTAssertLessThan(2e-7 * commonArea, 1e-6)
+        XCTAssertGreaterThan(overlap * commonArea, 1e-6); XCTAssertLessThan(2e-7 * commonArea, 1e-6)
         for joining in [true, false] {
             let stockVolume = (joining ? 2 : 1) * .pi * thickness
             var retainedFace: String?
@@ -783,8 +753,7 @@ final class PhaseOneTests: XCTestCase {
             try draft.rectangle(Point2(-210, 0), Point2(-200 - clearance, 10))
             do {
                 let solids = try await geometry.revolve(draft, frame: frame, axis: axis.id, angle: 2 * .pi)
-                XCTAssertGreaterThanOrEqual(clearance, 0)
-                XCTAssertEqual(solids.count, 2)
+                XCTAssertGreaterThanOrEqual(clearance, 0); XCTAssertEqual(solids.count, 2)
                 var combinedVolume = 0.0
                 for solid in solids {
                     let properties = try await geometry.properties(of: solid.solid)
@@ -796,10 +765,8 @@ final class PhaseOneTests: XCTestCase {
                 let expected = 10 * .pi * expectedProfileArea
                 XCTAssertEqual(combinedVolume, expected, accuracy: 1e-6)
             } catch let failure as GeometryFailure {
-                XCTAssertLessThan(clearance, 0)
-                XCTAssertEqual(failure.kind, .unsupportedTopology)
-                XCTAssertEqual(failure.fields, [.profile])
-                XCTAssertTrue(failure.message.contains("overlap"))
+                XCTAssertLessThan(clearance, 0); XCTAssertEqual(failure.kind, .unsupportedTopology)
+                XCTAssertEqual(failure.fields, [.profile]); XCTAssertTrue(failure.message.contains("overlap"))
             }
         }
     }
@@ -808,24 +775,24 @@ final class PhaseOneTests: XCTestCase {
         let gap = 0.000004
         let entities = [SketchEntity(.line(Point2(gap, 0), Point2(60 - gap, 0))),
             SketchEntity(.line(Point2(60, 40 - gap), Point2(60, gap))),
-            SketchEntity(.line(Point2(60 - gap, 40), Point2(gap, 40))),
-            SketchEntity(.line(Point2(0, 40 - gap), Point2(0, gap)))
+            SketchEntity(.line(Point2(60 - gap, 40), Point2(gap, 40))), SketchEntity(.line(Point2(0, 40 - gap), Point2(0, gap)))
         ]
         let solids = try await geometry.extrude(SketchDraft(entities: entities), frame: SketchFrame(.xy), distance: 10)
         XCTAssertEqual(solids.count, 1)
-        let solid = try XCTUnwrap(solids.first?.solid)
-        let properties = try await geometry.properties(of: solid)
+        let solid = try XCTUnwrap(solids.first?.solid), properties = try await geometry.properties(of: solid)
         assertSolid(properties, volume: 24_000, volumeAccuracy: 0.01)
     }
 
+}
+
+final class PhaseOnePartBTests: XCTestCase {
     func testRevolveCutMeasuresSmallCircularNotchesAtEitherEndOfStock() async throws {
         let radius = 5.0, thickness = 10.0, stockVolume = 24_000.0, minimumChange = stockVolume * 1e-9
         for cap in [0.000068, 0.000069, 0.0002] {
             let front = radius - cap
             let stock = try await geometry.extrude(try .rectangle(Point2(0, front), Point2(60, front + 40)),
                                                    frame: SketchFrame(.xy), distance: thickness)
-            let body = try XCTUnwrap(stock.first?.solid)
-            let before = try await geometry.properties(of: body)
+            let body = try XCTUnwrap(stock.first?.solid), before = try await geometry.properties(of: body)
             XCTAssertEqual(before.volume, stockVolume, accuracy: 1e-8)
             let angle = acos(1 - cap / radius)
             let expectedRemoval = thickness * radius * radius * (angle - sin(angle) * cos(angle))
@@ -856,8 +823,7 @@ final class PhaseOneTests: XCTestCase {
         var profile = try SketchDraft.rectangle(.zero, Point2(60, 40))
         try profile.positionedCircle(center: Point2(30, 20), radius: 3)
         let bodies = try await geometry.extrude(profile, frame: SketchFrame(.xy), distance: 10)
-        let stock = try XCTUnwrap(bodies.first?.solid)
-        let stockMesh = try await geometry.mesh(for: stock)
+        let stock = try XCTUnwrap(bodies.first?.solid), stockMesh = try await geometry.mesh(for: stock)
         XCTAssertTrue(stockMesh.filletFaceKeys.isEmpty)
         let edge = try stockMesh.edgeKey { $0.allSatisfy { abs($0.y) < 1e-7 && abs($0.z - 10) < 1e-7 } }
         let rounded = try await geometry.fillet(stock, edges: [edge], radius: 1)
@@ -911,14 +877,12 @@ final class PhaseOneTests: XCTestCase {
         let stock = try XCTUnwrap(stockBodies.first?.solid), center = 0.8, radius = 0.3, depth = 4.0
         let tools = try await geometry.extrude(try .circle(center: Point2(center, center), radius: radius, positioned: true),
                                                frame: frame, start: 3, distance: depth)
-        let tool = try XCTUnwrap(tools.first?.solid)
-        let hollow = try await geometry.cut(stock, with: [tool])
+        let tool = try XCTUnwrap(tools.first?.solid), hollow = try await geometry.cut(stock, with: [tool])
         let cavityVolume = .pi * radius * radius * depth
         func cornerEdge(_ solid: Solid) async throws -> String {
             try await geometry.mesh(for: solid).edgeKey { $0.count == 2 && $0.allSatisfy { hypot($0.x, $0.y) < 1e-9 } }
         }
-        let hollowEdge = try await cornerEdge(hollow)
-        let stockEdge = try await cornerEdge(stock)
+        let hollowEdge = try await cornerEdge(hollow), stockEdge = try await cornerEdge(stock)
         for chamfer in [false, true] {
             let tangent = chamfer ? 2 * center - sqrt(2) * radius : (sqrt(2) * center - radius) / (sqrt(2) - 1)
             let factor = chamfer ? 0.5 : 1 - .pi / 4, clearance = tangent - 0.01
@@ -930,8 +894,7 @@ final class PhaseOneTests: XCTestCase {
                 try await expectGeometryFailure("The finish cannot leave an enclosed cavity touching or crossing the exterior.") {
                     _ = try await geometry.fillet(hollow, edges: [hollowEdge], radius: amount, chamfer: chamfer)
                 } verify: { failure in
-                    XCTAssertEqual(failure.kind, .invalidShape)
-                    XCTAssertEqual(failure.fields, [.amount])
+                    XCTAssertEqual(failure.kind, .invalidShape); XCTAssertEqual(failure.fields, [.amount])
                     XCTAssertTrue(failure.message.contains("cavity"), failure.message)
                 }
             }
@@ -939,8 +902,7 @@ final class PhaseOneTests: XCTestCase {
             let opened = try await geometry.cut(finishedStock, with: [tool])
             let openVolume = try await geometry.properties(of: opened).volume
             let finishVolume = 1_000 - 10 * crossing * crossing * factor
-            XCTAssertGreaterThan(openVolume, finishVolume - cavityVolume)
-            XCTAssertLessThan(openVolume, finishVolume)
+            XCTAssertGreaterThan(openVolume, finishVolume - cavityVolume); XCTAssertLessThan(openVolume, finishVolume)
             let clearsCavity = try await geometry.fillet(hollow, edges: [hollowEdge], radius: 6, chamfer: chamfer)
             let finalVolume = try await geometry.properties(of: clearsCavity).volume
             XCTAssertEqual(finalVolume, 1_000 - 360 * factor, accuracy: 1e-8)
@@ -950,22 +912,18 @@ final class PhaseOneTests: XCTestCase {
     func testFilletAndChamferRequireEveryTangentEdgeInTheContour() async throws {
         let corners = [Point2(0, 0), Point2(20, 0), Point2(40, 0), Point2(60, 0), Point2(60, 40), Point2(30, 40), Point2(0, 40)]
         let bodies = try await geometry.extrude(.polygon(corners), frame: SketchFrame(.xy), distance: 10)
-        let stock = try XCTUnwrap(bodies.first?.solid)
-        let before = try await geometry.properties(of: stock)
-        let mesh = try await geometry.mesh(for: stock)
-        let original = try await geometry.encodeBRep(stock)
+        let stock = try XCTUnwrap(bodies.first?.solid), before = try await geometry.properties(of: stock)
+        let mesh = try await geometry.mesh(for: stock), original = try await geometry.encodeBRep(stock)
         func topEdges(atY y: Double) -> [String] { mesh.edgeKeys { $0.allSatisfy { abs($0.y - y) < 1e-7 && abs($0.z - 10) < 1e-7 } } }
         let chain = topEdges(atY: 0), opposite = topEdges(atY: 40)
-        XCTAssertEqual(chain.count, 3)
-        XCTAssertEqual(opposite.count, 2)
+        XCTAssertEqual(chain.count, 3); XCTAssertEqual(opposite.count, 2)
         let first = try XCTUnwrap(chain.first), oppositeSeed = try XCTUnwrap(opposite.first)
         let independent = try mesh.edgeKey { $0.allSatisfy { abs($0.x) < 1e-7 && abs($0.z - 10) < 1e-7 } }
         for chamfer in [false, true] {
             try await expectGeometryFailure("Finishing an incomplete tangent contour should fail.") {
                 _ = try await geometry.fillet(stock, edges: [independent, first, oppositeSeed], radius: 1, chamfer: chamfer)
             } verify: { failure in
-                XCTAssertEqual(failure.kind, .unsupportedTopology)
-                XCTAssertEqual(failure.fields, [.edges])
+                XCTAssertEqual(failure.kind, .unsupportedTopology); XCTAssertEqual(failure.fields, [.edges])
                 XCTAssertEqual(failure.inputIndex, 1)
                 XCTAssertEqual(failure.message, "Select all tangent edges in this contour.")
                 XCTAssertEqual(Set(failure.missingTangentEdges), Set(chain.dropFirst() + opposite.dropFirst()))
@@ -1041,8 +999,7 @@ final class PhaseOneTests: XCTestCase {
             document.addMissingTangentEdges()
             XCTAssertEqual(document.command?.edges, [first, opposite])
             await document.previewCommand { $0.edges = [second, opposite] }
-            XCTAssertFalse(document.canApplyPreview)
-            XCTAssertEqual(document.command?.edges, [second, opposite])
+            XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.command?.edges, [second, opposite])
             XCTAssertEqual(document.inputIssue?.missingTangentEdges, [first])
             XCTAssertEqual(document.missingTangentEdgeCount, 1)
             let revision = document.part.package.manifest.revision
@@ -1070,8 +1027,7 @@ final class PhaseOneTests: XCTestCase {
         let draft = SketchDraft(entities: [first, second, gauge], constraints: [radius,
             SketchConstraint(.fixPoint, [SketchRef(first.id, .center)], .point(.zero)),
             SketchConstraint(.radius, [gaugeRef], .scalar(4)),
-            SketchConstraint(.equalRadius, [secondRef, gaugeRef]),
-            SketchConstraint(.tangentInside, [firstRef, secondRef])
+            SketchConstraint(.equalRadius, [secondRef, gaugeRef]), SketchConstraint(.tangentInside, [firstRef, secondRef])
         ])
         let initial = try solver.solve(draft)
         XCTAssertTrue(initial.status.accepted)
@@ -1102,8 +1058,7 @@ final class PhaseOneTests: XCTestCase {
         document.editSketch { $0.constraints.append(incompatible) }
         try await waitUntil { document.rejectedSketchEdit?.constraints.contains(incompatible.id) == true }
         XCTAssertEqual(document.sketch?.draft, flipped)
-        XCTAssertEqual(document.rejectedSketchEdit?.constraints, [incompatible.id])
-        XCTAssertFalse(document.dirty)
+        XCTAssertEqual(document.rejectedSketchEdit?.constraints, [incompatible.id]); XCTAssertFalse(document.dirty)
         await document.finishSketchAndWait()
         let finished = try XCTUnwrap(document.part.sketches[session.id]?.solution.sketch)
         let solids = try await geometry.extrude(finished, frame: SketchFrame(.xy), distance: 2)
@@ -1115,15 +1070,11 @@ final class PhaseOneTests: XCTestCase {
     }
 
     func testMagnifiedSectionKeepsPinProfileWithinHalfAPixel() async throws {
-        let service = geometry
-        let sketch = try SketchDraft.circle(center: .zero, radius: 2, positioned: true)
+        let service = geometry, sketch = try SketchDraft.circle(center: .zero, radius: 2, positioned: true)
         let pins = try await service.extrude(sketch, frame: SketchFrame(.xy), distance: 4)
-        let pin = try XCTUnwrap(pins.first?.solid)
-        let origin = SIMD3<Double>(0, 0, 2), normal = SIMD3<Double>(0, 0, 1)
-        let normalCut = try await service.section(of: pin, origin: origin, normal: normal)
-        let width = 0.75
-        let zoomed = try await service.section(of: pin, origin: origin, normal: normal,
-                                               displayDeflection: width / 2048)
+        let pin = try XCTUnwrap(pins.first?.solid), origin = SIMD3<Double>(0, 0, 2), normal = SIMD3<Double>(0, 0, 1)
+        let normalCut = try await service.section(of: pin, origin: origin, normal: normal), width = 0.75
+        let zoomed = try await service.section(of: pin, origin: origin, normal: normal, displayDeflection: width / 2048)
         let detail = try XCTUnwrap(zoomed)
         XCTAssertEqual(detail.area, try XCTUnwrap(normalCut).area, accuracy: 1e-10)
         XCTAssertEqual(try XCTUnwrap(detail.perimeter), try XCTUnwrap(normalCut?.perimeter), accuracy: 1e-10)
@@ -1146,12 +1097,9 @@ final class PhaseOneTests: XCTestCase {
         let slice = try await geometry.section(of: solid, origin: SIMD3(0, 0, 4), normal: SIMD3(0, 0, 1))
         let section = try XCTUnwrap(slice)
         XCTAssertEqual(section.area, 2_400 - 25 * .pi, accuracy: 1e-6)
-        let moments = try XCTUnwrap(section.moments)
-        let removedArea = 25 * Double.pi
-        let reducedArea = 2400 * removedArea / section.area
-        let ix = 320_000 - 625 * Double.pi / 4 - reducedArea * 64
-        let iy = 720_000 - 625 * Double.pi / 4 - reducedArea * 225
-        let gap = hypot(ix - iy, 2 * reducedArea * 120)
+        let moments = try XCTUnwrap(section.moments), removedArea = 25 * Double.pi
+        let reducedArea = 2400 * removedArea / section.area, ix = 320_000 - 625 * Double.pi / 4 - reducedArea * 64
+        let iy = 720_000 - 625 * Double.pi / 4 - reducedArea * 225, gap = hypot(ix - iy, 2 * reducedArea * 120)
         XCTAssertEqual(moments.polar, ix + iy, accuracy: 1e-5)
         XCTAssertEqual(moments.minimum, (ix + iy - gap) / 2, accuracy: 1e-5)
         XCTAssertEqual(moments.maximum, (ix + iy + gap) / 2, accuracy: 1e-5)
@@ -1168,8 +1116,7 @@ final class PhaseOneTests: XCTestCase {
     }
 
     func testRectangularPocketWitnessUsesNativeFloorEdgesEntryAndOcclusion() async throws {
-        let service = geometry
-        let stock = try await service.box(width: 40, depth: 30, height: 12)
+        let service = geometry, stock = try await service.box(width: 40, depth: 30, height: 12)
         let profile = try SketchDraft.rectangle(Point2(9, 8), Point2(22, 18))
         let cutter = try await service.extrude(profile, frame: SketchFrame(.xy), start: 7, distance: 8)
         let open = try await service.cut(stock, with: cutter.map(\.solid))
@@ -1179,8 +1126,7 @@ final class PhaseOneTests: XCTestCase {
         func inspect(_ solid: Solid) async throws -> GeometryService.RectangularPocketWitness? {
             try await service.rectangularPocketWitness(of: solid, entryCorners: entry, floorCorners: floor)
         }
-        let original = try await inspect(open)
-        let witness = try XCTUnwrap(original)
+        let original = try await inspect(open), witness = try XCTUnwrap(original)
         XCTAssertTrue(witness.hasIntactEntry)
         assertDistance(witness.entryCenter, SIMD3(15.5, 13, 12), accuracy: 1e-8)
         assertDistance(witness.floorCenter, SIMD3(15.5, 13, 7), accuracy: 1e-8)
@@ -1199,8 +1145,7 @@ final class PhaseOneTests: XCTestCase {
             let tool = try await service.holeTool(parameters, frame: frame, length: 2, id: CADID())
             return try await service.cut(solid, with: [tool])
         }
-        let notched = try await inspect(drill(open, from: SIMD3(9, 13, 12)))
-        let notchedFloor = try XCTUnwrap(notched)
+        let notched = try await inspect(drill(open, from: SIMD3(9, 13, 12))), notchedFloor = try XCTUnwrap(notched)
         XCTAssertFalse(notchedFloor.hasIntactEntry, "The original mouth wire now crosses the shallow Hole.")
         XCTAssertTrue(notchedFloor.floorEdges.allSatisfy(\.isVisibleEndOn))
         let damaged = try await inspect(drill(open, from: SIMD3(15.5, 13, 7)))
@@ -1208,8 +1153,7 @@ final class PhaseOneTests: XCTestCase {
 
         let plate = try await service.box(width: 40, depth: 30, height: 2)
         let lid = try await service.transform(plate, by: .init(translation: SIMD3(0, 0, 11)))
-        let covered = try await service.cut(open, with: [lid], joining: true)
-        let evidence = try await inspect(covered)
+        let covered = try await service.cut(open, with: [lid], joining: true), evidence = try await inspect(covered)
         let hidden = try XCTUnwrap(evidence)
         XCTAssertFalse(hidden.hasIntactEntry)
         XCTAssertTrue(hidden.floorEdges.allSatisfy { !$0.isVisibleEndOn })
@@ -1220,22 +1164,19 @@ final class PhaseOneTests: XCTestCase {
         let movedFloor = floor.reversed().map { rotation.act($0) + offset }
         let movedWitness = try await service.rectangularPocketWitness(of: moved, entryCorners: movedEntry, floorCorners: movedFloor)
         let movedSide = try XCTUnwrap(movedWitness?.floorEdges.first)
-        XCTAssertTrue(movedWitness?.hasIntactEntry == true)
-        XCTAssertTrue(movedSide.isVisibleEndOn)
+        XCTAssertTrue(movedWitness?.hasIntactEntry == true); XCTAssertTrue(movedSide.isVisibleEndOn)
         assertDistance(movedSide.start, movedFloor[0], accuracy: 1e-7)
         assertDistance(movedSide.end, movedFloor[1], accuracy: 1e-7)
     }
 
     func testSectionDistinguishesCounterboreStepsCloserThanBooleanTolerance() async throws {
-        let service = geometry
-        let stock = try await service.box(width: 60, depth: 40, height: 8)
+        let service = geometry, stock = try await service.box(width: 60, depth: 40, height: 8)
         let frame = SketchFrame(origin: SIMD3(15, 20, 8), xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
         let grid = try CutPattern.rectangular(.init(columns: 2, rows: 1, columnSpacing: 30, rowSpacing: 0))
         let hole = try HoleParameters(frame: frame, center: .zero, diameter: 4, depth: .throughAll,
                                       entrance: .counterbore(diameter: 8, depth: 2), pattern: grid)
         let tool = try await service.holeTool(hole, frame: frame, length: 9, id: CADID())
-        let cut = try await service.cut(stock, with: [tool], pattern: grid, frame: frame)
-        let rise = 92_000.0
+        let cut = try await service.cut(stock, with: [tool], pattern: grid, frame: frame), rise = 92_000.0
         let moved = try await service.transform(cut, by: .init(rotation: SIMD3(0, 0, 0.37), translation: SIMD3(90_000, 91_000, rise)))
         let step = try temporaryFolder().appendingPathComponent("Stepped Plate.step")
         try await service.writeSTEP(moved, to: step)
@@ -1245,8 +1186,7 @@ final class PhaseOneTests: XCTestCase {
         let reopened = try await service.decodeBRep(payload, requiringSingleSolid: true)
         let shaftArea = 2_400 - 8 * Double.pi, seatArea = 2_400 - 32 * Double.pi, epsilon = 1e-8
         for (body, base) in [(cut, 0.0), (moved, rise), (reopened, rise)] {
-            let before = try await service.encodeBRep(body)
-            let bounds = try await service.properties(of: body)
+            let before = try await service.encodeBRep(body), bounds = try await service.properties(of: body)
             XCTAssertEqual(bounds.maximum.z, base + 8, accuracy: 1e-10)
             for direction in [1.0, -1.0] {
                 let normal = SIMD3(0, 0, direction)
@@ -1255,8 +1195,7 @@ final class PhaseOneTests: XCTestCase {
                     let slice = try await service.section(of: body, origin: SIMD3(0, 0, offset), normal: normal)
                     let section = try XCTUnwrap(slice)
                     XCTAssertEqual(section.area, expected, accuracy: 1e-6)
-                    XCTAssertFalse(section.mesh.indices.isEmpty)
-                    XCTAssertTrue(section.mesh.faceReferences.isEmpty)
+                    XCTAssertFalse(section.mesh.indices.isEmpty); XCTAssertTrue(section.mesh.faceReferences.isEmpty)
                     for vertex in section.mesh.vertices {
                         XCTAssertEqual(section.mesh.worldPoint(vertex.position).z, offset, accuracy: 1e-11)
                     }
@@ -1270,8 +1209,7 @@ final class PhaseOneTests: XCTestCase {
     }
 
     func testAnalyticSectionsDistinguishCloseBoundariesWithoutMovingThePlane() async throws {
-        let service = geometry
-        let box = try await service.box(width: 60, depth: 40, height: 8)
+        let service = geometry, box = try await service.box(width: 60, depth: 40, height: 8)
         let zNormal = SIMD3<Double>(0, 0, 1)
         for height in [-1e-8, 8 + 1e-8] {
             let outside = try await service.section(of: box, origin: SIMD3(0, 0, height), normal: zNormal)
@@ -1317,8 +1255,7 @@ final class PhaseOneTests: XCTestCase {
         let moved = try await service.transform(tube, by: .init(rotation: SIMD3(roll, 0, 0), translation: shift))
         let cuts: [Double] = [0, 3 - 1e-7, 3, 3 + 1e-7, 5 - 1e-7, 5 - 5e-8], unitX = SIMD3<Double>(1, 0, 0)
         for (body, center, angle) in [(tube, .zero, 0.0), (moved, shift, roll)] {
-            let before = try await service.encodeBRep(body)
-            let transverse = SIMD3(0, cos(angle), sin(angle))
+            let before = try await service.encodeBRep(body), transverse = SIMD3(0, cos(angle), sin(angle))
             for sign in [-1.0, 1.0] {
                 let normal = sign * unitX
                 for cut in cuts {
@@ -1337,12 +1274,9 @@ final class PhaseOneTests: XCTestCase {
                     XCTAssertEqual(try XCTUnwrap(section.perimeter), boundary, accuracy: 1e-10)
                     let mid = SIMD3(x, center.y - 4 * sin(angle), center.z + 4 * cos(angle))
                     XCTAssertLessThan(simd_distance(section.centroid, mid), 1e-9)
-                    XCTAssertEqual(mesh.planarFaceKeys.count, pieces)
-                    XCTAssertEqual(mesh.indices.count, 6 * pieces)
-                    XCTAssertEqual(mesh.edges.count, 4 * pieces)
-                    XCTAssertEqual(mesh.edgePoints.count, 8 * pieces)
-                    XCTAssertTrue(mesh.faceReferences.isEmpty)
-                    XCTAssertTrue(mesh.edgeReferences.isEmpty)
+                    XCTAssertEqual(mesh.planarFaceKeys.count, pieces); XCTAssertEqual(mesh.indices.count, 6 * pieces)
+                    XCTAssertEqual(mesh.edges.count, 4 * pieces); XCTAssertEqual(mesh.edgePoints.count, 8 * pieces)
+                    XCTAssertTrue(mesh.faceReferences.isEmpty); XCTAssertTrue(mesh.edgeReferences.isEmpty)
                     for point in mesh.vertices.map(\.position) + mesh.edgePoints { XCTAssertEqual(mesh.worldPoint(point).x, x) }
                     var triangleArea = 0.0
                     for first in stride(from: 0, to: mesh.indices.count, by: 3) {
@@ -1386,16 +1320,13 @@ final class PhaseOneTests: XCTestCase {
     }
 
     func testSectionMomentsKeepPrincipalValuesOnRotatedAndObliqueCuts() async throws {
-        let box = try await geometry.box(width: 20, depth: 10, height: 40)
-        let angle = 0.32
+        let box = try await geometry.box(width: 20, depth: 10, height: 40), angle = 0.32
         let rotated = try await geometry.transform(box, by: .init(rotation: SIMD3(0, angle, 0.73)))
         let horizontal = try await geometry.section(of: rotated, origin: SIMD3(0, 0, 12), normal: SIMD3(0, 0, 1))
         let oblique = try await geometry.section(of: box, origin: SIMD3(0, 0, 12), normal: SIMD3(-sin(angle), 0, cos(angle)))
-        let width = 20 / cos(angle)
-        let expected = [SIMD3(cos(0.73), sin(0.73), 0), SIMD3(cos(angle), 0, sin(angle))]
+        let width = 20 / cos(angle), expected = [SIMD3(cos(0.73), sin(0.73), 0), SIMD3(cos(angle), 0, sin(angle))]
         for (cut, direction) in zip([horizontal, oblique], expected) {
-            let moments = try XCTUnwrap(cut?.moments)
-            let axes = try XCTUnwrap(moments.principalAxes)
+            let moments = try XCTUnwrap(cut?.moments), axes = try XCTUnwrap(moments.principalAxes)
             XCTAssertEqual(abs(simd_dot(axes.minimum, direction)), 1, accuracy: 1e-9)
             XCTAssertEqual(simd_dot(axes.minimum, axes.maximum), 0, accuracy: 1e-9)
             let normal = simd_cross(moments.u, moments.v)
@@ -1407,14 +1338,12 @@ final class PhaseOneTests: XCTestCase {
     }
 
     func testTiltedBoxSectionKeepsTinyEdgeAndCornerCaps() async throws {
-        let service = geometry
-        let box = try await service.box(width: 60, depth: 40, height: 8)
+        let service = geometry, box = try await service.box(width: 60, depth: 40, height: 8)
         let pitch = 0.15
         for translation in [SIMD3<Double>.zero, SIMD3(90_000, 90_000, 90_000)] {
             for roll in [0.0, 0.21] {
                 let solid = try await service.transform(box, by: .init(rotation: SIMD3(roll, pitch, 0.37), translation: translation))
-                let original = try await service.encodeBRep(solid)
-                let bounds = try await service.properties(of: solid)
+                let original = try await service.encodeBRep(solid), bounds = try await service.properties(of: solid)
                 let top = bounds.maximum.z, vertexCount = roll == 0 ? 4 : 3
                 for sign in [-1.0, 1.0] {
                     let normal = SIMD3(0, 0, sign)
@@ -1431,9 +1360,7 @@ final class PhaseOneTests: XCTestCase {
                         let clipped = try await service.section(of: solid, origin: SIMD3(0, 0, offset), normal: normal)
                         let section = try XCTUnwrap(clipped), mesh = section.mesh
                         XCTAssertEqual(section.area, expected, accuracy: expected * 1e-7)
-                        if roll == 0 {
-                            XCTAssertEqual(try XCTUnwrap(section.perimeter), 80 + expected / 20, accuracy: 1e-8)
-                        }
+                        if roll == 0 { XCTAssertEqual(try XCTUnwrap(section.perimeter), 80 + expected / 20, accuracy: 1e-8) }
                         let vertices = mesh.vertices.map { mesh.worldPoint($0.position) }
                         // These sections are triangles or rectangles, so vertex means give independent centroids.
                         let mean = vertices.reduce(SIMD3<Double>.zero, +) / Double(vertexCount)
@@ -1471,8 +1398,7 @@ final class PhaseOneTests: XCTestCase {
             let result = try await service.revolve(profile, frame: frame, axis: axis.id, angle: 2 * .pi)
             return try XCTUnwrap(result.first?.solid)
         }
-        let radius = 25.0
-        let full = try await sphere(radius: radius)
+        let radius = 25.0, full = try await sphere(radius: radius)
         let shift = SIMD3<Double>(90_000, 91_000, 92_000)
         let remote = try await service.transform(full, by: .init(rotation: SIMD3(0.52, 0.63, 0.73), translation: shift))
         for (body, centerZ) in [(full, 0.0), (remote, shift.z)] {
@@ -1491,8 +1417,7 @@ final class PhaseOneTests: XCTestCase {
                     let mid = centerZ == 0 ? SIMD3(0, 0, offset) : SIMD3(shift.x, shift.y, offset)
                     XCTAssertLessThan(simd_distance(section.centroid, mid), 1e-9)
                     XCTAssertEqual(try XCTUnwrap(section.perimeter), 2 * .pi * sqrt(squareRadius), accuracy: 1e-11)
-                    XCTAssertFalse(section.mesh.indices.isEmpty)
-                    XCTAssertEqual(section.mesh.edges.count, 1)
+                    XCTAssertFalse(section.mesh.indices.isEmpty); XCTAssertEqual(section.mesh.edges.count, 1)
                     let rim = try XCTUnwrap(section.mesh.circularEdges.first)
                     XCTAssertEqual(rim.radius, sqrt(squareRadius), accuracy: 1e-12)
                     XCTAssertFalse(section.mesh.edgePoints.isEmpty)
@@ -1510,8 +1435,7 @@ final class PhaseOneTests: XCTestCase {
             let after = try await service.encodeBRep(body)
             XCTAssertEqual(after, before)
         }
-        let interior = try await sphere(radius: 10)
-        let hollow = try await service.cut(full, with: [interior])
+        let interior = try await sphere(radius: 10), hollow = try await service.cut(full, with: [interior])
         let normal = SIMD3<Double>(0, 0, 1)
         let hollowSlice = try await service.section(of: hollow, origin: .zero, normal: normal)
         let annulus = try XCTUnwrap(hollowSlice)
@@ -1537,8 +1461,7 @@ final class PhaseOneTests: XCTestCase {
                 let surface = try await service.section(of: body, origin: origin, normal: normal)
                 let section = try XCTUnwrap(surface)
                 XCTAssertEqual(section.area, .pi * (1 - height * height), accuracy: tolerance)
-                XCTAssertFalse(section.mesh.indices.isEmpty)
-                XCTAssertTrue(section.mesh.faceReferences.isEmpty)
+                XCTAssertFalse(section.mesh.indices.isEmpty); XCTAssertTrue(section.mesh.faceReferences.isEmpty)
                 XCTAssertTrue(section.mesh.vertices.allSatisfy { abs(section.mesh.worldPoint($0.position).z - origin.z) < 1e-8 })
             }
             let tangent = try await service.section(of: body, origin: SIMD3(0, 0, centerZ + 1), normal: normal)
@@ -1580,20 +1503,16 @@ final class PhaseOneTests: XCTestCase {
     }
 
     @MainActor func testCloseUpDisplayMeshReducesPackedRimSagAndKeepsPersistentFacePicks() async throws {
-        let service = geometry
-        let outerRadius = 32.0, boreRadius = 4.0, thickness = 8.0
+        let service = geometry, outerRadius = 32.0, boreRadius = 4.0, thickness = 8.0
         let profile = SketchDraft(entities: [
-            SketchEntity(.circle(center: .zero, radius: outerRadius)),
-            SketchEntity(.circle(center: .zero, radius: boreRadius))
+            SketchEntity(.circle(center: .zero, radius: outerRadius)), SketchEntity(.circle(center: .zero, radius: boreRadius))
         ])
         let results = try await service.extrude(profile, frame: SketchFrame(.xy), distance: thickness)
         XCTAssertEqual(results.count, 1)
-        let solid = try XCTUnwrap(results.first?.solid)
-        let original = try await service.scene(for: solid)
+        let solid = try XCTUnwrap(results.first?.solid), original = try await service.scene(for: solid)
         let closeUp = try await service.refinedDisplayMesh(for: solid, linear: 0.00625, angular: 0.075,
                                                           maximumTriangleCount: 50_000)
-        let mesh = try XCTUnwrap(closeUp)
-        let coarseMesh = original.mesh
+        let mesh = try XCTUnwrap(closeUp), coarseMesh = original.mesh
         XCTAssertGreaterThan(mesh.indices.count, coarseMesh.indices.count)
         XCTAssertEqual(mesh.faceReferences, coarseMesh.faceReferences)
         XCTAssertEqual(mesh.edgeReferences, coarseMesh.edgeReferences)
@@ -1611,8 +1530,7 @@ final class PhaseOneTests: XCTestCase {
             XCTAssertGreaterThan(edge.displayIndices.count, 2)
             var maximum: (Double, SIMD3<Double>)?
             mesh.forEachDisplaySegment(of: edge) { a, b in
-                let midpoint = (a + b) / 2
-                let sag = rim.radius - simd_distance(midpoint, rim.center)
+                let midpoint = (a + b) / 2, sag = rim.radius - simd_distance(midpoint, rim.center)
                 if sag > (maximum?.0 ?? 0) { maximum = (sag, midpoint) }
             }
             return try XCTUnwrap(maximum)
@@ -1673,40 +1591,34 @@ final class PhaseOneTests: XCTestCase {
         guard case .solid(let originalHit)? = pick(original, cursor: insideCursor) else {
             return XCTFail("Expected the same top face inside the default silhouette.")
         }
-        XCTAssertEqual(hit.version, version)
-        XCTAssertEqual(hit.key, originalHit.key)
+        XCTAssertEqual(hit.version, version); XCTAssertEqual(hit.key, originalHit.key)
         XCTAssertEqual(try XCTUnwrap(hit.location).z, thickness, accuracy: 1e-7)
     }
 
     @MainActor func testBlueprintDiameterLeaderUsesTheRefinedCylindricalSilhouette() async throws {
-        let radius = 32.0, thickness = 8.0
-        let history = makeHistory()
+        let radius = 32.0, thickness = 8.0, history = makeHistory()
         let sketch = try await add(Feature.sketch(.circle(center: .zero, radius: radius)), to: history)
         let (body, _) = try await addBody(.extrude(.init(distance: thickness)), inputs: [.profile(sketch.id)], to: history)
         let coarse = body.scene.mesh
         let refined = try await geometry.refinedDisplayMesh(for: body.scene.solid, linear: 0.00625, angular: 0.075,
                                                             maximumTriangleCount: 50_000)
-        let detail = try XCTUnwrap(refined)
-        let displayed = body.usingDisplayMesh(in: [coarse.id: detail])
+        let detail = try XCTUnwrap(refined), displayed = body.usingDisplayMesh(in: [coarse.id: detail])
         let face = try XCTUnwrap(coarse.cylindricalFaceKeys.first)
         let faceKey = try XCTUnwrap(coarse.faceReferences[face])
         XCTAssertEqual(detail.faceReferences[face], faceKey)
         let selection = SceneDocument.Pick(kind: .face, version: body.version, key: faceKey)
         let source = try XCTUnwrap(BlueprintDiameterSelection(pick: selection, body: body))
-        let measured = await source.callout(using: geometry)
-        let callout = try XCTUnwrap(measured)
+        let measured = await source.callout(using: geometry), callout = try XCTUnwrap(measured)
         XCTAssertEqual(callout.diameter, 2 * radius, accuracy: 1e-8)
 
         let rim = try XCTUnwrap(coarse.circularEdges.first { abs(coarse.worldPoint($0.center).z - thickness) < 1e-8 })
         let edge = try XCTUnwrap(coarse.edges.first { $0.key == rim.key })
         var furthestInset: (distance: Double, midpoint: SIMD3<Double>)?
         coarse.forEachDisplaySegment(of: edge) { a, b in
-            let midpoint = (a + b) / 2 - rim.center
-            let inset = radius - simd_length(midpoint)
+            let midpoint = (a + b) / 2 - rim.center, inset = radius - simd_length(midpoint)
             if inset > (furthestInset?.distance ?? 0) { furthestInset = (inset, midpoint) }
         }
-        let radial = simd_normalize(try XCTUnwrap(furthestInset).midpoint)
-        let tangent = SIMD3(-radial.y, radial.x, 0)
+        let radial = simd_normalize(try XCTUnwrap(furthestInset).midpoint), tangent = SIMD3(-radial.y, radial.x, 0)
         let coarseLimit = try XCTUnwrap(coarse.vertices.map { simd_dot(coarse.worldPoint($0.position), radial) }.max())
         var focus: SIMD3<Double>?
         var protrusion = 0.0
@@ -1739,19 +1651,16 @@ final class PhaseOneTests: XCTestCase {
             XCTAssertEqual(projection.pick(at: center, kind: .face, in: [displayed])?.key, faceKey)
             let anchor = try XCTUnwrap(callout.visiblePoint(in: projection, on: body.version, bodies: [displayed]))
             let hit = try XCTUnwrap(projection.pick(at: anchor, kind: .face, in: [displayed]))
-            XCTAssertEqual(hit.version, body.version)
-            XCTAssertEqual(hit.key, faceKey)
+            XCTAssertEqual(hit.version, body.version); XCTAssertEqual(hit.key, faceKey)
             XCTAssertEqual(projection.pick(at: anchor, kind: .face, in: [displayed, cover])?.version, cover.version)
             XCTAssertNil(callout.visiblePoint(in: projection, on: body.version, bodies: [displayed, cover]))
         }
     }
 
     func testCloseUpDisplayMeshHonorsTriangleBudgetAndPreservesDefaultMesh() async throws {
-        let service = geometry
-        let profile = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 8))])
+        let service = geometry, profile = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 8))])
         let outputs = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 12)
-        let solid = try XCTUnwrap(outputs.first?.solid)
-        let originalBRep = try await service.encodeBRep(solid)
+        let solid = try XCTUnwrap(outputs.first?.solid), originalBRep = try await service.encodeBRep(solid)
         let originalMesh = try await service.mesh(for: solid)
         let detailed = try await service.refinedDisplayMesh(for: solid, linear: 0.00625, angular: 0.075,
                                                             maximumTriangleCount: 50_000)
@@ -1858,8 +1767,7 @@ final class PhaseOneTests: XCTestCase {
         await export.value
         XCTAssertNil(original.error)
         let stepText = try String(contentsOf: step, encoding: .utf8)
-        XCTAssertTrue(stepText.hasPrefix("ISO-10303-21"))
-        XCTAssertTrue(stepText.contains("AP242"))
+        XCTAssertTrue(stepText.hasPrefix("ISO-10303-21")); XCTAssertTrue(stepText.contains("AP242"))
         await imported.openSTEP(step).value
         XCTAssertNil(imported.error)
         let reopened = try XCTUnwrap(imported.entry?.scene)
@@ -1870,8 +1778,7 @@ final class PhaseOneTests: XCTestCase {
 
     @MainActor func testSTEPReportsUntransferredSolidItemsInEachPlacedPart() async throws {
         let directory = try temporaryFolder()
-        let original = try String(contentsOf: fixtures.appendingPathComponent("Exchange/solid-and-surface.step"),
-                                  encoding: .utf8)
+        let original = try String(contentsOf: fixtures.appendingPathComponent("Exchange/solid-and-surface.step"), encoding: .utf8)
         let openSurface = try XCTUnwrap(original.range(of: "#351 = SHAPE_DEFINITION_REPRESENTATION"))
         // Keep one product with both a valid solid and a named solid whose outer shell is missing.
         let representation = original[..<openSurface.lowerBound].replacingOccurrences(of: "(#11,#15),#345",
@@ -1884,8 +1791,7 @@ final class PhaseOneTests: XCTestCase {
         let before = document.part.package.manifest
         for accept in [false, true] {
             await document.openSTEP(source).value
-            XCTAssertNil(document.error)
-            XCTAssertEqual(document.validImportCount, 1)
+            XCTAssertNil(document.error); XCTAssertEqual(document.validImportCount, 1)
             XCTAssertEqual(document.importIssues, ["Plate / Broken Stud (unresolved geometry)"])
             XCTAssertEqual(document.part.package.manifest, before)
             document.resolveImport(accept: accept)
@@ -1931,12 +1837,10 @@ final class PhaseOneTests: XCTestCase {
         let originalDate = Date(timeIntervalSince1970: 1_000_000_000)
         try FileManager.default.setAttributes([.modificationDate: originalDate], ofItemAtPath: source.path)
         let fileNumber = try FileManager.default.attributesOfItem(atPath: source.path)[.systemFileNumber] as? NSNumber
-        XCTAssertNotNil(fileNumber)
-        XCTAssertEqual(try GeometryService.readBoundedSTEP(source), original)
+        XCTAssertNotNil(fileNumber); XCTAssertEqual(try GeometryService.readBoundedSTEP(source), original)
 
         XCTAssertThrowsError(try GeometryService.readBoundedSTEP(source) { handle, count in
-            let bytes = try handle.read(upToCount: count)
-            let writer = try FileHandle(forWritingTo: source)
+            let bytes = try handle.read(upToCount: count), writer = try FileHandle(forWritingTo: source)
             defer { try? writer.close() }
             try writer.write(contentsOf: edited)
             try FileManager.default.setAttributes([.modificationDate: originalDate.addingTimeInterval(10)],
@@ -1950,6 +1854,9 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: source.path)[.systemFileNumber] as? NSNumber, fileNumber)
     }
 
+}
+
+final class PhaseOnePartCTests: XCTestCase {
     func testSTEPReaderRejectsReplacedOrRemovedSources() throws {
         let directory = try temporaryFolder()
         let original = Data("ISO-10303-21; REMAINS".utf8)
@@ -1989,8 +1896,7 @@ final class PhaseOneTests: XCTestCase {
         let source = try temporaryFolder().appendingPathComponent("Coordinated.step")
         let fixture = fixtures.appendingPathComponent("Exchange/inch-plate.step")
         try FileManager.default.copyItem(at: fixture, to: source)
-        let service = geometry
-        let requested = expectation(description: "STEP import requested coordinated access")
+        let service = geometry, requested = expectation(description: "STEP import requested coordinated access")
         let completed = expectation(description: "STEP import canceled while access is pending")
         let relinquished = expectation(description: "Presenter relinquished the source")
         let proceed = DispatchSemaphore(value: 0)
@@ -2001,10 +1907,7 @@ final class PhaseOneTests: XCTestCase {
             relinquished.fulfill()
         }
         NSFileCoordinator.addFilePresenter(presenter)
-        defer {
-            proceed.signal()
-            NSFileCoordinator.removeFilePresenter(presenter)
-        }
+        defer { proceed.signal(); NSFileCoordinator.removeFilePresenter(presenter) }
 
         let importing = Task {
             defer { completed.fulfill() }
@@ -2026,8 +1929,7 @@ final class PhaseOneTests: XCTestCase {
     }
 
     func testSTEPExportCanCancelBeforeTheDestinationPresenterReleasesTheFile() async throws {
-        let directory = try temporaryFolder()
-        let destination = directory.appendingPathComponent("Coordinated.step")
+        let directory = try temporaryFolder(), destination = directory.appendingPathComponent("Coordinated.step")
         let original = Data("previous export".utf8)
         try original.write(to: destination)
         let requested = expectation(description: "STEP export requested coordinated replacement")
@@ -2041,10 +1943,7 @@ final class PhaseOneTests: XCTestCase {
             relinquished.fulfill()
         }
         NSFileCoordinator.addFilePresenter(presenter)
-        defer {
-            proceed.signal()
-            NSFileCoordinator.removeFilePresenter(presenter)
-        }
+        defer { proceed.signal(); NSFileCoordinator.removeFilePresenter(presenter) }
 
         let exporting = Task {
             defer { completed.fulfill() }
@@ -2131,8 +2030,7 @@ final class PhaseOneTests: XCTestCase {
         let file = try temporaryFolder().appendingPathComponent("Modeled Internal Thread.step")
         try await geometry.writeSTEP(through, to: file)
         let imported = try await geometry.importSTEP(file)
-        XCTAssertTrue(imported.skipped.isEmpty)
-        XCTAssertEqual(imported.solids.count, 1)
+        XCTAssertTrue(imported.skipped.isEmpty); XCTAssertEqual(imported.solids.count, 1)
         let exchanged = try await geometry.decodeBRep(try XCTUnwrap(imported.solids.first?.payload), requiringSingleSolid: true)
         let exchangedProperties = try await geometry.properties(of: exchanged)
         XCTAssertEqual(exchangedProperties.volume, throughProperties.volume, accuracy: 0.02)
@@ -2161,8 +2059,7 @@ final class PhaseOneTests: XCTestCase {
         let file = directory.appendingPathComponent("Boundary Bracket.step")
         try await geometry.writeSTEP([.init(solid: boundary, name: "Boundary Bracket")], to: file)
         let incoming = try await geometry.importSTEP(file)
-        XCTAssertTrue(incoming.skipped.isEmpty)
-        XCTAssertEqual(incoming.solids.count, 1)
+        XCTAssertTrue(incoming.skipped.isEmpty); XCTAssertEqual(incoming.solids.count, 1)
         let payload = try XCTUnwrap(incoming.solids.first?.payload)
         let restored = try await geometry.decodeBRep(payload, requiringSingleSolid: true)
         let after = try await geometry.scene(for: restored)
@@ -2178,10 +2075,8 @@ final class PhaseOneTests: XCTestCase {
             }
             return areas.sorted()
         }
-        let originalAreas = try await faceAreas(before)
-        let restoredAreas = try await faceAreas(after)
-        XCTAssertEqual(originalAreas.count, 7)
-        XCTAssertEqual(restoredAreas.count, originalAreas.count)
+        let originalAreas = try await faceAreas(before), restoredAreas = try await faceAreas(after)
+        XCTAssertEqual(originalAreas.count, 7); XCTAssertEqual(restoredAreas.count, originalAreas.count)
         for (actual, expected) in zip(restoredAreas, originalAreas) { XCTAssertEqual(actual, expected, accuracy: 1e-6) }
         let assembly = fixtures.appendingPathComponent("Exchange/colored-occurrences.step")
         let text = try String(contentsOf: assembly, encoding: .utf8)
@@ -2197,8 +2092,7 @@ final class PhaseOneTests: XCTestCase {
     func testMicronRadiusCylindersDisplayAndExportClosedSTL() async throws {
         let service = geometry, fixture = fixtures.appendingPathComponent("Exchange/nurbs-micro-cylinder.step")
         let imported = try await service.importSTEP(fixture)
-        XCTAssertTrue(imported.skipped.isEmpty)
-        XCTAssertEqual(imported.solids.count, 1)
+        XCTAssertTrue(imported.skipped.isEmpty); XCTAssertEqual(imported.solids.count, 1)
         let body = try XCTUnwrap(imported.solids.first)
         let nurbs = try await service.decodeBRep(body.payload, requiringSingleSolid: true)
         let analytic = try await service.extrude(try .circle(radius: 0.001), frame: SketchFrame(.xy), distance: 0.1)
@@ -2248,8 +2142,7 @@ final class PhaseOneTests: XCTestCase {
             XCTAssertEqual(solids.count, 1)
             return try XCTUnwrap(solids.first?.solid)
         }
-        let stock = try await plate(gap: 0.001)
-        let move = RigidTransform(translation: SIMD3(90_000, 0, 0))
+        let stock = try await plate(gap: 0.001), move = RigidTransform(translation: SIMD3(90_000, 0, 0))
         let distantStock = try await service.transform(stock, by: move)
         let widerStock = try await service.transform(plate(gap: 0.008), by: move)
         let destination = directory.appendingPathComponent("Stock.stl")
@@ -2293,8 +2186,7 @@ final class PhaseOneTests: XCTestCase {
     }
 
     @MainActor func testBodyAppearanceUpdatesViewportWithoutUploadingMeshes() async throws {
-        let history = makeHistory()
-        let sketch = try Feature.rectSketch(.zero, Point2(60, 40))
+        let history = makeHistory(), sketch = try Feature.rectSketch(.zero, Point2(60, 40))
         try await append([sketch, .extrude(sketch.id, distance: 8)], to: history)
         let body = try firstBody(in: history)
         let document = try await saveAndOpenDocument(history, named: "Preset Plate.maccad")
@@ -2309,8 +2201,7 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(document.bodyAppearance(for: body.id), .default)
         document.finishPreview = nil
         viewport.update(increasedContrast: false, light: false)
-        XCTAssertNil(viewport.displayedFinishes[0])
-        XCTAssertEqual(viewport.meshUploadCount, uploads)
+        XCTAssertNil(viewport.displayedFinishes[0]); XCTAssertEqual(viewport.meshUploadCount, uploads)
         for preset in [BodyAppearancePreset.plastic, .steel, .aluminum, .custom(trial), .default] {
             document.setBodyAppearance(preset, for: body.id)
             viewport.update(increasedContrast: false, light: false)
@@ -2319,8 +2210,7 @@ final class PhaseOneTests: XCTestCase {
     }
 
     @MainActor func testExplodedBodyOffsetsDrawSurfacesAndEdgesFromSharedMeshOrigins() async throws {
-        let service = geometry
-        let solid = try await service.box(width: 8, depth: 5, height: 4)
+        let service = geometry, solid = try await service.box(width: 8, depth: 5, height: 4)
         let placed = try await service.transform(solid, by: .init(translation: SIMD3(90_000, -90_000, 0)))
         let scene = try await service.scene(for: placed)
         let offsets: [SIMD3<Double>] = [SIMD3(-15, 4, 0), SIMD3(15, -4, 0)]
@@ -2330,8 +2220,7 @@ final class PhaseOneTests: XCTestCase {
         try renderer.setMeshes([scene.mesh, scene.mesh], colors: colors)
         let target = try ViewportPixelTarget(device: renderer.device, size: 320)
         var camera = Camera()
-        camera.fit(minimum: scene.properties.minimum - SIMD3(20, 10, 0),
-                   maximum: scene.properties.maximum + SIMD3(20, 10, 0))
+        camera.fit(minimum: scene.properties.minimum - SIMD3(20, 10, 0), maximum: scene.properties.maximum + SIMD3(20, 10, 0))
         camera.angles = Camera.Orientation.isometric.angles
         let assembled = try await target.render(renderer, camera: camera)
         renderer.setBodyOffsets(offsets)
@@ -2394,8 +2283,7 @@ final class PhaseOneTests: XCTestCase {
         defer { document.cancelOperations() }
         let body = try XCTUnwrap(document.visibleGeometry.first)
         let result = try await ViewportDetailCache().refining([body], to: .fine, using: service)
-        let meshes = try XCTUnwrap(result?.meshes)
-        let viewport = try DrawableViewport(document: document)
+        let meshes = try XCTUnwrap(result?.meshes), viewport = try DrawableViewport(document: document)
         viewport.frame = CGRect(x: 0, y: 0, width: 900, height: 720)
         viewport.drawableSize = viewport.frame.size
         func update() { viewport.update(increasedContrast: false, light: false, refinements: meshes) }
@@ -2413,16 +2301,13 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertTrue(viewport.usingNavigationMeshes)
         document.adaptiveDetail = false
         update()
-        XCTAssertFalse(viewport.usingNavigationMeshes)
-        XCTAssertEqual(viewport.navigationTriangleCount, 0)
+        XCTAssertFalse(viewport.usingNavigationMeshes); XCTAssertEqual(viewport.navigationTriangleCount, 0)
         XCTAssertEqual(document.visibleGeometry.first?.scene.mesh.id, body.scene.mesh.id)
     }
 
     @MainActor func testZoomedAssemblyCullsOffscreenOccurrencesWithoutChangingMetalPixels() async throws {
-        let service = geometry
-        let solid = try await service.box(width: 8, depth: 5, height: 4)
-        let scene = try await service.scene(for: solid)
-        let renderer = try ViewportRenderer()
+        let service = geometry, solid = try await service.box(width: 8, depth: 5, height: 4)
+        let scene = try await service.scene(for: solid), renderer = try ViewportRenderer()
         let target = try ViewportPixelTarget(device: renderer.device, size: 240)
         var camera = Camera()
         camera.angles = Camera.Orientation.top.angles
@@ -2451,13 +2336,11 @@ final class PhaseOneTests: XCTestCase {
     }
 
     @MainActor func testPresentationCaptureProjectsColoredVisibleAnchorsWithDepthAndAlpha() async throws {
-        let service = geometry
-        let stock = try await service.box(width: 8, depth: 5, height: 4)
+        let service = geometry, stock = try await service.box(width: 8, depth: 5, height: 4)
         let placed = try await service.transform(stock, by: .init(translation: SIMD3(90_000, -90_000, 400)))
         let scene = try await service.scene(for: placed)
         let origin = (scene.properties.minimum + scene.properties.maximum) / 2
-        let orientation = ShopDrawingSheet.View.isometric
-        let frontOffset = 14 * orientation.towardViewer
+        let orientation = ShopDrawingSheet.View.isometric, frontOffset = 14 * orientation.towardViewer
         let exploded = SIMD2<Double>(-11, 10)
         let explodedOffset = frontOffset + exploded.x * orientation.right + exploded.y * orientation.up
         let view = ViewportRenderer.PresentationView(origin: origin, right: orientation.right, towardViewer: orientation.towardViewer,
@@ -2472,11 +2355,9 @@ final class PhaseOneTests: XCTestCase {
         }
         // Submit the distant occurrence last. It must lose the depth test where the two projections coincide.
         let overlapping = try await capture(placing: frontOffset)
-        XCTAssertNotNil(overlapping.visibleAnchors[0])
-        XCTAssertNil(overlapping.visibleAnchors[1])
+        XCTAssertNotNil(overlapping.visibleAnchors[0]); XCTAssertNil(overlapping.visibleAnchors[1])
         let separated = try await capture(placing: explodedOffset)
-        XCTAssertEqual(separated.image.width, 385)
-        XCTAssertEqual(separated.image.height, 320)
+        XCTAssertEqual(separated.image.width, 385); XCTAssertEqual(separated.image.height, 320)
         XCTAssertEqual(separated.bounds.width / 385, separated.bounds.height / 320, accuracy: 1e-12)
 
         func pixel(in capture: ViewportRenderer.PresentationImage, at point: SIMD2<Double>) throws -> SIMD4<UInt8> {
@@ -2484,22 +2365,17 @@ final class PhaseOneTests: XCTestCase {
             let x = Int((point.x - Double(bounds.minX)) / Double(bounds.width) * Double(image.width))
             let y = Int((Double(bounds.maxY) - point.y) / Double(bounds.height) * Double(image.height))
             XCTAssertTrue((0..<image.width).contains(x) && (0..<image.height).contains(y))
-            let data = try XCTUnwrap(image.dataProvider?.data) as Data
-            let base = y * image.bytesPerRow + x * 4
+            let data = try XCTUnwrap(image.dataProvider?.data) as Data, base = y * image.bytesPerRow + x * 4
             return SIMD4(data[base + 2], data[base + 1], data[base], data[base + 3])
         }
         let front = try pixel(in: separated, at: exploded), back = try pixel(in: separated, at: .zero)
-        XCTAssertGreaterThan(front.x, front.z)
-        XCTAssertGreaterThan(back.z, back.x)
-        XCTAssertEqual(front.w, 255)
-        XCTAssertEqual(back.w, 255)
+        XCTAssertGreaterThan(front.x, front.z); XCTAssertGreaterThan(back.z, back.x)
+        XCTAssertEqual(front.w, 255); XCTAssertEqual(back.w, 255)
         XCTAssertEqual(try pixel(in: separated, at: SIMD2(23, -19)), .zero)
         let frontAnchor = try XCTUnwrap(separated.visibleAnchors[0]), backAnchor = try XCTUnwrap(separated.visibleAnchors[1])
-        XCTAssertGreaterThan(frontAnchor.x, exploded.x)
-        XCTAssertGreaterThan(frontAnchor.y, backAnchor.y + 5)
+        XCTAssertGreaterThan(frontAnchor.x, exploded.x); XCTAssertGreaterThan(frontAnchor.y, backAnchor.y + 5)
         let frontEdge = try pixel(in: separated, at: frontAnchor), backEdge = try pixel(in: separated, at: backAnchor)
-        XCTAssertGreaterThan(frontEdge.x, frontEdge.z)
-        XCTAssertGreaterThan(backEdge.z, backEdge.x)
+        XCTAssertGreaterThan(frontEdge.x, frontEdge.z); XCTAssertGreaterThan(backEdge.z, backEdge.x)
 
         let repeated = try await capture(placing: explodedOffset, anchors: false)
         XCTAssertEqual(repeated.visibleAnchors, [nil, nil])
@@ -2511,19 +2387,15 @@ final class PhaseOneTests: XCTestCase {
         let (history, body, _) = try await makeStockHistory(size: Point2(8, 5), thickness: 4)
         let document = try await openDocument(copyOf: history.current.package)
         defer { document.cancelOperations() }
-        let viewport = try DrawableViewport(document: document)
-        let section = ViewportSection(axis: .y, offset: 2)
-        let assembledCamera = document.camera
-        let manifest = document.part.package.manifest
+        let viewport = try DrawableViewport(document: document), section = ViewportSection(axis: .y, offset: 2)
+        let assembledCamera = document.camera, manifest = document.part.package.manifest
         let meshID = try XCTUnwrap(document.visibleGeometry.first).scene.mesh.id
         viewport.update(increasedContrast: false, light: false, section: section)
         let uploads = viewport.meshUploadCount
-        XCTAssertGreaterThan(uploads, 0)
-        XCTAssertEqual(viewport.fittingSection, section)
+        XCTAssertGreaterThan(uploads, 0); XCTAssertEqual(viewport.fittingSection, section)
 
         document.beginExplodedView()
-        XCTAssertTrue(document.isShowingExplodedView)
-        XCTAssertTrue(document.explodedPreviewOffsets.isEmpty)
+        XCTAssertTrue(document.isShowingExplodedView); XCTAssertTrue(document.explodedPreviewOffsets.isEmpty)
         viewport.update(increasedContrast: false, light: false, section: section)
         XCTAssertNil(viewport.fittingSection, "Section uses assembled B-rep coordinates even when the current preview offset is zero.")
         for distance in [15.0, 35.0, 0.0] {
@@ -2538,16 +2410,14 @@ final class PhaseOneTests: XCTestCase {
         document.closeExplodedEditor()
         XCTAssertEqual(document.camera, assembledCamera)
         viewport.update(increasedContrast: false, light: false, section: section)
-        XCTAssertEqual(viewport.fittingSection, section)
-        XCTAssertEqual(viewport.meshUploadCount, uploads)
+        XCTAssertEqual(viewport.fittingSection, section); XCTAssertEqual(viewport.meshUploadCount, uploads)
     }
 
     func testBlueprintViewportControlsKeepLabelsAndLeadersClear() throws {
         let pane = CGRect(x: 200, y: 0, width: 260, height: 300)
         let trail = CGRect(x: 340, y: 228, width: 120, height: 60)
         let prompt = CGRect(x: 186, y: 249, width: 105, height: 39)
-        let dimensions = CGRect(x: 343, y: 70, width: 100, height: 80)
-        let obstructions = [trail, prompt, dimensions]
+        let dimensions = CGRect(x: 343, y: 70, width: 100, height: 80), obstructions = [trail, prompt, dimensions]
         let size = CGSize(width: 110, height: 55), anchor = CGPoint(x: 316, y: 252)
 
         let preferred = try XCTUnwrap(BlueprintCalloutPlacement.resolve(anchor: anchor, boxSize: size, in: pane))
@@ -2559,13 +2429,11 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertFalse(reserved.contains(where: clear.box.intersects))
         for i in 0...20 {
             let t = CGFloat(i) / 20
-            let point = CGPoint(x: anchor.x + (clear.contact.x - anchor.x) * t,
-                                y: anchor.y + (clear.contact.y - anchor.y) * t)
+            let point = CGPoint(x: anchor.x + (clear.contact.x - anchor.x) * t, y: anchor.y + (clear.contact.y - anchor.y) * t)
             XCTAssertFalse(reserved.contains { $0.contains(point) })
         }
         let coveredAnchor = CGPoint(x: trail.midX, y: trail.midY)
-        XCTAssertNil(BlueprintCalloutPlacement.resolve(anchor: coveredAnchor, boxSize: size, in: pane,
-                                                         avoiding: obstructions))
+        XCTAssertNil(BlueprintCalloutPlacement.resolve(anchor: coveredAnchor, boxSize: size, in: pane, avoiding: obstructions))
     }
 
     @MainActor func testBlueprintRoundCalloutUsesAnotherVisibleRimSampleWhenCovered() async throws {
@@ -2577,8 +2445,7 @@ final class PhaseOneTests: XCTestCase {
         let pick = SceneDocument.Pick(kind: .edge, version: body.version, key: mesh.edgeReferences[rim.key] ?? "",
                                       meshOrdinal: rim.key)
         let selection = try XCTUnwrap(BlueprintDiameterSelection(pick: pick, body: body))
-        let resolved = await selection.callout(using: service)
-        let callout = try XCTUnwrap(resolved)
+        let resolved = await selection.callout(using: service), callout = try XCTUnwrap(resolved)
         var camera = Camera()
         camera.fit(minimum: body.scene.properties.minimum, maximum: body.scene.properties.maximum)
         camera.angles = Camera.Orientation.top.angles
@@ -2591,8 +2458,7 @@ final class PhaseOneTests: XCTestCase {
         let overlay = CGRect(x: original.x - 12, y: original.y - 12, width: 24, height: 24)
         let obstructed = try lens(avoiding: [overlay])
         let alternate = try XCTUnwrap(callout.visiblePoint(in: obstructed, on: body.version, bodies: [body]))
-        XCTAssertNotEqual(alternate, original)
-        XCTAssertFalse(overlay.insetBy(dx: -4, dy: -4).contains(alternate))
+        XCTAssertNotEqual(alternate, original); XCTAssertFalse(overlay.insetBy(dx: -4, dy: -4).contains(alternate))
         let hit = try XCTUnwrap(obstructed.pick(at: alternate, kind: .edge, in: [body], radius: 0.05))
         XCTAssertEqual(hit.meshOrdinal, rim.key)
         XCTAssertNil(try callout.visiblePoint(in: lens(avoiding: [clean.pane]), on: body.version, bodies: [body]))
@@ -2603,8 +2469,7 @@ final class PhaseOneTests: XCTestCase {
         let sketch = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 16))]))
         try await append([sketch, .extrude(sketch.id, distance: 8)], to: history)
         let document = try await saveAndOpenDocument(history, named: "Blueprint cylinder.maccad")
-        let body = try XCTUnwrap(document.visibleGeometry.first)
-        let size = CGSize(width: 800, height: 800)
+        let body = try XCTUnwrap(document.visibleGeometry.first), size = CGSize(width: 800, height: 800)
         var camera = Camera()
         camera.fit(minimum: body.scene.properties.minimum, maximum: body.scene.properties.maximum)
 
@@ -2618,23 +2483,19 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(request().level, .medium)
         zoom(toDensity: 60)
         let fineRequest = request()
-        XCTAssertEqual(fineRequest.level, .fine)
-        XCTAssertEqual(fineRequest.sources, [body.scene.mesh.id])
+        XCTAssertEqual(fineRequest.level, .fine); XCTAssertEqual(fineRequest.sources, [body.scene.mesh.id])
         camera.orbit(horizontal: 42, vertical: -16)
-        XCTAssertEqual(request(), fineRequest)
-        XCTAssertNil(request(canRefine: false).level)
+        XCTAssertEqual(request(), fineRequest); XCTAssertNil(request(canRefine: false).level)
 
         let initialCache = ViewportDetailCache()
         let cached = try await initialCache.refining([body], to: .fine, using: service)
-        let fineCache = try XCTUnwrap(cached)
-        let refined = try XCTUnwrap(fineCache.meshes[body.scene.mesh.id])
+        let fineCache = try XCTUnwrap(cached), refined = try XCTUnwrap(fineCache.meshes[body.scene.mesh.id])
         XCTAssertNotEqual(refined.id, body.scene.mesh.id)
         let duplicate = try await fineCache.refining([body], to: .fine, using: service)
         XCTAssertNil(duplicate, "An unchanged detail request reuses the completed mesh.")
 
         document.camera = camera
-        let revision = document.part.package.manifest.revision
-        let viewport = try DrawableViewport(document: document)
+        let revision = document.part.package.manifest.revision, viewport = try DrawableViewport(document: document)
         viewport.update(increasedContrast: false, light: false, blueprintSplit: 0.5)
         let uploads = viewport.meshUploadCount
         XCTAssertGreaterThan(uploads, 0)
@@ -2671,14 +2532,12 @@ final class PhaseOneTests: XCTestCase {
     }
 
     @MainActor func testMetalDrawProducesSolidPixels() async throws {
-        let box = try await geometry.box(width: 60, depth: 40, height: 25)
-        let scene = try await geometry.scene(for: box)
+        let box = try await geometry.box(width: 60, depth: 40, height: 25), scene = try await geometry.scene(for: box)
         let renderer = try ViewportRenderer()
         try renderer.setMesh(scene.mesh)
         var camera = Camera()
         camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
-        let size = 256
-        let target = try ViewportPixelTarget(device: renderer.device, size: size)
+        let size = 256, target = try ViewportPixelTarget(device: renderer.device, size: size)
         func render(split: Double? = nil, section: ViewportSection? = nil, light: Bool = false) async throws -> [UInt8] {
             try await target.render(renderer, camera: camera, split: split, section: section, light: light)
         }
@@ -2695,13 +2554,10 @@ final class PhaseOneTests: XCTestCase {
         let center = (size / 2 * size + size / 2) * 4
         XCTAssertGreaterThan(pixels[center + 1], 60, "The fitted solid must cover the viewport center.")
         camera.interpolateProjection(to: .perspective, from: 0, progress: 0.5)
-        let midpoint = try await render()
-        let midpointSplit = try await render(split: 0.5)
+        let midpoint = try await render(), midpointSplit = try await render(split: 0.5)
         camera.projection = .perspective
-        let perspective = try await render()
-        let perspectiveSplit = try await render(split: 0.5)
-        XCTAssertNotEqual(midpoint, pixels)
-        XCTAssertNotEqual(midpoint, perspective)
+        let perspective = try await render(), perspectiveSplit = try await render(split: 0.5)
+        XCTAssertNotEqual(midpoint, pixels); XCTAssertNotEqual(midpoint, perspective)
         XCTAssertGreaterThan(midpoint[center + 1], 60)
         camera.projection = .orthographic
         let blueprint = try await render(split: 0.5)
@@ -2714,14 +2570,12 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertTrue(changed.allSatisfy { ($0 / 4) % size >= size / 2 })
 
         try renderer.setMeshes([scene.mesh], colors: [SIMD3(0.72, 0.20, 0.25)])
-        let imported = try await render()
-        let importedBlueprint = try await render(split: 0.5)
+        let imported = try await render(), importedBlueprint = try await render(split: 0.5)
         XCTAssertGreaterThan(imported[center + 2], imported[center])
         var materialSamples: Set<[UInt8]> = []
         for preset in [BodyAppearancePreset.plastic, .steel, .aluminum] {
             renderer.bodyAppearance.presets = [0: preset]
-            let material = try await render()
-            let materialSplit = try await render(split: 0.5)
+            let material = try await render(), materialSplit = try await render(split: 0.5)
             let sample = Array(material[center..<center + 4])
             XCTAssertNotEqual(sample, Array(imported[center..<center + 4]))
             materialSamples.insert(sample)
@@ -2765,8 +2619,7 @@ final class PhaseOneTests: XCTestCase {
         let sliced = try await geometry.section(of: box, origin: plane.origin, normal: plane.normal)
         let cap = try XCTUnwrap(sliced)
         try renderer.setSection(ViewportSectionGeometry(surfaces: [.init(body: body.version, surface: cap)]))
-        let normal = try await render()
-        let section = try await render(split: 0.5, section: plane)
+        let normal = try await render(), section = try await render(split: 0.5, section: plane)
         XCTAssertEqual(Array(section[center - 4..<center]), Array(normal[center - 4..<center]))
         XCTAssertGreaterThan(section[center + 2], section[center] + 40, "The exact cut face should render in ochre.")
         renderer.focusedSectionBody = body.version
@@ -2781,8 +2634,7 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(staleFocus, section)
         renderer.focusedSectionBody = nil
         camera.projection = .perspective
-        let perspectiveSection = try await render(split: 0.5, section: plane)
-        let uncutPerspective = try await render()
+        let perspectiveSection = try await render(split: 0.5, section: plane), uncutPerspective = try await render()
         assertLenses(perspectiveSection, shaded: uncutPerspective, blueprint: section)
         camera.projection = .orthographic
         try renderer.setSection(nil)
@@ -2863,8 +2715,7 @@ final class PhaseOneTests: XCTestCase {
         try renderer.setMesh(slottedMesh)
         let slottedWidePixels = try await render(split: 0.5)
         renderer.bodyAppearance = .init(changedBodies: IndexSet(integer: 0))
-        let slotPreview = try await render(split: 0.5)
-        let background = clippedAway[0..<4]
+        let slotPreview = try await render(split: 0.5), background = clippedAway[0..<4]
         for side in [-1, 1] {
             let open = center + side * 5 * 4, material = center + side * 20 * 4
             XCTAssertNotEqual(uncutWidePixels[open..<open + 4], background)
@@ -2880,8 +2731,7 @@ final class PhaseOneTests: XCTestCase {
         let diameter = SketchEntity(.line(Point2(0, 25), Point2(0, -25)))
         let sphereProfile = SketchDraft(entities: [axis, semicircle, diameter])
         let spheres = try await geometry.revolve(sphereProfile, frame: SketchFrame(.xy), axis: axis.id, angle: 2 * .pi)
-        let sphere = try XCTUnwrap(spheres.first?.solid)
-        let sphereScene = try await geometry.scene(for: sphere)
+        let sphere = try XCTUnwrap(spheres.first?.solid), sphereScene = try await geometry.scene(for: sphere)
         XCTAssertFalse(sphereScene.mesh.edges.contains { $0.role == .feature })
         try renderer.setMesh(sphereScene.mesh)
         renderer.bodyAppearance = .init()
@@ -2894,8 +2744,7 @@ final class PhaseOneTests: XCTestCase {
         func inkPixels(_ pixels: [UInt8], rgb: SIMD3<Int>) -> [Int] {
             (0..<size * size).filter { $0 % size >= size / 2 && matches(pixels, at: $0 * 4, rgb: rgb) }
         }
-        let sphereShaded = try await render()
-        let sphereBlueprint = try await render(split: 0.5)
+        let sphereShaded = try await render(), sphereBlueprint = try await render(split: 0.5)
         let darkInk = SIMD3(122, 191, 230), outline = inkPixels(sphereBlueprint, rgb: darkInk)
         XCTAssertGreaterThan(outline.count, 80, "A smooth sphere needs visible ink along its projected contour.")
         XCTAssertTrue(outline.allSatisfy { pixel in
@@ -2928,10 +2777,8 @@ final class PhaseOneTests: XCTestCase {
     }
 
     @MainActor func testBlueprintSmallDetailsKeepAntialiasedPointWidthsAtFitAndCloseZoom() async throws {
-        let service = geometry
-        let stock = try await service.box(width: 60, depth: 40, height: 6)
-        let slotStart = Point2(16, 11), slotEnd = Point2(39, 19)
-        let slotVector = slotEnd - slotStart
+        let service = geometry, stock = try await service.box(width: 60, depth: 40, height: 6)
+        let slotStart = Point2(16, 11), slotEnd = Point2(39, 19), slotVector = slotEnd - slotStart
         let slotOffset = simd_normalize(Point2(-slotVector.y, slotVector.x)) * 0.4
         let slot = SketchDraft.polygon([slotStart + slotOffset, slotEnd + slotOffset,
                                         slotEnd - slotOffset, slotStart - slotOffset])
@@ -2941,8 +2788,7 @@ final class PhaseOneTests: XCTestCase {
         let slotTools = try await service.extrude(slot, frame: cuttingFrame, distance: 3)
         let pocketTools = try await service.extrude(pocket, frame: cuttingFrame, distance: 3)
         let body = try await service.cut(stock, with: (slotTools + pocketTools).map(\.solid))
-        let scene = try await service.scene(for: body)
-        let renderer = try ViewportRenderer()
+        let scene = try await service.scene(for: body), renderer = try ViewportRenderer()
         try renderer.setMesh(scene.mesh)
 
         var fit = Camera()
@@ -3081,11 +2927,9 @@ final class PhaseOneTests: XCTestCase {
         // Extruded sketch edges carry the persistent references required by Fillet.
         let profile = try SketchDraft.rectangle(.zero, Point2(60, 40))
         let solids = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 10)
-        let stock = try XCTUnwrap(solids.first?.solid)
-        let mesh = try await service.mesh(for: stock)
+        let stock = try XCTUnwrap(solids.first?.solid), mesh = try await service.mesh(for: stock)
         let edge = try mesh.edgeKey { $0.allSatisfy { abs($0.y) < 1e-7 && abs($0.z - 10) < 1e-7 } }
-        let rounded = try await service.fillet(stock, edges: [edge], radius: 1)
-        let renderer = try ViewportRenderer()
+        let rounded = try await service.fillet(stock, edges: [edge], radius: 1), renderer = try ViewportRenderer()
         try renderer.setMesh(try await service.mesh(for: rounded))
         let join = SIMD3<Double>(30, 1, 10)
         var camera = Camera()
@@ -3117,16 +2961,12 @@ final class PhaseOneTests: XCTestCase {
         let flange = gallery.appendingPathComponent("03 Steel Bolt-Circle Flange.maccad", isDirectory: true)
         let package = try await NativePackage.open(flange)
         let body = try firstBody(in: await makeHistory(geometry: service).prepareOpen(package))
-        let original = body.scene.mesh
-        let top = body.scene.properties.maximum.z
-        let bottom = body.scene.properties.minimum.z
-        let mouth = SIMD3<Double>(22, 0, top)
-        let bore = SIMD3<Double>(mouth.x, mouth.y, bottom)
-        let pixels = 640, scale = 2, openLens = 0.12
+        let original = body.scene.mesh, top = body.scene.properties.maximum.z
+        let bottom = body.scene.properties.minimum.z, mouth = SIMD3<Double>(22, 0, top)
+        let bore = SIMD3<Double>(mouth.x, mouth.y, bottom), pixels = 640, scale = 2, openLens = 0.12
         let size = CGSize(width: pixels, height: pixels), center = CGPoint(x: size.width / 2, y: size.height / 2)
         let paperGreen: UInt8 = 36
-        let renderer = try ViewportRenderer()
-        let target = try ViewportPixelTarget(device: renderer.device, size: pixels)
+        let renderer = try ViewportRenderer(), target = try ViewportPixelTarget(device: renderer.device, size: pixels)
 
         func cameraRequest(_ camera: Camera) -> ViewportDetailCache.Request {
             ViewportDetailCache.request(for: [body], enabled: true, canRefine: true,
@@ -3137,8 +2977,7 @@ final class PhaseOneTests: XCTestCase {
             return try XCTUnwrap(camera.screenPoint(world, matrix: matrix, size: size))
         }
         func greenNear(_ world: SIMD3<Double>, in image: [UInt8], camera: Camera, divider: Int) throws -> [UInt8] {
-            let point = try projected(world, camera: camera)
-            let x = Int(point.x), y = Int(point.y)
+            let point = try projected(world, camera: camera), x = Int(point.x), y = Int(point.y)
             guard x >= divider + 2, x < pixels - 2, y >= 2, y < pixels - 2 else {
                 XCTFail("The rim probe must be inside the Blueprint pane.")
                 return []
@@ -3236,8 +3075,7 @@ final class PhaseOneTests: XCTestCase {
         let enclosure = gallery.appendingPathComponent("04 Rounded Aluminum Enclosure.maccad", isDirectory: true)
         let package = try await NativePackage.open(enclosure)
         let body = try firstBody(in: await makeHistory(geometry: service).prepareOpen(package))
-        let original = body.scene.mesh, top = body.scene.properties.maximum.z
-        let corner = SIMD3<Double>(76, 46, top)
+        let original = body.scene.mesh, top = body.scene.properties.maximum.z, corner = SIMD3<Double>(76, 46, top)
         let renderer = try ViewportRenderer()
         let points = 320, size = CGSize(width: points, height: points), openLens = 0.08
         let paperGreen: UInt8 = 36
@@ -3269,8 +3107,7 @@ final class PhaseOneTests: XCTestCase {
                 try XCTUnwrap(BlueprintProjection(camera: camera, split: split ?? openLens, size: size, displayScale: CGFloat(scale)))
             }
             func green(_ world: SIMD3<Double>, in image: [UInt8], lens: BlueprintProjection, fringe: Int = 0) throws -> [UInt8] {
-                let point = try XCTUnwrap(lens.projectedPoint(world))
-                let margin = CGFloat(fringe + 1) / CGFloat(scale)
+                let point = try XCTUnwrap(lens.projectedPoint(world)), margin = CGFloat(fringe + 1) / CGFloat(scale)
                 let interior = lens.pane.insetBy(dx: margin, dy: margin)
                 let inside = try XCTUnwrap(interior.contains(point) ? point : nil, "The lip probe must be inside the Blueprint pane.")
                 let x = Int(inside.x * CGFloat(scale)), y = Int(inside.y * CGFloat(scale))
@@ -3287,8 +3124,7 @@ final class PhaseOneTests: XCTestCase {
                     }
                     let point = try XCTUnwrap(lens.projectedPoint(onLip(radius, sector: sectors.lowerBound)))
                     let hit = try XCTUnwrap(lens.pick(at: point, kind: .edge, in: [displayed], radius: 0.9))
-                    XCTAssertEqual(hit.version, body.version)
-                    XCTAssertEqual(hit.key, keys[index])
+                    XCTAssertEqual(hit.version, body.version); XCTAssertEqual(hit.key, keys[index])
                 }
                 let gap = try green(onLip(6.5, sector: sectors.lowerBound), in: image, lens: lens)
                 XCTAssertEqual(gap, [paperGreen], "The inner and outer strokes must leave the intervening lip clear.")
@@ -3306,8 +3142,7 @@ final class PhaseOneTests: XCTestCase {
             let closeRequest = request(close)
             XCTAssertEqual(closeRequest.level, scale == 1 ? .medium : .fine)
             let refinement = try await ViewportDetailCache().refining([body], to: XCTUnwrap(closeRequest.level), using: service)
-            let cache = try XCTUnwrap(refinement)
-            let mesh = try XCTUnwrap(cache.meshes[original.id])
+            let cache = try XCTUnwrap(refinement), mesh = try XCTUnwrap(cache.meshes[original.id])
             XCTAssertEqual(mesh.edgeReferences, original.edgeReferences)
             try renderer.setMesh(mesh)
             let displayed = body.usingDisplayMesh(in: cache.meshes)
@@ -3344,8 +3179,7 @@ final class PhaseOneTests: XCTestCase {
     }
 
     @MainActor func testBlueprintCloseUpPicksRespectTheDepthOfRenderedRims() async throws {
-        let service = geometry
-        let stock = try await service.box(width: 60, depth: 40, height: 6)
+        let service = geometry, stock = try await service.box(width: 60, depth: 40, height: 6)
         let pocket = SketchDraft(entities: [.init(.circle(center: Point2(38, 20), radius: 1.35))])
         let frame = SketchFrame(.xy).offsetAlongNormal(by: 4)
         let tools = try await service.extrude(pocket, frame: frame, distance: 3)
@@ -3385,8 +3219,7 @@ final class PhaseOneTests: XCTestCase {
 
         let renderer = try ViewportRenderer()
         for scale in [1, 2] {
-            let pixels = points * scale
-            let target = try ViewportPixelTarget(device: renderer.device, size: pixels)
+            let pixels = points * scale, target = try ViewportPixelTarget(device: renderer.device, size: pixels)
             let lens = try XCTUnwrap(BlueprintProjection(camera: camera, split: split, size: size, displayScale: CGFloat(scale)))
             let point = try XCTUnwrap(lens.projectedPoint(probe))
             XCTAssertTrue(lens.pane.insetBy(dx: 8, dy: 8).contains(point))
@@ -3407,8 +3240,7 @@ final class PhaseOneTests: XCTestCase {
             let exposed = try await target.render(renderer, camera: camera, split: split, scale: scale)
             XCTAssertGreaterThan(greenNear(exposed).max() ?? 0, 80, "Removing the cover reveals rim ink at \(scale)×.")
             let hit = try XCTUnwrap(lens.pick(at: point, kind: .edge, in: [body], radius: 0.1))
-            XCTAssertEqual(hit.version, body.version)
-            XCTAssertEqual(hit.key, key)
+            XCTAssertEqual(hit.version, body.version); XCTAssertEqual(hit.key, key)
         }
     }
 
@@ -3419,8 +3251,7 @@ final class PhaseOneTests: XCTestCase {
         let sketch = ViewportSketch(reference: reference, curve: curve, frame: SketchFrame(.xy))
         XCTAssertEqual(try XCTUnwrap(sketch.extentPoints.map(\.y).max()), 90, accuracy: 1e-10)
 
-        let cut = ViewportSection(axis: .y, offset: 87)
-        let exposed = sketch.extentPoints(in: cut)
+        let cut = ViewportSection(axis: .y, offset: 87), exposed = sketch.extentPoints(in: cut)
         let halfWidth = 100 * sqrt(3.0 / 360)
         XCTAssertEqual(try XCTUnwrap(exposed.map(\.x).min()), 50 - halfWidth, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(exposed.map(\.x).max()), 50 + halfWidth, accuracy: 1e-9)
@@ -3445,14 +3276,12 @@ final class PhaseOneTests: XCTestCase {
     }
 
     @MainActor func testFitSelectionFramesOnlyTheVisibleSpline() async throws {
-        let history = makeHistory()
-        let profile = try Feature.rectSketch(.zero, Point2(100, 135))
+        let history = makeHistory(), profile = try Feature.rectSketch(.zero, Point2(100, 135))
         let curve = Curve.spline(start: .zero, control1: Point2(100.0 / 3, 270),
                                  control2: Point2(200.0 / 3, 0), end: Point2(100, 0))
         let spline = Feature.sketch(.init(entities: [SketchEntity(curve)]), offset: 10, name: "Spline over stock")
         try await append([profile, .extrude(profile.id, distance: 8), spline], to: history)
-        let document = try await saveAndOpenDocument(history)
-        let viewport = try DrawableViewport(document: document)
+        let document = try await saveAndOpenDocument(history), viewport = try DrawableViewport(document: document)
         viewport.update(increasedContrast: false, light: false)
         document.selectFeature(spline.id)
         XCTAssertTrue(document.canFitSelection)
@@ -3481,8 +3310,7 @@ final class PhaseOneTests: XCTestCase {
     }
 
     @MainActor func testComparisonPicksUseTheVisibleLensAndDrawableDivider() async throws {
-        let box = try await geometry.box(width: 60, depth: 40, height: 25)
-        let scene = try await geometry.scene(for: box)
+        let box = try await geometry.box(width: 60, depth: 40, height: 25), scene = try await geometry.scene(for: box)
         let body = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene)
         var camera = Camera()
         camera.angles = Camera.Orientation.top.angles
@@ -3501,8 +3329,7 @@ final class PhaseOneTests: XCTestCase {
             ViewportPick.find(point: point, size: size, camera: camera, bodies: [body], kind: .vertex, target: nil, split: 0.5)
         }
         XCTAssertEqual(pickCorner(shadedCorner)?.key, expectedShaded.key)
-        XCTAssertEqual(pickCorner(blueprintCorner)?.key, expectedBlueprint.key)
-        XCTAssertNil(pickCorner(ghostCorner))
+        XCTAssertEqual(pickCorner(blueprintCorner)?.key, expectedBlueprint.key); XCTAssertNil(pickCorner(ghostCorner))
         func sketch(_ x: Double) -> ViewportSketchPath {
             .init(reference: .init(profile: CADID(), entity: CADID(), isAxis: false), points: [SIMD3(x, 10, 12.5), SIMD3(x, 30, 12.5)])
         }
@@ -3578,9 +3405,15 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertNil(pick(at: SIMD3(left - 0.0006, center.y, center.z)))
         let section = ViewportSection(axis: .x, offset: center.x, keepPositive: true)
         let clipped = center - SIMD3(0.00045, 0, 0)
-        XCTAssertNotNil(pick(at: clipped))
-        XCTAssertNil(pick(at: clipped, section: section))
+        XCTAssertNotNil(pick(at: clipped)); XCTAssertNil(pick(at: clipped, section: section))
         XCTAssertEqual(pick(at: inside, section: section)?.key, hit.key)
+    }
+}
+
+private extension XCTestCase {
+    func assertBox(_ properties: SolidProperties, file: StaticString = #filePath, line: UInt = #line) {
+        assertSolid(properties, volume: 60_000, min: .zero, max: SIMD3(60, 40, 25),
+                    volumeAccuracy: 0.0001, boundsAccuracy: 0.00001, file: file, line: line)
     }
 }
 
@@ -3656,8 +3489,7 @@ private final class STEPWritePresenter: NSObject, NSFilePresenter, @unchecked Se
             command.addCompletedHandler { _ in continuation.resume() }
             command.commit()
         }
-        XCTAssertEqual(command.status, .completed)
-        XCTAssertNil(command.error)
+        XCTAssertEqual(command.status, .completed); XCTAssertNil(command.error)
         var pixels = [UInt8](repeating: 0, count: size * size * 4)
         pixels.withUnsafeMutableBytes { destination in
             if let address = destination.baseAddress {

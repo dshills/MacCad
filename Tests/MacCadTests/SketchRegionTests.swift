@@ -14,8 +14,7 @@ final class SketchRegionTests: XCTestCase {
         let regions = try SketchRegions.find(in: draft)
         XCTAssertEqual(regions.map(\.area).sorted(), [300, 500, 600, 1000])
         let lowerLeft = try XCTUnwrap(regions.first { $0.contains(Point2(10, 6)) })
-        XCTAssertFalse(lowerLeft.contains(Point2(20, 6)))
-        XCTAssertFalse(lowerLeft.contains(Point2(10, 15)))
+        XCTAssertFalse(lowerLeft.contains(Point2(20, 6))); XCTAssertFalse(lowerLeft.contains(Point2(10, 15)))
         XCTAssertEqual(lowerLeft.reference.spans.count, 4)
         XCTAssertEqual(try JSONDecoder().decode(SketchRegionReference.self, from: JSONEncoder().encode(lowerLeft.reference)),
                        lowerLeft.reference)
@@ -38,8 +37,7 @@ final class SketchRegionTests: XCTestCase {
         let regions = try SketchRegions.find(in: draft)
         XCTAssertEqual(regions.map(\.area).sorted(), [150, 2250])
         let outer = try XCTUnwrap(regions.first { $0.contains(Point2(5, 5)) })
-        XCTAssertEqual(outer.boundaries.count, 2)
-        XCTAssertFalse(outer.contains(Point2(15, 15)))
+        XCTAssertEqual(outer.boundaries.count, 2); XCTAssertFalse(outer.contains(Point2(15, 15)))
         XCTAssertEqual(outer.reference.spans.count, 8)
 
         draft.entities.append(SketchEntity(.line(Point2(5, 0), Point2(30, 0))))
@@ -51,16 +49,13 @@ final class SketchRegionTests: XCTestCase {
     func testCircleDividerKeepsTwoExactRegionsAndPicksNearTheArc() throws {
         let round = SketchEntity(.circle(center: .zero, radius: 10))
         let divider = SketchEntity(.line(Point2(-12, 0), Point2(12, 0)))
-        let draft = SketchDraft(entities: [round, divider])
-        let regions = try SketchRegions.find(in: draft)
-        XCTAssertEqual(regions.count, 2)
-        XCTAssertEqual(Set(regions.map(\.reference)).count, 2)
+        let draft = SketchDraft(entities: [round, divider]), regions = try SketchRegions.find(in: draft)
+        XCTAssertEqual(regions.count, 2); XCTAssertEqual(Set(regions.map(\.reference)).count, 2)
         let upper = try XCTUnwrap(regions.first { $0.contains(Point2(0, 5)) })
         XCTAssertEqual(upper.area, 50 * .pi, accuracy: 1e-8)
         XCTAssertEqual(Set(upper.draft.entities.map(\.curve.kind)), [.arc, .line])
         let direction = Point2(cos(0.17), sin(0.17))
-        XCTAssertTrue(upper.contains(9.999 * direction))
-        XCTAssertFalse(upper.contains(10.001 * direction))
+        XCTAssertTrue(upper.contains(9.999 * direction)); XCTAssertFalse(upper.contains(10.001 * direction))
         XCTAssertFalse(upper.contains(Point2(0, 0)))
 
         let rotated = SketchDraft(entities: [
@@ -74,15 +69,12 @@ final class SketchRegionTests: XCTestCase {
     func testSignedArcJoinsKeepACircularOpeningAndStableEndpointReferences() throws {
         let top = SketchEntity(.arc(center: .zero, radius: 10, startAngle: .pi, sweep: -.pi))
         let bottom = SketchEntity(.arc(center: .zero, radius: 10, startAngle: .pi, sweep: .pi))
-        let hole = SketchEntity(.circle(center: .zero, radius: 2))
-        let draft = SketchDraft(entities: [top, bottom, hole])
+        let hole = SketchEntity(.circle(center: .zero, radius: 2)), draft = SketchDraft(entities: [top, bottom, hole])
         let regions = try SketchRegions.find(in: draft)
         XCTAssertEqual(regions.count, 2)
         let ring = try XCTUnwrap(regions.first { $0.contains(Point2(5, 0)) })
-        XCTAssertEqual(ring.boundaries.count, 2)
-        XCTAssertEqual(ring.area, 96 * .pi, accuracy: 1e-8)
-        XCTAssertFalse(ring.contains(Point2(2, 0)))
-        XCTAssertFalse(ring.contains(.zero))
+        XCTAssertEqual(ring.boundaries.count, 2); XCTAssertEqual(ring.area, 96 * .pi, accuracy: 1e-8)
+        XCTAssertFalse(ring.contains(Point2(2, 0))); XCTAssertFalse(ring.contains(.zero))
         XCTAssertEqual(ring.draft.entities.filter { $0.curve.kind == .arc }.count, 2)
         XCTAssertEqual(ring.draft.entities.filter { $0.curve.kind == .circle }.count, 1)
         let reversed = SketchEntity(.arc(center: .zero, radius: 10, startAngle: 0, sweep: .pi), id: top.id)
@@ -142,8 +134,7 @@ final class SketchRegionTests: XCTestCase {
         let right = try source.positionedCircle(center: Point2(25, 20), radius: 10)
         let radius = try XCTUnwrap(source.constraints.first { $0.kind == .radius && $0.refs.first?.entityId == right })
         let regions = try SketchRegions.find(in: source)
-        XCTAssertEqual(regions.count, 3)
-        XCTAssertEqual(Set(regions.map(\.reference)).count, 3)
+        XCTAssertEqual(regions.count, 3); XCTAssertEqual(Set(regions.map(\.reference)).count, 3)
         let lens = try XCTUnwrap(regions.first { $0.contains(Point2(20, 20)) })
         let swapped = [left: right, right: left]
         let renamed = SketchDraft(entities: source.entities.map { SketchEntity($0.curve, id: swapped[$0.id] ?? $0.id) })
@@ -178,8 +169,7 @@ final class SketchRegionTests: XCTestCase {
         document.finishSketch(applying: [radius.id: .scalar(12)])
         try await waitUntil(iterations: 600) { !document.editing }
         XCTAssertNil(document.error)
-        let a = acos(0.28), b = acos(0.6)
-        let afterVolume = 6 * (100 * a + 144 * b - 96)
+        let a = acos(0.28), b = acos(0.6), afterVolume = 6 * (100 * a + 144 * b - 96)
         XCTAssertEqual(try document.firstBody().version, body.version)
         XCTAssertEqual(try document.firstBody().scene.properties.volume, afterVolume, accuracy: 1e-6)
         document.undo()
@@ -200,8 +190,7 @@ final class SketchRegionTests: XCTestCase {
     }
 
     @MainActor func testNativeViewportPicksExtrudesAndReopensOnlyTheClickedRegion() async throws {
-        let history = makeHistory()
-        let source = dividedRectangle(at: 20)
+        let history = makeHistory(), source = dividedRectangle(at: 20)
         let profile = Feature(.sketch(SketchParameters(frame: SketchFrame(.xy), draft: source)), inputs: [.datum(.xy)])
         try await append(profile, to: history)
         let document = try await openDocument(copyOf: history.current.package)
@@ -241,8 +230,7 @@ final class SketchRegionTests: XCTestCase {
     }
 
     @MainActor func testSelectedRegionRebuildsResizesAndFailsWhenItsDividerIsRemoved() async throws {
-        let history = makeHistory()
-        let source = dividedRectangle(at: 20), divider = source.entities[4].id
+        let history = makeHistory(), source = dividedRectangle(at: 20), divider = source.entities[4].id
         let sketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: source)), inputs: [.datum(.xy)])
         try await append(sketch, to: history)
         let original = try XCTUnwrap(SketchRegions.find(in: source).first { $0.contains(Point2(10, 20)) })
@@ -314,11 +302,9 @@ final class SketchRegionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(document.preview?.result.bodies.first).scene.properties.volume, 2_880, accuracy: 1e-7)
         let revision = document.part.package.manifest.revision
         document.cancelEditing()
-        XCTAssertNil(document.command)
-        XCTAssertEqual(document.part.package.manifest.revision, revision)
+        XCTAssertNil(document.command); XCTAssertEqual(document.part.package.manifest.revision, revision)
         XCTAssertEqual(document.part.package.manifest.features.map(\.id), [session.id])
-        XCTAssertTrue(document.part.bodies.isEmpty)
-        XCTAssertTrue(document.canUndo)
+        XCTAssertTrue(document.part.bodies.isEmpty); XCTAssertTrue(document.canUndo)
 
         document.editFeature(session.id)
         XCTAssertTrue(document.canFinishSketchAndModel)
@@ -337,8 +323,7 @@ final class SketchRegionTests: XCTestCase {
         XCTAssertFalse(document.canFinishSketchAndModel)
         document.finishSketch(startModeling: true)
         try await waitUntil { !document.editing }
-        XCTAssertNil(document.command)
-        XCTAssertEqual(try document.firstBody().version, body.version)
+        XCTAssertNil(document.command); XCTAssertEqual(try document.firstBody().version, body.version)
     }
 
     @MainActor func testFinishAndModelScopesMultipleRegionsToItsSketchAndUsesTheViewportPick() async throws {
@@ -355,8 +340,7 @@ final class SketchRegionTests: XCTestCase {
         XCTAssertEqual(document.command?.profile, draft.id)
         XCTAssertEqual(document.profileRegionOptions.map(\.area).sorted(), [800, 1_600])
         XCTAssertEqual(Set(document.viewportSketches.map(\.reference.profile)), [draft.id])
-        XCTAssertFalse(document.viewportPickableProfileContours.isEmpty)
-        XCTAssertFalse(document.canPreviewCommand)
+        XCTAssertFalse(document.viewportPickableProfileContours.isEmpty); XCTAssertFalse(document.canPreviewCommand)
         XCTAssertTrue(document.part.bodies.isEmpty)
 
         document.setCommandProfile(unrelated.id)
@@ -387,8 +371,7 @@ final class SketchRegionTests: XCTestCase {
         document.finishSketch(startModeling: true)
         try await waitUntil(iterations: 600) { document.command != nil }
         XCTAssertEqual(document.command?.sketchHandoffFaceTarget, stock.version)
-        XCTAssertTrue(document.command?.awaitsSketchHandoffChoice == true)
-        XCTAssertFalse(document.canPreviewCommand)
+        XCTAssertTrue(document.command?.awaitsSketchHandoffChoice == true); XCTAssertFalse(document.canPreviewCommand)
         XCTAssertNil(document.preview)
         let volume = stock.scene.properties.volume
 
@@ -396,8 +379,7 @@ final class SketchRegionTests: XCTestCase {
         document.changeCommand { $0.startOffset = "1" }
         document.setSketchHandoffFaceOperation(.join)
         try await waitUntil(iterations: 600) { document.canApplyPreview || document.error != nil }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertTrue(document.error?.contains("connected solid") == true)
+        XCTAssertFalse(document.canApplyPreview); XCTAssertTrue(document.error?.contains("connected solid") == true)
         document.setUsesStartOffset(false)
         try await waitUntil(iterations: 600) { document.canApplyPreview || document.error != nil }
         XCTAssertNil(document.error)
@@ -418,8 +400,7 @@ final class SketchRegionTests: XCTestCase {
         try await waitUntil(iterations: 600) { document.command != nil }
         document.setSketchHandoffFaceOperation(.cut)
         try await waitUntil(iterations: 600) { document.canApplyPreview || document.error != nil }
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.command?.direction, .reverse)
+        XCTAssertNil(document.error); XCTAssertEqual(document.command?.direction, .reverse)
         XCTAssertEqual(try XCTUnwrap(document.preview?.result.bodies.first).scene.properties.volume, volume - 128 * .pi, accuracy: 1e-6)
         document.applyPreview()
         try await waitUntil { !document.editing }
@@ -435,8 +416,7 @@ final class SketchRegionTests: XCTestCase {
         document.finishSketch(startModeling: true)
         try await waitUntil(iterations: 600) { document.command != nil }
         XCTAssertEqual(document.profileRegionIssue, "This sketch has no closed regions.")
-        XCTAssertFalse(document.canPreviewCommand)
-        XCTAssertNil(document.preview)
+        XCTAssertFalse(document.canPreviewCommand); XCTAssertNil(document.preview)
         document.editCommandProfile()
         XCTAssertEqual(document.sketch?.id, sketch.id)
         document.editSketch { $0.entities.append(closed[3]) }
@@ -457,10 +437,8 @@ final class SketchRegionTests: XCTestCase {
         document.cancelSketchEditing()
         await document.waitUntilIdle()
         await Task.yield()
-        XCTAssertNil(document.sketch)
-        XCTAssertNil(document.command)
-        XCTAssertNil(document.preview)
-        XCTAssertTrue(document.part.package.manifest.features.isEmpty)
+        XCTAssertNil(document.sketch); XCTAssertNil(document.command)
+        XCTAssertNil(document.preview); XCTAssertTrue(document.part.package.manifest.features.isEmpty)
     }
 
     private func dividedRectangle(at x: Double) -> SketchDraft {
@@ -474,26 +452,8 @@ final class SketchRegionTests: XCTestCase {
     }
 
     @MainActor private func click(in document: SceneDocument, at point: SIMD3<Double>) throws {
-        let frame = NSRect(x: 0, y: 0, width: 720, height: 420)
-        let viewport = try DrawableViewport(document: document)
-        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = viewport
-        viewport.frame = frame
-        viewport.drawableSize = frame.size
+        let (window, viewport) = try hostViewport(document)
         defer { window.close() }
-
-        viewport.update(increasedContrast: false, light: false)
-        let size = viewport.bounds.size, camera = document.camera
-        let matrix = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
-        let screen = try XCTUnwrap(camera.screenPoint(point, matrix: matrix, size: size))
-        let local = CGPoint(x: screen.x, y: viewport.isFlipped ? screen.y : size.height - screen.y)
-        func event(_ type: NSEvent.EventType) throws -> NSEvent {
-            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: viewport.convert(local, to: nil),
-                                            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
-                                            context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-        }
-        viewport.mouseDown(with: try event(.leftMouseDown))
-        viewport.mouseUp(with: try event(.leftMouseUp))
+        try viewport.clickWorld(point, camera: document.camera, in: window)
     }
 }

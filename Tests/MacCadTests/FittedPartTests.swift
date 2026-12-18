@@ -74,8 +74,7 @@ final class FittedPartTests: XCTestCase {
         let frozen = try XCTUnwrap(history.current.assembledBody(sleeve.version))
         XCTAssertEqual(simd_distance(frozen.scene.properties.minimum, fitted.scene.properties.minimum), 0, accuracy: 1e-7)
         _ = try await add(.transform(.init(rotation: .zero, translation: SIMD3(100, 0, 0))), inputs: [.target(movedSource)], to: history)
-        let reopened = try await roundTrip(history)
-        let result = try XCTUnwrap(reopened.assembledBody(sleeve.version))
+        let reopened = try await roundTrip(history), result = try XCTUnwrap(reopened.assembledBody(sleeve.version))
         XCTAssertEqual(simd_distance(result.scene.properties.minimum, frozen.scene.properties.minimum), 0, accuracy: 1e-7)
         XCTAssertTrue(reopened.fitFollowLinks.isEmpty)
     }
@@ -87,13 +86,11 @@ final class FittedPartTests: XCTestCase {
         let runner = try bodyFor(runnerFeature.id, in: history)
         let row = try await add(.fittedPart(.init(kind: .sleeve, clearance: 2, thickness: 2)),
                                 inputs: [.target(runner.version)], to: history)
-        let fit = try bodyFor(row.id, in: history)
-        let parent = try await anchor(base, normal: SIMD3(0, 0, 1))
+        let fit = try bodyFor(row.id, in: history), parent = try await anchor(base, normal: SIMD3(0, 0, 1))
         let child = try await anchor(runner, normal: SIMD3(0, 0, -1))
         let joint = try AssemblyJoint(name: "Travel", kind: .slider, parent: parent, child: child, maximum: 30)
         try history.commit(await history.prepareAssemblyJoints([joint]))
-        let start = try XCTUnwrap(history.current.assembledBody(fit.version))
-        let moved = try joint.withPosition(12)
+        let start = try XCTUnwrap(history.current.assembledBody(fit.version)), moved = try joint.withPosition(12)
         try history.commit(await history.prepareAssemblyJoints([moved]))
         let end = try XCTUnwrap(history.current.assembledBody(fit.version))
         XCTAssertEqual(end.scene.properties.minimum.z - start.scene.properties.minimum.z, 12, accuracy: 1e-7)
@@ -117,11 +114,9 @@ final class FittedPartTests: XCTestCase {
         // Both legacy anchors must acquire explicit edges before the copied
         // sketch receives new IDs that could change the fallback order.
         let inserted = try XCTUnwrap(destination.current.package.manifest.assemblyJoints.first)
-        XCTAssertNotNil(inserted.parent.clockingEdgeKey)
-        XCTAssertNotNil(inserted.child.clockingEdgeKey)
+        XCTAssertNotNil(inserted.parent.clockingEdgeKey); XCTAssertNotNil(inserted.child.clockingEdgeKey)
         let copied = try XCTUnwrap(destination.current.fitFollowLinks.first)
-        XCTAssertNotEqual(copied.source.bodyId, runner.id)
-        XCTAssertNotEqual(copied.child.bodyId, fit.id)
+        XCTAssertNotEqual(copied.source.bodyId, runner.id); XCTAssertNotEqual(copied.child.bodyId, fit.id)
         let copiedFit = try XCTUnwrap(destination.current.assembledBody(copied.child))
         XCTAssertEqual(simd_distance(copiedFit.scene.properties.minimum, end.scene.properties.minimum), 0, accuracy: 1e-7)
     }
@@ -138,17 +133,13 @@ final class FittedPartTests: XCTestCase {
         let draft = try XCTUnwrap(document.command)
         XCTAssertEqual(draft.target, stock.version)
         let clearance = try XCTUnwrap(document.numericInput(.fitClearance, for: draft))
-        await document.previewCommand {
-            $0.fittedPartKind = .sleeve
-            clearance.setText("fit_gap", in: &$0)
-        }
+        await document.previewCommand { $0.fittedPartKind = .sleeve; clearance.setText("fit_gap", in: &$0) }
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         let proposed = try document.firstPreviewBody()
         XCTAssertEqual(proposed.scene.properties.volume, 1512, accuracy: 1e-7)
         XCTAssertEqual(document.part.package.manifest, original)
         await document.previewCommand { clearance.setText("100000 mm", in: &$0) }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertNotNil(document.error)
+        XCTAssertFalse(document.canApplyPreview); XCTAssertNotNil(document.error)
         XCTAssertEqual(try document.firstPreviewBody().version, proposed.version)
         document.cancelCommand()
         XCTAssertEqual(document.part.package.manifest, original)
@@ -217,8 +208,7 @@ final class FittedPartTests: XCTestCase {
 
     private func verify(_ body: EvaluatedBody, volume: Double, minimum: SIMD3<Double>, maximum: SIMD3<Double>) {
         let properties = body.scene.properties
-        XCTAssertEqual(properties.volume, volume, accuracy: 1e-7)
-        XCTAssertEqual(properties.solidCount, 1)
+        XCTAssertEqual(properties.volume, volume, accuracy: 1e-7); XCTAssertEqual(properties.solidCount, 1)
         XCTAssertEqual(simd_distance(properties.minimum, minimum), 0, accuracy: 1e-7)
         XCTAssertEqual(simd_distance(properties.maximum, maximum), 0, accuracy: 1e-7)
     }

@@ -5,9 +5,8 @@ import json
 import math
 from pathlib import Path
 import sys
-import time
 
-from maccad_mcp import Client
+from maccad_mcp import Client, DocSession, resolve_executable, step
 
 
 def bind(value, bodies):
@@ -20,57 +19,31 @@ def bind(value, bodies):
     return value
 
 
-def step(command, alias=None, **options):
-    result = {"command": "maccad_" + command, "arguments": options}
-    if alias:
-        result["as"] = alias
-    return result
-
-
 class Assembly:
     def __init__(self, client):
-        self.client = client
-        self.document = client.call("new_document")["id"]
-        self.revision = 0
+        self.session = DocSession.new(client)
         self.bodies = {}
 
-    def call(self, tool, **args):
-        return self.client.call(tool, document=self.document, **args)
-
     def plan(self, title, steps, prefix=""):
-        pending = self.call("preview_plan", revision=self.revision, label=title, steps=steps)
-        deadline = time.monotonic() + 240
-        while time.monotonic() < deadline:
-            status = self.call("plan_status")
-            if status["planId"] != pending["planId"]:
-                raise RuntimeError("Unexpected plan replacement")
-            if status["status"] != "preparing":
-                break
-            time.sleep(.1)
-        if status["status"] != "ready":
-            raise RuntimeError(status.get("message", status["status"]))
-        receipt = self.call("apply_plan", planId=status["planId"])
-        self.revision = receipt["revision"]
+        status, _ = self.session.run("preview_plan", timeout=240, interval=0.1, label=title, steps=steps)
         for item in status["results"]:
             if "as" in item and "bodyID" in item:
                 self.bodies[prefix + item["as"]] = item["bodyID"]
-        print(title, self.revision, flush=True)
+        print(title, self.session.revision, flush=True)
         return status
 
     def build(self, design):
         if "steps" in design:
             self.plan("Mesh and drive external gears", design["steps"])
-            return self.call("motor", action="status")["drive"]
+            return self.session.call("motor", action="status")["drive"]
         for stage in ("input", "output"):
-            self.plan(stage.title() + " reduction", design[stage+"Steps"], stage+".")
+            self.plan(stage.title() + " reduction", design[stage + "Steps"], stage + ".")
         drive = bind(design["motorTemplate"], self.bodies)
         finishes = {"sun": "turnedSteel", "carrier": "cobaltMetallic", "ring": "turnedBrass"}
-        names = []
-        for key, body in self.bodies.items():
-            role = key.split(".")[1]
-            names.append(step("set_body", body=body, name=key.replace(".", " ").title(),
-                              densityKgM3=design["densityKgM3"][role.rstrip("0123456789")],
-                              appearance=finishes.get(role, "turnedAluminum")))
+        names = [step("set_body", body=body, name=key.replace(".", " ").title(),
+                      densityKgM3=design["densityKgM3"][key.split(".")[1].rstrip("0123456789")],
+                      appearance=finishes.get(key.split(".")[1], "turnedAluminum"))
+                 for key, body in self.bodies.items()]
         if len(names) == 16:
             self.plan("Finish input stage", names[:8])
             names = names[8:]
@@ -81,58 +54,52 @@ class Assembly:
 def build(client, design, request, target, render=False):
     row = design["candidates"][design["rank"] - 1].copy()
     assembly = Assembly(client)
-    drive = assembly.build(design)
-    stages = assembly.call("motor", action="status")["stages"]
-    if "layout" in design:
-        row["layout"] = design["layout"]
-        output = len(stages) - 1
-    else:
-        row["layout"] = "planetary"
-        output = next(i for i, stage in enumerate(drive["stages"])
-                      if stage["body"] == assembly.bodies["output.carrier"])
-    ratio = stages[output]["ratio"]
-    if not math.isclose(ratio, (-1 if row["layout"] == "pair" else 1) / row["reduction"]):
-        raise RuntimeError("Unexpected carrier ratio")
-    row["outputRPM"] = ratio * drive["rpm"]
-    report = assembly.call("check_assembly", revision=assembly.revision)
-    if not report["complete"] or not report["passed"]:
-        raise RuntimeError(f"Check assembly before saving: {report}")
-    row["pairs"] = report["scopePairCount"]
-    brief = assembly.call("design_brief")
-    row["solidMM3"] = brief["scope"]["volumeMM3"]
-    row["massGrams"] = brief["scope"]["massGrams"]
-    row["bodyCount"] = brief["counts"]["assembledBodies"]
-    row["sizeMM"] = brief["scope"]["sizeMM"]
-    print(f'Output {row["outputRPM"]:.4g} rpm, {row["pairs"]} pairs clear, {row["massGrams"]:.2f} g', flush=True)
-    limits = [dict(metric="massGrams", maximum=row["blankMassGrams"])]
-    if row["layout"] == "planetary":
-        limits.extend(dict(metric=axis, maximum=request["maxOutsideDiameterMM"]) for axis in ("widthMM", "depthMM"))
-    else:
-        limits.append(dict(metric="depthMM", maximum=request["maxOutsideDiameterMM"]))
-        if "maxWidthMM" in request:
-            limits.append(dict(metric="widthMM", maximum=request["maxWidthMM"]))
-    checks = [dict(name="Assembled fit", assembly={}), dict(name="Package and mass", constraints=limits)]
-    receipt = assembly.call("set_requirements", revision=assembly.revision, action="replace", requirements=checks)
-    if not receipt["passed"]:
-        raise ValueError(f"Design requirements failed: {receipt}")
-    assembly.revision = receipt["revision"]
-    title = f'{row["layout"].title()} reducer · {row["reduction"]:g} to 1'
-    layout = assembly.call("assembly_drawing", action="status")["layout"]
-    layout.update(title=title, number=f'DR-{row["rank"]:02}', organization="MacCad")
-    assembly.revision = assembly.call("assembly_drawing", revision=assembly.revision,
-                                      action="save", layout=layout)["revision"]
-    export = assembly.call("assembly_drawing", revision=assembly.revision, action="export",
-                           path=str(target.with_suffix(".pdf")))
-    if export["issues"]:
-        raise ValueError(f'Drawing needs review: {export["issues"]}')
-    row["drawingSheets"] = export["sheets"]
-    assembly.call("save_document", path=str(target))
-    if render:
-        assembly.call("studio", action="show", preset="gallery",
-                      cameraAngles={"azimuth": -52, "elevation": 53}, frameFill=.88)
-        assembly.call("export_image", subject="studio", resolution="hd", path=str(target.with_suffix(".png")))
-        assembly.call("studio", action="model")
-    assembly.call("close_document")
+    with assembly.session as s:
+        drive = assembly.build(design)
+        stages = s.call("motor", action="status")["stages"]
+        if "layout" in design:
+            row["layout"], output = design["layout"], len(stages) - 1
+        else:
+            row["layout"] = "planetary"
+            output = next(i for i, stage in enumerate(drive["stages"])
+                          if stage["body"] == assembly.bodies["output.carrier"])
+        ratio = stages[output]["ratio"]
+        if not math.isclose(ratio, (-1 if row["layout"] == "pair" else 1) / row["reduction"]):
+            raise RuntimeError("Unexpected carrier ratio")
+        row["outputRPM"] = ratio * drive["rpm"]
+        report = s.edit("check_assembly")
+        if not report["complete"] or not report["passed"]:
+            raise RuntimeError(f"Check assembly before saving: {report}")
+        row["pairs"] = report["scopePairCount"]
+        brief = s.call("design_brief")
+        row.update(solidMM3=brief["scope"]["volumeMM3"], massGrams=brief["scope"]["massGrams"],
+                   bodyCount=brief["counts"]["assembledBodies"], sizeMM=brief["scope"]["sizeMM"])
+        print(f'Output {row["outputRPM"]:.4g} rpm, {row["pairs"]} pairs clear, {row["massGrams"]:.2f} g', flush=True)
+        limits = [dict(metric="massGrams", maximum=row["blankMassGrams"])]
+        if row["layout"] == "planetary":
+            limits.extend(dict(metric=axis, maximum=request["maxOutsideDiameterMM"]) for axis in ("widthMM", "depthMM"))
+        else:
+            limits.append(dict(metric="depthMM", maximum=request["maxOutsideDiameterMM"]))
+            if "maxWidthMM" in request:
+                limits.append(dict(metric="widthMM", maximum=request["maxWidthMM"]))
+        checks = [dict(name="Assembled fit", assembly={}), dict(name="Package and mass", constraints=limits)]
+        receipt = s.edit("set_requirements", action="replace", requirements=checks)
+        if not receipt["passed"]:
+            raise ValueError(f"Design requirements failed: {receipt}")
+        title = f'{row["layout"].title()} reducer · {row["reduction"]:g} to 1'
+        layout = s.call("assembly_drawing", action="status")["layout"]
+        layout.update(title=title, number=f'DR-{row["rank"]:02}', organization="MacCad")
+        s.edit("assembly_drawing", action="save", layout=layout)
+        export = s.edit("assembly_drawing", action="export", path=str(target.with_suffix(".pdf")))
+        if export["issues"]:
+            raise ValueError(f'Drawing needs review: {export["issues"]}')
+        row["drawingSheets"] = export["sheets"]
+        s.save(target)
+        if render:
+            s.call("studio", action="show", preset="gallery",
+                   cameraAngles={"azimuth": -52, "elevation": 53}, frameFill=.88)
+            s.call("export_image", subject="studio", resolution="hd", path=str(target.with_suffix(".png")))
+            s.call("studio", action="model")
     return row
 
 
@@ -155,8 +122,7 @@ def write_comparison(folder, request, rows):
     for row in rows:
         rank = row["rank"]
         if "stages" in row:
-            teeth = [f'{stage["pinionTeeth"]} / {stage["wheelTeeth"]}' for stage in row["stages"]]
-            teeth.append("—")
+            teeth = [f'{stage["pinionTeeth"]} / {stage["wheelTeeth"]}' for stage in row["stages"]] + ["—"]
         else:
             teeth = [" / ".join(map(str, row[stage + "Teeth"])) for stage in ("input", "output")]
         cards.append(f"""
@@ -201,28 +167,21 @@ def write_comparison(folder, request, rows):
 
 def generate(client, args):
     request = dict(reduction=args.reduction, moduleMM=args.module, faceWidthMM=args.face_width,
-                   boreDiameterMM=args.shaft, maxOutsideDiameterMM=args.diameter, motorRPM=90)
+                   boreDiameterMM=args.shaft, maxOutsideDiameterMM=args.diameter, motorRPM=90, objective=args.objective)
     if args.layout == "planetary":
         request.update(twoStage=True, pressureAngleDegrees=25, helixAngleDegrees=args.helix, pinDiameterMM=6,
-                       planetCount=args.planets, objective=args.objective)
-        for key, value in (("maxMillTravelMM", args.mill_travel), ("maxGearPatterns", args.patterns),
-                           ("maxBlankMassGrams", args.blank_grams)):
-            if value is not None:
-                request[key] = value
-
-        def search(rank):
-            return client.call("design_planetary", rank=rank, **request)
+                       planetCount=args.planets)
+        optionals = (("maxMillTravelMM", args.mill_travel), ("maxGearPatterns", args.patterns),
+                     ("maxBlankMassGrams", args.blank_grams))
+        tool = "design_planetary"
     else:
-        request.update(layout=args.layout,objective=args.objective)
-        if args.patterns is not None:
-            request["maxGearPatterns"] = args.patterns
-        if args.blank_grams is not None:
-            request["maxBlankMassGrams"] = args.blank_grams
-        if args.width is not None:
-            request["maxWidthMM"] = args.width
+        request["layout"] = args.layout
+        optionals = (("maxGearPatterns", args.patterns), ("maxBlankMassGrams", args.blank_grams), ("maxWidthMM", args.width))
+        tool = "design_gear_train"
+    request.update({k: v for k, v in optionals if v is not None})
 
-        def search(rank):
-            return client.call("design_gear_train",rank=rank,**request)
+    def search(rank):
+        return client.call(tool, rank=rank, **request)
 
     design = search(args.rank)
     print(json.dumps(design["candidates"], indent=2))
@@ -280,6 +239,6 @@ if __name__ == "__main__":
         parser.error("Choose an unused .maccad path.")
     if args.compare and (args.compare.exists() or args.rank != 1):
         parser.error("Use --compare with a new folder name and the default rank.")
-    with Client(str(args.executable.resolve()), sys.stderr, timeout=300) as client:
+    with Client(str(resolve_executable(args.executable)), sys.stderr, timeout=300) as client:
         client.initialize("Compound reducer")
         generate(client, args)

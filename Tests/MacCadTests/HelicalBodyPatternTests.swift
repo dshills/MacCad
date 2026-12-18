@@ -18,8 +18,7 @@ final class HelicalBodyPatternTests: XCTestCase {
         command.setHelicalPattern(true, unit: .mm)
         command.axialStep = "-2.5"
         let initial = try XCTUnwrap(command.helicalPatternSpan(unit: .mm))
-        XCTAssertEqual(initial.angle, .pi, accuracy: 1e-10)
-        XCTAssertEqual(initial.rise, -10)
+        XCTAssertEqual(initial.angle, .pi, accuracy: 1e-10); XCTAssertEqual(initial.rise, -10)
         command.circularSweep = "rotate_by"
         command.setHelicalPattern(false, unit: .mm)
         XCTAssertEqual(command.circularSweep, "total")
@@ -27,15 +26,13 @@ final class HelicalBodyPatternTests: XCTestCase {
         XCTAssertEqual(command.circularSweep, "rotate_by")
         command.omittedBodyPositions = [.circular(instance: 5)]
         let span = try XCTUnwrap(command.helicalPatternSpan(unit: .mm))
-        XCTAssertEqual(span.instance, 4)
-        XCTAssertEqual(span.angle, -.pi, accuracy: 1e-10)
+        XCTAssertEqual(span.instance, 4); XCTAssertEqual(span.angle, -.pi, accuracy: 1e-10)
         XCTAssertEqual(span.rise, -7.5)
     }
 
     func testAxialStepRequiresCircularPositionsAndPreservesLegacyCircles() throws {
         let ring = CutPattern.circular(try .init(count: 4, center: .zero, sweep: .pi / 3))
-        let old = try BodyPatternParameters(plane: .xy, pattern: ring)
-        let data = try JSONEncoder().encode(old)
+        let old = try BodyPatternParameters(plane: .xy, pattern: ring), data = try JSONEncoder().encode(old)
         var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertNil(fields["axialStep"])
         XCTAssertEqual(try JSONDecoder().decode(BodyPatternParameters.self, from: data), old)
@@ -49,8 +46,7 @@ final class HelicalBodyPatternTests: XCTestCase {
     }
 
     @MainActor func testHelixUsesSignedStepsAndKeepsTheOriginalIndexAfterSkippingACopy() async throws {
-        let history = makeHistory()
-        let box = try await geometry.box(width: 4, depth: 2, height: 3)
+        let history = makeHistory(), box = try await geometry.box(width: 4, depth: 2, height: 3)
         let (seed, _) = try await addImportedBody(box, name: "Vane", to: history)
         let ring = CutPattern.circular(try .init(count: 6, center: Point2(10, 4), sweep: .pi / 2))
         let pattern = try BodyPatternParameters(plane: .xy, pattern: ring, axialStep: -5, omittedPositions: [.circular(instance: 3)])
@@ -67,37 +63,29 @@ final class HelicalBodyPatternTests: XCTestCase {
     }
 
     @MainActor func testHelicalCopiesOnAnObliqueFaceRiseAlongTheNormal() async throws {
-        let history = makeHistory()
-        let box = try await geometry.box(width: 4, depth: 2, height: 3)
+        let history = makeHistory(), box = try await geometry.box(width: 4, depth: 2, height: 3)
         let (seed, _) = try await addImportedBody(box, name: "Arm", to: history)
         let (_, block) = try await makeStock(in: history, size: Point2(8, 6), thickness: 2)
         let unposed = try bodyFor(block.id, in: history)
         let pose = RigidTransform(rotation: SIMD3(.pi / 4, 0, 0), translation: SIMD3(30, 40, 50))
         let move = try await add(.transform(pose), inputs: [.target(unposed.version)], to: history)
-        let support = try bodyFor(move.id, in: history)
-        let normal = simd_normalize(SIMD3<Double>(0, -1, 1))
+        let support = try bodyFor(move.id, in: history), normal = simd_normalize(SIMD3<Double>(0, -1, 1))
         let key = try await support.planarFace(normal: normal, geometry: geometry)
-        let frame = try await geometry.patternFaceFrame(of: key, on: support.scene.solid)
-        let center = Point2(7, -3)
+        let frame = try await geometry.patternFaceFrame(of: key, on: support.scene.solid), center = Point2(7, -3)
         let circle = CutPattern.circular(try .init(count: 3, center: center, sweep: -.pi / 4))
         let pivot = frame.world(center)
         for parallel in [false, true] {
-            let parameters = try BodyPatternParameters(faceFrame: frame, pattern: circle,
-                                                       keepOrientation: parallel, axialStep: 8)
+            let parameters = try BodyPatternParameters(faceFrame: frame, pattern: circle, keepOrientation: parallel, axialStep: 8)
             let array = Feature(.bodyPattern(parameters), inputs: [.target(seed), .face(support.version, key)])
             try await append(array, to: history)
             let copies = history.current.bodies.filter { $0.version.featureId == array.id }
             XCTAssertEqual(copies.count, 2)
             for (index, copy) in copies.enumerated() {
-                let step = Double(index + 1)
-                let turn = simd_quatd(angle: -step * Double.pi / 4, axis: normal)
+                let step = Double(index + 1), turn = simd_quatd(angle: -step * Double.pi / 4, axis: normal)
                 let offset = SIMD3<Double>(2, 1, 1.5) - pivot
-                let expected = pivot + turn.act(offset) + normal * (step * 8)
-                let props = copy.scene.properties
+                let expected = pivot + turn.act(offset) + normal * (step * 8), props = copy.scene.properties
                 XCTAssertLessThan(simd_distance((props.minimum + props.maximum) / 2, expected), 1e-6)
-                if parallel {
-                    XCTAssertLessThan(simd_distance(props.maximum - props.minimum, SIMD3(4, 2, 3)), 1e-6)
-                }
+                if parallel { XCTAssertLessThan(simd_distance(props.maximum - props.minimum, SIMD3(4, 2, 3)), 1e-6) }
             }
         }
     }
@@ -126,8 +114,7 @@ extension HelicalBodyPatternTests {
         }
         XCTAssertTrue(doc.canApplyPreview)
         await doc.changeAndWait { $0.axialStep = "0" }
-        XCTAssertFalse(doc.canApplyPreview)
-        XCTAssertEqual(doc.inputIssue?.fields, [.axialStep])
+        XCTAssertFalse(doc.canApplyPreview); XCTAssertEqual(doc.inputIssue?.fields, [.axialStep])
         await doc.changeAndApply { $0.axialStep = "climb" }
         let record = try XCTUnwrap(doc.selectedRecord)
         let copies = doc.part.bodies.filter { $0.version.featureId == record.id }
@@ -136,19 +123,16 @@ extension HelicalBodyPatternTests {
             XCTAssertEqual(copy.scene.properties.minimum.z, 6 * Double(i + 1), accuracy: 1e-7)
         }
         doc.editFeature(record.id)
-        XCTAssertEqual(doc.command?.helicalPattern, true)
-        XCTAssertEqual(doc.command?.circularSweep, "twist")
+        XCTAssertEqual(doc.command?.helicalPattern, true); XCTAssertEqual(doc.command?.circularSweep, "twist")
         XCTAssertEqual(doc.command?.axialStep, "climb")
         doc.cancelCommand()
-        history.open(try await history.prepareOpen(doc.part.package))
+        try await history.reopen(doc.part.package)
         try await setParameters(dimensions(-4, degrees: 90), in: history, checkDownstream: true)
         let saved = try await roundTrip(history, named: "Descending turns.maccad")
         for (i, copy) in copies.enumerated() {
             let updated = try XCTUnwrap(saved.versions[copy.version])
             XCTAssertEqual(updated.scene.properties.minimum.z, -4 * Double(i + 1), accuracy: 1e-7)
-            if i == 3 {
-                XCTAssertLessThan(simd_distance(updated.scene.properties.minimum, SIMD3(0, 0, -16)), 1e-7)
-            }
+            if i == 3 { XCTAssertLessThan(simd_distance(updated.scene.properties.minimum, SIMD3(0, 0, -16)), 1e-7) }
         }
     }
 }
@@ -181,8 +165,7 @@ extension HelicalBodyPatternTests {
         assertSolid(body.scene.properties, volume: 336, min: SIMD3(0, -2, 0), max: SIMD3(8, 6, 9),
                     volumeAccuracy: 1e-6, boundsAccuracy: 1e-7)
         let operands = try XCTUnwrap(replay.joinedBodyCopies[fused.id])
-        XCTAssertEqual(operands.count, 2)
-        XCTAssertEqual(versions.count, 2)
+        XCTAssertEqual(operands.count, 2); XCTAssertEqual(versions.count, 2)
         for (i, pair) in zip(versions, operands).enumerated() {
             let (version, operand) = pair
             let copy = try XCTUnwrap(replay.versions[version])

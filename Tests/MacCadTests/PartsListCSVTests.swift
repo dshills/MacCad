@@ -23,25 +23,22 @@ final class PartsListCSVTests: XCTestCase {
                              missingDensityCount: 0, incompleteReasons: [])
         let csv = String(decoding: try PartsListCSV.data(for: list), as: UTF8.self)
         let lines = csv.components(separatedBy: "\r\n")
-        XCTAssertEqual(lines.count, count + 2)
-        XCTAssertTrue(csv.contains("Bearing cartridge \(count)"))
+        XCTAssertEqual(lines.count, count + 2); XCTAssertTrue(csv.contains("Bearing cartridge \(count)"))
     }
 
     @MainActor func testPartsListOpensOneNativePanelWithoutEditingTheDocument() async throws {
         let service = geometry
         let (history, _, _) = try await makeStockHistory(thickness: 3, geometry: service)
         let document = try await openDocument(copyOf: history.current.package, geometry: service)
-        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil })
+        let controller = makeDocumentWindow(document)
         defer { controller.close(); document.cancelOperations() }
-        let baseline = document.part.package.manifest
-        let previous = Set(NSApp.windows.map(ObjectIdentifier.init))
+        let baseline = document.part.package.manifest, previous = Set(NSApp.windows.map(ObjectIdentifier.init))
         controller.showPartsList()
         let panel = try XCTUnwrap(NSApp.windows.compactMap { $0 as? NSPanel }.first {
             !previous.contains(ObjectIdentifier($0)) && $0.contentViewController is NSHostingController<PartsListPanel>
         })
         defer { panel.close() }
-        XCTAssertTrue(panel.isVisible)
-        XCTAssertTrue(panel.title.hasPrefix("Parts List"))
+        XCTAssertTrue(panel.isVisible); XCTAssertTrue(panel.title.hasPrefix("Parts List"))
         controller.showPartsList()
         XCTAssertEqual(NSApp.windows.filter { !previous.contains(ObjectIdentifier($0)) && $0 is NSPanel }.count, 1)
         XCTAssertEqual(document.part.package.manifest, baseline)
@@ -68,8 +65,7 @@ final class PartsListCSVTests: XCTestCase {
         let number = String(try XCTUnwrap(list.rows.first).unitVolumeMM3)
         XCTAssertEqual(Double(number) ?? 0, 288, accuracy: 1e-8)
         let expected = "1,\"'=Support, \"\"Équerre\"\"\",1,1,\(number),1,\"\(body.id.description)\",\"\(body.version.featureId.description)\"\r\n"
-        XCTAssertEqual(data, Data((header + expected).utf8))
-        XCTAssertEqual(document.unit, .inch)
+        XCTAssertEqual(data, Data((header + expected).utf8)); XCTAssertEqual(document.unit, .inch)
     }
 
     @MainActor func testMassColumnsDistinguishMixedUniformAndMissingDensities() async throws {
@@ -92,14 +88,12 @@ final class PartsListCSVTests: XCTestCase {
         _ = try history.setBodyDensity(7800, for: [copy.id])
         let mixed = try massFields()
         XCTAssertEqual(Array(mixed.prefix(2)), ["", ""])
-        XCTAssertEqual(try XCTUnwrap(Double(mixed[2])), 0.0105, accuracy: 1e-12)
-        XCTAssertEqual(mixed[3], "0")
+        XCTAssertEqual(try XCTUnwrap(Double(mixed[2])), 0.0105, accuracy: 1e-12); XCTAssertEqual(mixed[3], "0")
         _ = try history.setBodyDensity(2700, for: [copy.id])
         let uniform = try massFields()
         XCTAssertEqual(Double(uniform[0]), 2700)
         XCTAssertEqual(try XCTUnwrap(Double(uniform[1])), 0.0027, accuracy: 1e-12)
-        XCTAssertEqual(try XCTUnwrap(Double(uniform[2])), 0.0054, accuracy: 1e-12)
-        XCTAssertEqual(uniform[3], "0")
+        XCTAssertEqual(try XCTUnwrap(Double(uniform[2])), 0.0054, accuracy: 1e-12); XCTAssertEqual(uniform[3], "0")
         _ = try history.setBodyDensity(nil, for: [stock.id, copy.id])
         XCTAssertEqual(try export(), original)
     }
@@ -107,10 +101,8 @@ final class PartsListCSVTests: XCTestCase {
     @MainActor func testExportValidationAndCancellationKeepTheExistingCSV() async throws {
         struct StaleReport: Error {}
         let (history, _, _) = try await makeStockHistory(thickness: 3)
-        let list = PartsList.build(from: history.current)
-        let root = try temporaryFolder()
-        let url = root.appendingPathComponent("Parts.csv")
-        let original = Data("keep this CSV\r\n".utf8)
+        let list = PartsList.build(from: history.current), root = try temporaryFolder()
+        let url = root.appendingPathComponent("Parts.csv"), original = Data("keep this CSV\r\n".utf8)
         try original.write(to: url)
         do {
             try await PartsListCSV.write(list, to: url, replacingExisting: true) { throw StaleReport() }

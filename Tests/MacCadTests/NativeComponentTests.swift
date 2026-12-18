@@ -85,8 +85,7 @@ final class NativeComponentTests: XCTestCase {
         document.commandSearch = true
         XCTAssertEqual(CommandSearch.Command.search("Add Component", in: document).defaultCommand, .addComponent)
         CommandSearch.Command.addComponent.run(in: document)
-        XCTAssertFalse(document.commandSearch)
-        XCTAssertTrue(document.takeComponentCreationRequest())
+        XCTAssertFalse(document.commandSearch); XCTAssertTrue(document.takeComponentCreationRequest())
         XCTAssertFalse(document.takeComponentCreationRequest())
 
         let bracketID = try await createComponent("Bracket", in: document)
@@ -98,8 +97,7 @@ final class NativeComponentTests: XCTestCase {
         check(bracket, volume: 2_000, minimum: .zero, maximum: SIMD3(20, 10, 10))
 
         let coverID = try await createComponent("Cover", in: document)
-        XCTAssertNotEqual(coverID, bracketID)
-        XCTAssertNil(document.selectedFeature)
+        XCTAssertNotEqual(coverID, bracketID); XCTAssertNil(document.selectedFeature)
         XCTAssertFalse(document.canBegin(.extrude))
         let coverSketch = try await draw(.rectangle, from: Point2(32, 0), to: Point2(42, 10), in: document)
         let cover = try await extrude(coverSketch, distance: 10, in: document)
@@ -109,8 +107,7 @@ final class NativeComponentTests: XCTestCase {
         check(cover, volume: 1_000, minimum: SIMD3(32, 0, 0), maximum: SIMD3(42, 10, 10))
 
         document.activateComponent(bracketID)
-        XCTAssertEqual(document.activeComponentID, bracketID)
-        XCTAssertNil(document.selectedFeature)
+        XCTAssertEqual(document.activeComponentID, bracketID); XCTAssertNil(document.selectedFeature)
         let boreSketch = try await draw(.circle, from: Point2(10, 5), to: Point2(12, 5), in: document)
         await document.beginCommandAndWait(.cut)
         let cut = try XCTUnwrap(document.command)
@@ -175,20 +172,16 @@ final class NativeComponentTests: XCTestCase {
         let (history, stock, extrusion) = try await makeStockHistory(size: Point2(8, 6), thickness: 5)
         let document = try await openDocument(copyOf: history.current.package)
         defer { document.cancelOperations() }
-        XCTAssertTrue(document.part.package.manifest.components.isEmpty)
-        XCTAssertNil(document.activeComponentID)
+        XCTAssertTrue(document.part.package.manifest.components.isEmpty); XCTAssertNil(document.activeComponentID)
         let assembly = try await createComponent("Insert", in: document)
-        let added = document.part.package.manifest.components
-        let root = try XCTUnwrap(added.first)
-        XCTAssertEqual(added.map(\.name), ["Root", "Insert"])
-        XCTAssertNotEqual(root.id, assembly)
+        let added = document.part.package.manifest.components, root = try XCTUnwrap(added.first)
+        XCTAssertEqual(added.map(\.name), ["Root", "Insert"]); XCTAssertNotEqual(root.id, assembly)
         XCTAssertNil(document.componentOwner(ofFeature: extrusion.id))
         XCTAssertNil(document.componentOwner(ofBody: stock.id))
         XCTAssertEqual(document.part.active[stock.id], stock.version)
 
         document.undo()
-        XCTAssertTrue(document.part.package.manifest.components.isEmpty)
-        XCTAssertNil(document.activeComponentID)
+        XCTAssertTrue(document.part.package.manifest.components.isEmpty); XCTAssertNil(document.activeComponentID)
         XCTAssertEqual(document.part.active[stock.id], stock.version)
         document.redo()
         XCTAssertEqual(document.part.package.manifest.components, added)
@@ -196,8 +189,7 @@ final class NativeComponentTests: XCTestCase {
 
         let rename = try XCTUnwrap(document.renameComponent(assembly, to: "Mounting Insert"))
         await rename.value
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.componentRows.map(\.name), ["Root", "Mounting Insert"])
+        XCTAssertNil(document.error); XCTAssertEqual(document.componentRows.map(\.name), ["Root", "Mounting Insert"])
         XCTAssertEqual(document.part.package.manifest.components.map(\.id), added.map(\.id))
         document.undo()
         XCTAssertEqual(document.part.package.manifest.components, added)
@@ -217,8 +209,7 @@ final class NativeComponentTests: XCTestCase {
         sketch.componentID = componentID
         try await append(sketch, to: history)
         let rootProfile = try XCTUnwrap(extrusion.inputs.first?.producer)
-        let top = try await stock.topFace(at: 5, geometry: geometry)
-        let valid = history.current.package.manifest
+        let top = try await stock.topFace(at: 5, geometry: geometry), valid = history.current.package.manifest
         try valid.validate()
 
         var explicitRoot = valid
@@ -264,8 +255,7 @@ final class NativeComponentTests: XCTestCase {
         var instance = Feature(.bodyInstance(.init(translation: SIMD3(30, 0, 0))), inputs: [.target(stock.version)])
         instance.componentID = componentID
         try await append(instance, to: history)
-        let copy = try bodyFor(instance.id, in: history)
-        let linked = history.current.package.manifest
+        let copy = try bodyFor(instance.id, in: history), linked = history.current.package.manifest
         XCTAssertEqual(linked.componentOwner(ofFeature: instance.id), componentID)
         XCTAssertEqual(linked.componentOwner(ofBody: copy.id), componentID)
         XCTAssertNil(linked.componentOwner(ofBody: stock.id))
@@ -299,8 +289,7 @@ final class NativeComponentTests: XCTestCase {
         let insertion = try await destination.prepareNativeInsertion(source.current, selection: .all,
                                                                      componentID: destinationComponent)
         try destination.commit(insertion)
-        let project = destination.current
-        let manifest = project.package.manifest
+        let project = destination.current, manifest = project.package.manifest
         XCTAssertEqual(manifest.components.map(\.name), ["Root", "Bracket", "Bracket 2"])
         let insertedComponent = try XCTUnwrap(manifest.components.last?.id)
         XCTAssertNotEqual(insertedComponent, sourceComponent)
@@ -366,24 +355,19 @@ final class NativeComponentTests: XCTestCase {
         let copy = try XCTUnwrap(candidate.package.manifest.features.first { $0.name == spare.name })
         let displayed = document.viewportSketches.filter { $0.reference.profile == copy.id }
         XCTAssertEqual(displayed.count, 4)
-        let points = displayed.flatMap(\.extentPoints)
-        let first = try XCTUnwrap(points.first)
+        let points = displayed.flatMap(\.extentPoints), first = try XCTUnwrap(points.first)
         assertDistance(points.reduce(first, simd_min), SIMD3<Double>(46, 46, 4))
         assertDistance(points.reduce(first, simd_max), SIMD3<Double>(51, 66, 4))
         document.fitNativeInsertionPreview()
         document.applyNativeInsertion()
         XCTAssertEqual(document.camera, camera)
-        let final = document.part.package.manifest
-        let owner = try XCTUnwrap(final.components.last)
-        XCTAssertEqual(owner.name, "Mounting Plate 2")
-        XCTAssertEqual(owner.placement, pose)
-        XCTAssertNotEqual(owner.id, sourceID)
-        XCTAssertEqual(final.componentOwner(ofFeature: copy.id), owner.id)
+        let final = document.part.package.manifest, owner = try XCTUnwrap(final.components.last)
+        XCTAssertEqual(owner.name, "Mounting Plate 2"); XCTAssertEqual(owner.placement, pose)
+        XCTAssertNotEqual(owner.id, sourceID); XCTAssertEqual(final.componentOwner(ofFeature: copy.id), owner.id)
         XCTAssertEqual(try final.parameterValues()["plate_depth"]?.value, 12)
         let copiedExtrude = try XCTUnwrap(final.features.first { $0.id == body.version.featureId })
         let name = try XCTUnwrap(copiedExtrude.expressions.first?.formula.text)
-        XCTAssertNotEqual(name, "plate_depth")
-        XCTAssertEqual(try final.parameterValues()[name]?.value, 6)
+        XCTAssertNotEqual(name, "plate_depth"); XCTAssertEqual(try final.parameterValues()[name]?.value, 6)
         document.undo()
         XCTAssertNil(document.part.sketches[copy.id])
         document.redo()
@@ -416,8 +400,7 @@ final class NativeComponentTests: XCTestCase {
         try await append([sketch], to: source)
         let manifest = source.current.package.manifest
         XCTAssertTrue(manifest.components.isEmpty)
-        let folder = try temporaryFolder()
-        let url = folder.appendingPathComponent("Reusable Sketch.maccad")
+        let folder = try temporaryFolder(), url = folder.appendingPathComponent("Reusable Sketch.maccad")
         try await NativePackage.save(source.current.package, to: url)
         let dest = try makeDocument()
         defer { dest.cancelOperations() }
@@ -428,8 +411,7 @@ final class NativeComponentTests: XCTestCase {
         await (try XCTUnwrap(dest.previewNativeInsertion())).value
         XCTAssertTrue(dest.canApplyNativeInsertion, dest.error ?? "")
         XCTAssertEqual(dest.nativeInsertionPreviewSketchCount, 1)
-        XCTAssertTrue(dest.nativeInsertionPreviewBodies.isEmpty)
-        XCTAssertEqual(dest.viewportSketches.count, 4)
+        XCTAssertTrue(dest.nativeInsertionPreviewBodies.isEmpty); XCTAssertEqual(dest.viewportSketches.count, 4)
         XCTAssertTrue(dest.canFitNativeInsertionPreview)
         dest.fitNativeInsertionPreview()
         assertDistance(dest.camera.center, SIMD3<Double>(46, 28, 0))
@@ -439,26 +421,20 @@ final class NativeComponentTests: XCTestCase {
         XCTAssertFalse(dest.canApplyNativeInsertion)
         await (try XCTUnwrap(dest.previewNativeInsertion())).value
         XCTAssertTrue(dest.canApplyNativeInsertion, dest.error ?? "")
-        XCTAssertEqual(dest.nativeInsertionPreviewSketchCount, 1)
-        XCTAssertTrue(dest.canFitNativeInsertionPreview)
+        XCTAssertEqual(dest.nativeInsertionPreviewSketchCount, 1); XCTAssertTrue(dest.canFitNativeInsertionPreview)
         dest.cancelNativeInsertion()
-        XCTAssertEqual(dest.camera, camera)
-        XCTAssertEqual(dest.part.package.manifest, initial)
+        XCTAssertEqual(dest.camera, camera); XCTAssertEqual(dest.part.package.manifest, initial)
 
         await (try XCTUnwrap(dest.beginNativeInsertion(from: url))).value
         await (try XCTUnwrap(dest.previewNativeInsertion())).value
         dest.applyNativeInsertion()
         let copy = try XCTUnwrap(dest.part.package.manifest.features.first)
         let owner = try XCTUnwrap(dest.componentOwner(ofFeature: copy.id))
-        XCTAssertEqual(dest.part.package.manifest.features.count, 1)
-        XCTAssertEqual(dest.part.sketches.count, 1)
-        XCTAssertEqual(copy.name, sketch.name)
-        XCTAssertNotEqual(copy.id, sketch.id)
-        XCTAssertNotEqual(owner, manifest.documentId)
-        XCTAssertTrue(dest.part.assembledBodies.isEmpty)
+        XCTAssertEqual(dest.part.package.manifest.features.count, 1); XCTAssertEqual(dest.part.sketches.count, 1)
+        XCTAssertEqual(copy.name, sketch.name); XCTAssertNotEqual(copy.id, sketch.id)
+        XCTAssertNotEqual(owner, manifest.documentId); XCTAssertTrue(dest.part.assembledBodies.isEmpty)
         dest.undo()
-        XCTAssertTrue(dest.part.sketches.isEmpty)
-        XCTAssertFalse(dest.canUndo)
+        XCTAssertTrue(dest.part.sketches.isEmpty); XCTAssertFalse(dest.canUndo)
         dest.redo()
         XCTAssertNotNil(dest.part.sketches[copy.id])
     }
@@ -477,8 +453,7 @@ final class NativeComponentTests: XCTestCase {
         let capture = try await source.captureLibraryComponent(fixture.component)
         let id = try XCTUnwrap(capture.componentID)
         XCTAssertEqual(capture.package.manifest.componentPlacement(id), saved)
-        XCTAssertEqual(capture.package.manifest.bodies.count, 1)
-        XCTAssertNotNil(capture.thumbnail)
+        XCTAssertEqual(capture.package.manifest.bodies.count, 1); XCTAssertNotNil(capture.thumbnail)
         let store = ComponentLibraryStore(root: try temporaryFolder(), geometry: geometry)
         let entry = try await store.add(name: "Bracket", package: capture.package, thumbnail: capture.thumbnail, componentID: id)
 
@@ -495,11 +470,9 @@ final class NativeComponentTests: XCTestCase {
         check(atOrigin, volume: 800, minimum: SIMD3(-12, 3, 0), maximum: SIMD3(-2, 23, 4))
         document.fitNativeInsertionPreview()
         document.cancelNativeInsertion()
-        XCTAssertEqual(document.part.package.manifest, before)
-        XCTAssertEqual(document.camera, camera)
+        XCTAssertEqual(document.part.package.manifest, before); XCTAssertEqual(document.camera, camera)
 
-        let drop = SIMD3<Double>(65, 20, 0)
-        let body = try await prepare(document, at: drop)
+        let drop = SIMD3<Double>(65, 20, 0), body = try await prepare(document, at: drop)
         check(body, volume: 800, minimum: SIMD3(53, 23, 0), maximum: SIMD3(63, 43, 4))
         XCTAssertEqual(document.nativeInsertionPreviewSketchCount, 2)
         let result = try XCTUnwrap(document.nativeInsertion?.candidate?.result)
@@ -554,38 +527,35 @@ final class NativeComponentTests: XCTestCase {
         XCTAssertEqual(document.libraryComponentCaptureChoice?.sketchCount, 1)
         XCTAssertEqual(document.libraryComponentCaptureChoice?.bodyCount, 0)
         XCTAssertEqual(CommandSearch.Command.matching("Save Component to Part Library", in: document).first, .saveComponentToLibrary)
-        let captured = try await document.captureLibraryComponent(id)
-        let savedID = try XCTUnwrap(captured.componentID)
+        let captured = try await document.captureLibraryComponent(id), savedID = try XCTUnwrap(captured.componentID)
         XCTAssertNil(captured.thumbnail)
         let store = ComponentLibraryStore(root: try temporaryFolder(), geometry: geometry)
         let entry = try await store.add(name: "Laser Layout", package: captured.package, componentID: savedID)
         let target = try makeDocument()
         defer { target.cancelOperations() }
-        let baseline = target.part.package.manifest
-        let point = SIMD3<Double>(70, -15, 0)
+        let baseline = target.part.package.manifest, point = SIMD3<Double>(70, -15, 0)
         await (try XCTUnwrap(target.beginLibraryInsertion(entry, at: point))).value
         XCTAssertTrue(target.canApplyNativeInsertion, target.error ?? "")
         XCTAssertEqual(target.nativeInsertion?.selection, .component(savedID))
         XCTAssertEqual(target.nativeInsertionPreviewSketchCount, 1)
-        XCTAssertTrue(target.nativeInsertionPreviewBodies.isEmpty)
-        XCTAssertTrue(target.canFitNativeInsertionPreview)
-        let points = target.viewportSketches.flatMap(\.extentPoints)
-        let first = try XCTUnwrap(points.first)
+        XCTAssertTrue(target.nativeInsertionPreviewBodies.isEmpty); XCTAssertTrue(target.canFitNativeInsertionPreview)
+        let points = target.viewportSketches.flatMap(\.extentPoints), first = try XCTUnwrap(points.first)
         assertDistance(points.reduce(first, simd_min), SIMD3<Double>(63, -12, 0))
         assertDistance(points.reduce(first, simd_max), SIMD3<Double>(68, -2, 0))
         XCTAssertEqual(target.part.package.manifest, baseline)
         target.applyNativeInsertion()
         let inserted = try XCTUnwrap(target.part.package.manifest.components.last)
         XCTAssertEqual(inserted.placement, ComponentPlacement(translation: point, rotation: saved.rotation))
-        XCTAssertNotEqual(inserted.id, savedID)
-        XCTAssertEqual(target.part.sketches.count, 1)
+        XCTAssertNotEqual(inserted.id, savedID); XCTAssertEqual(target.part.sketches.count, 1)
         target.undo()
-        XCTAssertTrue(target.part.sketches.isEmpty)
-        XCTAssertFalse(target.canUndo)
+        XCTAssertTrue(target.part.sketches.isEmpty); XCTAssertFalse(target.canUndo)
         target.redo()
         XCTAssertEqual(target.part.package.manifest.componentPlacement(inserted.id), inserted.placement)
     }
 
+}
+
+final class NativeComponentPartBTests: XCTestCase {
     @MainActor func testComponentVisibilityAndIsolationOnlyChangeViewportFraming() async throws {
         let (history, bracket, bracketExtrusion) = try await makeStockHistory(size: Point2(10, 8), thickness: 4)
         let (_, hiddenFeature) = try await makeStock(in: history, size: Point2(10, 8), origin: Point2(300, 0), thickness: 4)
@@ -637,15 +607,13 @@ final class NativeComponentTests: XCTestCase {
         document.selectBody(cover.id)
         XCTAssertFalse(document.showsComponentSelection)
         document.selectNavigatorComponent(coverID)
-        XCTAssertNil(document.selectedBody)
-        XCTAssertTrue(document.showsComponentSelection)
+        XCTAssertNil(document.selectedBody); XCTAssertTrue(document.showsComponentSelection)
         document.zoomToActiveComponent()
         assertDistance(document.camera.center, SIMD3<Double>(110, 4, 3))
         checkViewport(bodies: storedBodies, sketches: storedSketches)
         document.camera = projectCamera
         document.setComponentVisible(false, for: nil)
-        XCTAssertFalse(document.componentIsVisible(nil))
-        XCTAssertTrue(document.canIsolateComponent(coverID))
+        XCTAssertFalse(document.componentIsVisible(nil)); XCTAssertTrue(document.canIsolateComponent(coverID))
         document.isolateComponent(coverID)
         XCTAssertFalse(document.canIsolateComponent(coverID))
         checkViewport(bodies: [cover.id], sketches: [coverProfile.id])
@@ -656,13 +624,11 @@ final class NativeComponentTests: XCTestCase {
 
         document.chooseExport(.stl)
         let scope = try XCTUnwrap(document.exportRequest?.scope)
-        XCTAssertEqual(Set(scope.visibleBodies.map(\.id)), storedBodies)
-        XCTAssertTrue(scope.isolatedBodyIDs.isEmpty)
+        XCTAssertEqual(Set(scope.visibleBodies.map(\.id)), storedBodies); XCTAssertTrue(scope.isolatedBodyIDs.isEmpty)
         document.exportRequest = nil
 
         document.showAllComponents()
-        XCTAssertTrue(document.componentIsVisible(nil))
-        XCTAssertEqual(document.camera, projectCamera)
+        XCTAssertTrue(document.componentIsVisible(nil)); XCTAssertEqual(document.camera, projectCamera)
         checkViewport(bodies: storedBodies, sketches: storedSketches)
 
         document.setComponentVisible(false, for: nil)
@@ -670,10 +636,8 @@ final class NativeComponentTests: XCTestCase {
         let url = try temporaryFolder().appendingPathComponent("Component Visibility.maccad")
         await document.saveAndAssert(to: url)
         await document.openPart(url, replacing: true).value
-        XCTAssertNil(document.error)
-        XCTAssertNil(document.activeComponentID)
-        XCTAssertTrue(document.componentIsVisible(nil))
-        XCTAssertTrue(document.componentIsVisible(coverID))
+        XCTAssertNil(document.error); XCTAssertNil(document.activeComponentID)
+        XCTAssertTrue(document.componentIsVisible(nil)); XCTAssertTrue(document.componentIsVisible(coverID))
         checkViewport(bodies: storedBodies, sketches: storedSketches)
         XCTAssertEqual(document.part.package.manifest.components, baseline.components)
     }
@@ -700,17 +664,14 @@ final class NativeComponentTests: XCTestCase {
         let priorCamera = document.camera
         XCTAssertTrue(document.canIsolateComponent(layoutID))
         document.isolateComponent(layoutID)
-        XCTAssertTrue(document.componentIsVisible(layoutID))
-        XCTAssertFalse(document.componentIsVisible(nil))
+        XCTAssertTrue(document.componentIsVisible(layoutID)); XCTAssertFalse(document.componentIsVisible(nil))
         XCTAssertTrue(document.visibleGeometry.isEmpty)
         XCTAssertEqual(Set(document.viewportSketches.map(\.reference.profile)), [drawing.id])
         assertDistance(document.camera.center, SIMD3<Double>(110, 40, 0))
 
         document.exitBodyIsolation()
-        XCTAssertFalse(document.componentIsVisible(nil))
-        XCTAssertTrue(document.componentIsVisible(layoutID))
-        XCTAssertTrue(document.visibleGeometry.isEmpty)
-        XCTAssertEqual(document.camera, priorCamera)
+        XCTAssertFalse(document.componentIsVisible(nil)); XCTAssertTrue(document.componentIsVisible(layoutID))
+        XCTAssertTrue(document.visibleGeometry.isEmpty); XCTAssertEqual(document.camera, priorCamera)
         XCTAssertEqual(Set(document.viewportSketches.map(\.reference.profile)), [drawing.id, annotation.id])
         document.showAllComponents()
         XCTAssertEqual(document.visibleGeometry.map(\.id), [stock.id])
@@ -751,8 +712,7 @@ final class NativeComponentTests: XCTestCase {
         document.setMassPropertiesScope(.visible)
         try await check(2, volume: 1376, area: 1072, center: combined)
         document.selectBody(fixture.bracket.id)
-        XCTAssertNotNil(document.viewportMassCentroid)
-        XCTAssertEqual(document.part.package.manifest, placed)
+        XCTAssertNotNil(document.viewportMassCentroid); XCTAssertEqual(document.part.package.manifest, placed)
         document.undo() // Both IDs survive the placement change.
         XCTAssertNil(document.viewportMassCentroid)
         let original = (SIMD3<Double>(13, 7, 2) * 800 + neighbor * 576) / 1376
@@ -767,8 +727,7 @@ final class NativeComponentTests: XCTestCase {
         try await check(1, volume: 576, area: 432, center: neighbor)
         document.showAllComponents()
         document.setBodyVisibility(false, for: [fixture.neighbor.id, fixture.bracket.id])
-        XCTAssertEqual(document.visibleMassBodyCount, 0)
-        XCTAssertEqual(document.measurement, .ready)
+        XCTAssertEqual(document.visibleMassBodyCount, 0); XCTAssertEqual(document.measurement, .ready)
         XCTAssertNil(document.viewportMassCentroid)
         document.undo()
         try await check(2, volume: 1376, area: 1072, center: combined)
@@ -780,8 +739,7 @@ final class NativeComponentTests: XCTestCase {
         document.setMassPropertiesScope(.visible)
         document.finishMeasurement()
         await Task.yield()
-        XCTAssertEqual(document.measurement, .ready)
-        XCTAssertNil(document.viewportMassCentroid)
+        XCTAssertEqual(document.measurement, .ready); XCTAssertNil(document.viewportMassCentroid)
     }
 
     @MainActor func testSavedBodyDensitiesReweightTheVisibleAssemblyAndTrackUndo() async throws {
@@ -835,8 +793,7 @@ final class NativeComponentTests: XCTestCase {
         let fixture = try await componentPlacementFixture()
         let document = try await openDocument(copyOf: fixture.history.current.package)
         defer { document.cancelOperations() }
-        let bracket = fixture.bracket, neighbor = fixture.neighbor
-        let committed = document.part.package.manifest
+        let bracket = fixture.bracket, neighbor = fixture.neighbor, committed = document.part.package.manifest
         let initialSketch = try XCTUnwrap(document.part.sketches[fixture.sketch])
         let placement = ComponentPlacement(translation: SIMD3(40, 10, 3), rotation: SIMD3(0, 0, .pi / 2))
 
@@ -860,8 +817,7 @@ final class NativeComponentTests: XCTestCase {
             XCTAssertTrue(document.canBeginComponentPlacement(fixture.component))
             document.beginComponentPlacement(fixture.component)
             let draft = try XCTUnwrap(document.componentPlacementDraft)
-            XCTAssertEqual(draft.componentID, fixture.component)
-            XCTAssertEqual(draft.componentName, "Bracket")
+            XCTAssertEqual(draft.componentID, fixture.component); XCTAssertEqual(draft.componentName, "Bracket")
             XCTAssertEqual(draft.placement, .identity)
             let operation = try XCTUnwrap(document.previewComponentPlacement(placement.translation, rotation: placement.rotation,
                                                                              draftID: draft.id))
@@ -872,8 +828,7 @@ final class NativeComponentTests: XCTestCase {
         }
 
         try await preview(in: document)
-        XCTAssertEqual(document.part.package.manifest, committed)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest, committed); XCTAssertFalse(document.canUndo)
         try checkLocal(document.displayPart)
         try checkWorld(document.displayPart)
         let visibleBracket = try XCTUnwrap(document.visibleGeometry.first { $0.id == bracket.id })
@@ -882,17 +837,14 @@ final class NativeComponentTests: XCTestCase {
         let unplaced = try XCTUnwrap(document.visibleGeometry.first { $0.id == bracket.id })
         check(unplaced, volume: 800, minimum: SIMD3(3, 2, 0), maximum: SIMD3(23, 12, 4))
         document.returnToEditorFromReview()
-        XCTAssertNotNil(document.componentPlacementDraft)
-        XCTAssertNil(document.confirmation)
+        XCTAssertNotNil(document.componentPlacementDraft); XCTAssertNil(document.confirmation)
         document.cancelCommand()
-        XCTAssertNil(document.componentPlacementDraft)
-        XCTAssertEqual(document.part.package.manifest, committed)
+        XCTAssertNil(document.componentPlacementDraft); XCTAssertEqual(document.part.package.manifest, committed)
         XCTAssertFalse(document.canUndo)
 
         try await preview(in: document)
         document.keepChange()
-        XCTAssertNil(document.componentPlacementDraft)
-        XCTAssertNil(document.confirmation)
+        XCTAssertNil(document.componentPlacementDraft); XCTAssertNil(document.confirmation)
         XCTAssertEqual(document.part.package.manifest.componentPlacement(fixture.component), placement)
         XCTAssertEqual(document.part.package.manifest.revision, committed.revision + 1)
         XCTAssertEqual(document.part.package.manifest.features, committed.features)
@@ -950,14 +902,12 @@ final class NativeComponentTests: XCTestCase {
         let job = SceneDocument.ExchangeSaveJob(request: request, bodyIDs: [bracket.id], stlMode: .perBody,
                                                review: nil, acknowledged: false)
         reopened.exportRequest = nil
-        let folder = try temporaryFolder()
-        let output = folder.appendingPathComponent("Placed Bracket.stl")
+        let folder = try temporaryFolder(), output = folder.appendingPathComponent("Placed Bracket.stl")
         let export = try XCTUnwrap(reopened.exportSelection(job, to: output), reopened.error ?? "")
         await export.value
         XCTAssertNil(reopened.error)
         let mesh = try BinarySTL(contentsOf: output)
-        XCTAssertFalse(mesh.facets.isEmpty)
-        XCTAssertEqual(mesh.signedVolume, 1_400, accuracy: 1e-7)
+        XCTAssertFalse(mesh.facets.isEmpty); XCTAssertEqual(mesh.signedVolume, 1_400, accuracy: 1e-7)
         assertDistance(mesh.bounds.minimum, SIMD3<Double>(28, 13, 3))
         assertDistance(mesh.bounds.maximum, SIMD3<Double>(38, 33, 10))
 
@@ -983,8 +933,7 @@ final class NativeComponentTests: XCTestCase {
         let inserted = try XCTUnwrap(destination.current.assembledBodies.first)
         let insertedManifest = destination.current.package.manifest
         let owner = try XCTUnwrap(insertedManifest.componentOwner(ofBody: inserted.id))
-        XCTAssertEqual(destination.current.assembledBodies.count, 1)
-        XCTAssertNotEqual(owner, fixture.component)
+        XCTAssertEqual(destination.current.assembledBodies.count, 1); XCTAssertNotEqual(owner, fixture.component)
         XCTAssertNotEqual(inserted.id, bracket.id)
         XCTAssertNotEqual(inserted.version.featureId, bracket.version.featureId)
         XCTAssertEqual(insertedManifest.componentPlacement(owner), placement)
@@ -1000,8 +949,7 @@ final class NativeComponentTests: XCTestCase {
     }
 
     @MainActor func testPlacedLinkedCopyKeepsItsWorldPoseWhenMadeIndependent() async throws {
-        let fixture = try await componentPlacementFixture()
-        let history = fixture.history
+        let fixture = try await componentPlacementFixture(), history = fixture.history
         try history.commit(await history.prepareComponentPlacement(fixture.component,
                                                                     placement: .init(translation: SIMD3(40, 10, 3),
                                                                                      rotation: SIMD3(0, 0, .pi / 2))))
@@ -1024,8 +972,7 @@ final class NativeComponentTests: XCTestCase {
     }
 
     @MainActor func testComponentPlacementRejectsInvalidDescendantBoundsAndStaleCandidates() async throws {
-        let fixture = try await componentPlacementFixture()
-        let history = fixture.history
+        let fixture = try await componentPlacementFixture(), history = fixture.history
         let committed = history.current.package.manifest
         let invalid: [ComponentPlacement] = [
             .init(translation: SIMD3(.nan, 0, 0), rotation: .zero),
@@ -1060,8 +1007,7 @@ final class NativeComponentTests: XCTestCase {
         var companionExtrusion = Feature.extrude(companionProfile.id, distance: 2)
         companionExtrusion.componentID = fixture.component
         try await append([companionProfile, companionExtrusion], to: fixture.history)
-        let companion = try bodyFor(companionExtrusion.id, in: fixture.history)
-        let pivot = SIMD3<Double>(12, 5, 2)
+        let companion = try bodyFor(companionExtrusion.id, in: fixture.history), pivot = SIMD3<Double>(12, 5, 2)
         let initialPlacement = ComponentPlacement(translation: pivot)
         try fixture.history.commit(await fixture.history.prepareComponentPlacement(fixture.component, placement: initialPlacement))
         let controlsKey = "MACCAD_COMPONENT_HANDLE_SCREENSHOT"
@@ -1072,25 +1018,13 @@ final class NativeComponentTests: XCTestCase {
             try await captureIfRequested(walkthrough, environmentKey: controlsKey)
         }
         let document = try await openDocument(copyOf: fixture.history.current.package)
-        let baseline = document.part.package.manifest
-        let active = document.part.active
-        let viewport = try DrawableViewport(document: document)
-        let frame = NSRect(x: 100, y: 100, width: 850, height: 580)
-        let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = viewport
-        window.orderFrontRegardless()
-        viewport.drawableSize = frame.size
-        defer {
-            window.close()
-            document.cancelOperations()
-        }
+        let baseline = document.part.package.manifest, active = document.part.active
+        let (window, viewport) = try hostViewport(document, size: CGSize(width: 850, height: 580), styleMask: [.titled],
+                                                  origin: CGPoint(x: 100, y: 100), orderFront: true)
+        defer { window.close(); document.cancelOperations() }
 
         func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
-            let local = CGPoint(x: point.x, y: viewport.isFlipped ? point.y : viewport.bounds.height - point.y)
-            return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: viewport.convert(local, to: nil), modifierFlags: [],
-                                                    timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                                                    eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+            try makeMouseEvent(type, at: viewport.convert(viewport.localPoint(forScreen: point), to: nil), in: window)
         }
         func key(_ character: String, code: UInt16, flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
             try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
@@ -1117,41 +1051,35 @@ final class NativeComponentTests: XCTestCase {
         let guide = try XCTUnwrap(document.componentPlacementHandleGuide)
         XCTAssertEqual(guide.bodyIDs, moving)
         assertDistance(guide.pivot, pivot)
-        let size = viewport.bounds.size
-        let aspect = Float(viewport.drawableSize.width / viewport.drawableSize.height)
+        let size = viewport.bounds.size, aspect = Float(viewport.drawableSize.width / viewport.drawableSize.height)
         let projection = camera.matrix(aspect: aspect, relativeTo: camera.center)
         let start = try XCTUnwrap(camera.screenPoint(pivot, matrix: projection, size: size))
         let right = try XCTUnwrap(camera.screenPoint(pivot + SIMD3(8, 0, 0), matrix: projection, size: size))
         let arrows = try XCTUnwrap(viewport.placementHandles(camera: camera, size: size))
         let arrow = try XCTUnwrap(arrows.handles.first { $0.axis == .x })
         let next = CGPoint(x: arrow.tip.x + right.x - start.x, y: arrow.tip.y + right.y - start.y)
-        let pointerTolerance = 1e-5
-        let uploadCount = viewport.meshUploadCount
+        let pointerTolerance = 1e-5, uploadCount = viewport.meshUploadCount
         func dragX() throws {
             viewport.mouseDown(with: try mouse(.leftMouseDown, at: arrow.tip))
             viewport.mouseDragged(with: try mouse(.leftMouseDragged, at: next))
             XCTAssertTrue(document.isComponentPlacementHandleActive)
             let visual = try XCTUnwrap(document.componentPlacementVisual)
-            XCTAssertEqual(visual.bodyIDs, moving)
-            XCTAssertNil(visual.rotation)
+            XCTAssertEqual(visual.bodyIDs, moving); XCTAssertNil(visual.rotation)
             assertDistance(visual.translation, SIMD3<Double>(8, 0, 0), accuracy: pointerTolerance)
             viewport.update(increasedContrast: false, light: false)
-            XCTAssertEqual(viewport.meshUploadCount, uploadCount)
-            XCTAssertThrowsError(try viewport.pngSnapshot())
+            XCTAssertEqual(viewport.meshUploadCount, uploadCount); XCTAssertThrowsError(try viewport.pngSnapshot())
             checkUnchanged()
         }
         try dragX()
         viewport.keyDown(with: try key("\u{1b}", code: 53))
-        XCTAssertFalse(document.isComponentPlacementHandleActive)
-        XCTAssertNil(document.componentPlacementVisual)
+        XCTAssertFalse(document.isComponentPlacementHandleActive); XCTAssertNil(document.componentPlacementVisual)
         viewport.mouseUp(with: try mouse(.leftMouseUp, at: next))
         checkUnchanged()
         viewport.update(increasedContrast: false, light: false)
 
         try dragX()
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
-        XCTAssertFalse(document.isComponentPlacementHandleActive)
-        XCTAssertNil(document.componentPlacementVisual)
+        XCTAssertFalse(document.isComponentPlacementHandleActive); XCTAssertNil(document.componentPlacementVisual)
         viewport.mouseUp(with: try mouse(.leftMouseUp, at: next))
         checkUnchanged()
         viewport.update(increasedContrast: false, light: false)
@@ -1187,8 +1115,7 @@ final class NativeComponentTests: XCTestCase {
         viewport.mouseDown(with: try mouse(.leftMouseDown, at: ring.labelPoint))
         viewport.mouseDragged(with: try mouse(.leftMouseDragged, at: rotated))
         XCTAssertTrue(document.isComponentPlacementHandleActive)
-        let visual = try XCTUnwrap(document.componentPlacementVisual)
-        let turn = try XCTUnwrap(visual.rotation)
+        let visual = try XCTUnwrap(document.componentPlacementVisual), turn = try XCTUnwrap(visual.rotation)
         XCTAssertEqual(visual.bodyIDs, moving)
         assertDistance(visual.translation, .zero)
         assertDistance(turn.pivot, pivot)
@@ -1236,8 +1163,7 @@ final class NativeComponentTests: XCTestCase {
         XCTAssertEqual(keyboardProposal.package.manifest.componentPlacement(fixture.component),
                        numericProposal.package.manifest.componentPlacement(fixture.component))
         for body in [fixture.bracket, companion] {
-            let keyboard = try world(body, in: keyboardProposal)
-            let numeric = try world(body, in: numericProposal)
+            let keyboard = try world(body, in: keyboardProposal), numeric = try world(body, in: numericProposal)
             assertDistance(keyboard.scene.properties.minimum, numeric.scene.properties.minimum)
             assertDistance(keyboard.scene.properties.maximum, numeric.scene.properties.maximum)
         }
@@ -1246,8 +1172,7 @@ final class NativeComponentTests: XCTestCase {
     }
 
     @MainActor func testNativeComponentFaceAlignmentPicksVisibleFacesAndPreservesTangentialPlacement() async throws {
-        let fixture = try await componentPlacementFixture()
-        let moving = fixture.bracket, fixed = fixture.neighbor
+        let fixture = try await componentPlacementFixture(), moving = fixture.bracket, fixed = fixture.neighbor
         let initialPose = ComponentPlacement(translation: SIMD3(4, 3, 1))
         var blockerProfile = try Feature.rectSketch(Point2(39, 13), Point2(45, 21), offset: 9, name: "Upper Bracket Profile")
         blockerProfile.componentID = fixture.component
@@ -1256,19 +1181,10 @@ final class NativeComponentTests: XCTestCase {
         try await append([blockerProfile, blockerExtrusion], to: fixture.history)
         let blocker = try bodyFor(blockerExtrusion.id, in: fixture.history)
         try fixture.history.commit(await fixture.history.prepareComponentPlacement(fixture.component, placement: initialPose))
-        let document = try await openDocument(copyOf: fixture.history.current.package)
-        let before = document.part
-        let viewport = try DrawableViewport(document: document)
-        let frame = NSRect(x: 100, y: 100, width: 850, height: 580)
-        let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = viewport
-        window.orderFrontRegardless()
-        viewport.drawableSize = frame.size
-        defer {
-            window.close()
-            document.cancelOperations()
-        }
+        let document = try await openDocument(copyOf: fixture.history.current.package), before = document.part
+        let (window, viewport) = try hostViewport(document, size: CGSize(width: 850, height: 580), styleMask: [.titled],
+                                                  origin: CGPoint(x: 100, y: 100), orderFront: true)
+        defer { window.close(); document.cancelOperations() }
         let movingWorld = try XCTUnwrap(before.assembledBody(moving.version))
         let fixedWorld = try XCTUnwrap(before.assembledBody(fixed.version))
         let front = try await movingWorld.planarFace(normal: SIMD3(0, -1, 0), geometry: geometry)
@@ -1278,20 +1194,7 @@ final class NativeComponentTests: XCTestCase {
 
         func click(_ location: SIMD3<Double>, in orientation: Camera.Orientation) throws {
             document.orient(orientation, animated: false)
-            viewport.update(increasedContrast: false, light: false)
-            let camera = document.camera, size = viewport.bounds.size
-            let aspect = Float(viewport.drawableSize.width / viewport.drawableSize.height)
-            let matrix = camera.matrix(aspect: aspect, relativeTo: camera.center)
-            let screen = try XCTUnwrap(camera.screenPoint(location, matrix: matrix, size: size))
-            let local = CGPoint(x: screen.x, y: viewport.isFlipped ? screen.y : size.height - screen.y)
-            let point = viewport.convert(local, to: nil)
-            func event(_ type: NSEvent.EventType, pressure: Float) throws -> NSEvent {
-                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
-                                                windowNumber: window.windowNumber, context: nil, eventNumber: 0,
-                                                clickCount: 1, pressure: pressure))
-            }
-            viewport.mouseDown(with: try event(.leftMouseDown, pressure: 1))
-            viewport.mouseUp(with: try event(.leftMouseUp, pressure: 0))
+            try viewport.clickWorld(location, camera: document.camera, in: window)
         }
 
         func check(_ part: PartEvaluation, gap: Double, sameDirection: Bool,
@@ -1326,8 +1229,7 @@ final class NativeComponentTests: XCTestCase {
         let occluded = SIMD3<Double>(46, 20, 12)
         try click(occluded, in: .top)
         XCTAssertNil(document.componentAlignment?.destination, "The foreground body in Bracket should block the fixed face behind it.")
-        XCTAssertFalse(document.isWorking)
-        XCTAssertNil(document.confirmation)
+        XCTAssertFalse(document.isWorking); XCTAssertNil(document.confirmation)
         try click(SIMD3(53, 20, 6), in: .top)
         XCTAssertEqual(document.componentAlignment?.destination, destination)
         await document.waitUntilIdle()
@@ -1397,12 +1299,8 @@ final class NativeComponentTests: XCTestCase {
         let initial = ComponentPlacement(translation: SIMD3(4, 3, 1), rotation: SIMD3(0, 0, .pi / 5))
         try fixture.history.commit(await fixture.history.prepareComponentPlacement(fixture.component, placement: initial))
         let document = try await openDocument(copyOf: fixture.history.current.package, geometry: gate.geometry)
-        defer {
-            gate.signal()
-            document.cancelOperations()
-        }
-        let before = document.part
-        let moving = try XCTUnwrap(before.assembledBody(fixture.bracket.version))
+        defer { gate.signal(); document.cancelOperations() }
+        let before = document.part, moving = try XCTUnwrap(before.assembledBody(fixture.bracket.version))
         let fixed = try XCTUnwrap(before.assembledBody(fixture.neighbor.version))
 
         func edge(_ body: EvaluatedBody, through midpoint: SIMD3<Double>) throws -> ComponentAlignmentReference {
@@ -1454,8 +1352,7 @@ final class NativeComponentTests: XCTestCase {
         _ = try await waitForObservation("cancelled component alignment drained", timeout: .seconds(4)) {
             !gate.geometry.isWorkerBusy && !document.isWorking ? true : nil
         }
-        XCTAssertNil(document.componentAlignment)
-        XCTAssertNil(document.confirmation)
+        XCTAssertNil(document.componentAlignment); XCTAssertNil(document.confirmation)
         XCTAssertEqual(document.part.package.manifest, before.package.manifest)
 
         document.beginComponentAlignment(.point)
@@ -1472,11 +1369,12 @@ final class NativeComponentTests: XCTestCase {
         XCTAssertEqual(pointPart.active, before.active)
         XCTAssertEqual(document.part.package.manifest, before.package.manifest)
         document.cancelCommand()
-        XCTAssertNil(document.confirmation)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertNil(document.confirmation); XCTAssertFalse(document.canUndo)
     }
+}
 
-    @MainActor private func componentPlacementFixture() async throws
+private extension XCTestCase {
+    @MainActor func componentPlacementFixture() async throws
         -> (history: PartHistory, component: CADID, sketch: CADID, bracket: EvaluatedBody, neighbor: EvaluatedBody) {
         let (history, neighbor, _) = try await makeStockHistory(size: Point2(12, 8), origin: Point2(43, 16), thickness: 6)
         let (create, component) = try await history.prepareCreateComponent(name: "Bracket")
@@ -1489,26 +1387,19 @@ final class NativeComponentTests: XCTestCase {
         return (history, component, sketch.id, try bodyFor(extrude.id, in: history), neighbor)
     }
 
-    @MainActor private func captureIfRequested(_ document: SceneDocument, environmentKey: String = "MACCAD_COMPONENT_SCREENSHOT",
-                                               includeSketches: Bool = false) async throws {
+    @MainActor func captureIfRequested(_ document: SceneDocument, environmentKey: String = "MACCAD_COMPONENT_SCREENSHOT",
+                                       includeSketches: Bool = false) async throws {
         guard let path = ProcessInfo.processInfo.environment[environmentKey] else { return }
-        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil })
-        let window = try XCTUnwrap(controller.window)
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.orderFrontRegardless()
+        let controller = makeDocumentWindow(document), window = try XCTUnwrap(controller.window)
+        window.appearance = NSAppearance(named: .darkAqua); window.orderFrontRegardless()
         defer { window.close() }
-        document.orient(.isometric, animated: false)
-        document.fit()
+        document.orient(.isometric, animated: false); document.fit()
         try await Task.sleep(for: .milliseconds(180))
-        let content = try XCTUnwrap(window.contentView)
-        content.layoutSubtreeIfNeeded()
         let viewport = try XCTUnwrap(document.solidViewport)
         viewport.update(increasedContrast: false, light: false)
         let model: CGImage
         if includeSketches {
-            // Capture the preview overlays through the same Metal renderer as the live canvas.
-            let renderer = try ViewportRenderer()
-            let bodies = document.visibleGeometry, size = viewport.drawableSize
+            let renderer = try ViewportRenderer(), bodies = document.visibleGeometry, size = viewport.drawableSize
             try renderer.setMeshes(bodies.map(\.scene.mesh))
             renderer.bodyAppearance = .init(changedBodies: document.changedBodyIndices(in: bodies))
             let projection = ViewportSketchProjection(camera: document.camera, size: viewport.bounds.size,
@@ -1520,20 +1411,10 @@ final class NativeComponentTests: XCTestCase {
         } else {
             model = try await ViewportPNG.image(viewport.pngSnapshot(), resolution: .viewport)
         }
-        let slot = try XCTUnwrap(viewport.superview)
-        let modelFrame = NSImageView(frame: viewport.frame)
-        modelFrame.imageScaling = .scaleAxesIndependently
-        modelFrame.image = NSImage(cgImage: model, size: viewport.bounds.size)
-        slot.addSubview(modelFrame, positioned: .above, relativeTo: viewport)
-        viewport.isHidden = true
-        defer { modelFrame.removeFromSuperview(); viewport.isHidden = false }
-        let bitmap = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-        content.cacheDisplay(in: content.bounds, to: bitmap)
-        let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        try captureWindowWithViewport(window, viewport: viewport, model: model).write(to: URL(fileURLWithPath: path), options: .atomic)
     }
 
-    @MainActor private func createComponent(_ name: String, in document: SceneDocument) async throws -> CADID {
+    @MainActor func createComponent(_ name: String, in document: SceneDocument) async throws -> CADID {
         let operation = try XCTUnwrap(document.createComponent(named: name))
         await operation.value
         XCTAssertNil(document.error)
@@ -1542,8 +1423,8 @@ final class NativeComponentTests: XCTestCase {
         return id
     }
 
-    @MainActor private func draw(_ tool: SketchTools.Tool, from first: Point2, to second: Point2,
-                                 in document: SceneDocument) async throws -> CADID {
+    @MainActor func draw(_ tool: SketchTools.Tool, from first: Point2, to second: Point2,
+                         in document: SceneDocument) async throws -> CADID {
         document.beginSketch(plane: .xy)
         let id = try XCTUnwrap(document.sketch?.id)
         document.sketchTools.choose(tool)
@@ -1551,34 +1432,26 @@ final class NativeComponentTests: XCTestCase {
         document.sketchTools.placePrimitivePoint(.init(point: second), in: document)
         try await waitUntil { !document.isSolvingSketchDraft && document.sketch?.draft.entities.isEmpty == false }
         await document.finishSketchAndWait()
-        XCTAssertNil(document.error)
-        XCTAssertNil(document.sketch)
-        XCTAssertNotNil(document.part.sketches[id])
+        XCTAssertNil(document.error); XCTAssertNil(document.sketch); XCTAssertNotNil(document.part.sketches[id])
         return id
     }
 
-    @MainActor private func extrude(_ profile: CADID, distance: Int, in document: SceneDocument) async throws -> EvaluatedBody {
+    @MainActor func extrude(_ profile: CADID, distance: Int, in document: SceneDocument) async throws -> EvaluatedBody {
         document.selectFeature(profile)
         await document.beginCommandAndWait(.extrude)
         let command = try XCTUnwrap(document.command)
         XCTAssertEqual(command.profile, profile)
-        await document.applyCommand {
-            $0.mode = .newBody
-            $0.amount = "\(distance) mm"
-        }
+        await document.applyCommand { $0.mode = .newBody; $0.amount = "\(distance) mm" }
         return try bodyFor(command.id, in: document.part)
     }
 
-    @MainActor private func currentBody(_ id: CADID, in document: SceneDocument) throws -> EvaluatedBody {
+    @MainActor func currentBody(_ id: CADID, in document: SceneDocument) throws -> EvaluatedBody {
         try XCTUnwrap(document.part.bodies.first { $0.id == id })
     }
 
-    private func check(_ body: EvaluatedBody, volume: Double, minimum: SIMD3<Double>, maximum: SIMD3<Double>,
-                       boundsAccuracy: Double = 1e-8,
-                       file: StaticString = #filePath, line: UInt = #line) {
-        let properties = body.scene.properties
-        XCTAssertEqual(properties.solidCount, 1, file: file, line: line)
-        XCTAssertEqual(properties.volume, volume, accuracy: 1e-7, file: file, line: line)
-        assertBounds(properties, min: minimum, max: maximum, accuracy: boundsAccuracy, file: file, line: line)
+    func check(_ body: EvaluatedBody, volume: Double, minimum: SIMD3<Double>, maximum: SIMD3<Double>,
+               boundsAccuracy: Double = 1e-8, file: StaticString = #filePath, line: UInt = #line) {
+        assertSolid(body.scene.properties, volume: volume, min: minimum, max: maximum,
+                    volumeAccuracy: 1e-7, boundsAccuracy: boundsAccuracy, file: file, line: line)
     }
 }

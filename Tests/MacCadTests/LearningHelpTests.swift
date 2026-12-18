@@ -46,7 +46,6 @@ final class LearningHelpTests: XCTestCase {
         XCTAssertEqual(LearningHelp.context(document).id, "leonardo")
         document.linkageOpen = false
         document.beginSketch()
-        XCTAssertEqual(LearningHelp.context(document).id, "sketch")
-        XCTAssertNotNil(document.sketch)
+        XCTAssertEqual(LearningHelp.context(document).id, "sketch"); XCTAssertNotNil(document.sketch)
     }
 }

@@ -65,16 +65,12 @@ final class SketchPlaneSplitTests: XCTestCase {
         document.selectBody(stock.id)
         await document.beginCommandAndWait(.bodySplit)
         let draft = try XCTUnwrap(document.command)
-        XCTAssertEqual(draft.solidPlaneDatum, .yz)
-        XCTAssertFalse(document.part.sketchVisible(sketch.id))
+        XCTAssertEqual(draft.solidPlaneDatum, .yz); XCTAssertFalse(document.part.sketchVisible(sketch.id))
         XCTAssertTrue(document.splitSketchPlaneChoices(before: draft.id).contains {
             $0.id == sketch.id && $0.label == "Angled Parting Plane"
         })
         document.setSplitSketchPlane(sketch.id)
-        document.changeCommand {
-            $0.amount = "parting_shift"
-            $0.dimensionWasTyped(.amount)
-        }
+        document.changeCommand { $0.amount = "parting_shift"; $0.dimensionWasTyped(.amount) }
         await document.previewAndAssert()
         XCTAssertEqual(document.command?.solidPlane, .profile(sketch.id))
         let guide = try XCTUnwrap(document.viewportSplitSketchPlane)
@@ -101,11 +97,9 @@ final class SketchPlaneSplitTests: XCTestCase {
         XCTAssertEqual(repair.part.blockedInput(for: draft.id)?.fields, [.support])
         XCTAssertEqual(repair.part.active[stock.id], stock.version)
         repair.editFeature(draft.id)
-        XCTAssertEqual(repair.command?.splitSketchPlane, sketch.id)
-        XCTAssertNil(repair.viewportSplitSketchPlane)
+        XCTAssertEqual(repair.command?.splitSketchPlane, sketch.id); XCTAssertNil(repair.viewportSplitSketchPlane)
         let choices = repair.splitSketchPlaneChoices(before: draft.id).map(\.id)
-        XCTAssertTrue(choices.contains(alternate.id))
-        XCTAssertFalse(choices.contains(sketch.id))
+        XCTAssertTrue(choices.contains(alternate.id)); XCTAssertFalse(choices.contains(sketch.id))
         XCTAssertFalse(choices.contains(later.id))
         repair.setSplitSketchPlane(later.id)
         XCTAssertEqual(repair.command?.splitSketchPlane, sketch.id)
@@ -132,8 +126,7 @@ final class SketchPlaneSplitTests: XCTestCase {
         let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 10)
         try await setParameters([.init(name: "parting_shift", kind: .length,
                                         formula: try ParameterFormula("-1 mm", unit: .mm))], in: history)
-        let solid = stock.scene.solid
-        let up = SIMD3<Double>(0, 0, 1)
+        let solid = stock.scene.solid, up = SIMD3<Double>(0, 0, 1)
         let top = try await stock.planarFace(normal: up, offset: 10, geometry: geometry)
         let ordinals = try await geometry.hingeEdgeOrdinals(on: top, of: solid)
         var left: (String, SketchHinge)?

@@ -14,8 +14,7 @@ final class SketchReferenceDimensionTests: XCTestCase {
         let fixedRadius = SketchConstraint(.radius, [circle.wholeReference], .scalar(6.35))
         let draft = SketchDraft(entities: [line, circle, arc, construction], constraints: [fixedRadius])
         let selected = SketchReferenceDimension.measure(in: draft, visibility: .selected, selection: [arc.id, circle.id, construction.id])
-        XCTAssertEqual(selected.map(\.id), [.reference(arc.id, .radius)])
-        XCTAssertEqual(selected.first?.value, 12.7)
+        XCTAssertEqual(selected.map(\.id), [.reference(arc.id, .radius)]); XCTAssertEqual(selected.first?.value, 12.7)
         XCTAssertTrue(SketchReferenceDimension.measure(in: draft, visibility: .selected, selection: []).isEmpty)
         XCTAssertTrue(SketchReferenceDimension.measure(in: draft, visibility: .hidden, selection: [line.id]).isEmpty)
 
@@ -33,8 +32,7 @@ final class SketchReferenceDimensionTests: XCTestCase {
         var edited = draft
         edited.entities[0].curve = .line(Point2(-25.4, -15), Point2(50.8, -15))
         let after = try XCTUnwrap(SketchReferenceDimension.measure(in: edited, visibility: .selected, selection: [line.id]).first)
-        XCTAssertEqual(after.id, all.first?.id)
-        XCTAssertEqual(after.value, 76.2, accuracy: 1e-7)
+        XCTAssertEqual(after.id, all.first?.id); XCTAssertEqual(after.value, 76.2, accuracy: 1e-7)
     }
 
     func testReferencePlacementHasIndependentIdentityAndRetainsItsMeasuredLeader() throws {
@@ -72,10 +70,8 @@ final class SketchReferenceDimensionTests: XCTestCase {
         let document = try await openDocument(copyOf: history.current.package)
         defer { document.cancelOperations() }
         document.editFeature(profile.id)
-        let before = try XCTUnwrap(document.sketch)
-        let baseline = document.part.package.manifest
-        let solid = try document.firstBody()
-        let volume = solid.scene.properties.volume
+        let before = try XCTUnwrap(document.sketch), baseline = document.part.package.manifest
+        let solid = try document.firstBody(), volume = solid.scene.properties.volume
         let passiveRef = SketchRef(passive, .entity)
         document.sketchTools.replaceSelection([passiveRef])
 
@@ -122,10 +118,8 @@ final class SketchReferenceDimensionTests: XCTestCase {
         XCTAssertTrue(try pointer(.leftMouseDown, at: target, surface: surface, window: window))
         XCTAssertTrue(try pointer(.leftMouseUp, at: target, surface: surface, window: window))
         XCTAssertEqual(document.sketchTools.selection, [passiveRef])
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertEqual(document.sketch?.draft, before.draft)
-        XCTAssertFalse(document.canUndo)
-        XCTAssertTrue(try document.firstBody().scene.solid === solid.scene.solid)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertEqual(document.sketch?.draft, before.draft)
+        XCTAssertFalse(document.canUndo); XCTAssertTrue(try document.firstBody().scene.solid === solid.scene.solid)
 
         let id = try XCTUnwrap(reference.makeDriving(in: document))
         try await waitUntil { !document.isSolvingSketchDraft }
@@ -139,8 +133,7 @@ final class SketchReferenceDimensionTests: XCTestCase {
         document.redo()
         document.finishSketch(applying: [id: .scalar(6)])
         await document.waitUntilIdle()
-        XCTAssertNil(document.sketch)
-        XCTAssertEqual(try document.firstBody().id, solid.id)
+        XCTAssertNil(document.sketch); XCTAssertEqual(try document.firstBody().id, solid.id)
         XCTAssertEqual(try document.firstBody().scene.properties.volume, volume - 88 * .pi, accuracy: 1e-6)
     }
 

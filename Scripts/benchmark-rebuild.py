@@ -5,65 +5,46 @@ Run via python3 Scripts/with-maccad-scratch.py python3 Scripts/benchmark-rebuild
 """
 
 import argparse
-import hashlib
-import json
-import os
 from pathlib import Path
 import shutil
 from statistics import median
-import sys
-import tempfile
 from time import perf_counter
 
-from maccad_mcp import Client
-
-
-EXAMPLES = Path(__file__).resolve().parents[1] / "Examples"
-
-
-def fingerprint(value):
-    raw = json.dumps(value, sort_keys=True, allow_nan=False, separators=(",", ":")).encode()
-    return hashlib.sha256(raw).hexdigest()
+from maccad_mcp import DocSession, EXAMPLES, canonical_sha256, temp_client
 
 
 def trial(build, number):
     source, = EXAMPLES.glob(f"{number} *.maccad")
-    with tempfile.TemporaryDirectory() as directory:
-        path = shutil.copytree(source, Path(directory) / source.name)
-        env = dict(os.environ, HOME=directory, CFFIXED_USER_HOME=directory, MACCAD_BACKGROUND_TESTS="1")
-        executable = build.resolve() / "Contents/MacOS/MacCad"
-        with Client(str(executable), sys.stderr, env=env, timeout=300) as client:
-            client.initialize("MacCad rebuild benchmark")
-            start = perf_counter()
-            doc = client.call("open_document", path=str(path), compact=True)
+    with temp_client(build, name="MacCad rebuild benchmark", timeout=300, isolate_home=True) as (client, directory):
+        path = shutil.copytree(source, directory / source.name)
+        start = perf_counter()
+        with DocSession.open(client, path, compact=True) as s:
             timings = {"open": perf_counter() - start}
-            if doc["rebuildIssues"]:
-                states = client.call("get_model", document=doc["id"])["featureStates"]
-                issues = [s for s in states if s["state"] not in ("Valid", "Suppressed")]
-                raise RuntimeError(f"{source.name} in {build}: {doc['rebuildIssues']} rebuild issues, {issues[:5]}")
+            if s.opened["rebuildIssues"]:
+                issues = [st for st in s.model()["featureStates"] if st["state"] not in ("Valid", "Suppressed")]
+                raise RuntimeError(f"{source.name} in {build}: {s.opened['rebuildIssues']} rebuild issues, {issues[:5]}")
             results = {}
 
             def measure(name, tool, requests):
                 times = []
                 for i, fields in enumerate(requests):
-                    start = perf_counter()
-                    result = client.call(tool, document=doc["id"], **fields)
-                    times.append(perf_counter() - start)
+                    t0 = perf_counter()
+                    result = s.call(tool, **fields)
+                    times.append(perf_counter() - t0)
                     if tool == "get_model":
                         result = {key: result[key] for key in ("manifest", "featureStates", "groupMoveRestrictedIDs")} | {
                             "bodies": result["document"]["bodies"]}
-                        if len(result["bodies"]) != doc["activeBodyCount"]:
+                        if len(result["bodies"]) != s.opened["activeBodyCount"]:
                             raise RuntimeError(f"{source.name} body count changed")
-                    results[name, i] = fingerprint(result)
+                    results[name, i] = canonical_sha256(result)
                 timings[name] = median(times)
 
             measure("model", "get_model", [{}] * 3)
             if number == 270:
                 def request(action, rack):
-                    return dict(action=action, revision=doc["revision"], rack=rack, travel=25, count=21)
+                    return dict(action=action, revision=s.revision, rack=rack, travel=25, count=21)
                 measure("search", "suspension", [request("optimize", rack) for rack in range(-2, 3)])
                 measure("sweep", "suspension", [request("sweep", rack) for rack in range(-2, 3)])
-            client.call("close_document", document=doc["id"])
             return timings, results
 
 

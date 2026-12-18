@@ -5,8 +5,7 @@ import XCTest
 
 final class IntersectingCutCaptureTests: XCTestCase {
     @MainActor func testCaptureUsesDepthAndHistoricalStockAndPreservesThePreviewOnMissOrCancel() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let lower = try await box("Lower Plate", at: SIMD3(-3, 1, 0), size: SIMD3(6, 4, 4), in: history, using: service)
         let upper = try await box("Hidden Upper Plate", at: SIMD3(7, 2, 7), size: SIMD3(6, 4, 5), in: history, using: service)
         let touching = try await box("Touching Plate", at: SIMD3(10, 2, 2), size: SIMD3(2, 4, 3), in: history, using: service)
@@ -17,27 +16,19 @@ final class IntersectingCutCaptureTests: XCTestCase {
         let baseline = document.part.package.manifest
         document.selectFeature(profile.id)
         document.beginCommand(.cut)
-        document.changeCommand {
-            $0.amount = "5"
-            $0.target = touching
-        }
+        document.changeCommand { $0.amount = "5"; $0.target = touching }
         try await capture(document)
-        XCTAssertEqual(document.command?.target, lower)
-        XCTAssertFalse(document.command?.isScopedProfileCut ?? true)
+        XCTAssertEqual(document.command?.target, lower); XCTAssertFalse(document.command?.isScopedProfileCut ?? true)
         XCTAssertEqual(document.part.package.manifest, baseline)
 
         let stale = try XCTUnwrap(document.captureIntersectingProfileTargets())
-        document.changeCommand {
-            $0.extent = .throughAll
-            $0.target = touching
-        }
+        document.changeCommand { $0.extent = .throughAll; $0.target = touching }
         await stale.value
         XCTAssertFalse(document.isCapturingIntersectingProfileTargets)
         XCTAssertEqual(document.command?.target, touching)
         try await capture(document)
         XCTAssertEqual(document.command?.profileCutTargets, [lower, upper])
-        XCTAssertFalse(document.visibleBodyIDs.contains(upper.bodyId))
-        XCTAssertNil(document.preview)
+        XCTAssertFalse(document.visibleBodyIDs.contains(upper.bodyId)); XCTAssertNil(document.preview)
         await document.previewAndAssert()
         let good = try XCTUnwrap(document.preview?.result.evaluationID)
         XCTAssertEqual(document.previewScopedCutRemovals.map(\.target), [lower, upper])
@@ -47,8 +38,7 @@ final class IntersectingCutCaptureTests: XCTestCase {
         XCTAssertFalse(document.canApplyPreview)
         document.cancelCommand()
         await checking.value
-        XCTAssertTrue(document.canApplyPreview)
-        XCTAssertEqual(document.preview?.result.evaluationID, good)
+        XCTAssertTrue(document.canApplyPreview); XCTAssertEqual(document.preview?.result.evaluationID, good)
 
         await document.changeAndWait { $0.direction = .reverse }
         XCTAssertFalse(document.canApplyPreview)
@@ -70,7 +60,7 @@ final class IntersectingCutCaptureTests: XCTestCase {
         document.redo()
 
         let updated = makeHistory(geometry: service)
-        updated.open(try await updated.prepareOpen(document.part.package))
+        try await updated.reopen(document.part.package)
         let later = try await box("Downstream Plate", at: SIMD3(1, 6, 3), size: SIMD3(3, 4, 3), in: updated, using: service)
         let reopened = try await openDocument(copyOf: updated.current.package, geometry: service)
         defer { reopened.cancelOperations() }
@@ -82,8 +72,7 @@ final class IntersectingCutCaptureTests: XCTestCase {
     }
 
     @MainActor func testCaptureRevolveIgnoresAxialContactAndStockInsideTheBore() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let first = try await box("East Stock", at: SIMD3(5.8, 1, -0.5), size: SIMD3(1.9, 2, 1), in: history, using: service)
         let second = try await box("West Stock", at: SIMD3(-7.7, 2, -0.5), size: SIMD3(1.9, 2, 1), in: history, using: service)
         let bore = try await box("Inside Bore", at: SIMD3(-1, 1, -1), size: SIMD3(2, 2, 2), in: history, using: service)
@@ -93,12 +82,7 @@ final class IntersectingCutCaptureTests: XCTestCase {
         defer { document.cancelOperations() }
         document.selectFeature(profile.id)
         document.beginCommand(.revolve)
-        document.changeCommand {
-            $0.mode = .cut
-            $0.revolveAxisSource = .sketchY
-            $0.amount = "360"
-            $0.target = bore
-        }
+        document.changeCommand { $0.mode = .cut; $0.revolveAxisSource = .sketchY; $0.amount = "360"; $0.target = bore }
         let baseline = document.part.package.manifest
         try await capture(document)
         XCTAssertEqual(document.command?.profileCutTargets, [first, second])

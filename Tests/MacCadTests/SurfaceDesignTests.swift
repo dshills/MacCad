@@ -16,13 +16,10 @@ final class SurfaceDesignTests: XCTestCase {
                               patches: [patch,end], continuity: .G1, trimU: [0.125,1.125], trimV: [-0.1,0.8])
         let z = p.controlHeights()
         XCTAssertEqual(z[0][5], 17.0, accuracy: 1e-8)
-        let service = geometry
-        let solid = try await service.surfaceDesign(p, id: CADID())
-        let props = try await service.properties(of: solid)
-        let v = 120.0 * 80 * 4 * 0.9
+        let service = geometry, solid = try await service.surfaceDesign(p, id: CADID())
+        let props = try await service.properties(of: solid), v = 120.0 * 80 * 4 * 0.9
         assertSolid(props, volume: v, volumeAccuracy: 1e-4)
-        XCTAssertEqual(props.minimum.y, 7, accuracy: 1e-4)
-        XCTAssertEqual(props.maximum.z, 68, accuracy: 1e-4)
+        XCTAssertEqual(props.minimum.y, 7, accuracy: 1e-4); XCTAssertEqual(props.maximum.z, 68, accuracy: 1e-4)
         let mesh = try await service.mesh(for: solid)
         XCTAssertEqual(mesh.faceReferences.count, 10)
         let stl = try await service.verifiedSTL(for: solid)
@@ -32,8 +29,7 @@ final class SurfaceDesignTests: XCTestCase {
     func testOneSidedDerivativesAtEveryJoinAndPersistence() throws {
         for continuity in SurfaceDesign.Continuity.allCases {
             let p = SurfaceDesign(patches:[crest,end], continuity:continuity, trimU:[0.12,1.14])
-            let feature = Feature(.spatial(.surface(p)), inputs:[])
-            let data = try JSONEncoder().encode(feature)
+            let feature = Feature(.spatial(.surface(p)), inputs:[]), data = try JSONEncoder().encode(feature)
             XCTAssertEqual(try JSONDecoder().decode(Feature.self, from:data), feature)
             for v in [0, 0.27, 0.5, 0.92, 1] {
                 let seam = try XCTUnwrap(p.section(atV:v).seams.first)
@@ -68,8 +64,7 @@ final class SurfaceDesignTests: XCTestCase {
         let patch = SurfaceDesign.Patch(heights:z,fill:true)
         let base = SurfaceDesign(origin:[15,8,3],axisU:[0,1,0],axisV:[0,0,1],patches:[patch],endDepths:[6,8,12])
         let grid = try base.subdividing(alongU:true).subdividing(alongU:false)
-        XCTAssertEqual(grid.columns,2)
-        XCTAssertEqual(grid.rows,2)
+        XCTAssertEqual(grid.columns,2); XCTAssertEqual(grid.rows,2)
         XCTAssertFalse(grid.patches.contains(where: \.fill))
         for (u,v) in [(0.0,0.13),(0.17,0.9),(0.5,0.5),(0.96,0.73),(1,1)] {
             let a = try base.probe(atU:u,atV:v), b = try grid.probe(atU:u,atV:v)
@@ -81,10 +76,8 @@ final class SurfaceDesignTests: XCTestCase {
         XCTAssertEqual(simd_distance(center.normal,[1,0,0]),0,accuracy:1e-10)
         XCTAssertEqual(center.minimumCurvaturePerMM,-0.01,accuracy:1e-10)
         XCTAssertEqual(center.maximumCurvaturePerMM,0.01,accuracy:1e-10)
-        XCTAssertEqual(center.gaussianPerMM2,-0.0001,accuracy:1e-10)
-        XCTAssertEqual(center.depthMM,7.5)
-        let solid = try await geometry.surfaceDesign(grid,id:CADID())
-        let volume = 120.0*80*7.5
+        XCTAssertEqual(center.gaussianPerMM2,-0.0001,accuracy:1e-10); XCTAssertEqual(center.depthMM,7.5)
+        let solid = try await geometry.surfaceDesign(grid,id:CADID()), volume = 120.0*80*7.5
         assertSolid(try await geometry.properties(of:solid),volume:volume,volumeAccuracy:1e-4)
         let mesh = try await geometry.mesh(for:solid)
         XCTAssertEqual(mesh.faceReferences.count,16)
@@ -102,21 +95,18 @@ final class SurfaceDesignTests: XCTestCase {
             XCTAssertEqual(along.normalTurnDegrees,0,accuracy:1e-9)
             XCTAssertGreaterThan(along.curvatureJumpPerMM,0.00001)
             let cross = try grid.section(atU:value).seams
-            XCTAssertEqual(cross[0].gapMM,0,accuracy:1e-9)
-            XCTAssertGreaterThan(cross[0].normalTurnDegrees,0.1)
+            XCTAssertEqual(cross[0].gapMM,0,accuracy:1e-9); XCTAssertGreaterThan(cross[0].normalTurnDegrees,0.1)
             XCTAssertEqual(cross[1].normalTurnDegrees,0,accuracy:1e-9)
             XCTAssertEqual(cross[1].curvatureJumpPerMM,0,accuracy:1e-10)
         }
         grid.setSeam(.G1,alongU:false,after:0)
         XCTAssertEqual(try grid.section(atU:0.52).seams[0].normalTurnDegrees,0,accuracy:1e-9)
-        let solid = try await geometry.surfaceDesign(grid,id:CADID())
-        let volume = 120.0*80*4*0.98*0.93
+        let solid = try await geometry.surfaceDesign(grid,id:CADID()), volume = 120.0*80*4*0.98*0.93
         assertSolid(try await geometry.properties(of:solid),volume:volume,volumeAccuracy:1e-4)
         grid.resize(alongU:true,adding:true)
         XCTAssertEqual(grid.seamsU,[.G1,.G2])
         grid.resize(alongU:false,adding:false)
-        XCTAssertEqual(grid.seamsV,[.G1])
-        XCTAssertEqual(grid.patches.count,6)
+        XCTAssertEqual(grid.seamsV,[.G1]); XCTAssertEqual(grid.patches.count,6)
         try grid.validate()
     }
 
@@ -131,8 +121,7 @@ final class SurfaceDesignTests: XCTestCase {
         panel.trimU = [0,1.07]
         XCTAssertThrowsError(try panel.validate())
         panel.trimU = [0,1]
-        XCTAssertThrowsError(try panel.probe(atU:1.1,atV:0.3))
-        XCTAssertThrowsError(try panel.section(atU:-0.01))
+        XCTAssertThrowsError(try panel.probe(atU:1.1,atV:0.3)); XCTAssertThrowsError(try panel.section(atU:-0.01))
         XCTAssertThrowsError(try panel.subdividing(alongU:true).subdividing(alongU:true))
     }
 }
@@ -141,8 +130,7 @@ extension SurfaceDesignTests {
     func testSculptLocksTrimmedEdgesAndTangentsWhileChangingTheProbe() async throws {
         var filled = crest
         filled.fill = true
-        let base = SurfaceDesign(axisU:[0,1,0], axisV:[0,0,1], patches:[filled,end],
-                                 trimU:[0.08,1.02], trimV:[-0.03,0.87])
+        let base = SurfaceDesign(axisU:[0,1,0], axisV:[0,0,1], patches:[filled,end], trimU:[0.08,1.02], trimV:[-0.03,0.87])
         let grid = try base.subdividing(alongU:true).subdividing(alongU:false)
         let lifted = try grid.sculpted(atU:0.36,atV:0.3,liftMM:7,spreadMM:[14,18],border:.tangent)
         for (u,v) in [(0.08,0.5),(1.02,0.45),(0.39,-0.03),(0.28,0.87),(0.36,0.3)] {
@@ -169,28 +157,22 @@ extension SurfaceDesignTests {
         let grid = SurfaceDesign(patches:Array(repeating:flat,count:12),rows:3)
         let dent = try grid.sculpted(atU:0.21,atV:0.25,liftMM:-4,spreadMM:[9,12],mirrorU:true,mirrorV:true)
         for u in [0.21,0.79] {
-            for v in [0.25,0.75] {
-                XCTAssertEqual(try dent.probe(atU:u,atV:v).positionMM.z,-4,accuracy:1e-9)
-            }
+            for v in [0.25,0.75] { XCTAssertEqual(try dent.probe(atU:u,atV:v).positionMM.z,-4,accuracy:1e-9) }
         }
         XCTAssertThrowsError(try dent.analysis(field:.bend,intervals:0))
         var crease = SurfaceDesign(patches:[flat,flat,flat,flat],continuity:.G0,rows:2)
         // Only the low-U, low-V patch rises, approaching both seams from below.
         crease.patches[0].heights[10] = 10
         let scan = try crease.analysis(field:.bend,intervals:8)
-        XCTAssertEqual(scan.values.count,4)
-        XCTAssertEqual(scan.values[0].count,81)
-        XCTAssertEqual(scan.maximum.patch,1)
-        XCTAssertEqual(scan.minimum.value,0)
-        XCTAssertGreaterThan(scan.maximum.value,0.001)
-        XCTAssertGreaterThan(scan.joins[0].normalTurnDegrees.value,1)
+        XCTAssertEqual(scan.values.count,4); XCTAssertEqual(scan.values[0].count,81)
+        XCTAssertEqual(scan.maximum.patch,1); XCTAssertEqual(scan.minimum.value,0)
+        XCTAssertGreaterThan(scan.maximum.value,0.001); XCTAssertGreaterThan(scan.joins[0].normalTurnDegrees.value,1)
         XCTAssertGreaterThan(scan.joins[1].principalJumpPerMM.value,0.001)
         XCTAssertEqual(scan.joins[0].normalTurnDegrees.atU,0.5)
         XCTAssertEqual(scan.joins[1].normalTurnDegrees.atV,0.5)
         XCTAssertLessThan(scan.joins[1].normalTurnDegrees.atU,0.5)
         let gaussian = try crease.analysis(field:.gaussian)
-        XCTAssertLessThan(gaussian.minimum.value,0)
-        XCTAssertGreaterThan(gaussian.maximum.value,0)
+        XCTAssertLessThan(gaussian.minimum.value,0); XCTAssertGreaterThan(gaussian.maximum.value,0)
     }
 }
 
@@ -202,13 +184,11 @@ extension SurfaceDesignTests {
         let root = try blade.probe(atU:0.5,atV:0)
         XCTAssertLessThan(simd_length(root.positionMM-[100,0,0]),1e-9)
         XCTAssertLessThan(simd_length(root.normal-[0,0,1]),1e-9)
-        let angle = -12.0 * Double.pi/180
-        let end = SIMD3<Double>(200,45+15*cos(angle),12+15*sin(angle))
+        let angle = -12.0 * Double.pi/180, end = SIMD3<Double>(200,45+15*cos(angle),12+15*sin(angle))
         let lattice = try blade.lattice(intervalsU:8,intervalsV:6)
         XCTAssertLessThan(simd_distance(lattice[6][8],end),1e-9)
         XCTAssertLessThan(simd_distance(try blade.section(atU:1).spans[0].last!.localMM,end),1e-9)
-        let grid = try blade.subdividing(alongU:true).subdividing(alongU:false)
-        let q = try grid.probe(atU:0.25,atV:0.5)
+        let grid = try blade.subdividing(alongU:true).subdividing(alongU:false), q = try grid.probe(atU:0.25,atV:0.5)
         XCTAssertLessThan(simd_distance(q.positionMM,[50,30,3]),1e-9)
         let body = try await geometry.surfaceDesign(grid,id:CADID())
         // Vertical thickness times the integral of chord projection.
@@ -227,8 +207,7 @@ extension SurfaceDesignTests {
                               wing:.init(sweepMM:14,riseMM:7,tipScale:0.86,twistDegrees:6))
         let old = try p.probe(atU:0.5,atV:0.5)
         try p.movePole(patch:0,column:2,row:1,by:[5,-3,7])
-        let changed = try p.probe(atU:0.5,atV:0.5)
-        let expected = old.positionMM + SIMD3<Double>(7,5,-3)*(9.0/64)
+        let changed = try p.probe(atU:0.5,atV:0.5), expected = old.positionMM + SIMD3<Double>(7,5,-3)*(9.0/64)
         XCTAssertEqual(simd_distance(expected,changed.positionMM),0,accuracy:1e-9)
         let grid = try p.subdividing(alongU:true).subdividing(alongU:false)
         XCTAssertEqual(try JSONDecoder().decode(SurfaceDesign.self,from:JSONEncoder().encode(grid)),grid)
@@ -261,8 +240,7 @@ extension SurfaceDesignTests {
         let initial = p
         XCTAssertThrowsError(try p.movePole(patch:1,column:2,row:1,by:[0,3,0]))
         XCTAssertThrowsError(try p.movePole(patch:0,column:1,row:1,by:[-21,0,0]))
-        XCTAssertThrowsError(try p.movePole(patch:0,column:1,row:1,by:[0,.infinity,8]))
-        XCTAssertEqual(p,initial)
+        XCTAssertThrowsError(try p.movePole(patch:0,column:1,row:1,by:[0,.infinity,8])); XCTAssertEqual(p,initial)
         p.wing = .init(tipScale:0.1)
         p.trimU = [-0.2,1]
         XCTAssertThrowsError(try p.validate())
@@ -312,16 +290,13 @@ extension SurfaceDesignTests {
         let curves=try panel.intersections(with:plane)
         XCTAssertEqual(curves.count,1)
         for p in curves.flatMap({$0}) {
-            XCTAssertEqual(p.z,25,accuracy:1e-5)
-            XCTAssertEqual(hypot(p.x,p.y),20,accuracy:1e-5)
+            XCTAssertEqual(p.z,25,accuracy:1e-5); XCTAssertEqual(hypot(p.x,p.y),20,accuracy:1e-5)
         }
         var trimmed=panel
         trimmed.trimU=[0.25,0.75]; trimmed.trimV=[0.1,0.7]
         let matches=try trimmed.projecting([[24,24,20],[20,0,-5]])
-        XCTAssertEqual(matches[0].atU,0.5,accuracy:1e-7)
-        XCTAssertEqual(matches[0].atV,0.4,accuracy:1e-7)
-        XCTAssertEqual(matches[1].atU,0.25,accuracy:1e-7)
-        XCTAssertEqual(matches[1].atV,0.1,accuracy:1e-7)
+        XCTAssertEqual(matches[0].atU,0.5,accuracy:1e-7); XCTAssertEqual(matches[0].atV,0.4,accuracy:1e-7)
+        XCTAssertEqual(matches[1].atU,0.25,accuracy:1e-7); XCTAssertEqual(matches[1].atV,0.1,accuracy:1e-7)
         let cropped=try await geometry.surfaceDesign(trimmed,id:CADID())
         let rim=try panel.probe(atU:0.25,atV:0).positionMM
         let angle=Double.pi/2-2*atan2(rim.y,rim.x)
@@ -368,8 +343,7 @@ extension SurfaceDesignTests {
         let a=strip(0), b=strip(30), c=strip(45)
         XCTAssertThrowsError(try a.joined(to:c,using:.stitch))
         let joined=try a.joined(to:b,using:.stitch)
-        XCTAssertEqual(joined.cage?.columns,6)
-        XCTAssertEqual(joined.cage?.knotsU,[0,0,0,0,0.5,0.5,1,1,1,1])
+        XCTAssertEqual(joined.cage?.columns,6); XCTAssertEqual(joined.cage?.knotsU,[0,0,0,0,0.5,0.5,1,1,1,1])
         for u in [0,0.24,0.5,0.71,1] {
             let sample=try joined.probe(atU:u,atV:0.3)
             XCTAssertEqual(sample.positionMM.x,60*u,accuracy:1e-9)
@@ -498,9 +472,7 @@ extension SurfaceDesignTests {
         // inward offset has area arcLength - (total tangent turn)/2.
         var poles = [SIMD3<Double>]()
         for x in [-144.0,-48,48,144] {
-            for z in [-18.0,14,50,87] {
-                poles.append([x,abs(x)>100 ? 9 : -38,z])
-            }
+            for z in [-18.0,14,50,87] { poles.append([x,abs(x)>100 ? 9 : -38,z]) }
         }
         let surface = SurfaceDesign(cage:.init(degreeU:3,degreeV:3,columns:4,poles:poles),depth:1)
         let solid = try await geometry.surfaceDesign(surface,id:CADID())

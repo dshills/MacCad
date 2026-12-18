@@ -75,8 +75,7 @@ final class ModelConfigurationTests: XCTestCase {
         let (check, _) = try await client.verifyDesign(.init(values: inputs), in: document)
         XCTAssertEqual(check["primaryPassed"] as? Bool, true)
         XCTAssertEqual(check["failed"] as? [String], ["Thin / Stock"])
-        XCTAssertEqual(check["passed"] as? Bool, false)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(check["passed"] as? Bool, false); XCTAssertEqual(document.part.package.manifest, baseline)
         XCTAssertEqual(document.modelingPlan?.phase, .ready)
         try document.applyModelingPlan(id: ready.id)
         XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
@@ -96,8 +95,7 @@ final class ModelConfigurationTests: XCTestCase {
         let grid = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 15, rowSpacing: 0)
         let pattern = try await add(.bodyPattern(.init(plane: .xy, pattern: .rectangular(grid))), inputs: [.target(seed.version)],
                                     expressions: [.init(field: .columns, formula: .init("column_count", unit: .mm))], to: history)
-        let unconfigured = history.current
-        let deepDepth = try ParameterFormula("0.25", unit: .inch)
+        let unconfigured = history.current, deepDepth = try ParameterFormula("0.25", unit: .inch)
         try await edit(history, checkDownstream: true) { package in
             _ = try package.manifest.captureConfiguration(name: "Small", replacing: nil)
             _ = try package.manifest.captureConfiguration(name: "Large", replacing: nil)
@@ -132,21 +130,17 @@ final class ModelConfigurationTests: XCTestCase {
         XCTAssertEqual(Set(comparison.rows.map(\.id)), [small.id, large.id])
         let smallRow = try XCTUnwrap(comparison.rows.first { $0.id == small.id })
         let largeRow = try XCTUnwrap(comparison.rows.first { $0.id == large.id })
-        XCTAssertEqual(smallRow.name, "Small")
-        XCTAssertEqual(largeRow.name, "Large")
-        XCTAssertNil(smallRow.error)
-        XCTAssertNil(largeRow.error)
+        XCTAssertEqual(smallRow.name, "Small"); XCTAssertEqual(largeRow.name, "Large")
+        XCTAssertNil(smallRow.error); XCTAssertNil(largeRow.error)
         let smallBodies = smallRow.bodies.sorted { $0.minimum.x < $1.minimum.x }
         let largeBodies = largeRow.bodies.sorted { $0.minimum.x < $1.minimum.x }
-        XCTAssertEqual(smallBodies.count, 2)
-        XCTAssertEqual(largeBodies.count, 3)
+        XCTAssertEqual(smallBodies.count, 2); XCTAssertEqual(largeBodies.count, 3)
         XCTAssertEqual(smallBodies.map(\.id), largeBodies.prefix(2).map(\.id))
         XCTAssertEqual(Set(smallBodies.map(\.id)), Set(before.active.keys))
         for (bodies, depth) in [(smallBodies, 4.0), (largeBodies, 6.35)] {
             for (index, body) in bodies.enumerated() {
                 let x = 3 + Double(index) * 15
-                XCTAssertFalse(body.name.isEmpty)
-                XCTAssertEqual(body.volume, 60 * depth, accuracy: 1e-7)
+                XCTAssertFalse(body.name.isEmpty); XCTAssertEqual(body.volume, 60 * depth, accuracy: 1e-7)
                 assertDistance(body.minimum, SIMD3(x, -4, 0), accuracy: 1e-7)
                 assertDistance(body.maximum, SIMD3(x + 10, 2, depth), accuracy: 1e-7)
             }
@@ -295,8 +289,7 @@ final class ModelConfigurationTests: XCTestCase {
         let invalid = try XCTUnwrap(comparison.rows.first { $0.id == shortID })
         let diagnostic = try XCTUnwrap(invalid.error)
         XCTAssertTrue(diagnostic.contains(drive.name), diagnostic)
-        XCTAssertTrue(diagnostic.contains("past the modeled shaft"), diagnostic)
-        XCTAssertNil(invalid.result)
+        XCTAssertTrue(diagnostic.contains("past the modeled shaft"), diagnostic); XCTAssertNil(invalid.result)
         XCTAssertThrowsError(try history.prepareConfigurationApply(comparison, configurationID: shortID))
         let success = try XCTUnwrap(comparison.rows.first { $0.id == currentID })
         XCTAssertNil(success.error)
@@ -402,13 +395,11 @@ final class ModelConfigurationTests: XCTestCase {
         XCTAssertEqual(history.current.package.manifest, before)
         for id in invalid {
             let row = try XCTUnwrap(comparison.rows.first { $0.id == id })
-            XCTAssertNotNil(row.error)
-            XCTAssertNil(row.result)
+            XCTAssertNotNil(row.error); XCTAssertNil(row.result)
             XCTAssertThrowsError(try history.prepareConfigurationApply(comparison, configurationID: id))
         }
         let row = try XCTUnwrap(comparison.rows.first { $0.id == healthy })
-        XCTAssertNil(row.error)
-        XCTAssertNotNil(row.result)
+        XCTAssertNil(row.error); XCTAssertNotNil(row.result)
         XCTAssertEqual(try XCTUnwrap(row.bodies.first).maximum.z, 4, accuracy: 1e-7)
         XCTAssertEqual(Set(history.current.package.manifest.configurations.map(\.id)), Set(invalid + [healthy]))
     }
@@ -432,15 +423,13 @@ final class ModelConfigurationTests: XCTestCase {
         doc.studioSettings.transparentPNG = true
         try doc.saveCameraView(named: "Transparent")
         let before = doc.part.package.manifest, camera = doc.camera, lighting = doc.studioSettings
-        let ids = before.savedCameraViews.suffix(2).map(\.id)
-        let variants = before.configurations.map(\.id)
+        let ids = before.savedCameraViews.suffix(2).map(\.id), variants = before.configurations.map(\.id)
         let shots = try await StudioShots.prepare(doc, views: ids.reversed(), variants: variants)
         XCTAssertEqual(shots.entries.map(\.view), ["Transparent", "Opaque", "Transparent", "Opaque"])
         XCTAssertEqual(shots.entries.compactMap(\.configurationID), variants.flatMap { [$0, $0] })
         XCTAssertEqual(shots.snapshots.compactMap { $0.studio?.transparentPNG }, [true, false, true, false])
         XCTAssertNotEqual(shots.snapshots.first?.bodies.first?.mesh.id, shots.snapshots.last?.bodies.first?.mesh.id)
-        XCTAssertEqual(doc.part.package.manifest, before)
-        XCTAssertEqual(doc.camera, camera)
+        XCTAssertEqual(doc.part.package.manifest, before); XCTAssertEqual(doc.camera, camera)
         XCTAssertEqual(doc.studioSettings, lighting)
         do {
             _ = try await StudioShots.prepare(doc, views: [ids[0], ids[0]], variants: [])

@@ -28,8 +28,7 @@ final class MechanicalIntelligenceTests: XCTestCase {
         } catch { XCTAssertEqual(reopened.part.package.manifest.revision, revision) }
         mark.label = .init(text: "A2", angle: 30)
         let (again, edited, _) = try await mark.run(in: reopened, revision: revision, preview: false)
-        XCTAssertEqual(again, sketch)
-        XCTAssertEqual(edited, cut)
+        XCTAssertEqual(again, sketch); XCTAssertEqual(edited, cut)
         XCTAssertEqual(Engraving.existing(cut, in: reopened.part)?.label.text, "A2")
         reopened.undo()
         XCTAssertEqual(Engraving.existing(cut, in: reopened.part)?.label.text, "R-08")
@@ -38,8 +37,7 @@ final class MechanicalIntelligenceTests: XCTestCase {
     }
 
     func testFailedStudioBatchLeavesExistingDestinationIntact() async throws {
-        let target = try temporaryFolder().appendingPathComponent("proofs.zip")
-        let original = Data("prior export".utf8)
+        let target = try temporaryFolder().appendingPathComponent("proofs.zip"), original = Data("prior export".utf8)
         try original.write(to: target)
         do {
             try await StudioArchive.write(to: target, replacingExisting: true, files: ["one.png", "two.png"], validate: {}) {

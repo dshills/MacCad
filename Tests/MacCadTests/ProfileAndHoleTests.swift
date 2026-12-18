@@ -19,8 +19,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let oldData = try JSONEncoder().encode(manifest)
         XCTAssertNil(try JSONDecoder().decode(PartManifest.self, from: oldData).explodedView)
         let first = CADID(), second = CADID()
-        let group = try Group(name: "  Carrier  ", bodyIDs: [first, second],
-                              direction: SIMD3(-3, 4, 0), distance: 50)
+        let group = try Group(name: "  Carrier  ", bodyIDs: [first, second], direction: SIMD3(-3, 4, 0), distance: 50)
         let layout = try ExplodedViewLayout(groups: [group])
         manifest.explodedView = layout
         XCTAssertEqual(group.name, "Carrier")
@@ -68,8 +67,7 @@ final class ProfileAndHoleTests: XCTestCase {
     @MainActor func testExplodedViewLayoutReopensAndUndoesWithoutChangingAssembledGeometry() async throws {
         let (history, first, _) = try await makeStockHistory(size: Point2(20, 15), thickness: 5)
         let (_, extrusion) = try await makeStock(in: history, size: Point2(15, 8), origin: Point2(27, 2), thickness: 3)
-        let second = try bodyFor(extrusion.id, in: history)
-        let baseline = history.current, missing = CADID()
+        let second = try bodyFor(extrusion.id, in: history), baseline = history.current, missing = CADID()
         let fixed = try ExplodedViewLayout.Group(name: "Housing", bodyIDs: [first.id], direction: SIMD3(0, 0, 1), distance: 0)
         let moved = try ExplodedViewLayout.Group(name: "Carrier", bodyIDs: [second.id, missing],
                                                  direction: SIMD3(0, -2, 0), distance: 50)
@@ -77,8 +75,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let clearance = try await geometry.clearance(between: first.scene.solid, and: second.scene.solid)
         XCTAssertEqual(clearance.distance, 7, accuracy: 1e-8)
 
-        XCTAssertTrue(try history.saveExplodedView(layout))
-        XCTAssertFalse(try history.saveExplodedView(layout))
+        XCTAssertTrue(try history.saveExplodedView(layout)); XCTAssertFalse(try history.saveExplodedView(layout))
         XCTAssertEqual(history.current.package.manifest.revision, baseline.package.manifest.revision + 1)
         XCTAssertEqual(history.current.package.manifest.features, baseline.package.manifest.features)
         XCTAssertEqual(history.current.package.manifest.bodies, baseline.package.manifest.bodies)
@@ -140,8 +137,7 @@ final class ProfileAndHoleTests: XCTestCase {
                                                        in: history.current, geometry: geometry)
         assertDistance(sheet.origin, SIMD3<Double>(35, 30, 4.5), accuracy: 1e-7)
         assertDistance(sheet.size, SIMD3<Double>(10, 20, 5), accuracy: 1e-7)
-        XCTAssertEqual(try XCTUnwrap(sheet.sectionCoordinate), 4, accuracy: 1e-7)
-        XCTAssertNotNil(sheet.sectionMesh)
+        XCTAssertEqual(try XCTUnwrap(sheet.sectionCoordinate), 4, accuracy: 1e-7); XCTAssertNotNil(sheet.sectionMesh)
         let callout = try XCTUnwrap(sheet.holes.first { $0.id == hole.id })
         XCTAssertNil(callout.issue)
         assertDistance(try XCTUnwrap(callout.anchors.first), SIMD3<Double>(37, 26, 7), accuracy: 1e-7)
@@ -225,8 +221,7 @@ final class ProfileAndHoleTests: XCTestCase {
     }
 
     func testShopDrawingManifestPreservesMissingBodiesAndRejectsInvalidLayouts() throws {
-        let manifest = PartManifest(occt: geometry.version)
-        let encoded = try JSONEncoder().encode(manifest)
+        let manifest = PartManifest(occt: geometry.version), encoded = try JSONEncoder().encode(manifest)
         let base = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         XCTAssertNil(base["shopDrawings"])
         XCTAssertTrue(try JSONDecoder().decode(PartManifest.self, from: encoded).shopDrawings.isEmpty)
@@ -240,15 +235,12 @@ final class ProfileAndHoleTests: XCTestCase {
             return try JSONDecoder().decode(PartManifest.self, from: JSONSerialization.data(withJSONObject: wire))
         }
 
-        let missing = CADID()
-        let saved = try decode([record(missing)])
+        let missing = CADID(), saved = try decode([record(missing)])
         XCTAssertEqual(saved.shopDrawings, [try ShopDrawingSettings(bodyID: missing, sectionFraction: 0.25)])
         XCTAssertEqual(try JSONDecoder().decode(PartManifest.self, from: JSONEncoder().encode(saved)), saved)
         let legacy = try XCTUnwrap(saved.shopDrawings.first)
-        XCTAssertEqual(legacy.sectionAxis, .z)
-        XCTAssertFalse(legacy.sectionReversed)
-        XCTAssertFalse(legacy.holeDimensionGuides)
-        XCTAssertTrue(legacy.dimensions.isEmpty)
+        XCTAssertEqual(legacy.sectionAxis, .z); XCTAssertFalse(legacy.sectionReversed)
+        XCTAssertFalse(legacy.holeDimensionGuides); XCTAssertTrue(legacy.dimensions.isEmpty)
         XCTAssertEqual(legacy.sectionPosition, .fraction(0.25))
         let legacyWire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
         XCTAssertEqual(Set(legacyWire.keys), ["bodyId", "sectionFraction"])
@@ -279,8 +271,7 @@ final class ProfileAndHoleTests: XCTestCase {
         for (axis, plane, index, reversed): (ShopDrawingSettings.SectionAxis, String, Int, Bool) in [
             (.x, "YZ", 0, true), (.y, "XZ", 1, false), (.z, "XY", 2, true)
         ] {
-            XCTAssertEqual(axis.planeLabel, plane)
-            XCTAssertEqual(axis.index, index)
+            XCTAssertEqual(axis.planeLabel, plane); XCTAssertEqual(axis.index, index)
             let oriented = try ShopDrawingSettings(bodyID: missing, sectionFraction: 0.25,
                                                    sectionAxis: axis, sectionReversed: reversed)
             let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(oriented)) as? [String: Any])
@@ -302,10 +293,8 @@ final class ProfileAndHoleTests: XCTestCase {
 
     func testShopDrawingPocketDimensionWireAndValidation() throws {
         typealias Pocket = ShopDrawingPocketDimension
-        let body = CADID(), cut = CADID(), edge = CADID()
-        let legacy = try ShopDrawingSettings(bodyID: body)
-        let encoder = JSONEncoder(), decoder = JSONDecoder()
-        let legacyData = try encoder.encode(legacy)
+        let body = CADID(), cut = CADID(), edge = CADID(), legacy = try ShopDrawingSettings(bodyID: body)
+        let encoder = JSONEncoder(), decoder = JSONDecoder(), legacyData = try encoder.encode(legacy)
         let legacyWire = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyData) as? [String: Any])
         XCTAssertNil(legacyWire["pocketDimensions"])
         XCTAssertTrue(try decoder.decode(ShopDrawingSettings.self, from: legacyData).pocketDimensions.isEmpty)
@@ -343,8 +332,7 @@ final class ProfileAndHoleTests: XCTestCase {
             invalid[key] = value
             XCTAssertThrowsError(try decode([invalid]), key)
         }
-        XCTAssertThrowsError(try decode(NSNull()))
-        XCTAssertThrowsError(try decode([definitions[0], definitions[0]]))
+        XCTAssertThrowsError(try decode(NSNull())); XCTAssertThrowsError(try decode([definitions[0], definitions[0]]))
         let empty = try decode([] as [[String: Any]])
         XCTAssertEqual(empty, legacy)
         let emptyWire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(empty)) as? [String: Any])
@@ -364,8 +352,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(40, 0), thickness: 6)
         let second = try bodyFor(secondExtrusion.id, in: history)
         var draft = SketchDraft()
-        let edges = try draft.rectangle(Point2(6, 5), Point2(16, 12))
-        let edge = try XCTUnwrap(edges.sorted().first)
+        let edges = try draft.rectangle(Point2(6, 5), Point2(16, 12)), edge = try XCTUnwrap(edges.sorted().first)
         let profile = Feature.sketch(draft, offset: 10, name: "Pocket Profile")
         let cut = Feature.extrude(profile.id, distance: 3, direction: .reverse, mode: .cut,
                                   extraInputs: [.target(first.version)], name: "Blind Pocket")
@@ -382,8 +369,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let measured = try ShopDrawingSettings(bodyID: first.id, sectionFraction: 0.7, pocketDimensions: [width, depth])
         XCTAssertTrue(try history.saveShopDrawing(other))
         let revision = history.current.package.manifest.revision
-        XCTAssertTrue(try history.saveShopDrawing(measured))
-        XCTAssertFalse(try history.saveShopDrawing(measured))
+        XCTAssertTrue(try history.saveShopDrawing(measured)); XCTAssertFalse(try history.saveShopDrawing(measured))
         XCTAssertEqual(history.current.package.manifest.revision, revision + 1)
         XCTAssertTrue(try bodyFor(cut.id, in: history).scene.solid === pocketBody.scene.solid)
         history.undo()
@@ -394,8 +380,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let suppression = try await prepareFeatureEdit(cut.id, in: history, deletingOrSuppressing: cut.id) { $0.enabled = false }
         try history.commit(suppression)
         let reopened = try await roundTrip(history, named: "Saved Pocket Drawing.maccad")
-        XCTAssertEqual(reopened.active[first.id], first.version)
-        XCTAssertNotNil(reopened.active[second.id])
+        XCTAssertEqual(reopened.active[first.id], first.version); XCTAssertNotNil(reopened.active[second.id])
         XCTAssertEqual(reopened.package.manifest.shopDrawings, [other, measured])
         history.open(reopened)
         try await editFeature(cut.id, in: history) { $0.enabled = true }
@@ -407,10 +392,8 @@ final class ProfileAndHoleTests: XCTestCase {
 
     func testShopDrawingDetailWireValidationAndLegacyDefault() throws {
         typealias Detail = ShopDrawingSettings.DetailView
-        let body = CADID()
-        let encoder = JSONEncoder(), decoder = JSONDecoder()
-        let legacy = try ShopDrawingSettings(bodyID: body)
-        let legacyData = try encoder.encode(legacy)
+        let body = CADID(), encoder = JSONEncoder(), decoder = JSONDecoder()
+        let legacy = try ShopDrawingSettings(bodyID: body), legacyData = try encoder.encode(legacy)
         let legacyRecord = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyData) as? [String: Any])
         XCTAssertNil(legacyRecord["detailView"])
         XCTAssertNil(try decoder.decode(ShopDrawingSettings.self, from: legacyData).detailView)
@@ -422,8 +405,7 @@ final class ProfileAndHoleTests: XCTestCase {
             let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
             let record = try XCTUnwrap(wire["detailView"] as? [String: Any])
             XCTAssertEqual(Set(record.keys), ["view", "centerX", "centerY", "magnification"])
-            XCTAssertEqual(record["view"] as? String, view.rawValue)
-            XCTAssertEqual(record["centerX"] as? Double, 0)
+            XCTAssertEqual(record["view"] as? String, view.rawValue); XCTAssertEqual(record["centerX"] as? Double, 0)
             XCTAssertEqual(record["centerY"] as? Double, 1)
             XCTAssertEqual(record["magnification"] as? Int, magnification.rawValue)
             XCTAssertEqual(try decoder.decode(ShopDrawingSettings.self, from: encoded), settings)
@@ -454,8 +436,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let (history, first, firstExtrusion) = try await makeStockHistory(size: Point2(30, 20), thickness: 12)
         let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(40, 10), thickness: 5)
         let second = try bodyFor(secondExtrusion.id, in: history)
-        let height = try DocumentParameter(name: "stock_height", kind: .length,
-                                           formula: ParameterFormula("12 mm", unit: .mm))
+        let height = try DocumentParameter(name: "stock_height", kind: .length, formula: ParameterFormula("12 mm", unit: .mm))
         try await setParameters([height], in: history)
 
         let baseline = history.current
@@ -484,8 +465,7 @@ final class ProfileAndHoleTests: XCTestCase {
 
         try await edit(history) { try $0.manifest.renameParameter("stock_height", to: "plate_height") }
         let renamed = try XCTUnwrap(history.current.package.manifest.shopDrawings.first)
-        XCTAssertEqual(renamed.bodyID, first.id)
-        XCTAssertEqual(renamed.detailView, firstDetail)
+        XCTAssertEqual(renamed.bodyID, first.id); XCTAssertEqual(renamed.detailView, firstDetail)
         let expectedRenamed = try ParameterFormula("plate_height / 2", unit: .mm)
             .bindingParameters(to: history.current.package.manifest.parameterIDsByName)
         XCTAssertEqual(renamed.sectionPosition, .coordinateFormula(expectedRenamed))
@@ -496,8 +476,7 @@ final class ProfileAndHoleTests: XCTestCase {
         try history.commit(suppression)
         let reopened = try await roundTrip(history, named: "Saved Detail Views.maccad")
         XCTAssertEqual(reopened.package.manifest.shopDrawings, [renamed, secondLayout])
-        XCTAssertNil(reopened.active[first.id])
-        XCTAssertNotNil(reopened.active[second.id])
+        XCTAssertNil(reopened.active[first.id]); XCTAssertNotNil(reopened.active[second.id])
         history.open(reopened)
         try await editFeature(firstExtrusion.id, in: history) { $0.enabled = true }
         XCTAssertEqual(history.current.active[first.id], first.version)
@@ -526,16 +505,13 @@ final class ProfileAndHoleTests: XCTestCase {
             let reference = try XCTUnwrap(record[endpoint] as? [String: Any])
             return try XCTUnwrap(reference["position"] as? [String: Any])
         }
-        XCTAssertEqual(try position(in: records[0])["kind"] as? String, "seed")
-        XCTAssertNil(records[0]["second"])
+        XCTAssertEqual(try position(in: records[0])["kind"] as? String, "seed"); XCTAssertNil(records[0]["second"])
         XCTAssertEqual(try position(in: records[1])["row"] as? Int, 2)
         XCTAssertEqual(try position(in: records[1])["column"] as? Int, 3)
         XCTAssertEqual(try position(in: records[2])["instance"] as? Int, 4)
         XCTAssertEqual(try position(in: records[2], endpoint: "second")["entityId"] as? String, entity.description)
-        XCTAssertEqual(records[3]["kind"] as? String, "fromRight")
-        XCTAssertNil(records[3]["second"])
-        XCTAssertEqual(records[4]["kind"] as? String, "fromTop")
-        XCTAssertNil(records[4]["second"])
+        XCTAssertEqual(records[3]["kind"] as? String, "fromRight"); XCTAssertNil(records[3]["second"])
+        XCTAssertEqual(records[4]["kind"] as? String, "fromTop"); XCTAssertNil(records[4]["second"])
         XCTAssertEqual(try JSONDecoder().decode(ShopDrawingSettings.self, from: encoded), layout)
         var invalidGuides = layoutObject
         invalidGuides["holeDimensionGuides"] = "on"
@@ -557,8 +533,7 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertThrowsError(try decode([invalidCenter]))
         var nullEndpoint = records[0]
         nullEndpoint["second"] = NSNull()
-        XCTAssertThrowsError(try decode([nullEndpoint]))
-        XCTAssertThrowsError(try decode([records[0], records[0]]))
+        XCTAssertThrowsError(try decode([nullEndpoint])); XCTAssertThrowsError(try decode([records[0], records[0]]))
 
         let oversized = try (0...ShopDrawingSettings.maximumDimensionCount).map { _ in
             try ShopDrawingDimension(view: .top, kind: .fromLeft, first: seed)
@@ -572,8 +547,7 @@ final class ProfileAndHoleTests: XCTestCase {
 
     func testShopDrawingSectionFormulaWireKeepsItsAuthoringUnitAndPositionExclusivity() throws {
         let body = CADID()
-        let formula = try ParameterFormula("stock_height / 2 - 0.125", unit: .inch,
-                                           locale: Locale(identifier: "en_US_POSIX"))
+        let formula = try ParameterFormula("stock_height / 2 - 0.125", unit: .inch, locale: Locale(identifier: "en_US_POSIX"))
         let layout = try ShopDrawingSettings(bodyID: body, sectionPosition: .coordinateFormula(formula),
                                              sectionAxis: .y, sectionReversed: true)
         let encoded = try JSONEncoder().encode(layout)
@@ -629,8 +603,7 @@ final class ProfileAndHoleTests: XCTestCase {
 
     @MainActor func testShopDrawingSettingsUndoAndReopenByBodyIdentity() async throws {
         let (history, stock, extrusion) = try await makeStockHistory(thickness: 14)
-        let directory = try temporaryFolder()
-        let drawingFile = directory.appendingPathComponent("Drawing Part.maccad")
+        let directory = try temporaryFolder(), drawingFile = directory.appendingPathComponent("Drawing Part.maccad")
         let document = try await saveAndOpenDocument(history, in: directory, named: drawingFile.lastPathComponent)
         defer { document.cancelOperations() }
         let originalSolid = try document.firstBody().scene.solid
@@ -643,8 +616,7 @@ final class ProfileAndHoleTests: XCTestCase {
 
         XCTAssertTrue(document.saveShopDrawing(settings), document.error ?? "")
         XCTAssertEqual(document.part.package.manifest.shopDrawings, [settings])
-        XCTAssertEqual(document.part.package.manifest.revision, baseRevision + 1)
-        XCTAssertTrue(document.dirty)
+        XCTAssertEqual(document.part.package.manifest.revision, baseRevision + 1); XCTAssertTrue(document.dirty)
         XCTAssertTrue(try document.firstBody().scene.solid === originalSolid)
         XCTAssertTrue(document.saveShopDrawing(settings))
         XCTAssertEqual(document.part.package.manifest.revision, baseRevision + 1)
@@ -666,20 +638,16 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest.shopDrawings, [exact])
 
         let available = try XCTUnwrap(ShopDrawingBodyOption.options(in: document, retaining: nil).first)
-        XCTAssertEqual(available.id, stock.id)
-        XCTAssertTrue(available.isAvailable)
-        XCTAssertTrue(available.hasSavedLayout)
-        XCTAssertTrue(available.matches("saved layout"))
+        XCTAssertEqual(available.id, stock.id); XCTAssertTrue(available.isAvailable)
+        XCTAssertTrue(available.hasSavedLayout); XCTAssertTrue(available.matches("saved layout"))
         document.selectFeature(extrusion.id)
         document.toggleSuppressed()
         await waitForWorker(document)
         XCTAssertNil(document.part.active[stock.id])
         XCTAssertEqual(document.part.package.manifest.shopDrawings, [exact])
         let unavailable = try XCTUnwrap(ShopDrawingBodyOption.options(in: document, retaining: stock.id).first)
-        XCTAssertEqual(unavailable.id, stock.id)
-        XCTAssertFalse(unavailable.isAvailable)
-        XCTAssertTrue(unavailable.hasSavedLayout)
-        XCTAssertTrue(unavailable.matches("unavailable"))
+        XCTAssertEqual(unavailable.id, stock.id); XCTAssertFalse(unavailable.isAvailable)
+        XCTAssertTrue(unavailable.hasSavedLayout); XCTAssertTrue(unavailable.matches("unavailable"))
         XCTAssertFalse(document.saveShopDrawing(exact))
         await document.saveAndAssert(to: drawingFile)
 
@@ -715,8 +683,7 @@ final class ProfileAndHoleTests: XCTestCase {
             func verify(_ solution: SketchSolution, first: Point2, second: Point2,
                         width: Double, height: Double, roundedWidth: Double, roundedHeight: Double,
                         radius: Double) throws {
-                XCTAssertEqual(solution.status, .fullyConstrained)
-                XCTAssertEqual(solution.degreesOfFreedom, 0)
+                XCTAssertEqual(solution.status, .fullyConstrained); XCTAssertEqual(solution.degreesOfFreedom, 0)
                 XCTAssertEqual(solution.sketch.entities.map(\.id), original.entities.map(\.id))
                 XCTAssertFalse(solution.sketch.entities.contains { $0.construction && $0.curve.kind == .circle })
                 for (id, expectedPoint) in [(rectangle.anchor, first), (rounded.anchor, second)] {
@@ -727,8 +694,7 @@ final class ProfileAndHoleTests: XCTestCase {
                     if placement == .center {
                         XCTAssertEqual(ref.role, .entity)
                         let diagonal = try XCTUnwrap(solution.sketch.entities.first { $0.id == ref.entityId })
-                        XCTAssertTrue(diagonal.construction)
-                        XCTAssertEqual(diagonal.curve.kind, .line)
+                        XCTAssertTrue(diagonal.construction); XCTAssertEqual(diagonal.curve.kind, .line)
                         actual = try XCTUnwrap(solution.sketch.fixPointLocation(ref))
                     } else { XCTAssertEqual(ref.role, .start); actual = try XCTUnwrap(solution.sketch.point(ref)) }
                     assertDistance(actual, expectedPoint, accuracy: 1e-7)
@@ -860,8 +826,7 @@ final class ProfileAndHoleTests: XCTestCase {
             try assertRoundedRectangle(solution, dimensions: dimensions, lowerLeft: .zero, width: width, height: height, radius: radius)
             let profile = try XCTUnwrap(part.package.manifest.features.first { $0.id == outline.id })
             XCTAssertEqual(profile.expressions, try capturedTestExpressions(expressions, in: part.package.manifest))
-            XCTAssertEqual(part.active, [source.id: version])
-            XCTAssertEqual(part.states[shell.id], .valid)
+            XCTAssertEqual(part.active, [source.id: version]); XCTAssertEqual(part.states[shell.id], .valid)
             let result = try XCTUnwrap(part.versions[version]), properties = result.scene.properties
             XCTAssertEqual(properties.solidCount, 1)
             XCTAssertEqual(simd_length(properties.minimum), 0, accuracy: 1e-7)
@@ -914,8 +879,7 @@ final class ProfileAndHoleTests: XCTestCase {
     private func assertRoundedRectangle(_ solution: SketchSolution, dimensions: SketchDraft.RoundedRectangleDimensions,
                                         lowerLeft: Point2, width: Double, height: Double, radius: Double) throws {
         let tolerance = SketchSolver.linearTolerance, angularTolerance = SketchSolver.angularTolerance
-        XCTAssertEqual(solution.status, .fullyConstrained)
-        XCTAssertEqual(solution.degreesOfFreedom, 0)
+        XCTAssertEqual(solution.status, .fullyConstrained); XCTAssertEqual(solution.degreesOfFreedom, 0)
         XCTAssertEqual(Set(dimensions.edgeIDs).count, 8)
         let curves = try dimensions.edgeIDs.map { id in
             let item = try XCTUnwrap(solution.sketch.entities.first { $0.id == id })
@@ -954,8 +918,7 @@ final class ProfileAndHoleTests: XCTestCase {
                 var draft = SketchDraft()
                 let dimensions = try draft.positionedRegularPolygon(center: center, radius: radius, sides: count,
                                                                       orientation: orientation)
-                XCTAssertNil(dimensions.angle)
-                XCTAssertTrue(draft.angledRegularPolygons().isEmpty)
+                XCTAssertNil(dimensions.angle); XCTAssertTrue(draft.angledRegularPolygons().isEmpty)
                 let solved = try SketchSolver().solve(draft)
                 let edges = try regularPolygonEdges(dimensions.edgeIDs, in: solved.sketch)
                 assertRegularPolygon(solved, edges: edges, center: center, radius: radius, count: count)
@@ -983,17 +946,14 @@ final class ProfileAndHoleTests: XCTestCase {
         for count in SketchDraft.polygonSideRange {
             var draft = SketchDraft()
             let ids = try draft.positionedRegularPolygon(center: .zero, radius: 4, sides: count, angle: 0.01)
-            let angleID = try XCTUnwrap(ids.angle)
-            let center = Point2(750, -600), radius = 27.0
+            let angleID = try XCTUnwrap(ids.angle), center = Point2(750, -600), radius = 27.0
             let angle = count.isMultiple(of: 2) ? Double.pi : 2 * .pi - 0.01
             let values: [CADID: SketchConstraint.Value] = [
                 ids.anchor: .point(center), ids.radius: .scalar(radius), angleID: .scalar(angle)
             ]
             draft.constraints.reverse()
             draft.entities.reverse()
-            for i in draft.constraints.indices {
-                if let value = values[draft.constraints[i].id] { draft.constraints[i].value = value }
-            }
+            draft.setConstraints(values)
             let solved = try SketchSolver().solve(draft)
             XCTAssertEqual(solved.sketch.angledRegularPolygons(), [ids])
             let edges = try regularPolygonEdges(ids.edgeIDs, in: solved.sketch)
@@ -1092,8 +1052,7 @@ final class ProfileAndHoleTests: XCTestCase {
             assertRegularPolygon(solved, edges: edges, center: Point2(x, 20), radius: radius, count: 6)
             let heights = edges.map { $0.0.y }
             XCTAssertEqual(try XCTUnwrap(heights.max()) - XCTUnwrap(heights.min()), flats, accuracy: 1e-7)
-            XCTAssertEqual(part.active, [target.id: version])
-            XCTAssertEqual(part.states[pocket.id], .valid)
+            XCTAssertEqual(part.active, [target.id: version]); XCTAssertEqual(part.states[pocket.id], .valid)
             XCTAssertEqual(part.package.manifest.features.first { $0.id == polygon.id }?.expressions, try capturedTestExpressions(expressions, in: part.package.manifest))
             let result = try XCTUnwrap(part.versions[version]), pocketArea = 3 * sqrt(3.0) * radius * radius / 2
             XCTAssertEqual(result.scene.properties.volume, 19_200 - 3 * pocketArea, accuracy: 1e-5)
@@ -1124,8 +1083,7 @@ final class ProfileAndHoleTests: XCTestCase {
     }
 
     private func assertRegularPolygon(_ solved: SketchSolution, edges: [(Point2, Point2)], center: Point2, radius: Double, count: Int) {
-        XCTAssertEqual(solved.status, .fullyConstrained)
-        XCTAssertEqual(solved.degreesOfFreedom, 0)
+        XCTAssertEqual(solved.status, .fullyConstrained); XCTAssertEqual(solved.degreesOfFreedom, 0)
         XCTAssertEqual(edges.count, count)
         let edgeLength = 2 * radius * sin(.pi / Double(count))
         for (index, edge) in edges.enumerated() {
@@ -1136,8 +1094,7 @@ final class ProfileAndHoleTests: XCTestCase {
     }
 
     func testNavigatorFilterMatchesNamesAndStatesAcrossWords() {
-        XCTAssertTrue(NavigatorFilter("  ").matches("Any feature"))
-        XCTAssertFalse(NavigatorFilter("  ").isActive)
+        XCTAssertTrue(NavigatorFilter("  ").matches("Any feature")); XCTAssertFalse(NavigatorFilter("  ").isActive)
         XCTAssertTrue(NavigatorFilter("FInish blocked").matches("Corner Finish", "Fillet", "Blocked"))
         XCTAssertFalse(NavigatorFilter("finish valid").matches("Corner Finish", "Fillet", "Blocked"))
         XCTAssertTrue(NavigatorFilter("plate 02 hidden").matches("Plate-r06-c02", "Hidden"))
@@ -1169,8 +1126,7 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(document.selectedRecord?.id, pocketLayout.id)
         let profileReferences = FeatureReferences(pocketLayout, in: document.part)
         XCTAssertEqual(profileReferences.inputs.first?.detail, "XY datum")
-        XCTAssertEqual(profileReferences.dependents.map(\.id), [cut.id])
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(profileReferences.dependents.map(\.id), [cut.id]); XCTAssertFalse(document.canUndo)
         XCTAssertEqual(document.part.package.manifest.revision, revision)
         document.deleteSelected()
         await document.waitUntilIdle()
@@ -1178,8 +1134,7 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(review.downstreamProblems.map(\.id), [cut.id, move.id])
         document.keepChange()
         let broken = FeatureReferences(cut, in: document.part)
-        XCTAssertTrue(broken.inputs[0].missingProducer)
-        XCTAssertNil(broken.inputs[0].producer)
+        XCTAssertTrue(broken.inputs[0].missingProducer); XCTAssertNil(broken.inputs[0].producer)
         XCTAssertEqual(broken.inputs[1].producer?.id, extrusion.id)
         XCTAssertEqual(broken.dependents.first?.feature.state?.title, "Blocked")
         document.undo()
@@ -1231,8 +1186,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let revisedPlateVolume = (400 - 16 * Double.pi) * 5
         let active = [originalPlate.id: originalPlate.version, originalStock.id: cutStock]
         func check(_ part: PartEvaluation, expectedPlate: Double) async throws {
-            XCTAssertEqual(part.active, active)
-            XCTAssertEqual(part.states[attachment.id], .valid)
+            XCTAssertEqual(part.active, active); XCTAssertEqual(part.states[attachment.id], .valid)
             let plateBody = try XCTUnwrap(part.versions[originalPlate.version])
             let stockBody = try XCTUnwrap(part.versions[cutStock])
             XCTAssertEqual(plateBody.scene.properties.volume, expectedPlate, accuracy: 1e-7)
@@ -1269,8 +1223,7 @@ final class ProfileAndHoleTests: XCTestCase {
         document.selectFeature(layout.id)
         document.beginCommand(.extrude)
         await document.previewCommand { $0.amount = "6 mm" }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.profile])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.profile])
         XCTAssertTrue(document.part.bodies.isEmpty)
         document.setUsesSelectedContours(true)
         let choices = document.profileContourOptions
@@ -1293,7 +1246,7 @@ final class ProfileAndHoleTests: XCTestCase {
         document.applyPreview()
         let extrusion = try XCTUnwrap(document.selectedRecord), original = try document.firstBody()
         let cap = try await original.planarFace(normal: SIMD3(0, 0, 1), offset: 6, geometry: service)
-        history.open(try await history.prepareOpen(document.part.package))
+        try await history.reopen(document.part.package)
         var edited = history.current.package
         let index = try XCTUnwrap(edited.manifest.features.firstIndex { $0.id == layout.id })
         draft.delete(bore)
@@ -1357,8 +1310,7 @@ final class ProfileAndHoleTests: XCTestCase {
         document.selectFeature(layout.id)
         document.beginCommand(.extrude)
         await document.previewCommand { $0.amount = "6 mm" }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.profile])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.profile])
         XCTAssertTrue(document.part.bodies.isEmpty)
 
         document.setUsesSelectedContours(true)
@@ -1400,7 +1352,7 @@ final class ProfileAndHoleTests: XCTestCase {
         }
         try check(document.part, contour: Set(outline), tip: Point2(-3, 25), version: original.version)
 
-        history.open(try await history.prepareOpen(document.part.package))
+        try await history.reopen(document.part.package)
         let tipIndex = try XCTUnwrap(draft.entities.firstIndex { $0.id == spurTip.id })
         let revisedTip = Point2(-5, 26)
         draft.entities[tipIndex].curve = .line(Point2(2, 23), revisedTip)
@@ -1432,8 +1384,7 @@ final class ProfileAndHoleTests: XCTestCase {
         await document.applyAndWait()
         let repaired = try document.firstBody()
         // The replacement changes the New Body feature's outer-loop provenance.
-        XCTAssertNotEqual(repaired.id, original.id)
-        XCTAssertEqual(repaired.version.featureId, extrusion.id)
+        XCTAssertNotEqual(repaired.id, original.id); XCTAssertEqual(repaired.version.featureId, extrusion.id)
         try check(document.part, contour: repairedContour, tip: revisedTip, version: repaired.version)
         try await reopenSaved(document, named: "Repaired Branched Profile.maccad")
         try check(document.part, contour: repairedContour, tip: revisedTip, version: repaired.version)
@@ -1456,8 +1407,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let almostClosed = [
             SketchEntity(.line(.zero, Point2(10, 0))),
             SketchEntity(.line(Point2(10, 0), Point2(10, 10))),
-            SketchEntity(.line(Point2(10, 10), Point2(0, 10))),
-            SketchEntity(.line(Point2(0, 10), Point2(gap, 0)))
+            SketchEntity(.line(Point2(10, 10), Point2(0, 10))), SketchEntity(.line(Point2(0, 10), Point2(gap, 0)))
         ]
         let spur = SketchEntity(.line(Point2(gap / 2, 0), Point2(-5, 0)))
         var chained = SketchDraft(entities: almostClosed + [spur])
@@ -1519,10 +1469,9 @@ final class ProfileAndHoleTests: XCTestCase {
         await document.changeAndApply { $0.columnSpacing = "boss_pitch" }
         let joined = try XCTUnwrap(document.selectedRecord), version = BodyVersion(stock.id, joined.id)
         document.editSelected()
-        XCTAssertEqual(document.command?.mode, .join)
-        XCTAssertEqual(document.command?.columnSpacing, "boss_pitch")
+        XCTAssertEqual(document.command?.mode, .join); XCTAssertEqual(document.command?.columnSpacing, "boss_pitch")
         document.cancelEditing()
-        history.open(try await history.prepareOpen(document.part.package))
+        try await history.reopen(document.part.package)
         let joinedBody = try XCTUnwrap(history.current.versions[version])
         let mesh = joinedBody.scene.mesh, center = SIMD3<Double>(27, 21, 14)
         var cap: String?
@@ -1560,8 +1509,7 @@ final class ProfileAndHoleTests: XCTestCase {
         history.redo()
         XCTAssertEqual(history.current.versions[drilledVersion]?.scene.properties.volume, updated.scene.properties.volume)
         let reopened = try await roundTrip(history, in: directory, named: "Drilled Boss Array.maccad")
-        XCTAssertEqual(reopened.active[stock.id], drilledVersion)
-        XCTAssertEqual(reopened.states[hole.id], .valid)
+        XCTAssertEqual(reopened.active[stock.id], drilledVersion); XCTAssertEqual(reopened.states[hole.id], .valid)
         XCTAssertEqual(reopened.package.manifest.features.last?.inputs, hole.inputs)
         let restored = try XCTUnwrap(reopened.holeLayoutFrames[hole.id])
         assertDistance(restored.origin, shiftedCenter, accuracy: 1e-7)
@@ -1599,8 +1547,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let unavailable = "shape/" + String(repeating: "0", count: 64)
         let cap = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: service)
         for (wall, rim, field, pick): (String, String, ModelInputError.Field, ModelCommand.ThreadReference) in [
-            (outer.wall, unavailable, .edges, .rim), (outer.wall, innerRim, .edges, .rim),
-            (cap, outer.rim, .faces, .wall)
+            (outer.wall, unavailable, .edges, .rim), (outer.wall, innerRim, .edges, .rim), (cap, outer.rim, .faces, .wall)
         ] {
             var package = history.current.package
             package.manifest.features[index].inputs = [.target(stock.version), .face(stock.version, wall), .edge(stock.version, rim)]
@@ -1612,18 +1559,15 @@ final class ProfileAndHoleTests: XCTestCase {
             XCTAssertEqual(document.part.active[stock.id], stock.version)
             document.selectFeature(thread.id)
             document.editSelected()
-            XCTAssertEqual(document.inputIssue?.fields, [field])
-            XCTAssertEqual(document.threadReferencePick, pick)
-            XCTAssertEqual(document.command?.threadWall, wall)
-            XCTAssertFalse(document.canApplyPreview)
+            XCTAssertEqual(document.inputIssue?.fields, [field]); XCTAssertEqual(document.threadReferencePick, pick)
+            XCTAssertEqual(document.command?.threadWall, wall); XCTAssertFalse(document.canApplyPreview)
             if pick == .wall { document.setThreadReference(.wall, key: outer.wall) }
             let request = try XCTUnwrap(document.threadWallRequest)
             await document.loadThreadRims(request)
             XCTAssertEqual(document.threadRimChoices.count, 2)
             XCTAssertFalse(document.threadRimChoices.contains { $0.key == innerRim })
             document.setThreadReference(.rim, key: outer.rim)
-            XCTAssertNil(document.threadReferencePick)
-            XCTAssertEqual(document.command?.threadWall, outer.wall)
+            XCTAssertNil(document.threadReferencePick); XCTAssertEqual(document.command?.threadWall, outer.wall)
             await document.previewAndAssert()
             XCTAssertEqual(document.part.active[stock.id], stock.version)
             await document.applyAndWait()
@@ -1665,8 +1609,7 @@ final class ProfileAndHoleTests: XCTestCase {
         await document.loadThreadRims(request)
         XCTAssertEqual(document.threadRimChoices.count, 2, document.threadRimIssue ?? "")
         let start = try XCTUnwrap(document.threadRimChoices.max { $0.center.z < $1.center.z })
-        XCTAssertFalse(start.isInternal)
-        XCTAssertEqual(start.stockDiameter, 10, accuracy: 1e-7)
+        XCTAssertFalse(start.isInternal); XCTAssertEqual(start.stockDiameter, 10, accuracy: 1e-7)
         XCTAssertEqual(start.availableLength, 8, accuracy: 1e-7)
         document.setThreadReference(.rim, key: start.key)
         let command = try XCTUnwrap(document.command)
@@ -1677,8 +1620,7 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(preview.id, shaft.id)
         XCTAssertGreaterThan(shaft.scene.properties.volume - preview.scene.properties.volume, 5)
         await document.changeAndWait { input.setText("25 mm", in: &$0) }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.threadLength])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.threadLength])
         XCTAssertTrue(document.previewBodies.first?.scene.solid === preview.scene.solid)
         await document.changeAndApply { input.setText("engagement", in: &$0) }
         let thread = try XCTUnwrap(document.selectedRecord)
@@ -1725,16 +1667,14 @@ final class ProfileAndHoleTests: XCTestCase {
         try await checkDrawing(reopened.firstBody(), in: reopened.part, length: "6")
         reopened.selectFeature(thread.id)
         reopened.replaceSelectedFace()
-        XCTAssertEqual(reopened.threadReferencePick, .wall)
-        XCTAssertFalse(reopened.isPickingModelPlaneFace)
+        XCTAssertEqual(reopened.threadReferencePick, .wall); XCTAssertFalse(reopened.isPickingModelPlaneFace)
         reopened.cancelCommand()
         reopened.cancelEditing()
         let step = try temporaryFolder().appendingPathComponent("Threaded Shaft.step")
         try await service.writeSTEP(longer.scene.solid, to: step)
         let importedDocument = try makeDocument(geometry: service)
         await importedDocument.openSTEP(step).value
-        let imported = try importedDocument.firstBody()
-        let exportedProperties = imported.scene.properties
+        let imported = try importedDocument.firstBody(), exportedProperties = imported.scene.properties
         XCTAssertEqual(exportedProperties.volume, longer.scene.properties.volume, accuracy: 0.05)
         XCTAssertEqual(exportedProperties.minimum.z, 0, accuracy: 1e-4)
         XCTAssertEqual(exportedProperties.maximum.z, 8, accuracy: 1e-4)
@@ -1742,18 +1682,19 @@ final class ProfileAndHoleTests: XCTestCase {
                                                                sectionFraction: 0.5, sectionAxis: .y,
                                                                includesHiddenEdges: true, includesIsometricView: true,
                                                                in: importedDocument.part, geometry: service)
-        XCTAssertTrue(importedSheet.usesFacetedVisibility)
-        XCTAssertTrue(importedSheet.threads.isEmpty)
+        XCTAssertTrue(importedSheet.usesFacetedVisibility); XCTAssertTrue(importedSheet.threads.isEmpty)
         XCTAssertNotNil(importedSheet.sectionMesh)
         XCTAssertFalse(try XCTUnwrap(importedSheet.hiddenOutlines?[.front]).isEmpty)
         XCTAssertFalse(try XCTUnwrap(importedSheet.isometricOutlines).isEmpty)
         let output = try ShopDrawingPDF.render(importedSheet, hiddenEdges: true, isometricView: true)
         XCTAssertTrue(output.issues.isEmpty, output.issues.joined(separator: "\n"))
         let text = try XCTUnwrap(PDFDocument(data: output.data)?.page(at: 0)?.string)
-        XCTAssertTrue(text.contains("Views use sampled linework"))
-        XCTAssertFalse(text.contains("M10 × 1.5"))
+        XCTAssertTrue(text.contains("Views use sampled linework")); XCTAssertFalse(text.contains("M10 × 1.5"))
     }
 
+}
+
+final class ProfileAndHolePartBTests: XCTestCase {
     @MainActor func testTwoSidedExtrusionKeepsIndependentNamedDepthsAndCapReferences() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let profile = try Feature.rectSketch(.zero, Point2(20, 10))
@@ -1778,8 +1719,7 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(original.scene.properties.maximum.z, 13, accuracy: 1e-7)
         XCTAssertEqual(original.scene.properties.volume, 2_200, accuracy: 1e-7)
         await document.changeAndWait { $0.reverseDistance = "0" }
-        XCTAssertEqual(document.inputIssue?.fields, [.reverseDistance])
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.reverseDistance]); XCTAssertFalse(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === original.scene.solid)
         await document.changeAndWait { $0.reverseDistance = "100000" }
         XCTAssertEqual(Set(document.inputIssue?.fields ?? []), [.amount, .reverseDistance])
@@ -1797,9 +1737,8 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(document.command?.reverseDistance, "below")
         document.cancelEditing()
 
-        history.open(try await history.prepareOpen(document.part.package))
-        let body = try firstBody(in: history)
-        let openings = history.current.shellOpenings(for: body.version)
+        try await history.reopen(document.part.package)
+        let body = try firstBody(in: history), openings = history.current.shellOpenings(for: body.version)
         let bottom = try XCTUnwrap(openings.start), top = try XCTUnwrap(openings.end)
         XCTAssertEqual(history.current.shellExtrusionDepth(for: body.version), 11)
         let bottomSketch = try Feature(.sketch(.init(frame: await service.frame(of: bottom, on: body.scene.solid),
@@ -1829,8 +1768,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let stockSketch = try Feature.rectSketch(.zero, Point2(25, 20))
         let stock = Feature.extrude(stockSketch.id, distance: 12, direction: .symmetric)
         try await append([stockSketch, stock], to: history)
-        let body = try firstBody(in: history)
-        let end = try await body.topFace(at: 6, geometry: service)
+        let body = try firstBody(in: history), end = try await body.topFace(at: 6, geometry: service)
         var pocket = SketchDraft()
         try pocket.positionedCircle(center: Point2(6, 8), radius: 2)
         let circle = Feature.sketch(pocket)
@@ -1926,8 +1864,7 @@ final class ProfileAndHoleTests: XCTestCase {
             return try XCTUnwrap(solids.first?.solid)
         }
         for inset in [2.0, -2.0] {
-            let solid = try await taper(triangle, inset)
-            let properties = try await service.properties(of: solid)
+            let solid = try await taper(triangle, inset), properties = try await service.properties(of: solid)
             let ratio = 1 - inset / 4
             assertSolid(properties, volume: 320 * (1 + ratio + ratio * ratio), volumeAccuracy: 1e-6)
             let middle = try await service.section(of: solid, origin: SIMD3(0, 0, -5), normal: SIMD3(0, 0, 1))
@@ -1945,8 +1882,7 @@ final class ProfileAndHoleTests: XCTestCase {
     }
 
     @MainActor func testTaperedExtrusionKeepsExactRotatedCapsAndDownstreamSupport() async throws {
-        let service = geometry, history = makeHistory(geometry: service)
-        let width = 24.0, height = 12.0, start = 2.0
+        let service = geometry, history = makeHistory(geometry: service), width = 24.0, height = 12.0, start = 2.0
         let bearing = Double.pi / 6, center = Point2(20, 18)
         let x = Point2(cos(bearing), sin(bearing)), y = Point2(-sin(bearing), cos(bearing))
         let rectangle = SketchDraft.polygon([
@@ -1967,17 +1903,12 @@ final class ProfileAndHoleTests: XCTestCase {
         let command = try XCTUnwrap(document.command)
         let taper = try XCTUnwrap(ModelNumericInput(.extrudeDraftAngle, for: command, sketchSpace: .datum))
         XCTAssertEqual(taper.kind, .angle)
-        await document.applyCommand {
-            $0.amount = "height"
-            $0.startOffset = "2 mm"
-            taper.setText("taper", in: &$0)
-        }
+        await document.applyCommand { $0.amount = "height"; $0.startOffset = "2 mm"; taper.setText("taper", in: &$0) }
         let extrusion = try XCTUnwrap(document.selectedRecord)
         XCTAssertEqual(Set(extrusion.expressions.map(\.field)), [.amount, .extrudeDraftAngle])
 
-        history.open(try await history.prepareOpen(document.part.package))
-        let original = try firstBody(in: history)
-        let up = SIMD3<Double>(0, 0, 1)
+        try await history.reopen(document.part.package)
+        let original = try firstBody(in: history), up = SIMD3<Double>(0, 0, 1)
         let startCap = try await original.planarFace(normal: -up, offset: -start, geometry: service)
         let endCap = try await original.planarFace(normal: up, offset: start + 8, geometry: service)
         let endFrame = try await service.frame(of: endCap, on: original.scene.solid)
@@ -1987,8 +1918,7 @@ final class ProfileAndHoleTests: XCTestCase {
                                       inputs: [.face(original.version, endCap)], to: history)
 
         func verify(_ part: PartEvaluation, depth: Double, degrees: Double) async throws {
-            let stock = try firstBody(in: part), angle = degrees * .pi / 180
-            let inset = depth * tan(angle)
+            let stock = try firstBody(in: part), angle = degrees * .pi / 180, inset = depth * tan(angle)
             let lineLengths = [width - 2 * inset, height - 2 * inset]
             let expectedVolume = depth * (width * height - (width + height) * inset + 4 * inset * inset / 3)
             assertValid(part, extrusion.id, passenger.id)
@@ -2042,17 +1972,12 @@ final class ProfileAndHoleTests: XCTestCase {
         document.setUsesStartOffset(true)
         let command = try XCTUnwrap(document.command)
         let taper = try XCTUnwrap(ModelNumericInput(.extrudeDraftAngle, for: command, sketchSpace: .datum))
-        await document.applyCommand {
-            $0.amount = "height"
-            $0.startOffset = "2 mm"
-            taper.setText("taper", in: &$0)
-        }
+        await document.applyCommand { $0.amount = "height"; $0.startOffset = "2 mm"; taper.setText("taper", in: &$0) }
         let extrusion = try XCTUnwrap(document.selectedRecord)
         XCTAssertEqual(Set(extrusion.expressions.map(\.field)), [.amount, .extrudeDraftAngle])
 
-        history.open(try await history.prepareOpen(document.part.package))
-        let original = try firstBody(in: history)
-        let up = SIMD3<Double>(0, 0, 1)
+        try await history.reopen(document.part.package)
+        let original = try firstBody(in: history), up = SIMD3<Double>(0, 0, 1)
         let startCap = try await original.planarFace(normal: -up, offset: -start, geometry: service)
         let endCap = try await original.planarFace(normal: up, offset: start + 8, geometry: service)
         let endFrame = try await service.frame(of: endCap, on: original.scene.solid)
@@ -2064,22 +1989,18 @@ final class ProfileAndHoleTests: XCTestCase {
         let shelledVersion = BodyVersion(original.id, shell.id)
         let initialShell = try XCTUnwrap(history.current.versions[shelledVersion])
         let floorKey = try await initialShell.planarFace(normal: up, offset: start + floor, geometry: service)
-        let mesh = original.scene.mesh
-        let wallKeys = Set(mesh.faceReferences.values).subtracting([startCap, endCap])
+        let mesh = original.scene.mesh, wallKeys = Set(mesh.faceReferences.values).subtracting([startCap, endCap])
         let cornerWalls = Set(mesh.faceReferences.filter { !mesh.planarFaceKeys.contains($0.key) }.values)
         let rimKeys = Set(mesh.circularEdges.compactMap { mesh.edgeReferences[$0.key] })
-        XCTAssertEqual(wallKeys.count, 8)
-        XCTAssertEqual(cornerWalls.count, 4)
+        XCTAssertEqual(wallKeys.count, 8); XCTAssertEqual(cornerWalls.count, 4)
         XCTAssertEqual(rimKeys.count, 8)
 
         let centers = [origin + Point2(radius, radius), origin + Point2(width - radius, radius),
                        origin + Point2(radius, height - radius), origin + Point2(width - radius, height - radius)]
         func check(_ part: PartEvaluation, depth: Double, degrees: Double) async throws {
             let body = try XCTUnwrap(part.versions[original.version])
-            let solid = body.scene.solid, mesh = body.scene.mesh
-            let angle = degrees * .pi / 180, slope = tan(angle)
-            let inset = depth * slope
-            let minInset = min(0, inset)
+            let solid = body.scene.solid, mesh = body.scene.mesh, angle = degrees * .pi / 180, slope = tan(angle)
+            let inset = depth * slope, minInset = min(0, inset)
             let expectedVolume = roundedTaperVolume(width: width, height: height, radius: radius, depth: depth, inset: inset)
             assertValid(part, extrusion.id, witness.id, shell.id)
             XCTAssertEqual(part.active, [original.id: shelledVersion])
@@ -2180,8 +2101,7 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest, committed)
 
         await document.changeAndApply { taper.setText("-6 deg", in: &$0) }
-        let cut = try XCTUnwrap(document.selectedRecord)
-        let applied = try document.firstBody()
+        let cut = try XCTUnwrap(document.selectedRecord), applied = try document.firstBody()
         XCTAssertEqual(applied.version, BodyVersion(stock.id, cut.id))
         check(applied, degrees: -6)
     }
@@ -2257,8 +2177,7 @@ final class ProfileAndHoleTests: XCTestCase {
     @MainActor func testTaperedCutRepeatsConicalToolInRectangularAndCircularPatterns() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let (stock, _) = try await makeStock(in: history, size: Point2(48, 34), thickness: 14)
-        let centers = [Point2(12, 12), Point2(28, 12)]
-        let radius = 4.0, depth = 8.0, angle = Double.pi / 15
+        let centers = [Point2(12, 12), Point2(28, 12)], radius = 4.0, depth = 8.0, angle = Double.pi / 15
         let profile = try await add(Feature.sketch(.circleDraft(centers[0], radius: radius), offset: 14), to: history)
         let pattern = CutPattern.rectangular(try .init(columns: 2, rows: 1, columnSpacing: 16, rowSpacing: 0))
         let cut = Feature(.extrude(.init(distance: depth, direction: .reverse, mode: .cut, pattern: pattern, draftAngle: angle)),
@@ -2305,11 +2224,7 @@ final class ProfileAndHoleTests: XCTestCase {
         document.beginCommand(.extrude)
         XCTAssertTrue(document.viewportExtrusionStartGuide.isEmpty)
         document.setUsesStartOffset(true)
-        document.changeCommand {
-            $0.startOffset = "elevation"
-            $0.direction = .symmetric
-            $0.amount = "12"
-        }
+        document.changeCommand { $0.startOffset = "elevation"; $0.direction = .symmetric; $0.amount = "12" }
         XCTAssertEqual(document.viewportExtrusionStartGuide.count, 4)
         XCTAssertTrue(document.viewportExtrusionStartGuide.allSatisfy { $0.frame.origin.z == 5 })
         document.setUsesStartOffset(false)
@@ -2321,8 +2236,7 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(solid.scene.properties.minimum.z, -1, accuracy: 1e-7)
         XCTAssertEqual(solid.scene.properties.maximum.z, 11, accuracy: 1e-7)
         await document.changeAndWait { $0.startOffset = "100001" }
-        XCTAssertEqual(document.inputIssue?.fields, [.startOffset])
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.startOffset]); XCTAssertFalse(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === solid.scene.solid)
         await document.changeAndApply { $0.startOffset = "elevation" }
         let extrusion = try XCTUnwrap(document.selectedRecord)
@@ -2331,7 +2245,7 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(document.command?.usesStartOffset, true)
         XCTAssertEqual(document.command?.startOffset, "elevation")
         document.cancelEditing()
-        history.open(try await history.prepareOpen(document.part.package))
+        try await history.reopen(document.part.package)
         let stock = try bodyFor(extrusion.id, in: history)
         let cap = try XCTUnwrap(history.current.shellOpenings(for: stock.version).end)
         let capFrame = try await service.frame(of: cap, on: stock.scene.solid)
@@ -2340,8 +2254,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let shell = try Feature(.shell(.init(thickness: 2)), inputs: [.target(stock.version), .face(stock.version, cap)])
         try await append([attached, shell], to: history)
         let original = try firstBody(in: history)
-        XCTAssertEqual(original.id, stock.id)
-        XCTAssertEqual(original.scene.properties.volume, 5_040, accuracy: 1e-6)
+        XCTAssertEqual(original.id, stock.id); XCTAssertEqual(original.scene.properties.volume, 5_040, accuracy: 1e-6)
         let floor = try await original.planarFace(normal: SIMD3(0, 0, 1), offset: 1, geometry: service)
         var edited = history.current.package
         edited.manifest.setParameters(try [elevation("-7 mm")])
@@ -2377,16 +2290,13 @@ final class ProfileAndHoleTests: XCTestCase {
         _ = try draft.positionedCircle(center: Point2(30, 20), radius: 5)
         let sketch = Feature.sketch(draft)
         try await append([sketch, .extrude(sketch.id, distance: 8)], to: history)
-        let plate = try firstBody(in: history)
-        let mesh = plate.scene.mesh, solid = plate.scene.solid
+        let plate = try firstBody(in: history), mesh = plate.scene.mesh, solid = plate.scene.solid
         let top = try await plate.planarFace(normal: SIMD3(0, 0, 1), offset: 8, geometry: geometry)
 
         let outer = try await geometry.faceBoundaryEdges(ofFace: top, on: solid, scope: .outer)
         let all = try await geometry.faceBoundaryEdges(ofFace: top, on: solid, scope: .all)
-        XCTAssertEqual(outer.count, 4)
-        XCTAssertEqual(all.count, 5)
-        XCTAssertEqual(outer, outer.sorted())
-        XCTAssertEqual(all, all.sorted())
+        XCTAssertEqual(outer.count, 4); XCTAssertEqual(all.count, 5)
+        XCTAssertEqual(outer, outer.sorted()); XCTAssertEqual(all, all.sorted())
         XCTAssertTrue(Set(outer).isSubset(of: Set(all)))
         let projected = try await geometry.projectionBoundaryEdges(ofFace: top, on: solid)
         XCTAssertEqual(projected, all)
@@ -2409,8 +2319,7 @@ final class ProfileAndHoleTests: XCTestCase {
             _ = try await geometry.faceBoundaryEdges(ofFace: bore, on: solid, scope: .outer)
             XCTFail("Expected the cylindrical bore face to be rejected.")
         } catch let failure as GeometryFailure {
-            XCTAssertEqual(failure.kind, .reference)
-            XCTAssertEqual(failure.fields, [.support])
+            XCTAssertEqual(failure.kind, .reference); XCTAssertEqual(failure.fields, [.support])
         }
     }
 
@@ -2448,15 +2357,14 @@ final class ProfileAndHoleTests: XCTestCase {
         document.applySketchProjection()
         let guides = try XCTUnwrap(document.sketch)
         XCTAssertEqual(guides.projectedEdges.count, 5)
-        XCTAssertTrue(guides.draft.entities.allSatisfy(\.construction))
-        XCTAssertEqual(guides.degreesOfFreedom, 0)
+        XCTAssertTrue(guides.draft.entities.allSatisfy(\.construction)); XCTAssertEqual(guides.degreesOfFreedom, 0)
         document.undo()
         XCTAssertTrue(document.sketch?.draft.entities.isEmpty == true)
         XCTAssertTrue(document.sketch?.projectedEdges.isEmpty == true)
         document.redo()
         XCTAssertEqual(document.sketch?.projectedEdges, guides.projectedEdges)
         document.editSketch { draft in for index in draft.entities.indices { draft.entities[index].construction = false } }
-        for _ in 0..<250 where document.isSolvingSketchDraft { try await Task.sleep(for: .milliseconds(10)) }
+        await document.waitUntilSketchSolved()
         let plate = try XCTUnwrap(document.sketch)
         XCTAssertTrue(plate.draft.entities.allSatisfy { !$0.construction }, document.error ?? "")
         XCTAssertEqual(plate.projectedEdges, guides.projectedEdges)
@@ -2468,7 +2376,7 @@ final class ProfileAndHoleTests: XCTestCase {
         document.cancelSketchProjection()
         await document.finishSketchAndWait()
         XCTAssertNil(document.sketch, document.error ?? "")
-        history.open(try await history.prepareOpen(document.part.package))
+        try await history.reopen(document.part.package)
         let sweep = try await add(Feature.extrude(plate.id, distance: 3), to: history)
         let result = try bodyFor(sweep.id, in: history)
         XCTAssertEqual(result.scene.properties.volume, (2400 - 25 * .pi) * 3, accuracy: 1e-6)
@@ -2579,8 +2487,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let grid = try RectangularCutPattern(columns: 1, rows: 2, columnSpacing: 0, rowSpacing: 12)
         let cut = try await add(Feature.extrude(path.id, distance: 8, direction: .reverse, mode: .cut, extent: .throughAll, pattern: .rectangular(grid), extraInputs: [.target(body.version)], thinWallThickness: 3), to: history)
         let result = try firstBody(in: history)
-        XCTAssertEqual(result.id, body.id)
-        XCTAssertEqual(result.version.featureId, cut.id)
+        XCTAssertEqual(result.id, body.id); XCTAssertEqual(result.version.featureId, cut.id)
         XCTAssertEqual(result.scene.properties.volume, 17_760, accuracy: 1e-7)
     }
 
@@ -2651,8 +2558,7 @@ final class ProfileAndHoleTests: XCTestCase {
     }
 
     @MainActor func testMakeInstanceIndependentCopiesMachiningAndKeepsDownstreamReferences() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let parameters = try [
             DocumentParameter(name: "sheet_thickness", kind: .length, formula: .init("6 mm", unit: .mm)),
             DocumentParameter(name: "blank_depth", kind: .length, formula: .init("sheet_thickness + 2 mm", unit: .mm)),
@@ -2664,8 +2570,7 @@ final class ProfileAndHoleTests: XCTestCase {
         var extrusion = Feature.extrude(profile.id, distance: 8)
         extrusion.expressions = [.init(field: .amount, formula: try .init("blank_depth", unit: .mm))]
         try await append(extrusion, to: history)
-        let stock = try firstBody(in: history)
-        let support = try await stock.topFace(at: 8, geometry: service)
+        let stock = try firstBody(in: history), support = try await stock.topFace(at: 8, geometry: service)
         let point = SIMD3<Double>(20, 15, 8) - support.frame.origin
         let center = Point2(simd_dot(point, support.frame.xDirection), simd_dot(point, support.frame.yDirection))
         let hole = try await add(.hole(.init(frame: support.frame, center: center, diameter: 6, depth: .throughAll)),
@@ -2692,8 +2597,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let candidate = try await history.prepareIndependentInstance(instance.id)
         XCTAssertEqual(history.current.package.manifest, before.package.manifest, "Preparation publishes no edits.")
         XCTAssertTrue(candidate.downstreamProblems.isEmpty)
-        let proposed = candidate.result
-        let oldIDs = Set(before.package.manifest.features.map(\.id))
+        let proposed = candidate.result, oldIDs = Set(before.package.manifest.features.map(\.id))
         let cloned = proposed.package.manifest.features.filter { !oldIDs.contains($0.id) }
         XCTAssertEqual(cloned.map { $0.parameters.title }, [profile, extrusion, hole, finish].map { $0.parameters.title })
         let oldFeatures = [profile, extrusion, hole, finish, witness, follower, followerFinish]
@@ -2705,8 +2609,7 @@ final class ProfileAndHoleTests: XCTestCase {
         guard case .transform = moved.parameters else { return XCTFail("The original occurrence should retain an editable placement.") }
         XCTAssertEqual(proposed.active, before.active)
         XCTAssertEqual(proposed.package.manifest.bodies, before.package.manifest.bodies)
-        let placed = try XCTUnwrap(proposed.versions[detached.version])
-        let placedBounds = placed.scene.properties
+        let placed = try XCTUnwrap(proposed.versions[detached.version]), placedBounds = placed.scene.properties
         XCTAssertEqual(placedBounds.volume, detached.scene.properties.volume, accuracy: 1e-6)
         assertDistance(placedBounds.minimum, detached.scene.properties.minimum, accuracy: 1e-7)
         assertDistance(placedBounds.maximum, detached.scene.properties.maximum, accuracy: 1e-7)
@@ -2768,13 +2671,11 @@ final class ProfileAndHoleTests: XCTestCase {
     }
 
     @MainActor func testMakeStepInstanceIndependentKeepsImportedStockAfterTheSourceIsSuppressed() async throws {
-        let service = geometry
-        let document = try makeDocument(geometry: service)
+        let service = geometry, document = try makeDocument(geometry: service)
         defer { document.cancelOperations() }
         await document.openSTEP(fixtures.appendingPathComponent("Exchange/inch-plate.step")).value
         XCTAssertNil(document.error)
-        let imported = try firstBody(in: document.part)
-        let source = imported.version
+        let imported = try firstBody(in: document.part), source = imported.version
         let history = makeHistory(geometry: service)
         history.open(document.part)
         let originalImport = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == source.featureId })
@@ -2790,8 +2691,7 @@ final class ProfileAndHoleTests: XCTestCase {
             package.manifest.features[index].enabled = false
         }
         let reopened = try await roundTrip(history, named: "Independent STEP.maccad")
-        XCTAssertNil(reopened.active[source.bodyId])
-        XCTAssertEqual(reopened.active[initial.id], initial.version)
+        XCTAssertNil(reopened.active[source.bodyId]); XCTAssertEqual(reopened.active[initial.id], initial.version)
         let independent = try XCTUnwrap(reopened.versions[initial.version])
         XCTAssertEqual(independent.scene.properties.volume, initial.scene.properties.volume, accuracy: 1e-6)
         assertDistance(independent.scene.properties.minimum, initial.scene.properties.minimum, accuracy: 1e-7)
@@ -2829,12 +2729,10 @@ final class ProfileAndHoleTests: XCTestCase {
         let (_, otherStock) = try await makeStock(in: history, size: Point2(2, 2), origin: Point2(-20, 0), thickness: 2)
         let other = try bodyFor(otherStock.id, in: history)
         func addLink(_ source: BodyVersion, x: Double) async throws -> (Feature, BodyVersion) {
-            let feature = try await add(.bodyInstance(.init(translation: SIMD3(x, 0, 0))),
-                                        inputs: [.target(source)], to: history)
+            let feature = try await add(.bodyInstance(.init(translation: SIMD3(x, 0, 0))), inputs: [.target(source)], to: history)
             return (feature, try bodyFor(feature.id, in: history).version)
         }
-        let earlier = try await addLink(source.version, x: 25)
-        let firstAfter = try await addLink(source.version, x: 55)
+        let earlier = try await addLink(source.version, x: 25), firstAfter = try await addLink(source.version, x: 55)
         let unrelated = try await addLink(other.version, x: -25)
         let secondAfter = try await addLink(source.version, x: 85)
         let consumer = try await add(.transform(.init(translation: SIMD3(0, 0, 4))), inputs: [.target(source.version)], to: history)
@@ -2862,11 +2760,9 @@ final class ProfileAndHoleTests: XCTestCase {
             XCTAssertEqual(part.active[source.id], advancedSource)
             for (feature, version, volume) in [
                 (earlier.0, earlier.1, 192.0), (unrelated.0, unrelated.1, 8.0),
-                (firstAfter.0, firstAfter.1, 1536.0), (secondAfter.0, secondAfter.1, 1536.0),
-                (downstream.0, downstream.1, 1536.0)
+                (firstAfter.0, firstAfter.1, 1536.0), (secondAfter.0, secondAfter.1, 1536.0), (downstream.0, downstream.1, 1536.0)
             ] {
-                XCTAssertEqual(part.states[feature.id], .valid)
-                XCTAssertEqual(part.active[version.bodyId], version)
+                XCTAssertEqual(part.states[feature.id], .valid); XCTAssertEqual(part.active[version.bodyId], version)
                 XCTAssertEqual(try XCTUnwrap(part.versions[version]).scene.properties.volume, volume, accuracy: 1e-7)
             }
         }
@@ -2920,8 +2816,7 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(initial.count, 2)
         let corner = try XCTUnwrap(initial.first { $0.scene.properties.minimum.z < -5 })
         func check(_ part: PartEvaluation, _ minimum: SIMD3<Double>) throws {
-            XCTAssertEqual(part.active[seed.id], seed.version)
-            XCTAssertEqual(part.bodies.count, 3)
+            XCTAssertEqual(part.active[seed.id], seed.version); XCTAssertEqual(part.bodies.count, 3)
             let copy = try XCTUnwrap(part.versions[corner.version])
             assertSolid(copy.scene.properties, volume: 24, min: minimum, max: minimum + SIMD3(4, 2, 3))
         }
@@ -2983,8 +2878,7 @@ final class ProfileAndHoleTests: XCTestCase {
             $0.manifest.setParameters(try dimensions(3))
         }
         let replay = try await roundTrip(history, named: "Vacant Socket.maccad")
-        XCTAssertNil(replay.active[missing.id])
-        XCTAssertEqual(replay.bodies.count, 5)
+        XCTAssertNil(replay.active[missing.id]); XCTAssertEqual(replay.bodies.count, 5)
         XCTAssertTrue(replay.bodies.contains { $0.scene.properties.minimum == SIMD3(20, -8, 0) })
         XCTAssertFalse(replay.bodies.contains { $0.scene.properties.minimum == position })
         let document = try await openDocument(copyOf: replay.package, geometry: geometry)
@@ -3048,8 +2942,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let b = try bodyFor(stockB.id, in: history)
         let grid = CutPattern.rectangular(try .init(columns: 2, rows: 1, columnSpacing: 30, rowSpacing: 0))
         let circle = CutPattern.circular(try .init(count: 2, center: .zero, sweep: 2 * .pi))
-        let pattern = try await add(.bodyPattern(try .init(plane: .xy, pattern: grid)),
-                                    inputs: [.target(a.version)], to: history)
+        let pattern = try await add(.bodyPattern(try .init(plane: .xy, pattern: grid)), inputs: [.target(a.version)], to: history)
         let original = try bodyFor(pattern.id, in: history)
         let top = try await original.planarFace(normal: SIMD3(0, 0, 1), offset: 4, geometry: service)
         let supportKey = try await service.faceLineageReference(original.scene.solid, key: top) ?? top
@@ -3077,8 +2970,7 @@ final class ProfileAndHoleTests: XCTestCase {
             XCTAssertEqual(part.active[a.id], a.version, file: file, line: line)
             XCTAssertEqual(part.active[b.id], b.version, file: file, line: line)
             XCTAssertEqual(part.active[copy.id], copy.version, file: file, line: line)
-            assertDistance(copy.scene.properties.minimum, minimum, accuracy: 1e-8, file: file, line: line)
-            assertDistance(copy.scene.properties.maximum, maximum, accuracy: 1e-8, file: file, line: line)
+            assertBoundsDistance(copy.scene.properties, min: minimum, max: maximum, accuracy: 1e-8, file: file, line: line)
             XCTAssertEqual(copy.scene.properties.volume, volume, accuracy: 1e-8, file: file, line: line)
             XCTAssertEqual(part.package.manifest.features.first { $0.id == sketch.id }?.inputs, [support], file: file, line: line)
             XCTAssertTrue(part.package.manifest.bodies.contains(named), file: file, line: line)
@@ -3133,8 +3025,7 @@ final class ProfileAndHoleTests: XCTestCase {
     }
 
     @MainActor func testCircularBodyPatternsUseSignedDatumAxesAndKeepImportedColorAfterReplay() async throws {
-        let history = makeHistory()
-        let box = try await geometry.box(width: 4, depth: 2, height: 3)
+        let history = makeHistory(), box = try await geometry.box(width: 4, depth: 2, height: 3)
         let color = [0.2, 0.4, 0.8, 1.0]
         let (seed, _) = try await addImportedBody(box, name: "Carton", rgba: color, to: history)
         let center = Point2(10, 4), positive = try CircularCutPattern(count: 3, center: center, sweep: .pi)
@@ -3156,8 +3047,7 @@ final class ProfileAndHoleTests: XCTestCase {
     }
 
     @MainActor func testParallelBodyPatternReplaysBoundsAndIndependentCopyPlacement() async throws {
-        let history = makeHistory()
-        let box = try await geometry.box(width: 4, depth: 2, height: 3)
+        let history = makeHistory(), box = try await geometry.box(width: 4, depth: 2, height: 3)
         let (seed, _) = try await addImportedBody(box, name: "Plug", to: history)
         let orbit = try CircularCutPattern(count: 3, center: Point2(10, 4), sweep: .pi)
         let feature = Feature(.bodyPattern(try .init(plane: .xy, pattern: .circular(orbit), keepOrientation: true)),
@@ -3178,15 +3068,13 @@ final class ProfileAndHoleTests: XCTestCase {
         document.editFeature(feature.id)
         XCTAssertTrue(document.command?.keepPatternOrientation == true)
         await document.applyCommand { $0.keepPatternOrientation = false }
-        let first = try XCTUnwrap(copies.first)
-        let turned = try XCTUnwrap(document.part.versions[first.version])
+        let first = try XCTUnwrap(copies.first), turned = try XCTUnwrap(document.part.versions[first.version])
         XCTAssertEqual(turned.scene.properties.minimum, SIMD3(12, -6, 0))
     }
 
     @MainActor func testFaceBodyPatternsFollowAnObliqueSupportThroughEditReopenAndSuppression() async throws {
         let history = makeHistory(), color = [0.15, 0.5, 0.7, 1.0]
-        let box = try await geometry.box(width: 4, depth: 3, height: 5)
-        let sourceOrigin = SIMD3<Double>(11, -9, 1)
+        let box = try await geometry.box(width: 4, depth: 3, height: 5), sourceOrigin = SIMD3<Double>(11, -9, 1)
         let movedBox = try await geometry.transform(box, by: .init(translation: sourceOrigin))
         let (seed, _) = try await addImportedBody(movedBox, name: "Clamp", rgba: color, to: history)
         let (_, flange) = try await makeStock(in: history, size: Point2(8, 6), thickness: 2)
@@ -3230,15 +3118,13 @@ final class ProfileAndHoleTests: XCTestCase {
         }
         let circularCopies = history.current.bodies.filter { $0.version.featureId == circle.id }.map(\.version)
         let rectangularCopies = history.current.bodies.filter { $0.version.featureId == rectangular.id }.map(\.version)
-        XCTAssertEqual(circularCopies.count, 3)
-        XCTAssertEqual(rectangularCopies.count, 3)
+        XCTAssertEqual(circularCopies.count, 3); XCTAssertEqual(rectangularCopies.count, 3)
         let named = BodyRecord(id: try XCTUnwrap(circularCopies.last).bodyId, name: "End clamp", visible: false)
         let sourceCorners = [0.0, 4].flatMap { x in [0.0, 3].flatMap { y in [0.0, 5].map { z in sourceOrigin + SIMD3(x, y, z) } } }
         func checkBody(_ result: PartEvaluation, _ version: BodyVersion, corners: [SIMD3<Double>]) throws {
             XCTAssertEqual(result.active[version.bodyId], version)
             let body = try XCTUnwrap(result.versions[version])
-            XCTAssertEqual(body.rgba, color)
-            XCTAssertEqual(body.scene.properties.volume, 60, accuracy: 1e-7)
+            XCTAssertEqual(body.rgba, color); XCTAssertEqual(body.scene.properties.volume, 60, accuracy: 1e-7)
             let mesh = body.scene.mesh
             let actual = mesh.corners.map { mesh.worldPoint($0) }
             XCTAssertEqual(actual.count, corners.count)
@@ -3291,8 +3177,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let patterned = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == rectangular.id })
         XCTAssertEqual(patterned.expressions, try capturedTestExpressions([expression], in: reopened.package.manifest))
         guard case .bodyPattern(let saved) = patterned.parameters else { return XCTFail("Expected a face-based pattern.") }
-        XCTAssertNil(saved.plane)
-        XCTAssertNotNil(saved.faceFrame)
+        XCTAssertNil(saved.plane); XCTAssertNotNil(saved.faceFrame)
         let blocked = try await prepareEdit(history, deletingOrSuppressing: move.id) { $0.manifest.features[moveIndex].enabled = false }
         XCTAssertEqual(blocked.downstreamProblems.map(\.id), [circle.id, rectangular.id])
         for id in [circle.id, rectangular.id] {
@@ -3317,8 +3202,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let padOutline = try await add(Feature.rectSketch(Point2(16, 16), Point2(24, 24), offset: 7), to: history)
         let pad = try await add(Feature.extrude(padOutline.id, distance: 3, mode: .join, extraInputs: [.target(plate.version)],
                                                name: "Small Pattern Pad"), to: history)
-        let raised = try bodyFor(pad.id, in: history)
-        let tilt = Double.pi / 6, offset = SIMD3<Double>(42, 17, 13)
+        let raised = try bodyFor(pad.id, in: history), tilt = Double.pi / 6, offset = SIMD3<Double>(42, 17, 13)
         let pose = try await add(.transform(.init(rotation: SIMD3(0, tilt, 0), translation: offset)),
                                  inputs: [.target(raised.version)], name: "Tilt Pattern Support", to: history)
         let support = try bodyFor(pose.id, in: history)
@@ -3363,14 +3247,11 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertTrue(projected.allSatisfy(CGRect(origin: .zero, size: size).contains))
         let horizontal = try XCTUnwrap(projected.map(\.x).max()) - XCTUnwrap(projected.map(\.x).min())
         let vertical = try XCTUnwrap(projected.map(\.y).max()) - XCTUnwrap(projected.map(\.y).min())
-        XCTAssertGreaterThan(horizontal, 100)
-        XCTAssertGreaterThan(vertical, 100)
+        XCTAssertGreaterThan(horizontal, 100); XCTAssertGreaterThan(vertical, 100)
 
-        XCTAssertEqual(document.command, command)
-        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertEqual(document.command, command); XCTAssertTrue(document.canApplyPreview)
         XCTAssertEqual(document.preview?.result.evaluationID, preview.evaluationID)
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertEqual(document.part.active, active)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertEqual(document.part.active, active)
         XCTAssertEqual(document.canUndo, couldUndo)
 
         let viewport = try DrawableViewport(document: document)
@@ -3417,8 +3298,7 @@ final class ProfileAndHoleTests: XCTestCase {
             let volume = try await geometry.overlapVolume(between: fixed, and: rib)
             XCTAssertEqual(volume, 0)
             let clearance = try await geometry.clearance(between: rib, and: fixed)
-            XCTAssertEqual(clearance.distance, 0, accuracy: 1e-8)
-            XCTAssertEqual(clearance.overlapVolume, 0)
+            XCTAssertEqual(clearance.distance, 0, accuracy: 1e-8); XCTAssertEqual(clearance.overlapVolume, 0)
             XCTAssertLessThan(simd_distance(clearance.firstPoint, clearance.secondPoint), 1e-7)
         }
         let recessed = try await grip(-0.02)
@@ -3438,18 +3318,18 @@ final class ProfileAndHoleTests: XCTestCase {
         let cube = try await geometry.box(width: 2, depth: 2, height: 2)
         let inside = try await geometry.transform(cube, by: .init(translation: SIMD3(6, 12, 13)))
         let gap = try await geometry.clearance(between: housing, and: inside)
-        XCTAssertEqual(gap.distance, 1, accuracy: 1e-8)
-        XCTAssertEqual(gap.firstPoint.x, 5, accuracy: 1e-8)
+        XCTAssertEqual(gap.distance, 1, accuracy: 1e-8); XCTAssertEqual(gap.firstPoint.x, 5, accuracy: 1e-8)
         XCTAssertEqual(gap.secondPoint.x, 6, accuracy: 1e-8)
         let flush = try await geometry.transform(cube, by: .init(translation: SIMD3(5, 12, 13)))
         let touch = try await geometry.clearance(between: flush, and: housing)
-        XCTAssertEqual(touch.distance, 0)
-        XCTAssertEqual(touch.overlapVolume, 0)
+        XCTAssertEqual(touch.distance, 0); XCTAssertEqual(touch.overlapVolume, 0)
         let enclosed = try await geometry.clearance(between: inside, and: stock)
-        XCTAssertEqual(enclosed.distance, 0)
-        XCTAssertEqual(enclosed.overlapVolume, 8, accuracy: 1e-8)
+        XCTAssertEqual(enclosed.distance, 0); XCTAssertEqual(enclosed.overlapVolume, 8, accuracy: 1e-8)
     }
 
+}
+
+final class ProfileAndHolePartCTests: XCTestCase {
     func testClearanceDistinguishesGapContactAndInterferenceWithoutChangingOperands() async throws {
         let stock = try await geometry.box(width: 4, depth: 2, height: 3)
         let first = try await geometry.transform(stock, by: .init(translation: SIMD3(99_900, -200, 10)))
@@ -3459,21 +3339,18 @@ final class ProfileAndHoleTests: XCTestCase {
         let originalFirst = try await geometry.encodeBRep(first)
         let originalSecond = try await geometry.encodeBRep(overlapping)
         let gap = try await geometry.clearance(between: first, and: separated)
-        XCTAssertEqual(gap.distance, 3, accuracy: 1e-9)
-        XCTAssertEqual(gap.overlapVolume, 0)
+        XCTAssertEqual(gap.distance, 3, accuracy: 1e-9); XCTAssertEqual(gap.overlapVolume, 0)
         XCTAssertEqual(gap.firstPoint.x, 99_904, accuracy: 1e-9)
         XCTAssertEqual(gap.secondPoint.x, 99_907, accuracy: 1e-9)
         XCTAssertEqual(simd_length(gap.secondPoint - gap.firstPoint), gap.distance, accuracy: 1e-9)
         XCTAssertNil(gap.overlapMesh)
         let contact = try await geometry.clearance(between: first, and: touching)
-        XCTAssertEqual(contact.distance, 0)
-        XCTAssertEqual(contact.overlapVolume, 0)
+        XCTAssertEqual(contact.distance, 0); XCTAssertEqual(contact.overlapVolume, 0)
         XCTAssertEqual(contact.firstPoint.x, 99_904, accuracy: 1e-9)
         XCTAssertLessThanOrEqual(simd_length(contact.secondPoint - contact.firstPoint), 1e-7)
         XCTAssertNil(contact.overlapMesh)
         let interference = try await geometry.clearance(between: first, and: overlapping)
-        XCTAssertEqual(interference.distance, 0)
-        XCTAssertEqual(interference.overlapVolume, 6, accuracy: 1e-8)
+        XCTAssertEqual(interference.distance, 0); XCTAssertEqual(interference.overlapVolume, 6, accuracy: 1e-8)
         let numeric = try await geometry.clearance(between: first, and: overlapping, includeOverlapMesh: false)
         XCTAssertEqual(numeric.overlapVolume, interference.overlapVolume, accuracy: 1e-8)
         XCTAssertNil(numeric.overlapMesh)
@@ -3484,8 +3361,7 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(x.max()), 99_904, accuracy: 1e-8)
         let checkedFirst = try await geometry.encodeBRep(first)
         let checkedSecond = try await geometry.encodeBRep(overlapping)
-        XCTAssertEqual(checkedFirst, originalFirst)
-        XCTAssertEqual(checkedSecond, originalSecond)
+        XCTAssertEqual(checkedFirst, originalFirst); XCTAssertEqual(checkedSecond, originalSecond)
     }
 
     func testRepeatedClearanceReusesOnlyTheSameSolidsAndNeverDropsARequestedOverlapMesh() async throws {
@@ -3495,14 +3371,12 @@ final class ProfileAndHoleTests: XCTestCase {
         let second = try await geometry.transform(first, by: .init(translation: SIMD3(7, 0, 0)))
         let gap = try await reader.clearance(between: first, and: second, includeOverlapMesh: false)
         let reverse = try await reader.clearance(between: second, and: first)
-        XCTAssertEqual(reverse.distance, 3, accuracy: 1e-8)
-        XCTAssertEqual(reverse.firstPoint, gap.secondPoint)
+        XCTAssertEqual(reverse.distance, 3, accuracy: 1e-8); XCTAssertEqual(reverse.firstPoint, gap.secondPoint)
         XCTAssertEqual(reverse.secondPoint, gap.firstPoint)
         XCTAssertEqual(runs.withLock { $0 }, 1)
         let moved = try await geometry.transform(second, by: .init(translation: SIMD3(-4, 0, 0)))
         let numeric = try await reader.clearance(between: first, and: moved, includeOverlapMesh: false)
-        XCTAssertEqual(numeric.overlapVolume, 6, accuracy: 1e-8)
-        XCTAssertNil(numeric.overlapMesh)
+        XCTAssertEqual(numeric.overlapVolume, 6, accuracy: 1e-8); XCTAssertNil(numeric.overlapMesh)
         let detailed = try await reader.clearance(between: moved, and: first)
         XCTAssertFalse(try XCTUnwrap(detailed.overlapMesh).indices.isEmpty)
         let repeated = try await reader.clearance(between: moved, and: first, includeOverlapMesh: false)
@@ -3527,12 +3401,10 @@ final class ProfileAndHoleTests: XCTestCase {
         }
         let bodies = try await geometry.extrude(draft, frame: SketchFrame(.xy), distance: 3)
         XCTAssertEqual(bodies.count, 1)
-        let bracket = try XCTUnwrap(bodies.first)
-        let crossbar = try await geometry.box(width: 10, depth: 2, height: 3)
+        let bracket = try XCTUnwrap(bodies.first), crossbar = try await geometry.box(width: 10, depth: 2, height: 3)
         let bar = try await geometry.transform(crossbar, by: .init(translation: SIMD3(-1, 3, 0)))
         let clearance = try await geometry.clearance(between: bracket.solid, and: bar)
-        XCTAssertEqual(clearance.distance, 0)
-        XCTAssertEqual(clearance.overlapVolume, 24, accuracy: 1e-8)
+        XCTAssertEqual(clearance.distance, 0); XCTAssertEqual(clearance.overlapVolume, 24, accuracy: 1e-8)
         let mesh = try XCTUnwrap(clearance.overlapMesh)
         let positions = mesh.corners.map { mesh.worldPoint($0).x }
         XCTAssertTrue(positions.contains { abs($0) < 1e-8 })
@@ -3550,8 +3422,7 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(status(0.4999999999999793, origin: 149), .clear)
         XCTAssertEqual(status(0.5 - 1e-11, origin: 99_000), .clear)
         XCTAssertEqual(status(0.5 - 1e-9, origin: 99_000), .belowMinimum)
-        XCTAssertEqual(status(0.499999, origin: 149), .belowMinimum)
-        XCTAssertEqual(status(0, origin: 149), .contact)
+        XCTAssertEqual(status(0.499999, origin: 149), .belowMinimum); XCTAssertEqual(status(0, origin: 149), .contact)
     }
 
     @MainActor func testClearanceGroupsUseActiveBodiesAndInspectTheSelectedPair() async throws {
@@ -3569,8 +3440,7 @@ final class ProfileAndHoleTests: XCTestCase {
         groups.assign(ids, to: .a)
         XCTAssertEqual(groups.pairCount, 3)
         let within = try await groups.check(part: doc.part, geometry: doc.geometry)
-        XCTAssertEqual(within.pairs.map(\.status), [.overlap, .clear, .clear])
-        XCTAssertEqual(within.issueCount, 1)
+        XCTAssertEqual(within.pairs.map(\.status), [.overlap, .clear, .clear]); XCTAssertEqual(within.issueCount, 1)
         XCTAssertNil(within.pairs.first?.reading.overlapMesh)
         groups.assign([ids[2]], to: .b)
         groups.minimumText = "10 mm"
@@ -3610,14 +3480,7 @@ final class ProfileAndHoleTests: XCTestCase {
         }
         let document = try await openDocument(copyOf: history.current.package, assertNoError: false)
         let original = document.part.package.manifest, bodies = document.part.bodies
-        func reading() async throws -> BodyClearance {
-            for _ in 0..<200 {
-                if case .clearance(let result) = document.measurement { return result }
-                if case .failed(let message) = document.measurement { throw SketchError.invalid(message) }
-                try await Task.sleep(for: .milliseconds(5))
-            }
-            throw SketchError.invalid("Expected an interference reading.")
-        }
+        func reading() async throws -> BodyClearance { try await document.waitForClearance() }
         document.measure()
         document.setMeasurementMode(.clearance)
         document.select(.init(kind: .body, version: bodies[0].version, key: ""), additive: false, generation: document.viewportGeneration)
@@ -3632,8 +3495,7 @@ final class ProfileAndHoleTests: XCTestCase {
         document.setClearanceBody(bodies[0].id, for: .first)
         document.setClearanceBody(bodies[2].id, for: .second)
         let gap = try await reading()
-        XCTAssertEqual(gap.distance, 14, accuracy: 1e-8)
-        XCTAssertEqual(gap.overlapVolume, 0)
+        XCTAssertEqual(gap.distance, 14, accuracy: 1e-8); XCTAssertEqual(gap.overlapVolume, 0)
         XCTAssertEqual(document.part.package.manifest, original)
         document.toggleBodyVisibility(bodies[2].id)
         await document.waitUntilIdle()
@@ -3643,15 +3505,13 @@ final class ProfileAndHoleTests: XCTestCase {
         }
         XCTAssertEqual(hiddenResult, gap)
         document.finishMeasurement()
-        XCTAssertEqual(document.measurement, .ready)
-        XCTAssertEqual(document.clearanceBodies, ClearanceBodyPair())
+        XCTAssertEqual(document.measurement, .ready); XCTAssertEqual(document.clearanceBodies, ClearanceBodyPair())
     }
 
     @MainActor func testMirrorDatumOffsetKeepsTheOriginalAndNamedCopyThroughReopenAndSTL() async throws {
         let history = makeHistory()
         let source = ImportedPart(bodyId: CADID(), partKey: "Fixture", payload: CADID(), rgba: [0.2, 0.4, 0.8, 1])
-        let box = try await geometry.box(width: 4, depth: 2, height: 3)
-        let payload = try await geometry.encodeBRep(box)
+        let box = try await geometry.box(width: 4, depth: 2, height: 3), payload = try await geometry.encodeBRep(box)
         let sourceKey = Provenance.imported(partKey: source.partKey, instancePath: source.instancePath, slot: source.bodySlot)
         let imported = Feature(.importSTEP("Fixture.step", [source]), inputs: [],
                                outputs: [FeatureOutput(source.bodyId, .create, sourceKey)])
@@ -3699,8 +3559,7 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(reopenedCopy.scene.properties.maximum, SIMD3(-24, 2, 3))
         XCTAssertEqual(reopenedCopy.scene.properties.volume, 24, accuracy: 1e-9)
         let outside = try await geometry.plane(ofFace: faceKey, on: reopenedCopy.scene.solid)
-        XCTAssertEqual(outside.origin.x, -28, accuracy: 1e-9)
-        XCTAssertEqual(outside.normal.x, -1, accuracy: 1e-9)
+        XCTAssertEqual(outside.origin.x, -28, accuracy: 1e-9); XCTAssertEqual(outside.normal.x, -1, accuracy: 1e-9)
         let stl = directory.appendingPathComponent("Mirrored fixture.stl")
         try await geometry.writeSTL([.init(solid: reopenedCopy.scene.solid, name: namedCopy.name)], to: stl)
         let parsed = try BinarySTL(contentsOf: stl)
@@ -3737,8 +3596,7 @@ final class ProfileAndHoleTests: XCTestCase {
         try await editFeature(move.id, in: history, checkDownstream: true) { $0.parameters = .transform(.init(rotation: SIMD3(0, 0, .pi / 2),
                                                                        translation: SIMD3(20, 0, 0))) }
         let result = history.current
-        XCTAssertEqual(result.states[mirror.id], .valid)
-        XCTAssertEqual(result.active[seed.id], seed.version)
+        XCTAssertEqual(result.states[mirror.id], .valid); XCTAssertEqual(result.active[seed.id], seed.version)
         XCTAssertEqual(result.active[planeBody.id], planeBody.version)
         XCTAssertEqual(result.active[copy.id], copy.version)
         let rotatedCopy = try XCTUnwrap(result.versions[copy.version])
@@ -3820,16 +3678,14 @@ final class ProfileAndHoleTests: XCTestCase {
         let directory = try temporaryFolder()
         let reopened = try await roundTrip(history, in: directory, named: "Joined Mirror.maccad")
         let replay = try await check(reopened, width: 40, offset: 3)
-        XCTAssertEqual(reopened.states[witness.id], .valid)
-        XCTAssertEqual(try rim(on: replay, x: -7), reflectedRim)
+        XCTAssertEqual(reopened.states[witness.id], .valid); XCTAssertEqual(try rim(on: replay, x: -7), reflectedRim)
         let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == mirror.id })
         XCTAssertEqual(saved.parameters, .bodyMirror(try .init(offset: 3, result: .joinSource)))
         XCTAssertEqual(saved.outputs, [FeatureOutput(half.id, .update, "target/\(half.id)")])
         XCTAssertEqual(saved.expressions, try capturedTestExpressions([offset], in: reopened.package.manifest))
         let step = directory.appendingPathComponent("Joined Mirror.step")
         try await service.writeSTEP([.init(solid: replay.scene.solid, name: "Joined Mirror")], to: step)
-        let imported = try await service.readSTEP(step)
-        let exchanged = try await service.scene(for: imported)
+        let imported = try await service.readSTEP(step), exchanged = try await service.scene(for: imported)
         XCTAssertEqual(exchanged.properties.volume, replay.scene.properties.volume, accuracy: 1e-5)
         XCTAssertEqual(exchanged.mesh.planarFaceKeys.count, 6)
     }
@@ -3858,8 +3714,7 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(document.previewAddedVolume), fullVolume / 2, accuracy: 1e-7)
         for bad in ["-2 mm", "18 mm"] {
             await document.changeAndWait { $0.amount = bad }
-            XCTAssertFalse(document.canApplyPreview)
-            XCTAssertNotNil(document.error)
+            XCTAssertFalse(document.canApplyPreview); XCTAssertNotNil(document.error)
             XCTAssertTrue(document.previewBodies.first { $0.version == version }?.scene.solid === valid.scene.solid)
         }
         await document.changeAndApply { $0.amount = "0 mm" }
@@ -3868,8 +3723,7 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertTrue(document.part.package.manifest.bodies.contains(sourceRecord))
         XCTAssertTrue(document.part.package.manifest.bodies.contains(namedCopy))
         XCTAssertEqual(document.part.package.manifest.features.first { $0.id == mirror.id }?.outputs, [
-            FeatureOutput(copy.id, .create, "mirror/\(half.id)"),
-            FeatureOutput(half.id, .update, "target/\(half.id)")
+            FeatureOutput(copy.id, .create, "mirror/\(half.id)"), FeatureOutput(half.id, .update, "target/\(half.id)")
         ])
         document.undo()
         XCTAssertEqual(document.part.active, [half.id: half.version, copy.id: copy.version])
@@ -3904,8 +3758,7 @@ final class ProfileAndHoleTests: XCTestCase {
         document.setBodyVisibility(false, for: [copyA.id])
         let baseline = document.part.package.manifest
         let recordA = try XCTUnwrap(baseline.bodies.first { $0.id == copyA.id })
-        XCTAssertEqual(recordA.name, "First reflected stock")
-        XCTAssertFalse(recordA.visible)
+        XCTAssertEqual(recordA.name, "First reflected stock"); XCTAssertFalse(recordA.visible)
         let outputA = try XCTUnwrap(baseline.features.first { $0.id == mirror.id }?.outputs.first { $0.bodyId == copyA.id })
 
         func checkBody(_ version: BodyVersion, in part: PartEvaluation, minimum: SIMD3<Double>, maximum: SIMD3<Double>,
@@ -3967,8 +3820,7 @@ final class ProfileAndHoleTests: XCTestCase {
             XCTAssertEqual(document.command?.mirrorResult, .newBody)
             XCTAssertEqual(document.command?.target, a.version)
             document.setCommandBody(b.version, for: .target)
-            await document.previewAndAssert()
-            document.applyPreview()
+            await document.applyAndWait()
             let review = try XCTUnwrap(document.confirmation, document.error ?? "")
             XCTAssertEqual(review.downstreamProblems.map(\.id), [attachment.id])
             let proposedCopy = try bodyFor(mirror.id, in: review.result)
@@ -3984,8 +3836,7 @@ final class ProfileAndHoleTests: XCTestCase {
         document.setReviewView(.proposed)
         try checkSecondCopy(canceledCopy, in: document.displayPart)
         document.cancelEditing()
-        XCTAssertNil(document.confirmation)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertNil(document.confirmation); XCTAssertEqual(document.part.package.manifest, baseline)
         try checkFirstCopy(in: document.part)
 
         let copyB = try await proposeSecondCopy()
@@ -3994,8 +3845,7 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(document.renameBody(copyB.bodyId, to: "Second reflected stock"), "Second reflected stock")
         await document.waitUntilIdle()
         let recordB = try XCTUnwrap(document.part.package.manifest.bodies.first { $0.id == copyB.bodyId })
-        XCTAssertEqual(recordB.name, "Second reflected stock")
-        XCTAssertTrue(recordB.visible)
+        XCTAssertEqual(recordB.name, "Second reflected stock"); XCTAssertTrue(recordB.visible)
         let saved = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == mirror.id })
         let outputB = try XCTUnwrap(saved.outputs.first { $0.bodyId == copyB.bodyId })
         XCTAssertNotEqual(outputB.provenanceKey, outputA.provenanceKey)
@@ -4003,8 +3853,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let (reopened, _) = try await saveAndReopenDocument(document, named: "Mirror Second Source.maccad", geometry: service)
         defer { reopened.cancelOperations() }
         try checkSecondCopy(copyB, in: reopened.part)
-        XCTAssertTrue(reopened.part.package.manifest.bodies.contains(recordB))
-        XCTAssertFalse(reopened.canUndo)
+        XCTAssertTrue(reopened.part.package.manifest.bodies.contains(recordB)); XCTAssertFalse(reopened.canUndo)
         reopened.editFeature(mirror.id)
         XCTAssertEqual(reopened.command?.target, b.version)
         reopened.setCommandBody(a.version, for: .target)
@@ -4089,8 +3938,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let directory = try temporaryFolder()
         let reopened = try await roundTrip(history, in: directory, named: "Joined Tile Pattern.maccad")
         let replay = try await check(reopened, pitch: 18)
-        XCTAssertEqual(reopened.states[witness.id], .valid)
-        XCTAssertEqual(try rimKeys(on: replay, pitch: 18), rims)
+        XCTAssertEqual(reopened.states[witness.id], .valid); XCTAssertEqual(try rimKeys(on: replay, pitch: 18), rims)
         let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == feature.id })
         let editedLayout = try RectangularCutPattern(columns: 4, rows: 1, columnSpacing: 18, rowSpacing: 0)
         XCTAssertEqual(saved.parameters, .bodyPattern(try .init(plane: .xy, pattern: .rectangular(editedLayout), result: .joinSource)))
@@ -4098,11 +3946,9 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(saved.expressions, try capturedTestExpressions([pitch], in: reopened.package.manifest))
         let step = directory.appendingPathComponent("Joined Tile Pattern.step")
         try await service.writeSTEP([.init(solid: replay.scene.solid, name: "Perforated strip")], to: step)
-        let imported = try await service.readSTEP(step)
-        let exchanged = try await service.scene(for: imported)
+        let imported = try await service.readSTEP(step), exchanged = try await service.scene(for: imported)
         XCTAssertEqual(exchanged.properties.volume, replay.scene.properties.volume, accuracy: 1e-6)
-        XCTAssertEqual(exchanged.mesh.planarFaceKeys.count, 6)
-        XCTAssertEqual(exchanged.mesh.circularEdges.count, 8)
+        XCTAssertEqual(exchanged.mesh.planarFaceKeys.count, 6); XCTAssertEqual(exchanged.mesh.circularEdges.count, 8)
     }
 
     @MainActor func testJoinedCircularBodyPatternConnectsQuadrantsAndRetainsItsFaceSupport() async throws {
@@ -4134,8 +3980,7 @@ final class ProfileAndHoleTests: XCTestCase {
     }
 
     @MainActor func testPickingCircularJoinCenterKeepsLastValidPreviewUntilRecovery() async throws {
-        let history = makeHistory()
-        let profile = try Feature.rectSketch(.zero, Point2(8, 8))
+        let history = makeHistory(), profile = try Feature.rectSketch(.zero, Point2(8, 8))
         let extrusion = Feature.extrude(profile.id, distance: 4)
         try await append([profile, extrusion], to: history)
         let source = try firstBody(in: history)
@@ -4146,8 +3991,7 @@ final class ProfileAndHoleTests: XCTestCase {
             $0.patternKind = .circular; $0.patternPlane = .xy; $0.patternResult = .joinSource
             $0.circularCount = "4"; $0.circularSweep = "360°"; $0.circularCenterX = "0 mm"; $0.circularCenterY = "0 mm"
         }
-        let command = try XCTUnwrap(document.command)
-        let output = BodyVersion(source.id, command.id)
+        let command = try XCTUnwrap(document.command), output = BodyVersion(source.id, command.id)
         document.previewCommand()
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected a connected pattern.")
@@ -4166,8 +4010,7 @@ final class ProfileAndHoleTests: XCTestCase {
         }
 
         document.togglePatternCenterPicking()
-        XCTAssertNil(document.preview)
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertNil(document.preview); XCTAssertFalse(document.canApplyPreview)
         XCTAssertEqual(document.visibleGeometry.map(\.version), [source.version])
         document.cancelCommand()
         XCTAssertTrue(document.canApplyPreview)
@@ -4176,8 +4019,7 @@ final class ProfileAndHoleTests: XCTestCase {
         document.togglePatternCenterPicking()
         try pick(SIMD3(20, 20, 0))
         await document.waitUntilIdle()
-        XCTAssertFalse(document.isPickingPatternCenter)
-        XCTAssertNotNil(document.error)
+        XCTAssertFalse(document.isPickingPatternCenter); XCTAssertNotNil(document.error)
         XCTAssertFalse(document.canApplyPreview)
         XCTAssertTrue(document.preview?.result.versions[output]?.scene.solid === original.scene.solid)
         document.applyPreview()
@@ -4227,8 +4069,7 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(valid.scene.properties.volume, 7680, accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(document.previewAddedVolume), 5120, accuracy: 1e-7)
         await document.changeAndWait { $0.columnSpacing = "22 mm" }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertNotNil(document.error)
+        XCTAssertFalse(document.canApplyPreview); XCTAssertNotNil(document.error)
         XCTAssertTrue(document.previewBodies.first { $0.version == version }?.scene.solid === valid.scene.solid)
         await document.changeAndApply { $0.columnSpacing = "20 mm" }
         await document.waitUntilIdle()
@@ -4303,14 +4144,12 @@ final class ProfileAndHoleTests: XCTestCase {
         await document.previewAndWait()
         XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected a valid two-rib preview.")
         let preview = try document.firstPreviewBody()
-        XCTAssertEqual(preview.id, target.id)
-        XCTAssertEqual(preview.scene.properties.volume, 2_464, accuracy: 1e-7)
+        XCTAssertEqual(preview.id, target.id); XCTAssertEqual(preview.scene.properties.volume, 2_464, accuracy: 1e-7)
         XCTAssertEqual(preview.scene.properties.minimum.z, -10, accuracy: 1e-8)
         XCTAssertEqual(try XCTUnwrap(document.previewAddedVolume), 64, accuracy: 1e-7)
         // The seed still reaches the stop. The second rib starts on the far side of it.
         await document.changeAndWait { $0.columnSpacing = "-14 mm" }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.support])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.support])
         let issue = try XCTUnwrap(document.inputIssue?.message)
         XCTAssertTrue(issue.localizedCaseInsensitiveContains("column 2"), issue)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === preview.scene.solid)
@@ -4325,8 +4164,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let caps = try await patternCaps(on: joined, normal: outward, using: service)
         XCTAssertEqual(caps.count, 2)
         for (cap, x) in zip(caps, [5.0, 11.0]) {
-            XCTAssertEqual(cap.center.x, x, accuracy: 1e-8)
-            XCTAssertEqual(cap.center.y, 6, accuracy: 1e-8)
+            XCTAssertEqual(cap.center.x, x, accuracy: 1e-8); XCTAssertEqual(cap.center.y, 6, accuracy: 1e-8)
             XCTAssertEqual(cap.center.z, -4 - x / 2, accuracy: 1e-8)
             XCTAssertEqual(cap.area, 8 * sqrt(1.25), accuracy: 1e-8)
         }
@@ -4382,8 +4220,7 @@ final class ProfileAndHoleTests: XCTestCase {
         history.redo()
         XCTAssertEqual(history.current.versions[cutVersion]?.scene.properties.volume, rebuilt.scene.properties.volume)
         let reopened = try await roundTrip(history, named: "Angled Pocket Array.maccad")
-        XCTAssertEqual(reopened.active, active)
-        XCTAssertEqual(reopened.states[attached.id], .valid)
+        XCTAssertEqual(reopened.active, active); XCTAssertEqual(reopened.states[attached.id], .valid)
         XCTAssertEqual(reopened.package.manifest.features.last?.inputs, attached.inputs)
         let reopenedCut = try XCTUnwrap(reopened.versions[cutVersion])
         XCTAssertEqual(reopenedCut.scene.properties.volume, raisedVolume, accuracy: 1e-7)
@@ -4487,8 +4324,7 @@ final class ProfileAndHoleTests: XCTestCase {
                                                                             translation: tilt.translation - SIMD3(0, 0, 5)))
         let rejectedCrossing = try await history.prepare(crossing, editing: move.id)
         XCTAssertEqual(rejectedCrossing.result.geometryFailures[sweep.id]?.fields, [.support])
-        XCTAssertNil(rejectedCrossing.result.active[web.id])
-        XCTAssertNil(rejectedCrossing.result.active[tab.id])
+        XCTAssertNil(rejectedCrossing.result.active[web.id]); XCTAssertNil(rejectedCrossing.result.active[tab.id])
         XCTAssertTrue(history.current.versions[web.version]?.scene.solid === web.scene.solid)
         var raised = history.current.package
         raised.manifest.features[moveIndex].parameters = .transform(.init(rotation: tilt.rotation,
@@ -4515,8 +4351,7 @@ final class ProfileAndHoleTests: XCTestCase {
             $0.manifest.features[sweepIndex].inputs = sweep.inputs
         }
         let reopened = try await roundTrip(history, named: "Oblique Termination.maccad")
-        XCTAssertEqual(reopened.active, active)
-        XCTAssertEqual(reopened.states[attached.id], .valid)
+        XCTAssertEqual(reopened.active, active); XCTAssertEqual(reopened.states[attached.id], .valid)
         XCTAssertEqual(reopened.package.manifest.features.first { $0.id == sweep.id }?.inputs, sweep.inputs)
         let reopenedWeb = try XCTUnwrap(reopened.versions[web.version])
         let reopenedCap = try await service.plane(ofFace: cap, on: reopenedWeb.scene.solid)
@@ -4529,8 +4364,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let stop = try await makeObliquePatternStop(intercept: 14, in: history, using: service)
         let normal = simd_normalize(SIMD3<Double>(0.5, 0, 1)), incline = sqrt(1.25)
         // The underside has an outward normal opposed to the sweep direction.
-        let face = try await stop.body.planarFace(normal: -normal, geometry: service)
-        let intercept = 14 - 2 * incline
+        let face = try await stop.body.planarFace(normal: -normal, geometry: service), intercept = 14 - 2 * incline
         let profile = try await add(Feature.rectSketch(Point2(4, 2), Point2(10, 6)), to: history)
         func allowance(_ value: Double) throws -> DocumentParameter {
             try DocumentParameter(name: "allowance", kind: .length, formula: .init("\(value) mm", unit: .mm))
@@ -4621,14 +4455,12 @@ final class ProfileAndHoleTests: XCTestCase {
         let valid = try document.firstPreviewBody()
         try await check(valid, floorZ: 2)
         await document.changeAndWait { offset.setText("11 mm", in: &$0) }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.support, .endOffset])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.support, .endOffset])
         XCTAssertTrue(document.previewBodies.first?.scene.solid === valid.scene.solid)
         XCTAssertEqual(document.part.package.manifest, committed)
 
         await document.changeAndApply { offset.setText("3 mm", in: &$0) }
-        let cut = try XCTUnwrap(document.selectedRecord)
-        let applied = try document.firstBody()
+        let cut = try XCTUnwrap(document.selectedRecord), applied = try document.firstBody()
         XCTAssertEqual(applied.version, BodyVersion(stock.id, cut.id))
         XCTAssertEqual(cut.inputs, [.profile(profile.id), .target(stock.version), .face(stock.version, bottom)])
         try await check(applied, floorZ: 3)
@@ -4739,10 +4571,7 @@ final class ProfileAndHoleTests: XCTestCase {
 
         await document.changeAndAssertPreview { $0.requiresEndFaceCoverage = false }
         XCTAssertEqual(try document.firstPreviewBody().scene.properties.volume, 2800, accuracy: 1e-7)
-        await document.changeAndApply {
-            $0.requiresEndFaceCoverage = true
-            $0.columnSpacing = "4 mm"
-        }
+        await document.changeAndApply { $0.requiresEndFaceCoverage = true; $0.columnSpacing = "4 mm" }
         let cut = try XCTUnwrap(document.selectedRecord)
         guard case .extrude(let parameters) = cut.parameters else { return XCTFail("Expected a Cut.") }
         XCTAssertTrue(parameters.requiresEndFaceCoverage)
@@ -4770,8 +4599,7 @@ final class ProfileAndHoleTests: XCTestCase {
         let background = StudioSettings.clearColor(nil, light: false, increasedContrast: false, forPNG: true)
         let image = try await renderer.captureViewport(width: 1100, height: 680, camera: camera, framing: nil,
                                                        blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1)
-        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
-        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        try writePNG(image, toPath: path)
     }
 
     @MainActor func testCutToFaceRetainsSettledPreviewWhenReplacingItsEndFace() async throws {
@@ -4802,16 +4630,14 @@ final class ProfileAndHoleTests: XCTestCase {
 
         XCTAssertTrue(document.canPickSweepEndFaceInViewport)
         document.toggleModelPlaneFacePicking()
-        XCTAssertTrue(document.isPickingModelPlaneFace)
-        XCTAssertNil(document.preview)
+        XCTAssertTrue(document.isPickingModelPlaneFace); XCTAssertNil(document.preview)
         XCTAssertFalse(document.canApplyPreview)
         XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version])
         XCTAssertTrue(document.canFitSweepEndFaceBodies)
         document.orient(.bottom, animated: false)
         document.fitSweepEndFaceBodies()
         assertDistance(document.camera.center, SIMD3(15, 10, 5), accuracy: 1e-9)
-        let camera = document.camera, size = CGSize(width: 512, height: 512)
-        let point = SIMD3<Double>(15, 10, 0)
+        let camera = document.camera, size = CGSize(width: 512, height: 512), point = SIMD3<Double>(15, 10, 0)
         let clip = camera.matrix(aspect: 1, relativeTo: camera.center) * SIMD4(SIMD3<Float>(point - camera.center), 1)
         let cursor = (SIMD2(clip.x, clip.y) / clip.w + 1) * 256
         guard case .solid(let bottomPick)? = ViewportPick.findSelection(point: cursor, size: size, camera: camera,
@@ -4857,8 +4683,7 @@ final class ProfileAndHoleTests: XCTestCase {
 
     func testExtrudeEndOffsetWireIsOptionalAndLimitedToFaceExtent() throws {
         let legacy = Data(#"{"direction":"normal","distance":8,"extent":"toFace","mode":"newBody"}"#.utf8)
-        let decoder = JSONDecoder()
-        let withoutOffset = try decoder.decode(ExtrudeParameters.self, from: legacy)
+        let decoder = JSONDecoder(), withoutOffset = try decoder.decode(ExtrudeParameters.self, from: legacy)
         XCTAssertNil(withoutOffset.endOffset)
         for offset in [-100_000.0, -2.125, 0, 100_000] {
             let parameters = ExtrudeParameters(distance: 8, extent: .toFace, endOffset: offset)
@@ -4927,10 +4752,8 @@ final class ProfileAndHoleTests: XCTestCase {
         document.selectFeature(produced)
         XCTAssertEqual(document.sweepEndFaceLabel(document.selectedRecord?.inputs.last, before: produced), "Unavailable end face")
         document.editSelected()
-        XCTAssertTrue(document.isPickingModelPlaneFace)
-        XCTAssertFalse(document.canPreviewCommand)
-        document.select(.init(kind: .face, version: second.version, key: secondCap), additive: false,
-                        generation: document.viewportGeneration)
+        XCTAssertTrue(document.isPickingModelPlaneFace); XCTAssertFalse(document.canPreviewCommand)
+        document.selectFace(second, key: secondCap)
         XCTAssertFalse(document.isPickingModelPlaneFace)
         await document.applyAndWait()
         let repaired = try XCTUnwrap(document.part.bodies.first { $0.id == id })
@@ -4965,21 +4788,17 @@ final class ProfileAndHoleTests: XCTestCase {
         document.editSelected()
         XCTAssertTrue(document.isPickingModelPlaneFace)
         let repairing = try XCTUnwrap(document.command)
-        XCTAssertEqual(repairing.hole?.support, entryInput)
-        XCTAssertEqual(repairing.endFace, stopInput)
+        XCTAssertEqual(repairing.hole?.support, entryInput); XCTAssertEqual(repairing.endFace, stopInput)
         let target = try XCTUnwrap(document.sweepEndFaceBodies(for: repairing).first { $0.version == stock.version })
         let entryOrdinal = try XCTUnwrap(target.scene.mesh.faceOrdinal(for: entry.key))
         XCTAssertTrue(target.scene.mesh.persistentPlanarFaceOrdinals.contains(entryOrdinal))
         document.selectCurrent(.init(kind: .face, version: stock.version, key: entry.key))
-        XCTAssertFalse(document.isPickingModelPlaneFace)
-        XCTAssertEqual(document.command?.endFace, entryInput)
+        XCTAssertFalse(document.isPickingModelPlaneFace); XCTAssertEqual(document.command?.endFace, entryInput)
         await document.previewAndWait()
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.endFace])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.endFace])
 
         await document.changeAndAssertPreview { $0.endOffset = "-3 mm" }
-        let preview = try document.firstPreviewBody()
-        let drilled = BodyVersion(stock.id, hole.id)
+        let preview = try document.firstPreviewBody(), drilled = BodyVersion(stock.id, hole.id)
         XCTAssertEqual(preview.version, drilled)
         XCTAssertEqual(preview.scene.properties.volume, 24_000 - 12 * .pi, accuracy: 1e-7)
         let floor = try await preview.topFace(at: 7, geometry: geometry)
@@ -5013,8 +4832,7 @@ final class ProfileAndHoleTests: XCTestCase {
                                             entrance: .counterbore(diameter: 12, depth: 2), pattern: .rectangular(grid))
         let hole = try await add(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, entry.key),
                                                              .face(stop.body.version, stop.key)], to: history)
-        let version = BodyVersion(stock.id, hole.id)
-        let initial = try XCTUnwrap(history.current.versions[version])
+        let version = BodyVersion(stock.id, hole.id), initial = try XCTUnwrap(history.current.versions[version])
         let floorNormal = simd_normalize(SIMD3(0.5, 0, 1))
         let floors = try await patternCaps(on: initial, normal: floorNormal, using: geometry)
         XCTAssertEqual(floors.count, 2)
@@ -5065,8 +4883,7 @@ final class ProfileAndHoleTests: XCTestCase {
         try await append(underside, to: history)
         let pocket = try await add(.extrude(.init(distance: 7, mode: .cut)),
                                    inputs: [.profile(underside.id), .target(blank.version)], to: history)
-        let stock = try bodyFor(pocket.id, in: history)
-        let entry = try await stock.topFace(at: 16, geometry: service)
+        let stock = try bodyFor(pocket.id, in: history), entry = try await stock.topFace(at: 16, geometry: service)
         let stop = try await makeObliquePatternStop(intercept: 15.8, in: history, using: service)
         let frame = SketchFrame(.xy).offsetAlongNormal(by: 16)
         let grid = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 16, rowSpacing: 0)
@@ -5076,8 +4893,7 @@ final class ProfileAndHoleTests: XCTestCase {
                                                              .face(stop.body.version, stop.key)], to: history)
         let drilled = try bodyFor(hole.id, in: history)
         let endPlane = try XCTUnwrap(history.current.holeEndPlanes[hole.id])
-        let mouths = [SIMD3(10.0, 20, 16), SIMD3(26.0, 20, 16)]
-        let factor = 2.0, pivot = SIMD3(2.0, 4, 2)
+        let mouths = [SIMD3(10.0, 20, 16), SIMD3(26.0, 20, 16)], factor = 2.0, pivot = SIMD3(2.0, 4, 2)
         let scale = try await add(.bodyScale(try .init(factor: factor, pivot: .custom(pivot))),
                                   inputs: [.target(drilled.version)], to: history)
         let scaled = try bodyFor(scale.id, in: history)
@@ -5108,8 +4924,7 @@ final class ProfileAndHoleTests: XCTestCase {
 
         let support = try await join(ribbed, from: SIMD3(2, 18, 15), to: SIMD3(3, 22, 22))
         let roof = try await join(support, from: SIMD3(2, 18, 21), to: SIMD3(12, 22, 22))
-        let roofJoins = [ribbed, support, roof]
-        let intactBelowRoof = try await intact(after: roofJoins)
+        let roofJoins = [ribbed, support, roof], intactBelowRoof = try await intact(after: roofJoins)
         XCTAssertTrue(intactBelowRoof)
 
         // The pin ends flush at the scaled entry. It touches none of the protected faces.

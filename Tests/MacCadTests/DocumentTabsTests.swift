@@ -9,8 +9,7 @@ final class DocumentTabsTests: XCTestCase {
         let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in },
                                         save: { nil }, attachWorkspace: true)
         defer { controller.close(); document.cancelOperations() }
-        let window = try XCTUnwrap(controller.window)
-        let content = try XCTUnwrap(window.contentView)
+        let window = try XCTUnwrap(controller.window), content = try XCTUnwrap(window.contentView)
         func viewport(in view: NSView) -> DrawableViewport? {
             if let viewport = view as? DrawableViewport { return viewport }
             for child in view.subviews {
@@ -55,19 +54,16 @@ final class DocumentTabsTests: XCTestCase {
         let frame = NSRect(x: screen.minX + 37, y: screen.minY + 28,
                            width: min(1000, screen.width - 80), height: min(610, screen.height - 65))
         first.setFrame(frame, display: false)
-        let controller = NSWindowController(window: next)
-        let initial = next.frame
+        let controller = NSWindowController(window: next), initial = next.frame
         placement.restore(controller)
         XCTAssertEqual(next.frame, initial)
         placement.save(first)
         placement.restore(controller)
-        XCTAssertEqual(next.frame, first.frame)
-        XCTAssertFalse(controller.shouldCascadeWindows)
+        XCTAssertEqual(next.frame, first.frame); XCTAssertFalse(controller.shouldCascadeWindows)
     }
 
     @MainActor func testLaunchFrameFitsAfterDisplayChangeAndKeepsTitleBarReachable() {
-        let minimum = NSSize(width: 790, height: 460)
-        let visible = NSRect(x: -1440, y: 42, width: 1440, height: 830)
+        let minimum = NSSize(width: 790, height: 460), visible = NSRect(x: -1440, y: 42, width: 1440, height: 830)
         let valid = NSRect(x: -1220, y: 103, width: 940, height: 620)
         XCTAssertEqual(DocumentWindowPlacement.fitted(valid, minimum: minimum, visible: visible), valid)
         let old = NSRect(x: 1650, y: -300, width: 2100, height: 1100)
@@ -80,13 +76,10 @@ final class DocumentTabsTests: XCTestCase {
     @MainActor func testFileMenuOverridesAndPreferenceChangesKeepTheExistingGroupIntact() throws {
         let app = try XCTUnwrap(NSApp.delegate as? Application)
         let file = try XCTUnwrap(NSApp.mainMenu?.items.compactMap(\.submenu).first { $0.title == "File" })
-        let defaults = UserDefaults.standard
-        let original = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        let defaults = UserDefaults.standard, original = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
         let existing = Set(app.mcpWindows.map(\.automationID))
         defer {
-            for controller in app.mcpWindows where !existing.contains(controller.automationID) {
-                controller.window?.close()
-            }
+            for controller in app.mcpWindows where !existing.contains(controller.automationID) { controller.window?.close() }
             defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
             defaults.setVolatileDomain(original, forName: UserDefaults.argumentDomain)
         }
@@ -104,12 +97,9 @@ final class DocumentTabsTests: XCTestCase {
         }
 
         use(.windows)
-        let first = try create("New")
-        let second = try create("New Tab")
-        let a = try XCTUnwrap(first.window), b = try XCTUnwrap(second.window)
-        let group = try XCTUnwrap(a.tabGroup)
-        XCTAssertEqual(group.windows, [a, b])
-        XCTAssertTrue(group.selectedWindow === b)
+        let first = try create("New"), second = try create("New Tab")
+        let a = try XCTUnwrap(first.window), b = try XCTUnwrap(second.window), group = try XCTUnwrap(a.tabGroup)
+        XCTAssertEqual(group.windows, [a, b]); XCTAssertTrue(group.selectedWindow === b)
         XCTAssertNotEqual(a.tab.title, b.tab.title)
         XCTAssertNotEqual(first.sceneDocument.part.package.manifest.documentId,
                           second.sceneDocument.part.package.manifest.documentId)
@@ -117,8 +107,7 @@ final class DocumentTabsTests: XCTestCase {
         let separate = try create("New")
         XCTAssertFalse(group.windows.contains(try XCTUnwrap(separate.window)))
         use(.tabs)
-        let detached = try create("New Window")
-        let next = try create("New")
+        let detached = try create("New Window"), next = try create("New")
         let detachedWindow = try XCTUnwrap(detached.window)
         XCTAssertEqual(detachedWindow.tabGroup?.windows, [detachedWindow, try XCTUnwrap(next.window)])
         XCTAssertEqual(group.windows, [a, b])
@@ -130,7 +119,6 @@ final class DocumentTabsTests: XCTestCase {
         XCTAssertEqual(group.windows.count, 3)
         first.focusDocument()
         a.performClose(nil)
-        XCTAssertFalse(app.mcpWindows.contains(first))
-        XCTAssertTrue(app.mcpWindows.contains(second))
+        XCTAssertFalse(app.mcpWindows.contains(first)); XCTAssertTrue(app.mcpWindows.contains(second))
     }
 }

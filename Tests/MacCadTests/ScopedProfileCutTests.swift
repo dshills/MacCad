@@ -9,24 +9,20 @@ final class ScopedProfileCutTests: XCTestCase {
         let lower = try await plate("Lower Plate", height: 5, offset: SIMD3(2, 3, 2), in: history)
         let upper = try await plate("Upper Plate", height: 7, offset: SIMD3(-1, 2, 13), in: history)
         let unselected = try await plate("Unselected Plate", height: 4, offset: SIMD3(0, 0, 8), in: history)
-        let profile = try await slotProfile(in: history)
-        let inputs = [upper.version, lower.version]
-        let command = scopedCut(profile.id, on: inputs, extent: .throughAll)
-        let baseline = history.current
+        let profile = try await slotProfile(in: history), inputs = [upper.version, lower.version]
+        let command = scopedCut(profile.id, on: inputs, extent: .throughAll), baseline = history.current
         var proposed = baseline.package
         proposed.manifest.features.append(command)
         let candidate = try await history.prepare(proposed, editing: command.id)
         XCTAssertEqual(history.current.active, baseline.active)
-        let evaluated = candidate.result
-        let saved = try XCTUnwrap(evaluated.package.manifest.features.last)
+        let evaluated = candidate.result, saved = try XCTUnwrap(evaluated.package.manifest.features.last)
         XCTAssertEqual(saved.profileCutTargets, inputs)
         XCTAssertEqual(saved.outputs, inputs.map { FeatureOutput($0.bodyId, .update, "target/\($0.bodyId)") })
         assertRemovals(evaluated, cut: command.id, targets: inputs, volumes: [280, 200])
         XCTAssertEqual(evaluated.active[unselected.id], unselected.version)
         XCTAssertEqual(evaluated.versions[unselected.version]?.scene.mesh.id, unselected.scene.mesh.id)
         for plate in [upper, lower] {
-            let output = BodyVersion(plate.id, command.id)
-            let body = try XCTUnwrap(evaluated.versions[output])
+            let output = BodyVersion(plate.id, command.id), body = try XCTUnwrap(evaluated.versions[output])
             XCTAssertEqual(evaluated.active[plate.id], output)
             XCTAssertEqual(evaluated.consumer(of: plate.version), command.id)
             XCTAssertEqual(body.scene.properties.solidCount, 1)
@@ -66,8 +62,7 @@ final class ScopedProfileCutTests: XCTestCase {
         let first = try await plate("First Plate", height: 3, offset: SIMD3(0, 0, -4), in: history)
         let second = try await plate("Second Plate", height: 5, offset: SIMD3(0, 0, -12), in: history)
         let disjoint = try await plate("Far Plate", height: 4, offset: SIMD3(60, 0, -6), in: history)
-        let profile = try await slotProfile(in: history)
-        let targets = [first.version, second.version]
+        let profile = try await slotProfile(in: history), targets = [first.version, second.version]
         let accepted = scopedCut(profile.id, on: targets, extent: .distance, direction: .reverse)
         try await append(accepted, to: history)
         assertRemovals(history.current, cut: accepted.id, targets: targets, volumes: [120, 120])
@@ -80,8 +75,7 @@ final class ScopedProfileCutTests: XCTestCase {
             _ = try await history.prepare(rejected, editing: accepted.id)
             XCTFail("A disjoint late target must fail every cut in the scope.")
         } catch let failure as GeometryFailure {
-            XCTAssertEqual(failure.kind, .noMaterialEffect)
-            XCTAssertEqual(failure.fields, [.target])
+            XCTAssertEqual(failure.kind, .noMaterialEffect); XCTAssertEqual(failure.fields, [.target])
             XCTAssertEqual(failure.inputIndex, 2)
             XCTAssertTrue(failure.message.contains("Far Plate"), failure.message)
         }
@@ -103,11 +97,9 @@ final class ScopedProfileCutTests: XCTestCase {
     }
 
     @MainActor func testSymmetricThroughAllInsertionContinuesEachSelectedBody() async throws {
-        let history = makeHistory()
-        let lower = try await plate("Below", height: 5, offset: SIMD3(0, 0, -9), in: history)
+        let history = makeHistory(), lower = try await plate("Below", height: 5, offset: SIMD3(0, 0, -9), in: history)
         let upper = try await plate("Above", height: 7, offset: SIMD3(0, 0, 7), in: history)
-        let profile = try await slotProfile(in: history)
-        let shift = RigidTransform(translation: SIMD3(1, 0, 0))
+        let profile = try await slotProfile(in: history), shift = RigidTransform(translation: SIMD3(1, 0, 0))
         let lowerMove = try await add(.transform(shift), inputs: [.target(lower.version)], to: history)
         let upperMove = try await add(.transform(shift), inputs: [.target(upper.version)], to: history)
         let targets = [lower.version, upper.version]

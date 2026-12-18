@@ -13,49 +13,39 @@ final class FeatureRepeatViewportTests: XCTestCase {
         document.beginFeatureRepeat(from: source)
         document.changeCommand { $0.patternColumns = "copy_count"; $0.columnSpacing = "30 mm / 2" }
         await document.previewAndAssert()
-        let ready = try XCTUnwrap(document.preview?.result.evaluationID)
-        let initial = try XCTUnwrap(document.command)
-        let canvas = RepeatArrangementCanvas()
-        let window = arrangementWindow(canvas)
+        let ready = try XCTUnwrap(document.preview?.result.evaluationID), initial = try XCTUnwrap(document.command)
+        let canvas = RepeatArrangementCanvas(), window = arrangementWindow(canvas)
         defer { window.close() }
         let plan = try updateArrangementCanvas(canvas, in: document)
         let start = try XCTUnwrap(canvas.location(of: .spacing))
         let scale = plan.projection(in: canvas.bounds.size).scale
         let negative = CGPoint(x: start.x - 31 * scale, y: start.y)
 
-        try sendDrag(.leftMouseDown, at: start, window: window, canvas: canvas)
-        XCTAssertNil(document.repeatArrangementDrag)
-        XCTAssertEqual(document.command, initial)
+        try canvas.sendMouse(.leftMouseDown, at: start, in: window)
+        XCTAssertNil(document.repeatArrangementDrag); XCTAssertEqual(document.command, initial)
         document.setRepeatPlacementConsent(true)
         XCTAssertTrue(document.canApplyPreview)
-        try sendDrag(.leftMouseDown, at: start, window: window, canvas: canvas)
-        try sendDrag(.leftMouseDragged, at: negative, window: window, canvas: canvas)
-        XCTAssertNotNil(document.repeatArrangementDrag)
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertFalse(document.isPreviewing)
-        XCTAssertEqual(document.preview?.result.evaluationID, ready)
+        try canvas.sendMouse(.leftMouseDown, at: start, in: window)
+        try canvas.sendMouse(.leftMouseDragged, at: negative, in: window)
+        XCTAssertNotNil(document.repeatArrangementDrag); XCTAssertFalse(document.canApplyPreview)
+        XCTAssertFalse(document.isPreviewing); XCTAssertEqual(document.preview?.result.evaluationID, ready)
         XCTAssertEqual(document.command?.columnSpacing, initial.columnSpacing)
         document.cancelCommand()
-        try sendDrag(.leftMouseUp, at: negative, window: window, canvas: canvas)
+        try canvas.sendMouse(.leftMouseUp, at: negative, in: window)
         XCTAssertTrue(document.canApplyPreview)
         XCTAssertEqual(document.command?.columnSpacing, initial.columnSpacing)
 
         let overlapping = CGPoint(x: start.x - 14 * scale, y: start.y)
-        try sendDrag(.leftMouseDown, at: start, window: window, canvas: canvas)
-        try sendDrag(.leftMouseDragged, at: overlapping, window: window, canvas: canvas)
-        try sendDrag(.leftMouseUp, at: overlapping, window: window, canvas: canvas)
+        try canvas.drag(from: start, to: overlapping, in: window)
         await document.waitUntilIdle()
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.preview?.result.evaluationID, ready)
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.preview?.result.evaluationID, ready)
         XCTAssertNotNil(document.inputIssue)
 
         let retry = try updateArrangementCanvas(canvas, in: document)
         let retryStart = try XCTUnwrap(canvas.location(of: .spacing))
         let step = retry.projection(in: canvas.bounds.size).scale
         let retryEnd = CGPoint(x: retryStart.x - 17 * step, y: retryStart.y)
-        try sendDrag(.leftMouseDown, at: retryStart, window: window, canvas: canvas)
-        try sendDrag(.leftMouseDragged, at: retryEnd, window: window, canvas: canvas)
-        try sendDrag(.leftMouseUp, at: retryEnd, window: window, canvas: canvas)
+        try canvas.drag(from: retryStart, to: retryEnd, in: window)
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         let command = try XCTUnwrap(document.command)
@@ -68,21 +58,17 @@ final class FeatureRepeatViewportTests: XCTestCase {
         let output = BodyVersion(body.bodyId, command.id)
         XCTAssertEqual(document.part.active[body.bodyId], output)
         try assertRims(in: document, version: output, expected: [0.0, -16, -32].map { sourceFrame.world(plan.anchor + Point2($0, 0)) })
-        document.undo()
-        XCTAssertEqual(document.part.active[body.bodyId], body)
-        document.redo()
-        XCTAssertEqual(document.part.active[body.bodyId], output)
+        document.assertUndoRedoActive(body.bodyId, before: body, after: output)
 
         document.editFeature(command.id)
         await document.previewAndAssert()
         _ = try updateArrangementCanvas(canvas, in: document)
         let stale = try XCTUnwrap(canvas.location(of: .spacing))
-        try sendDrag(.leftMouseDown, at: stale, window: window, canvas: canvas)
+        try canvas.sendMouse(.leftMouseDown, at: stale, in: window)
         XCTAssertNotNil(document.repeatArrangementDrag)
         document.setRepeatSource(nil)
-        try sendDrag(.leftMouseUp, at: CGPoint(x: stale.x + 15, y: stale.y), window: window, canvas: canvas)
-        XCTAssertNil(document.repeatArrangementDrag)
-        XCTAssertNil(document.command?.repeatSource)
+        try canvas.sendMouse(.leftMouseUp, at: CGPoint(x: stale.x + 15, y: stale.y), in: window)
+        XCTAssertNil(document.repeatArrangementDrag); XCTAssertNil(document.command?.repeatSource)
         XCTAssertNil(document.preview)
         XCTAssertEqual(try XCTUnwrap(document.command).featureRepeatParameters(unit: .inch).spacing, -16, accuracy: 1e-7)
     }
@@ -93,8 +79,7 @@ final class FeatureRepeatViewportTests: XCTestCase {
         document.beginFeatureRepeat(from: source)
         let initial = try XCTUnwrap(document.command)
         let seed = try XCTUnwrap(document.repeatArrangementDiagram(for: initial)).anchor
-        let x = ModelCommand.numberText(seed.x - 16)
-        let y = "\(ModelCommand.numberText(seed.y)) mm + 0 mm"
+        let x = ModelCommand.numberText(seed.x - 16), y = "\(ModelCommand.numberText(seed.y)) mm + 0 mm"
         document.changeCommand {
             $0.patternColumns = "copy_count"
             $0.setRepeatArrangement(.circular)
@@ -103,17 +88,13 @@ final class FeatureRepeatViewportTests: XCTestCase {
             $0.circularSweep = "-175 deg"
         }
         await document.previewAndAssert()
-        let canvas = RepeatArrangementCanvas()
-        let window = arrangementWindow(canvas)
+        let canvas = RepeatArrangementCanvas(), window = arrangementWindow(canvas)
         defer { window.close() }
         let plan = try updateArrangementCanvas(canvas, in: document)
-        let start = try XCTUnwrap(canvas.location(of: .center))
-        let scale = plan.projection(in: canvas.bounds.size).scale
+        let start = try XCTUnwrap(canvas.location(of: .center)), scale = plan.projection(in: canvas.bounds.size).scale
         let shifted = CGPoint(x: start.x + 3 * scale, y: start.y)
         document.setRepeatPlacementConsent(true)
-        try sendDrag(.leftMouseDown, at: start, window: window, canvas: canvas)
-        try sendDrag(.leftMouseDragged, at: shifted, window: window, canvas: canvas)
-        try sendDrag(.leftMouseUp, at: shifted, window: window, canvas: canvas)
+        try canvas.drag(from: start, to: shifted, in: window)
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         XCTAssertEqual(document.command?.circularCenterY, y)
@@ -124,13 +105,10 @@ final class FeatureRepeatViewportTests: XCTestCase {
         let sweepStart = try XCTUnwrap(canvas.location(of: .sweep))
         let radial = projection.local(sweepStart) - moved.values.center
         let sweepEnd = projection.screen(moved.values.center + rotate(radial, by: -.pi / 6))
-        try sendDrag(.leftMouseDown, at: sweepStart, window: window, canvas: canvas)
-        try sendDrag(.leftMouseDragged, at: sweepEnd, window: window, canvas: canvas)
-        try sendDrag(.leftMouseUp, at: sweepEnd, window: window, canvas: canvas)
+        try canvas.drag(from: sweepStart, to: sweepEnd, in: window)
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
-        let command = try XCTUnwrap(document.command)
-        let frame = try XCTUnwrap(document.repeatSourceFrame(for: command))
+        let command = try XCTUnwrap(document.command), frame = try XCTUnwrap(document.repeatSourceFrame(for: command))
         XCTAssertLessThan(abs(frame.normal.z), 1e-8)
         let parameters = try command.featureRepeatParameters(unit: .inch)
         XCTAssertEqual(parameters.sweep, -205 / 180 * .pi, accuracy: 1e-7)
@@ -155,8 +133,7 @@ final class FeatureRepeatViewportTests: XCTestCase {
         reopened.togglePatternCenterPicking()
         XCTAssertTrue(reopened.isPickingPatternCenter)
         reopened.setRepeatPlacementConsent(false)
-        XCTAssertFalse(reopened.isPickingPatternCenter)
-        XCTAssertFalse(reopened.canPickPatternCenter)
+        XCTAssertFalse(reopened.isPickingPatternCenter); XCTAssertFalse(reopened.canPickPatternCenter)
         XCTAssertEqual(reopened.command?.circularCenterY, y)
     }
 
@@ -193,19 +170,6 @@ final class FeatureRepeatViewportTests: XCTestCase {
         return plan
     }
 
-    @MainActor private func sendDrag(_ type: NSEvent.EventType, at point: CGPoint,
-                                    window: NSWindow, canvas: RepeatArrangementCanvas) throws {
-        let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: canvas.convert(point, to: nil),
-                                                     modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
-                                                     context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-        switch type {
-        case .leftMouseDown: canvas.mouseDown(with: event)
-        case .leftMouseDragged: canvas.mouseDragged(with: event)
-        case .leftMouseUp: canvas.mouseUp(with: event)
-        default: XCTFail("Unexpected arrangement pointer event")
-        }
-    }
-
     private func rotate(_ point: Point2, by angle: Double) -> Point2 {
         Point2(point.x * cos(angle) - point.y * sin(angle), point.x * sin(angle) + point.y * cos(angle))
     }
@@ -221,8 +185,7 @@ final class FeatureRepeatViewportTests: XCTestCase {
     @MainActor func testRepeatHolePreviewRepairReopenAndVerifiedDrawing() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(size: Point2(70, 48), thickness: 8, geometry: service)
-        let entry = try await stock.topFace(at: 8, geometry: service)
-        let seed = SIMD3<Double>(12, 24, 8)
+        let entry = try await stock.topFace(at: 8, geometry: service), seed = SIMD3<Double>(12, 24, 8)
         let offset = seed - entry.frame.origin
         let center = Point2(simd_dot(offset, entry.frame.xDirection), simd_dot(offset, entry.frame.yDirection))
         let source = try await add(.hole(.init(frame: entry.frame, center: center, diameter: 4, depth: .throughAll)),
@@ -236,8 +199,7 @@ final class FeatureRepeatViewportTests: XCTestCase {
         XCTAssertTrue(document.canRepeatFeature(source.id))
         document.beginFeatureRepeat(from: source.id)
         let draft = try XCTUnwrap(document.command)
-        XCTAssertEqual(draft.repeatSource, source.id)
-        XCTAssertEqual(draft.repeatTargets, [sourceVersion])
+        XCTAssertEqual(draft.repeatSource, source.id); XCTAssertEqual(draft.repeatTargets, [sourceVersion])
         XCTAssertEqual(document.repeatSourceChoices(in: draft).map(\.id), [source.id])
         XCTAssertNotNil(document.viewportSketchPatternLayout)
         await document.previewAndAssert()
@@ -245,31 +207,22 @@ final class FeatureRepeatViewportTests: XCTestCase {
         XCTAssertEqual(document.previewFeatureRepeats.first?.positions, [1, 2])
         XCTAssertEqual(try XCTUnwrap(document.previewRemovedVolume), 64 * .pi, accuracy: 1e-6)
 
-        document.changeCommand { $0.columnSpacing = "40" }
-        await document.waitUntilIdle()
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.preview?.result.evaluationID, ready)
+        await document.changeAndWait { $0.columnSpacing = "40" }
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.preview?.result.evaluationID, ready)
         XCTAssertEqual(document.part.package.manifest, baseline)
         XCTAssertTrue(document.inputIssue?.message.contains("3") == true)
 
-        document.changeCommand {
-            $0.columnSpacing = "15"
-            $0.gridAngle = "20 deg"
-        }
+        document.changeCommand { $0.columnSpacing = "15"; $0.gridAngle = "20 deg" }
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         document.applyPreview()
         let repeated = BodyVersion(stock.id, draft.id)
         XCTAssertEqual(document.part.active[stock.id], repeated)
-        document.undo()
-        XCTAssertEqual(document.part.active[stock.id], sourceVersion)
-        document.redo()
-        XCTAssertEqual(document.part.active[stock.id], repeated)
+        document.assertUndoRedoActive(stock.id, before: sourceVersion, after: repeated)
 
         document.editFeature(source.id)
         document.changeCommand { $0.hole?.diameter = "6" }
-        await document.previewAndAssert()
-        document.applyPreview()
+        await document.applyAndWait()
         XCTAssertEqual(document.part.active[stock.id], repeated)
         XCTAssertEqual(try XCTUnwrap(document.part.versions[repeated]).scene.properties.volume,
                        70 * 48 * 8 - 216 * .pi, accuracy: 1e-6)
@@ -283,10 +236,8 @@ final class FeatureRepeatViewportTests: XCTestCase {
                                                         in: reopened.part, geometry: service)
         let original = try XCTUnwrap(sheet.holes.first { $0.id == source.id })
         let copies = try XCTUnwrap(sheet.holes.first { $0.id == draft.id })
-        XCTAssertNil(original.issue)
-        XCTAssertNil(copies.issue)
-        XCTAssertEqual(original.centers.count, 1)
-        XCTAssertEqual(copies.centers.count, 2)
+        XCTAssertNil(original.issue); XCTAssertNil(copies.issue)
+        XCTAssertEqual(original.centers.count, 1); XCTAssertEqual(copies.centers.count, 2)
         XCTAssertTrue(copies.lines.contains("Grid 3×1 · +20°"), "\(copies.lines)")
         for step in [15.0, 30.0] {
             let world = entry.frame.world(center + rotate(Point2(step, 0), by: .pi / 9))
@@ -295,8 +246,7 @@ final class FeatureRepeatViewportTests: XCTestCase {
         XCTAssertTrue(copies.centers.allSatisfy { sheet.visibleEntries[.top]?[$0.id] != nil })
         let pdf = try ShopDrawingPDF.render(sheet)
         let page = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
-        XCTAssertTrue(page.contains("2× Ø6 mm"))
-        XCTAssertTrue(page.contains("1 existing source"))
+        XCTAssertTrue(page.contains("2× Ø6 mm")); XCTAssertTrue(page.contains("1 existing source"))
 
         reopened.editFeature(draft.id)
         XCTAssertEqual(reopened.command?.repeatSource, source.id)
@@ -308,17 +258,8 @@ final class FeatureRepeatViewportTests: XCTestCase {
     }
 
     @MainActor private func pickCircularCenter(in document: SceneDocument, at point: SIMD3<Double>) async throws {
-        document.changeCommand {
-            $0.setRepeatArrangement(.circular)
-            $0.circularSweep = "-180"
-        }
-        let frame = NSRect(x: 0, y: 0, width: 720, height: 420)
-        let viewport = try DrawableViewport(document: document)
-        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = viewport
-        viewport.frame = frame
-        viewport.drawableSize = frame.size
+        document.changeCommand { $0.setRepeatArrangement(.circular); $0.circularSweep = "-180" }
+        let (window, viewport) = try hostViewport(document)
         defer { window.close() }
 
         document.lookAtRepeatSource(animated: false)
@@ -326,18 +267,7 @@ final class FeatureRepeatViewportTests: XCTestCase {
         let source = try XCTUnwrap(document.repeatSourceFrame(for: command))
         document.togglePatternCenterPicking()
         XCTAssertTrue(document.isPickingPatternCenter)
-        viewport.update(increasedContrast: false, light: false)
-        let size = viewport.bounds.size, camera = document.camera
-        let matrix = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
-        let screen = try XCTUnwrap(camera.screenPoint(point, matrix: matrix, size: size))
-        let local = CGPoint(x: screen.x, y: viewport.isFlipped ? screen.y : size.height - screen.y)
-        func event(_ type: NSEvent.EventType) throws -> NSEvent {
-            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: viewport.convert(local, to: nil),
-                                            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
-                                            context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-        }
-        viewport.mouseDown(with: try event(.leftMouseDown))
-        viewport.mouseUp(with: try event(.leftMouseUp))
+        try viewport.clickWorld(point, camera: document.camera, in: window)
         XCTAssertFalse(document.isPickingPatternCenter)
         let parameters = try XCTUnwrap(document.command).featureRepeatParameters(unit: document.unit)
         assertDistance(source.world(parameters.center), point, accuracy: 1e-4)

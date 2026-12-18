@@ -39,8 +39,7 @@ extension SkeletonFrameTests {
         var rail = FrameMember(from:1,to:2,width:10,height:20,wall:2)
         rail.startMiter = 4; rail.endMiter = 3
         let cut = try rail.cut(on:points)
-        XCTAssertEqual(cut.blankMM,100,accuracy:1e-7)
-        XCTAssertEqual(cut.start.angleDegrees,45,accuracy:1e-7)
+        XCTAssertEqual(cut.blankMM,100,accuracy:1e-7); XCTAssertEqual(cut.start.angleDegrees,45,accuracy:1e-7)
         let history = PartHistory(evaluator:PartEvaluator(geometry:geometry))
         let root = try await add(.spatial(.path(path)),inputs:[],to:history)
         let (body,_) = try await addBody(.spatial(.member(rail)),inputs:[.featureSource(root.id)],to:history)
@@ -70,8 +69,7 @@ extension SkeletonFrameTests {
         b.startMiter = 1
         let ops = [FrameOperation(member:a,name:"=SUM(B2)"),FrameOperation(member:b)]
         let preview = try await FrameOperation.apply(ops,source:root.id,in:document,revision:revision,preview:true)
-        XCTAssertEqual(preview.count,2)
-        XCTAssertTrue(FramePiece.csv(preview).contains("'=SUM(B2)"))
+        XCTAssertEqual(preview.count,2); XCTAssertTrue(FramePiece.csv(preview).contains("'=SUM(B2)"))
         XCTAssertTrue(document.part.bodies.isEmpty)
         let rows = try await FrameOperation.apply(ops,source:root.id,in:document,revision:revision,preview:false)
         XCTAssertEqual(document.part.package.manifest.revision,revision+1)
@@ -83,22 +81,8 @@ extension SkeletonFrameTests {
         XCTAssertEqual(changed.map(\.bodyID),rows.map(\.bodyID))
         XCTAssertEqual(changed[0].cut.blankMM,144,accuracy:1e-7)
         if let file = ProcessInfo.processInfo.environment["MACCAD_FRAME_SHOT"] {
-            let item = SpatialEdit(.member(a),sources:[root.id],editing:changed[0].featureID)
-            let view = FrameDesigner(document:document,edit:item,member:a)
-            let host = NSHostingView(rootView:view.environment(\.colorScheme,.dark))
-            let panel = NSPanel(contentRect:NSRect(origin:.zero,size:host.fittingSize),
-                                styleMask:[.titled],backing:.buffered,defer:false)
-            panel.contentView = host
-            panel.appearance = NSAppearance(named:.darkAqua)
-            panel.alphaValue = 0
-            panel.ignoresMouseEvents = true
-            panel.orderBack(nil)
-            defer { panel.orderOut(nil) }
-            try await Task.sleep(for:.milliseconds(350))
-            host.layoutSubtreeIfNeeded()
-            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in:host.bounds))
-            host.cacheDisplay(in:host.bounds,to:bitmap)
-            try XCTUnwrap(bitmap.representation(using:.png,properties:[:])).write(to:URL(fileURLWithPath:file))
+            let item = SpatialEdit(.member(a), sources: [root.id], editing: changed[0].featureID)
+            try await captureHiddenPanel(FrameDesigner(document: document, edit: item, member: a), delay: .milliseconds(350), toPath: file)
         }
         document.undo()
         XCTAssertEqual(try FramePiece.list(document.part).map(\.cut),rows.map(\.cut))
@@ -119,10 +103,8 @@ extension SkeletonFrameTests {
             let rib = Feature(.spatial(.member(m)),inputs:[.featureSource(master.id)],name:"Rib \(n)")
             package.manifest.features.append(rib)
         }
-        let cold = try await history.prepareOpen(package)
-        let rows = try FramePiece.list(cold)
-        XCTAssertEqual(rows.count,8)
-        XCTAssertEqual(rows.map(\.name),cold.package.manifest.bodies.map(\.name))
+        let cold = try await history.prepareOpen(package), rows = try FramePiece.list(cold)
+        XCTAssertEqual(rows.count,8); XCTAssertEqual(rows.map(\.name),cold.package.manifest.bodies.map(\.name))
         for body in cold.bodies { XCTAssertEqual(body.scene.properties.volume,120,accuracy:1e-5) }
     }
 }

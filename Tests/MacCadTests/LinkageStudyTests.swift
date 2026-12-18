@@ -26,20 +26,16 @@ final class LinkageStudyTests: XCTestCase {
         let drive = LinkageStudy(drivers:[.init(constraint:1),.init(constraint:5,ratio:-2)],
                                  steps:16, tracer:.init(body:left.groups[1].bodies[0],point:[20,0,0]))
         let result = try graph.run(drive)
-        XCTAssertNil(result.stop)
-        XCTAssertEqual(result.frames.count,17)
+        XCTAssertNil(result.stop); XCTAssertEqual(result.frames.count,17)
         for frame in result.frames {
-            let theta = frame.degrees * .pi / 180
-            let trace = try XCTUnwrap(frame.trace)
+            let theta = frame.degrees * .pi / 180, trace = try XCTUnwrap(frame.trace)
             XCTAssertLessThan(simd_distance(trace,[20*cos(theta),20*sin(theta),0]),1e-6)
             let pin = frame.poses[3].placement.point([20,0,0])
             XCTAssertLessThan(simd_distance(pin,[20*cos(-2*theta),20*sin(-2*theta),0]),1e-6)
             for j in [0,3] {
-                let a = frame.poses[j].placement.point([20,0,0])
-                let b = frame.poses[j+1].placement.point([80,50,0])
+                let a = frame.poses[j].placement.point([20,0,0]), b = frame.poses[j+1].placement.point([80,50,0])
                 let c = frame.poses[j+2].placement.point([80,50,0])
-                XCTAssertLessThan(simd_distance(b,c),1e-6)
-                XCTAssertGreaterThan(simd_cross(P(100,0,0)-a,b-a).z,0)
+                XCTAssertLessThan(simd_distance(b,c),1e-6); XCTAssertGreaterThan(simd_cross(P(100,0,0)-a,b-a).z,0)
             }
         }
         let at = graph.at(result.frames[4])
@@ -57,8 +53,7 @@ final class LinkageStudyTests: XCTestCase {
         let pair = M(groups:one.groups + two.groups, constraints:one.constraints + two.constraints)
         var drive = LinkageStudy(drivers:[.init(constraint:1), .init(constraint:5)], steps:7)
         let result = try pair.run(drive)
-        XCTAssertNotNil(result.stop)
-        XCTAssertEqual(result.frames.count,2)
+        XCTAssertNotNil(result.stop); XCTAssertEqual(result.frames.count,2)
         drive.drivers[1].constraint = 3
         XCTAssertThrowsError(try pair.run(drive))
         drive.drivers[1].constraint = Int.min
@@ -76,8 +71,7 @@ final class LinkageStudyTests: XCTestCase {
         let result = try graph.run(.init(drivers:[.init(constraint:1)],steps:12))
         XCTAssertNil(result.stop)
         for frame in result.frames {
-            let cross = frame.poses[1].placement.rotation.act([0,0.8,-0.6])
-            let theta = frame.degrees * .pi / 180
+            let cross = frame.poses[1].placement.rotation.act([0,0.8,-0.6]), theta = frame.degrees * .pi / 180
             XCTAssertEqual(simd_dot(cross,[cos(theta),sin(theta),0]),0,accuracy:1e-7)
             XCTAssertEqual(simd_dot(cross,[0,0.6,0.8]),0,accuracy:1e-7)
         }
@@ -90,8 +84,7 @@ final class LinkageStudyTests: XCTestCase {
                                  rpm:60,gravity:[0,-10,0],
                                  loads:[.init(body:id,center:center,massKG:2,inertiaKGMM2:[100,200,200],
                                               forceN:[0,-3,0],point:[50,0,0])])
-        let report = try graph.run(drive)
-        let zero = try XCTUnwrap(report.frames.first?.dynamics)
+        let report = try graph.run(drive), zero = try XCTUnwrap(report.frames.first?.dynamics)
         XCTAssertEqual(zero.torqueNM,2.15,accuracy:1e-7)
         XCTAssertEqual(zero.equivalentInertiaKGM2,0.0202,accuracy:1e-9)
         XCTAssertEqual(zero.kineticJ,0.0202 * 2 * Double.pi * Double.pi,accuracy:1e-7)
@@ -99,8 +92,7 @@ final class LinkageStudyTests: XCTestCase {
         XCTAssertEqual(zero.reactions[0].forceN.x,-0.8 * Double.pi * Double.pi,accuracy:1e-7)
         XCTAssertEqual(zero.reactions[0].forceN.y,23,accuracy:1e-7)
         let top = try XCTUnwrap(report.frames[1].dynamics)
-        XCTAssertEqual(top.torqueNM,0,accuracy:1e-7)
-        XCTAssertEqual(top.potentialJ,2,accuracy:1e-7)
+        XCTAssertEqual(top.torqueNM,0,accuracy:1e-7); XCTAssertEqual(top.potentialJ,2,accuracy:1e-7)
         drive.loads[0].inertiaKGMM2 = [0,0,1]
         XCTAssertThrowsError(try graph.run(drive))
     }
@@ -121,8 +113,7 @@ final class LinkageStudyTests: XCTestCase {
         XCTAssertEqual(d[1].kineticJ, 0.01*pi*pi, accuracy:1e-8)
         XCTAssertEqual(d[1].driverTorquesNM[0], -0.08*pi, accuracy:1e-8)
         XCTAssertEqual(d[1].torqueNM, 0.08*pi*pi, accuracy:1e-8)
-        XCTAssertEqual(d[3].torqueNM, -d[1].torqueNM, accuracy:1e-8)
-        XCTAssertEqual(d[2].torqueNM, 0, accuracy:1e-8)
+        XCTAssertEqual(d[3].torqueNM, -d[1].torqueNM, accuracy:1e-8); XCTAssertEqual(d[2].torqueNM, 0, accuracy:1e-8)
         XCTAssertEqual(d[2].driverTorquesNM[0], 0.16*pi, accuracy:1e-8)
         XCTAssertLessThan(simd_distance(try XCTUnwrap(result.frames[2].trace), [0,-100,0]), 1e-7)
         for i in 4...8 {
@@ -132,11 +123,9 @@ final class LinkageStudyTests: XCTestCase {
     }
 
     func testCamWrapUsesAuthoredPoseAndChecksBetweenFramesInReverse() throws {
-        var driver = LinkageStudy.Driver(constraint:1, ratio:-2,
-                                        cam:.init(startDegrees:315, durationDegrees:180, liftDegrees:60))
+        var driver = LinkageStudy.Driver(constraint:1, ratio:-2, cam:.init(startDegrees:315, durationDegrees:180, liftDegrees:60))
         let decoded = try JSONDecoder().decode(LinkageStudy.Driver.self, from:JSONEncoder().encode(driver))
-        XCTAssertEqual(decoded, driver)
-        XCTAssertEqual(driver.angleDegrees(at:0), 0, accuracy:1e-9)
+        XCTAssertEqual(decoded, driver); XCTAssertEqual(driver.angleDegrees(at:0), 0, accuracy:1e-9)
         XCTAssertEqual(driver.angleDegrees(at:22.5), -15, accuracy:1e-9)
         XCTAssertEqual(driver.angleDegrees(at:-22.5), 45, accuracy:1e-9)
         XCTAssertEqual(driver.angleDegrees(at:180), 0, accuracy:1e-9)
@@ -168,8 +157,7 @@ final class LinkageStudyTests: XCTestCase {
     @MainActor func testSavedStudyAndAppliedPoseReopenOnRealBody() async throws {
         let (history,stock,_) = try await makeStockHistory(thickness:10)
         let drive = LinkageStudy(drivers:[.init(constraint:1)],sweepDegrees:90,steps:2)
-        let graph = M(groups:[.init(name:"Lever",bodies:[stock.id])],
-                      constraints:[hinge(nil,stock.id,.zero)],study:drive)
+        let graph = M(groups:[.init(name:"Lever",bodies:[stock.id])], constraints:[hinge(nil,stock.id,.zero)],study:drive)
         var package = history.current.package
         package.manifest.mechanism = graph.at(try XCTUnwrap(graph.run(drive).frames.last))
         try history.commit(await history.prepare(package))

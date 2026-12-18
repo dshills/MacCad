@@ -8,8 +8,7 @@ import XCTest
 
 final class PartLibraryGeometryTests: XCTestCase {
     @MainActor func testLibraryCaptureAndPlacementPreserveEditableStockInOneUndo() async throws {
-        let service = geometry
-        let source = makeHistory(geometry: service)
+        let service = geometry, source = makeHistory(geometry: service)
         let dimensions = try [length("plate_thickness", "6 mm"), length("other_size", "11 mm")]
         try await setParameters(dimensions, in: source)
         let sketch = try await add(Feature.rectSketch(Point2(1, 2), Point2(13, 9), offset: 2), to: source)
@@ -28,8 +27,7 @@ final class PartLibraryGeometryTests: XCTestCase {
             draft.manifest.bodies[index].appearance = .steel
             draft.manifest.bodies[index].visible = false
         }
-        let original = source.current
-        let originalPose = original.resolvedPlacement(for: moved.version)
+        let original = source.current, originalPose = original.resolvedPlacement(for: moved.version)
         checkPoint(originalPose.translation, equals: SIMD3(45, 17, 11))
 
         let captured = try await source.captureLibraryPart(bodyID: moved.id)
@@ -38,10 +36,8 @@ final class PartLibraryGeometryTests: XCTestCase {
         XCTAssertEqual(captured.assembledBodies.map(\.id), [record.id])
         XCTAssertEqual(captured.package.manifest.displayLengthUnit, .inch)
         XCTAssertEqual(captured.package.manifest.parameters, dimensions)
-        XCTAssertEqual(captured.package.manifest.features.count, 3)
-        XCTAssertEqual(record.name, "Fixture Plate")
-        XCTAssertEqual(record.appearance, .steel)
-        XCTAssertNotEqual(libraryBody.id, moved.id)
+        XCTAssertEqual(captured.package.manifest.features.count, 3); XCTAssertEqual(record.name, "Fixture Plate")
+        XCTAssertEqual(record.appearance, .steel); XCTAssertNotEqual(libraryBody.id, moved.id)
         XCTAssertNotEqual(captured.package.manifest.documentId, original.package.manifest.documentId)
         XCTAssertTrue(Set(captured.package.manifest.features.map(\.id)).isDisjoint(with: original.package.manifest.features.map(\.id)))
         XCTAssertTrue(captured.resolvedPlacement(for: libraryBody.version).matches(originalPose))
@@ -52,8 +48,7 @@ final class PartLibraryGeometryTests: XCTestCase {
         try await NativePackage.save(captured.package, to: url, expecting: .absent)
         let (destination, existing, _) = try await makeStockHistory(size: Point2(4, 5), origin: Point2(-25, 12), thickness: 2, geometry: service)
         try await setParameters([try length("plate_thickness", "3 mm")], in: destination)
-        let before = destination.current
-        let reopened = try await destination.prepareOpen(NativePackage.open(url))
+        let before = destination.current, reopened = try await destination.prepareOpen(NativePackage.open(url))
         let fileInsertion = try await destination.prepareNativeInsertion(reopened, selection: .all)
         let atSavedPosition = try XCTUnwrap(fileInsertion.result.assembledBodies.first { $0.id != existing.id })
         checkBounds(atSavedPosition, against: moved)
@@ -88,10 +83,8 @@ final class PartLibraryGeometryTests: XCTestCase {
     }
 
     @MainActor func testLibraryCapturesOneEmbeddedOccurrenceAndUsesSavedDocumentOrigin() async throws {
-        let service = geometry
-        let source = makeHistory(geometry: service)
-        let shape = try await service.box(width: 4, depth: 3, height: 2)
-        let bakedPosition = SIMD3<Double>(13, -4, 8)
+        let service = geometry, source = makeHistory(geometry: service)
+        let shape = try await service.box(width: 4, depth: 3, height: 2), bakedPosition = SIMD3<Double>(13, -4, 8)
         let embedded = try await service.transform(shape, by: .init(translation: bakedPosition))
         let selected = ImportedPart(bodyId: CADID(), partKey: "Selected", payload: CADID(), rgba: [0.1, 0.3, 0.8, 1])
         let other = ImportedPart(bodyId: CADID(), partKey: "Other", payload: CADID())
@@ -114,8 +107,7 @@ final class PartLibraryGeometryTests: XCTestCase {
         XCTAssertEqual(copy.rgba, selected.rgba)
         checkPoint(copy.scene.properties.minimum, equals: bakedPosition)
 
-        let receiving = makeHistory(geometry: service)
-        let drop = SIMD3<Double>(25, 38, 0)
+        let receiving = makeHistory(geometry: service), drop = SIMD3<Double>(25, 38, 0)
         let placed = try await receiving.prepareNativeInsertion(captured, selection: .body(copy.id), libraryOrigin: drop)
         let body = try XCTUnwrap(placed.result.assembledBodies.first)
         XCTAssertTrue(placed.result.resolvedPlacement(for: body.version).matches(.init(rotation: .init(real: 1, imag: .zero), translation: drop)))
@@ -152,22 +144,19 @@ final class PartLibraryGeometryTests: XCTestCase {
 
         let source = try await openDocument(copyOf: history.current.package, geometry: service)
         defer { source.cancelOperations() }
-        let original = source.part
-        let originalRunner = try XCTUnwrap(original.assembledBody(runner.version))
+        let original = source.part, originalRunner = try XCTUnwrap(original.assembledBody(runner.version))
         let capture = try await source.captureLibraryPart(bodyIDs: [parent.id, runner.id])
         XCTAssertEqual(Array(try XCTUnwrap(capture.thumbnail).prefix(8)), [137, 80, 78, 71, 13, 10, 26, 10])
         XCTAssertEqual(source.part.package.manifest, original.package.manifest)
 
-        let folder = try temporaryFolder()
-        let url = folder.appendingPathComponent("Editable Slider.maccad")
+        let folder = try temporaryFolder(), url = folder.appendingPathComponent("Editable Slider.maccad")
         try await NativePackage.save(capture.package, to: url, expecting: .absent)
         let reopened = try await history.prepareOpen(NativePackage.open(url))
         XCTAssertEqual(reopened.active.count, 2)
         XCTAssertTrue(Set(reopened.active.keys).isDisjoint(with: original.active.keys))
         XCTAssertTrue(reopened.assembly.diagnostics.isEmpty)
         let savedJoint = try XCTUnwrap(reopened.package.manifest.assemblyJoints.first)
-        XCTAssertNotEqual(savedJoint.id, joint.id)
-        XCTAssertEqual(savedJoint.position, joint.position)
+        XCTAssertNotEqual(savedJoint.id, joint.id); XCTAssertEqual(savedJoint.position, joint.position)
         let savedParentVersion = try XCTUnwrap(reopened.active[savedJoint.parent.bodyID])
         let savedRunnerVersion = try XCTUnwrap(reopened.active[savedJoint.child.bodyID])
         let savedParent = try XCTUnwrap(reopened.assembledBody(savedParentVersion))
@@ -192,8 +181,7 @@ final class PartLibraryGeometryTests: XCTestCase {
 
         let preview = try XCTUnwrap(destination.nativeInsertion?.candidate?.result)
         let placedJoint = try XCTUnwrap(preview.package.manifest.assemblyJoints.first)
-        XCTAssertNotEqual(placedJoint.id, savedJoint.id)
-        XCTAssertEqual(placedJoint.position, savedJoint.position)
+        XCTAssertNotEqual(placedJoint.id, savedJoint.id); XCTAssertEqual(placedJoint.position, savedJoint.position)
         XCTAssertTrue(preview.assembly.diagnostics.isEmpty)
         let placedParentVersion = try XCTUnwrap(preview.active[placedJoint.parent.bodyID])
         let placedRunnerVersion = try XCTUnwrap(preview.active[placedJoint.child.bodyID])

@@ -50,8 +50,7 @@ final class FeatureRepeatTests: XCTestCase {
             _ = try await prepare(operation("90 deg"), in: history)
             XCTFail("The third position misses the stock.")
         } catch let failure as GeometryFailure {
-            XCTAssertEqual(failure.fields, [.columns])
-            XCTAssertEqual(failure.inputIndex, 2)
+            XCTAssertEqual(failure.fields, [.columns]); XCTAssertEqual(failure.inputIndex, 2)
         }
         XCTAssertEqual(history.current.active[stock.id], moved.version)
         let repeatFeature = try operation("lean")
@@ -153,8 +152,7 @@ final class FeatureRepeatTests: XCTestCase {
                 _ = try await prepare(invalid, in: history)
                 XCTFail("Overlap or a late missed copy must fail atomically.")
             } catch let failure as GeometryFailure {
-                XCTAssertEqual(failure.fields, [.columns])
-                XCTAssertEqual(failure.inputIndex, spacing == 2 ? 1 : 2)
+                XCTAssertEqual(failure.fields, [.columns]); XCTAssertEqual(failure.inputIndex, spacing == 2 ? 1 : 2)
                 XCTAssertTrue(failure.message.hasPrefix(spacing == 2 ? "Position 2." : "Position 3."))
             }
             XCTAssertEqual(history.current.active[stock.id], secondBody.version)
@@ -168,8 +166,7 @@ final class FeatureRepeatTests: XCTestCase {
         let top = try await repaired.topFace(at: 8, geometry: geometry)
         let firstRowMaterial = try await geometry.contains(SIMD3(25, 10, 8), onPlanarFace: top.key, of: repaired.scene.solid)
         let secondRowMaterial = try await geometry.contains(SIMD3(25, 30, 8), onPlanarFace: top.key, of: repaired.scene.solid)
-        XCTAssertTrue(firstRowMaterial)
-        XCTAssertFalse(secondRowMaterial)
+        XCTAssertTrue(firstRowMaterial); XCTAssertFalse(secondRowMaterial)
         XCTAssertEqual(repaired.scene.properties.volume, 19200 - 128 * .pi, accuracy: 1e-6)
         try history.commit(repair)
         try await edit(history, deletingOrSuppressing: second.id) { package in
@@ -220,8 +217,7 @@ final class FeatureRepeatTests: XCTestCase {
         let key = try await patterned.planarFace(normal: SIMD3(1, 0, 0), offset: 8, geometry: geometry)
         let expectedVoid = try await geometry.contains(SIMD3(8, 20, 8), onPlanarFace: key, of: patterned.scene.solid)
         let oppositeSide = try await geometry.contains(SIMD3(8, 20, 28), onPlanarFace: key, of: patterned.scene.solid)
-        XCTAssertFalse(expectedVoid)
-        XCTAssertTrue(oppositeSide)
+        XCTAssertFalse(expectedVoid); XCTAssertTrue(oppositeSide)
 
         let additive = makeHistory()
         let (plate, _) = try await makeStock(in: additive, thickness: 8)

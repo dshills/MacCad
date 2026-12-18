@@ -16,10 +16,8 @@ final class SketchNavigationGestureTests: XCTestCase {
         XCTAssertNil(fixture.mouse(.leftMouseDragged, x: 250, y: 81))
         XCTAssertNil(fixture.mouse(.leftMouseUp, x: 250, y: 81))
         XCTAssertEqual(fixture.updates, [CGSize(width: 32, height: 10), CGSize(width: 190, height: -11)])
-        XCTAssertEqual(fixture.framing, CGSize(width: 190, height: -11))
-        XCTAssertEqual(fixture.endings, [false])
-        XCTAssertNotNil(fixture.mouse(.leftMouseDragged, x: 275, y: 80))
-        XCTAssertEqual(fixture.updates.count, 2)
+        XCTAssertEqual(fixture.framing, CGSize(width: 190, height: -11)); XCTAssertEqual(fixture.endings, [false])
+        XCTAssertNotNil(fixture.mouse(.leftMouseDragged, x: 275, y: 80)); XCTAssertEqual(fixture.updates.count, 2)
     }
 
     @MainActor func testMiddleDragInterruptsPrimitiveCaptureAndEscapeRestoresFraming() {
@@ -33,16 +31,13 @@ final class SketchNavigationGestureTests: XCTestCase {
         XCTAssertNil(fixture.mouse(.otherMouseDown, button: 2, x: 75, y: 80))
         XCTAssertEqual(fixture.interruptions, 1)
         XCTAssertNil(fixture.mouse(.otherMouseDragged, button: 2, x: 95, y: 90))
-        XCTAssertEqual(fixture.framing, CGSize(width: 20, height: -10))
-        XCTAssertNil(fixture.key(UInt16(kVK_Escape)))
-        XCTAssertEqual(fixture.framing, .zero)
-        XCTAssertEqual(fixture.endings, [true])
+        XCTAssertEqual(fixture.framing, CGSize(width: 20, height: -10)); XCTAssertNil(fixture.key(UInt16(kVK_Escape)))
+        XCTAssertEqual(fixture.framing, .zero); XCTAssertEqual(fixture.endings, [true])
 
         XCTAssertNil(fixture.mouse(.leftMouseUp, x: 70, y: 80))
         XCTAssertNil(fixture.mouse(.otherMouseDragged, button: 2, x: 120, y: 100))
         XCTAssertNil(fixture.mouse(.otherMouseUp, button: 2, x: 120, y: 100))
-        XCTAssertEqual(primitiveEvents, [.leftMouseDown, .leftMouseDragged])
-        XCTAssertEqual(fixture.updates.count, 1)
+        XCTAssertEqual(primitiveEvents, [.leftMouseDown, .leftMouseDragged]); XCTAssertEqual(fixture.updates.count, 1)
 
         XCTAssertNil(fixture.mouse(.leftMouseDown, x: 60, y: 70))
         XCTAssertNil(fixture.mouse(.leftMouseUp, x: 60, y: 70))
@@ -66,8 +61,7 @@ final class SketchNavigationGestureTests: XCTestCase {
 
         beginMoving()
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: fixture.window)
-        XCTAssertEqual(fixture.framing, .zero)
-        XCTAssertNil(fixture.mouse(.otherMouseUp, button: 2, x: 85, y: 80))
+        XCTAssertEqual(fixture.framing, .zero); XCTAssertNil(fixture.mouse(.otherMouseUp, button: 2, x: 85, y: 80))
         XCTAssertEqual(fixture.endings, [true, true])
 
         beginMoving()
@@ -75,10 +69,8 @@ final class SketchNavigationGestureTests: XCTestCase {
         fixture.framing = .zero
         fixture.surface.setPanInvalidation(UUID())
         XCTAssertNil(fixture.mouse(.otherMouseDragged, button: 2, x: 110, y: 100))
-        XCTAssertNil(fixture.mouse(.otherMouseUp, button: 2, x: 110, y: 100))
-        XCTAssertEqual(fixture.framing, .zero)
-        XCTAssertEqual(fixture.updates.count, 3)
-        XCTAssertEqual(fixture.endings, [true, true])
+        XCTAssertNil(fixture.mouse(.otherMouseUp, button: 2, x: 110, y: 100)); XCTAssertEqual(fixture.framing, .zero)
+        XCTAssertEqual(fixture.updates.count, 3); XCTAssertEqual(fixture.endings, [true, true])
 
         beginMoving()
         XCTAssertNil(fixture.mouse(.otherMouseUp, button: 2, x: 85, y: 80))
@@ -106,14 +98,12 @@ final class SketchNavigationGestureTests: XCTestCase {
         fixture.surface.sketchContextMenu = { NSMenu() }
         fixture.surface.presentContextMenu = { _, _ in menus += 1 }
         XCTAssertNil(fixture.mouse(.rightMouseDown, x: 60, y: 70))
-        XCTAssertNil(fixture.mouse(.rightMouseUp, x: 60, y: 70))
-        XCTAssertEqual(menus, 1)
+        XCTAssertNil(fixture.mouse(.rightMouseUp, x: 60, y: 70)); XCTAssertEqual(menus, 1)
 
         XCTAssertNil(fixture.mouse(.rightMouseDown, x: 60, y: 70))
         XCTAssertNil(fixture.mouse(.rightMouseDragged, x: 94, y: 71))
         XCTAssertNil(fixture.mouse(.rightMouseUp, x: 94, y: 71))
-        XCTAssertEqual(fixture.framing, CGSize(width: 34, height: -1))
-        XCTAssertEqual(fixture.endings, [false])
+        XCTAssertEqual(fixture.framing, CGSize(width: 34, height: -1)); XCTAssertEqual(fixture.endings, [false])
         XCTAssertEqual(menus, 1)
     }
 

@@ -7,8 +7,7 @@ import XCTest
 
 final class SketchPlaneHoleDraftTests: XCTestCase {
     @MainActor func testSketchPlaneHoleCapturesExactStockAndKeepsThatScopeThroughReopen() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let near = try await plate("Near Plate", at: SIMD3(0, 0, -8), width: 20, height: 6, in: history, using: service)
         let far = try await plate("Offset Plate", at: SIMD3(6, 0, -14), width: 25, height: 5, in: history, using: service)
         let above = try await plate("Plate Above Layout", at: SIMD3(0, 0, 3), width: 31, height: 4, in: history, using: service)
@@ -31,24 +30,16 @@ final class SketchPlaneHoleDraftTests: XCTestCase {
         XCTAssertEqual(document.command?.sketchHoleTargets, [above])
         try await capture(document)
         XCTAssertEqual(document.command?.sketchHoleTargets, [near, far])
-        XCTAssertEqual(document.command?.target, near)
-        XCTAssertEqual(document.part.package.manifest, before)
+        XCTAssertEqual(document.command?.target, near); XCTAssertEqual(document.part.package.manifest, before)
 
-        await document.changeAndWait {
-            $0.hole?.depthKind = .blind
-            $0.hole?.depth = "8.5 mm"
-        }
+        await document.changeAndWait { $0.hole?.depthKind = .blind; $0.hole?.depth = "8.5 mm" }
         try await capture(document)
         XCTAssertEqual(document.command?.sketchHoleTargets, [near], "The flat cutter ends before the offset plate.")
-        await document.changeAndWait {
-            $0.hole?.usesDrillPoint = true
-            $0.hole?.drillPointAngle = "90°"
-        }
+        await document.changeAndWait { $0.hole?.usesDrillPoint = true; $0.hole?.drillPointAngle = "90°" }
         try await capture(document)
         XCTAssertEqual(document.command?.sketchHoleTargets, [near, far], "The conical tip reaches the offset plate.")
         await document.previewAndAssert()
-        let proof = try XCTUnwrap(document.preview?.result.evaluationID)
-        let removals = document.previewScopedCutRemovals
+        let proof = try XCTUnwrap(document.preview?.result.evaluationID), removals = document.previewScopedCutRemovals
         XCTAssertEqual(removals.map(\.target), [near, far])
         XCTAssertEqual(try XCTUnwrap(removals.first?.removedVolume), 24 * .pi, accuracy: 1e-6)
         XCTAssertEqual(try XCTUnwrap(removals.last?.removedVolume), 2.25 * .pi, accuracy: 1e-6)
@@ -59,17 +50,12 @@ final class SketchPlaneHoleDraftTests: XCTestCase {
         XCTAssertFalse(document.canApplyPreview)
         document.cancelIntersectingProfileTargetCapture()
         await checking.value
-        XCTAssertTrue(document.canApplyPreview)
-        XCTAssertEqual(document.command?.sketchHoleTargets, [near, far])
+        XCTAssertTrue(document.canApplyPreview); XCTAssertEqual(document.command?.sketchHoleTargets, [near, far])
         XCTAssertEqual(document.preview?.result.evaluationID, proof)
 
-        await document.changeAndWait {
-            $0.hole?.depth = "1 mm"
-            $0.hole?.usesDrillPoint = false
-        }
+        await document.changeAndWait { $0.hole?.depth = "1 mm"; $0.hole?.usesDrillPoint = false }
         try await capture(document)
-        XCTAssertNotNil(document.intersectingProfileTargetCaptureFeedback)
-        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertNotNil(document.intersectingProfileTargetCaptureFeedback); XCTAssertFalse(document.canApplyPreview)
         XCTAssertEqual(document.command?.sketchHoleTargets, [near, far])
         XCTAssertEqual(document.preview?.result.evaluationID, proof)
         XCTAssertEqual(document.part.package.manifest, before)
@@ -89,8 +75,7 @@ final class SketchPlaneHoleDraftTests: XCTestCase {
         let record = try XCTUnwrap(reopened.part.package.manifest.features.first { $0.id == feature })
         XCTAssertEqual(record.inputs, [.target(near), .target(far), .profile(layout.id)])
         guard case .hole(let hole) = record.parameters else { return XCTFail("Expected the saved Hole.") }
-        XCTAssertEqual(hole.sketchCenters, centers.map(\.id))
-        XCTAssertEqual(hole.sketchDirection, .reverse)
+        XCTAssertEqual(hole.sketchCenters, centers.map(\.id)); XCTAssertEqual(hole.sketchDirection, .reverse)
         XCTAssertEqual(hole.depth, .blind(8.5))
         reopened.editFeature(feature)
         XCTAssertEqual(reopened.command?.sketchHoleTargets, [near, far])
@@ -98,8 +83,7 @@ final class SketchPlaneHoleDraftTests: XCTestCase {
     }
 
     func testPlaneDrillingRetainsOrderedStockAndNamedPointedBlindDepth() throws {
-        let layout = CADID(), first = bodyVersion(), second = bodyVersion()
-        let centers = [CADID(), CADID()]
+        let layout = CADID(), first = bodyVersion(), second = bodyVersion(), centers = [CADID(), CADID()]
         var draft = makeDraft(layout: layout, centers: centers)
         draft.sketchHoleTargets = [second, first]
         draft.hole?.sketchDirection = .reverse
@@ -112,12 +96,9 @@ final class SketchPlaneHoleDraftTests: XCTestCase {
         guard case .hole(let hole) = feature.parameters else { return XCTFail("Expected a Hole.") }
         XCTAssertEqual(feature.inputs, [.target(second), .target(first), .profile(layout)])
         XCTAssertEqual(feature.holeTargets, [second, first])
-        XCTAssertEqual(draft.holeTargetVersions, [second, first])
-        XCTAssertTrue(feature.isSketchPlaneHole)
-        XCTAssertFalse(draft.isScopedHole)
-        XCTAssertTrue(hole.multipleTargets)
-        XCTAssertEqual(hole.sketchDirection, .reverse)
-        XCTAssertEqual(hole.sketchCenters, centers)
+        XCTAssertEqual(draft.holeTargetVersions, [second, first]); XCTAssertTrue(feature.isSketchPlaneHole)
+        XCTAssertFalse(draft.isScopedHole); XCTAssertTrue(hole.multipleTargets)
+        XCTAssertEqual(hole.sketchDirection, .reverse); XCTAssertEqual(hole.sketchCenters, centers)
         XCTAssertEqual(hole.depth, .blind(12))
         XCTAssertEqual(try XCTUnwrap(hole.drillPointAngle), 118 / 180 * .pi, accuracy: 1e-12)
         XCTAssertEqual(feature.expressions, [.init(field: .blindDepth, formula: depth)])
@@ -139,16 +120,13 @@ final class SketchPlaneHoleDraftTests: XCTestCase {
         XCTAssertEqual(draft.hole?.sketchCenters, [center])
         let feature = try draft.feature(unit: .mm)
         guard case .hole(let hole) = feature.parameters else { return XCTFail("Expected a Hole.") }
-        XCTAssertEqual(feature.inputs, [.target(stock), .profile(layout)])
-        XCTAssertEqual(hole.frame, refreshed)
-        XCTAssertEqual(hole.depth, .throughAll)
-        XCTAssertFalse(hole.multipleTargets)
+        XCTAssertEqual(feature.inputs, [.target(stock), .profile(layout)]); XCTAssertEqual(hole.frame, refreshed)
+        XCTAssertEqual(hole.depth, .throughAll); XCTAssertFalse(hole.multipleTargets)
 
         let replacement = CADID()
         draft.hole?.setSketchPlaneLayout(replacement, frame: SketchFrame(.xz))
         XCTAssertEqual(draft.hole?.support, .profile(replacement))
-        XCTAssertEqual(draft.hole?.layoutFrame, SketchFrame(.xz))
-        XCTAssertEqual(draft.hole?.sketchCenters, [])
+        XCTAssertEqual(draft.hole?.layoutFrame, SketchFrame(.xz)); XCTAssertEqual(draft.hole?.sketchCenters, [])
         let replacementCenter = CADID()
         draft.hole?.sketchCenters = [replacementCenter]
         XCTAssertEqual(try draft.feature(unit: .mm).inputs, [.target(stock), .profile(replacement)])
@@ -188,19 +166,16 @@ final class SketchPlaneHoleDraftTests: XCTestCase {
         reopened.setHolePreset(.init(size: socket.size, kind: .clearance), unit: .inch)
         let unlocked = try reopened.feature(unit: .inch)
         guard case .hole(let editable) = unlocked.parameters else { return XCTFail("Expected an editable seat.") }
-        XCTAssertEqual(editable.entrance, hole.entrance)
-        XCTAssertEqual(editable.diameter, socket.diameter)
+        XCTAssertEqual(editable.entrance, hole.entrance); XCTAssertEqual(editable.diameter, socket.diameter)
         XCTAssertEqual(editable.preset?.kind, .clearance)
         let depth = try XCTUnwrap(ModelNumericInput(.entranceDepth, for: reopened, sketchSpace: .datum, unit: .inch))
         depth.setExact(7, unit: .inch, in: &reopened)
         guard case .hole(let adjusted) = try reopened.feature(unit: .inch).parameters else { return XCTFail("Expected edited Hole.") }
-        XCTAssertEqual(adjusted.seatDepth, 7)
-        XCTAssertEqual(adjusted.preset, editable.preset)
+        XCTAssertEqual(adjusted.seatDepth, 7); XCTAssertEqual(adjusted.preset, editable.preset)
 
         draft.setHolePreset(nil, unit: .mm)
         guard case .hole(let custom) = try draft.feature(unit: .mm).parameters else { return XCTFail("Expected a custom Hole.") }
-        XCTAssertNil(custom.preset)
-        XCTAssertEqual(custom.entrance, hole.entrance)
+        XCTAssertNil(custom.preset); XCTAssertEqual(custom.entrance, hole.entrance)
         XCTAssertEqual(custom.diameter, socket.diameter)
         XCTAssertTrue(try draft.feature(unit: .mm).expressions.isEmpty)
     }
@@ -214,8 +189,7 @@ final class SketchPlaneHoleDraftTests: XCTestCase {
         XCTAssertEqual(linked.entrance, .counterbore(diameter: 7.5, depth: 4))
         draft.setHolePreset(tap, unit: .mm)
         guard case .hole(let pilot) = try draft.feature(unit: .mm).parameters else { return XCTFail("Expected a pilot bore.") }
-        XCTAssertEqual(pilot.entrance, .standard)
-        XCTAssertEqual(pilot.diameter, tap.diameter)
+        XCTAssertEqual(pilot.entrance, .standard); XCTAssertEqual(pilot.diameter, tap.diameter)
         draft.setHolePreset(.init(size: .m4, kind: .clearance), unit: .mm)
         draft.hole?.entrance = .counterbore
         draft.hole?.entranceDepth = "2 mm"
@@ -228,8 +202,7 @@ final class SketchPlaneHoleDraftTests: XCTestCase {
         let layout = CADID(), stock = bodyVersion(), center = CADID()
         let values: [String: ParameterValue] = [
             "seat_size": .init(kind: .length, value: 10),
-            "seat_depth": .init(kind: .length, value: 4),
-            "seat_angle": .init(kind: .angle, value: .pi / 2)
+            "seat_depth": .init(kind: .length, value: 4), "seat_angle": .init(kind: .angle, value: .pi / 2)
         ]
         var draft = makeDraft(layout: layout, centers: [center])
         draft.sketchHoleTargets = [stock]
@@ -242,14 +215,11 @@ final class SketchPlaneHoleDraftTests: XCTestCase {
         draft.hole?.entranceAngle = "seat_angle"
         for entrance in [HoleCommandDraft.Entrance.counterbore, .countersink] {
             draft.hole?.entrance = entrance
-            let recipe = try draft.sketchHoleCaptureFeature(unit: .mm)
-            let feature = try draft.feature(unit: .mm)
-            XCTAssertEqual(recipe.inputs, [.profile(layout)])
-            XCTAssertEqual(recipe.parameters, feature.parameters)
+            let recipe = try draft.sketchHoleCaptureFeature(unit: .mm), feature = try draft.feature(unit: .mm)
+            XCTAssertEqual(recipe.inputs, [.profile(layout)]); XCTAssertEqual(recipe.parameters, feature.parameters)
             XCTAssertEqual(feature.inputs, [.target(stock), .profile(layout)])
             guard case .hole(let hole) = feature.parameters else { return XCTFail("Expected a Hole.") }
-            XCTAssertEqual(hole.depth, .throughAll)
-            XCTAssertEqual(hole.sketchDirection, .reverse)
+            XCTAssertEqual(hole.depth, .throughAll); XCTAssertEqual(hole.sketchDirection, .reverse)
             XCTAssertEqual(try XCTUnwrap(hole.seatDepth), entrance == .counterbore ? 4 : 3, accuracy: 1e-12)
             XCTAssertEqual(feature.expressions.map(\.formula.text), ["seat_size", entrance == .counterbore ? "seat_depth" : "seat_angle"])
             let guide = try XCTUnwrap(draft.holePlacementGuide(unit: .mm, sketchCenters: [Point2(10, 4)]))
@@ -324,8 +294,7 @@ final class SketchPlaneHoleDraftTests: XCTestCase {
         let bodies = try stocks.map { stock in
             try XCTUnwrap(preview.active[stock.bodyId].flatMap { preview.assembledBody($0) })
         }
-        let first = try XCTUnwrap(bodies.first).scene.properties
-        let bounds = bodies.map(\.scene.properties)
+        let first = try XCTUnwrap(bodies.first).scene.properties, bounds = bodies.map(\.scene.properties)
         var camera = document.camera
         camera.angles = Camera.angles(facing: SIMD3(0.65, -1.3, 2.0))
         camera.fit(minimum: bounds.map(\.minimum).reduce(first.minimum, simd_min),
@@ -335,8 +304,7 @@ final class SketchPlaneHoleDraftTests: XCTestCase {
         let background = StudioSettings.clearColor(nil, light: false, increasedContrast: false, forPNG: true)
         let image = try await renderer.captureViewport(width: 1100, height: 680, camera: camera, framing: nil,
                                                        blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1)
-        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
-        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        try writePNG(image, toPath: path)
     }
 
     @MainActor private func capture(_ document: SceneDocument, file: StaticString = #filePath, line: UInt = #line) async throws {

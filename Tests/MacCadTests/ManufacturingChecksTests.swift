@@ -7,8 +7,7 @@ import XCTest
 
 final class ManufacturingChecksTests: XCTestCase {
     func testNestedRingsKeepLatePinChecksWithinInterferenceBudget() async throws {
-        let service = geometry
-        let center = Point2(31, -8)
+        let service = geometry, center = Point2(31, -8)
         func body(_ rings: [(Point2, Double)]) async throws -> EvaluatedBody {
             let profile = SketchDraft(entities: rings.map { SketchEntity(.circle(center: $0.0, radius: $0.1)) })
             let solids = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 5)
@@ -24,19 +23,16 @@ final class ManufacturingChecksTests: XCTestCase {
             rings.append(try await body([(center, r + 1), (center, r)]))
         }
         func inspect(_ offset: Double, gap: Double) async throws -> AssemblyInterference.Report {
-            let pin = try await body([(center + Point2(offset, 0), 1.5)])
-            let parts = rings + [pin]
+            let pin = try await body([(center + Point2(offset, 0), 1.5)]), parts = rings + [pin]
             return try await AssemblyInterference.check(bodies: parts, moving: Set(parts.map(\.id)),
                                                         minimumClearance: gap, using: service)
         }
         let tight = try await inspect(0.25, gap: 0.3)
-        XCTAssertTrue(tight.isComplete)
-        XCTAssertTrue(tight.overlaps.isEmpty)
+        XCTAssertTrue(tight.isComplete); XCTAssertTrue(tight.overlaps.isEmpty)
         XCTAssertEqual(tight.shortfalls.count, 1)
         XCTAssertEqual(try XCTUnwrap(tight.shortfalls.first).distance, 0.25, accuracy: 1e-6)
         let collision = try await inspect(0.75, gap: 0)
-        XCTAssertTrue(collision.isComplete)
-        XCTAssertEqual(collision.overlaps.count, 1)
+        XCTAssertTrue(collision.isComplete); XCTAssertEqual(collision.overlaps.count, 1)
         XCTAssertEqual(collision.overlaps.first?.firstBodyID, rings.first?.id)
     }
 
@@ -50,8 +46,7 @@ final class ManufacturingChecksTests: XCTestCase {
         let (_, first) = try await makeStock(in: history, size: Point2(4, 4), origin: Point2(30, 0), thickness: 4)
         let (_, second) = try await makeStock(in: history, size: Point2(4, 4), origin: Point2(32, 0), thickness: 4)
         let (_, touching) = try await makeStock(in: history, size: Point2(4, 4), origin: Point2(36, 0), thickness: 4)
-        let firstID = try bodyFor(first.id, in: history).id
-        let hiddenID = try bodyFor(second.id, in: history).id
+        let firstID = try bodyFor(first.id, in: history).id, hiddenID = try bodyFor(second.id, in: history).id
         let touchingID = try bodyFor(touching.id, in: history).id
         XCTAssertTrue(try history.setBodyVisibility(false, for: [hiddenID]))
         let base = history.current
@@ -75,8 +70,7 @@ final class ManufacturingChecksTests: XCTestCase {
         let placed = try XCTUnwrap(base.assembledBodies.first { $0.id == stem.id })
         let partial = try ManufacturingChecks.supportFacets(in: placed.scene.mesh, minimumZ: placed.scene.properties.minimum.z,
                                                             overhangNormal: -sin(.pi / 4), budget: 1)
-        XCTAssertEqual(partial.trianglesChecked, 1)
-        XCTAssertFalse(partial.isComplete)
+        XCTAssertEqual(partial.trianglesChecked, 1); XCTAssertFalse(partial.isComplete)
         XCTAssertEqual(history.current.package.manifest, base.package.manifest)
     }
 
@@ -105,13 +99,11 @@ final class ManufacturingChecksTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(diameter.measuredValue), 2.5, accuracy: 1e-12)
         XCTAssertEqual(try XCTUnwrap(reach.measuredValue), 4.8, accuracy: 1e-12)
         let preview = try await history.prepareManufacturingCorrection(in: report, findingID: diameter.id)
-        XCTAssertEqual(preview.findingID, diameter.id)
-        XCTAssertEqual(preview.reportID, report.id)
+        XCTAssertEqual(preview.findingID, diameter.id); XCTAssertEqual(preview.reportID, report.id)
         XCTAssertEqual(history.current.package.manifest, base.package.manifest)
         let candidate = preview.candidate.result
         XCTAssertEqual(candidate.active, base.active)
-        let corrected = try bodyFor(hole.id, in: candidate)
-        let expectedLoss = Double.pi * (2 * 2 - 1.25 * 1.25) * 12
+        let corrected = try bodyFor(hole.id, in: candidate), expectedLoss = Double.pi * (2 * 2 - 1.25 * 1.25) * 12
         XCTAssertEqual(drilled.scene.properties.volume - corrected.scene.properties.volume, expectedLoss, accuracy: 1e-6)
         let correctedFeature = try XCTUnwrap(candidate.package.manifest.features.first { $0.id == hole.id })
         XCTAssertEqual(correctedFeature.expressions.map(\.field), [.blindDepth])
@@ -175,8 +167,7 @@ final class ManufacturingChecksTests: XCTestCase {
         let cleared = try await machining.prepareManufacturingCorrection(in: possible, findingID: expandable.id)
         let feature = try XCTUnwrap(cleared.candidate.result.package.manifest.features.first { $0.id == hole.id })
         guard case .hole(let corrected) = feature.parameters else { return XCTFail("Expected Hole.") }
-        XCTAssertNil(corrected.preset)
-        XCTAssertEqual(corrected.diameter, 4)
+        XCTAssertNil(corrected.preset); XCTAssertEqual(corrected.diameter, 4)
         XCTAssertEqual(corrected.entrance, .counterbore(diameter: 5.5, depth: 2))
     }
 
@@ -186,13 +177,11 @@ final class ManufacturingChecksTests: XCTestCase {
         let slotDraft = try await add(Feature.rectSketch(Point2(8, 8), Point2(14, 11)), to: history)
         let cut = try await add(.extrude(.init(distance: 3, mode: .cut, extent: .throughAll)),
                                 inputs: [.profile(slotDraft.id), .target(stock.version)], to: history)
-        let slotted = try bodyFor(cut.id, in: history)
-        let top = try await slotted.topFace(at: 3, geometry: service)
+        let slotted = try bodyFor(cut.id, in: history), top = try await slotted.topFace(at: 3, geometry: service)
         let hole = try await add(.hole(.init(frame: top.frame, center: local(SIMD3(27, 21, 3), in: top.frame),
                                             diameter: 4, depth: .throughAll)),
                                  inputs: [.target(slotted.version), .face(slotted.version, top.key)], to: history)
-        let axial = history.current
-        let laser = ManufacturingChecks.Settings.defaults(for: .laser)
+        let axial = history.current, laser = ManufacturingChecks.Settings.defaults(for: .laser)
         let verified = try await ManufacturingChecks.evaluate(axial, settings: laser, using: service)
         XCTAssertTrue(verified.isComplete, verified.incompleteReasons.joined(separator: "\n"))
         XCTAssertEqual(Set(verified.laserVerifiedBodyIDs), [stock.id])
@@ -219,8 +208,7 @@ final class ManufacturingChecksTests: XCTestCase {
         let profile = try await add(Feature.rectSketch(Point2(9, 8), Point2(14, 12), on: .xz), to: history)
         let cut = try await add(.extrude(.init(distance: 3, mode: .cut, extent: .throughAll)),
                                 inputs: [.profile(profile.id), .target(sideways.version)], to: history)
-        let trimmed = try bodyFor(cut.id, in: history)
-        let settings = ManufacturingChecks.Settings.defaults(for: .laser)
+        let trimmed = try bodyFor(cut.id, in: history), settings = ManufacturingChecks.Settings.defaults(for: .laser)
         let lateral = try await ManufacturingChecks.evaluate(history.current, settings: settings, using: service)
         XCTAssertTrue(lateral.laserVerifiedBodyIDs.isEmpty)
         _ = try await add(.transform(.init(rotation: SIMD3(-Double.pi / 2, 0, 0), translation: SIMD3(38, 14, 5))),

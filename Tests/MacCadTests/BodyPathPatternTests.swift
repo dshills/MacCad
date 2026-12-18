@@ -42,12 +42,10 @@ final class BodyPathPatternTests: XCTestCase {
             let key = BodyPointPatternParameters.outputKey(source: source.id, center: id)
             return BodyVersion(try XCTUnwrap(row.outputs.first { $0.provenanceKey == key }).bodyId, feature.id)
         }
-        let a = try copy(circle.id), b = try copy(arc.id)
-        let first = try XCTUnwrap(history.current.versions[a])
+        let a = try copy(circle.id), b = try copy(arc.id), first = try XCTUnwrap(history.current.versions[a])
         assertSolid(first.scene.properties, volume: 24, min: SIMD3(20, 0, 2), max: SIMD3(24, 2, 5))
         try await editFeature(feature.id, in: history) { $0.parameters = try pattern([arc.id]) }
-        XCTAssertNil(history.current.active[a.bodyId])
-        XCTAssertEqual(history.current.active[b.bodyId], b)
+        XCTAssertNil(history.current.active[a.bodyId]); XCTAssertEqual(history.current.active[b.bodyId], b)
         try await editFeature(layout.id, in: history) {
             guard case .sketch(var sketch) = $0.parameters else { return XCTFail("Expected the layout.") }
             sketch.entities = [seed, SketchEntity(.point(Point2(16, 4)), id: circle.id), arc]
@@ -55,8 +53,7 @@ final class BodyPathPatternTests: XCTestCase {
         }
         try await editFeature(feature.id, in: history) { $0.parameters = try pattern([arc.id, circle.id]) }
         let part = try await roundTrip(history, named: "Bracket point pattern.maccad")
-        XCTAssertEqual(part.active[source.id], source.version)
-        XCTAssertEqual(part.active[a.bodyId], a)
+        XCTAssertEqual(part.active[source.id], source.version); XCTAssertEqual(part.active[a.bodyId], a)
         XCTAssertEqual(part.active[b.bodyId], b)
         let moved = try XCTUnwrap(part.versions[a]), unchanged = try XCTUnwrap(part.versions[b])
         assertSolid(moved.scene.properties, volume: 24, min: SIMD3(23, 0, -3), max: SIMD3(27, 2, 0))
@@ -82,8 +79,7 @@ final class BodyPathPatternTests: XCTestCase {
         let mixed = PartsList.build(from: history.current)
         XCTAssertEqual(mixed.rows.map(\.quantity), [3])
         let row = try XCTUnwrap(mixed.rows.first)
-        XCTAssertTrue(row.hasMixedDensities)
-        XCTAssertNil(row.unitMassKg)
+        XCTAssertTrue(row.hasMixedDensities); XCTAssertNil(row.unitMassKg)
         XCTAssertEqual(try XCTUnwrap(mixed.totalMassKg), 24 * 4_000e-9, accuracy: 1e-12)
 
         let scale = try await add(.bodyScale(.init(factor: 2)), inputs: [.target(altered.version)], to: history)
@@ -96,8 +92,7 @@ final class BodyPathPatternTests: XCTestCase {
     @MainActor func testPointPatternRemapsDormantCentersOnNativeInsertion() async throws {
         let (history, source, _) = try await makeStockHistory(size: Point2(4, 2), thickness: 3)
         let points = [Point2.zero, Point2(12, 2), Point2(24, 7)].map { SketchEntity(.point($0)) }
-        let layout = try await add(Feature.sketch(SketchDraft(entities: points)), to: history)
-        let ids = points.map(\.id)
+        let layout = try await add(Feature.sketch(SketchDraft(entities: points)), to: history), ids = points.map(\.id)
         let pattern = try await add(.pointPattern(.init(centers: ids)), inputs: [.target(source.version), .profile(layout.id)], to: history)
         try await editFeature(pattern.id, in: history) { $0.parameters = .pointPattern(try .init(centers: Array(ids.prefix(2)))) }
         let destination = makeHistory()
@@ -108,8 +103,7 @@ final class BodyPathPatternTests: XCTestCase {
             return XCTFail("Missing inserted point pattern.")
         }
         let fresh = try XCTUnwrap(destination.current.sketches[sketch]).solution.sketch.entities.map(\.id)
-        XCTAssertTrue(Set(ids).isDisjoint(with: fresh))
-        XCTAssertEqual(parameters.centers, Array(fresh.prefix(2)))
+        XCTAssertTrue(Set(ids).isDisjoint(with: fresh)); XCTAssertEqual(parameters.centers, Array(fresh.prefix(2)))
         XCTAssertEqual(copied.outputs.count, 2)
         let key = BodyPointPatternParameters.outputKey(source: base.bodyId, center: try XCTUnwrap(fresh.last))
         let dormant = try XCTUnwrap(copied.outputs.first { $0.provenanceKey == key })
@@ -154,10 +148,8 @@ final class BodyPathPatternTests: XCTestCase {
         let encoded = try JSONEncoder().encode(parameters)
         XCTAssertEqual(try JSONDecoder().decode(BodyPathPatternParameters.self, from: encoded), parameters)
         var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
-        XCTAssertNil(fields["continuation"])
-        XCTAssertNil(fields["pitch"])
-        XCTAssertNil(fields["endPitch"])
-        XCTAssertNil(parameters.travel)
+        XCTAssertNil(fields["continuation"]); XCTAssertNil(fields["pitch"])
+        XCTAssertNil(fields["endPitch"]); XCTAssertNil(parameters.travel)
         for bad in [[2, 2], NSNull()] as [Any] {
             fields["omittedInstances"] = bad
             let bytes = try JSONSerialization.data(withJSONObject: fields)
@@ -204,8 +196,7 @@ final class BodyPathPatternTests: XCTestCase {
         let copies = history.current.bodies.filter { $0.version.featureId == pattern.id }
         XCTAssertEqual(copies.count, 4)
         for (index, copy) in copies.enumerated() {
-            let bounds = copy.scene.properties
-            let point = (bounds.minimum + bounds.maximum) / 2
+            let bounds = copy.scene.properties, point = (bounds.minimum + bounds.maximum) / 2
             let t = point.x / 12
             XCTAssertEqual(point.y, 6 * t * t, accuracy: 1e-6)
             XCTAssertEqual(length(t), length(1) * Double(3 - index) / 4, accuracy: 1e-6)
@@ -265,8 +256,7 @@ final class BodyPathPatternTests: XCTestCase {
         XCTAssertEqual(history.current.active[source.id], source.version)
         XCTAssertNil(history.current.joinedBodyCopies[pattern.id])
         let reference = try XCTUnwrap(history.current.blockingReference(for: pattern.id))
-        XCTAssertEqual(reference.featureID, sketch.id)
-        XCTAssertEqual(reference.field, .path)
+        XCTAssertEqual(reference.featureID, sketch.id); XCTAssertEqual(reference.field, .path)
     }
 }
 
@@ -306,8 +296,7 @@ extension BodyPathPatternTests {
     }
 
     func testSavedPathRequiresItsExactOrderedEdgesAndIgnoresLaterBranches() throws {
-        let first = SketchEntity(.line(.zero, Point2(4, 0)))
-        let second = SketchEntity(.line(Point2(4, 0), Point2(4, 4)))
+        let first = SketchEntity(.line(.zero, Point2(4, 0))), second = SketchEntity(.line(Point2(4, 0), Point2(4, 4)))
         let third = SketchEntity(.line(Point2(4, 4), Point2(8, 4)))
         let branch = SketchEntity(.line(Point2(4, 0), Point2(5, 0)))
         let draft = SketchDraft(entities: [first, second, third, branch])
@@ -327,10 +316,8 @@ extension BodyPathPatternTests {
     }
 
     @MainActor func testClosedLoopKeepsSeamAndUsesOutgoingCornerTangentsAfterReverseAndSkip() async throws {
-        let a = SketchEntity(.line(.zero, Point2(10, 0)))
-        let b = SketchEntity(.line(Point2(10, 10), Point2(10, 0)))
-        let c = SketchEntity(.line(Point2(10, 10), Point2(0, 10)))
-        let d = SketchEntity(.line(Point2(0, 10), .zero))
+        let a = SketchEntity(.line(.zero, Point2(10, 0))), b = SketchEntity(.line(Point2(10, 10), Point2(10, 0)))
+        let c = SketchEntity(.line(Point2(10, 10), Point2(0, 10))), d = SketchEntity(.line(Point2(0, 10), .zero))
         let draft = SketchDraft(entities: [d, c, b, a])
         let rest = try BodyPathPatternParameters.connectedContinuation(in: draft, startingAt: a.id)
         XCTAssertEqual(rest, [b.id, c.id, d.id])
@@ -354,8 +341,7 @@ extension BodyPathPatternTests {
 
 extension BodyPathPatternTests {
     func testFixedPitchChecksFullTravelEvenWhenTheLastStationIsOmitted() throws {
-        let edge = SketchEntity(.line(.zero, Point2(0.3, 0)))
-        let draft = SketchDraft(entities: [edge])
+        let edge = SketchEntity(.line(.zero, Point2(0.3, 0))), draft = SketchDraft(entities: [edge])
         func pattern(_ pitch: Double?) throws -> BodyPathPatternParameters {
             try BodyPathPatternParameters(entity: edge.id, count: 4, reverse: true, omittedInstances: [4], pitch: pitch)
         }
@@ -420,9 +406,7 @@ extension BodyPathPatternTests {
         try await append([sketch, pattern], to: history)
         let corner = try bodyFor(pattern.id, in: history)
         assertSolid(corner.scene.properties, volume: 8, min: SIMD3(6, 0, 0), max: SIMD3(8, 4, 1))
-        try await editFeature(pattern.id, in: history, checkDownstream: true) {
-            $0.parameters = .pathPattern(try layout(4))
-        }
+        try await editFeature(pattern.id, in: history, checkDownstream: true) { $0.parameters = .pathPattern(try layout(4)) }
         let replay = try await roundTrip(history, named: "Fixed pitch elbow.maccad")
         let copies = replay.bodies.filter { $0.version.featureId == pattern.id }
         guard copies.count == 2 else { return XCTFail("Expected two active copies after extending the pattern.") }
@@ -434,13 +418,11 @@ extension BodyPathPatternTests {
 
 extension BodyPathPatternTests {
     func testVariablePitchValidatesIntervalsFormulasAndSkippedTravel() throws {
-        let edge = SketchEntity(.line(.zero, Point2(20, 0)))
-        let draft = SketchDraft(entities: [edge])
+        let edge = SketchEntity(.line(.zero, Point2(20, 0))), draft = SketchDraft(entities: [edge])
         func layout(_ end: Double, first: Double? = 2, count: Int = 5) throws -> BodyPathPatternParameters {
             try .init(entity: edge.id, count: count, omittedInstances: [5], pitch: first, endPitch: end)
         }
-        XCTAssertThrowsError(try layout(8, first: nil))
-        XCTAssertThrowsError(try layout(8, count: 2))
+        XCTAssertThrowsError(try layout(8, first: nil)); XCTAssertThrowsError(try layout(8, count: 2))
         XCTAssertThrowsError(try layout(.greatestFiniteMagnitude))
         for pitch in [Double.nan, .infinity, -.infinity, -1, 0, 0.001.nextDown] {
             XCTAssertThrowsError(try layout(pitch)) { error in
@@ -448,8 +430,7 @@ extension BodyPathPatternTests {
             }
         }
         let layoutAtLimit = try layout(8)
-        XCTAssertEqual(layoutAtLimit.travel, 20)
-        XCTAssertEqual(try layoutAtLimit.spacing(in: draft), 2)
+        XCTAssertEqual(layoutAtLimit.travel, 20); XCTAssertEqual(try layoutAtLimit.spacing(in: draft), 2)
         XCTAssertEqual(try layoutAtLimit.stationPoints(in: draft).map(\.x), [0, 2, 6, 12, 20])
         XCTAssertThrowsError(try layout(8.001).stationPoints(in: draft)) { error in
             XCTAssertEqual((error as? ModelInputError)?.fields, [.pathDistance, .pathEndPitch, .instances])
@@ -486,8 +467,7 @@ extension BodyPathPatternTests {
     }
 
     @MainActor func testVariablePitchReversesConnectedPathAndPreservesCopyIDsAfterFormulaEdits() async throws {
-        let a = SketchEntity(.line(.zero, Point2(8, 0)))
-        let b = SketchEntity(.line(Point2(8, 12), Point2(8, 0)))
+        let a = SketchEntity(.line(.zero, Point2(8, 0))), b = SketchEntity(.line(Point2(8, 12), Point2(8, 0)))
         let sketch = Feature.sketch(SketchDraft(entities: [a, b]))
         let layout = try BodyPathPatternParameters(entity: a.id, count: 5, reverse: true, keepOrientation: true,
                                                     omittedInstances: [2, 5], continuation: [b.id], pitch: 2, endPitch: 8)

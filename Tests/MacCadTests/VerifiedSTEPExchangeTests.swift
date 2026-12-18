@@ -9,8 +9,7 @@ import XCTest
 
 final class VerifiedSTEPExchangeTests: XCTestCase {
     @MainActor func testPreparedSTEPSelectionSavesVerifiedBodiesWithTheirOriginalNamesColorsAndPoses() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let blank = try await service.box(width: 10, depth: 8, height: 2)
         let rotated = try await service.transform(blank, by: .init(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(100, 25, 3)))
         let bodyName = String(repeating: "⚙🛠", count: 50) + #" \X2\00F6\X0\ O'Rourke"#
@@ -21,43 +20,36 @@ final class VerifiedSTEPExchangeTests: XCTestCase {
         defer { document.cancelOperations() }
         document.setBodyVisibility(false, for: [hidden.bodyId])
         document.chooseExport(.step)
-        let request = try XCTUnwrap(document.exportRequest)
-        let selected = [first.bodyId, hidden.bodyId]
+        let request = try XCTUnwrap(document.exportRequest), selected = [first.bodyId, hidden.bodyId]
         XCTAssertEqual(request.scope.visibleBodies.map(\.id), [first.bodyId, excluded.bodyId])
         let folder = try temporaryFolder(), output = folder.appendingPathComponent("Reviewed.step")
         let original = Data("existing STEP".utf8)
         try original.write(to: output)
 
         let noProof = job(request, selected: selected)
-        XCTAssertFalse(noProof.hasPreparedSTEP)
-        XCTAssertNil(document.exportSelection(noProof, to: output))
+        XCTAssertFalse(noProof.hasPreparedSTEP); XCTAssertNil(document.exportSelection(noProof, to: output))
         XCTAssertEqual(try Data(contentsOf: output), original)
         let proof = try await document.prepareSTEPExport(request, bodyIDs: selected)
-        XCTAssertEqual(proof.occurrenceCount, 2)
-        XCTAssertGreaterThan(proof.byteCount, 1_000)
+        XCTAssertEqual(proof.occurrenceCount, 2); XCTAssertGreaterThan(proof.byteCount, 1_000)
         XCTAssertFalse(job(request, selected: [first.bodyId], proof: proof).hasPreparedSTEP)
         let archiveProof = try await document.prepareSTEPExport(request, bodyIDs: selected, asZIP: true)
         var archive = job(request, selected: selected, proof: archiveProof)
         XCTAssertFalse(archive.hasPreparedSTEP)
         archive.stepZIP = true
-        XCTAssertTrue(archive.hasPreparedSTEP)
-        XCTAssertEqual(archive.fileExtension, "zip")
+        XCTAssertTrue(archive.hasPreparedSTEP); XCTAssertEqual(archive.fileExtension, "zip")
         XCTAssertTrue(archive.fileName.hasSuffix("-STEP.zip"))
         let zip = folder.appendingPathComponent(archive.fileName)
         await (try XCTUnwrap(document.exportSelection(archive, to: zip))).value
-        XCTAssertNil(document.error)
-        XCTAssertTrue(try Data(contentsOf: zip).starts(with: [0x50, 0x4b, 3, 4]))
+        XCTAssertNil(document.error); XCTAssertTrue(try Data(contentsOf: zip).starts(with: [0x50, 0x4b, 3, 4]))
         document.exportRequest = nil
         let ready = job(request, selected: selected, proof: proof)
         XCTAssertTrue(ready.hasPreparedSTEP)
         let write = try XCTUnwrap(document.exportSelection(ready, to: output))
         await write.value
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.exportedName, output.path)
+        XCTAssertNil(document.error); XCTAssertEqual(document.exportedName, output.path)
         XCTAssertEqual(try Data(contentsOf: output).count, proof.byteCount)
         let result = try await service.importSTEP(output)
-        XCTAssertTrue(result.skipped.isEmpty)
-        XCTAssertEqual(result.solids.map(\.name), [bodyName, bodyName])
+        XCTAssertTrue(result.skipped.isEmpty); XCTAssertEqual(result.solids.map(\.name), [bodyName, bodyName])
         XCTAssertEqual(result.solids.map(\.rgba), [[1, 0, 0, 1], [0, 0, 1, 1]])
         XCTAssertEqual(result.solids.map(\.sourceUnit), ["mm", "mm"])
         let restored = try await service.decodeBRep(try XCTUnwrap(result.solids.last).payload)
@@ -68,13 +60,11 @@ final class VerifiedSTEPExchangeTests: XCTestCase {
 
         let saved = try Data(contentsOf: output)
         document.setBodyVisibility(true, for: [hidden.bodyId])
-        XCTAssertNil(document.exportSelection(ready, to: output))
-        XCTAssertEqual(try Data(contentsOf: output), saved)
+        XCTAssertNil(document.exportSelection(ready, to: output)); XCTAssertEqual(try Data(contentsOf: output), saved)
     }
 
     func testVerifiedSTEPUsesTheFileProductIdentityForACoincidentAndHundredBodySelection() async throws {
-        let service = geometry
-        let solid = try await service.box(width: 3, depth: 4, height: 5)
+        let service = geometry, solid = try await service.box(width: 3, depth: 4, height: 5)
         var items = [GeometryService.ExchangeBody(solid: solid, name: "Plate"),
                      .init(solid: solid, name: "Plate", rgba: [1, 0, 0, 1])]
         for index in 2..<100 {
@@ -88,16 +78,13 @@ final class VerifiedSTEPExchangeTests: XCTestCase {
             let position = index < 2 ? .zero : SIMD3<Double>(Double(index % 10) * 8, Double(index / 10) * 9, 0)
             assertDistance(result.minimum, position, accuracy: 1e-6)
             XCTAssertEqual(result.sourceVolume, 60, accuracy: 1e-8)
-            XCTAssertEqual(result.importedVolume, 60, accuracy: 1e-8)
-            XCTAssertEqual(result.solidCount, 1)
+            XCTAssertEqual(result.importedVolume, 60, accuracy: 1e-8); XCTAssertEqual(result.solidCount, 1)
             XCTAssertEqual(result.proofMode, "native-properties")
         }
-        let folder = try temporaryFolder()
-        let url = folder.appendingPathComponent("Verified 100.step")
+        let folder = try temporaryFolder(), url = folder.appendingPathComponent("Verified 100.step")
         try verified.bytes.write(to: url)
         let reopened = try await service.importSTEP(url)
-        XCTAssertEqual(reopened.solids.count, 100)
-        XCTAssertTrue(reopened.skipped.isEmpty)
+        XCTAssertEqual(reopened.solids.count, 100); XCTAssertTrue(reopened.skipped.isEmpty)
         XCTAssertEqual(reopened.solids.filter { $0.rgba == [1, 0, 0, 1] }.count, 1)
     }
 
@@ -131,8 +118,7 @@ final class VerifiedSTEPExchangeTests: XCTestCase {
     }
 
     @MainActor func testSTEPPackingKeepsComponentsTogetherAndSplitsOnlyOversizedGroups() async throws {
-        let service = geometry
-        let shape = try await service.box(width: 1, depth: 2, height: 3)
+        let service = geometry, shape = try await service.box(width: 1, depth: 2, height: 3)
         let properties = try await service.properties(of: shape)
         func group(_ count: Int) -> [SceneDocument.ExportScope.Body] {
             let id = CADID()
@@ -142,22 +128,18 @@ final class VerifiedSTEPExchangeTests: XCTestCase {
             }
         }
         let limit = GeometryService.maximumVerifiedSTEPExchangeBodies
-        let big = group(limit + 1), medium = group(180), small = group(76)
-        let mixed = big + medium + small
+        let big = group(limit + 1), medium = group(180), small = group(76), mixed = big + medium + small
         let files = STEPSet(mixed).files
         XCTAssertEqual(files.map { $0.bodies.count }, [256, 256, 1])
         XCTAssertEqual(files[1].bodies.map(\.id), (medium + small).map(\.id))
         XCTAssertEqual(files.flatMap { $0.bodies.map(\.id) }.sorted(), mixed.map(\.id).sorted())
         XCTAssertEqual(files.map(\.name), ["Assembly-001.step", "Assembly-002.step", "Assembly-003.step"])
         XCTAssertEqual(STEPSet(group(1000)).files.map { $0.bodies.count }, [256, 256, 256, 232])
-        if let output = ProcessInfo.processInfo.environment["MACCAD_STEP_SHOT"] {
-            try await renderMonarchPanel(path: output)
-        }
+        if let output = ProcessInfo.processInfo.environment["MACCAD_STEP_SHOT"] { try await renderMonarchPanel(path: output) }
     }
 
     @MainActor private func renderMonarchPanel(path: String) async throws {
-        let name = "204 Monarch Toolroom Lathe.maccad"
-        let copy = try temporaryFolder().appendingPathComponent(name)
+        let name = "204 Monarch Toolroom Lathe.maccad", copy = try temporaryFolder().appendingPathComponent(name)
         try FileManager.default.copyItem(at: fixtures.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Examples").appendingPathComponent(name), to: copy)
         let document = try await openDocument(at: copy)
@@ -166,21 +148,7 @@ final class VerifiedSTEPExchangeTests: XCTestCase {
         let request = try XCTUnwrap(document.exportRequest)
         let panel = ExportOptionsView(request: request, inspect: { try await document.inspectExportShells(request, bodyIDs: $0) },
             verifySTEP: { try await document.prepareSTEPExport(request, bodyIDs: $0, asZIP: $1) }, chooseFile: { _ in }, cancel: {})
-        let host = NSHostingView(rootView: panel.environment(\.colorScheme, .dark))
-        let window = NSPanel(contentRect: NSRect(origin: .zero, size: host.fittingSize),
-                             styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = host
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.ignoresMouseEvents = true
-        window.alphaValue = 0
-        window.orderBack(nil)
-        defer { window.orderOut(nil) }
-        try await Task.sleep(for: .milliseconds(300))
-        host.layoutSubtreeIfNeeded()
-        host.displayIfNeeded()
-        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
+        try await captureHiddenPanel(panel, delay: .milliseconds(300), toPath: path)
     }
 
     private func job(_ request: SceneDocument.ExportRequest, selected: [CADID],

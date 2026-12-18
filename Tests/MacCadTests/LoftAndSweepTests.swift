@@ -35,8 +35,7 @@ final class LoftAndSweepTests: XCTestCase {
             assertValid(part, join.id, cap.id)
             XCTAssertEqual(part.active, [stock.id: joined.version])
             XCTAssertEqual(part.package.manifest.features.first { $0.id == join.id }?.inputs, join.inputs)
-            let body = try XCTUnwrap(part.versions[joined.version])
-            let startFraction = 2 / (height - 6)
+            let body = try XCTUnwrap(part.versions[joined.version]), startFraction = 2 / (height - 6)
             func area(_ fraction: Double) -> Double { (12 - 4 * fraction) * (10 - 4 * fraction) }
             let added = (height - 8) * (area(startFraction) + 4 * area((startFraction + 1) / 2) + area(1)) / 6
             XCTAssertEqual(body.scene.properties.volume, 40 * 30 * 8 + added, accuracy: 1e-7)
@@ -178,8 +177,7 @@ final class LoftAndSweepTests: XCTestCase {
         let service = geometry, history = makeHistory(geometry: service), up = SIMD3<Double>(0, 0, 1), angle = Double.pi / 7
         let initial: [(height: Double, width: Double, depth: Double, center: Point2)] = [(0, 30, 16, Point2(-3, 2)),
             (8, 22, 12, Point2(4, -1)),
-            (18, 14, 20, Point2(8, 5)),
-            (30, 12, 10, Point2(1, -6))
+            (18, 14, 20, Point2(8, 5)), (30, 12, 10, Point2(1, -6))
         ]
         let formula = try ParameterFormula("throat_height", unit: .mm)
         let sketches = initial.enumerated().map { index, station in
@@ -271,8 +269,7 @@ final class LoftAndSweepTests: XCTestCase {
         }
         let forward = try await service.loft(sections, id: featureID)
         let backward = try await service.loft(Array(sections.reversed()), id: featureID)
-        let forwardMesh = try await service.mesh(for: forward)
-        let backwardMesh = try await service.mesh(for: backward)
+        let forwardMesh = try await service.mesh(for: forward), backwardMesh = try await service.mesh(for: backward)
         XCTAssertEqual(forwardMesh.planarFaceKeys.count, 30)
         XCTAssertEqual(Set(forwardMesh.faceReferences.values).count, 30)
         XCTAssertEqual(Set(backwardMesh.faceReferences.values), Set(forwardMesh.faceReferences.values))
@@ -306,17 +303,8 @@ final class LoftAndSweepTests: XCTestCase {
         XCTAssertEqual(fineProperties.volume, taperVolume + 384, accuracy: 1e-6)
     }
 
-    private func alignedLoftRectangle(center: Point2, width: Double, depth: Double, angle: Double, edgeIDs: [CADID]) -> SketchDraft {
-        let x = Point2(cos(angle), sin(angle)) * (width / 2), y = Point2(-sin(angle), cos(angle)) * (depth / 2)
-        let corners = [center - x - y, center + x - y, center + x + y, center - x + y]
-        return SketchDraft(entities: corners.indices.map { side in
-            SketchEntity(.line(corners[side], corners[(side + 1) % corners.count]), id: edgeIDs[side])
-        })
-    }
-
     @MainActor func testRectangularGuideRailTapersCurvedWallsAndRetainsHollowSectionOnReversal() async throws {
-        let history = makeHistory()
-        let start = try Feature.rectSketch(Point2(-6, -4), Point2(6, 4), name: "Inlet")
+        let history = makeHistory(), start = try Feature.rectSketch(Point2(-6, -4), Point2(6, 4), name: "Inlet")
         let end = try Feature.rectSketch(Point2(-4, -3), Point2(4, 3), offset: 30, name: "Outlet")
         let spline = SketchEntity(.spline(start: Point2(6, 0), control1: Point2(52.0 / 3, 5),
                                            control2: Point2(50.0 / 3, 25), end: Point2(4, 30)))
@@ -330,10 +318,7 @@ final class LoftAndSweepTests: XCTestCase {
         // Integrate (12 - 4t)(8 - 2t) against dz/dt = 15 + 90t(1 - t).
         assertSolid(original.scene.properties, volume: 2116, volumeAccuracy: 1e-4)
         let outer = Set(original.scene.mesh.faceReferences.values)
-        try await editFeature(loft.id, in: history) {
-            $0.inputs.swapAt(0, 1)
-            $0.parameters = .hollowLoft(wallThickness: 1)
-        }
+        try await editFeature(loft.id, in: history) { $0.inputs.swapAt(0, 1); $0.parameters = .hollowLoft(wallThickness: 1) }
         let reopened = try await roundTrip(history, named: "Curved rectangular duct.maccad")
         let duct = try firstBody(in: reopened)
         XCTAssertEqual(duct.id, original.id)
@@ -341,15 +326,12 @@ final class LoftAndSweepTests: XCTestCase {
         assertSolid(duct.scene.properties, volume: 900, volumeAccuracy: 1e-4)
         let surface = try await geometry.section(of: duct.scene.solid, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
         let cut = try XCTUnwrap(surface)
-        XCTAssertEqual(cut.area, 30, accuracy: 1e-4)
-        XCTAssertEqual(try XCTUnwrap(cut.perimeter), 60, accuracy: 1e-4)
-        XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4)
-        XCTAssertEqual(cut.centroid.y, 0, accuracy: 1e-4)
+        XCTAssertEqual(cut.area, 30, accuracy: 1e-4); XCTAssertEqual(try XCTUnwrap(cut.perimeter), 60, accuracy: 1e-4)
+        XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4); XCTAssertEqual(cut.centroid.y, 0, accuracy: 1e-4)
     }
 
     @MainActor func testRectangularGuideUsesEveryStationForBothWallsOnReversal() async throws {
-        let history = makeHistory()
-        let start = try Feature.rectSketch(Point2(-6, -4), Point2(6, 4), name: "Inlet")
+        let history = makeHistory(), start = try Feature.rectSketch(Point2(-6, -4), Point2(6, 4), name: "Inlet")
         let middle = try Feature.rectSketch(Point2(-5, -6), Point2(15, 6), offset: 15, name: "Bulge")
         let end = try Feature.rectSketch(Point2(-6, -4), Point2(6, 4), offset: 30, name: "Outlet")
         let rail = Feature.sketch(SketchDraft(entities: [
@@ -364,18 +346,14 @@ final class LoftAndSweepTests: XCTestCase {
         // Each half integrates (12 + 8t)(8 + 4t) between consecutive stations.
         assertSolid(solid.scene.properties, volume: 4880, volumeAccuracy: 1e-4)
         let outer = Set(solid.scene.mesh.faceReferences.values)
-        try await editFeature(loft.id, in: history) {
-            $0.inputs.swapAt(0, 2)
-            $0.parameters = .hollowLoft(wallThickness: 1)
-        }
+        try await editFeature(loft.id, in: history) { $0.inputs.swapAt(0, 2); $0.parameters = .hollowLoft(wallThickness: 1) }
         let reopened = try await roundTrip(history, named: "Three rectangular sections.maccad")
         let duct = try firstBody(in: reopened)
         XCTAssertTrue(outer.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
         assertSolid(duct.scene.properties, volume: 1440, volumeAccuracy: 1e-4)
         let section = try await geometry.section(of: duct.scene.solid, origin: SIMD3(0, 0, 7.5), normal: SIMD3(0, 0, 1))
         let cut = try XCTUnwrap(section)
-        XCTAssertEqual(cut.area, 48, accuracy: 1e-4)
-        XCTAssertEqual(cut.centroid.x, 4.75, accuracy: 1e-4)
+        XCTAssertEqual(cut.area, 48, accuracy: 1e-4); XCTAssertEqual(cut.centroid.x, 4.75, accuracy: 1e-4)
     }
 
     func testChainedLoftGuidesJoinAtRimsAndSplitAcrossIntermediateSections() async throws {
@@ -424,8 +402,7 @@ final class LoftAndSweepTests: XCTestCase {
         for shapes in ["cccc", "rccr", "sccs", "rrrr", "ssss", "pppp"] {
             var sections = [(CADID, SketchDraft, SketchFrame)]()
             for (i, shape) in shapes.enumerated() {
-                let r = i == 0 || i == 3 ? 6.0 : 10.0
-                let center = Point2(r - 6, 0)
+                let r = i == 0 || i == 3 ? 6.0 : 10.0, center = Point2(r - 6, 0)
                 var draft = SketchDraft()
                 switch shape {
                 case "r": draft = try .rectangle(Point2(-6, -4), Point2(2*r - 6, 4))
@@ -458,8 +435,7 @@ final class LoftAndSweepTests: XCTestCase {
         let right = SketchEntity(.spline(start: Point2(6, 0), control1: Point2(18, 10), control2: Point2(18, 20), end: Point2(6, 30)))
         let left = SketchEntity(.spline(start: Point2(-6, 30), control1: Point2(-6, 20), control2: Point2(-6, 10), end: Point2(-6, 0)))
         for width in [true, false] {
-            let size = width ? Point2(6, 4) : Point2(4, 6)
-            let inlet = try SketchDraft.rectangle(-size, size)
+            let size = width ? Point2(6, 4) : Point2(4, 6), inlet = try SketchDraft.rectangle(-size, size)
             let outlet = try SketchDraft.rectangle(Point2(-6, -6), Point2(6, 6))
             var sections = [(CADID(), inlet, SketchFrame(.xy)), (CADID(), outlet, SketchFrame(.xy).offsetAlongNormal(by: 30))]
             let rail = (SketchDraft(entities: width ? [right, left] : [left, right]), SketchFrame(width ? .xz : .yz))
@@ -488,13 +464,11 @@ final class LoftAndSweepTests: XCTestCase {
         func guide(_ x: Double, _ u: Double, _ v: Double) -> SketchEntity {
             SketchEntity(.spline(start: Point2(x, 0), control1: Point2(u, 10), control2: Point2(v, 20), end: Point2(x, 30)))
         }
-        let rails = SketchDraft(entities: [guide(6, 18, 18), guide(-6, -6, -6)])
-        let plane = SketchFrame(.xz)
+        let rails = SketchDraft(entities: [guide(6, 18, 18), guide(-6, -6, -6)]), plane = SketchFrame(.xz)
         for order in [sections, Array(sections.reversed())] {
             let duct = try await service.loft(order, id: CADID(), wallThickness: 1, rail: (rails, plane))
             let result = try await service.properties(of: duct)
-            XCTAssertEqual(result.minimum.z, 0)
-            XCTAssertEqual(result.maximum.z, 30)
+            XCTAssertEqual(result.minimum.z, 0); XCTAssertEqual(result.maximum.z, 30)
             for z in [30.0, 29.9] {
                 let tool = try await service.extrude(.circleDraft(radius: 7), frame: SketchFrame(.xy), start: z, distance: 4)
                 let stop = try XCTUnwrap(tool.first?.solid)
@@ -507,8 +481,7 @@ final class LoftAndSweepTests: XCTestCase {
             let cut = try await service.section(of: duct, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
             let slice = try XCTUnwrap(cut)
             XCTAssertEqual(slice.area, 58 - 7 * (4 - Double.pi), accuracy: 1e-4)
-            XCTAssertEqual(slice.centroid.x, 4.5, accuracy: 1e-5)
-            XCTAssertEqual(slice.centroid.y, 0, accuracy: 1e-5)
+            XCTAssertEqual(slice.centroid.x, 4.5, accuracy: 1e-5); XCTAssertEqual(slice.centroid.y, 0, accuracy: 1e-5)
         }
         // Wide at mid-height, but the straight portion goes negative just before the circle.
         let crossing = SketchDraft(entities: [guide(6, 12, 4), guide(-6, -12, -4)])
@@ -528,8 +501,7 @@ final class LoftAndSweepTests: XCTestCase {
             SketchEntity(.spline(start: Point2(x, 0), control1: Point2(u, 10), control2: Point2(u, 20), end: Point2(x, 30)))
         }
         for width in [true, false] {
-            let inlet = try section(width ? 12 : 8, width ? 8 : 12, 2)
-            let outlet = try section(12, 12, 3)
+            let inlet = try section(width ? 12 : 8, width ? 8 : 12, 2), outlet = try section(12, 12, 3)
             let plane = SketchFrame(width ? .xz : .yz)
             let stations = [(CADID(), inlet, SketchFrame(.xy)), (CADID(), outlet, SketchFrame(.xy).offsetAlongNormal(by: 30))]
             let rails = (SketchDraft(entities: [spline(6, 18), spline(-6, -6)]), plane)
@@ -555,8 +527,7 @@ final class LoftAndSweepTests: XCTestCase {
 
     func testRectangularGuideRailRejectsInteriorAndOppositeSideEndpoints() async throws {
         let rectangle = try SketchDraft.rectangle(Point2(-6, -4), Point2(6, 4))
-        let sections = [(CADID(), rectangle, SketchFrame(.xy)),
-                        (CADID(), rectangle, SketchFrame(.xy).offsetAlongNormal(by: 30))]
+        let sections = [(CADID(), rectangle, SketchFrame(.xy)), (CADID(), rectangle, SketchFrame(.xy).offsetAlongNormal(by: 30))]
         let service = geometry
         for (start, end) in [(3.0, 3.0), (6.0, -6.0)] {
             let rail = SketchDraft(entities: [SketchEntity(.spline(start: Point2(start, 0), control1: Point2(12, 10),
@@ -586,12 +557,8 @@ final class LoftAndSweepTests: XCTestCase {
         assertSolid(solid.scene.properties, volume: .pi * 2007.2, volumeAccuracy: 1e-4)
         XCTAssertEqual(solid.scene.properties.maximum.x, 15, accuracy: 1e-4)
         let outer = Set(solid.scene.mesh.faceReferences.values)
-        try await editFeature(loft.id, in: history) {
-            $0.inputs.swapAt(0, 2)
-            $0.parameters = .hollowLoft(wallThickness: 1)
-        }
-        let reopened = try await roundTrip(history, named: "Three rims.maccad")
-        let duct = try firstBody(in: reopened)
+        try await editFeature(loft.id, in: history) { $0.inputs.swapAt(0, 2); $0.parameters = .hollowLoft(wallThickness: 1) }
+        let reopened = try await roundTrip(history, named: "Three rims.maccad"), duct = try firstBody(in: reopened)
         XCTAssertTrue(outer.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
         assertSolid(duct.scene.properties, volume: .pi * 456, volumeAccuracy: 1e-4)
     }
@@ -600,8 +567,7 @@ final class LoftAndSweepTests: XCTestCase {
         let service = geometry
         var sections: [(CADID, SketchDraft, SketchFrame)] = []
         for i in 0..<8 {
-            let x = Double(3 * i * (7 - i))
-            let circle = SketchDraft.circleDraft(Point2(x, 0), radius: 8)
+            let x = Double(3 * i * (7 - i)), circle = SketchDraft.circleDraft(Point2(x, 0), radius: 8)
             sections.append((CADID(), circle, SketchFrame(.xy).offsetAlongNormal(by: Double(i * 12))))
         }
         let rail = SketchDraft(entities: [
@@ -619,8 +585,7 @@ final class LoftAndSweepTests: XCTestCase {
     }
 
     @MainActor func testGuideRailLoftFollowsSplineAndReplaysThroughReversal() async throws {
-        let history = makeHistory()
-        let start = Feature.sketch(.circleDraft(radius: 6))
+        let history = makeHistory(), start = Feature.sketch(.circleDraft(radius: 6))
         let end = Feature.sketch(.circleDraft(radius: 6), offset: 30)
         let path = SketchDraft(entities: [SketchEntity(.spline(start: Point2(6, 0), control1: Point2(18, 10),
                                                                control2: Point2(18, 20), end: Point2(6, 30)))])
@@ -633,20 +598,15 @@ final class LoftAndSweepTests: XCTestCase {
         assertSolid(solid.scene.properties, volume: .pi * 36 * 30, volumeAccuracy: 1e-4)
         XCTAssertEqual(solid.scene.properties.maximum.x, 15, accuracy: 1e-4)
         let outer = Set(solid.scene.mesh.faceReferences.values)
-        try await editFeature(loft.id, in: history) {
-            $0.inputs.swapAt(0, 1)
-            $0.parameters = .hollowLoft(wallThickness: 1)
-        }
-        let reopened = try await roundTrip(history, named: "Guided duct.maccad")
-        let duct = try firstBody(in: reopened)
+        try await editFeature(loft.id, in: history) { $0.inputs.swapAt(0, 1); $0.parameters = .hollowLoft(wallThickness: 1) }
+        let reopened = try await roundTrip(history, named: "Guided duct.maccad"), duct = try firstBody(in: reopened)
         XCTAssertTrue(outer.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
         XCTAssertEqual(duct.scene.properties.maximum.x, 15, accuracy: 1e-4)
         assertSolid(duct.scene.properties, volume: .pi * 11 * 30, volumeAccuracy: 1e-4)
     }
 
     @MainActor func testPairedGuidesVaryRadiusAndRetainRadialThicknessOnReversal() async throws {
-        let history = makeHistory()
-        let start = Feature.sketch(.circleDraft(radius: 6))
+        let history = makeHistory(), start = Feature.sketch(.circleDraft(radius: 6))
         let end = Feature.sketch(.circleDraft(radius: 6), offset: 30)
         let guide = Feature.sketch(SketchDraft(entities: [
             SketchEntity(.spline(start: Point2(6, 0), control1: Point2(18, 10), control2: Point2(18, 20), end: Point2(6, 30))),
@@ -663,12 +623,8 @@ final class LoftAndSweepTests: XCTestCase {
         XCTAssertEqual(solid.scene.properties.minimum.x, -6, accuracy: 1e-4)
         XCTAssertEqual(solid.scene.properties.maximum.x, 15, accuracy: 1e-4)
         XCTAssertEqual(solid.scene.properties.maximum.y, 10.5, accuracy: 1e-4)
-        try await editFeature(loft.id, in: history) {
-            $0.inputs.swapAt(0, 1)
-            $0.parameters = .hollowLoft(wallThickness: 1)
-        }
-        let reopened = try await roundTrip(history, named: "Paired rails.maccad")
-        let duct = try firstBody(in: reopened)
+        try await editFeature(loft.id, in: history) { $0.inputs.swapAt(0, 1); $0.parameters = .hollowLoft(wallThickness: 1) }
+        let reopened = try await roundTrip(history, named: "Paired rails.maccad"), duct = try firstBody(in: reopened)
         XCTAssertEqual(duct.id, solid.id)
         assertSolid(duct.scene.properties, volume: .pi * 17 * 30, volumeAccuracy: 1e-4)
     }
@@ -741,15 +697,11 @@ final class LoftAndSweepTests: XCTestCase {
         command.loftGuide = guide.id
         let loft = try command.feature(unit: .mm)
         try await append(stations + [guide, loft], to: history)
-        let original = try firstBody(in: history)
-        let factor = 5 * tan(Double.pi / 5), cosine = cos(Double.pi / 5)
+        let original = try firstBody(in: history), factor = 5 * tan(Double.pi / 5), cosine = cos(Double.pi / 5)
         assertSolid(original.scene.properties, volume: 1960 * factor * cosine * cosine, volumeAccuracy: 1e-4)
         let outer = Set(original.scene.mesh.faceReferences.values)
         XCTAssertEqual(outer.count, 12)
-        try await editFeature(loft.id, in: history) {
-            $0.inputs.swapAt(0, 2)
-            $0.parameters = .hollowLoft(wallThickness: 1)
-        }
+        try await editFeature(loft.id, in: history) { $0.inputs.swapAt(0, 2); $0.parameters = .hollowLoft(wallThickness: 1) }
         let reopened = try await roundTrip(history, named: "Pentagonal duct.maccad")
         let duct = try firstBody(in: reopened)
         XCTAssertTrue(outer.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
@@ -782,10 +734,7 @@ final class LoftAndSweepTests: XCTestCase {
         assertSolid(original.scene.properties, volume: 2502 * factor * cosine * cosine, volumeAccuracy: 1e-4)
         let outer = Set(original.scene.mesh.faceReferences.values)
         XCTAssertEqual(outer.count, 8)
-        try await editFeature(loft.id, in: history) {
-            $0.inputs.swapAt(0, 1)
-            $0.parameters = .hollowLoft(wallThickness: 1)
-        }
+        try await editFeature(loft.id, in: history) { $0.inputs.swapAt(0, 1); $0.parameters = .hollowLoft(wallThickness: 1) }
         let reopened = try await roundTrip(history, named: "Guided hexagon.maccad")
         let duct = try firstBody(in: reopened)
         XCTAssertTrue(outer.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
@@ -793,16 +742,14 @@ final class LoftAndSweepTests: XCTestCase {
         assertSolid(duct.scene.properties, volume: 30 * midArea, volumeAccuracy: 1e-4)
         let section = try await geometry.section(of: duct.scene.solid, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
         let cut = try XCTUnwrap(section)
-        XCTAssertEqual(cut.area, midArea, accuracy: 1e-4)
-        XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4)
+        XCTAssertEqual(cut.area, midArea, accuracy: 1e-4); XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4)
         XCTAssertEqual(cut.centroid.y, 0, accuracy: 1e-4)
     }
 
     func testPairedPolygonGuidesDriveApothemAcrossOddAndEvenRims() async throws {
         let service = geometry
         for sides in [5, 6] {
-            let angle = Double.pi / Double(sides)
-            let positive = 1 / cos(angle), negative = sides == 5 ? 1 : positive
+            let angle = Double.pi / Double(sides), positive = 1 / cos(angle), negative = sides == 5 ? 1 : positive
             var ring = SketchDraft()
             try ring.positionedRegularPolygon(center: .zero, radius: 6 * positive, sides: sides, orientation: .vertexRight)
             let sections = [(CADID(), ring, SketchFrame(.xy)), (CADID(), ring, SketchFrame(.xy).offsetAlongNormal(by: 30))]
@@ -825,8 +772,7 @@ final class LoftAndSweepTests: XCTestCase {
             assertSolid(hollow, volume: factor * 510, volumeAccuracy: 1e-4)
             let slice = try await service.section(of: tube, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
             let cut = try XCTUnwrap(slice)
-            XCTAssertEqual(cut.area, factor * 20, accuracy: 1e-4)
-            XCTAssertEqual(cut.centroid.x, 3, accuracy: 1e-5)
+            XCTAssertEqual(cut.area, factor * 20, accuracy: 1e-4); XCTAssertEqual(cut.centroid.x, 3, accuracy: 1e-5)
             try await expectGeometryFailure("Accepted a guide off the back rim.") {
                 _ = try await service.loft(sections, id: CADID(), rail: pair(12, negative + 0.1))
             } verify: { failure in XCTAssertEqual(failure.fields, [.path]) }
@@ -864,17 +810,14 @@ final class LoftAndSweepTests: XCTestCase {
         }
         let loft = Feature(.loft, inputs: stations.map { .profile($0.id) })
         try await append(stations + [loft], to: history)
-        let solid = try firstBody(in: history)
-        let factor = 6 * tan(Double.pi / 6) * 10
+        let solid = try firstBody(in: history), factor = 6 * tan(Double.pi / 6) * 10
         let fullVolume = factor * ((144 + 96 + 64) + (64 + 80 + 100)) / 3
         assertSolid(solid.scene.properties, volume: fullVolume, volumeAccuracy: 1e-6)
         let outer = Set(solid.scene.mesh.faceReferences.values)
         XCTAssertEqual(outer.count, 14)
         try await editFeature(loft.id, in: history) { $0.parameters = .hollowLoft(wallThickness: 2) }
-        let duct = try firstBody(in: history)
-        let walls = Set(duct.scene.mesh.faceReferences.values)
-        XCTAssertEqual(walls.count, 26)
-        XCTAssertTrue(outer.isSubset(of: walls))
+        let duct = try firstBody(in: history), walls = Set(duct.scene.mesh.faceReferences.values)
+        XCTAssertEqual(walls.count, 26); XCTAssertTrue(outer.isSubset(of: walls))
         let section = try await geometry.section(of: duct.scene.solid, origin: SIMD3(0, 0, 5), normal: SIMD3(0, 0, 1))
         XCTAssertEqual(try XCTUnwrap(section).area, 6 * tan(Double.pi / 6) * (100 - 64), accuracy: 1e-6)
         try await editFeature(loft.id, in: history) { $0.inputs.reverse() }
@@ -981,6 +924,9 @@ final class LoftAndSweepTests: XCTestCase {
         } verify: { error in XCTAssertEqual(error.fields, [.path]) }
     }
 
+}
+
+final class LoftAndSweepPartBTests: XCTestCase {
     @MainActor func testTrapezoidalLoftKeepsIndependentOffsetsThroughAGuideAndReversal() async throws {
         let history = makeHistory()
         let lower = Feature.sketch(.polygon([Point2(-12, -3), Point2(12, -3), Point2(6, 3), Point2(-6, 3)]))
@@ -997,26 +943,20 @@ final class LoftAndSweepTests: XCTestCase {
         // Areas at the ends and middle are 108, 56 and 80 square mm.
         assertSolid(solid.scene.properties, volume: 2420, volumeAccuracy: 1e-5)
         let outer = Set(solid.scene.mesh.faceReferences.values)
-        try await editFeature(loft.id, in: history) {
-            $0.inputs.swapAt(0, 1)
-            $0.parameters = .hollowLoft(wallThickness: 1)
-        }
-        let reopened = try await roundTrip(history, named: "Trapezoid.maccad")
-        let duct = try firstBody(in: reopened)
+        try await editFeature(loft.id, in: history) { $0.inputs.swapAt(0, 1); $0.parameters = .hollowLoft(wallThickness: 1) }
+        let reopened = try await roundTrip(history, named: "Trapezoid.maccad"), duct = try firstBody(in: reopened)
         XCTAssertTrue(outer.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
         let middle = 32 + 6 * sqrt(2.0)
         assertSolid(duct.scene.properties, volume: 30 * middle, volumeAccuracy: 1e-4)
         let plane = try await geometry.section(of: duct.scene.solid, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
         let cut = try XCTUnwrap(plane)
-        XCTAssertEqual(cut.area, middle, accuracy: 1e-4)
-        XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4)
+        XCTAssertEqual(cut.area, middle, accuracy: 1e-4); XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4)
     }
 
     func testTwistedLoftUsesTheNearestVertexAcrossTheSeamAndNarrowsBetweenRims() async throws {
         let base = SketchFrame(.xy)
         for sides in [3, 4, 5, 8, 16] {
-            let n = Double(sides), pitch = 2 * Double.pi / n
-            let turn = 0.4 * pitch
+            let n = Double(sides), pitch = 2 * Double.pi / n, turn = 0.4 * pitch
             var lower = SketchDraft(), upper = SketchDraft()
             try lower.positionedRegularPolygon(center: .zero, radius: 12, sides: sides, angle: 2 * .pi - turn / 2)
             // Start one whole vertex further round the rim to break any reliance on input order.
@@ -1024,8 +964,7 @@ final class LoftAndSweepTests: XCTestCase {
             let sections = [(CADID(), lower, base), (CADID(), upper, base.offsetAlongNormal(by: 21))]
             let solid = try await geometry.loft(sections, id: CADID())
             // Interpolating the vertex vectors makes squared radius quadratic in height.
-            let factor = n * sin(pitch) / 2
-            let volume = factor * 7 * (144 + 96 * cos(turn) + 64)
+            let factor = n * sin(pitch) / 2, volume = factor * 7 * (144 + 96 * cos(turn) + 64)
             let properties = try await geometry.properties(of: solid)
             assertSolid(properties, volume: volume, volumeAccuracy: 1e-5)
             let slice = try await geometry.section(of: solid, origin: SIMD3(0, 0, 10.5), normal: SIMD3(0, 0, 1))
@@ -1049,8 +988,7 @@ final class LoftAndSweepTests: XCTestCase {
             try await expectGeometryFailure("Accepted an opening crossing a twisted wall.") {
                 _ = try await geometry.loft(pair, id: CADID(), wallThickness: 1)
             } verify: { failure in
-                XCTAssertEqual(failure.fields, [.profile])
-                XCTAssertEqual(failure.inputIndex, 1)
+                XCTAssertEqual(failure.fields, [.profile]); XCTAssertEqual(failure.inputIndex, 1)
             }
         }
     }
@@ -1065,11 +1003,9 @@ final class LoftAndSweepTests: XCTestCase {
         }
         let loft = Feature(.hollowLoft(wallThickness: 2), inputs: sections.map { .profile($0.id) })
         try await append(sections + [loft], to: history)
-        let duct = try firstBody(in: history)
-        let keys = Set(duct.scene.mesh.faceReferences.values)
+        let duct = try firstBody(in: history), keys = Set(duct.scene.mesh.faceReferences.values)
         XCTAssertEqual(keys.count, 50)
-        let rimArea = 6 * tan(Double.pi / 6) * (144 - 100)
-        let volume = rimArea * 48 * (2 + cos(Double.pi / 10)) / 3
+        let rimArea = 6 * tan(Double.pi / 6) * (144 - 100), volume = rimArea * 48 * (2 + cos(Double.pi / 10)) / 3
         assertSolid(duct.scene.properties, volume: volume, volumeAccuracy: 1e-5)
         try await editFeature(loft.id, in: history) { $0.inputs.reverse() }
         let reopened = try await roundTrip(history, named: "Twisted duct.maccad")
@@ -1112,8 +1048,7 @@ final class LoftAndSweepTests: XCTestCase {
                 keys = faces
                 // At t = 1/2, z = 10, x = 4, h = 10.25.
                 let slice = try await service.section(of: solid, origin: SIMD3(0, 0, 10), normal: SIMD3(0, 0, 1))
-                let cut = try XCTUnwrap(slice)
-                let factor = hollow ? 37.0 : 10.25 * 10.25
+                let cut = try XCTUnwrap(slice), factor = hollow ? 37.0 : 10.25 * 10.25
                 XCTAssertEqual(cut.area, factor * (p + m + c) / 4, accuracy: 0.001)
                 XCTAssertEqual(cut.centroid.x, 4, accuracy: 0.0001)
                 XCTAssertEqual(cut.centroid.y, 0, accuracy: 0.0001)
@@ -1136,22 +1071,19 @@ final class LoftAndSweepTests: XCTestCase {
         }
         // Chains join at the second octagon and cross the first circle
         // midway through their upper cubic, with x = −6 fixed throughout.
-        let guide = SketchDraft(entities: [span(-6, -6, 12, 36), span(6, 14, 12, 0),
-                                           span(-6, -6, 0, 12), span(6, 14, 36, 12)])
+        let guide = SketchDraft(entities: [span(-6, -6, 12, 36), span(6, 14, 12, 0), span(-6, -6, 0, 12), span(6, 14, 36, 12)])
         let body = try await service.loft(sections, id: CADID(), wallThickness: 1, rail: (guide, SketchFrame(.xz)))
         let angle = Double.pi / 8, p = 8 * tan(angle), m = 8 * (angle / cos(angle) + sin(angle))
         let midpoint = (p + m + Double.pi) / 4
         for (z, x, area) in [(6.0, 3.0, 17 * p), (18, 2.25, 15.5 * midpoint), (30, 2.25, 15.5 * Double.pi)] {
             let slice = try await service.section(of: body, origin: SIMD3(0, 0, z), normal: SIMD3(0, 0, 1))
             let cut = try XCTUnwrap(slice)
-            XCTAssertEqual(cut.area, area, accuracy: 0.001)
-            XCTAssertEqual(cut.centroid.x, x, accuracy: 0.0001)
+            XCTAssertEqual(cut.area, area, accuracy: 0.001); XCTAssertEqual(cut.centroid.x, x, accuracy: 0.0001)
         }
     }
 
     func testPairedPolygonCircleGuidesRejectMisalignmentAndNarrowThroats() async throws {
-        let service = geometry, plane = SketchFrame(.xy)
-        let rim = SketchDraft.circleDraft(radius: 6)
+        let service = geometry, plane = SketchFrame(.xy), rim = SketchDraft.circleDraft(radius: 6)
         func guide(_ start: Double, _ control: Double, _ end: Double) -> SketchEntity {
             SketchEntity(.spline(start: Point2(start, 0), control1: Point2(control, 10),
                                  control2: Point2(control, 20), end: Point2(end, 30)))
@@ -1184,8 +1116,7 @@ final class LoftAndSweepTests: XCTestCase {
         let rim = SketchDraft.circleDraft(.zero, radius: 12)
         let sections = [(CADID(), hex, plane), (CADID(), rim, plane.offsetAlongNormal(by: 32))]
         // Y = 3 cuts the +X flat three quarters of the way along its chord.
-        let flat = 6 * sqrt(3.0), arc = sqrt(135.0)
-        let frame = SketchFrame(.xz).offsetAlongNormal(by: -3)
+        let flat = 6 * sqrt(3.0), arc = sqrt(135.0), frame = SketchFrame(.xz).offsetAlongNormal(by: -3)
         func guide(_ end: Double) -> SketchDraft {
             SketchDraft(entities: [SketchEntity(.spline(start: Point2(flat, 0), control1: Point2(26, 4),
                                                        control2: Point2(28, 12), end: Point2(end, 32)))])
@@ -1194,8 +1125,7 @@ final class LoftAndSweepTests: XCTestCase {
         let solid = try await service.loft(sections, id: id, rail: rail)
         // Equal circumradii yield linear area in t. Integrating t dz gives
         // 32 minus the average control height, or 20 mm.
-        let p = 216 * sqrt(3.0), c = 144 * Double.pi
-        let volume = 12 * p + 20 * c
+        let p = 216 * sqrt(3.0), c = 144 * Double.pi, volume = 12 * p + 20 * c
         assertSolid(try await service.properties(of: solid), volume: volume, volumeAccuracy: 0.001)
         let reverse = try await service.loft(Array(sections.reversed()), id: id, rail: rail)
         let imported = try await roundTripSTEP(reverse, geometry: service)
@@ -1233,16 +1163,14 @@ final class LoftAndSweepTests: XCTestCase {
     }
 
     func testRegularPolygonToCircleKeepsExactArcsAndProjectedChordSections() async throws {
-        let service = geometry, plane = SketchFrame(.xy)
-        let rim = SketchDraft.circleDraft(Point2(3, -4), radius: 10)
+        let service = geometry, plane = SketchFrame(.xy), rim = SketchDraft.circleDraft(Point2(3, -4), radius: 10)
         for count in [3, 8, 32] {
             let angle = 2 * Double.pi / Double(count)
             let corners = (0..<count).map { index in
                 let bearing = Double(index) * angle + 0.27
                 return Point2(10 * cos(bearing), 10 * sin(bearing))
             }
-            let sections = [(CADID(), SketchDraft.polygon(corners), plane),
-                            (CADID(), rim, plane.offsetAlongNormal(by: 12))]
+            let sections = [(CADID(), SketchDraft.polygon(corners), plane), (CADID(), rim, plane.offsetAlongNormal(by: 12))]
             XCTAssertEqual(GeometryService.polygonCircleLoftSides(sections), count)
             let body = try await service.loft(sections, id: CADID())
             let scene = try await service.scene(for: body)
@@ -1268,8 +1196,7 @@ final class LoftAndSweepTests: XCTestCase {
         let sections = [(CADID(), throat, plane), (CADID(), throat, plane.offsetAlongNormal(by: 6)),
                         (CADID(), mouth, plane.offsetAlongNormal(by: 30))]
         let duct = try await service.loft(sections, id: id, wallThickness: 2)
-        let original = try await service.scene(for: duct)
-        let keys = Set(original.mesh.faceReferences.values)
+        let original = try await service.scene(for: duct), keys = Set(original.mesh.faceReferences.values)
         XCTAssertEqual(keys.count, 26)
         let reverse = try await service.loft(Array(sections.reversed()), id: id, wallThickness: 2)
         let mesh = try await service.mesh(for: reverse)
@@ -1304,8 +1231,7 @@ final class LoftAndSweepTests: XCTestCase {
             try await expectGeometryFailure("Accepted mismatched polygon sections.") {
                 _ = try await service.loft([(CADID(), octagon, lower), (CADID(), invalid, upper)], id: CADID())
             } verify: { failure in
-                XCTAssertEqual(failure.fields, [.profile])
-                XCTAssertEqual(failure.inputIndex, 1)
+                XCTAssertEqual(failure.fields, [.profile]); XCTAssertEqual(failure.inputIndex, 1)
             }
         }
         try await expectGeometryFailure("Accepted a collapsed polygonal opening.") {
@@ -1357,8 +1283,7 @@ final class LoftAndSweepTests: XCTestCase {
             let draft = SketchDraft.circleDraft(station.center, radius: station.radius)
             return (id: CADID(), draft: draft, frame: SketchFrame(.xy).offsetAlongNormal(by: station.height))
         }
-        let id = CADID()
-        let filled = try await service.loft(sections, id: id)
+        let id = CADID(), filled = try await service.loft(sections, id: id)
         let filledMesh = try await service.mesh(for: filled)
         let filledProperties = try await service.properties(of: filled)
         let outerKeys = Set(filledMesh.faceReferences.values)
@@ -1368,13 +1293,11 @@ final class LoftAndSweepTests: XCTestCase {
         let reverse = try await service.loft(Array(sections.reversed()), id: id, wallThickness: 1)
         var forwardKeys: Set<String> = []
         for (index, body) in [forward, reverse].enumerated() {
-            let mesh = try await service.mesh(for: body)
-            let properties = try await service.properties(of: body)
+            let mesh = try await service.mesh(for: body), properties = try await service.properties(of: body)
             assertSolidDistance(properties, volume: 220 * .pi, min: filledProperties.minimum, max: filledProperties.maximum, volumeAccuracy: 1e-6, boundsAccuracy: 1e-8)
             XCTAssertEqual(mesh.planarFaceKeys.count, 2)
             let keys = Set(mesh.faceReferences.values)
-            XCTAssertTrue(outerKeys.isSubset(of: keys))
-            XCTAssertEqual(keys.subtracting(outerKeys).count, 2)
+            XCTAssertTrue(outerKeys.isSubset(of: keys)); XCTAssertEqual(keys.subtracting(outerKeys).count, 2)
             if index == 0 { forwardKeys = keys }
             else { XCTAssertEqual(keys, forwardKeys) }
             for key in filledCaps {
@@ -1387,8 +1310,7 @@ final class LoftAndSweepTests: XCTestCase {
                 assertDistance(centroid, center, accuracy: 1e-8)
                 let coversCenter = try await service.contains(center, onPlanarFace: key, of: body)
                 let coversWall = try await service.contains(center + SIMD3(station.radius - 0.5, 0, 0), onPlanarFace: key, of: body)
-                XCTAssertFalse(coversCenter)
-                XCTAssertTrue(coversWall)
+                XCTAssertFalse(coversCenter); XCTAssertTrue(coversWall)
             }
             XCTAssertEqual(mesh.circularEdges.count, 6)
             for station in stations {
@@ -1418,8 +1340,7 @@ final class LoftAndSweepTests: XCTestCase {
     @MainActor func testHollowRectangularLoftKeepsAValidPreviewAndReplaysNamedThickness() async throws {
         let service = geometry, history = makeHistory(geometry: service), up = SIMD3<Double>(0, 0, 1)
         let stations: [(name: String, center: Point2, height: Double, width: Double, depth: Double)] = [
-            ("Inlet", .zero, 0, 40, 24), ("Shoulder", Point2(6, -3), 20, 26, 18),
-            ("Outlet", Point2(10, 4), 42, 18, 12)
+            ("Inlet", .zero, 0, 40, 24), ("Shoulder", Point2(6, -3), 20, 26, 18), ("Outlet", Point2(10, 4), 42, 18, 12)
         ]
         let sketches = try stations.map { station in
             let half = Point2(station.width / 2, station.depth / 2)
@@ -1445,8 +1366,7 @@ final class LoftAndSweepTests: XCTestCase {
         let hollowPreview = try document.firstPreviewBody()
         XCTAssertEqual(hollowPreview.scene.properties.volume, 6_904, accuracy: 1e-7)
         await document.changeAndWait { $0.amount = "6 mm" }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.amount])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.amount])
         XCTAssertEqual(document.inputIssue?.subshapeKey, sketches[2].id.description)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === hollowPreview.scene.solid)
         XCTAssertTrue(document.part.bodies.isEmpty)
@@ -1467,8 +1387,7 @@ final class LoftAndSweepTests: XCTestCase {
         XCTAssertEqual(document.camera.standardOrientation, .top)
         XCTAssertEqual(document.camera.projection, projection)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === hollowPreview.scene.solid)
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.part.package.manifest, committed)
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.part.package.manifest, committed)
 
         document.hideLoftSectionOutline()
         XCTAssertNil(document.viewportLoftSectionOutline)
@@ -1484,13 +1403,12 @@ final class LoftAndSweepTests: XCTestCase {
         let loft = try XCTUnwrap(document.selectedRecord), original = try document.firstBody()
         XCTAssertTrue(try XCTUnwrap(document.modelDraft(for: loft)).loftHollow)
         XCTAssertEqual(loft.expressions.first?.formula.text, "duct_wall")
-        history.open(try await history.prepareOpen(document.part.package))
+        try await history.reopen(document.part.package)
         let capFrame = try await service.frame(of: top, on: original.scene.solid)
         let witnessDraft = try SketchDraft.rectangle(Point2(17, 6), Point2(18, 7))
         let witness = try await add(.sketch(.init(frame: capFrame, draft: witnessDraft)), inputs: [.face(original.version, top)], to: history)
         let hollowKeys = Set(original.scene.mesh.faceReferences.values)
-        XCTAssertTrue(outerKeys.isSubset(of: hollowKeys))
-        XCTAssertEqual(hollowKeys.subtracting(outerKeys).count, 8)
+        XCTAssertTrue(outerKeys.isSubset(of: hollowKeys)); XCTAssertEqual(hollowKeys.subtracting(outerKeys).count, 8)
         func check(_ part: PartEvaluation, thickness: Double, volume: Double) async throws {
             XCTAssertEqual(part.active, [original.id: original.version])
             assertValid(part, loft.id, witness.id)
@@ -1506,8 +1424,7 @@ final class LoftAndSweepTests: XCTestCase {
                 let coversCenter = try await service.contains(center, onPlanarFace: key, of: body.scene.solid)
                 let coversWall = try await service.contains(center + SIMD3(station.width / 2 - thickness / 2, 0, 0),
                                                             onPlanarFace: key, of: body.scene.solid)
-                XCTAssertFalse(coversCenter)
-                XCTAssertTrue(coversWall)
+                XCTAssertFalse(coversCenter); XCTAssertTrue(coversWall)
             }
             let section = try await service.section(of: body.scene.solid, origin: SIMD3(0, 0, 10), normal: up)
             XCTAssertEqual(try XCTUnwrap(section).area, 2 * thickness * (54 - 2 * thickness), accuracy: 1e-6)
@@ -1538,16 +1455,14 @@ final class LoftAndSweepTests: XCTestCase {
     }
 
     func testPairedSharpToCircleGuidesScaleTheTransitionAndItsOpening() async throws {
-        let service = geometry
-        let k = sqrt(2.0) * (Double.pi / 4 + 0.5)
+        let service = geometry, k = sqrt(2.0) * (Double.pi / 4 + 0.5)
         let rails = SketchDraft(entities: [1.0, -1.0].map { sign in
             SketchEntity(.spline(start: Point2(sign * 12, 0), control1: Point2(6 + sign * 16, 10),
                                 control2: Point2(6 + sign * 14, 20), end: Point2(sign * 6, 30)))
         })
         // Half-span 12 - 6t + 18t(1-t) integrated against each basis term.
         func volume(_ inset: Double) -> Double {
-            let start = (4.4 - inset / 3) * (32 - 4 * inset)
-            let blend = (2.1 - inset / 6) * (28 - 4 * inset) * k
+            let start = (4.4 - inset / 3) * (32 - 4 * inset), blend = (2.1 - inset / 6) * (28 - 4 * inset) * k
             let end = (3.4 - inset / 3) * (6 - inset) * Double.pi
             return 30 * (start + blend + end)
         }
@@ -1562,8 +1477,7 @@ final class LoftAndSweepTests: XCTestCase {
             let duct = try await service.loft(Array(sections.reversed()), id: CADID(), wallThickness: 1, rail: pair)
             assertSolid(try await service.properties(of: duct), volume: volume(0) - volume(1), volumeAccuracy: 1e-4)
             let slice = try await service.section(of: duct, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
-            let cut = try XCTUnwrap(slice)
-            let outside = 13.5 * (32 + 28*k + 6 * Double.pi)
+            let cut = try XCTUnwrap(slice), outside = 13.5 * (32 + 28*k + 6 * Double.pi)
             let inside = 12.5 * (28 + 24*k + 5 * Double.pi)
             XCTAssertEqual(cut.area, (outside - inside) / 4, accuracy: 1e-4)
             XCTAssertEqual(cut.centroid.x, width ? 4.5 : 0, accuracy: 1e-4)
@@ -1576,8 +1490,7 @@ final class LoftAndSweepTests: XCTestCase {
         let rail = SketchDraft(entities: [SketchEntity(.spline(start: Point2(6, 0), control1: Point2(24, 30),
                                                                control2: Point2(24, 60), end: Point2(6, 90)))])
         let circle = SketchDraft.circleDraft(.zero, radius: 6)
-        let rectangle = try SketchDraft.rectangle(Point2(-6, -4), Point2(6, 4))
-        let ends = 36 + 11 * Double.pi
+        let rectangle = try SketchDraft.rectangle(Point2(-6, -4), Point2(6, 4)), ends = 36 + 11 * Double.pi
         let cross = sqrt(2.0) * (Double.pi / 4 + 0.5) * 40
         for roundMiddle in [false, true] {
             let end = roundMiddle ? rectangle : circle
@@ -1615,22 +1528,18 @@ final class LoftAndSweepTests: XCTestCase {
         let id = CADID()
         let forward = try await service.loft(sections, id: id, wallThickness: 1, rail: (rail, SketchFrame(.xz)))
         let reverse = try await service.loft(Array(sections.reversed()), id: id, wallThickness: 1, rail: (rail, SketchFrame(.xz)))
-        let original = try await service.mesh(for: forward)
-        let keys = Set(original.faceReferences.values)
+        let original = try await service.mesh(for: forward), keys = Set(original.faceReferences.values)
         XCTAssertEqual(keys.count, 10)
         // For z'(t) = 15 + 90t(1-t), the two squared weights integrate to 9.5 and the mixed weight to 5.5.
-        let ends = 24.0 * 16 - 22 * 14 + 11 * Double.pi
-        let cross = sqrt(2.0) * (Double.pi / 4 + 0.5) * (6 * 40 - 5 * 36)
+        let ends = 24.0 * 16 - 22 * 14 + 11 * Double.pi, cross = sqrt(2.0) * (Double.pi / 4 + 0.5) * (6 * 40 - 5 * 36)
         for solid in [forward, reverse] {
             assertSolid(try await service.properties(of: solid), volume: 9.5 * ends + 5.5 * cross, volumeAccuracy: 1e-4)
             let mesh = try await service.mesh(for: solid)
-            XCTAssertEqual(Set(mesh.faceReferences.values), keys)
-            XCTAssertEqual(mesh.circularEdges.count, 8)
+            XCTAssertEqual(Set(mesh.faceReferences.values), keys); XCTAssertEqual(mesh.circularEdges.count, 8)
             let slice = try await service.section(of: solid, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
             let cut = try XCTUnwrap(slice)
             XCTAssertEqual(cut.area, (ends + cross) / 4, accuracy: 1e-4)
-            XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4)
-            XCTAssertEqual(cut.centroid.y, 0, accuracy: 1e-4)
+            XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4); XCTAssertEqual(cut.centroid.y, 0, accuracy: 1e-4)
         }
     }
 
@@ -1662,8 +1571,7 @@ final class LoftAndSweepTests: XCTestCase {
             (id: CADID(), draft: SketchDraft.circleDraft(station.center, radius: station.radius),
              frame: frame.offsetAlongNormal(by: station.height))
         }
-        let id = CADID()
-        let forward = try await service.loft(sections, id: id)
+        let id = CADID(), forward = try await service.loft(sections, id: id)
         let reverse = try await service.loft(Array(sections.reversed()), id: id)
         let originalMesh = try await service.mesh(for: forward)
         let originalKeys = Set(originalMesh.faceReferences.values)
@@ -1671,8 +1579,7 @@ final class LoftAndSweepTests: XCTestCase {
         let expectedVolume = mixedLoftSpanVolume(width: 60, depth: 40, radius: 15, height: 18)
             + 18 * Double.pi * (15 * 15 + 15 * 9 + 9 * 9) / 3
         for solid in [forward, reverse] {
-            let properties = try await service.properties(of: solid)
-            let mesh = try await service.mesh(for: solid)
+            let properties = try await service.properties(of: solid), mesh = try await service.mesh(for: solid)
             assertSolid(properties, volume: expectedVolume, volumeAccuracy: 0.002)
             XCTAssertEqual(Set(mesh.faceReferences.values), originalKeys)
             XCTAssertEqual(mesh.planarFaceKeys.count, 2)
@@ -1753,8 +1660,7 @@ final class LoftAndSweepTests: XCTestCase {
         await document.changeAndAssertPreview { $0.amount = "duct_wall" }
         let settled = try document.firstPreviewBody()
         await document.changeAndWait { $0.amount = "15 mm" }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.amount])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.amount])
         XCTAssertEqual(document.inputIssue?.subshapeKey, outlet.id.description)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === settled.scene.solid)
         XCTAssertTrue(document.part.bodies.isEmpty)
@@ -1769,7 +1675,7 @@ final class LoftAndSweepTests: XCTestCase {
         XCTAssertEqual(wallKeys, Set(settled.scene.mesh.faceReferences.values))
         XCTAssertEqual(loft.inputs, [.profile(outlet.id), .profile(inlet.id)])
         XCTAssertEqual(loft.expressions.first?.formula.text, "duct_wall")
-        history.open(try await history.prepareOpen(document.part.package))
+        try await history.reopen(document.part.package)
         let capFrame = try await service.frame(of: top, on: original.scene.solid)
         let witness = try await add(.sketch(.init(frame: capFrame, draft: try SketchDraft.rectangle(.zero, Point2(1, 1)))),
                               inputs: [.face(original.version, top)], to: history)
@@ -1790,8 +1696,7 @@ final class LoftAndSweepTests: XCTestCase {
             let inletOpen = try await service.contains(.zero, onPlanarFace: bottom, of: solid)
             let outletOpen = try await service.contains(SIMD3(4, -2, height), onPlanarFace: top, of: solid)
             let outletWall = try await service.contains(SIMD3(4 + radius - wall / 2, -2, height), onPlanarFace: top, of: solid)
-            XCTAssertFalse(inletOpen)
-            XCTAssertFalse(outletOpen)
+            XCTAssertFalse(inletOpen); XCTAssertFalse(outletOpen)
             XCTAssertTrue(outletWall)
         }
         try await check(history.current, radius: 15, height: 36, wall: 2)
@@ -1872,8 +1777,7 @@ final class LoftAndSweepTests: XCTestCase {
             $0.inputs.swapAt(1, 2)
             $0.parameters = .hollowLoft(wallThickness: 2)
         }
-        let reopened = try await roundTrip(history, named: "Shaped airway.maccad")
-        let duct = try firstBody(in: reopened)
+        let reopened = try await roundTrip(history, named: "Shaped airway.maccad"), duct = try firstBody(in: reopened)
         XCTAssertTrue(outer.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
         assertSolid(duct.scene.properties, volume: roundedLoftVolume(stations, wall: 2), volumeAccuracy: 1e-4)
         let section = try await geometry.section(of: duct.scene.solid, origin: SIMD3(0, 0, 60), normal: SIMD3(0, 0, 1))
@@ -1888,8 +1792,7 @@ final class LoftAndSweepTests: XCTestCase {
         let b = RoundedLoftStation(origin: Point2(-6, -6), width: 12, depth: 12, radius: 6, z: 30)
         var draft = SketchDraft()
         try draft.positionedRoundedRectangle(lowerLeft: a.origin, width: a.width, height: a.depth, radius: a.radius)
-        let inlet = Feature.sketch(draft)
-        let outlet = Feature.sketch(.circleDraft(radius: 6), offset: 30)
+        let inlet = Feature.sketch(draft), outlet = Feature.sketch(.circleDraft(radius: 6), offset: 30)
         let spline = SketchEntity(.spline(start: Point2(12, 0), control1: Point2(22, 10),
                                            control2: Point2(20, 20), end: Point2(6, 30)))
         let rail = Feature.sketch(SketchDraft(entities: [spline]), on: .xz)
@@ -1902,10 +1805,7 @@ final class LoftAndSweepTests: XCTestCase {
         assertSolid(solid.scene.properties, volume: roundedLoftVolume([a, b]), volumeAccuracy: 1e-4)
         let exterior = Set(solid.scene.mesh.faceReferences.values)
         XCTAssertEqual(exterior.count, 10)
-        try await editFeature(loft.id, in: history) {
-            $0.inputs.swapAt(0, 1)
-            $0.parameters = .hollowLoft(wallThickness: 1)
-        }
+        try await editFeature(loft.id, in: history) { $0.inputs.swapAt(0, 1); $0.parameters = .hollowLoft(wallThickness: 1) }
         let reopened = try await roundTrip(history, named: "Guided bellmouth.maccad")
         let duct = try firstBody(in: reopened)
         XCTAssertEqual(duct.id, solid.id)
@@ -1917,8 +1817,7 @@ final class LoftAndSweepTests: XCTestCase {
         let section = try await geometry.section(of: duct.scene.solid, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
         let cut = try XCTUnwrap(section)
         XCTAssertEqual(cut.area, a.midpoint(to: b).area(wall: 1), accuracy: 1e-4)
-        XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4)
-        XCTAssertEqual(cut.centroid.y, 0, accuracy: 1e-4)
+        XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4); XCTAssertEqual(cut.centroid.y, 0, accuracy: 1e-4)
     }
 
     @MainActor func testRoundedGuideRailPreservesQuarterCirclesAndHollowWallsAfterReversal() async throws {
@@ -1943,10 +1842,7 @@ final class LoftAndSweepTests: XCTestCase {
         assertSolid(solid.scene.properties, volume: roundedLoftVolume([a, b]), volumeAccuracy: 1e-4)
         let outer = Set(solid.scene.mesh.faceReferences.values)
         XCTAssertEqual(outer.count, 10)
-        try await editFeature(loft.id, in: history) {
-            $0.inputs.swapAt(0, 1)
-            $0.parameters = .hollowLoft(wallThickness: 1)
-        }
+        try await editFeature(loft.id, in: history) { $0.inputs.swapAt(0, 1); $0.parameters = .hollowLoft(wallThickness: 1) }
         let reopened = try await roundTrip(history, named: "Guided rounded duct.maccad")
         let duct = try firstBody(in: reopened)
         assertSolid(duct.scene.properties, volume: roundedLoftVolume([a, b], wall: 1), volumeAccuracy: 1e-4)
@@ -1966,8 +1862,7 @@ final class LoftAndSweepTests: XCTestCase {
         var draft = SketchDraft()
         try draft.positionedRoundedRectangle(lowerLeft: Point2(-13, -7), width: 26, height: 14, radius: 5)
         let sections = [(CADID(), draft, SketchFrame(.xy)), (CADID(), draft, SketchFrame(.xy).offsetAlongNormal(by: 30))]
-        let frame = SketchFrame(.xz).offsetAlongNormal(by: -5)
-        let service = geometry
+        let frame = SketchFrame(.xz).offsetAlongNormal(by: -5), service = geometry
         func spline(_ x: Double) -> SketchDraft {
             SketchDraft(entities: [SketchEntity(.spline(start: Point2(12, 0), control1: Point2(24, 10),
                                                         control2: Point2(24, 20), end: Point2(x, 30)))])
@@ -1990,8 +1885,7 @@ final class LoftAndSweepTests: XCTestCase {
     }
 
     @MainActor func testRoundedLoftKeepsExactRimsAndNamedWallsThroughReversalAndReopen() async throws {
-        let service = geometry, history = makeHistory(geometry: service)
-        let up = SIMD3<Double>(0, 0, 1)
+        let service = geometry, history = makeHistory(geometry: service), up = SIMD3<Double>(0, 0, 1)
         let stations: [RoundedLoftStation] = [.init(origin: Point2(-30, -20), width: 60, depth: 40, radius: 8, z: 0),
             .init(origin: Point2(-18, -16), width: 44, depth: 32, radius: 6, z: 18),
             .init(origin: Point2(-11, -8), width: 32, depth: 24, radius: 5, z: 36)
@@ -2046,8 +1940,7 @@ final class LoftAndSweepTests: XCTestCase {
         XCTAssertEqual(wallKeys.count, 34)
         XCTAssertTrue(Set(filled.scene.mesh.faceReferences.values).isSubset(of: wallKeys))
         await document.changeAndWait { $0.amount = "5 mm" }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.amount])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.amount])
         XCTAssertEqual(document.inputIssue?.subshapeKey, sections[2].id.description)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === acceptedPreview.scene.solid)
         XCTAssertTrue(document.part.bodies.isEmpty)
@@ -2059,7 +1952,7 @@ final class LoftAndSweepTests: XCTestCase {
         let loft = try XCTUnwrap(document.selectedRecord), original = try document.firstBody()
         XCTAssertEqual(loft.inputs, sections.reversed().map { .profile($0.id) })
         XCTAssertEqual(loft.expressions.first?.formula.text, "duct_wall")
-        history.open(try await history.prepareOpen(document.part.package))
+        try await history.reopen(document.part.package)
         let supportedFrame = try await service.frame(of: top, on: original.scene.solid)
         let witness = try await add(.sketch(.init(frame: supportedFrame, draft: try SketchDraft.rectangle(.zero, Point2(1, 1)))),
                               inputs: [.face(original.version, top)], to: history)
@@ -2074,8 +1967,7 @@ final class LoftAndSweepTests: XCTestCase {
             try await checkRims(body, stations: expected, wall: wall)
             let solid = body.scene.solid
             for (key, index, normal) in [(bottom, 0, -up), (top, 2, up)] {
-                let station = expected[index]
-                let plane = try await service.plane(ofFace: key, on: solid)
+                let station = expected[index], plane = try await service.plane(ofFace: key, on: solid)
                 assertDistance(plane.normal, normal, accuracy: 1e-8)
                 let (area, centroid) = try await service.measure(solid, key: key, kind: .area)
                 XCTAssertEqual(area, station.area(wall: wall), accuracy: 1e-6)
@@ -2083,8 +1975,7 @@ final class LoftAndSweepTests: XCTestCase {
                 let coversCenter = try await service.contains(station.center, onPlanarFace: key, of: solid)
                 let coversWall = try await service.contains(station.center + SIMD3((station.width - wall) / 2, 0, 0),
                                                             onPlanarFace: key, of: solid)
-                XCTAssertFalse(coversCenter)
-                XCTAssertTrue(coversWall)
+                XCTAssertFalse(coversCenter); XCTAssertTrue(coversWall)
             }
         }
         try await check(history.current, radius: 5, wall: 2)
@@ -2096,14 +1987,12 @@ final class LoftAndSweepTests: XCTestCase {
         let reopened = try await roundTrip(history, named: "Rounded Transition.maccad")
         try await check(reopened, radius: 7, wall: 3)
         let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == loft.id })
-        XCTAssertEqual(saved.parameters, .hollowLoft(wallThickness: 3))
-        XCTAssertEqual(saved.inputs, loft.inputs)
+        XCTAssertEqual(saved.parameters, .hollowLoft(wallThickness: 3)); XCTAssertEqual(saved.inputs, loft.inputs)
         XCTAssertEqual(saved.expressions.first?.formula.text, "duct_wall")
     }
 
     @MainActor func testRoundToRoundedLoftKeepsExactSectionsAndReplaysAnEditableOpenTransition() async throws {
-        let service = geometry, history = makeHistory(geometry: service)
-        let up = SIMD3<Double>(0, 0, 1)
+        let service = geometry, history = makeHistory(geometry: service), up = SIMD3<Double>(0, 0, 1)
         let defaultStations: [RoundedLoftStation] = [.circle(center: .zero, radius: 12, z: 0),
             .circle(center: Point2(1, 1), radius: 11, z: 8),
             .init(origin: Point2(-15, -15), width: 36, depth: 26, radius: 4, z: 24),
@@ -2184,8 +2073,7 @@ final class LoftAndSweepTests: XCTestCase {
         try await checkGeometry(hollow, stations: defaultStations, wall: 2)
         XCTAssertTrue(Set(solid.scene.mesh.faceReferences.values).isSubset(of: Set(hollow.scene.mesh.faceReferences.values)))
         await document.changeAndWait { $0.amount = "4 mm" }
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.inputIssue?.fields, [.amount])
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.amount])
         XCTAssertEqual(document.inputIssue?.subshapeKey, sections[2].id.description)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === hollow.scene.solid)
         await document.changeAndApply { $0.amount = "duct_wall" }
@@ -2197,7 +2085,7 @@ final class LoftAndSweepTests: XCTestCase {
         let loft = try XCTUnwrap(document.selectedRecord)
         XCTAssertEqual(loft.inputs, sections.reversed().map { .profile($0.id) })
         XCTAssertEqual(loft.expressions.first?.formula.text, "duct_wall")
-        history.open(try await history.prepareOpen(document.part.package))
+        try await history.reopen(document.part.package)
         let reversed = try XCTUnwrap(history.current.versions[original.version])
         let capFrame = try await service.frame(of: outlet, on: reversed.scene.solid)
         let witness = try await add(.sketch(.init(frame: capFrame, draft: try SketchDraft.rectangle(.zero, Point2(1, 1)))),
@@ -2217,8 +2105,7 @@ final class LoftAndSweepTests: XCTestCase {
                 let coversCenter = try await service.contains(station.center, onPlanarFace: key, of: body.scene.solid)
                 let coversWall = try await service.contains(station.center + SIMD3(station.radius - wall / 2, 0, 0),
                                                             onPlanarFace: key, of: body.scene.solid)
-                XCTAssertFalse(coversCenter)
-                XCTAssertTrue(coversWall)
+                XCTAssertFalse(coversCenter); XCTAssertTrue(coversWall)
             }
             return body
         }
@@ -2235,14 +2122,12 @@ final class LoftAndSweepTests: XCTestCase {
         let reopened = try await roundTrip(history, in: scratch, named: "Round to Rounded.maccad")
         let body = try await check(reopened, stations: newStations, wall: 3)
         let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == loft.id })
-        XCTAssertEqual(saved.inputs, loft.inputs)
-        XCTAssertEqual(saved.parameters, .hollowLoft(wallThickness: 3))
+        XCTAssertEqual(saved.inputs, loft.inputs); XCTAssertEqual(saved.parameters, .hollowLoft(wallThickness: 3))
         XCTAssertEqual(saved.expressions, loft.expressions)
         let imported = try await roundTripSTEP(body.scene.solid, in: scratch, named: "Round to Rounded.step", geometry: service)
         let properties = try await service.properties(of: imported)
         assertSolid(properties, volume: roundedLoftVolume(newStations, wall: 3), volumeAccuracy: 0.005)
-        let importedMesh = try await service.mesh(for: imported)
-        let outletCenter = newStations[3].center
+        let importedMesh = try await service.mesh(for: imported), outletCenter = newStations[3].center
         for radius in [11.0, 14.0] {
             let rims = importedMesh.circularEdges.filter {
                 simd_distance(importedMesh.worldPoint($0.center), outletCenter) < 1e-6 && abs($0.radius - radius) < 1e-6
@@ -2261,13 +2146,10 @@ final class LoftAndSweepTests: XCTestCase {
         var draft = SketchDraft()
         try draft.positionedRoundedRectangle(lowerLeft: Point2(-12, -8), width: 24, height: 16, radius: 3)
         let sections = (0..<8).map { index in (id: CADID(), draft: draft, frame: frame.offsetAlongNormal(by: 4 * Double(index))) }
-        let id = CADID()
-        let solid = try await service.loft(sections, id: id)
-        let properties = try await service.properties(of: solid)
-        let mesh = try await service.mesh(for: solid)
+        let id = CADID(), solid = try await service.loft(sections, id: id)
+        let properties = try await service.properties(of: solid), mesh = try await service.mesh(for: solid)
         assertSolid(properties, volume: 28 * (384 - (4 - Double.pi) * 9), volumeAccuracy: 0.001)
-        XCTAssertEqual(Set(mesh.faceReferences.values).count, 58)
-        XCTAssertEqual(mesh.circularEdges.count, 32)
+        XCTAssertEqual(Set(mesh.faceReferences.values).count, 58); XCTAssertEqual(mesh.circularEdges.count, 32)
         let circleIndices: Set = [0, 3, 4, 7]
         var roundAndRounded = sections
         for index in circleIndices { roundAndRounded[index].draft = SketchDraft.circleDraft(.zero, radius: 6) }
@@ -2294,6 +2176,9 @@ final class LoftAndSweepTests: XCTestCase {
         } verify: { failure in XCTAssertEqual(failure.kind, .unsupportedTopology); XCTAssertEqual(failure.fields, [.profile]); XCTAssertEqual(failure.inputIndex, 4) }
     }
 
+}
+
+final class LoftAndSweepPartCTests: XCTestCase {
     @MainActor func testOffsetCircularLoftKeepsExactRimsAndSupportsThroughCenterEditAndExchange() async throws {
         struct Station {
             let center: Point2
@@ -2427,8 +2312,7 @@ final class LoftAndSweepTests: XCTestCase {
         // Opening only the positive-Y half between two planes leaves both cap rims intact.
         let openingStart = 4.0, openingHeight = 6.0, opening = try SketchDraft.rectangle(Point2(-20, 0), Point2(25, 20))
         let tools = try await geometry.extrude(opening, frame: frame, start: openingStart, distance: openingHeight)
-        let tool = try XCTUnwrap(tools.first?.solid)
-        let trimmed = try await geometry.cut(loft, with: [tool])
+        let tool = try XCTUnwrap(tools.first?.solid), trimmed = try await geometry.cut(loft, with: [tool])
         func radius(at z: Double) -> Double { startRadius + (endRadius - startRadius) * z / height }
         func volume(depth: Double, from a: Double, to b: Double) -> Double { .pi * depth * (a * a + a * b + b * b) / 3 }
         let fullVolume = volume(depth: height, from: startRadius, to: endRadius)
@@ -2465,8 +2349,7 @@ final class LoftAndSweepTests: XCTestCase {
         let invalidSections: [(label: String, features: [Feature])] = [("one section", [base]), ("duplicate section", [base, base]),
             ("coincident planes", [base, coincident]),
             ("nonparallel planes", [base, tilted]),
-            ("unsupported triangle section", [base, unsupported]),
-            ("backtracking section order", [base, top, middle])
+            ("unsupported triangle section", [base, unsupported]), ("backtracking section order", [base, top, middle])
         ]
         for test in invalidSections {
             var edit = history.current.package
@@ -2493,8 +2376,7 @@ final class LoftAndSweepTests: XCTestCase {
         let route = try SweepParameters(pathEntityIds: segments.map(\.id))
         try await editFeature(sweep.id, in: history) { $0.parameters = .sweep(route) }
         let elbow = try firstBody(in: history)
-        XCTAssertEqual(elbow.version, cylinder.version)
-        XCTAssertEqual(elbow.scene.properties.solidCount, 1)
+        XCTAssertEqual(elbow.version, cylinder.version); XCTAssertEqual(elbow.scene.properties.solidCount, 1)
         let pathLength = 27 + 10 * Double.pi
         XCTAssertEqual(elbow.scene.properties.volume, circleArea * pathLength, accuracy: 1e-7)
         XCTAssertEqual(Set(elbow.scene.mesh.faceKeys).count, 5)
@@ -2507,8 +2389,7 @@ final class LoftAndSweepTests: XCTestCase {
         let rim = try XCTUnwrap(elbow.scene.mesh.circularEdges.first {
             simd_distance(elbow.scene.mesh.worldPoint($0.center), joint) < 1e-8
         })
-        XCTAssertEqual(rim.radius, 3, accuracy: 1e-8)
-        XCTAssertNotNil(elbow.scene.mesh.edgeReferences[rim.key])
+        XCTAssertEqual(rim.radius, 3, accuracy: 1e-8); XCTAssertNotNil(elbow.scene.mesh.edgeReferences[rim.key])
     }
 
     @MainActor func testPolygonSweepOffsetsEveryFlatThroughABendAndReopens() async throws {
@@ -2552,8 +2433,7 @@ final class LoftAndSweepTests: XCTestCase {
             XCTAssertEqual(filled.volume, 2 * .pi * (20 * 60 - sign * 24), accuracy: 1e-5)
             let duct = try await geometry.sweep(shuffled, frame: frame, path: [route], pathFrame: path,
                                                 parameters: wall, id: CADID())
-            let shell = try await geometry.properties(of: duct)
-            let boreArea = 4 * (10 - 2 * sqrt(13.0) / 3)
+            let shell = try await geometry.properties(of: duct), boreArea = 4 * (10 - 2 * sqrt(13.0) / 3)
             let removed = 2 * Double.pi * (20 * boreArea - sign * 64 / 9)
             XCTAssertEqual(shell.volume, filled.volume - removed, accuracy: 1e-5)
         }
@@ -2566,14 +2446,12 @@ final class LoftAndSweepTests: XCTestCase {
     func testAsymmetricDuctFollowsASplineWithVariableCurvature() async throws {
         let profile = SketchDraft.polygon([Point2(-3, -7), Point2(3, -3), Point2(3, 3), Point2(-3, 7)])
         // The degree-elevated parabola has an analytic length and total turn.
-        let curve = SketchEntity(.spline(start: .zero, control1: Point2(12, 0),
-                                         control2: Point2(24, 4), end: Point2(36, 12)))
+        let curve = SketchEntity(.spline(start: .zero, control1: Point2(12, 0), control2: Point2(24, 4), end: Point2(36, 12)))
         let wall = try SweepParameters(pathEntityIds: [curve.id], wallThickness: 1)
         let duct = try await geometry.sweep(profile.entities, frame: SketchFrame(.yz), path: [curve],
                                             pathFrame: SketchFrame(.xy), parameters: wall, id: CADID())
         let slope = 2.0 / 3.0, length = 18 * (sqrt(1 + slope * slope) + asinh(slope) / slope)
-        let area = 60 - 4 * (10 - 2 * sqrt(13.0) / 3)
-        let expected = area * length + (24 - 64.0 / 9) * atan(slope)
+        let area = 60 - 4 * (10 - 2 * sqrt(13.0) / 3), expected = area * length + (24 - 64.0 / 9) * atan(slope)
         let properties = try await geometry.properties(of: duct)
         XCTAssertEqual(properties.volume, expected, accuracy: 1e-4)
     }
@@ -2677,8 +2555,7 @@ final class LoftAndSweepTests: XCTestCase {
                 let boreClosed = try await service.contains(center, onPlanarFace: key, of: result.scene.solid)
                 let wallExists = try await service.contains(center + SIMD3<Double>(0, 0, 2.9),
                                                             onPlanarFace: key, of: result.scene.solid)
-                XCTAssertFalse(boreClosed)
-                XCTAssertTrue(wallExists)
+                XCTAssertFalse(boreClosed); XCTAssertTrue(wallExists)
             }
             XCTAssertEqual(try XCTUnwrap(part.sketches[witness.id]).frame.origin.y, 35 + tail, accuracy: 1e-8)
             let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == sweep.id })
@@ -2714,8 +2591,7 @@ final class LoftAndSweepTests: XCTestCase {
         let replayed = try await check(reopened, width: 12, wall: 1.5, tail: 8)
         let step = directory.appendingPathComponent("Rectangular Duct.step")
         try await service.writeSTEP([.init(solid: replayed.scene.solid, name: "Rectangular Duct")], to: step)
-        let imported = try await service.readSTEP(step)
-        let exchanged = try await service.scene(for: imported)
+        let imported = try await service.readSTEP(step), exchanged = try await service.scene(for: imported)
         assertSolid(exchanged.properties, volume: replayed.scene.properties.volume, volumeAccuracy: 1e-5)
         let stepSlice = try await service.section(of: imported, origin: bendCenter, normal: bendNormal)
         XCTAssertEqual(try XCTUnwrap(stepSlice).area, 45, accuracy: 1e-6)
@@ -2764,8 +2640,7 @@ final class LoftAndSweepTests: XCTestCase {
                 assertValid(part, sweep.id, capSketch.id)
                 XCTAssertEqual(part.package.manifest.features.first { $0.id == section.id }?.expressions, try capturedTestExpressions(expressions, in: part.package.manifest))
                 let evaluated = try XCTUnwrap(part.sketches[section.id]), solved = evaluated.solution
-                XCTAssertEqual(evaluated.supportFrame.origin, .zero)
-                XCTAssertEqual(solved.status, .fullyConstrained)
+                XCTAssertEqual(evaluated.supportFrame.origin, .zero); XCTAssertEqual(solved.status, .fullyConstrained)
                 XCTAssertEqual(solved.sketch.entities.map(\.id), draft.entities.map(\.id))
                 XCTAssertFalse(solved.sketch.entities.contains { $0.construction && $0.curve.kind == .circle })
                 let anchorReference = try XCTUnwrap(solved.sketch.constraints.first { $0.id == anchor }?.refs.first)
@@ -2831,8 +2706,7 @@ final class LoftAndSweepTests: XCTestCase {
             return
         }
         assertDistance(center, offset, accuracy: 1e-7)
-        XCTAssertEqual(width, 6, accuracy: 1e-7)
-        XCTAssertEqual(height, 10, accuracy: 1e-7)
+        XCTAssertEqual(width, 6, accuracy: 1e-7); XCTAssertEqual(height, 10, accuracy: 1e-7)
         XCTAssertEqual(radius, 2, accuracy: 1e-7)
         let corner = try XCTUnwrap(profile.entities.firstIndex { $0.curve.kind == .arc })
         guard case let .arc(arcCenter, arcRadius, start, sweep) = profile.entities[corner].curve else { return }
@@ -2887,8 +2761,7 @@ final class LoftAndSweepTests: XCTestCase {
                 assertDistance(centroid, center, accuracy: 1e-7)
                 let centerIsMaterial = try await service.contains(center, onPlanarFace: key, of: solid)
                 let wallIsMaterial = try await service.contains(center + SIMD3<Double>(0, 0, 2.9), onPlanarFace: key, of: solid)
-                XCTAssertEqual(centerIsMaterial, wall == nil)
-                XCTAssertTrue(wallIsMaterial)
+                XCTAssertEqual(centerIsMaterial, wall == nil); XCTAssertTrue(wallIsMaterial)
                 let rims = mesh.circularEdges.filter {
                     abs(simd_dot(mesh.worldPoint($0.center) - center, normal)) < 1e-7 && abs(simd_dot($0.normal, normal)) > 1 - 1e-7
                 }.sorted { $0.radius < $1.radius }
@@ -2919,10 +2792,8 @@ final class LoftAndSweepTests: XCTestCase {
             let solved = try XCTUnwrap(part.sketches[section.id]?.solution)
             XCTAssertEqual(solved.degreesOfFreedom, 0)
             if case let .roundedRectangle(center, width, height, solvedRadius)? = SweepParameters.sectionProfile(in: solved.sketch) {
-                XCTAssertEqual(simd_length(center), 0, accuracy: 1e-7)
-                XCTAssertEqual(width, 6, accuracy: 1e-7)
-                XCTAssertEqual(height, 10, accuracy: 1e-7)
-                XCTAssertEqual(solvedRadius, radius, accuracy: 1e-7)
+                XCTAssertEqual(simd_length(center), 0, accuracy: 1e-7); XCTAssertEqual(width, 6, accuracy: 1e-7)
+                XCTAssertEqual(height, 10, accuracy: 1e-7); XCTAssertEqual(solvedRadius, radius, accuracy: 1e-7)
             } else { XCTFail("The solved Sweep section must retain its rounded-rectangle profile.") }
             XCTAssertEqual(part.package.manifest.features[index].parameters, .sweep(try .init(pathEntityIds: pathIDs, wallThickness: wall)))
             XCTAssertEqual(part.package.manifest.features[index].expressions.first?.formula, try wallFormula.bindingParameters(to: part.package.manifest.parameterIDsByName))
@@ -2974,8 +2845,7 @@ final class LoftAndSweepTests: XCTestCase {
             XCTAssertEqual(result.version, version)
             assertSolid(result.scene.properties, volume: area * (68 + 24 * .pi), volumeAccuracy: 1e-5)
             let mesh = result.scene.mesh
-            XCTAssertEqual(Set(mesh.faceKeys).count, faceCount)
-            XCTAssertEqual(mesh.faceReferences.count, faceCount)
+            XCTAssertEqual(Set(mesh.faceKeys).count, faceCount); XCTAssertEqual(mesh.faceReferences.count, faceCount)
             let cut = try await geometry.section(of: result.scene.solid, origin: SIMD3(17, 0, 0), normal: SIMD3(1, 0, 0))
             XCTAssertEqual(try XCTUnwrap(cut).area, 2 * area, accuracy: 1e-6)
         }
@@ -3022,18 +2892,14 @@ final class LoftAndSweepTests: XCTestCase {
 
     @MainActor
     func testConnectedSweepFromAnInteriorArcStationKeepsTheClosedRouteAndItsReferences() async throws {
-        let service = geometry
-        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
-        let radius = 12.0
-        let length = 34.0
-        let segments = sweepStadium(radius: radius, length: length)
+        let service = geometry, history = makeHistory(geometry: service), radius = 12.0
+        let length = 34.0, segments = sweepStadium(radius: radius, length: length)
         let entry = segments[1]
         let reverseRoute = [1, 0, 5, 4, 3, 2].map { segments[$0].id }
         let path = sweepPath(segments)
         var sectionDraft = SketchDraft(coordinateSpace: .planarFace)
         _ = try sectionDraft.rectangle(Point2(-3, -4), Point2(3, 4), dimensioned: true)
-        let startingDistance = 6.0
-        let stationFormula = try ParameterFormula("loop_station", unit: .mm)
+        let startingDistance = 6.0, stationFormula = try ParameterFormula("loop_station", unit: .mm)
         let wallFormula = try ParameterFormula("loop_wall", unit: .mm)
         func parameters(distance: Double, wall: Double) throws -> [DocumentParameter] {
             [
@@ -3051,22 +2917,16 @@ final class LoftAndSweepTests: XCTestCase {
         setup.manifest.features = [path, section]
         try history.commit(try await history.prepare(setup))
 
-        let document = SceneDocument(geometry: service, recoveryRoot: try temporaryFolder())
+        let document = try makeDocument(geometry: service)
         defer { document.cancelOperations() }
         await document.openCopy(history.current.package).value
         document.selectFeature(section.id)
         document.beginCommand(.sweep)
         XCTAssertEqual(document.command?.sweep.pathEntities, [entry.id])
         XCTAssertEqual(document.command?.sweep.closesAtStation, false)
-        document.changeCommand {
-            $0.sweep.hollow = true
-            $0.amount = "loop_wall"
-        }
-        document.previewCommand()
-        await waitForWorker(document)
-        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
-        let open = try XCTUnwrap(document.previewBodies.first)
-        let startingArea = 24.0
+        document.changeCommand { $0.sweep.hollow = true; $0.amount = "loop_wall" }
+        await document.previewAndAssert()
+        let open = try XCTUnwrap(document.previewBodies.first), startingArea = 24.0
         let openLength = radius * .pi / 2 - startingDistance
         XCTAssertEqual(open.scene.properties.volume, startingArea * openLength, accuracy: 1e-5)
         let endCap = try await open.planarFace(normal: SIMD3(-1, 0, 0), offset: -length, geometry: service)
@@ -3092,24 +2952,20 @@ final class LoftAndSweepTests: XCTestCase {
         try await append(witness, to: history)
 
         func check(_ part: PartEvaluation, distance: Double, wall: Double) async throws {
-            XCTAssertEqual(part.active, [body.id: body.version])
-            XCTAssertEqual(part.states[section.id], .valid)
-            XCTAssertEqual(part.states[sweep.id], .valid)
-            XCTAssertEqual(part.states[witness.id], .valid)
+            XCTAssertEqual(part.active, [body.id: body.version]); XCTAssertEqual(part.states[section.id], .valid)
+            XCTAssertEqual(part.states[sweep.id], .valid); XCTAssertEqual(part.states[witness.id], .valid)
             XCTAssertTrue(part.sweepLoopIsClosed(section: section.id, path: path.id, entities: reverseRoute))
             let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == sweep.id })
             XCTAssertEqual(saved.parameters, .sweep(try .init(pathEntityIds: reverseRoute, wallThickness: wall,
                                                                closesAtStation: true)))
             XCTAssertEqual(saved.expressions, try capturedTestExpressions([.init(field: .amount, formula: wallFormula)], in: part.package.manifest))
-            let moved = try XCTUnwrap(part.sketches[section.id]?.frame)
-            let angle = -distance / radius
+            let moved = try XCTUnwrap(part.sketches[section.id]?.frame), angle = -distance / radius
             let location = SIMD3(length + radius * cos(angle), radius * sin(angle), 0)
             let tangent = SIMD3(sin(angle), -cos(angle), 0)
             XCTAssertEqual(simd_distance(moved.origin, location), 0, accuracy: 1e-8)
             XCTAssertEqual(simd_distance(moved.normal, tangent), 0, accuracy: 1e-8)
 
-            let output = try XCTUnwrap(part.versions[body.version])
-            let area = 48 - (6 - 2 * wall) * (8 - 2 * wall)
+            let output = try XCTUnwrap(part.versions[body.version]), area = 48 - (6 - 2 * wall) * (8 - 2 * wall)
             XCTAssertEqual(output.scene.properties.volume, area * (2 * length + 2 * .pi * radius), accuracy: 1e-5)
             // Four sides on each of the six original spans, on both cavity and exterior.
             XCTAssertEqual(Set(output.scene.mesh.faceKeys).count, 48)
@@ -3139,10 +2995,8 @@ final class LoftAndSweepTests: XCTestCase {
 
     @MainActor
     func testSavedStationSweepRejectsAnOpenedLoopAndPreservesLegacyTrimming() async throws {
-        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
-        let segments = sweepStadium(radius: 12, length: 34)
-        let path = sweepPath(segments)
-        let ids = segments.map(\.id)
+        let history = makeHistory(geometry: geometry), segments = sweepStadium(radius: 12, length: 34)
+        let path = sweepPath(segments), ids = segments.map(\.id)
         let station = 6.0
         let frame = try SketchFrame.perpendicularToPath(segments[0].curve, at: .distanceFromStart, in: SketchFrame(.xy),
                                                         pathDistance: station)
@@ -3154,8 +3008,7 @@ final class LoftAndSweepTests: XCTestCase {
         let legacyWire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
         XCTAssertNil(legacyWire["closesAtStation"])
         for feature in [path, section, sweep] { try await append(feature, to: history) }
-        let open = try XCTUnwrap(history.current.bodies.first)
-        let loopLength = 68 + 24 * Double.pi
+        let open = try XCTUnwrap(history.current.bodies.first), loopLength = 68 + 24 * Double.pi
         let area = 4 * Double.pi
         XCTAssertEqual(open.scene.properties.volume, area * (loopLength - station), accuracy: 1e-5)
         XCTAssertEqual(open.scene.mesh.planarFaceKeys.count, 2)
@@ -3393,18 +3246,15 @@ final class LoftAndSweepTests: XCTestCase {
     }
 
     @MainActor func testDisplayMeshClassifiesBoxEdgesAndCylinderSeamsWithoutChangingMeasurement() async throws {
-        let box = try await geometry.box(width: 10, depth: 8, height: 6)
-        let boxMesh = try await geometry.mesh(for: box)
-        XCTAssertEqual(boxMesh.edges.count, 12)
-        XCTAssertEqual(Set(boxMesh.edges.map(\.key)), Set(UInt32(1)...12))
+        let box = try await geometry.box(width: 10, depth: 8, height: 6), boxMesh = try await geometry.mesh(for: box)
+        XCTAssertEqual(boxMesh.edges.count, 12); XCTAssertEqual(Set(boxMesh.edges.map(\.key)), Set(UInt32(1)...12))
         XCTAssertTrue(boxMesh.edges.allSatisfy { $0.role == .feature })
         XCTAssertEqual(boxMesh.cornerRoles, Array(repeating: .feature, count: 8))
         let corners = [Point2.zero, Point2(8, 0), Point2(16, 0.0008), Point2(16, 6), Point2(0, 6)]
         let lines = zip(corners, corners.dropFirst() + [corners[0]]).map { SketchEntity(.line($0.0, $0.1)) }
         let shallowDraft = SketchDraft(entities: lines)
         let shallowSolids = try await geometry.extrude(shallowDraft, frame: SketchFrame(.xy), distance: 6)
-        let shallow = try XCTUnwrap(shallowSolids.first?.solid)
-        let shallowMesh = try await geometry.mesh(for: shallow)
+        let shallow = try XCTUnwrap(shallowSolids.first?.solid), shallowMesh = try await geometry.mesh(for: shallow)
         let crease = try XCTUnwrap(shallowMesh.edges.first { edge in
             shallowMesh.edgePoints[edge.points].allSatisfy { point in
                 let world = shallowMesh.worldPoint(point)
@@ -3414,16 +3264,13 @@ final class LoftAndSweepTests: XCTestCase {
         XCTAssertEqual(crease.role, .feature)
         let draft = SketchDraft.circleDraft(.zero, radius: 3)
         let extrusions = try await geometry.extrude(draft, frame: SketchFrame(.xy), distance: 9)
-        let cylinder = try XCTUnwrap(extrusions.first?.solid)
-        let mesh = try await geometry.mesh(for: cylinder)
+        let cylinder = try XCTUnwrap(extrusions.first?.solid), mesh = try await geometry.mesh(for: cylinder)
         let seam = try XCTUnwrap(mesh.edges.first { $0.role == .seam })
         XCTAssertEqual(mesh.edges.count, 3)
         XCTAssertEqual(mesh.edges.filter { $0.role == .seam }.count, 1)
-        XCTAssertEqual(mesh.cornerRoles, [.feature, .feature])
-        XCTAssertGreaterThanOrEqual(seam.points.count, 2)
+        XCTAssertEqual(mesh.cornerRoles, [.feature, .feature]); XCTAssertGreaterThanOrEqual(seam.points.count, 2)
         let seamMeasure = try await geometry.measure(cylinder, key: "", kind: .length, meshOrdinal: seam.key)
-        XCTAssertEqual(seamMeasure.0, 9, accuracy: 1e-8)
-        XCTAssertEqual(mesh.circularEdges.count, 2)
+        XCTAssertEqual(seamMeasure.0, 9, accuracy: 1e-8); XCTAssertEqual(mesh.circularEdges.count, 2)
         for rim in mesh.circularEdges {
             let edge = try XCTUnwrap(mesh.edges.first { $0.key == rim.key })
             XCTAssertEqual(edge.role, .feature)
@@ -3433,8 +3280,7 @@ final class LoftAndSweepTests: XCTestCase {
         }
         let section = try await geometry.section(of: cylinder, origin: SIMD3(0, 0, 4), normal: SIMD3(0, 0, 1))
         let cut = try XCTUnwrap(section)
-        XCTAssertEqual(cut.area, 9 * .pi, accuracy: 1e-6)
-        XCTAssertFalse(cut.mesh.edges.isEmpty)
+        XCTAssertEqual(cut.area, 9 * .pi, accuracy: 1e-6); XCTAssertFalse(cut.mesh.edges.isEmpty)
         XCTAssertTrue(cut.mesh.edges.allSatisfy { $0.role == .feature })
     }
 
@@ -3547,8 +3393,7 @@ final class LoftAndSweepTests: XCTestCase {
         document.toggleAlignmentReferencePicking(.fixed)
         XCTAssertTrue(document.isPickingAlignmentReference(.fixed))
         document.cancelCommand()
-        XCTAssertFalse(document.isPickingAlignmentReference(.fixed))
-        XCTAssertTrue(document.showsTangentEdges)
+        XCTAssertFalse(document.isPickingAlignmentReference(.fixed)); XCTAssertTrue(document.showsTangentEdges)
         XCTAssertTrue(document.viewportShowsTangentEdges)
         XCTAssertEqual(document.command?.alignmentFixedReference, expected)
         XCTAssertEqual(document.part.package.manifest.revision, revision)
@@ -3584,8 +3429,7 @@ final class LoftAndSweepTests: XCTestCase {
         let path = Feature(pathDefinition(height: 12), inputs: [.datum(.xy)])
         let support = FeatureInput.pathNormal(path.id, segmentID, .end)
         let start = try SketchFrame.perpendicularToPath(segment(height: 12).curve, at: .end, in: basis.offsetAlongNormal(by: offset))
-        let section = Feature(.sketch(.init(frame: start, draft: SketchDraft.circleDraft(.zero, radius: 3))),
-                              inputs: [support])
+        let section = Feature(.sketch(.init(frame: start, draft: SketchDraft.circleDraft(.zero, radius: 3))), inputs: [support])
         let solid = try SweepParameters(pathEntityIds: [segmentID])
         let tube = try SweepParameters(pathEntityIds: [segmentID], wallThickness: 1)
         let sweep = Feature(.sweep(solid), inputs: [.profile(section.id), .profile(path.id)])
@@ -3626,8 +3470,7 @@ final class LoftAndSweepTests: XCTestCase {
                 assertDistance(centroid, center, accuracy: 1e-7)
                 let includesCenter = try await geometry.contains(center, onPlanarFace: key, of: body.scene.solid)
                 let includesWall = try await geometry.contains(center + SIMD3<Double>(0, 0, 2.5), onPlanarFace: key, of: body.scene.solid)
-                XCTAssertEqual(includesCenter, !hollow)
-                XCTAssertTrue(includesWall)
+                XCTAssertEqual(includesCenter, !hollow); XCTAssertTrue(includesWall)
             }
         }
         try await check(history.current, height: 12, hollow: false)
@@ -3654,8 +3497,7 @@ final class LoftAndSweepTests: XCTestCase {
         let fromEnd = try SketchFrame.perpendicularToPath(reversed, at: .end, in: basis)
         let normal = simd_normalize(SIMD3<Double>(4, 0, 8))
         for frame in [fromStart, fromEnd] {
-            XCTAssertEqual(frame.origin, SIMD3<Double>(2, -5, 3))
-            XCTAssertEqual(frame.xDirection, basis.normal)
+            XCTAssertEqual(frame.origin, SIMD3<Double>(2, -5, 3)); XCTAssertEqual(frame.xDirection, basis.normal)
             assertDistance(frame.normal, normal, accuracy: 1e-9)
         }
     }
@@ -3777,8 +3619,7 @@ final class LoftAndSweepTests: XCTestCase {
             ("section center away from the endpoint", segments, sweepSection(center: Point2(0, 1)), nil, .profile),
             ("gapped route", disconnected, section, nil, .path),
             ("untangent join", corner, section, nil, .path),
-            ("nonadjacent route collision", crossingRoute, section, nil, .path),
-            ("closed bore", segments, section, 3, .amount)
+            ("nonadjacent route collision", crossingRoute, section, nil, .path), ("closed bore", segments, section, 3, .amount)
         ]
         for test in rejected {
             var edit = history.current.package
@@ -3840,8 +3681,7 @@ final class LoftAndSweepTests: XCTestCase {
         document.replaceSweepPathSegment(at: 1, with: branch.id)
         await document.previewAndWait()
         XCTAssertFalse(document.canApplyPreview, "The branch does not reach the last segment.")
-        XCTAssertEqual(document.inputIssue?.fields, [.path])
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(document.inputIssue?.fields, [.path]); XCTAssertEqual(document.part.package.manifest, baseline)
 
         document.toggleSweepPathReplacement(at: 1)
         XCTAssertEqual(document.viewportSweepPathReplacements, [reference])
@@ -3869,12 +3709,13 @@ final class LoftAndSweepTests: XCTestCase {
         XCTAssertEqual(saved.part.active[original.id], original.version)
     }
 
+}
+
+final class LoftAndSweepPartDTests: XCTestCase {
     @MainActor func testSweepSectionRepairKeepsTheAuthoredRouteUntilRetrace() async throws {
-        let history = makeHistory()
-        let first = SketchEntity(.line(.zero, Point2(10, 0)))
+        let history = makeHistory(), first = SketchEntity(.line(.zero, Point2(10, 0)))
         let second = SketchEntity(.line(Point2(10, 0), Point2(20, 0)))
-        let extensionSegment = SketchEntity(.line(Point2(20, 0), Point2(30, 0)))
-        let path = sweepPath([first, second])
+        let extensionSegment = SketchEntity(.line(Point2(20, 0), Point2(30, 0))), path = sweepPath([first, second])
         var originalSection = sweepSection(), replacement = sweepSection()
         originalSection.name = "Original Section"; replacement.name = "Compatible Section"
         let position = SketchPathEndpoint.distanceFromEnd, distance = 4.0
@@ -3886,8 +3727,7 @@ final class LoftAndSweepTests: XCTestCase {
         let sweep = Feature(.sweep(try .init(pathEntityIds: route)),
                             inputs: [.profile(originalSection.id), .profile(path.id)], name: "Two-Segment Sweep")
         try await append([path, originalSection, replacement, oppositeStation, sweep], to: history)
-        let bodyVersion = try firstBody(in: history).version
-        let area = 9 * Double.pi
+        let bodyVersion = try firstBody(in: history).version, area = 9 * Double.pi
 
         try await editFeature(path.id, in: history, checkDownstream: true) {
             $0.parameters = sweepPath([first, second, extensionSegment]).parameters
@@ -3927,20 +3767,17 @@ final class LoftAndSweepTests: XCTestCase {
 
         document.setSweepSection(oppositeStation.id)
         await document.previewAndWait()
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.command?.sweep.pathEntities, route)
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.command?.sweep.pathEntities, route)
         XCTAssertEqual(document.inputIssue?.fields, [.path])
         XCTAssertEqual(document.inputIssue?.subshapeKey, second.id.description)
         XCTAssertTrue(document.visibleGeometry.contains { $0.scene.solid === displayed })
 
         document.setSweepSection(replacement.id)
-        await document.previewAndAssert()
-        document.applyPreview()
+        await document.applyAndWait()
         try checkRepaired(document.part, route: route, length: 20)
         document.undo()
         assertBlocked(document.part, feature: sweep.id, fields: [.profile])
-        XCTAssertEqual(try storedSweep(in: document.part).inputs, sweep.inputs)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(try storedSweep(in: document.part).inputs, sweep.inputs); XCTAssertFalse(document.canUndo)
         document.redo()
         try checkRepaired(document.part, route: route, length: 20)
 
@@ -3951,16 +3788,13 @@ final class LoftAndSweepTests: XCTestCase {
         reopened.setSweepStart(first.id) // Retrace uses the existing start segment.
         let extended = route + [extensionSegment.id]
         XCTAssertEqual(reopened.command?.sweep.pathEntities, extended)
-        await reopened.previewAndAssert()
-        reopened.applyPreview()
+        await reopened.applyAndWait()
         try checkRepaired(reopened.part, route: extended, length: 30)
     }
 
     @MainActor func testNewSweepTracesFromItsStartWhenTheSectionIsChosen() async throws {
-        let history = makeHistory(), section = sweepSection()
-        let first = SketchEntity(.line(.zero, Point2(10, 0)))
-        let second = SketchEntity(.line(Point2(10, 0), Point2(20, 0)))
-        let path = sweepPath([first, second])
+        let history = makeHistory(), section = sweepSection(), first = SketchEntity(.line(.zero, Point2(10, 0)))
+        let second = SketchEntity(.line(Point2(10, 0), Point2(20, 0))), path = sweepPath([first, second])
         try await append([path, section], to: history)
         let document = try await openDocument(copyOf: history.current.package)
         defer { document.cancelOperations() }
@@ -3991,8 +3825,7 @@ final class LoftAndSweepTests: XCTestCase {
         let draft = SketchDraft(entities: Array(segments.reversed()))
         let forward = try SweepParameters.connectedPath(in: draft, startingAt: ids[0], near: start)
         let backward = try SweepParameters.connectedPath(in: draft, startingAt: ids[5], near: start)
-        XCTAssertEqual(forward, ids)
-        XCTAssertEqual(backward, Array(ids.reversed()))
+        XCTAssertEqual(forward, ids); XCTAssertEqual(backward, Array(ids.reversed()))
         XCTAssertTrue(SweepParameters.pathIsClosed(in: draft, entities: forward, startingNear: start))
         XCTAssertTrue(SweepParameters.pathIsClosed(in: draft, entities: backward, startingNear: start))
         XCTAssertFalse(SweepParameters.pathIsClosed(in: draft, entities: Array(forward.dropLast()), startingNear: start))
@@ -4033,16 +3866,14 @@ final class LoftAndSweepTests: XCTestCase {
     }
 
     func testOpenPathDistanceStationsUseArcLengthAndFaceTheRemainingSegment() throws {
-        let basis = SketchFrame(origin: SIMD3(5, -8, 12), xDirection: SIMD3(0.6, 0.8, 0),
-                                yDirection: SIMD3(0, 0, 1))
+        let basis = SketchFrame(origin: SIMD3(5, -8, 12), xDirection: SIMD3(0.6, 0.8, 0), yDirection: SIMD3(0, 0, 1))
 
         func check(_ curve: Curve, length: Double, distance: Double, at point: Point2, toward tangent: Point2,
                    positionTolerance: Double = 1e-8) throws {
             let positions: [SketchPathEndpoint] = [.distanceFromStart, .distanceFromEnd]
             XCTAssertEqual(try SketchFrame.pathLength(curve), length, accuracy: positionTolerance)
             for position in positions {
-                let fromStart = position == .distanceFromStart
-                let travel = fromStart ? distance : length - distance
+                let fromStart = position == .distanceFromStart, travel = fromStart ? distance : length - distance
                 let stationary = try SketchFrame.perpendicularToPath(curve, at: position, in: basis, pathDistance: travel)
                 let forward = tangent.x * basis.xDirection + tangent.y * basis.yDirection
                 let normal = fromStart ? forward : -forward
@@ -4064,24 +3895,19 @@ final class LoftAndSweepTests: XCTestCase {
         let line = Curve.line(Point2(3, 4), Point2(15, 20))
         try check(line, length: 20, distance: 6, at: Point2(6.6, 8.8), toward: Point2(0.6, 0.8))
 
-        let center = Point2(6, 9)
-        let radius = 10.0
-        let start = Double.pi / 2
-        let arc = Curve.arc(center: center, radius: radius, startAngle: start, sweep: -.pi / 2)
-        let distance = 6.3
-        let angle = start - distance / radius
+        let center = Point2(6, 9), radius = 10.0
+        let start = Double.pi / 2, arc = Curve.arc(center: center, radius: radius, startAngle: start, sweep: -.pi / 2)
+        let distance = 6.3, angle = start - distance / radius
         try check(arc, length: radius * .pi / 2, distance: distance,
                   at: center + radius * Point2(cos(angle), sin(angle)), toward: Point2(sin(angle), -cos(angle)))
 
         // These poles trace (10t, 12t²). Its analytic length distinguishes path length from the Bézier parameter.
-        let cubic = Curve.spline(start: .zero, control1: Point2(10.0 / 3, 0),
-                                 control2: Point2(20.0 / 3, 4), end: Point2(10, 12))
+        let cubic = Curve.spline(start: .zero, control1: Point2(10.0 / 3, 0), control2: Point2(20.0 / 3, 4), end: Point2(10, 12))
         func cubicLength(at t: Double) -> Double {
             let scaled = 24 * t / 10
             return (t * hypot(10, 24 * t) + (100.0 / 24) * asinh(scaled)) / 2
         }
-        let t = 0.37
-        let speed = simd_normalize(Point2(10, 24 * t))
+        let t = 0.37, speed = simd_normalize(Point2(10, 24 * t))
         try check(cubic, length: cubicLength(at: 1), distance: cubicLength(at: t),
                   at: Point2(10 * t, 12 * t * t), toward: speed, positionTolerance: 2e-6)
 
@@ -4096,21 +3922,16 @@ final class LoftAndSweepTests: XCTestCase {
     }
 
     func testStraightPathStationsAcceptTheMinimumRemainingSpanInBothDirections() throws {
-        let minimum = SketchParameters.pathDistanceRange.lowerBound
-        let path = SketchFrame(.xy)
+        let minimum = SketchParameters.pathDistanceRange.lowerBound, path = SketchFrame(.xy)
         let positions: [SketchPathEndpoint] = [.distanceFromStart, .distanceFromEnd]
-        let segments = [(Point2(-10, 0), Point2.zero),
-                        (Point2(90_000, -70_000), Point2(90_006, -69_992))]
+        let segments = [(Point2(-10, 0), Point2.zero), (Point2(90_000, -70_000), Point2(90_006, -69_992))]
         for (first, last) in segments {
             for (start, end) in [(first, last), (last, first)] {
-                let line = Curve.line(start, end)
-                let length = try SketchFrame.pathLength(line)
+                let line = Curve.line(start, end), length = try SketchFrame.pathLength(line)
                 let direction = simd_normalize(end - start)
                 for position in positions {
-                    let fromStart = position == .distanceFromStart
-                    let remote = fromStart ? end : start
-                    let inward = fromStart ? direction : -direction
-                    let offset = length - minimum
+                    let fromStart = position == .distanceFromStart, remote = fromStart ? end : start
+                    let inward = fromStart ? direction : -direction, offset = length - minimum
                     let retained = try SketchFrame.pathSegment(line, at: position, distance: offset)
                     XCTAssertEqual(retained.point(fromStart ? .end : .start), remote)
                     XCTAssertEqual(try SketchFrame.pathLength(retained), minimum, accuracy: 2e-11)
@@ -4127,8 +3948,7 @@ final class LoftAndSweepTests: XCTestCase {
     }
 
     func testCurvedPathStationsAcceptTheMinimumArcLengthInBothDirections() throws {
-        let minimum = SketchParameters.pathDistanceRange.lowerBound
-        let scale = 0.01
+        let minimum = SketchParameters.pathDistanceRange.lowerBound, scale = 0.01
         let spline = Curve.spline(start: .zero, control1: Point2(scale / 3, 0),
                                   control2: Point2(2 * scale / 3, scale / 3), end: Point2(scale, scale))
         let arc = Curve.arc(center: Point2(4, 5), radius: 10, startAngle: 0.3, sweep: -1.2)
@@ -4139,8 +3959,7 @@ final class LoftAndSweepTests: XCTestCase {
         let basis = SketchFrame(.xy)
         for (curve, total) in [(spline, splineLength(to: 1)), (arc, 12.0)] {
             for position: SketchPathEndpoint in [.distanceFromStart, .distanceFromEnd] {
-                let fromStart = position == .distanceFromStart
-                let distance = total - minimum
+                let fromStart = position == .distanceFromStart, distance = total - minimum
                 let retained = try SketchFrame.pathSegment(curve, at: position, distance: distance)
                 let point = try XCTUnwrap(retained.point(fromStart ? .start : .end))
                 let remote = try XCTUnwrap(curve.point(fromStart ? .end : .start))
@@ -4167,15 +3986,12 @@ final class LoftAndSweepTests: XCTestCase {
     }
 
     @MainActor func testSweepReplaysTheMinimumCurvedPathStation() async throws {
-        let scale = 0.01
-        let radius = 0.0015
+        let scale = 0.01, radius = 0.0015
         let minimum = SketchParameters.pathDistanceRange.lowerBound
         let curve = Curve.spline(start: .zero, control1: Point2(scale / 3, 0),
                                  control2: Point2(2 * scale / 3, scale / 3), end: Point2(scale, scale))
-        let segment = SketchEntity(curve)
-        let path = sweepPath([segment])
-        let direction = SketchPathEndpoint.distanceFromEnd
-        let distance = try SketchFrame.pathLength(curve) - minimum
+        let segment = SketchEntity(curve), path = sweepPath([segment])
+        let direction = SketchPathEndpoint.distanceFromEnd, distance = try SketchFrame.pathLength(curve) - minimum
         let frame = try SketchFrame.perpendicularToPath(curve, at: direction, in: SketchFrame(.xy), pathDistance: distance)
         let support = FeatureInput.pathNormal(path.id, segment.id, direction)
         let profile = Feature(.sketch(.init(frame: frame, draft: SketchDraft.circleDraft(.zero, radius: radius), pathDistance: distance)),
@@ -4183,15 +3999,13 @@ final class LoftAndSweepTests: XCTestCase {
         let sweep = Feature(.sweep(try .init(pathEntityIds: [segment.id])), inputs: [.profile(profile.id), .profile(path.id)])
         let history = makeHistory()
         try await edit(history, editing: sweep.id) { $0.manifest.features = [path, profile, sweep] }
-        let original = try firstBody(in: history)
-        let volume = Double.pi * radius * radius * minimum
+        let original = try firstBody(in: history), volume = Double.pi * radius * radius * minimum
         assertSolid(original.scene.properties, volume: volume, volumeAccuracy: volume * 0.02)
 
         let reopened = try await roundTrip(history, named: "Minimum Curved Span.maccad")
         assertValid(reopened, path.id, profile.id, sweep.id)
         let restored = try firstBody(in: reopened)
-        XCTAssertEqual(restored.id, original.id)
-        XCTAssertEqual(reopened.sketches[profile.id]?.supportFrame, frame)
+        XCTAssertEqual(restored.id, original.id); XCTAssertEqual(reopened.sketches[profile.id]?.supportFrame, frame)
         assertSolid(restored.scene.properties, volume: volume, volumeAccuracy: volume * 0.02)
     }
 
@@ -4230,10 +4044,8 @@ final class LoftAndSweepTests: XCTestCase {
     }
 
     func testPathDistanceRequiresAnInteriorStationSupportInTheManifest() throws {
-        let line = SketchEntity(.line(.zero, Point2(20, 0)))
-        let path = sweepPath([line])
-        let profile = SketchDraft(entities: [.init(.circle(center: .zero, radius: 2))])
-        let basis = SketchFrame(.xy)
+        let line = SketchEntity(.line(.zero, Point2(20, 0))), path = sweepPath([line])
+        let profile = SketchDraft(entities: [.init(.circle(center: .zero, radius: 2))]), basis = SketchFrame(.xy)
         let frame = try SketchFrame.perpendicularToPath(line.curve, at: .distanceFromEnd, in: basis, pathDistance: 7)
         let support = FeatureInput.pathNormal(path.id, line.id, .distanceFromEnd)
         var manifest = PartManifest(occt: geometry.version)
@@ -4247,8 +4059,7 @@ final class LoftAndSweepTests: XCTestCase {
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let features = try XCTUnwrap(object["features"] as? [[String: Any]])
         let parameters = try XCTUnwrap(features[1]["parameters"] as? [String: Any])
-        XCTAssertEqual(parameters["pathDistance"] as? Double, 7)
-        XCTAssertNil(parameters["pathAngle"])
+        XCTAssertEqual(parameters["pathDistance"] as? Double, 7); XCTAssertNil(parameters["pathAngle"])
         XCTAssertEqual(try JSONDecoder().decode(PartManifest.self, from: data), manifest)
 
         for input in [FeatureInput.pathNormal(path.id, line.id, .end), .datum(.xy)] {
@@ -4262,13 +4073,10 @@ final class LoftAndSweepTests: XCTestCase {
 
     @MainActor
     func testDistanceFromEndSweepsTowardTheAuthoredStartAndItsContinuation() async throws {
-        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
-        let before = SketchEntity(.line(Point2(-8, 0), .zero))
+        let history = makeHistory(geometry: geometry), before = SketchEntity(.line(Point2(-8, 0), .zero))
         let lead = SketchEntity(.line(.zero, Point2(20, 0)))
-        let after = SketchEntity(.line(Point2(20, 0), Point2(27, 0)))
-        let path = sweepPath([before, lead, after])
-        let frame = try SketchFrame.perpendicularToPath(lead.curve, at: .distanceFromEnd, in: SketchFrame(.xy),
-                                                        pathDistance: 6)
+        let after = SketchEntity(.line(Point2(20, 0), Point2(27, 0))), path = sweepPath([before, lead, after])
+        let frame = try SketchFrame.perpendicularToPath(lead.curve, at: .distanceFromEnd, in: SketchFrame(.xy), pathDistance: 6)
         let circle = SketchEntity(.circle(center: .zero, radius: 2))
         let section = Feature(.sketch(.init(frame: frame, draft: SketchDraft(entities: [circle]), pathDistance: 6)),
                               inputs: [.pathNormal(path.id, lead.id, .distanceFromEnd)])
@@ -4290,13 +4098,10 @@ final class LoftAndSweepTests: XCTestCase {
 
     @MainActor
     func testDistanceStationKeepsTheSweepOnTheRemainingRouteThroughNamedEdits() async throws {
-        let service = geometry
-        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
-        let before = SketchEntity(.line(Point2(-8, 0), .zero))
-        let lead = SketchEntity(.line(.zero, Point2(20, 0)))
+        let service = geometry, history = makeHistory(geometry: service)
+        let before = SketchEntity(.line(Point2(-8, 0), .zero)), lead = SketchEntity(.line(.zero, Point2(20, 0)))
         let arc = SketchEntity(.arc(center: Point2(20, 10), radius: 10, startAngle: -.pi / 2, sweep: .pi / 2))
-        let tail = SketchEntity(.line(Point2(30, 10), Point2(30, 28)))
-        let path = sweepPath([before, lead, arc, tail])
+        let tail = SketchEntity(.line(Point2(30, 10), Point2(30, 28))), path = sweepPath([before, lead, arc, tail])
         let route = [lead.id, arc.id, tail.id]
         func parameter(_ distance: Double) throws -> DocumentParameter {
             try .init(name: "route_station", kind: .length, formula: .init("\(distance) mm", unit: .mm))
@@ -4305,7 +4110,7 @@ final class LoftAndSweepTests: XCTestCase {
         setup.manifest.setParameters([try parameter(6)])
         setup.manifest.features = [path]
         try history.commit(try await history.prepare(setup, editing: path.id))
-        let document = SceneDocument(geometry: service, recoveryRoot: try temporaryFolder())
+        let document = try makeDocument(geometry: service)
         defer { document.cancelOperations() }
         await document.openCopy(history.current.package).value
         document.selectFeature(path.id)
@@ -4313,8 +4118,7 @@ final class LoftAndSweepTests: XCTestCase {
         let pick = ViewportSketchPath.Reference(profile: path.id, entity: lead.id, isAxis: false)
         document.selectPathPlaneSegment(pick, generation: document.viewportGeneration)
         document.setPathPlaneEndpoint(.distanceFromStart)
-        XCTAssertEqual(document.pathPlane?.segmentLength, 20)
-        XCTAssertEqual(document.pathPlane?.distance?.value, 10)
+        XCTAssertEqual(document.pathPlane?.segmentLength, 20); XCTAssertEqual(document.pathPlane?.distance?.value, 10)
         document.setPathPlaneDistance("route_station")
         let guide = try XCTUnwrap(document.viewportPathPlane).frame
         XCTAssertEqual(simd_distance(guide.origin, SIMD3(6, 0, 0)), 0, accuracy: 1e-8)
@@ -4322,8 +4126,7 @@ final class LoftAndSweepTests: XCTestCase {
         XCTAssertNotNil(document.pathPlane?.currentDistanceIssue)
         XCTAssertEqual(document.viewportPathPlane?.frame, guide)
         document.openPathPlaneSketch()
-        XCTAssertNil(document.sketch)
-        XCTAssertNotNil(document.pathPlane)
+        XCTAssertNil(document.sketch); XCTAssertNotNil(document.pathPlane)
         document.setPathPlaneDistance("route_station")
         XCTAssertNil(document.pathPlane?.currentDistanceIssue)
         document.openPathPlaneSketch()
@@ -4344,28 +4147,20 @@ final class LoftAndSweepTests: XCTestCase {
         XCTAssertEqual(document.command?.sweep.pathEntities.first, lead.id)
         document.setSweepRoute(.connected)
         XCTAssertEqual(document.command?.sweep.pathEntities, route)
-        document.previewCommand()
-        await waitForWorker(document)
-        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
-        document.applyPreview()
-        let sweep = try XCTUnwrap(document.selectedRecord)
-        let body = try XCTUnwrap(document.part.bodies.first)
-        let version = body.version
-        let inlet = try await body.planarFace(normal: SIMD3(-1, 0, 0), geometry: service)
+        await document.applyAndWait()
+        let sweep = try XCTUnwrap(document.selectedRecord), body = try XCTUnwrap(document.part.bodies.first)
+        let version = body.version, inlet = try await body.planarFace(normal: SIMD3(-1, 0, 0), geometry: service)
         history.open(document.part)
 
         func check(_ part: PartEvaluation, station: Double, from start: Double) async throws {
-            XCTAssertEqual(part.active, [body.id: version])
-            XCTAssertEqual(part.states[section.id], .valid)
+            XCTAssertEqual(part.active, [body.id: version]); XCTAssertEqual(part.states[section.id], .valid)
             XCTAssertEqual(part.states[sweep.id], .valid)
-            let positioned = try XCTUnwrap(part.sketches[section.id])
-            let x = start + station
+            let positioned = try XCTUnwrap(part.sketches[section.id]), x = start + station
             XCTAssertEqual(positioned.frame.origin.x, x, accuracy: 1e-8)
             XCTAssertEqual(positioned.frame.normal, SIMD3(1, 0, 0))
             XCTAssertEqual(positioned.solution.sketch.entities, [circle])
             let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == section.id })
-            XCTAssertEqual(saved.inputs, [support])
-            XCTAssertEqual(saved.expressions, section.expressions)
+            XCTAssertEqual(saved.inputs, [support]); XCTAssertEqual(saved.expressions, section.expressions)
             guard case .sketch(let definition) = saved.parameters else {
                 XCTFail("Expected the path station to replay as a sketch.")
                 return
@@ -4431,8 +4226,7 @@ final class LoftAndSweepTests: XCTestCase {
         let (tube, sweep) = try await addBody(.sweep(try .init(pathEntityIds: [segment.id])),
                                              inputs: [.profile(section.id), .profile(path.id)], to: history)
         let document = try await openDocument(copyOf: history.current.package)
-        let committed = document.part.package.manifest
-        let bindings = committed.parameterIDsByName
+        let committed = document.part.package.manifest, bindings = committed.parameterIDsByName
         document.selectFeature(section.id)
         document.replaceSketchPathPlane()
         let original = try XCTUnwrap(document.viewportPathPlane)
@@ -4447,12 +4241,10 @@ final class LoftAndSweepTests: XCTestCase {
         XCTAssertEqual(document.pathPlane?.distance, .init(value: 6, formula: try source.bindingParameters(to: bindings)))
         XCTAssertEqual(document.viewportPathPlane, original)
         scrub(8)
-        let valid = try XCTUnwrap(document.viewportPathPlane)
-        let acceptedDistance = document.pathPlane?.distance
+        let valid = try XCTUnwrap(document.viewportPathPlane), acceptedDistance = document.pathPlane?.distance
         XCTAssertEqual(valid.frame.origin, SIMD3(8, 0, 0))
         scrub(21)
-        XCTAssertNotNil(document.pathPlane?.currentDistanceIssue)
-        XCTAssertEqual(document.viewportPathPlane, valid)
+        XCTAssertNotNil(document.pathPlane?.currentDistanceIssue); XCTAssertEqual(document.viewportPathPlane, valid)
         XCTAssertEqual(document.pathPlane?.distance, acceptedDistance)
         document.openPathPlaneSketch()
         XCTAssertNil(document.sketch)
@@ -4621,8 +4413,7 @@ final class LoftAndSweepTests: XCTestCase {
                            inputs: [.datum(.xz)], to: history)
         let evaluatedPath = try XCTUnwrap(history.current.sketches[path.id])
         let cases: [(endpoint: SketchPathEndpoint, offset: Double, position: SIMD3<Double>, normal: SIMD3<Double>)] = [
-            (.start, -3, SIMD3(6, -7, 19), SIMD3(1, 0, 0)),
-            (.end, 4, SIMD3(16, -7, 9), SIMD3(0, 0, 1))
+            (.start, -3, SIMD3(6, -7, 19), SIMD3(1, 0, 0)), (.end, 4, SIMD3(16, -7, 9), SIMD3(0, 0, 1))
         ]
         for example in cases {
             let frame = try SketchFrame.perpendicularToPath(arc.curve, at: example.endpoint, in: evaluatedPath.frame)
@@ -4722,23 +4513,6 @@ final class LoftAndSweepTests: XCTestCase {
         XCTAssertEqual(history.current.active[originalBody.id], originalBody.version)
     }
 
-    private func sweepElbow() -> [SketchEntity] {
-        [SketchEntity(.line(Point2(12, 0), .zero)),
-            SketchEntity(.arc(center: Point2(12, 20), radius: 20, startAngle: 0, sweep: -Double.pi / 2)),
-            SketchEntity(.line(Point2(32, 35), Point2(32, 20)))
-        ]
-    }
-
-    private func sweepStadium(radius: Double, length: Double) -> [SketchEntity] {
-        [SketchEntity(.line(Point2(0, -radius), Point2(length, -radius))),
-            SketchEntity(.arc(center: Point2(length, 0), radius: radius, startAngle: -.pi / 2, sweep: .pi / 2)),
-            SketchEntity(.arc(center: Point2(length, 0), radius: radius, startAngle: 0, sweep: .pi / 2)),
-            SketchEntity(.line(Point2(length, radius), Point2(0, radius))),
-            SketchEntity(.arc(center: .zero, radius: radius, startAngle: .pi / 2, sweep: .pi / 2)),
-            SketchEntity(.arc(center: .zero, radius: radius, startAngle: .pi, sweep: .pi / 2))
-        ]
-    }
-
     private func namedHinges(on face: String, in body: EvaluatedBody,
                              with service: GeometryService, isolation: isolated (any Actor)? = #isolation) async throws -> [(key: String, hinge: SketchHinge)] {
         let ordinals = try await service.hingeEdgeOrdinals(on: face, of: body.scene.solid)
@@ -4757,17 +4531,14 @@ final class LoftAndSweepTests: XCTestCase {
         let cylinder = Feature.extrude(circle.id, distance: 4)
         try await append([drawing, stock, circle, cylinder], to: history)
         let box = try bodyFor(stock.id, in: history), round = try bodyFor(cylinder.id, in: history)
-        let up = SIMD3<Double>(0, 0, 1)
-        let top = try await box.planarFace(normal: up, geometry: geometry)
+        let up = SIMD3<Double>(0, 0, 1), top = try await box.planarFace(normal: up, geometry: geometry)
         let bottom = try await box.planarFace(normal: -up, geometry: geometry)
         let topHinges = try await namedHinges(on: top, in: box, with: geometry)
-        XCTAssertEqual(topHinges.count, 4)
-        XCTAssertEqual(Set(topHinges.map(\.key)).count, 4)
+        XCTAssertEqual(topHinges.count, 4); XCTAssertEqual(Set(topHinges.map(\.key)).count, 4)
         let front = try XCTUnwrap(topHinges.first { abs($0.hinge.start.y) < 1e-8 && abs($0.hinge.end.y) < 1e-8 })
         let direction = simd_normalize(front.hinge.end - front.hinge.start)
         XCTAssertEqual(simd_distance(front.hinge.start, front.hinge.end), 10, accuracy: 1e-8)
-        XCTAssertEqual(front.hinge.normal, up)
-        XCTAssertEqual(front.hinge.start.z, 6, accuracy: 1e-8)
+        XCTAssertEqual(front.hinge.normal, up); XCTAssertEqual(front.hinge.start.z, 6, accuracy: 1e-8)
         XCTAssertEqual(front.hinge.end.z, 6, accuracy: 1e-8)
         let quadrant = try front.hinge.frame(angle: Double.pi / 2)
         assertDistance(quadrant.origin, front.hinge.start, accuracy: 1e-8)
@@ -4781,8 +4552,7 @@ final class LoftAndSweepTests: XCTestCase {
         try await assertGeometryFailure("An edge from the opposite cap was accepted as a hinge.") {
             _ = try await geometry.faceHinge(face: top, edge: bottomKey, on: box.scene.solid)
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .reference)
-            XCTAssertEqual(failure.fields, [.edges])
+            XCTAssertEqual(failure.kind, .reference); XCTAssertEqual(failure.fields, [.edges])
         }
         let cylinderTop = try await round.planarFace(normal: up, geometry: geometry)
         let roundOrdinals = try await geometry.hingeEdgeOrdinals(on: cylinderTop, of: round.scene.solid)
@@ -4793,8 +4563,7 @@ final class LoftAndSweepTests: XCTestCase {
         try await assertGeometryFailure("A circular cap boundary was accepted as a straight hinge.") {
             _ = try await geometry.faceHinge(face: cylinderTop, edge: rim, on: round.scene.solid)
         } verify: { failure in
-            XCTAssertEqual(failure.kind, .reference)
-            XCTAssertEqual(failure.fields, [.edges])
+            XCTAssertEqual(failure.kind, .reference); XCTAssertEqual(failure.fields, [.edges])
         }
         let translation = SIMD3<Double>(4, -3, 2)
         let move = try await add(.transform(.init(rotation: SIMD3(0, 0, Double.pi / 2), translation: translation)),
@@ -4835,8 +4604,7 @@ final class LoftAndSweepTests: XCTestCase {
         let tabVersion = try bodyFor(tab.id, in: history).version
         func check(_ part: PartEvaluation, height: Double, angle: Double) async throws {
             let record = try XCTUnwrap(part.package.manifest.features.first { $0.id == section.id })
-            XCTAssertTrue(record.isAngledSketch)
-            XCTAssertEqual(record.inputs, inputs)
+            XCTAssertTrue(record.isAngledSketch); XCTAssertEqual(record.inputs, inputs)
             XCTAssertEqual(record.expressions, try capturedTestExpressions([expression], in: part.package.manifest))
             guard case .sketch(let persisted) = record.parameters else { return XCTFail("Expected a sketch.") }
             XCTAssertEqual(try XCTUnwrap(persisted.planeAngle), angle, accuracy: 1e-9)
@@ -4872,8 +4640,7 @@ final class LoftAndSweepTests: XCTestCase {
         let first = Feature.extrude(drawing.id, distance: 5), spare = Feature.extrude(drawing.id, distance: 13)
         try await append([drawing, first, spare], to: history)
         let original = try bodyFor(first.id, in: history), backup = try bodyFor(spare.id, in: history)
-        let up = SIMD3<Double>(0, 0, 1)
-        let cap = try await original.planarFace(normal: up, geometry: geometry)
+        let up = SIMD3<Double>(0, 0, 1), cap = try await original.planarFace(normal: up, geometry: geometry)
         let spareCap = try await backup.planarFace(normal: up, geometry: geometry)
         let named = try await namedHinges(on: cap, in: original, with: geometry)
         let spareHinges = try await namedHinges(on: spareCap, in: backup, with: geometry)
@@ -4917,8 +4684,7 @@ final class LoftAndSweepTests: XCTestCase {
         let first = Feature.extrude(drawing.id, distance: 10), other = Feature.extrude(drawing.id, distance: 10)
         try await append([drawing, first, other], to: history)
         let body = try bodyFor(first.id, in: history), otherBody = try bodyFor(other.id, in: history)
-        let up = SIMD3<Double>(0, 0, 1)
-        let top = try await body.planarFace(normal: up, geometry: geometry)
+        let up = SIMD3<Double>(0, 0, 1), top = try await body.planarFace(normal: up, geometry: geometry)
         let bottom = try await body.planarFace(normal: -up, geometry: geometry)
         let side = try await body.planarFace(normal: SIMD3(-1, 0, 0), geometry: geometry)
         let coplanar = try await otherBody.planarFace(normal: up, geometry: geometry)
@@ -4939,8 +4705,7 @@ final class LoftAndSweepTests: XCTestCase {
             try await assertGeometryFailure("Accepted a nonparallel or coincident midplane pair.") {
                 _ = try await geometry.midplane(first: top, on: body.scene.solid, second: key, on: solid)
             } verify: { failure in
-                XCTAssertEqual(failure.kind, .reference)
-                XCTAssertEqual(failure.fields, [.support])
+                XCTAssertEqual(failure.kind, .reference); XCTAssertEqual(failure.fields, [.support])
             }
         }
     }
@@ -4976,11 +4741,9 @@ final class LoftAndSweepTests: XCTestCase {
             XCTAssertEqual(part.active[version.bodyId], version)
             assertValid(part, midplane.id, downstream.id)
             let record = try XCTUnwrap(part.package.manifest.features.first { $0.id == midplane.id })
-            XCTAssertTrue(record.isMidplaneSketch)
-            XCTAssertEqual(record.inputs, inputs)
+            XCTAssertTrue(record.isMidplaneSketch); XCTAssertEqual(record.inputs, inputs)
             guard case .sketch(let parameters) = record.parameters else { return XCTFail("Expected a sketch.") }
-            XCTAssertEqual(parameters.frame, saved)
-            XCTAssertEqual(parameters.planeOffset, offset)
+            XCTAssertEqual(parameters.frame, saved); XCTAssertEqual(parameters.planeOffset, offset)
             let placed = try XCTUnwrap(part.sketches[midplane.id]), expectedSupport = inPlaneOrigin + height * normal
             let expectedPlacement = expectedSupport + offset * normal
             assertDistance(placed.supportFrame.origin, expectedSupport, accuracy: 1e-8)
@@ -5017,8 +4780,7 @@ final class LoftAndSweepTests: XCTestCase {
             let key = try await body.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
             return .face(body.version, key)
         }
-        let anchor = try await top(first)
-        let removed = try await top(second)
+        let anchor = try await top(first), removed = try await top(second)
         let replacement = try await top(spare)
         let inputs = [anchor, removed], support = SketchFrame(.xy).offsetAlongNormal(by: 7)
         let profile = try SketchDraft.rectangle(Point2(2, 4), Point2(6, 10))
@@ -5079,12 +4841,10 @@ final class LoftAndSweepTests: XCTestCase {
             assertValid(part, placed.id, extrusion.id)
             XCTAssertEqual(part.active[result.bodyId], result)
             let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == placed.id })
-            XCTAssertTrue(saved.isThreeVertexSketch)
-            XCTAssertEqual(saved.inputs, supports)
+            XCTAssertTrue(saved.isThreeVertexSketch); XCTAssertEqual(saved.inputs, supports)
             XCTAssertEqual(saved.expressions, try capturedTestExpressions([expression], in: part.package.manifest))
             guard case .sketch(let parameters) = saved.parameters else { return XCTFail("Expected a sketch.") }
-            XCTAssertEqual(parameters.frame, initialFrame)
-            XCTAssertEqual(parameters.planeOffset, offset)
+            XCTAssertEqual(parameters.frame, initialFrame); XCTAssertEqual(parameters.planeOffset, offset)
             let evaluated = try XCTUnwrap(part.sketches[placed.id])
             let x = simd_normalize(SIMD3(-30, 0, height)), y = SIMD3<Double>(0, 1, 0), normal = simd_cross(x, y)
             let position = origin + offset * normal
@@ -5142,10 +4902,8 @@ final class LoftAndSweepTests: XCTestCase {
             _ = try await evaluator.vertexSketchFrame(supports: [origin, missing, side], in: history.current)
             XCTFail("Expected a missing vertex to block evaluation.")
         } catch let failure as GeometryFailure {
-            XCTAssertEqual(failure.kind, .reference)
-            XCTAssertEqual(failure.fields, [.vertices])
-            XCTAssertEqual(failure.inputIndex, 1)
-            XCTAssertEqual(failure.blockingReference?.featureID, first.id)
+            XCTAssertEqual(failure.kind, .reference); XCTAssertEqual(failure.fields, [.vertices])
+            XCTAssertEqual(failure.inputIndex, 1); XCTAssertEqual(failure.blockingReference?.featureID, first.id)
             XCTAssertEqual(failure.blockingReference?.reason, .missingReference)
         }
         let originalInputs = [origin, x, side]
@@ -5182,9 +4940,7 @@ final class LoftAndSweepTests: XCTestCase {
         try await NativePackage.save(history.current.package, to: file)
         checkBlocked(try await history.prepareOpen(NativePackage.open(file)))
         let replacement = try persistentVertex(on: stock, at: SIMD3(0, 20, 0))
-        try await edit(history, editing: sketch.id) {
-            $0.manifest.features[sketchIndex].inputs[2] = replacement
-        }
+        try await edit(history, editing: sketch.id) { $0.manifest.features[sketchIndex].inputs[2] = replacement }
         XCTAssertEqual(history.current.package.manifest.features[sketchIndex].inputs, [origin, x, replacement])
         let plane = try XCTUnwrap(history.current.sketches[sketch.id])
         XCTAssertEqual(plane.supportFrame.normal, SIMD3(-1, 0, 0))
@@ -5225,8 +4981,7 @@ final class LoftAndSweepTests: XCTestCase {
             assertBoundsDistance(body.scene.properties, min: expectedMinimum, max: expectedMaximum, accuracy: 1e-8)
             let record = try XCTUnwrap(part.package.manifest.features.first { $0.id == shelf.id })
             guard case .sketch(let sketch) = record.parameters else { return XCTFail("Expected an offset sketch.") }
-            XCTAssertEqual(record.inputs, shelf.inputs)
-            XCTAssertEqual(sketch.frame, support)
+            XCTAssertEqual(record.inputs, shelf.inputs); XCTAssertEqual(sketch.frame, support)
             XCTAssertEqual(sketch.planeOffset, offset)
         }
         try checkRotatedPart(history.current)
@@ -5234,7 +4989,7 @@ final class LoftAndSweepTests: XCTestCase {
     }
 }
 
-extension LoftAndSweepTests {
+extension LoftAndSweepPartDTests {
     @MainActor func testSurfacePinsRebuildConstrainedSweepAndSurviveReopen() async throws {
         let doc = try makeDocument()
         defer { doc.cancelOperations() }
@@ -5260,8 +5015,7 @@ extension LoftAndSweepTests {
         let unchanged = try XCTUnwrap(doc.part.versions[original.version])
         XCTAssertEqual(unchanged.scene.properties.volume,original.scene.properties.volume)
         _ = try await panel.run(in:doc,revision:revision,preview:false)
-        let point = try panel.design.probe(atU:pin.u,atV:pin.v)
-        let target = point.positionMM+point.normal*pin.offset
+        let point = try panel.design.probe(atU:pin.u,atV:pin.v), target = point.positionMM+point.normal*pin.offset
         let length = simd_distance(target,[75,20,40])
         XCTAssertGreaterThan(abs(length-37),0.1)
         let reopened = try await openDocument(copyOf:doc.part.package)
@@ -5277,5 +5031,30 @@ extension LoftAndSweepTests {
         path.constraints?[0].pin?.u = 1.5
         XCTAssertThrowsError(try path.resolvingPins(in:doc.part,owner:nil))
         XCTAssertThrowsError(try path.resolvingPins(in:doc.part,owner:CADID()))
+    }
+}
+
+private extension XCTestCase {
+    func alignedLoftRectangle(center: Point2, width: Double, depth: Double, angle: Double, edgeIDs: [CADID]) -> SketchDraft {
+        let x = Point2(cos(angle), sin(angle)) * (width / 2), y = Point2(-sin(angle), cos(angle)) * (depth / 2)
+        let corners = [center - x - y, center + x - y, center + x + y, center - x + y]
+        return SketchDraft(entities: corners.indices.map { side in
+            SketchEntity(.line(corners[side], corners[(side + 1) % corners.count]), id: edgeIDs[side])
+        })
+    }
+
+    func sweepElbow() -> [SketchEntity] {
+        [SketchEntity(.line(Point2(12, 0), .zero)),
+         SketchEntity(.arc(center: Point2(12, 20), radius: 20, startAngle: 0, sweep: -Double.pi / 2)),
+         SketchEntity(.line(Point2(32, 35), Point2(32, 20)))]
+    }
+
+    func sweepStadium(radius: Double, length: Double) -> [SketchEntity] {
+        [SketchEntity(.line(Point2(0, -radius), Point2(length, -radius))),
+         SketchEntity(.arc(center: Point2(length, 0), radius: radius, startAngle: -.pi / 2, sweep: .pi / 2)),
+         SketchEntity(.arc(center: Point2(length, 0), radius: radius, startAngle: 0, sweep: .pi / 2)),
+         SketchEntity(.line(Point2(length, radius), Point2(0, radius))),
+         SketchEntity(.arc(center: .zero, radius: radius, startAngle: .pi / 2, sweep: .pi / 2)),
+         SketchEntity(.arc(center: .zero, radius: radius, startAngle: .pi, sweep: .pi / 2))]
     }
 }

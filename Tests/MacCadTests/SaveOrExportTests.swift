@@ -8,8 +8,7 @@ import XCTest
 
 final class SaveOrExportTests: XCTestCase {
     @MainActor func testCommandSearchOpensNativePanelAndCancelKeepsDocumentUnchanged() async throws {
-        let document = try makeDocument()
-        let original = document.part.package.manifest
+        let document = try makeDocument(), original = document.part.package.manifest
         let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil },
                                         attachWorkspace: true)
         defer { controller.close(); document.cancelOperations() }
@@ -32,24 +31,18 @@ final class SaveOrExportTests: XCTestCase {
         CommandSearch.Command.saveOrExport.run(in: document)
         try await waitUntil(iterations: 600) { document.saveOrExportRequest != nil && window.attachedSheet != nil && window.attachedSheet !== search }
         let request = try XCTUnwrap(document.saveOrExportRequest)
-        XCTAssertNotNil(window.attachedSheet)
-        XCTAssertTrue(request.allows(.save))
-        XCTAssertTrue(request.allows(.library))
-        XCTAssertFalse(request.allows(.step))
-        XCTAssertFalse(request.allows(.stl))
-        XCTAssertFalse(request.allows(.image(.viewport)))
+        XCTAssertNotNil(window.attachedSheet); XCTAssertTrue(request.allows(.save))
+        XCTAssertTrue(request.allows(.library)); XCTAssertFalse(request.allows(.step))
+        XCTAssertFalse(request.allows(.stl)); XCTAssertFalse(request.allows(.image(.viewport)))
         document.saveOrExportRequest = nil
         try await waitUntil(iterations: 600) { window.attachedSheet == nil }
-        XCTAssertNil(window.attachedSheet)
-        XCTAssertEqual(document.part.package.manifest, original)
-        XCTAssertNil(document.exportRequest)
-        XCTAssertNil(document.url)
+        XCTAssertNil(window.attachedSheet); XCTAssertEqual(document.part.package.manifest, original)
+        XCTAssertNil(document.exportRequest); XCTAssertNil(document.url)
     }
 
     @MainActor func testNativeRoutesReuseVerifiedSTEPAndPrintingAndKeepLibraryTarget() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(24, 16), thickness: 5)
-        let document = try await openDocument(copyOf: history.current.package)
-        let folder = try temporaryFolder()
+        let document = try await openDocument(copyOf: history.current.package), folder = try temporaryFolder()
         let project = folder.appendingPathComponent("Shop plate.maccad")
         let copy = folder.appendingPathComponent("Shop plate Copy.maccad")
         var saves = 0, copies = 0, libraryRequest: SceneDocument.PartLibraryRequest?
@@ -80,8 +73,7 @@ final class SaveOrExportTests: XCTestCase {
 
         controller.completeSaveOrExport(.step, request: try takeRequest(for: document))
         let step = try XCTUnwrap(document.exportRequest)
-        XCTAssertEqual(step.format, .step)
-        XCTAssertEqual(step.scope.initialSelection, [stock.id])
+        XCTAssertEqual(step.format, .step); XCTAssertEqual(step.scope.initialSelection, [stock.id])
         let proof = try await document.prepareSTEPExport(step, bodyIDs: [stock.id])
         document.exportRequest = nil
         let stepURL = folder.appendingPathComponent("Plate.step")
@@ -94,15 +86,13 @@ final class SaveOrExportTests: XCTestCase {
 
         controller.completeSaveOrExport(.stl, request: try takeRequest(for: document))
         let stl = try XCTUnwrap(document.exportRequest)
-        XCTAssertEqual(stl.format, .stl)
-        XCTAssertEqual(stl.scope.initialSelection, [stock.id])
+        XCTAssertEqual(stl.format, .stl); XCTAssertEqual(stl.scope.initialSelection, [stock.id])
         document.exportRequest = nil
         let stlURL = folder.appendingPathComponent("Plate.stl")
         let stlJob = SceneDocument.ExchangeSaveJob(request: stl, bodyIDs: [stock.id], stlMode: .perBody,
                                                     review: nil, acknowledged: false)
         await (try XCTUnwrap(document.exportSelection(stlJob, to: stlURL))).value
-        XCTAssertGreaterThan(try Data(contentsOf: stlURL).count, 84)
-        XCTAssertNil(document.error)
+        XCTAssertGreaterThan(try Data(contentsOf: stlURL).count, 84); XCTAssertNil(document.error)
 
         controller.completeSaveOrExport(.library, request: try takeRequest(for: document))
         XCTAssertEqual(libraryRequest, .browse)
@@ -119,8 +109,7 @@ final class SaveOrExportTests: XCTestCase {
         viewport.update(increasedContrast: false, light: false)
         let partRequest = try takeRequest(for: document)
         XCTAssertEqual(partRequest.preferredImage, .selectedPart)
-        XCTAssertTrue(partRequest.allows(.image(.viewport)))
-        XCTAssertTrue(partRequest.allows(.image(.selectedPart)))
+        XCTAssertTrue(partRequest.allows(.image(.viewport))); XCTAssertTrue(partRequest.allows(.image(.selectedPart)))
         XCTAssertFalse(partRequest.allows(.image(.sketch)))
         XCTAssertTrue(document.canContinueSaveOrExport(.image(.selectedPart), from: partRequest))
         document.camera.orbit(horizontal: 15, vertical: 4)
@@ -130,8 +119,7 @@ final class SaveOrExportTests: XCTestCase {
         document.selectFeature(sketchID)
         XCTAssertFalse(document.canContinueSaveOrExport(.step, from: partRequest))
         let request = try takeRequest(for: document)
-        XCTAssertEqual(request.preferredImage, .sketch)
-        XCTAssertTrue(request.allows(.image(.sketch)))
+        XCTAssertEqual(request.preferredImage, .sketch); XCTAssertTrue(request.allows(.image(.sketch)))
         XCTAssertTrue(document.canContinueSaveOrExport(.image(.sketch), from: request))
         let image = try document.imageExportRequest(for: .sketch)
         let output = try temporaryFolder().appendingPathComponent("Plate sketch.png")
@@ -177,10 +165,8 @@ final class SaveOrExportTests: XCTestCase {
         viewport.drawableSize = viewport.frame.size
         viewport.update(increasedContrast: false, light: false)
         let request = try takeRequest(for: document)
-        XCTAssertTrue(request.includesRebuildIssues)
-        XCTAssertTrue(request.allows(.save))
-        XCTAssertTrue(request.allows(.step))
-        XCTAssertFalse(request.allows(.image(.viewport)))
+        XCTAssertTrue(request.includesRebuildIssues); XCTAssertTrue(request.allows(.save))
+        XCTAssertTrue(request.allows(.step)); XCTAssertFalse(request.allows(.image(.viewport)))
         XCTAssertTrue(request.imageOptions.first { $0.id == .viewport }?.detail.contains("rebuild issues") == true)
         let output = try temporaryFolder().appendingPathComponent("Repairable plate.maccad")
         await document.saveAndAssert(to: output)

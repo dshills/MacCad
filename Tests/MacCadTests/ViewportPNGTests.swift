@@ -10,14 +10,12 @@ import XCTest
 
 final class ViewportPNGTests: XCTestCase {
     @MainActor func testViewportPNGPreservesOffsetsBodyColorsAndPresetPrecedence() async throws {
-        let service = geometry
-        let scene = try await service.scene(for: service.box(width: 12, depth: 8, height: 4))
+        let service = geometry, scene = try await service.scene(for: service.box(width: 12, depth: 8, height: 4))
         let left = SIMD3<Double>(-14, 0, 0), right = SIMD3<Double>(14, 0, 0)
         var camera = Camera()
         camera.angles = Camera.Orientation.top.angles
         camera.fit(minimum: scene.properties.minimum + left, maximum: scene.properties.maximum + right)
-        let viewport = CGSize(width: 245, height: 155)
-        let red = SIMD3<Float>(0.9, 0.15, 0.11)
+        let viewport = CGSize(width: 245, height: 155), red = SIMD3<Float>(0.9, 0.15, 0.11)
         let snapshot = ViewportPNG.Snapshot(bodies: [
             .init(mesh: scene.mesh, color: red, offset: left),
             .init(mesh: scene.mesh, color: red, preset: .steel, offset: right)
@@ -28,12 +26,9 @@ final class ViewportPNGTests: XCTestCase {
         let source = try XCTUnwrap(CGImageSourceCreateWithURL(destination as CFURL, nil))
         XCTAssertEqual(CGImageSourceGetType(source) as String?, UTType.png.identifier)
         let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
-        XCTAssertEqual(image.width, Int(viewport.width))
-        XCTAssertEqual(image.height, Int(viewport.height))
-        let pixels = try rgba(image)
-        let corner = sample(pixels, image: image, x: 0, y: 0)
-        XCTAssertGreaterThan(corner.x, 230)
-        XCTAssertEqual(corner.w, 255)
+        XCTAssertEqual(image.width, Int(viewport.width)); XCTAssertEqual(image.height, Int(viewport.height))
+        let pixels = try rgba(image), corner = sample(pixels, image: image, x: 0, y: 0)
+        XCTAssertGreaterThan(corner.x, 230); XCTAssertEqual(corner.w, 255)
         let midBody = (scene.properties.minimum + scene.properties.maximum) / 2
         let matrix = camera.matrix(aspect: Float(viewport.width / viewport.height), relativeTo: camera.center)
         let redPoint = try XCTUnwrap(camera.screenPoint(midBody + left, matrix: matrix, size: viewport))
@@ -41,19 +36,16 @@ final class ViewportPNGTests: XCTestCase {
         let redPixel = sample(pixels, image: image, x: Int(redPoint.x), y: image.height / 2)
         let steel = sample(pixels, image: image, x: Int(steelPoint.x), y: image.height / 2)
         XCTAssertGreaterThan(Int(redPixel.x) - Int(redPixel.z), 90)
-        XCTAssertGreaterThan(Int(steel.z) - Int(steel.x), 12)
-        XCTAssertEqual(steel.w, 255)
+        XCTAssertGreaterThan(Int(steel.z) - Int(steel.x), 12); XCTAssertEqual(steel.w, 255)
     }
 
     @MainActor func testViewportPNGPreservesBlueprintSplitAndNativeSectionCap() async throws {
-        let service = geometry
-        let solid = try await service.box(width: 22, depth: 15, height: 10)
+        let service = geometry, solid = try await service.box(width: 22, depth: 15, height: 10)
         let scene = try await service.scene(for: solid)
         let height = (scene.properties.minimum.z + scene.properties.maximum.z) / 2
         let section = ViewportSection(axis: .z, offset: height, keepPositive: false)
         let surface = try await service.section(of: solid, origin: section.origin, normal: section.normal)
-        let cap = try XCTUnwrap(surface)
-        let body = BodyVersion(CADID(), CADID())
+        let cap = try XCTUnwrap(surface), body = BodyVersion(CADID(), CADID())
         let capGeometry = ViewportSectionGeometry(surfaces: [.init(body: body, surface: cap)])
         var camera = Camera()
         camera.angles = Camera.Orientation.top.angles
@@ -62,18 +54,15 @@ final class ViewportPNGTests: XCTestCase {
         let viewport = CGSize(width: 256, height: 256)
         let snapshot = ViewportPNG.Snapshot(bodies: bodies, camera: camera, viewportSize: viewport, blueprintSplit: 0.5,
                                             section: section, sectionGeometry: capGeometry)
-        let image = try await ViewportPNG.image(snapshot, resolution: .viewport)
-        let pixels = try rgba(image)
-        let left = sample(pixels, image: image, x: 104, y: 128)
-        let right = sample(pixels, image: image, x: 152, y: 128)
+        let image = try await ViewportPNG.image(snapshot, resolution: .viewport), pixels = try rgba(image)
+        let left = sample(pixels, image: image, x: 104, y: 128), right = sample(pixels, image: image, x: 152, y: 128)
         XCTAssertGreaterThan(Int(left.x) - Int(left.y), 100, "The left pane keeps the shaded solid.")
         XCTAssertGreaterThan(Int(right.y) - Int(right.z), 35, "The right pane shows the hatched native cap.")
 
         // The mark crosses the divider. Keep every pixel of the shaded pane intact.
         let marked = ViewportPNG.Snapshot(bodies: bodies, camera: camera, viewportSize: viewport, blueprintSplit: 0.5,
                                           section: section, sectionGeometry: capGeometry, centroidMarker: cap.centroid)
-        let output = try await ViewportPNG.image(marked, resolution: .viewport)
-        let markedPixels = try rgba(output)
+        let output = try await ViewportPNG.image(marked, resolution: .viewport), markedPixels = try rgba(output)
         for y in 0..<output.height {
             let start = y * output.width * 4
             XCTAssertTrue(markedPixels[start..<(start + 128 * 4)].elementsEqual(pixels[start..<(start + 128 * 4)]))
@@ -84,8 +73,7 @@ final class ViewportPNGTests: XCTestCase {
         let axes = try XCTUnwrap(capGeometry.principalMarker(focusing: body.bodyId))
         let withAxes = ViewportPNG.Snapshot(bodies: bodies, camera: camera, viewportSize: viewport, blueprintSplit: 0.5,
                                            section: section, sectionGeometry: capGeometry, principalMarker: axes)
-        let plotted = try await ViewportPNG.image(withAxes, resolution: .viewport)
-        let plottedPixels = try rgba(plotted)
+        let plotted = try await ViewportPNG.image(withAxes, resolution: .viewport), plottedPixels = try rgba(plotted)
         for y in 0..<plotted.height {
             let start = y * plotted.width * 4
             XCTAssertTrue(plottedPixels[start..<(start + 128 * 4)].elementsEqual(pixels[start..<(start + 128 * 4)]))
@@ -94,8 +82,7 @@ final class ViewportPNGTests: XCTestCase {
         XCTAssertGreaterThan(Int(cyan.z) - Int(cyan.x), 80)
         let gold = (133...174).map { sample(plottedPixels, image: plotted, x: 128, y: $0) }
         let dashes = gold.filter { Int($0.x) - Int($0.z) > 100 }
-        XCTAssertGreaterThan(dashes.count, 6)
-        XCTAssertLessThan(dashes.count, gold.count - 3)
+        XCTAssertGreaterThan(dashes.count, 6); XCTAssertLessThan(dashes.count, gold.count - 3)
 
         let uncapped = ViewportPNG.Snapshot(bodies: bodies, camera: camera, viewportSize: viewport, blueprintSplit: 0.5,
                                             section: section)
@@ -105,8 +92,7 @@ final class ViewportPNGTests: XCTestCase {
     }
 
     @MainActor func testFixedSizePNGAddsFrameWithoutChangingPerspectiveDepth() async throws {
-        let service = geometry
-        let scene = try await service.scene(for: service.box(width: 12, depth: 9, height: 5))
+        let service = geometry, scene = try await service.scene(for: service.box(width: 12, depth: 9, height: 5))
         var camera = Camera()
         camera.projection = .perspective
         camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
@@ -115,31 +101,25 @@ final class ViewportPNGTests: XCTestCase {
         let framing = ViewportRenderer.CaptureFraming(sourceAspect: 1, outputAspect: 1920.0 / 1080.0)
         let projection = camera.matrix(aspect: 1, relativeTo: camera.center)
         let point = SIMD4(SIMD3<Float>(scene.properties.maximum - camera.center), 1)
-        let originalClip = projection * point
-        let expandedClip = framing.transform(projection) * point
-        XCTAssertEqual(expandedClip.z, originalClip.z)
-        XCTAssertEqual(expandedClip.w, originalClip.w)
+        let originalClip = projection * point, expandedClip = framing.transform(projection) * point
+        XCTAssertEqual(expandedClip.z, originalClip.z); XCTAssertEqual(expandedClip.w, originalClip.w)
         XCTAssertEqual(expandedClip.y, originalClip.y)
         XCTAssertEqual(expandedClip.x, originalClip.x * (1080.0 / 1920.0), accuracy: 1e-6)
 
         let snapshot = ViewportPNG.Snapshot(bodies: [.init(mesh: scene.mesh)], camera: camera, viewportSize: size)
         let hd = try await ViewportPNG.image(snapshot, resolution: .hd)
         let uhd = try await ViewportPNG.image(snapshot, resolution: .uhd)
-        XCTAssertEqual(hd.width, 1920)
-        XCTAssertEqual(hd.height, 1080)
-        XCTAssertEqual(uhd.width, 3840)
-        XCTAssertEqual(uhd.height, 2160)
+        XCTAssertEqual(hd.width, 1920); XCTAssertEqual(hd.height, 1080)
+        XCTAssertEqual(uhd.width, 3840); XCTAssertEqual(uhd.height, 2160)
     }
 
     @MainActor func testCanceledPNGInstallationPreservesExistingDestinationAndCleansStage() async throws {
-        let service = geometry
-        let scene = try await service.scene(for: service.box(width: 12, depth: 9, height: 5))
+        let service = geometry, scene = try await service.scene(for: service.box(width: 12, depth: 9, height: 5))
         var camera = Camera()
         camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
         let snapshot = ViewportPNG.Snapshot(bodies: [.init(mesh: scene.mesh)], camera: camera,
                                             viewportSize: CGSize(width: 152, height: 120))
-        let folder = try temporaryFolder()
-        let destination = folder.appendingPathComponent("Existing.png")
+        let folder = try temporaryFolder(), destination = folder.appendingPathComponent("Existing.png")
         let existing = Data("previous destination".utf8)
         try existing.write(to: destination)
         do {

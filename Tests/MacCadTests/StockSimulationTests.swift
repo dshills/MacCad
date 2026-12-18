@@ -6,10 +6,8 @@ import XCTest
 
 final class StockSimulationTests: XCTestCase {
     func testFacingAndTaperPlaybackUsePhysicalVolumeAndDetectChuck() throws {
-        let shape = TurningProfile([Point2(0,10),Point2(20,5),Point2(20,0),Point2(0,0)])
-        let volume = Double.pi*20*175/3
-        let tooling = TurningSetup.sample(shape)
-        let raw = try TurningSetup.plan(shape,volume:volume,tooling:tooling)
+        let shape = TurningProfile([Point2(0,10),Point2(20,5),Point2(20,0),Point2(0,0)]), volume = Double.pi*20*175/3
+        let tooling = TurningSetup.sample(shape), raw = try TurningSetup.plan(shape,volume:volume,tooling:tooling)
         let sim = try StockSimulation(.lathe(raw),grip:4)
         XCTAssertEqual(sim.steps.map(\.operation),["Face ends","Turn taper"])
         let face = sim.steps[0], taper = sim.steps[1]
@@ -20,13 +18,10 @@ final class StockSimulationTests: XCTestCase {
         let tool = try XCTUnwrap(halfway.tool)
         let expected = Double.pi*tool.xMM*(121-(100+10*tool.yMM+tool.yMM*tool.yMM)/3)
         XCTAssertEqual(halfway.removedMM3,face.removedMM3+expected,accuracy:1e-5)
-        XCTAssertEqual(halfway.cutFraction,0.5,accuracy:1e-9)
-        XCTAssertGreaterThan(tool.xMM,10)
+        XCTAssertEqual(halfway.cutFraction,0.5,accuracy:1e-9); XCTAssertGreaterThan(tool.xMM,10)
         XCTAssertEqual(try sim.state(at:1).remainingMM3,volume,accuracy:1e-7)
-        XCTAssertEqual(try sim.state(at:1).excessMM3,0)
-        XCTAssertThrowsError(try sim.state(at:1.01))
-        XCTAssertThrowsError(try sim.state(at:.nan))
-        XCTAssertThrowsError(try StockSimulation(.lathe(raw),grip:21))
+        XCTAssertEqual(try sim.state(at:1).excessMM3,0); XCTAssertThrowsError(try sim.state(at:1.01))
+        XCTAssertThrowsError(try sim.state(at:.nan)); XCTAssertThrowsError(try StockSimulation(.lathe(raw),grip:21))
         XCTAssertThrowsError(try StockSimulation(.lathe(raw),sequence:[0,1]))
         XCTAssertThrowsError(try StockSimulation(.lathe(TurningSetup.plan(shape,volume:volume+1,tooling:tooling))))
     }
@@ -46,32 +41,27 @@ final class StockSimulationTests: XCTestCase {
                                    removalMM3:drill.removedMM3+sink.removedMM3+blind.removedMM3,
                                    setups:["Top","Bottom"],warnings:[],operations:[drill,sink,blind],
                                    dimensions:["group_1_diameter":6],inspection:[],scope:"Fixture")
-        let sim = try StockSimulation(.mill(raw))
-        let first = sim.steps[0]
+        let sim = try StockSimulation(.mill(raw)), first = sim.steps[0]
         XCTAssertEqual(first.contacts.map(\.object),["Holder"])
         XCTAssertEqual(first.contacts.first?.station,2)
         // 2 mm radial overlap, 1 mm axial overlap. Axial separation is the smaller correction.
         XCTAssertEqual(first.contacts.first?.clearanceMM,-1)
         let mid = try sim.state(at:(first.endSeconds/2 + 4)/sim.cycleSeconds)
-        XCTAssertEqual(mid.station,2)
-        XCTAssertEqual(mid.removedMM3,drill.removedMM3/2,accuracy:1e-7)
+        XCTAssertEqual(mid.station,2); XCTAssertEqual(mid.removedMM3,drill.removedMM3/2,accuracy:1e-7)
         XCTAssertEqual(mid.tool?.depthMM,0)
         XCTAssertEqual(try sim.state(at:1).remainingMM3,60_000-raw.removalMM3,accuracy:1e-8)
         let flip = try StockSimulation(.mill(raw),sequence:[1,3,2])
         XCTAssertEqual(flip.estimate.setupCount,3)
         XCTAssertEqual(flip.estimate.batchCost-sim.estimate.batchCost,22.5,accuracy:1e-7)
-        XCTAssertEqual(try flip.state(at:1).excessMM3,0)
-        XCTAssertEqual(try flip.state(at:1).tool?.depthMM,2)
+        XCTAssertEqual(try flip.state(at:1).excessMM3,0); XCTAssertEqual(try flip.state(at:1).tool?.depthMM,2)
         XCTAssertThrowsError(try StockSimulation(.mill(raw),sequence:[2,1,3]))
         XCTAssertThrowsError(try StockSimulation(.mill(raw),sequence:[1,1,3]))
         XCTAssertThrowsError(try StockSimulation(.mill(raw),grip:0))
         XCTAssertThrowsError(try StockSimulation(.mill(raw),noseRadiusMM:0))
         let plan = ManufacturingPlan(flip)
-        XCTAssertEqual(plan.suggestedSequence,[1,2,3])
-        XCTAssertEqual(plan.features.map(\.id),[1,3,2])
+        XCTAssertEqual(plan.suggestedSequence,[1,2,3]); XCTAssertEqual(plan.features.map(\.id),[1,3,2])
         let recess = try XCTUnwrap(plan.features.last)
-        XCTAssertEqual(recess.requiredReachMM,5,accuracy:1e-9)
-        XCTAssertEqual(recess.reachMarginMM,10,accuracy:1e-9)
+        XCTAssertEqual(recess.requiredReachMM,5,accuracy:1e-9); XCTAssertEqual(recess.reachMarginMM,10,accuracy:1e-9)
         let actualTip = try XCTUnwrap(flip.state(at:1).tool?.tipDepthMM)
         XCTAssertEqual(actualTip,5,accuracy:1e-9)
         // At y=6 and depth 2, the rim of an Ø16, 90° sink is outside
@@ -86,11 +76,9 @@ final class StockSimulationTests: XCTestCase {
 
     @MainActor func testAutoSizedSpindleReportsInspectionAndExportsDimensionedPacket() throws {
         let shape = TurningProfile([Point2(0,10),Point2(7,10),Point2(7,8),Point2(11,8),Point2(11,10),Point2(25,10),Point2(25,0),Point2(0,0)])
-        let volume = Double.pi * (21*100+4*64)
-        let sample = TurningSetup.sample(shape)
+        let volume = Double.pi * (21*100+4*64), sample = TurningSetup.sample(shape)
         let tools = try BlankSelection.lathe(sample,for:shape,pitch:5)
-        XCTAssertEqual(tools.stockDiameterMM,25)
-        XCTAssertEqual(tools.stockLengthMM,30)
+        XCTAssertEqual(tools.stockDiameterMM,25); XCTAssertEqual(tools.stockLengthMM,30)
         XCTAssertThrowsError(try BlankSelection.lathe(sample,for:shape,pitch:0))
         let reading = TurningSetup.Reading(dimension:"station_1",actualMM:7.1,lowerMM:-0.02,upperMM:0.02)
         let report = try TurningSetup.plan(shape,volume:volume,tooling:tools,readings:[reading])
@@ -104,10 +92,8 @@ final class StockSimulationTests: XCTestCase {
         let sharp = try StockSimulation(setup,noseRadiusMM:0)
         XCTAssertNil(sharp.steps.first { $0.operation == "Groove" }?.grooveResidualMM3)
         let station = try XCTUnwrap(plan.inspection.first { $0.dimension == "station_1" })
-        XCTAssertEqual(station.results.first?.passed,false)
-        XCTAssertEqual(station.nominalMM,7)
-        let packet = SetupPacket(sim,plan:plan)
-        let pdf = try XCTUnwrap(PDFDocument(data:packet.pdf()))
+        XCTAssertEqual(station.results.first?.passed,false); XCTAssertEqual(station.nominalMM,7)
+        let packet = SetupPacket(sim,plan:plan), pdf = try XCTUnwrap(PDFDocument(data:packet.pdf()))
         XCTAssertEqual(pdf.pageCount,packet.pages.count)
         let text = try XCTUnwrap(pdf.string)
         XCTAssertTrue(text.contains("Setup drawing"))

@@ -25,10 +25,8 @@ final class SketchPNGTests: XCTestCase {
         let source = SketchPNG.Source(draft: draft, unit: .cm, projectedEntities: [connector.id])
 
         let output = try await SketchPNG.render(source, width: 900, height: 640)
-        XCTAssertEqual(output.entityCount, 6)
-        XCTAssertEqual(output.width, 900)
-        XCTAssertEqual(output.height, 640)
-        XCTAssertEqual(output.unplacedAnnotationCount, 0)
+        XCTAssertEqual(output.entityCount, 6); XCTAssertEqual(output.width, 900)
+        XCTAssertEqual(output.height, 640); XCTAssertEqual(output.unplacedAnnotationCount, 0)
         XCTAssertEqual(output.annotations.first { $0.id == length.id }?.label, "4 cm")
         XCTAssertEqual(output.annotations.first { $0.id == radius.id }?.label, "R0.8 cm")
         XCTAssertEqual(output.annotations.first { $0.id == angle.id }?.label, "90°")
@@ -37,8 +35,7 @@ final class SketchPNGTests: XCTestCase {
         XCTAssertEqual(source.draft, draft)
 
         let image = try decode(output.data)
-        XCTAssertEqual(image.width, output.width)
-        XCTAssertEqual(image.height, output.height)
+        XCTAssertEqual(image.width, output.width); XCTAssertEqual(image.height, output.height)
         let annotatedPixels = try rgba(image)
         XCTAssertEqual(Array(annotatedPixels.prefix(4)), [255, 255, 255, 255])
         var unannotated = draft
@@ -57,13 +54,11 @@ final class SketchPNGTests: XCTestCase {
     @MainActor func testFitsDistantConstructionOnlyGeometryAndKeepsItsDashes() async throws {
         let guide = SketchEntity(.line(Point2(84_000, -72_000), Point2(84_010, -72_000)), construction: true)
         let output = try await SketchPNG.render(.init(draft: SketchDraft(entities: [guide]), unit: .mm), width: 600, height: 420)
-        let pixels = try rgba(decode(output.data))
-        let y = output.height / 2
+        let pixels = try rgba(decode(output.data)), y = output.height / 2
         let dark = (0..<output.width).map { x in
             (y - 1...y + 1).contains { pixels[4 * ($0 * output.width + x)] < 190 }
         }
-        XCTAssertEqual(dark.first, false)
-        XCTAssertEqual(dark.last, false)
+        XCTAssertEqual(dark.first, false); XCTAssertEqual(dark.last, false)
         XCTAssertGreaterThan(dark.count { $0 }, 100)
         XCTAssertGreaterThan(zip(dark, dark.dropFirst()).count { $0 != $1 }, 30)
         XCTAssertTrue(output.annotations.isEmpty)
@@ -79,8 +74,7 @@ final class SketchPNGTests: XCTestCase {
         }
         let source = SketchPNG.Source(draft: SketchDraft(entities: [span] + short, constraints: measurements), unit: .mm)
         let output = try await SketchPNG.render(source, width: 360, height: 270)
-        XCTAssertFalse(output.annotations.isEmpty)
-        XCTAssertFalse(output.omittedAnnotations.isEmpty)
+        XCTAssertFalse(output.annotations.isEmpty); XCTAssertFalse(output.omittedAnnotations.isEmpty)
         let shown = Set(output.annotations.map(\.id)), omitted = Set(output.omittedAnnotations.map(\.id))
         XCTAssertTrue(shown.isDisjoint(with: omitted))
         XCTAssertEqual(shown.union(omitted), Set(measurements.map(\.id)))

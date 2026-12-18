@@ -22,17 +22,14 @@ final class GroupedHoleDraftTests: XCTestCase {
         let feature = try draft.feature(unit: .mm)
         guard case .hole(let hole) = feature.parameters else { return XCTFail("Expected a Hole.") }
         XCTAssertEqual(feature.inputs, [.target(owner), entry, .target(third), .target(second)])
-        XCTAssertTrue(feature.isScopedHole)
-        XCTAssertEqual(feature.holeTargets, [owner, third, second])
-        XCTAssertEqual(hole.entrance, .counterbore(diameter: 8, depth: 2))
-        XCTAssertEqual(hole.depth, .blind(7))
+        XCTAssertTrue(feature.isScopedHole); XCTAssertEqual(feature.holeTargets, [owner, third, second])
+        XCTAssertEqual(hole.entrance, .counterbore(diameter: 8, depth: 2)); XCTAssertEqual(hole.depth, .blind(7))
         XCTAssertEqual(try XCTUnwrap(hole.drillPointAngle), 118 * .pi / 180, accuracy: 1e-12)
         XCTAssertEqual(feature.expressions, [.init(field: .blindDepth, formula: formula)])
 
         var reopened = makeDraft(entryOwner: owner, support: entry)
         reopened.loadHoleScope(feature)
-        XCTAssertTrue(reopened.isScopedHole)
-        XCTAssertEqual(reopened.additionalHoleTargets, [third, second])
+        XCTAssertTrue(reopened.isScopedHole); XCTAssertEqual(reopened.additionalHoleTargets, [third, second])
         XCTAssertEqual(reopened.holeTargetVersions, [owner, third, second])
     }
 
@@ -56,24 +53,19 @@ final class GroupedHoleDraftTests: XCTestCase {
         XCTAssertEqual(stack.inputs, [.target(owner), entry, .target(lower), .profile(layout)])
         XCTAssertEqual(parameters.sketchCenters, centers)
         guard case .countersink(let diameter, let angle) = parameters.entrance else { return XCTFail("Expected a countersink.") }
-        XCTAssertEqual(diameter, 8)
-        XCTAssertEqual(angle, .pi / 2, accuracy: 1e-12)
-        XCTAssertTrue(parameters.multipleTargets)
-        XCTAssertNil(parameters.pattern)
+        XCTAssertEqual(diameter, 8); XCTAssertEqual(angle, .pi / 2, accuracy: 1e-12)
+        XCTAssertTrue(parameters.multipleTargets); XCTAssertNil(parameters.pattern)
 
         draft.hole?.depthKind = .toFace
         draft.endFace = end
-        XCTAssertFalse(draft.supportsMultipleHoleTargets)
-        XCTAssertFalse(draft.isScopedHole)
+        XCTAssertFalse(draft.supportsMultipleHoleTargets); XCTAssertFalse(draft.isScopedHole)
         let single = try draft.feature(unit: .mm)
         XCTAssertEqual(single.inputs, [.target(owner), entry, end, .profile(layout)])
-        XCTAssertEqual(single.holeTargets, [owner])
-        XCTAssertFalse(single.isScopedHole)
+        XCTAssertEqual(single.holeTargets, [owner]); XCTAssertFalse(single.isScopedHole)
         XCTAssertEqual(draft.additionalHoleTargets, [lower])
 
         draft.hole?.depthKind = .throughAll
-        XCTAssertTrue(draft.isScopedHole)
-        XCTAssertEqual(try draft.feature(unit: .mm), stack)
+        XCTAssertTrue(draft.isScopedHole); XCTAssertEqual(try draft.feature(unit: .mm), stack)
         draft.usesMultipleHoleTargets = false
         XCTAssertEqual(try draft.feature(unit: .mm).inputs, [.target(owner), entry, .profile(layout)])
         XCTAssertEqual(draft.additionalHoleTargets, [lower])
@@ -103,8 +95,7 @@ final class GroupedHoleDraftTests: XCTestCase {
         draft.additionalHoleTargets = [lower]
         let feature = try draft.feature(unit: .mm)
         guard case .hole(let hole) = feature.parameters else { return XCTFail("Expected a Hole.") }
-        XCTAssertTrue(hole.multipleTargets)
-        XCTAssertEqual(hole.pitchCircle?.diameter, 16)
+        XCTAssertTrue(hole.multipleTargets); XCTAssertEqual(hole.pitchCircle?.diameter, 16)
         XCTAssertEqual(hole.omittedPositions, [omission])
         XCTAssertEqual(feature.inputs, [.target(owner), entry, .target(lower)])
     }

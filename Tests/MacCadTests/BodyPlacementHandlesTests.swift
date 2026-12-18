@@ -9,13 +9,11 @@ final class BodyPlacementHandlesTests: XCTestCase {
     private var aspect: Float { Float(size.width / size.height) }
 
     func testAllOrthographicArrowsPointToPositiveWorldAxesAndKeepSignedDistance() throws {
-        let camera = try makeCamera(projection: .orthographic)
-        let anchor = camera.center + SIMD3(8, -2, 1)
+        let camera = try makeCamera(projection: .orthographic), anchor = camera.center + SIMD3(8, -2, 1)
         let handles = BodyPlacementHandles(camera: camera, center: anchor, size: size, aspect: aspect)
         XCTAssertEqual(handles.handles.map(\.axis), [.x, .y, .z])
         for handle in handles.handles {
-            let axis = handle.axis.vector
-            let start = try project(anchor, in: camera)
+            let axis = handle.axis.vector, start = try project(anchor, in: camera)
             let positive = try project(anchor + 10 * axis, in: camera)
             let arrow = SIMD2(Double(handle.tip.x - start.x), Double(handle.tip.y - start.y))
             let expected = SIMD2(Double(positive.x - start.x), Double(positive.y - start.y))
@@ -56,8 +54,7 @@ final class BodyPlacementHandlesTests: XCTestCase {
 
         let dx = arrow.tip.x - arrow.start.x, dy = arrow.tip.y - arrow.start.y
         let horizon = CGPoint(x: arrow.start.x - dx * 1e6, y: arrow.start.y - dy * 1e6)
-        XCTAssertNil(drag.distance(to: horizon))
-        XCTAssertNil(drag.distance(to: CGPoint(x: CGFloat.nan, y: 0)))
+        XCTAssertNil(drag.distance(to: horizon)); XCTAssertNil(drag.distance(to: CGPoint(x: CGFloat.nan, y: 0)))
     }
 
     func testViewAlignedAxesCannotCaptureAndCollinearArrowsRemainSeparate() throws {
@@ -72,10 +69,8 @@ final class BodyPlacementHandlesTests: XCTestCase {
         let collinear = BodyPlacementHandles(camera: camera, center: camera.center, size: size)
         let x = try XCTUnwrap(collinear.handles.first { $0.axis == .x })
         let y = try XCTUnwrap(collinear.handles.first { $0.axis == .y })
-        XCTAssertEqual(x.tip.y, y.tip.y, accuracy: 1e-10)
-        XCTAssertGreaterThan(abs(x.tip.x - y.tip.x), 20)
-        XCTAssertEqual(collinear.axis(at: x.tip), .x)
-        XCTAssertEqual(collinear.axis(at: y.tip), .y)
+        XCTAssertEqual(x.tip.y, y.tip.y, accuracy: 1e-10); XCTAssertGreaterThan(abs(x.tip.x - y.tip.x), 20)
+        XCTAssertEqual(collinear.axis(at: x.tip), .x); XCTAssertEqual(collinear.axis(at: y.tip), .y)
         XCTAssertTrue(BodyPlacementHandles(camera: camera, center: camera.center, size: .zero).handles.isEmpty)
     }
 
@@ -85,7 +80,6 @@ final class BodyPlacementHandlesTests: XCTestCase {
     }
 
     private func makeCamera(projection: SavedCameraView.Pose.Projection, center: SIMD3<Double> = .zero) throws -> Camera {
-        try Camera(savedPose: .init(yaw: -.pi / 4, pitch: 0.62, center: center, radius: 96, scale: 0.8,
-                                    projection: projection))
+        try Camera(savedPose: .init(yaw: -.pi / 4, pitch: 0.62, center: center, radius: 96, scale: 0.8, projection: projection))
     }
 }

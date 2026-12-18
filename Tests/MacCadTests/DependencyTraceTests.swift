@@ -38,18 +38,15 @@ final class DependencyTraceTests: XCTestCase {
         XCTAssertEqual(affected.entries.first { $0.id == .body(body.id) }?.distance, 3)
 
         XCTAssertEqual(history.current.package.manifest, manifest)
-        XCTAssertEqual(history.current.evaluationID, before.evaluationID)
-        XCTAssertEqual(history.canUndo, undo)
+        XCTAssertEqual(history.current.evaluationID, before.evaluationID); XCTAssertEqual(history.canUndo, undo)
         XCTAssertTrue(try bodyFor(stock.id, in: history).scene.solid === body.scene.solid)
         XCTAssertEqual(body.scene.properties.volume, 4_000, accuracy: 1e-7)
     }
 
     func testPreservesAuthoredVersionsAndReportsMissingSuppressedAndDownstreamOwners() throws {
         let body = CADID(), tool = CADID(), deleted = CADID(), lostOutput = CADID()
-        let old = Feature(.extrude(.init(distance: 5)), inputs: [], name: "Stock",
-                          outputs: [.init(body, .create, "stock")])
-        let duplicate = Feature(.extrude(.init(distance: 5)), inputs: [], name: "Stock",
-                                outputs: [.init(tool, .create, "tool")])
+        let old = Feature(.extrude(.init(distance: 5)), inputs: [], name: "Stock", outputs: [.init(body, .create, "stock")])
+        let duplicate = Feature(.extrude(.init(distance: 5)), inputs: [], name: "Stock", outputs: [.init(tool, .create, "tool")])
         let modifier = Feature(.fillet(1), inputs: [.target(BodyVersion(body, old.id)), .edge(BodyVersion(body, old.id), "edge/1")],
                                name: "Modifier", enabled: false, outputs: [.init(body, .update, "stock")])
         let early = Feature(.fillet(1), inputs: [.target(BodyVersion(body, modifier.id)),
@@ -62,8 +59,7 @@ final class DependencyTraceTests: XCTestCase {
         manifest.bodies = [BodyRecord(id: body, name: "Stock"), BodyRecord(id: tool, name: "Tool")]
         let graph = DependencyGraph(manifest)
 
-        XCTAssertEqual(graph.bodyWriter(for: body), .feature(combine.id))
-        XCTAssertNil(graph.bodyWriter(for: tool))
+        XCTAssertEqual(graph.bodyWriter(for: body), .feature(combine.id)); XCTAssertNil(graph.bodyWriter(for: tool))
         XCTAssertEqual(graph.node(.body(tool))?.status, .consumed)
         XCTAssertEqual(graph.trace(from: .body(tool), in: .inputs).entries.first?.node.id, .feature(combine.id))
         let trace = graph.trace(from: .feature(early.id), in: .inputs)
@@ -98,12 +94,9 @@ final class DependencyTraceTests: XCTestCase {
 
     func testSavedDrawingAndAssemblyLinksRetainTheirAuthoredRoles() throws {
         let stockBody = CADID(), nutBody = CADID()
-        let stock = Feature(.extrude(.init(distance: 12)), inputs: [], name: "Base",
-                            outputs: [.init(stockBody, .create, "base")])
-        let nut = Feature(.extrude(.init(distance: 8)), inputs: [], name: "Upper",
-                          outputs: [.init(nutBody, .create, "upper")])
-        let cutID = CADID(), holeID = CADID()
-        let holeCenter = ShopDrawingHoleCenter(featureID: holeID, position: .seed)
+        let stock = Feature(.extrude(.init(distance: 12)), inputs: [], name: "Base", outputs: [.init(stockBody, .create, "base")])
+        let nut = Feature(.extrude(.init(distance: 8)), inputs: [], name: "Upper", outputs: [.init(nutBody, .create, "upper")])
+        let cutID = CADID(), holeID = CADID(), holeCenter = ShopDrawingHoleCenter(featureID: holeID, position: .seed)
         let holeDimension = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: holeCenter)
         let pocketDimension = try ShopDrawingPocketDimension(view: .front, kind: .depth, cutID: cutID)
         let drawing = try ShopDrawingSettings(bodyID: stockBody, sectionPosition: .coordinateFormula(formula("section_level")),
@@ -137,8 +130,7 @@ final class DependencyTraceTests: XCTestCase {
         let configuration = try manifest.captureConfiguration(name: "Offset")
         let widthID = try XCTUnwrap(manifest.parameterIdentity(named: width.name))
         let clearanceID = try XCTUnwrap(manifest.parameterIdentity(named: clearance.name))
-        try manifest.editConfiguration(configuration.id, name: "Offset",
-                                       overriding: [widthID: formula("clearance + 1 mm")])
+        try manifest.editConfiguration(configuration.id, name: "Offset", overriding: [widthID: formula("clearance + 1 mm")])
         try manifest.renameParameter("clearance", to: "fit_allowance")
         let renamed = DependencyGraph(manifest)
         XCTAssertEqual(renamed.parameter(named: "fit_allowance"), .parameter(clearanceID))
@@ -161,8 +153,7 @@ final class DependencyTraceTests: XCTestCase {
         var manifest = PartManifest(occt: "7.9.0")
         manifest.setParameters([try parameter("root", "branch + unknown_name"), try parameter("branch", "root"),
                                 try parameter("bad", "@")])
-        let graph = DependencyGraph(manifest)
-        let root = graph.parameter(named: "root")
+        let graph = DependencyGraph(manifest), root = graph.parameter(named: "root")
         let cyclical = graph.trace(from: root, in: .inputs)
         XCTAssertTrue(cyclical.returnsToRoot)
         XCTAssertEqual(cyclical.entries.map(\.node.title), ["branch", "unknown_name"])
@@ -172,18 +163,14 @@ final class DependencyTraceTests: XCTestCase {
         let base = Feature(.extrude(.init(distance: 1)), inputs: [], name: "Base")
         let repeatParameters = try FeatureRepeatParameters(mode: .cut, arrangement: .linearX, count: 2, spacing: 10)
         let leaves = (100...210).map {
-            Feature(.repeatFeature(repeatParameters),
-                    inputs: [.featureSource(base.id)], name: "Dependent \($0)")
+            Feature(.repeatFeature(repeatParameters), inputs: [.featureSource(base.id)], name: "Dependent \($0)")
         }
         manifest.features = [base] + Array(leaves.reversed())
         let trace = DependencyGraph(manifest).trace(from: .feature(base.id), in: .outputs)
-        XCTAssertFalse(trace.returnsToRoot)
-        XCTAssertEqual(trace.pageCount, 3)
+        XCTAssertFalse(trace.returnsToRoot); XCTAssertEqual(trace.pageCount, 3)
         XCTAssertEqual(trace.page(0).map(\.id), leaves[..<50].map { .feature($0.id) })
-        XCTAssertEqual(trace.page(1).count, 50)
-        XCTAssertEqual(trace.page(2).count, 11)
-        XCTAssertTrue(trace.page(-1).isEmpty)
-        XCTAssertTrue(trace.page(3).isEmpty)
+        XCTAssertEqual(trace.page(1).count, 50); XCTAssertEqual(trace.page(2).count, 11)
+        XCTAssertTrue(trace.page(-1).isEmpty); XCTAssertTrue(trace.page(3).isEmpty)
     }
 
     private func parameter(_ name: String, _ source: String) throws -> DocumentParameter {

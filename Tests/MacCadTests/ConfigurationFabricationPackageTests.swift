@@ -21,16 +21,14 @@ final class ConfigurationFabricationPackageTests: XCTestCase {
         let comparison = try XCTUnwrap(document.productConfigurationComparison, document.error ?? "")
         let row = try XCTUnwrap(comparison.rows.first { $0.id == variant.id })
         XCTAssertEqual(Set(row.bodies.map(\.id)), [plateID, importedID])
-        let folder = try temporaryFolder()
-        let archive = folder.appendingPathComponent("Quarter Inch Fabrication.zip")
+        let folder = try temporaryFolder(), archive = folder.appendingPathComponent("Quarter Inch Fabrication.zip")
         XCTAssertNil(document.exportConfigurationFabricationPackage(to: archive))
         document.previewProductConfiguration(variant.id)
         document.selectConfigurationFabricationDrawingBody(plateID)
         XCTAssertTrue(document.canExportConfigurationFabricationPackage, document.error ?? "")
         let selection = try XCTUnwrap(document.configurationFabricationSelection)
         await (try XCTUnwrap(document.exportConfigurationFabricationPackage(to: archive, selection: selection))).value
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.part.evaluationID, live.evaluationID)
+        XCTAssertNil(document.error); XCTAssertEqual(document.part.evaluationID, live.evaluationID)
         XCTAssertEqual(document.part.package.manifest, live.package.manifest)
         XCTAssertEqual(document.productConfigurationComparison?.id, comparison.id)
 
@@ -45,10 +43,8 @@ final class ConfigurationFabricationPackageTests: XCTestCase {
         let stls = list.filter { $0.hasPrefix("stl/") }
         XCTAssertEqual(stls.count, 2)
         let proof = try JSONDecoder().decode(ArchiveProof.self, from: unzip(["-p", archive.path, "manifest.json"]))
-        XCTAssertEqual(proof.units, "mm")
-        XCTAssertEqual(proof.documentId, live.package.manifest.documentId)
-        XCTAssertEqual(proof.configuration.id, variant.id)
-        XCTAssertEqual(proof.drawing.bodyId, plateID)
+        XCTAssertEqual(proof.units, "mm"); XCTAssertEqual(proof.documentId, live.package.manifest.documentId)
+        XCTAssertEqual(proof.configuration.id, variant.id); XCTAssertEqual(proof.drawing.bodyId, plateID)
         XCTAssertEqual(proof.parts.map(\.bodyId), row.bodies.map(\.id))
         XCTAssertEqual(Set(proof.parts.map(\.filename)), Set(stls))
         let selectedPlate = try XCTUnwrap(row.bodies.first { $0.id == plateID })
@@ -62,8 +58,7 @@ final class ConfigurationFabricationPackageTests: XCTestCase {
             let triangleCount = bytes.withUnsafeBytes {
                 UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 80, as: UInt32.self))
             }
-            XCTAssertGreaterThan(triangleCount, 0)
-            XCTAssertEqual(bytes.count, 84 + 50 * Int(triangleCount))
+            XCTAssertGreaterThan(triangleCount, 0); XCTAssertEqual(bytes.count, 84 + 50 * Int(triangleCount))
         }
 
         _ = try unzip(["-q", archive.path, "-d", folder.path])
@@ -93,8 +88,7 @@ final class ConfigurationFabricationPackageTests: XCTestCase {
         XCTAssertLessThan(editedPlate.scene.properties.volume, exportedPlate.volume)
 
         let reimport = try await service.importSTEP(folder.appendingPathComponent("model.step"))
-        XCTAssertEqual(reimport.skipped, [])
-        XCTAssertEqual(reimport.solids.count, 2)
+        XCTAssertEqual(reimport.skipped, []); XCTAssertEqual(reimport.solids.count, 2)
         for (part, expected) in zip(proof.parts, row.bodies) {
             let imported = try XCTUnwrap(reimport.solids.first { $0.name == part.stepName })
             let solid = try await service.decodeBRep(imported.payload, requiringSingleSolid: true)
@@ -114,8 +108,7 @@ final class ConfigurationFabricationPackageTests: XCTestCase {
         XCTAssertTrue(labels.contains("6.35"), "The drawing should call out the selected bore diameter.\n\(labels)")
         XCTAssertTrue(labels.contains("Counterbore Ø10 mm") && labels.contains("3 mm deep"), labels)
         let csv = try String(contentsOf: folder.appendingPathComponent("parts-list.csv"), encoding: .utf8)
-        XCTAssertTrue(csv.contains(plateID.description))
-        XCTAssertTrue(csv.contains(importedID.description))
+        XCTAssertTrue(csv.contains(plateID.description)); XCTAssertTrue(csv.contains(importedID.description))
         XCTAssertTrue(csv.contains("\"'=Spare, \"\"pin\"\"\""), "Spreadsheet formulas are neutralized and commas and quotes are escaped.")
 
         let published = try Data(contentsOf: archive)
@@ -134,10 +127,8 @@ final class ConfigurationFabricationPackageTests: XCTestCase {
         try await setParameters([.init(name: "stock_thickness", kind: .length, formula: .init("4 mm", unit: .mm))], in: history)
         try await edit(history) { _ = try $0.manifest.captureConfiguration(name: "Original") }
         let configuration = try XCTUnwrap(history.current.package.manifest.configurations.first)
-        let comparison = try await history.compareConfigurations([configuration.id])
-        let folder = try temporaryFolder()
-        let destination = folder.appendingPathComponent("Fabrication.zip")
-        let oldData = Data("Existing archive".utf8)
+        let comparison = try await history.compareConfigurations([configuration.id]), folder = try temporaryFolder()
+        let destination = folder.appendingPathComponent("Fabrication.zip"), oldData = Data("Existing archive".utf8)
         try oldData.write(to: destination)
         let validSVG = Data("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 20 20\"><path d=\"M0 0L20 20\"/></svg>".utf8)
         do {
@@ -164,8 +155,7 @@ final class ConfigurationFabricationPackageTests: XCTestCase {
     }
 
     func testVerifiedSTEPKeepsCoincidentOccurrencesAndEnforcesStreamLimit() async throws {
-        let service = geometry
-        let stock = try await service.box(width: 12, depth: 9, height: 5)
+        let service = geometry, stock = try await service.box(width: 12, depth: 9, height: 5)
         let bore = try await service.extrude(try .circle(center: Point2(4, 3), radius: 1.5, positioned: true),
                                              frame: SketchFrame(.xy), distance: 5)
         let drilled = try await service.cut(stock, with: [XCTUnwrap(bore.first?.solid)])
@@ -198,12 +188,11 @@ final class ConfigurationFabricationPackageTests: XCTestCase {
     }
 
     @MainActor private func makeFabricationFixture(using service: GeometryService) async throws -> (PartHistory, CADID, CADID, String) {
-        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let source = repoRoot
             .appendingPathComponent("Examples/02 Counterbored Mounting Plate.maccad")
         let history = makeHistory(geometry: service)
-        history.open(try await history.prepareOpen(NativePackage.open(source)))
-        let plate = try firstBody(in: history)
-        let pin = try await service.box(width: 8, depth: 6, height: 4)
+        try await history.reopen(NativePackage.open(source))
+        let plate = try firstBody(in: history), pin = try await service.box(width: 8, depth: 6, height: 4)
         let (imported, _) = try await addImportedBody(pin, name: "=Spare, \"pin\"", to: history, geometry: service)
         let placement = RigidTransform(rotation: SIMD3(0, 0, .pi / 6), translation: SIMD3(150, 75, 9))
         let transform = try await add(.transform(placement), inputs: [.target(imported)], to: history)
@@ -236,8 +225,7 @@ final class ConfigurationFabricationPackageTests: XCTestCase {
     }
 
     private func unzip(_ arguments: [String]) throws -> Data {
-        let pipe = Pipe()
-        let process = Process()
+        let pipe = Pipe(), process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
         process.arguments = arguments
         process.standardOutput = pipe

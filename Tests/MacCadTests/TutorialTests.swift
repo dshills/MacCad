@@ -43,15 +43,13 @@ final class TutorialTests: XCTestCase {
         try perform(.blueprint, .showBlueprint)
         XCTAssertTrue(TutorialStep.blueprint.isComplete(in: document))
         try perform(.section, .showSection)
-        XCTAssertEqual(document.viewportSection?.axis, .z)
-        XCTAssertEqual(document.viewportSection?.offset, 4)
+        XCTAssertEqual(document.viewportSection?.axis, .z); XCTAssertEqual(document.viewportSection?.offset, 4)
         XCTAssertTrue(TutorialStep.section.isComplete(in: document))
         XCTAssertEqual(document.part.package.manifest, committed)
 
         let reopened = try await saveAndReopenDocument(document, named: "Tutorial Plate.maccad").document
         XCTAssertEqual(try reopened.firstBody().scene.properties.volume, expectedVolume, accuracy: 1e-6)
         XCTAssertTrue(TutorialStep.outline.isComplete(in: reopened))
-        XCTAssertTrue(TutorialStep.opening.isComplete(in: reopened))
-        XCTAssertNil(reopened.viewportSection)
+        XCTAssertTrue(TutorialStep.opening.isComplete(in: reopened)); XCTAssertNil(reopened.viewportSection)
     }
 }

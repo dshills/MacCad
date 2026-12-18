@@ -37,8 +37,7 @@ final class BodyRotationHandleTests: XCTestCase {
     func testPerspectiveTiltedRingAtLargeWorldOriginUsesExactPlaneAngles() throws {
         let center = SIMD3<Double>(850_000_000.125, -830_000_000.75, 905_000_000.5)
         let camera = try makeCamera(projection: .perspective, yaw: -0.75, pitch: 0.53, center: center)
-        let pivot = center + SIMD3(22, -9, 13)
-        let normal = simd_normalize(SIMD3<Double>(0.6, -0.35, 0.72))
+        let pivot = center + SIMD3(22, -9, 13), normal = simd_normalize(SIMD3<Double>(0.6, -0.35, 0.72))
         let u = simd_normalize(simd_cross(SIMD3(0, 0, 1), normal)), v = simd_cross(normal, u)
         let axes = [2 * normal, worldAxes[1], worldAxes[2]]
         let handles = BodyRotationHandles(camera: camera, viewportSize: size, pivot: pivot, axes: axes)

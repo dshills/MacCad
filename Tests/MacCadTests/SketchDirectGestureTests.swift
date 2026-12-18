@@ -16,8 +16,7 @@ final class SketchDirectGestureTests: XCTestCase {
         let guide = SketchEntity(.line(Point2(23, 30), Point2(23, 38)), construction: true)
         let stationary = SketchEntity(.circle(center: Point2(76, 60), radius: 4), construction: true)
         let fixedCenter = SketchRef(stationary.id, .center)
-        let radius = SketchConstraint(.radius, [end.wholeReference], .scalar(10))
-        let contour = [bottom, end, top, left]
+        let radius = SketchConstraint(.radius, [end.wholeReference], .scalar(10)), contour = [bottom, end, top, left]
         let joins = contour.indices.map { index in
             SketchConstraint(.coincident, [.init(contour[index].id, .end), .init(contour[(index + 1) % contour.count].id, .start)])
         }
@@ -34,20 +33,16 @@ final class SketchDirectGestureTests: XCTestCase {
         defer { document.cancelOperations() }
         document.editFeature(sketch.id)
         document.sketchTools.choose(.translate)
-        let before = try XCTUnwrap(document.sketch)
-        let baseline = document.part.package.manifest
-        let original = try document.firstBody()
-        let volume = 6 * (600 + 50 * Double.pi)
+        let before = try XCTUnwrap(document.sketch), baseline = document.part.package.manifest
+        let original = try document.firstBody(), volume = 6 * (600 + 50 * Double.pi)
         assertSolid(original.scene.properties, volume: volume, min: SIMD3(10, 10, 0), max: SIMD3(50, 30, 6))
         XCTAssertThrowsError(try document.beginSketchDirectGesture(.translate, at: fixedCenter)) {
             XCTAssertTrue($0.localizedDescription.contains("fixed"))
         }
 
-        let anchor = SketchRef(guide.id, .end)
-        let originalAnchor = try XCTUnwrap(before.draft.point(anchor))
+        let anchor = SketchRef(guide.id, .end), originalAnchor = try XCTUnwrap(before.draft.point(anchor))
         let paper = Paper(size: CGSize(width: 920, height: 660), center: Point2(45, 35), zoom: 1)
-        let center = paper.screen(originalAnchor)
-        let pointer = CGPoint(x: center.x + 2, y: center.y + 1)
+        let center = paper.screen(originalAnchor), pointer = CGPoint(x: center.x + 2, y: center.y + 1)
         let handles = before.draft.entities.flatMap(\.pointHandles)
         let selected = try XCTUnwrap(paper.directPointDrag(at: pointer, handles: handles, preferred: nil))
         XCTAssertEqual(selected.reference, anchor)
@@ -59,14 +54,12 @@ final class SketchDirectGestureTests: XCTestCase {
         let offset = Point2(15, -8)
         drag.update(at: paper.screen(originalAnchor + offset - selected.grabOffset), in: paper,
                     stationary: [stationary], snapToGrid: false, bypassSnaps: true)
-        let target = try XCTUnwrap(drag.target)
-        let preview = try XCTUnwrap(drag.edit)
+        let target = try XCTUnwrap(drag.target), preview = try XCTUnwrap(drag.edit)
         assertXY(target, 38, 30)
         assertXY(try XCTUnwrap(preview.draft.point(.init(guide.id, .start))), 38, 22)
         assertXY(try XCTUnwrap(preview.draft.point(.init(end.id, .center))), 55, 12)
         assertXY(try XCTUnwrap(preview.draft.point(fixedCenter)), 76, 60)
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertEqual(document.sketch?.draft, before.draft)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertEqual(document.sketch?.draft, before.draft)
         XCTAssertFalse(document.canUndo)
 
         document.finishSketchDirectGesture(gesture, to: target)
@@ -77,17 +70,14 @@ final class SketchDirectGestureTests: XCTestCase {
         XCTAssertEqual(moved.draft.entities.map(\.id), before.draft.entities.map(\.id))
         XCTAssertEqual(moved.draft.constraints, before.draft.constraints)
         XCTAssertEqual(moved.dimensionFormulas, before.dimensionFormulas)
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertTrue(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertTrue(document.canUndo)
         document.undo()
-        XCTAssertEqual(document.sketch?.draft, before.draft)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, before.draft); XCTAssertFalse(document.canUndo)
         document.redo()
         XCTAssertEqual(document.sketch?.draft, moved.draft)
 
         await document.finishSketchAndWait()
-        XCTAssertNil(document.sketch)
-        XCTAssertNil(document.error)
+        XCTAssertNil(document.sketch); XCTAssertNil(document.error)
         XCTAssertEqual(document.part.states[extrusion.id], .valid)
         let rebuilt = try document.firstBody()
         XCTAssertEqual(rebuilt.version, original.version)
@@ -108,44 +98,36 @@ final class SketchDirectGestureTests: XCTestCase {
         defer { document.cancelOperations() }
         document.editFeature(fixture.sketch.id)
         document.sketchTools.choose(.deform)
-        let baseline = document.part.package.manifest
-        let before = try XCTUnwrap(document.sketch)
+        let baseline = document.part.package.manifest, before = try XCTUnwrap(document.sketch)
         let original = try document.firstBody()
         assertSolid(original.scene.properties, volume: 6_000, min: SIMD3(0, -6, 0), max: SIMD3(40, 0, 25))
         let gesture = try XCTUnwrap(document.beginSketchDirectGesture(.deform, at: fixture.upperRight))
-        XCTAssertTrue(gesture.plan.lockedX)
-        XCTAssertFalse(gesture.plan.lockedY)
+        XCTAssertTrue(gesture.plan.lockedX); XCTAssertFalse(gesture.plan.lockedY)
 
         document.finishSketchDirectGesture(gesture, to: Point2(41, 35))
         await document.waitUntilIdle()
         XCTAssertTrue(document.error?.contains("X movement is fixed") == true)
-        XCTAssertEqual(document.sketch?.draft, before.draft)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, before.draft); XCTAssertFalse(document.canUndo)
         document.finishSketchDirectGesture(gesture, to: Point2(40, 0))
         await document.waitUntilIdle()
         XCTAssertTrue(document.error?.contains("collapse") == true)
-        XCTAssertEqual(document.sketch?.draft, before.draft)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, before.draft); XCTAssertFalse(document.canUndo)
 
         document.cancelCommand()
         document.sketchTools.choose(.deform)
         XCTAssertFalse(document.sketchDirectGestureIsCurrent(gesture))
         document.finishSketchDirectGesture(gesture, to: Point2(40, 35))
         await document.waitUntilIdle()
-        XCTAssertEqual(document.sketch?.draft, before.draft)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, before.draft); XCTAssertFalse(document.canUndo)
 
         let fresh = try XCTUnwrap(document.beginSketchDirectGesture(.deform, at: fixture.upperRight))
         let paper = Paper(size: CGSize(width: 840, height: 600), center: Point2(20, 17.5), zoom: 1)
-        let nominal = paper.screen(Point2(40, 35))
-        let slightlyOffAxis = CGPoint(x: nominal.x + 2, y: nominal.y)
+        let nominal = paper.screen(Point2(40, 35)), slightlyOffAxis = CGPoint(x: nominal.x + 2, y: nominal.y)
         var drag = SketchDirectDrag(gesture: fresh, grabOffset: .zero)
         drag.update(at: slightlyOffAxis, in: paper, stationary: [], snapToGrid: false, bypassSnaps: true)
-        XCTAssertTrue(drag.diagnostic?.contains("X movement is fixed") == true)
-        XCTAssertNil(drag.target)
+        XCTAssertTrue(drag.diagnostic?.contains("X movement is fixed") == true); XCTAssertNil(drag.target)
         drag.update(at: slightlyOffAxis, in: paper, stationary: [], snapToGrid: false, bypassSnaps: false)
-        let target = try XCTUnwrap(drag.target)
-        let preview = try XCTUnwrap(drag.edit)
+        let target = try XCTUnwrap(drag.target), preview = try XCTUnwrap(drag.edit)
         assertXY(target, 40, 35)
         assertXY(try XCTUnwrap(preview.draft.point(fixture.upperLeft)), 0, 35)
         assertXY(try XCTUnwrap(preview.draft.point(fixture.lowerLeft)), 0, 0)
@@ -160,13 +142,11 @@ final class SketchDirectGestureTests: XCTestCase {
         XCTAssertEqual(deformed.dimensionFormulas[.scalar(fixture.width.id)]?.text, "plate_width")
         XCTAssertTrue(document.canUndo)
         document.undo()
-        XCTAssertEqual(document.sketch?.draft, before.draft)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, before.draft); XCTAssertFalse(document.canUndo)
         document.redo()
         XCTAssertEqual(document.sketch?.draft, deformed.draft)
         await document.finishSketchAndWait()
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.part.states[fixture.extrusion.id], .valid)
+        XCTAssertNil(document.error); XCTAssertEqual(document.part.states[fixture.extrusion.id], .valid)
         assertSolid(try document.firstBody().scene.properties, volume: 8_400, min: SIMD3(0, -6, 0), max: SIMD3(40, 0, 35))
         document.undo()
         assertSolid(try document.firstBody().scene.properties, volume: 6_000, min: SIMD3(0, -6, 0), max: SIMD3(40, 0, 25))
@@ -210,14 +190,12 @@ final class SketchDirectGestureTests: XCTestCase {
         _ = try await waitForObservation("the deformation reaches native extrusion evaluation", timeout: .seconds(5)) {
             gate.isEntered ? true : nil
         }
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertEqual(document.sketch?.draft, before)
         XCTAssertFalse(document.canUndo)
         document.cancelCommand()
         gate.signal()
         await document.waitUntilIdle()
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertEqual(document.sketch?.draft, before)
         XCTAssertFalse(document.canUndo)
 
         document.sketchTools.choose(.deform)
@@ -231,12 +209,10 @@ final class SketchDirectGestureTests: XCTestCase {
     }
 
     @MainActor func testTranslateCannotLeaveDownstreamHoleOutsideStock() async throws {
-        let history = makeHistory()
-        let draft = try SketchDraft.rectangle(Point2(10, 10), Point2(50, 35))
+        let history = makeHistory(), draft = try SketchDraft.rectangle(Point2(10, 10), Point2(50, 35))
         let sketch = try await add(Feature.sketch(draft), to: history)
         let extrusion = try await add(Feature.extrude(sketch.id, distance: 6), to: history)
-        let stock = try bodyFor(extrusion.id, in: history)
-        let entry = try await stock.topFace(at: 6, geometry: geometry)
+        let stock = try bodyFor(extrusion.id, in: history), entry = try await stock.topFace(at: 6, geometry: geometry)
         let offset = SIMD3<Double>(20, 20, 6) - entry.frame.origin
         let center = Point2(simd_dot(offset, entry.frame.xDirection), simd_dot(offset, entry.frame.yDirection))
         let hole = try HoleParameters(frame: entry.frame, center: center, diameter: 4, depth: .throughAll)
@@ -247,18 +223,15 @@ final class SketchDirectGestureTests: XCTestCase {
         document.editFeature(sketch.id)
         document.sketchTools.choose(.translate)
         let before = try XCTUnwrap(document.sketch?.draft), baseline = document.part.package.manifest
-        let original = try document.firstBody()
-        let anchor = try XCTUnwrap(before.entities.first).id
+        let original = try document.firstBody(), anchor = try XCTUnwrap(before.entities.first).id
         let gesture = try XCTUnwrap(document.beginSketchDirectGesture(.translate, at: .init(anchor, .start)))
         let target = Point2(100, 10)
         XCTAssertNotNil(try gesture.plan.edit(to: target))
         document.finishSketchDirectGesture(gesture, to: target)
         await document.waitUntilIdle()
         XCTAssertTrue(document.error?.contains(drilled.name) == true, document.error ?? "")
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertEqual(document.sketch?.draft, before)
-        XCTAssertFalse(document.canUndo)
-        XCTAssertEqual(document.part.states[drilled.id], .valid)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertFalse(document.canUndo); XCTAssertEqual(document.part.states[drilled.id], .valid)
         XCTAssertEqual(try document.firstBody().version, original.version)
         assertSolid(try document.firstBody().scene.properties, volume: 6_000 - 24 * .pi)
     }
@@ -277,8 +250,7 @@ final class SketchDirectGestureTests: XCTestCase {
         let history = makeHistory(geometry: geometry)
         try await setParameters([.init(name: "plate_width", kind: .length, formula: try .init("40 mm", unit: .mm))], in: history)
         var draft = SketchDraft()
-        let edges = try draft.rectangle(.zero, Point2(40, 25))
-        let lowerLeft = SketchRef(edges[0], .start)
+        let edges = try draft.rectangle(.zero, Point2(40, 25)), lowerLeft = SketchRef(edges[0], .start)
         let width = SketchConstraint(.length, [.init(edges[0], .entity)], .scalar(40))
         draft.constraints += [width, .init(.fixPoint, [lowerLeft], .point(.zero))]
         let sketch = try await add(Feature.sketch(draft, on: plane, name: "Orthogonal Plate", expressions: [

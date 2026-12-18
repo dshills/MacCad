@@ -7,8 +7,7 @@ final class ParameterLinkWorkflowTests: XCTestCase {
     @MainActor func testFormulaHelpExamplesPreviewAndRecoverFromInvalidUnits() async throws {
         let document = try makeDocument()
         defer { document.cancelOperations() }
-        let examples = try DocumentParametersView.formulaExamples()
-        let original = document.part.package.manifest
+        let examples = try DocumentParametersView.formulaExamples(), original = document.part.package.manifest
         var candidate = original
         candidate.setParameters(examples)
         try candidate.bindParameterReferences()

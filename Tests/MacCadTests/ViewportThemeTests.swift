@@ -15,10 +15,8 @@ final class ViewportThemeTests: XCTestCase {
         viewport.frame.size = CGSize(width: 640, height: 480)
         viewport.drawableSize = viewport.frame.size
         viewport.update(increasedContrast: false, light: false)
-        let baseline = viewport.clearColor
-        let uploads = viewport.meshUploadCount
-        let manifest = document.part.package.manifest
-        let camera = document.camera
+        let baseline = viewport.clearColor, uploads = viewport.meshUploadCount
+        let manifest = document.part.package.manifest, camera = document.camera
         let selection = viewport.highlightedBodyIndices
 
         // Switching between two dark themes must repaint even without a scheme change.
@@ -39,8 +37,7 @@ final class ViewportThemeTests: XCTestCase {
         viewport.update(increasedContrast: false, light: false, theme: .parchment)
         XCTAssertEqual(viewport.clearColor.red, baseline.red)
         XCTAssertEqual(try viewport.pngSnapshot().studio, document.studioSettings)
-        XCTAssertEqual(viewport.meshUploadCount, uploads)
-        XCTAssertEqual(document.part.package.manifest, manifest)
+        XCTAssertEqual(viewport.meshUploadCount, uploads); XCTAssertEqual(document.part.package.manifest, manifest)
         XCTAssertEqual(document.camera, camera)
     }
 }

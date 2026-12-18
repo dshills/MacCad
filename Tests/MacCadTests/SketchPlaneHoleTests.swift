@@ -5,10 +5,8 @@ import XCTest
 
 final class SketchPlaneHoleTests: XCTestCase {
     @MainActor func testSketchPlaneCountersinkLosesAirGapOnlyOnceAndReplays() async throws {
-        let history = makeHistory()
-        let near = try await plate(x: 0, at: 1, thickness: 4, in: history)
-        let rear = try await plate(x: 0, at: 7, thickness: 3, in: history)
-        let point = center(10)
+        let history = makeHistory(), near = try await plate(x: 0, at: 1, thickness: 4, in: history)
+        let rear = try await plate(x: 0, at: 7, thickness: 3, in: history), point = center(10)
         let layout = try await add(Feature.sketch(SketchDraft(entities: [point])), to: history)
         let parameters = try HoleParameters(frame: SketchFrame(.xy), center: .zero, diameter: 4, depth: .throughAll,
                                             entrance: .countersink(diameter: 8, angle: .pi / 2),
@@ -26,10 +24,8 @@ final class SketchPlaneHoleTests: XCTestCase {
             let front = try XCTUnwrap(part.versions[BodyVersion(near.id, feature.id)]).scene.mesh
             let back = try XCTUnwrap(part.versions[BodyVersion(rear.id, feature.id)]).scene.mesh
             let opening = try XCTUnwrap(front.circularEdges.first { abs(front.origin.z + $0.center.z - 1) < 1e-7 })
-            XCTAssertEqual(2 * opening.radius, rim, accuracy: 1e-7)
-            XCTAssertFalse(front.conicalFaceKeys.isEmpty)
-            XCTAssertTrue(back.conicalFaceKeys.isEmpty)
-            XCTAssertFalse(back.circularEdges.isEmpty)
+            XCTAssertEqual(2 * opening.radius, rim, accuracy: 1e-7); XCTAssertFalse(front.conicalFaceKeys.isEmpty)
+            XCTAssertTrue(back.conicalFaceKeys.isEmpty); XCTAssertFalse(back.circularEdges.isEmpty)
             for circle in back.circularEdges { XCTAssertEqual(2 * circle.radius, 4, accuracy: 1e-7) }
         }
         // One millimeter of the taper lies in air. Only the front plate contains a frustum.
@@ -87,8 +83,7 @@ final class SketchPlaneHoleTests: XCTestCase {
         // Ignore any coplanar split left by the shoulder when measuring the opening.
         let rims = Set(mesh.edges.filter { $0.role == .feature }.map(\.key))
         let entry = mesh.circularEdges.filter { rims.contains($0.key) && abs(mesh.origin.z + $0.center.z - 6) < 1e-7 }
-        XCTAssertEqual(entry.count, 1)
-        XCTAssertEqual(try XCTUnwrap(entry.first).radius, 2, accuracy: 1e-7)
+        XCTAssertEqual(entry.count, 1); XCTAssertEqual(try XCTUnwrap(entry.first).radius, 2, accuracy: 1e-7)
         XCTAssertThrowsError(try HoleParameters(frame: SketchFrame(.xy), center: .zero, diameter: 4, depth: .blind(2),
                                                  entrance: seat, sketchCenters: [point.id], sketchDirection: .reverse))
         XCTAssertThrowsError(try HoleParameters(frame: SketchFrame(.xy), center: .zero, diameter: 4, depth: .toFace,
@@ -96,21 +91,18 @@ final class SketchPlaneHoleTests: XCTestCase {
     }
 
     @MainActor func testReverseThroughAndNamedBlindAcrossExplicitStock() async throws {
-        let history = makeHistory()
-        let near = try await plate(x: 0, at: -8, thickness: 6, in: history)
+        let history = makeHistory(), near = try await plate(x: 0, at: -8, thickness: 6, in: history)
         let far = try await plate(x: 20, at: -14, thickness: 5, in: history)
         let guardStock = try await plate(x: 0, at: 3, thickness: 10, width: 40, in: history)
         let centers = [center(10), center(30)]
         let layout = try await add(Feature.sketch(SketchDraft(entities: centers)), to: history)
-        let stocks = [far.version, near.version]
-        let baseline = history.current
+        let stocks = [far.version, near.version], baseline = history.current
         let wrongSide = try hole(layout: layout.id, centers: centers.map(\.id), direction: .normal, stocks: stocks)
         do {
             _ = try await prepare(wrongSide, in: history)
             XCTFail("Normal cannot drill the two stocks below the plane.")
         } catch let failure as GeometryFailure {
-            XCTAssertEqual(failure.fields, [.target])
-            XCTAssertEqual(failure.inputIndex, 0)
+            XCTAssertEqual(failure.fields, [.target]); XCTAssertEqual(failure.inputIndex, 0)
         }
         XCTAssertEqual(history.current.active, baseline.active)
 
@@ -145,8 +137,7 @@ final class SketchPlaneHoleTests: XCTestCase {
     }
 
     @MainActor func testSingleStockNormalDrillRepairsCenterAndCanBeRepeated() async throws {
-        let history = makeHistory()
-        let stock = try await plate(x: 0, at: 3, thickness: 10, width: 60, in: history)
+        let history = makeHistory(), stock = try await plate(x: 0, at: 3, thickness: 10, width: 60, in: history)
         let centers = [center(10), center(15)]
         let layout = try await add(Feature.sketch(SketchDraft(entities: centers), offset: 1), to: history)
         let original = try hole(layout: layout.id, centers: [centers[0].id], direction: .normal, stocks: [stock.version])
@@ -175,8 +166,7 @@ final class SketchPlaneHoleTests: XCTestCase {
     }
 
     @MainActor func testXZPointedDrillUsesSignedPlaneAndRejectsFaceReferences() async throws {
-        let history = makeHistory()
-        let stock = try await plate(x: 0, at: 2, thickness: 6, on: .xz, in: history)
+        let history = makeHistory(), stock = try await plate(x: 0, at: 2, thickness: 6, on: .xz, in: history)
         let entity = center(10)
         let layout = try await add(Feature.sketch(SketchDraft(entities: [entity]), on: .xz), to: history)
         let settings = try HoleParameters(frame: SketchFrame(.xz), center: .zero, diameter: 4, depth: .blind(5.5),

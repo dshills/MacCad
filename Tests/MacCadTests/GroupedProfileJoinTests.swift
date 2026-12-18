@@ -7,25 +7,19 @@ final class GroupedProfileJoinTests: XCTestCase {
     @MainActor func testExtrudeBridgeUsesOrderedPrimaryAndRecordsEveryAbsorption() async throws {
         let history = makeHistory()
         let (stocks, bridge) = try await fixture(in: history)
-        let ordered = [stocks[2], stocks[0], stocks[1]]
-        let versions = ordered.map(\.version)
-        let feature = join(bridge.id, targets: versions)
-        let baseline = history.current
+        let ordered = [stocks[2], stocks[0], stocks[1]], versions = ordered.map(\.version)
+        let feature = join(bridge.id, targets: versions), baseline = history.current
         let primaryFace = try await ordered[0].planarFace(normal: SIMD3(1, 0, 0), offset: 50, geometry: geometry)
-        let candidate = try await prepare(feature, in: history)
-        let result = candidate.result
+        let candidate = try await prepare(feature, in: history), result = candidate.result
         let evidence = try XCTUnwrap(result.scopedJoinResults[feature.id])
-        XCTAssertEqual(evidence.primary, versions[0])
-        XCTAssertEqual(evidence.absorbed, Array(versions.dropFirst()))
+        XCTAssertEqual(evidence.primary, versions[0]); XCTAssertEqual(evidence.absorbed, Array(versions.dropFirst()))
         XCTAssertEqual(evidence.addedVolume, 160, accuracy: 1e-7)
         XCTAssertEqual(history.current.active, baseline.active)
 
-        let output = BodyVersion(ordered[0].id, feature.id)
-        let body = try XCTUnwrap(result.versions[output])
+        let output = BodyVersion(ordered[0].id, feature.id), body = try XCTUnwrap(result.versions[output])
         XCTAssertEqual(body.scene.properties.solidCount, 1)
         XCTAssertEqual(body.scene.properties.volume, 1360, accuracy: 1e-7)
-        XCTAssertEqual(result.active[ordered[0].id], output)
-        XCTAssertNil(result.active[ordered[1].id])
+        XCTAssertEqual(result.active[ordered[0].id], output); XCTAssertNil(result.active[ordered[1].id])
         XCTAssertNil(result.active[ordered[2].id])
         let record = try XCTUnwrap(result.package.manifest.features.last)
         XCTAssertEqual(record.profileJoinTargets, versions)
@@ -59,26 +53,22 @@ final class GroupedProfileJoinTests: XCTestCase {
     @MainActor func testDisconnectedOrZeroAdditionJoinNeverConsumesStock() async throws {
         let history = makeHistory()
         let (stocks, bridge) = try await fixture(in: history)
-        let far = try await plate(at: 70, named: "Disjoint", in: history)
-        let baseline = history.current
+        let far = try await plate(at: 70, named: "Disjoint", in: history), baseline = history.current
         let requested = join(bridge.id, targets: stocks.map(\.version) + [far.version])
         do {
             _ = try await prepare(requested, in: history)
             XCTFail("A disconnected late target allowed partial publication.")
         } catch let failure as GeometryFailure {
-            XCTAssertEqual(failure.kind, .multipleResults)
-            XCTAssertEqual(failure.fields, [.target])
+            XCTAssertEqual(failure.kind, .multipleResults); XCTAssertEqual(failure.fields, [.target])
         }
         XCTAssertEqual(history.current.active, baseline.active)
         var package = baseline.package
         package.manifest.features.append(requested)
         let failed = try await PartEvaluator(geometry: geometry).evaluate(package)
-        XCTAssertEqual(failed.active, baseline.active)
-        XCTAssertNil(failed.scopedJoinResults[requested.id])
+        XCTAssertEqual(failed.active, baseline.active); XCTAssertNil(failed.scopedJoinResults[requested.id])
         XCTAssertTrue((stocks + [far]).allSatisfy { failed.consumer(of: $0.version) == nil })
 
-        let overlap = makeHistory()
-        let left = try await plate(at: 0, named: "Overlap A", in: overlap)
+        let overlap = makeHistory(), left = try await plate(at: 0, named: "Overlap A", in: overlap)
         let right = try await plate(at: 5, named: "Overlap B", in: overlap)
         let contained = try await add(Feature.rectSketch(Point2(6, 4), Point2(9, 6)), to: overlap)
         do {
@@ -94,8 +84,7 @@ final class GroupedProfileJoinTests: XCTestCase {
         let history = makeHistory()
         let (stocks, bridge) = try await fixture(in: history)
         let far = try await plate(at: 70, named: "Assembly Partner", in: history)
-        let original = [stocks[2], stocks[0], stocks[1]].map(\.version)
-        let feature = join(bridge.id, targets: original)
+        let original = [stocks[2], stocks[0], stocks[1]].map(\.version), feature = join(bridge.id, targets: original)
         try await append(feature, to: history)
         let priorOutput = BodyVersion(original[0].bodyId, feature.id)
         let move = try await add(.transform(.init(translation: SIMD3(0, 1, 0))), inputs: [.target(priorOutput)], to: history)
@@ -124,17 +113,13 @@ final class GroupedProfileJoinTests: XCTestCase {
         XCTAssertEqual(swap.result.package.manifest.assemblyJoints, [joint])
 
         try history.commit(swap)
-        try await editFeature(move.id, in: history) {
-            $0.inputs = [.target(newPrimary)]
-            $0.outputs = []
-        }
+        try await editFeature(move.id, in: history) { $0.inputs = [.target(newPrimary)]; $0.outputs = [] }
         XCTAssertEqual(history.current.states[move.id], .valid)
         XCTAssertEqual(history.current.active[newPrimary.bodyId], BodyVersion(newPrimary.bodyId, move.id))
     }
 
     @MainActor func testPatternedRevolveJoinUsesCombinedToolVolumeAndCapture() async throws {
-        let history = makeHistory()
-        let lower = try await disk(at: 0, in: history)
+        let history = makeHistory(), lower = try await disk(at: 0, in: history)
         let upper = try await disk(at: 3, in: history)
         var profile = SketchDraft()
         try profile.rectangle(Point2(7, -1), Point2(9, 5))

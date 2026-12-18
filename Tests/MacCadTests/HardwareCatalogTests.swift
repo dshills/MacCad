@@ -9,8 +9,7 @@ final class HardwareCatalogTests: XCTestCase {
     @MainActor func testAngledGridDrawingFindsTheRotatedRimsAndLabelsSignedSteps() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(size: Point2(80, 80), thickness: 8, geometry: service)
-        let top = try await stock.topFace(at: 8, geometry: service)
-        let origin = SIMD3<Double>(40, 40, 8)
+        let top = try await stock.topFace(at: 8, geometry: service), origin = SIMD3<Double>(40, 40, 8)
         let grid = try RectangularCutPattern(columns: 3, rows: 2, columnSpacing: 12, rowSpacing: -14, angle: .pi / 6)
         let drill = try HoleParameters(frame: top.frame, center: local(origin, on: top.frame),
                                        diameter: 4, depth: .throughAll, pattern: .rectangular(grid),
@@ -20,8 +19,7 @@ final class HardwareCatalogTests: XCTestCase {
         let sheet = try await ShopDrawingSheet.prepare(for: body, named: "Diagonal grid", sectionFraction: 0.5,
                                                         in: history.current, geometry: service)
         let note = try XCTUnwrap(sheet.holes.first { $0.id == cut.id })
-        XCTAssertNil(note.issue)
-        XCTAssertTrue(note.lines.contains("Grid 3×2 · +30°"), "\(note.lines)")
+        XCTAssertNil(note.issue); XCTAssertTrue(note.lines.contains("Grid 3×2 · +30°"), "\(note.lines)")
         XCTAssertTrue(note.lines.contains("Col +12 mm · Row \(Dimensions.format(-14, unit: .mm)) mm"))
         XCTAssertEqual(note.centers.count, 5)
         let column = Point2(6 * sqrt(3.0), 6), row = Point2(7, -7 * sqrt(3.0))
@@ -37,8 +35,7 @@ final class HardwareCatalogTests: XCTestCase {
     @MainActor func testPointPatternDrawingKeepsTheSourceHoleAtTheTranslatedRim() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(thickness: 12, geometry: service)
-        let top = try await stock.topFace(at: 12, geometry: service)
-        let origin = SIMD3<Double>(20, 14, 12)
+        let top = try await stock.topFace(at: 12, geometry: service), origin = SIMD3<Double>(20, 14, 12)
         let preset = HolePreset(size: .m6, kind: .socketHeadClearance)
         let drill = try HoleParameters(frame: top.frame, center: local(origin, on: top.frame),
                                        diameter: preset.diameter, depth: .throughAll,
@@ -79,8 +76,7 @@ final class HardwareCatalogTests: XCTestCase {
                             depth: .throughAll, entrance: .counterbore(diameter: 7.5, depth: depth)))
         }
         let hole = try await add(bore(x: 20, depth: 4), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
-        let support = try bodyFor(hole.id, in: history)
-        let seat = try seatEdge(support, z: 8, radius: 3.75)
+        let support = try bodyFor(hole.id, in: history), seat = try seatEdge(support, z: 8, radius: 3.75)
         try await setParameters([.init(name: "lift", kind: .length, formula: .init("1.5 mm", unit: .mm)),
                                  .init(name: "clocking", kind: .angle, formula: .init("30 deg", unit: .mm))], in: history)
         let blank = try SocketHeadFastenerParameters(size: .m4, length: 10, seatAlignment: .init(referenceKind: .circularEdge))
@@ -153,8 +149,7 @@ final class HardwareCatalogTests: XCTestCase {
     }
 
     @MainActor func testFastenerSeatRejectsInvalidRolesAndLostEdges() async throws {
-        let plain = try SocketHeadFastenerParameters(size: .m3, length: 6)
-        let saved = try JSONEncoder().encode(plain)
+        let plain = try SocketHeadFastenerParameters(size: .m3, length: 6), saved = try JSONEncoder().encode(plain)
         let record = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
         XCTAssertNil(record["seatAlignment"])
         XCTAssertEqual(try JSONDecoder().decode(SocketHeadFastenerParameters.self, from: saved), plain)
@@ -175,8 +170,7 @@ final class HardwareCatalogTests: XCTestCase {
         package.manifest.features[package.manifest.features.count - 1] = feature
         let result = try await PartEvaluator(geometry: service).evaluate(package)
         let failure = try XCTUnwrap(result.geometryFailures[feature.id])
-        XCTAssertEqual(failure.kind, .reference)
-        XCTAssertEqual(failure.fields, [.support])
+        XCTAssertEqual(failure.kind, .reference); XCTAssertEqual(failure.fields, [.support])
         XCTAssertEqual(failure.blockingReference?.featureID, stock.version.featureId)
         XCTAssertEqual(failure.blockingReference?.reason, .missingReference)
         XCTAssertEqual(result.active, history.current.active)
@@ -213,8 +207,7 @@ final class HardwareCatalogTests: XCTestCase {
         XCTAssertThrowsError(try hole(.counterbore(diameter: 7, depth: 4)))
         XCTAssertThrowsError(try hole(.counterbore(diameter: 7.5, depth: 4.1)))
         XCTAssertThrowsError(try hole(seat, depth: 4))
-        let valid = try hole(seat)
-        let data = try JSONEncoder().encode(valid)
+        let valid = try hole(seat), data = try JSONEncoder().encode(valid)
         let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         for field in ["diameter", "entranceDiameter", "entranceDepth"] {
             var changed = record
@@ -266,22 +259,18 @@ final class HardwareCatalogTests: XCTestCase {
     }
 
     func testCatalogPreservesExactMetricAndUnifiedUnitsAndStrictHoleWire() throws {
-        let metric = HolePreset(size: .m3, kind: .clearance)
-        let unc = HolePreset(size: .uncQuarter20, kind: .tapDrill)
+        let metric = HolePreset(size: .m3, kind: .clearance), unc = HolePreset(size: .uncQuarter20, kind: .tapDrill)
         let unf = HolePreset(size: .unfQuarter28, kind: .tapDrill)
-        XCTAssertEqual(HolePreset.Size.allCases.count, 16)
-        XCTAssertEqual(metric.diameter, 3.4, accuracy: 1e-12)
+        XCTAssertEqual(HolePreset.Size.allCases.count, 16); XCTAssertEqual(metric.diameter, 3.4, accuracy: 1e-12)
         XCTAssertEqual(HolePreset(size: .m3, kind: .tapDrill).diameter, 2.5, accuracy: 1e-12)
         XCTAssertEqual(HolePreset(size: .uncQuarter20, kind: .clearance).diameter, 7.14375, accuracy: 1e-12)
-        XCTAssertEqual(unc.diameter, 5.1054, accuracy: 1e-12)
-        XCTAssertEqual(unf.diameter, 5.4102, accuracy: 1e-12)
+        XCTAssertEqual(unc.diameter, 5.1054, accuracy: 1e-12); XCTAssertEqual(unf.diameter, 5.4102, accuracy: 1e-12)
         XCTAssertEqual(unc.size.nominalDiameter, unf.size.nominalDiameter, accuracy: 1e-12)
         XCTAssertEqual(unc.size.pitch, 1.27, accuracy: 1e-12)
         XCTAssertEqual(unf.size.pitch, 25.4 / 28, accuracy: 1e-12)
 
         let custom = try HoleParameters(frame: SketchFrame(.xy), center: .zero, diameter: 3.75, depth: .throughAll)
-        let encoder = JSONEncoder(), decoder = JSONDecoder()
-        let customData = try encoder.encode(custom)
+        let encoder = JSONEncoder(), decoder = JSONDecoder(), customData = try encoder.encode(custom)
         let legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: customData) as? [String: Any])
         XCTAssertNil(legacy["preset"])
         XCTAssertEqual(try decoder.decode(HoleParameters.self, from: customData), custom)
@@ -324,8 +313,7 @@ final class HardwareCatalogTests: XCTestCase {
         XCTAssertEqual(preview.scene.properties.volume, stock.scene.properties.volume - removed, accuracy: 1e-6)
         XCTAssertEqual(preview.id, stock.id)
         document.applyPreview()
-        let drilled = try document.firstBody()
-        let feature = try XCTUnwrap(document.selectedRecord)
+        let drilled = try document.firstBody(), feature = try XCTUnwrap(document.selectedRecord)
         guard case .hole(let hole) = feature.parameters else { return XCTFail("Expected a native Hole feature.") }
         XCTAssertEqual(hole.preset, preset)
         XCTAssertFalse(feature.expressions.contains { $0.field == .diameter })
@@ -339,8 +327,7 @@ final class HardwareCatalogTests: XCTestCase {
             if case .hole(let value) = feature.parameters { return value }
             return nil
         }.first)
-        XCTAssertEqual(copiedHole.preset, preset)
-        XCTAssertNotEqual(try firstBody(in: destination).id, stock.id)
+        XCTAssertEqual(copiedHole.preset, preset); XCTAssertNotEqual(try firstBody(in: destination).id, stock.id)
         let inserted = try firstBody(in: destination)
         let linked = try await add(.bodyInstance(.init(translation: SIMD3(70, 0, 0))),
                                    inputs: [.target(inserted.version)], to: destination)
@@ -367,16 +354,14 @@ final class HardwareCatalogTests: XCTestCase {
         reopened.setHolePreset(preset)
         await reopened.applyCommand { diameter.setText("5.4 mm", in: &$0) }
         guard case .hole(let edited)? = reopened.selectedRecord?.parameters else { return XCTFail("Expected an edited Hole.") }
-        XCTAssertNil(edited.preset)
-        XCTAssertEqual(edited.diameter, 5.4, accuracy: 1e-12)
+        XCTAssertNil(edited.preset); XCTAssertEqual(edited.diameter, 5.4, accuracy: 1e-12)
         reopened.undo()
         guard case .hole(let reverted)? = reopened.part.package.manifest.features.last?.parameters else { return XCTFail("Undo must restore the Hole.") }
         XCTAssertEqual(reverted.preset, preset)
     }
 
     @MainActor func testDrawingLabelsNewPresetShaftsAndOmitsInheritedShaftForCounterbore() async throws {
-        let service = geometry
-        let preset = HolePreset(size: .m3, kind: .clearance)
+        let service = geometry, preset = HolePreset(size: .m3, kind: .clearance)
         let (history, stock, _) = try await makeStockHistory(thickness: 12, geometry: service)
         let oldCenter = SIMD3<Double>(25, 20, 12)
         let bottomKey = try await stock.planarFace(normal: SIMD3(0, 0, -1), offset: 0, geometry: service)
@@ -426,11 +411,9 @@ final class HardwareCatalogTests: XCTestCase {
         }
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         document.applyPreview()
-        let drilled = try document.firstBody()
-        let record = try XCTUnwrap(document.selectedRecord)
+        let drilled = try document.firstBody(), record = try XCTUnwrap(document.selectedRecord)
         guard case .hole(let parameters) = record.parameters else { return XCTFail("Expected sketch-center Hole parameters.") }
-        XCTAssertEqual(parameters.sketchCenters, [first, second])
-        XCTAssertEqual(parameters.preset, preset)
+        XCTAssertEqual(parameters.sketchCenters, [first, second]); XCTAssertEqual(parameters.preset, preset)
         let drawing = try await ShopDrawingHoles.resolve(for: drilled, in: document.part, using: service)
         let callout = try XCTUnwrap(drawing.first)
         XCTAssertEqual(callout.centers.count, 2)
@@ -439,22 +422,16 @@ final class HardwareCatalogTests: XCTestCase {
     }
 
     @MainActor func testSocketHeadBlankStartsAnEmptyDocumentAndKeepsItsHeadDatumThroughReplay() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         try await setParameters([.init(name: "grip_length", kind: .length, formula: .init("0.5", unit: .inch))], in: history)
         let document = try await openDocument(copyOf: history.current.package, geometry: service)
         defer { document.cancelOperations() }
         document.beginCommand(.fastenerBlank)
         let draft = try XCTUnwrap(document.command)
         let length = try XCTUnwrap(document.numericInput(.amount, for: draft))
-        await document.previewCommand {
-            $0.fastenerSize = .uncQuarter20
-            length.setText("grip_length", in: &$0)
-        }
-        let size = HolePreset.Size.uncQuarter20
-        let preview = try document.firstPreviewBody()
-        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
-        XCTAssertTrue(document.part.bodies.isEmpty)
+        await document.previewCommand { $0.fastenerSize = .uncQuarter20; length.setText("grip_length", in: &$0) }
+        let size = HolePreset.Size.uncQuarter20, preview = try document.firstPreviewBody()
+        XCTAssertTrue(document.canApplyPreview, document.error ?? ""); XCTAssertTrue(document.part.bodies.isEmpty)
         XCTAssertEqual(preview.scene.properties.minimum.z, -12.7, accuracy: 1e-7)
         XCTAssertEqual(preview.scene.properties.maximum.z, size.socketHead.height, accuracy: 1e-7)
         XCTAssertEqual(preview.scene.properties.volume, expectedVolume(size, length: 12.7), accuracy: 1e-6)
@@ -465,16 +442,14 @@ final class HardwareCatalogTests: XCTestCase {
         let acceptedPreview = try document.firstPreviewBody()
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         document.applyPreview()
-        let fastener = try document.firstBody()
-        let feature = try XCTUnwrap(document.selectedRecord)
+        let fastener = try document.firstBody(), feature = try XCTUnwrap(document.selectedRecord)
         XCTAssertEqual(fastener.id, acceptedPreview.id)
         XCTAssertEqual(feature.expressions.first { $0.field == .amount }?.formula.text, "grip_length")
         let head = try await fastener.topFace(at: size.socketHead.height, geometry: service)
         let headMaterial = SIMD3(size.socketHead.diameter / 2 - 0.2, 0, size.socketHead.height)
         let containsSocketCenter = try await service.contains(SIMD3(0, 0, size.socketHead.height), onPlanarFace: head.key, of: fastener.scene.solid)
         let containsHeadMaterial = try await service.contains(headMaterial, onPlanarFace: head.key, of: fastener.scene.solid)
-        XCTAssertFalse(containsSocketCenter)
-        XCTAssertTrue(containsHeadMaterial)
+        XCTAssertFalse(containsSocketCenter); XCTAssertTrue(containsHeadMaterial)
         let throughSocket = try await service.section(of: fastener.scene.solid,
                                                      origin: SIMD3(0, 0, size.socketHead.height - size.socketHead.socketDepth / 2),
                                                      normal: SIMD3(0, 0, 1))

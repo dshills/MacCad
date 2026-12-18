@@ -68,17 +68,14 @@ final class ScrewDriveTests: XCTestCase {
         let nut = try MatchingNutParameters(length: 10, radialClearance: 0.1)
         let cases: [(hand: LeadScrewHand, minimum: Double, maximum: Double,
                      startPosition: Double, endPosition: Double, positionAt45Degrees: Double)] = [
-            (.right, -225, 90, 7, 0, 1),
-            (.left, -90, 225, 0, 7, 3)
+            (.right, -225, 90, 7, 0, 1), (.left, -90, 225, 0, 7, 3)
         ]
         for sample in cases {
             let screw = try LeadScrewParameters(family: .trapezoidal, nominalDiameter: 8, pitch: 2,
                                                 starts: 4, hand: sample.hand, length: 17)
             let travel = try ScrewDrive.Travel(screw: screw, nut: nut)
-            XCTAssertEqual(travel.hand, sample.hand)
-            XCTAssertEqual(travel.pitch, 2, accuracy: 1e-12)
-            XCTAssertEqual(travel.lead, 8, accuracy: 1e-12)
-            XCTAssertEqual(travel.maximumTravel, 7, accuracy: 1e-12)
+            XCTAssertEqual(travel.hand, sample.hand); XCTAssertEqual(travel.pitch, 2, accuracy: 1e-12)
+            XCTAssertEqual(travel.lead, 8, accuracy: 1e-12); XCTAssertEqual(travel.maximumTravel, 7, accuracy: 1e-12)
             XCTAssertEqual(travel.neutralPosition, 2, accuracy: 1e-12)
             XCTAssertEqual(travel.minimumAngle, sample.minimum * .pi / 180, accuracy: 1e-12)
             XCTAssertEqual(travel.maximumAngle, sample.maximum * .pi / 180, accuracy: 1e-12)
@@ -92,16 +89,13 @@ final class ScrewDriveTests: XCTestCase {
     }
 
     @MainActor func testScrewDrivePreservesNativePoseThroughReopenInsertionAndAtomicDetach() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let (shaft, nut) = try await makePair(in: history)
         let shaftOrigin = SIMD3<Double>(20, 10, 30)
         let move = try await add(.transform(.init(rotation: SIMD3(0, .pi / 2, 0), translation: shaftOrigin)),
                                   inputs: [.target(shaft.version)], to: history)
-        let movedShaft = try bodyFor(move.id, in: history)
-        let authored = history.current
-        let drive = try makeDrive(shaft: shaft, nut: nut)
-        let travel = try drive.travel(in: authored)
+        let movedShaft = try bodyFor(move.id, in: history), authored = history.current
+        let drive = try makeDrive(shaft: shaft, nut: nut), travel = try drive.travel(in: authored)
         XCTAssertEqual(travel.minimumAngle, -2 * .pi, accuracy: 1e-12)
         XCTAssertEqual(travel.maximumAngle, 2 * .pi, accuracy: 1e-12)
         XCTAssertEqual(try travel.nutPosition(for: 0), 1, accuracy: 1e-12)
@@ -109,8 +103,7 @@ final class ScrewDriveTests: XCTestCase {
         let initial = try await history.prepareAssemblyConfiguration(.init(joints: [], drives: [drive]))
         XCTAssertEqual(history.current.package.manifest, authored.package.manifest)
         try history.commit(initial)
-        let settled = history.current
-        let turned = try drive.withAngle(.pi / 2)
+        let settled = history.current, turned = try drive.withAngle(.pi / 2)
         let moved = try await history.prepareAssemblyConfiguration(.init(joints: [], drives: [turned]))
         XCTAssertEqual(history.current.package.manifest, settled.package.manifest)
         try history.commit(moved)
@@ -145,8 +138,7 @@ final class ScrewDriveTests: XCTestCase {
         try verifyTurn(in: reopened, shaft: movedShaft.version, nut: nut.version,
                        startingShaft: movedShaft, startingNut: nut, origin: shaftOrigin)
 
-        let destination = makeHistory(geometry: service)
-        let empty = destination.current.package.manifest
+        let destination = makeHistory(geometry: service), empty = destination.current.package.manifest
         do {
             _ = try await destination.prepareNativeInsertion(reopened, selection: .body(shaft.id))
             XCTFail("The shaft endpoint alone cannot carry the saved screw drive.")
@@ -155,11 +147,9 @@ final class ScrewDriveTests: XCTestCase {
         }
         XCTAssertEqual(destination.current.package.manifest, empty)
         try destination.commit(await destination.prepareNativeInsertion(reopened, selection: .all))
-        let inserted = destination.current
-        let copied = try XCTUnwrap(inserted.package.manifest.screwDrives.first)
+        let inserted = destination.current, copied = try XCTUnwrap(inserted.package.manifest.screwDrives.first)
         XCTAssertEqual(inserted.package.manifest.screwDrives.count, 1)
-        XCTAssertEqual(copied.angle, turned.angle, accuracy: 1e-12)
-        XCTAssertNotEqual(copied.id, turned.id)
+        XCTAssertEqual(copied.angle, turned.angle, accuracy: 1e-12); XCTAssertNotEqual(copied.id, turned.id)
         XCTAssertNotEqual(copied.shaft.bodyID, turned.shaft.bodyID)
         XCTAssertNotEqual(copied.nut.bodyID, turned.nut.bodyID)
         XCTAssertNotEqual(copied.shaft.featureID, turned.shaft.featureID)
@@ -170,8 +160,7 @@ final class ScrewDriveTests: XCTestCase {
                        nut: XCTUnwrap(inserted.active[copied.nut.bodyID]),
                        startingShaft: movedShaft, startingNut: nut, origin: shaftOrigin)
 
-        let beforeDetach = history.current
-        let detached = try await history.prepareAssemblyDetach(drive.id)
+        let beforeDetach = history.current, detached = try await history.prepareAssemblyDetach(drive.id)
         XCTAssertEqual(history.current.package.manifest, beforeDetach.package.manifest)
         try history.commit(detached)
         let detachedPart = history.current
@@ -199,8 +188,7 @@ final class ScrewDriveTests: XCTestCase {
     }
 
     @MainActor func testFittedPartFollowsScrewSpinAndBrokenTravelRemainsRepairable() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let definition = try ParameterFormula("shaft_length", unit: .mm)
         try await setParameters([.init(name: "shaft_length", kind: .length, formula: .init("7 mm", unit: .mm))], in: history)
         let (shaft, nut) = try await makePair(in: history, lengthExpression: .init(field: .threadLength, formula: definition))
@@ -208,18 +196,14 @@ final class ScrewDriveTests: XCTestCase {
                                         inputs: [.target(shaft.version)], to: history)
         let fit = try bodyFor(fitFeature.id, in: history)
         let (_, mountFeature) = try await makeStock(in: history, size: Point2(4, 3), origin: Point2(20, 0), thickness: 2)
-        let mount = try bodyFor(mountFeature.id, in: history)
-        let drive = try makeDrive(shaft: shaft, nut: nut)
+        let mount = try bodyFor(mountFeature.id, in: history), drive = try makeDrive(shaft: shaft, nut: nut)
         try history.commit(await history.prepareAssemblyConfiguration(.init(drives: [drive])))
         let rest = try XCTUnwrap(history.current.fittedPartPlacement(for: fitFeature.id))
 
-        let turned = try drive.withAngle(.pi / 3)
-        let configuration = AssemblyConfiguration(drives: [turned])
+        let turned = try drive.withAngle(.pi / 3), configuration = AssemblyConfiguration(drives: [turned])
         try history.commit(await history.prepareAssemblyConfiguration(configuration))
-        let moving = history.current
-        let follow = try XCTUnwrap(moving.fittedPartPlacement(for: fitFeature.id))
-        let spin = simd_quatd(angle: .pi / 3, axis: SIMD3(0, 0, 1))
-        let marker = SIMD3<Double>(1, 3, 2)
+        let moving = history.current, follow = try XCTUnwrap(moving.fittedPartPlacement(for: fitFeature.id))
+        let spin = simd_quatd(angle: .pi / 3, axis: SIMD3(0, 0, 1)), marker = SIMD3<Double>(1, 3, 2)
         assertDistance(follow.point(marker), spin.act(rest.point(marker)), accuracy: 1e-7)
         XCTAssertGreaterThan(simd_distance(follow.point(marker), rest.point(marker)), 1)
         let posedFit = try XCTUnwrap(moving.assembledBody(fit.version))
@@ -254,8 +238,7 @@ final class ScrewDriveTests: XCTestCase {
         let reference = try XCTUnwrap(history.current.assembledBody(mount.version))
         let connected = AssemblyConfiguration(joints: [nutJoint], drives: [turned])
         try history.commit(await history.prepareAssemblyConfiguration(connected))
-        let connectedPart = history.current
-        let translated = try XCTUnwrap(connectedPart.assembledBody(mount.version))
+        let connectedPart = history.current, translated = try XCTUnwrap(connectedPart.assembledBody(mount.version))
         let shift = translated.scene.properties.minimum - reference.scene.properties.minimum
         assertDistance(shift, SIMD3(0, 0, -1.0 / 6), accuracy: 1e-6)
         XCTAssertEqual(AssemblyJoint.movingBodies(for: turned, with: connected, in: connectedPart), [shaft.id, nut.id, fit.id, mount.id])
@@ -286,10 +269,8 @@ final class ScrewDriveTests: XCTestCase {
         } catch {
             XCTAssertTrue(error.localizedDescription.contains("assembly relationships"), error.localizedDescription)
         }
-        XCTAssertNil(reopened.assembly.placements[shaft.id])
-        XCTAssertNil(reopened.assembly.placements[nut.id])
-        XCTAssertNil(reopened.assembledBody(fit.version))
-        XCTAssertNotNil(reopened.assembly.diagnostics[nutJoint.id])
+        XCTAssertNil(reopened.assembly.placements[shaft.id]); XCTAssertNil(reopened.assembly.placements[nut.id])
+        XCTAssertNil(reopened.assembledBody(fit.version)); XCTAssertNotNil(reopened.assembly.diagnostics[nutJoint.id])
         do {
             _ = try await history.prepareAssemblyDetach(turned.id)
             XCTFail("A drive without a valid posed result cannot detach at that pose.")
@@ -322,8 +303,7 @@ final class ScrewDriveTests: XCTestCase {
     }
 
     @MainActor func testNativeScrewDriveEditorPreviewsTravelAndAppliesOnlyTheCurrentDraft() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let (shaft, nut) = try await makePair(in: history)
         let document = try await openDocument(copyOf: history.current.package, geometry: service)
         defer { document.cancelOperations() }
@@ -333,8 +313,7 @@ final class ScrewDriveTests: XCTestCase {
         XCTAssertNotNil(document.assemblyMotionEditorID)
         try await waitUntil(iterations: 6000) { !document.isWorking }
         let pair = try XCTUnwrap(ScrewDrive.availablePairs(in: document.part).first)
-        XCTAssertEqual(pair.shaft.bodyID, shaft.id)
-        XCTAssertEqual(pair.nut.bodyID, nut.id)
+        XCTAssertEqual(pair.shaft.bodyID, shaft.id); XCTAssertEqual(pair.nut.bodyID, nut.id)
         let drive = try ScrewDrive(name: "Feed drive", shaft: pair.shaft, nut: pair.nut)
         let neutral = AssemblyConfiguration(joints: [], drives: [drive])
         let moved = AssemblyConfiguration(joints: [], drives: [try drive.withAngle(.pi / 2)])
@@ -379,8 +358,7 @@ final class ScrewDriveTests: XCTestCase {
 
     private func verifyTurn(in part: PartEvaluation, shaft: BodyVersion, nut: BodyVersion,
                             startingShaft: EvaluatedBody, startingNut: EvaluatedBody, origin: SIMD3<Double>) throws {
-        XCTAssertTrue(part.assembly.screwDriveDiagnostics.isEmpty)
-        XCTAssertEqual(part.assembledBodies.count, 2)
+        XCTAssertTrue(part.assembly.screwDriveDiagnostics.isEmpty); XCTAssertEqual(part.assembledBodies.count, 2)
         for (version, starting, minX, maxX) in [(shaft, startingShaft, origin.x, origin.x + 7),
                                                 (nut, startingNut, origin.x + 0.75, origin.x + 5.75)] {
             let placed = try XCTUnwrap(part.assembledBody(version)).scene.properties
@@ -389,8 +367,7 @@ final class ScrewDriveTests: XCTestCase {
             XCTAssertEqual(placed.minimum.x, minX, accuracy: 1e-6)
             XCTAssertEqual(placed.maximum.x, maxX, accuracy: 1e-6)
         }
-        let shaftPose = part.resolvedPlacement(for: shaft)
-        let nutPose = part.resolvedPlacement(for: nut)
+        let shaftPose = part.resolvedPlacement(for: shaft), nutPose = part.resolvedPlacement(for: nut)
         let point = SIMD3<Double>(2, 1, 3)
         assertDistance(shaftPose.point(.zero), origin, accuracy: 1e-7)
         assertDistance(shaftPose.point(point), origin + SIMD3(3, 2, 1), accuracy: 1e-7)

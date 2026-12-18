@@ -8,10 +8,10 @@ import XCTest
 
 final class ConfigurationSTLArchiveTests: XCTestCase {
     @MainActor func testNativeConfigurationArchiveExportsVerifiedSTLsInWorldPositions() async throws {
-        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let source = repoRoot
             .appendingPathComponent("Examples/02 Counterbored Mounting Plate.maccad")
         let history = makeHistory()
-        history.open(try await history.prepareOpen(NativePackage.open(source)))
+        try await history.reopen(NativePackage.open(source))
         let (_, extra) = try await makeStock(in: history, size: Point2(8, 6), origin: Point2(150, 75), thickness: 4)
         let hidden = try bodyFor(extra.id, in: history)
         XCTAssertTrue(try history.setBodyVisibility(false, for: [hidden.id]))
@@ -31,20 +31,17 @@ final class ConfigurationSTLArchiveTests: XCTestCase {
         XCTAssertTrue(compared.canExportSTLArchive)
         let output = try temporaryFolder().appendingPathComponent("Plate Variants.zip")
         await (try XCTUnwrap(document.exportConfigurationSTLArchive(to: output))).value
-        XCTAssertNil(document.error)
-        XCTAssertEqual(document.part.evaluationID, live.evaluationID)
+        XCTAssertNil(document.error); XCTAssertEqual(document.part.evaluationID, live.evaluationID)
         XCTAssertEqual(document.part.package.manifest, live.package.manifest)
         XCTAssertEqual(document.productConfigurationComparison?.id, compared.id)
 
         _ = try unzip(["-t", output.path])
         let files = try String(decoding: unzip(["-Z1", output.path]), as: UTF8.self).split(whereSeparator: \.isNewline).map(String.init)
-        XCTAssertEqual(files.count, 5)
-        XCTAssertEqual(Set(files).count, 5)
+        XCTAssertEqual(files.count, 5); XCTAssertEqual(Set(files).count, 5)
         XCTAssertTrue(files.contains("v01-Plate-Variant--p01-Mounting-Plate.stl"))
         XCTAssertTrue(files.contains("v02-Plate-Variant--p01-Mounting-Plate.stl"))
         let manifest = try JSONDecoder().decode(Archive.self, from: unzip(["-p", output.path, "manifest.json"]))
-        XCTAssertEqual(manifest.units, "mm")
-        XCTAssertEqual(manifest.documentId, live.package.manifest.documentId)
+        XCTAssertEqual(manifest.units, "mm"); XCTAssertEqual(manifest.documentId, live.package.manifest.documentId)
         XCTAssertEqual(manifest.revision, live.package.manifest.revision)
         XCTAssertEqual(manifest.configurations.map(\.configurationId), compared.rows.map(\.id))
         XCTAssertEqual(manifest.configurations.map(\.name), ["Plate/Variant", "Plate:Variant"])
@@ -52,12 +49,10 @@ final class ConfigurationSTLArchiveTests: XCTestCase {
             XCTAssertEqual(variant.parts.count, row.bodies.count)
             XCTAssertTrue(variant.parts.contains { $0.bodyId == hidden.id }, "Hidden solids are included.")
             for (part, proof) in zip(variant.parts, row.bodies) {
-                XCTAssertEqual(part.bodyId, proof.id)
-                XCTAssertEqual(part.volumeMm3, proof.volume, accuracy: 1e-9)
+                XCTAssertEqual(part.bodyId, proof.id); XCTAssertEqual(part.volumeMm3, proof.volume, accuracy: 1e-9)
                 XCTAssertEqual(part.boundsMm.minimum, [proof.minimum.x, proof.minimum.y, proof.minimum.z])
                 XCTAssertEqual(part.boundsMm.maximum, [proof.maximum.x, proof.maximum.y, proof.maximum.z])
-                let stl = try unzip(["-p", output.path, part.filename])
-                let stats = try inspectSTL(stl)
+                let stl = try unzip(["-p", output.path, part.filename]), stats = try inspectSTL(stl)
                 XCTAssertEqual(stats.count, part.stlTriangleCount)
                 XCTAssertEqual(stats.minimum, part.stlBoundsMm.minimum)
                 XCTAssertEqual(stats.maximum, part.stlBoundsMm.maximum)
@@ -78,8 +73,7 @@ final class ConfigurationSTLArchiveTests: XCTestCase {
     }
 
     @MainActor func testArchiveRejectsFloat32ExtentDriftAndRetainsTheExistingDestination() async throws {
-        let history = makeHistory()
-        let width = 1 + 3.0 / 1024
+        let history = makeHistory(), width = 1 + 3.0 / 1024
         let (stock, _) = try await makeStock(in: history, size: Point2(width, 6), thickness: 4)
         try await setParameters([.init(name: "travel_x", kind: .length, formula: .init("0 mm", unit: .mm))], in: history)
         let placement = RigidTransform(rotation: .zero, translation: .zero)
@@ -93,8 +87,7 @@ final class ConfigurationSTLArchiveTests: XCTestCase {
         }
         let comparison = try await history.compareConfigurations(history.current.package.manifest.configurations.map(\.id))
         XCTAssertTrue(comparison.canExportSTLArchive)
-        let far = try XCTUnwrap(comparison.rows.last?.result?.assembledBodies.first)
-        let folder = try temporaryFolder()
+        let far = try XCTUnwrap(comparison.rows.last?.result?.assembledBodies.first), folder = try temporaryFolder()
         let ordinary = folder.appendingPathComponent("Ordinary.stl")
         try await geometry.writeSTL([.init(solid: far.scene.solid, name: "Far")], to: ordinary)
         let rounded = try inspectSTL(Data(contentsOf: ordinary))
@@ -126,14 +119,12 @@ final class ConfigurationSTLArchiveTests: XCTestCase {
     }
 
     func testVerifiedSTLAcceptsAnInwardCavityShell() async throws {
-        let service = geometry
-        let stock = try await service.box(width: 10, depth: 6, height: 4)
+        let service = geometry, stock = try await service.box(width: 10, depth: 6, height: 4)
         let cavity = try await service.box(width: 2, depth: 2, height: 2)
         let tool = try await service.transform(cavity, by: .init(rotation: .zero, translation: SIMD3(4, 2, 1)))
         let shelled = try await service.cut(stock, with: [tool])
         let result = try await service.verifiedSTL(for: .init(version: BodyVersion(CADID(), CADID()), scene: try await service.scene(for: shelled)))
-        XCTAssertEqual(result.triangleCount, 24)
-        XCTAssertEqual(result.volume, 232, accuracy: 1e-7)
+        XCTAssertEqual(result.triangleCount, 24); XCTAssertEqual(result.volume, 232, accuracy: 1e-7)
         XCTAssertEqual(try inspectSTL(result.bytes).maximum, [10, 6, 4])
     }
 
@@ -157,8 +148,7 @@ final class ConfigurationSTLArchiveTests: XCTestCase {
     }
 
     private func unzip(_ arguments: [String]) throws -> Data {
-        let pipe = Pipe()
-        let process = Process()
+        let pipe = Pipe(), process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
         process.arguments = arguments
         process.standardOutput = pipe

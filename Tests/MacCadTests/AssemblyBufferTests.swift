@@ -7,28 +7,22 @@ import simd
 final class AssemblyBufferTests: XCTestCase {
     func testRotatedPatternsReuseTrianglesAndMovePickingAndReferencesWithExactSolid() async throws {
         let service = geometry
-        let solids = try await service.extrude(.circleDraft(Point2(27, -13), radius: 4),
-                                               frame: SketchFrame(.xy), distance: 19)
-        let scene = try await service.scene(for: XCTUnwrap(solids.first).solid)
-        let source = scene.mesh
-        let axis = simd_normalize(SIMD3<Double>(3, -2, 1))
-        let pivot = SIMD3<Double>(47, 24, -6)
-        let spin = simd_quatd(angle: 1.2, axis: axis)
-        let offset = SIMD3<Double>(-82, 25, 41)
+        let solids = try await service.extrude(.circleDraft(Point2(27, -13), radius: 4), frame: SketchFrame(.xy), distance: 19)
+        let scene = try await service.scene(for: XCTUnwrap(solids.first).solid), source = scene.mesh
+        let axis = simd_normalize(SIMD3<Double>(3, -2, 1)), pivot = SIMD3<Double>(47, 24, -6)
+        let spin = simd_quatd(angle: 1.2, axis: axis), offset = SIMD3<Double>(-82, 25, 41)
         typealias Placement = BodyPatternParameters.Placement
         let placements: [Placement] = [
             .init(provenanceKey: "cardinal", label: "Cardinal",
                   motion: .rigid(.init(rotation: SIMD3(0, .pi / 2, 0), translation: offset))),
             .init(provenanceKey: "tilted", label: "Tilted",
                   motion: .rotate(origin: pivot, normal: axis, angle: 1.2)),
-            .init(provenanceKey: "path", label: "Path",
-                  motion: .oriented(rotation: spin, translation: offset))
+            .init(provenanceKey: "path", label: "Path", motion: .oriented(rotation: spin, translation: offset))
         ]
         let instances = try await service.patternScenes(of: scene, placements: placements)
         XCTAssertEqual(instances.count, 3)
         for (index, item) in instances.enumerated() {
-            let mesh = item.scene.mesh
-            let fresh = try await service.scene(for: item.scene.solid)
+            let mesh = item.scene.mesh, fresh = try await service.scene(for: item.scene.solid)
             XCTAssertNotEqual(mesh.bufferID, source.bufferID)
             XCTAssertEqual(mesh.faceReferences, fresh.mesh.faceReferences)
             XCTAssertEqual(mesh.edgeReferences, fresh.mesh.edgeReferences)
@@ -81,13 +75,11 @@ final class AssemblyBufferTests: XCTestCase {
             NavigatorBodyResults(document, filter: NavigatorFilter(query), activeComponentOnly: false, byAssembly: false).matches
         }
         let steel = matches("STEEL turned")
-        XCTAssertEqual(steel, [ids[0], ids[1]])
-        XCTAssertEqual(matches("steel hidden"), [ids[0]])
+        XCTAssertEqual(steel, [ids[0], ids[1]]); XCTAssertEqual(matches("steel hidden"), [ids[0]])
         XCTAssertEqual(document.isolationCandidates(in: steel).ids, [ids[1]])
         XCTAssertFalse(document.canIsolateBodies(matches("steel hidden")))
         document.isolateBodies(steel)
-        XCTAssertEqual(document.visibleGeometry.map(\.id), [ids[1]])
-        XCTAssertFalse(document.canIsolateBodies(steel))
+        XCTAssertEqual(document.visibleGeometry.map(\.id), [ids[1]]); XCTAssertFalse(document.canIsolateBodies(steel))
         document.isolateBodies(matches("brass"))
         XCTAssertEqual(document.visibleGeometry.map(\.id), [ids[2]])
         document.exitBodyIsolation()
@@ -106,14 +98,11 @@ final class AssemblyBufferTests: XCTestCase {
         let link = try await add(.bodyInstance(.init(translation: SIMD3(200, 10, 0))), inputs: [.target(seed.version)], to: history)
         let linked = try bodyFor(link.id, in: history)
         try budget.retain(history.current)
-        XCTAssertEqual(budget.triangles, 0)
-        XCTAssertEqual(budget.bytes, linked.scene.mesh.referenceStorageBytes)
+        XCTAssertEqual(budget.triangles, 0); XCTAssertEqual(budget.bytes, linked.scene.mesh.referenceStorageBytes)
         XCTAssertGreaterThan(budget.bytes, 0)
 
-        let bodies = history.current.bodies
-        let meshes = bodies.map(\.scene.mesh)
-        XCTAssertEqual(Set(meshes.map(\.id)).count, 5)
-        XCTAssertEqual(Set(meshes.map(\.bufferID)).count, 1)
+        let bodies = history.current.bodies, meshes = bodies.map(\.scene.mesh)
+        XCTAssertEqual(Set(meshes.map(\.id)).count, 5); XCTAssertEqual(Set(meshes.map(\.bufferID)).count, 1)
         for body in bodies where body.id != seed.id {
             let instance = body.scene.mesh
             XCTAssertFalse(seed.scene.solid === body.scene.solid)
@@ -137,18 +126,15 @@ final class AssemblyBufferTests: XCTestCase {
                                                      bounds: CGRect(x: -100, y: -60, width: 440, height: 180),
                                                      depth: -10...10, width: 880, height: 360)
         let parts = meshes.map { ViewportRenderer.PresentationBody(mesh: $0, offset: .zero, color: .one) }
-        let frame = try await renderer.capturePresentation(parts, view: view)
-        let exporter = try ViewportRenderer()
+        let frame = try await renderer.capturePresentation(parts, view: view), exporter = try ViewportRenderer()
         let exported = try await exporter.capturePresentation(parts, view: view)
-        XCTAssertEqual(exporter.meshBuildCount, 0)
-        XCTAssertEqual(frame.visibleAnchors, exported.visibleAnchors)
+        XCTAssertEqual(exporter.meshBuildCount, 0); XCTAssertEqual(frame.visibleAnchors, exported.visibleAnchors)
         XCTAssertTrue(try XCTUnwrap(frame.image.dataProvider?.data) as Data == XCTUnwrap(exported.image.dataProvider?.data) as Data)
         // Once both owners drop their caches, no global reference should pin the upload.
         try renderer.setMeshes([])
         try exporter.setMeshes([])
         try exporter.setMeshes(meshes)
-        XCTAssertEqual(exporter.meshBuildCount, 1)
-        XCTAssertEqual(renderer.meshBuildCount, 1)
+        XCTAssertEqual(exporter.meshBuildCount, 1); XCTAssertEqual(renderer.meshBuildCount, 1)
         for (body, anchor) in zip(bodies, frame.visibleAnchors) {
             let p = try XCTUnwrap(anchor), bounds = body.scene.properties
             XCTAssertTrue((bounds.minimum.x...bounds.maximum.x).contains(p.x))
@@ -171,8 +157,7 @@ final class AssemblyBufferTests: XCTestCase {
         XCTAssertGreaterThan(ids.count, 1)
         let renderer = try ViewportRenderer()
         try renderer.setMeshes(meshes)
-        let start = renderer.meshBuildCount
-        let isolated = [try XCTUnwrap(meshes.first)]
+        let start = renderer.meshBuildCount, isolated = [try XCTUnwrap(meshes.first)]
         try renderer.setMeshes(isolated, isolationBudget: ViewportRenderer.isolationBufferBudget)
         try renderer.setMeshes(meshes)
         XCTAssertEqual(renderer.meshBuildCount, start)

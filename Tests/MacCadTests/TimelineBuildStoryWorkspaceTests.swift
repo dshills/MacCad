@@ -15,24 +15,19 @@ final class TimelineBuildStoryWorkspaceTests: XCTestCase {
         let previous = try XCTUnwrap(document.part.package.manifest.features.first { $0.name == "10 mm Plate Blank" })
         document.selectFeature(previous.id)
         document.fit()
-        let camera = document.camera
-        let manifest = document.part.package.manifest
+        let camera = document.camera, manifest = document.part.package.manifest
         let undo = document.canUndo
 
         document.timelineBuildStory.pin(feature, in: document)
         let result = try await readyStory(document.timelineBuildStory)
-        XCTAssertEqual(result.request.key.featureID, feature.id)
-        XCTAssertTrue(result.request.pinned)
+        XCTAssertEqual(result.request.key.featureID, feature.id); XCTAssertTrue(result.request.pinned)
         if case .ready(let story) = result.content {
             XCTAssertEqual(story.before.volume, 44_000, accuracy: 1e-6)
-            XCTAssertEqual(story.volumeChange, -489.28 * .pi, accuracy: 1e-6)
-            XCTAssertNotNil(story.beforeImage)
+            XCTAssertEqual(story.volumeChange, -489.28 * .pi, accuracy: 1e-6); XCTAssertNotNil(story.beforeImage)
             XCTAssertNotNil(story.afterImage)
         }
-        XCTAssertEqual(document.camera, camera)
-        XCTAssertEqual(document.part.package.manifest, manifest)
-        XCTAssertEqual(document.selectedFeature, previous.id)
-        XCTAssertEqual(document.canUndo, undo)
+        XCTAssertEqual(document.camera, camera); XCTAssertEqual(document.part.package.manifest, manifest)
+        XCTAssertEqual(document.selectedFeature, previous.id); XCTAssertEqual(document.canUndo, undo)
         try await captureIfRequested(host, document: document)
 
         XCTAssertNotNil(document.solidViewport)
@@ -49,16 +44,14 @@ final class TimelineBuildStoryWorkspaceTests: XCTestCase {
         defer { document.cancelOperations() }
         let controller = document.timelineBuildStory
         let operations = document.part.package.manifest.features.filter { !$0.outputs.isEmpty }
-        let first = try XCTUnwrap(operations.first)
-        let last = try XCTUnwrap(operations.last)
+        let first = try XCTUnwrap(operations.first), last = try XCTUnwrap(operations.last)
         XCTAssertNotEqual(first.id, last.id)
 
         controller.hover(first, in: document, entered: true)
         controller.hover(last, in: document, entered: true)
         controller.hover(first, in: document, entered: false)
         let result = try await readyStory(controller)
-        XCTAssertEqual(result.request.key.featureID, last.id)
-        XCTAssertFalse(result.request.pinned)
+        XCTAssertEqual(result.request.key.featureID, last.id); XCTAssertFalse(result.request.pinned)
 
         controller.hover(last, in: document, entered: false)
         XCTAssertNil(controller.presentation)
@@ -74,7 +67,7 @@ final class TimelineBuildStoryWorkspaceTests: XCTestCase {
     }
 
     @MainActor private func counterboreExample() async throws -> SceneDocument {
-        let examples = fixtures.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")
+        let examples = examplesDirectory
         let source = examples.appendingPathComponent("02 Counterbored Mounting Plate.maccad")
         let copy = try temporaryFolder().appendingPathComponent(source.lastPathComponent)
         try FileManager.default.copyItem(at: source, to: copy)
@@ -113,21 +106,7 @@ final class TimelineBuildStoryWorkspaceTests: XCTestCase {
     @MainActor private func captureIfRequested(_ host: NSHostingView<WorkspaceView>, document: SceneDocument) async throws {
         guard let output = ProcessInfo.processInfo.environment["MACCAD_TIMELINE_SCREENSHOT"] else { return }
         try await Task.sleep(for: .milliseconds(120))
-        host.layoutSubtreeIfNeeded()
-        let viewport = try XCTUnwrap(document.solidViewport)
-        viewport.update(increasedContrast: false, light: false)
-        let model = try await ViewportPNG.image(viewport.pngSnapshot(), resolution: .viewport)
-        let slot = try XCTUnwrap(viewport.superview)
-        let frame = NSImageView(frame: viewport.frame)
-        frame.imageScaling = .scaleAxesIndependently
-        frame.image = NSImage(cgImage: model, size: viewport.bounds.size)
-        slot.addSubview(frame, positioned: .above, relativeTo: viewport)
-        defer { frame.removeFromSuperview() }
-        host.displayIfNeeded()
-        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        try png.write(to: URL(fileURLWithPath: output))
+        try await captureLiveViewportHost(host, document: document).write(to: URL(fileURLWithPath: output))
     }
 
     private struct ReadinessFailure: LocalizedError {

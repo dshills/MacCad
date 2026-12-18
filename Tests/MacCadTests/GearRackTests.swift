@@ -60,8 +60,7 @@ final class GearRackTests: XCTestCase {
         }
         for (slope, mirrored) in [(0.5, false), (-0.5, true)] {
             let parameters = try rack(slope, mirrored: mirrored)
-            let solid = try await service.gearRack(parameters, id: id)
-            let scene = try await service.scene(for: solid)
+            let solid = try await service.gearRack(parameters, id: id), scene = try await service.scene(for: solid)
             let shift = mirrored ? -3.0 : 6.0
             assertSolid(scene.properties, volume: baseline.properties.volume + abs(shift) * 12 * 4,
                         min: SIMD3(straight.leftEnd + min(0, shift), -6.5, 0),
@@ -81,8 +80,7 @@ final class GearRackTests: XCTestCase {
 
     func testRackMountingExtensionsPreserveToothGeometryAndFaceReferences() async throws {
         let id = CADID(), service = geometry
-        let rack = try GearRackParameters(teeth: 7, module: 2, faceWidth: 8, baseThickness: 4,
-                                          toothThinning: 0.1, travel: -12.5)
+        let rack = try GearRackParameters(teeth: 7, module: 2, faceWidth: 8, baseThickness: 4, toothThinning: 0.1, travel: -12.5)
         let raw = Feature.Parameters.gearRack(rack)
         let left = FeatureExpression(field: .rackLeftExtension, formula: try .init("pad", unit: .mm))
         let right = FeatureExpression(field: .rackRightExtension, formula: try .init("0.5 in", unit: .mm))
@@ -91,8 +89,7 @@ final class GearRackTests: XCTestCase {
               case .gearRack(let extended) = try Feature.Parameters.gearRack(first).resolving([right], parameters: [:]) else {
             return XCTFail("Expected a gear rack.")
         }
-        XCTAssertEqual(first.leftEnd, rack.leftEnd - 6)
-        XCTAssertEqual(first.rightEnd, rack.rightEnd)
+        XCTAssertEqual(first.leftEnd, rack.leftEnd - 6); XCTAssertEqual(first.rightEnd, rack.rightEnd)
         XCTAssertEqual(extended.leftEnd, first.leftEnd)
         XCTAssertEqual(extended.rightEnd, rack.rightEnd + 12.7, accuracy: 1e-12)
         XCTAssertEqual(extended.toothedLength, 14 * .pi, accuracy: 1e-12)
@@ -128,11 +125,9 @@ final class GearRackTests: XCTestCase {
         }
         XCTAssertEqual(moved.pressureAngleRadians, rack.pressureAngleRadians)
         XCTAssertEqual(changed.pressureAngleRadians, 25 * .pi / 180, accuracy: 1e-12)
-        XCTAssertEqual(changed.travel, rack.travel)
-        XCTAssertEqual(changed.length, rack.length)
+        XCTAssertEqual(changed.travel, rack.travel); XCTAssertEqual(changed.length, rack.length)
         XCTAssertEqual(changed.pitchToothThickness, rack.pitchToothThickness)
-        let id = CADID()
-        let original = try rack.profile(id: id), updated = try changed.profile(id: id)
+        let id = CADID(), original = try rack.profile(id: id), updated = try changed.profile(id: id)
         XCTAssertEqual(original.entities.map(\.id), updated.entities.map(\.id))
         XCTAssertNotEqual(original.entities, updated.entities)
         let encoder = JSONEncoder(), decoder = JSONDecoder()
@@ -242,17 +237,15 @@ extension GearRackTests {
         }
         let preview = try doc.firstPreviewBody()
         await doc.changeAndWait { $0.rackBase = "0" }
-        XCTAssertFalse(doc.canApplyPreview)
-        XCTAssertEqual(doc.inputIssue?.fields, [.rackBase])
+        XCTAssertFalse(doc.canApplyPreview); XCTAssertEqual(doc.inputIssue?.fields, [.rackBase])
         XCTAssertTrue(doc.previewBodies.first?.scene.solid === preview.scene.solid)
         await doc.changeAndApply { $0.rackBase = "6" }
-        let feature = try XCTUnwrap(doc.selectedRecord)
-        let body = try doc.firstBody()
+        let feature = try XCTUnwrap(doc.selectedRecord), body = try doc.firstBody()
         XCTAssertEqual(body.scene.properties.minimum.x, -5 - 16 * .pi, accuracy: 1e-6)
         doc.editFeature(feature.id)
         XCTAssertEqual(doc.command?.rackTravel, "stroke")
         doc.cancelCommand()
-        history.open(try await history.prepareOpen(doc.part.package))
+        try await history.reopen(doc.part.package)
         try await setParameters(stroke("15 mm"), in: history, checkDownstream: true)
         let saved = try await roundTrip(history, named: "Sliding gear rack.maccad")
         let shifted = try XCTUnwrap(saved.versions[body.version])

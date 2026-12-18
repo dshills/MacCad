@@ -19,18 +19,14 @@ final class AssemblyGPU: XCTestCase {
                 // Retain the original CPU range loop as the baseline.
                 for other in (index + 1)..<boxes.count {
                     let (a, b) = boxes[other]
-                    if AssemblyInterference.needsProbe(low, high, a, b, minimum) {
-                        result.append(index * boxes.count + other)
-                    }
+                    if AssemblyInterference.needsProbe(low, high, a, b, minimum) { result.append(index * boxes.count + other) }
                 }
                 continue
             }
             var row = AssemblyInterference.CandidateRow(start: index + 1, count: boxes.count, index: index, mask: mask)
             while let other = row.next() {
                 let (a, b) = boxes[other]
-                if AssemblyInterference.needsProbe(low, high, a, b, minimum) {
-                    result.append(index * boxes.count + other)
-                }
+                if AssemblyInterference.needsProbe(low, high, a, b, minimum) { result.append(index * boxes.count + other) }
             }
         }
         return result
@@ -59,8 +55,7 @@ final class AssemblyGPU: XCTestCase {
             finish(true)
             finish(false) // The losing callback must not resume twice or start a cooldown.
         }
-        XCTAssertTrue(completed)
-        XCTAssertTrue(budget.available)
+        XCTAssertTrue(completed); XCTAssertTrue(budget.available)
         let stalled = await budget.wait(milliseconds: 0) { _ in }
         XCTAssertFalse(stalled)
         let throttled = try await AssemblyInterference.broadPhase(boxes, moving: boxes.count, minimum: 0, budget: budget)
@@ -74,20 +69,17 @@ final class AssemblyGPU: XCTestCase {
             let mask = try await AssemblyInterference.broadPhase(boxes, moving: boxes.count, minimum: gap)
             XCTAssertNotNil(mask)
             let reference = probes(boxes, mask: nil, minimum: gap)
-            XCTAssertFalse(reference.isEmpty)
-            XCTAssertEqual(probes(boxes, mask: mask, minimum: gap), reference)
+            XCTAssertFalse(reference.isEmpty); XCTAssertEqual(probes(boxes, mask: mask, minimum: gap), reference)
             var row = AssemblyInterference.CandidateRow(start: 0, count: boxes.count, index: 398, mask: mask)
             var indices = [Int]()
             while let index = row.next() { indices.append(index) }
-            XCTAssertEqual(indices, indices.sorted())
-            XCTAssertTrue(indices.contains(398))
+            XCTAssertEqual(indices, indices.sorted()); XCTAssertTrue(indices.contains(398))
             XCTAssertLessThan(indices.count, boxes.count)
         }
     }
 
     @MainActor private func benchmarkCollision(at path: String) async throws {
-        let file = "245 Imperial Turret.maccad"
-        let url = try temporaryFolder().appendingPathComponent(file)
+        let file = "245 Imperial Turret.maccad", url = try temporaryFolder().appendingPathComponent(file)
         try FileManager.default.copyItem(at: fixtures.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Examples").appendingPathComponent(file), to: url)
         let doc = try await openDocument(at: url)
@@ -99,14 +91,11 @@ final class AssemblyGPU: XCTestCase {
             var cpuMS = [Double](), gpuMS = [Double]()
             var pairs = 0
             for sample in 0...21 {
-                let cpu = clock.now
-                let reference = probes(boxes, mask: nil, minimum: gap)
+                let cpu = clock.now, reference = probes(boxes, mask: nil, minimum: gap)
                 let gpu = clock.now
                 let mask = try await AssemblyInterference.broadPhase(boxes, moving: boxes.count, minimum: gap)
-                let tested = probes(boxes, mask: mask, minimum: gap)
-                let end = clock.now
-                XCTAssertNotNil(mask)
-                XCTAssertEqual(tested, reference)
+                let tested = probes(boxes, mask: mask, minimum: gap), end = clock.now
+                XCTAssertNotNil(mask); XCTAssertEqual(tested, reference)
                 pairs = tested.count
                 if sample > 0 {
                     cpuMS.append(milliseconds(cpu.duration(to: gpu)))
@@ -138,17 +127,13 @@ final class AssemblyGPU: XCTestCase {
         var results = [[String: Any]]()
         for name in ["204 Monarch Toolroom Lathe", "218 Aurelia Chronograph", "247 Regent Automatic",
                      "273 Maranello Grand Prix", "275 Nautilus Azimuth Thruster"] {
-            let file = name + ".maccad"
-            let url = try temporaryFolder().appendingPathComponent(file)
+            let file = name + ".maccad", url = try temporaryFolder().appendingPathComponent(file)
             try FileManager.default.copyItem(at: fixtures.deletingLastPathComponent().deletingLastPathComponent()
                 .appendingPathComponent("Examples").appendingPathComponent(file), to: url)
-            let openStart = ContinuousClock.now
-            let doc = try await openDocument(at: url)
-            let openMS = milliseconds(openStart.duration(to: .now))
-            let bodies = doc.part.visibleBodies
+            let openStart = ContinuousClock.now, doc = try await openDocument(at: url)
+            let openMS = milliseconds(openStart.duration(to: .now)), bodies = doc.part.visibleBodies
             XCTAssertFalse(bodies.isEmpty)
-            let meshes = bodies.map(\.scene.mesh)
-            let renderer = try ViewportRenderer()
+            let meshes = bodies.map(\.scene.mesh), renderer = try ViewportRenderer()
             let clock = ContinuousClock()
             var report: [String: Any] = ["assembly": name, "bodies": bodies.count, "openMS": openMS,
                                         "vertices": meshes.reduce(0) { $0 + $1.vertices.count }]
@@ -212,8 +197,7 @@ final class AssemblyGPU: XCTestCase {
             // remains visible. Include pipeline setup, uploads and the first frame.
             var exports = [Double]()
             for i in 0..<8 {
-                let start = clock.now
-                let exporter = try ViewportRenderer()
+                let start = clock.now, exporter = try ViewportRenderer()
                 try exporter.setMeshes(meshes)
                 let image = try await exporter.captureViewport(width: 1920, height: 1080, camera: camera,
                     framing: nil, blueprintSplit: nil, section: nil, clearColor: .init(red: 0, green: 0, blue: 0, alpha: 1),
@@ -241,8 +225,7 @@ final class AssemblyGPU: XCTestCase {
         let profile = SketchDraft(entities: [10.0, 7.0].map { SketchEntity(.circle(center: .zero, radius: $0)) })
         let stock = try await service.extrude(profile, frame: SketchFrame(.xy), start: 0, distance: 2)
         let mesh = try await service.scene(for: XCTUnwrap(stock.first?.solid)).mesh
-        let count = GeometryService.maximumAssemblyBodyCount
-        let meshes = Array(repeating: mesh, count: count)
+        let count = GeometryService.maximumAssemblyBodyCount, meshes = Array(repeating: mesh, count: count)
         var camera = Camera()
         camera.fit(minimum: SIMD3(-10, -10, -10), maximum: SIMD3(950, 590, 10))
         let renderers = try [ViewportRenderer(), ViewportRenderer()]
@@ -259,8 +242,7 @@ final class AssemblyGPU: XCTestCase {
             }
             var pixels: Data?
             for index in i.isMultiple(of: 2) ? [0, 1] : [1, 0] {
-                let start = clock.now
-                let renderer = renderers[index]
+                let start = clock.now, renderer = renderers[index]
                 renderer.setBodyOffsets(offsets)
                 let frame = try await renderer.captureViewport(width: 1920, height: 1080, camera: camera,
                     framing: nil, blueprintSplit: nil, section: nil, clearColor: ViewportRenderer.background, contourWidth: 1)
@@ -305,16 +287,14 @@ final class AssemblyGPU: XCTestCase {
             let frames = try await capture(width: width)
             for (i, image) in frames.enumerated() {
                 let data = try XCTUnwrap(image.dataProvider?.data) as Data
-                XCTAssertEqual(image.bytesPerRow, width * 4)
-                XCTAssertEqual(data.count, width * 128 * 4)
+                XCTAssertEqual(image.bytesPerRow, width * 4); XCTAssertEqual(data.count, width * 128 * 4)
                 XCTAssertEqual(Array(data.prefix(4)), [0, 0, i == 0 ? 0 : 255, 255])
             }
         }
     }
 
     @MainActor func testVisibleLeadersAgreeWithReferenceScan() async throws {
-        let service = geometry
-        let mesh = try await service.scene(for: service.box(width: 1, depth: 1, height: 1)).mesh
+        let service = geometry, mesh = try await service.scene(for: service.box(width: 1, depth: 1, height: 1)).mesh
         let renderer = try ViewportRenderer()
         // High-byte IDs, one-pixel edges, equal distances above and below center,
         // partially clipped bodies, and a completely occluded occurrence.
@@ -330,8 +310,7 @@ final class AssemblyGPU: XCTestCase {
             let cpu = try await renderer.capturePresentation(items, view: view)
             renderer.allowsGPUAnchors = true
             let gpu = try await renderer.capturePresentation(items, view: view)
-            XCTAssertEqual(gpu.visibleAnchors, cpu.visibleAnchors)
-            XCTAssertNil(gpu.visibleAnchors.last!)
+            XCTAssertEqual(gpu.visibleAnchors, cpu.visibleAnchors); XCTAssertNil(gpu.visibleAnchors.last!)
             if w == 194 { XCTAssertNotNil(gpu.visibleAnchors[256]) }
         }
         XCTAssertEqual(renderer.gpuAnchorPassCount, 4)
@@ -373,8 +352,7 @@ final class AssemblyGPU: XCTestCase {
             let batched = try await frame(settings)
             XCTAssertTrue(reference == batched)
         }
-        XCTAssertEqual(renderer.batchDrawCount, initialDraws + 2)
-        XCTAssertEqual(renderer.instancedDrawCount, 0)
+        XCTAssertEqual(renderer.batchDrawCount, initialDraws + 2); XCTAssertEqual(renderer.instancedDrawCount, 0)
         renderer.allowsInstancing = true
         try renderer.setMeshes(meshes)
         renderer.setBodyTransforms(offsets: offsets, rotations: [12: spin, 27: spin, 77: spin])

@@ -14,8 +14,7 @@ final class SculptTests:XCTestCase {
             design.operations=[.init(kind:.bulge,axis:.z,amount:0.12)]
             let solid=try await service.sculpt(design,id:CADID())
             let props=try await service.properties(of:solid)
-            XCTAssertGreaterThan(props.volume,10000)
-            XCTAssertEqual(props.solidCount,1)
+            XCTAssertGreaterThan(props.volume,10000); XCTAssertEqual(props.solidCount,1)
         }
         var cage=try SculptDesign().controls().loop(0,1)
         XCTAssertEqual(cage.faces.count,10)
@@ -44,16 +43,14 @@ final class SculptTests:XCTestCase {
         var bend=Op(kind:.bend,amount:90)
         bend.start=0.25
         let bent=try bend.apply(to:points)
-        XCTAssertEqual(bent[0],points[0])
-        XCTAssertEqual(bent[4].x,2.5+15/Double.pi-1,accuracy:1e-7)
+        XCTAssertEqual(bent[0],points[0]); XCTAssertEqual(bent[4].x,2.5+15/Double.pi-1,accuracy:1e-7)
         var lattice=Op(kind:.lattice)
         lattice.offsets=Array(repeating:[0,1,0],count:27)
         XCTAssertEqual(try lattice.apply(to:points),points.map{$0+[0,1,0]})
         var rail=Op(kind:.path)
         rail.path=[[0,0,0],[5,0,0],[5,5,0]]
         let final=try rail.apply(to:points)
-        XCTAssertEqual(final[4].x,4,accuracy:1e-8)
-        XCTAssertEqual(final[4].y,5,accuracy:1e-8)
+        XCTAssertEqual(final[4].x,4,accuracy:1e-8); XCTAssertEqual(final[4].y,5,accuracy:1e-8)
         rail.path=[[1,0,0],[1,0,0]]
         XCTAssertThrowsError(try rail.validate())
     }

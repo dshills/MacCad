@@ -19,12 +19,10 @@ final class SketchRelationPreviewTests: XCTestCase {
         XCTAssertEqual(Set(document.sketchRelationChoices), [.horizontal, .vertical, .parallel, .perpendicular])
 
         document.beginSketchRelation(.parallel)
-        XCTAssertTrue(document.sketchPreviewIsQueued)
-        XCTAssertFalse(document.canApplySketchRelation)
+        XCTAssertTrue(document.sketchPreviewIsQueued); XCTAssertFalse(document.canApplySketchRelation)
         let ready = try await waitForRelation(in: document)
         let relation = try XCTUnwrap(document.sketchRelation?.constraints.first)
-        XCTAssertEqual(relation.kind, .parallel)
-        XCTAssertEqual(Set(relation.refs), Set(fixture.parallelSides))
+        XCTAssertEqual(relation.kind, .parallel); XCTAssertEqual(Set(relation.refs), Set(fixture.parallelSides))
         XCTAssertEqual(ready.session.draft.constraints, before.draft.constraints + [relation])
         XCTAssertEqual(ready.session.draft.entities.map(\.id), before.draft.entities.map(\.id))
         XCTAssertEqual(ready.session.dimensionFormulas, before.dimensionFormulas)
@@ -33,46 +31,36 @@ final class SketchRelationPreviewTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(ready.session.draft.point(fixture.movingCorner)).y, 14, accuracy: 1e-5)
         XCTAssertEqual(ready.rebuiltBodyCount, 1)
         let body = try XCTUnwrap(ready.rebuiltBodies?.first)
-        XCTAssertEqual(body.version, original.version)
-        XCTAssertEqual(body.scene.properties.solidCount, 1)
+        XCTAssertEqual(body.version, original.version); XCTAssertEqual(body.scene.properties.solidCount, 1)
         XCTAssertEqual(body.scene.properties.volume, 2_268, accuracy: 1e-4)
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertEqual(document.sketch?.draft, before.draft)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertEqual(document.sketch?.draft, before.draft)
         XCTAssertEqual(try document.firstBody().scene.properties.volume, 2_628, accuracy: 1e-6)
         XCTAssertFalse(document.canUndo)
 
         let camera = document.camera
         document.toggleSketchSolidPreview()
-        XCTAssertTrue(document.isShowingSketchSolidPreview)
-        XCTAssertTrue(document.sketchSolidPreviewIsCurrent)
+        XCTAssertTrue(document.isShowingSketchSolidPreview); XCTAssertTrue(document.sketchSolidPreviewIsCurrent)
         XCTAssertEqual(document.visibleGeometry.first?.version, original.version)
         XCTAssertEqual(try XCTUnwrap(document.visibleGeometry.first).scene.properties.volume, 2_268, accuracy: 1e-4)
         document.cancelCommand()
-        XCTAssertFalse(document.isShowingSketchSolidPreview)
-        XCTAssertEqual(document.camera, camera)
+        XCTAssertFalse(document.isShowingSketchSolidPreview); XCTAssertEqual(document.camera, camera)
         document.cancelCommand()
-        XCTAssertNil(document.sketchRelation)
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertEqual(document.sketch?.draft, before.draft)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertNil(document.sketchRelation); XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(document.sketch?.draft, before.draft); XCTAssertFalse(document.canUndo)
 
         document.sketchTools.replaceSelection(fixture.parallelSides)
         document.beginSketchRelation(.parallel)
         let proposed = try await waitForRelation(in: document)
         document.applySketchRelation()
-        XCTAssertNil(document.sketchRelation)
-        XCTAssertEqual(document.sketch?.draft, proposed.session.draft)
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertTrue(document.canUndo)
+        XCTAssertNil(document.sketchRelation); XCTAssertEqual(document.sketch?.draft, proposed.session.draft)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertTrue(document.canUndo)
         document.undo()
-        XCTAssertEqual(document.sketch?.draft, before.draft)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, before.draft); XCTAssertFalse(document.canUndo)
         document.redo()
         XCTAssertEqual(document.sketch?.draft, proposed.session.draft)
 
         await document.finishSketchAndWait()
-        XCTAssertNil(document.sketch)
-        XCTAssertNil(document.error)
+        XCTAssertNil(document.sketch); XCTAssertNil(document.error)
         XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
         XCTAssertEqual(document.part.states[fixture.extrusion.id], .valid)
         XCTAssertEqual(try document.firstBody().version, original.version)
@@ -107,22 +95,18 @@ final class SketchRelationPreviewTests: XCTestCase {
         }
         document.sketchTools.replaceSelection([fixture.parallelSides[0]])
         document.sketchTools.replaceSelection(fixture.parallelSides)
-        XCTAssertFalse(document.sketchRelationIsCurrent)
-        XCTAssertFalse(document.canApplySketchRelation)
+        XCTAssertFalse(document.sketchRelationIsCurrent); XCTAssertFalse(document.canApplySketchRelation)
         document.applySketchRelation()
         gate.signal()
         await document.waitUntilIdle()
-        XCTAssertNil(document.sketchRelation?.preview)
-        XCTAssertFalse(document.canApplySketchRelation)
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertNil(document.sketchRelation?.preview); XCTAssertFalse(document.canApplySketchRelation)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertEqual(document.sketch?.draft, before)
         document.cancelSketchRelation()
         document.beginSketchRelation(.parallel)
         _ = try await waitForRelation(in: document)
         XCTAssertTrue(document.canApplySketchRelation)
         document.cancelSketchRelation()
-        XCTAssertEqual(document.sketch?.draft, before)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, before); XCTAssertFalse(document.canUndo)
     }
 
     @MainActor func testDownstreamHoleFailureWithholdsRelationApply() async throws {
@@ -143,13 +127,11 @@ final class SketchRelationPreviewTests: XCTestCase {
         let error = try await waitForObservation("the relation reports the downstream bore", timeout: .seconds(5)) {
             document.error
         }
-        XCTAssertTrue(error.contains(cut.name), error)
-        XCTAssertNil(document.sketchRelation?.preview)
+        XCTAssertTrue(error.contains(cut.name), error); XCTAssertNil(document.sketchRelation?.preview)
         XCTAssertFalse(document.canApplySketchRelation)
         document.applySketchRelation()
         document.cancelSketchRelation()
-        XCTAssertEqual(document.sketch?.draft, before)
-        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(document.sketch?.draft, before); XCTAssertEqual(document.part.package.manifest, baseline)
         XCTAssertEqual(document.part.states[cut.id], .valid)
         XCTAssertEqual(try document.firstBody().scene.properties.volume, 2_628 - 6 * .pi, accuracy: 1e-6)
         XCTAssertFalse(document.canUndo)
@@ -161,8 +143,7 @@ final class SketchRelationPreviewTests: XCTestCase {
             SketchEntity(.line(Point2(3, 14), Point2(24, 18)), construction: true),
             SketchEntity(.line(Point2(4, 30), Point2(24, 37)), construction: true)
         ]
-        let circle = SketchEntity(.circle(center: Point2(40, 15), radius: 4))
-        let document = try makeDocument()
+        let circle = SketchEntity(.circle(center: Point2(40, 15), radius: 4)), document = try makeDocument()
         defer { document.cancelOperations() }
         let authored = SketchDraft(entities: lines + [circle])
         document.showSketch(draft: authored)
@@ -177,8 +158,7 @@ final class SketchRelationPreviewTests: XCTestCase {
         XCTAssertEqual(Set(document.sketchRelationChoices), [.horizontal, .vertical])
         document.beginSketchRelation(.horizontal)
         let preview = try await waitForRelation(in: document)
-        XCTAssertEqual(preview.rebuiltBodyCount, 0)
-        XCTAssertFalse(document.canShowSketchSolidPreview)
+        XCTAssertEqual(preview.rebuiltBodyCount, 0); XCTAssertFalse(document.canShowSketchSolidPreview)
         XCTAssertEqual(document.sketchRelation?.constraints.map(\.kind), Array(repeating: .horizontal, count: lines.count))
         for line in lines {
             let start = try XCTUnwrap(preview.session.draft.point(.init(line.id, .start)))
@@ -190,16 +170,14 @@ final class SketchRelationPreviewTests: XCTestCase {
         XCTAssertEqual(document.sketch?.draft, preview.session.draft)
         XCTAssertEqual(document.part.package.manifest, baseline)
         document.undo()
-        XCTAssertEqual(document.sketch?.draft, authored)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, authored); XCTAssertFalse(document.canUndo)
         document.redo()
         XCTAssertEqual(document.sketch?.draft, preview.session.draft)
     }
 
     @MainActor func testTangentPreviewsAnalyticContactAndConflictingRelationCannotApply() async throws {
         let line = SketchEntity(.line(.zero, Point2(30, 0)), construction: true)
-        let circle = SketchEntity(.circle(center: Point2(10, 7), radius: 4))
-        let center = SketchRef(circle.id, .center)
+        let circle = SketchEntity(.circle(center: Point2(10, 7), radius: 4)), center = SketchRef(circle.id, .center)
         let fixedLine: [SketchConstraint] = [
             .init(.fixPoint, [.init(line.id, .start)], .point(.zero)),
             .init(.fixPoint, [.init(line.id, .end)], .point(Point2(30, 0))),
@@ -216,8 +194,7 @@ final class SketchRelationPreviewTests: XCTestCase {
         document.beginSketchRelation(.tangent)
         let tangent = try await waitForRelation(in: document)
         let previewCenter = try XCTUnwrap(tangent.session.draft.point(center))
-        XCTAssertEqual(previewCenter.x, 10, accuracy: 1e-5)
-        XCTAssertEqual(previewCenter.y, 4, accuracy: 1e-5)
+        XCTAssertEqual(previewCenter.x, 10, accuracy: 1e-5); XCTAssertEqual(previewCenter.y, 4, accuracy: 1e-5)
         XCTAssertEqual(tangent.rebuiltBodyCount, 0)
         document.cancelSketchRelation()
         XCTAssertEqual(document.sketch?.draft, free)
@@ -232,11 +209,9 @@ final class SketchRelationPreviewTests: XCTestCase {
         _ = try await waitForObservation("a locked circle cannot reach tangent contact", timeout: .seconds(5)) {
             document.error
         }
-        XCTAssertFalse(document.canApplySketchRelation)
-        XCTAssertNil(document.sketchRelation?.preview)
+        XCTAssertFalse(document.canApplySketchRelation); XCTAssertNil(document.sketchRelation?.preview)
         document.cancelSketchRelation()
-        XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertEqual(document.sketch?.draft, fixed)
+        XCTAssertEqual(document.part.package.manifest, baseline); XCTAssertEqual(document.sketch?.draft, fixed)
         XCTAssertFalse(document.canUndo)
     }
 
@@ -261,8 +236,7 @@ final class SketchRelationPreviewTests: XCTestCase {
         XCTAssertTrue(diagnostic.contains("touch tangentially"), diagnostic)
         XCTAssertFalse(document.canApplySketchRelation)
         document.cancelCommand()
-        XCTAssertEqual(document.sketch?.draft, draft)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, draft); XCTAssertFalse(document.canUndo)
     }
 
     private struct PlateFixture {

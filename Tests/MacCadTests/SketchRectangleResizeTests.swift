@@ -12,8 +12,7 @@ final class SketchRectangleResizeTests: XCTestCase {
             var draft = SketchDraft()
             let ids = try draft.positionedRoundedRectangle(anchor: Point2(3, -2), placement: placement, width: 18,
                                                            height: 12, radius: 2, angle: 330 * .pi / 180)
-            let bearing = try XCTUnwrap(ids.angle)
-            let initial = try SketchSolver().solve(draft)
+            let bearing = try XCTUnwrap(ids.angle), initial = try SketchSolver().solve(draft)
             XCTAssertEqual(initial.status, .fullyConstrained)
             let encoder = JSONEncoder(), decoder = JSONDecoder()
             draft = SketchDraft(
@@ -24,8 +23,7 @@ final class SketchRectangleResizeTests: XCTestCase {
             draft.constraints.reverse()
             let entities = draft.entities.map(\.id), ledger = draft.constraints.map(\.id)
             let edits: [(Double, Double, Double, Double)] = [
-                (20, 32, 16, 4), (180, 14, 40, 6.95), (90, 60, 22, 10),
-                (270, 10, 10, 1), (330, 22, 12, 0.5), (20, 22, 12, 5.5)
+                (20, 32, 16, 4), (180, 14, 40, 6.95), (90, 60, 22, 10), (270, 10, 10, 1), (330, 22, 12, 0.5), (20, 22, 12, 5.5)
             ]
             for (degrees, width, height, radius) in edits {
                 let anchor = Point2(2 - height, width / 3), angle = degrees * .pi / 180
@@ -33,16 +31,13 @@ final class SketchRectangleResizeTests: XCTestCase {
                     ids.anchor: .point(anchor), ids.width: .scalar(width), ids.height: .scalar(height),
                     ids.radius: .scalar(radius), bearing: .scalar(angle)
                 ]
-                for i in draft.constraints.indices {
-                    if let value = values[draft.constraints[i].id] { draft.constraints[i].value = value }
-                }
+                draft.setConstraints(values)
                 let solved = try SketchSolver().solve(draft)
                 XCTAssertEqual(solved.status, .fullyConstrained, "\(placement), \(degrees)°")
                 XCTAssertEqual(solved.degreesOfFreedom, 0)
                 draft = solved.sketch
                 XCTAssertEqual(draft.angledRoundedRectangles(), [ids])
-                XCTAssertTrue(draft.angledRectangles().isEmpty)
-                XCTAssertEqual(draft.entities.map(\.id), entities)
+                XCTAssertTrue(draft.angledRectangles().isEmpty); XCTAssertEqual(draft.entities.map(\.id), entities)
                 XCTAssertEqual(draft.constraints.map(\.id), ledger)
                 let x = Point2(cos(angle), sin(angle)), y = Point2(-x.y, x.x)
                 let start = placement == .center ? anchor - (width * x + height * y) / 2 : anchor
@@ -59,8 +54,7 @@ final class SketchRectangleResizeTests: XCTestCase {
                     XCTAssertLessThan(simd_distance(a, corners[i] + radius * directions[i]), 1e-7)
                     XCTAssertLessThan(simd_distance(b, corners[next] - radius * directions[i]), 1e-7)
                     XCTAssertLessThan(simd_distance(c, b + radius * directions[next]), 1e-7)
-                    XCTAssertEqual(r, radius, accuracy: 1e-8)
-                    XCTAssertEqual(turn, .pi / 2, accuracy: 1e-8)
+                    XCTAssertEqual(r, radius, accuracy: 1e-8); XCTAssertEqual(turn, .pi / 2, accuracy: 1e-8)
                 }
                 let regions = try SketchRegions.find(in: draft)
                 XCTAssertEqual(regions.count, 1)
@@ -85,15 +79,13 @@ final class SketchRectangleResizeTests: XCTestCase {
             copy.constraints[i].value = .scalar(value)
         }
         let solved = try SketchSolver().solve(copy)
-        XCTAssertTrue(solved.status.accepted)
-        XCTAssertEqual(solved.sketch.angledRoundedRectangles().count, 2)
+        XCTAssertTrue(solved.status.accepted); XCTAssertEqual(solved.sketch.angledRoundedRectangles().count, 2)
         let arc = try XCTUnwrap(mirror.entityIDs[ids.edgeIDs[1]])
         guard case .arc(let center, let radius, _, let turn) = solved.sketch.entities.first(where: { $0.id == arc })?.curve else {
             return XCTFail("Missing mirrored corner.")
         }
         XCTAssertLessThan(simd_distance(center, Point2(-23.5, -12.5)), 1e-7)
-        XCTAssertEqual(radius, 1.5, accuracy: 1e-8)
-        XCTAssertEqual(turn, -.pi / 2, accuracy: 1e-8)
+        XCTAssertEqual(radius, 1.5, accuracy: 1e-8); XCTAssertEqual(turn, -.pi / 2, accuracy: 1e-8)
         XCTAssertEqual(solved.sketch.constraints.first { $0.id == ids.radius }?.value, .scalar(2))
         XCTAssertEqual(try SketchRegions.find(in: solved.sketch).count, 2)
     }
@@ -101,8 +93,7 @@ final class SketchRectangleResizeTests: XCTestCase {
     func testAngledRoundedRectangleRejectsCollapsedEdgesAndIgnoresDetachedGuides() throws {
         var draft = SketchDraft()
         let ordinary = try draft.positionedRoundedRectangle(lowerLeft: Point2(-30, -30), width: 10, height: 7, radius: 2)
-        XCTAssertNil(ordinary.angle)
-        XCTAssertTrue(draft.angledRoundedRectangles().isEmpty)
+        XCTAssertNil(ordinary.angle); XCTAssertTrue(draft.angledRoundedRectangles().isEmpty)
         let before = draft
         let invalid: [(Double, Double)] = [(0, 1), (2 * .pi, 1), (.nan, 1), (1, .infinity), (1, 0.0009), (1, 4.9999)]
         for (angle, radius) in invalid {
@@ -131,8 +122,7 @@ final class SketchRectangleResizeTests: XCTestCase {
             var draft = SketchDraft()
             let ids = try draft.positionedRectangle(anchor: Point2(5, 6), placement: placement,
                                                     width: 12, height: 4, angle: .pi / 7)
-            let bearing = try XCTUnwrap(ids.angle)
-            let original = try SketchSolver().solve(draft)
+            let bearing = try XCTUnwrap(ids.angle), original = try SketchSolver().solve(draft)
             XCTAssertEqual(original.status, .fullyConstrained)
             let encoder = JSONEncoder(), decoder = JSONDecoder()
             draft = SketchDraft(
@@ -146,26 +136,19 @@ final class SketchRectangleResizeTests: XCTestCase {
                 (270, 6, 28), (90, 17, 3), (180, 15, 15), (359.75, 2, 40), (0.25, 41, 1), (132, 31, 28)
             ]
             for (degrees, width, height) in edits {
-                let angle = degrees * .pi / 180
-                let anchor = Point2(width - 20, 8 - height)
+                let angle = degrees * .pi / 180, anchor = Point2(width - 20, 8 - height)
                 let changes: [CADID: SketchConstraint.Value] = [
                     ids.anchor: .point(anchor), ids.width: .scalar(width), ids.height: .scalar(height), bearing: .scalar(angle)
                 ]
-                for i in draft.constraints.indices {
-                    if let value = changes[draft.constraints[i].id] { draft.constraints[i].value = value }
-                }
-                let solved = try SketchSolver().solve(draft)
-                XCTAssertEqual(solved.status, .fullyConstrained)
-                XCTAssertEqual(solved.degreesOfFreedom, 0)
+                draft.setConstraints(changes)
+                let solved = try solveConstrained(draft)
                 draft = solved.sketch
-                XCTAssertEqual(draft.angledRectangles(), [ids])
-                XCTAssertEqual(draft.constraints.map(\.id), ledger)
+                XCTAssertEqual(draft.angledRectangles(), [ids]); XCTAssertEqual(draft.constraints.map(\.id), ledger)
                 let along = width * Point2(cos(angle), sin(angle)), across = height * Point2(-sin(angle), cos(angle))
                 let first = placement == .center ? anchor - (along + across) / 2 : anchor
                 let expected = [first, first + along, first + along + across, first + across]
                 for i in ids.edgeIDs.indices {
-                    let edge = ids.edgeIDs[i]
-                    let a = try XCTUnwrap(draft.point(SketchRef(edge, .start)))
+                    let edge = ids.edgeIDs[i], a = try XCTUnwrap(draft.point(SketchRef(edge, .start)))
                     let b = try XCTUnwrap(draft.point(SketchRef(edge, .end)))
                     XCTAssertLessThan(simd_distance(a, expected[i]), 1e-7)
                     XCTAssertLessThan(simd_distance(b, expected[(i + 1) % 4]), 1e-7)
@@ -190,8 +173,7 @@ final class SketchRectangleResizeTests: XCTestCase {
         let i = try XCTUnwrap(edited.constraints.firstIndex { $0.id == copy })
         edited.constraints[i].value = .scalar(.pi / 2)
         let solved = try SketchSolver().solve(edited)
-        XCTAssertTrue(solved.status.accepted)
-        XCTAssertEqual(solved.sketch.angledRectangles().count, 2)
+        XCTAssertTrue(solved.status.accepted); XCTAssertEqual(solved.sketch.angledRectangles().count, 2)
         let end = try XCTUnwrap(mirror.entityIDs[ids.edgeIDs[1]])
         let corner = try XCTUnwrap(solved.sketch.point(SketchRef(end, .end)))
         XCTAssertLessThan(simd_distance(corner, Point2(-26, -10)), 1e-7)
@@ -209,8 +191,7 @@ final class SketchRectangleResizeTests: XCTestCase {
                                                           width: 12, height: 6, angle: .pi / 2))
         XCTAssertEqual(draft, SketchDraft())
         let plain = try draft.positionedRectangle(anchor: .zero, placement: .center, width: 10, height: 8)
-        XCTAssertNil(plain.angle)
-        XCTAssertTrue(draft.angledRectangles().isEmpty)
+        XCTAssertNil(plain.angle); XCTAssertTrue(draft.angledRectangles().isEmpty)
         let rectangle = try SketchRectangleResize.find(in: draft, selection: [])
         let resized = try rectangle.resized(draft, to: Point2(18, 12), parameterBound: [], unavailable: [])
         XCTAssertEqual(try SketchSolver().solve(resized).status, .fullyConstrained)
@@ -234,15 +215,12 @@ final class SketchRectangleResizeTests: XCTestCase {
     }
 
     @MainActor func testNativeRectangleResizePreviewsAndReopensTheExtrusion() async throws {
-        let fixture = try await plate()
-        let document = try await openDocument(copyOf: fixture.history.current.package)
+        let fixture = try await plate(), document = try await openDocument(copyOf: fixture.history.current.package)
         defer { document.cancelOperations() }
         document.editFeature(fixture.sketch.id)
-        let original = try XCTUnwrap(document.sketch?.draft)
-        let manifest = document.part.package.manifest
+        let original = try XCTUnwrap(document.sketch?.draft), manifest = document.part.package.manifest
         let stock = try document.firstBody()
-        XCTAssertEqual(stock.scene.properties.volume, 3_072, accuracy: 1e-7)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(stock.scene.properties.volume, 3_072, accuracy: 1e-7); XCTAssertFalse(document.canUndo)
         document.sketchTools.replaceSelection([.init(fixture.dimensions.edgeIDs[2], .start)])
 
         XCTAssertTrue(document.canBeginSketchRectangleResize)
@@ -252,8 +230,7 @@ final class SketchRectangleResizeTests: XCTestCase {
         let canceled = try await resizePreview(in: document)
         XCTAssertEqual(canceled.rebuiltBodyCount, 1)
         checkResized(try XCTUnwrap(canceled.rebuiltBodies?.first), sameAs: stock)
-        XCTAssertEqual(document.part.package.manifest, manifest)
-        XCTAssertEqual(document.sketch?.draft, original)
+        XCTAssertEqual(document.part.package.manifest, manifest); XCTAssertEqual(document.sketch?.draft, original)
         XCTAssertFalse(document.canUndo)
 
         let camera = document.camera
@@ -267,10 +244,8 @@ final class SketchRectangleResizeTests: XCTestCase {
         XCTAssertEqual(document.sketchGeometryPreview?.session.draft, canceled.session.draft)
         checkResized(try XCTUnwrap(document.visibleGeometry.first), sameAs: stock)
         document.cancelSketchRectangleResize()
-        XCTAssertFalse(document.isShowingSketchSolidPreview)
-        XCTAssertEqual(document.camera, camera)
-        XCTAssertEqual(document.sketch?.draft, original)
-        XCTAssertEqual(document.part.package.manifest, manifest)
+        XCTAssertFalse(document.isShowingSketchSolidPreview); XCTAssertEqual(document.camera, camera)
+        XCTAssertEqual(document.sketch?.draft, original); XCTAssertEqual(document.part.package.manifest, manifest)
         XCTAssertFalse(document.canUndo)
 
         document.commandSearch = true
@@ -278,8 +253,7 @@ final class SketchRectangleResizeTests: XCTestCase {
         XCTAssertEqual(shortcut, .sketchLocalRequest(.resize(width: "60 mm", height: "40 mm")))
         try XCTUnwrap(shortcut).run(in: document)
         XCTAssertFalse(document.commandSearch)
-        let preview = try await resizePreview(in: document)
-        let proposed = preview.session.draft
+        let preview = try await resizePreview(in: document), proposed = preview.session.draft
         XCTAssertEqual(proposed.entities.map(\.id), original.entities.map(\.id))
         XCTAssertEqual(proposed.constraints.map(\.id), original.constraints.map(\.id))
         XCTAssertEqual(proposed.constraints.first { $0.id == fixture.dimensions.width }?.value, .scalar(60))
@@ -287,18 +261,15 @@ final class SketchRectangleResizeTests: XCTestCase {
         XCTAssertEqual(proposed.constraints.first { $0.id == fixture.dimensions.anchor }, original.constraints.first { $0.id == fixture.dimensions.anchor })
         try await captureIfRequested(document)
         document.applySketchRectangleResize()
-        XCTAssertEqual(document.sketch?.draft, proposed)
-        XCTAssertEqual(document.part.package.manifest, manifest)
+        XCTAssertEqual(document.sketch?.draft, proposed); XCTAssertEqual(document.part.package.manifest, manifest)
         XCTAssertTrue(document.canUndo)
         document.undo()
-        XCTAssertEqual(document.sketch?.draft, original)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, original); XCTAssertFalse(document.canUndo)
         document.redo()
         XCTAssertEqual(document.sketch?.draft, proposed)
 
         await document.finishSketchAndWait()
-        XCTAssertNil(document.sketch)
-        XCTAssertNil(document.error)
+        XCTAssertNil(document.sketch); XCTAssertNil(document.error)
         XCTAssertEqual(document.part.package.manifest.revision, manifest.revision + 1)
         XCTAssertEqual(document.part.package.manifest.features.map(\.id), manifest.features.map(\.id))
         XCTAssertEqual(document.part.states[fixture.extrusion.id], .valid)
@@ -356,8 +327,7 @@ final class SketchRectangleResizeTests: XCTestCase {
         let document = try await openDocument(copyOf: fixture.history.current.package)
         defer { document.cancelOperations() }
         document.editFeature(fixture.sketch.id)
-        let original = try XCTUnwrap(document.sketch)
-        let manifest = document.part.package.manifest
+        let original = try XCTUnwrap(document.sketch), manifest = document.part.package.manifest
         document.sketchTools.replaceSelection([.init(fixture.dimensions.edgeIDs[0], .entity)])
         XCTAssertTrue(document.canBeginSketchRectangleResize)
         document.beginSketchRectangleResize()
@@ -367,8 +337,7 @@ final class SketchRectangleResizeTests: XCTestCase {
             document.error
         }
         XCTAssertTrue(diagnostic.localizedCaseInsensitiveContains("parameter"), diagnostic)
-        XCTAssertFalse(document.canApplySketchRectangleResize)
-        XCTAssertNil(document.sketchGeometryPreview)
+        XCTAssertFalse(document.canApplySketchRectangleResize); XCTAssertNil(document.sketchGeometryPreview)
         document.applySketchRectangleResize()
         document.cancelSketchRectangleResize()
         XCTAssertEqual(document.sketch?.draft, original.draft)
@@ -400,12 +369,10 @@ final class SketchRectangleResizeTests: XCTestCase {
         XCTAssertFalse(document.canApplySketchRectangleResize)
         gate.signal()
         await document.waitUntilIdle()
-        XCTAssertFalse(document.canApplySketchRectangleResize)
-        XCTAssertNil(document.sketchGeometryPreview)
+        XCTAssertFalse(document.canApplySketchRectangleResize); XCTAssertNil(document.sketchGeometryPreview)
         document.applySketchRectangleResize()
         document.cancelSketchRectangleResize()
-        XCTAssertEqual(document.sketch?.draft, original)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, original); XCTAssertFalse(document.canUndo)
     }
 
     private struct PlateFixture {
@@ -462,10 +429,6 @@ final class SketchRectangleResizeTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         document.fit()
         try await Task.sleep(for: .milliseconds(160))
-        host.displayIfNeeded()
-        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        try host.writePNG(toPath: path)
     }
 }

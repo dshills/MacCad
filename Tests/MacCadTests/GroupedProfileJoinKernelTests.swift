@@ -4,14 +4,12 @@ import XCTest
 
 final class GroupedProfileJoinKernelTests: XCTestCase {
     func testSignedProfileBridgesTwoStocksAndPreservesTheirDistinctFaceKeys() async throws {
-        let frame = SketchFrame(.xy)
-        let first = try await prism(x: 0...4, y: 0...4, start: 0, depth: 4)
+        let frame = SketchFrame(.xy), first = try await prism(x: 0...4, y: 0...4, start: 0, depth: 4)
         let second = try await prism(x: 8...12, y: 0...4, start: 0, depth: 4)
         let bridge = try await prism(x: 3...9, y: 1...3, start: 3, depth: -2)
         let joined = try await geometry.joinProfile(stocks: [first.solid, second.solid], tools: [bridge.solid])
         let properties = try await geometry.properties(of: joined.solid)
-        XCTAssertEqual(properties.solidCount, 1)
-        XCTAssertEqual(properties.volume, 144, accuracy: 1e-8)
+        XCTAssertEqual(properties.solidCount, 1); XCTAssertEqual(properties.volume, 144, accuracy: 1e-8)
         XCTAssertEqual(joined.addedVolume, 16, accuracy: 1e-8)
 
         let reversed = try await geometry.joinProfile(stocks: [second.solid, first.solid], tools: [bridge.solid])
@@ -60,8 +58,7 @@ final class GroupedProfileJoinKernelTests: XCTestCase {
     }
 
     func testPlacedSweepCopiesAndIndirectStockEngagement() async throws {
-        let frame = SketchFrame(.xy)
-        let first = try await prism(x: 0...4, y: 0...4, start: 0, depth: 4)
+        let frame = SketchFrame(.xy), first = try await prism(x: 0...4, y: 0...4, start: 0, depth: 4)
         let second = try await prism(x: 8...12, y: 0...4, start: 0, depth: 4)
         let seed = try await prism(x: 3...7, y: 1...3, start: 1, depth: 2)
         let grid = try CutPattern.rectangular(.init(columns: 2, rows: 1, columnSpacing: 2, rowSpacing: 0))

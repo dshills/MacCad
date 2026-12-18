@@ -68,12 +68,8 @@ final class SketchPlaneHoleViewportTests: XCTestCase {
         XCTAssertEqual(attached.alignmentFixedReference, .edge(stock.version, top.key))
         let offset = try XCTUnwrap(document.numericInput(.alignmentGap, for: attached))
         let rotation = try XCTUnwrap(document.numericInput(.alignmentTwist, for: attached))
-        await document.applyCommand {
-            offset.setText("seat_lift", in: &$0)
-            rotation.setText("clock_angle", in: &$0)
-        }
-        let fastener = try XCTUnwrap(document.selectedRecord)
-        let blank = try bodyFor(fastener.id, in: document.part)
+        await document.applyCommand { offset.setText("seat_lift", in: &$0); rotation.setText("clock_angle", in: &$0) }
+        let fastener = try XCTUnwrap(document.selectedRecord), blank = try bodyFor(fastener.id, in: document.part)
         let initial = document.part.authoredPlacement(for: blank.version)
         assertDistance(initial.translation, SIMD3(11, 7, 7))
         XCTAssertEqual(fastener.expressions.map(\.formula.text), ["seat_lift", "clock_angle"])
@@ -95,8 +91,7 @@ final class SketchPlaneHoleViewportTests: XCTestCase {
         XCTAssertNil(document.numericInput(.alignmentGap, for: detached))
         XCTAssertNil(document.numericInput(.alignmentTwist, for: detached))
         let free = try detached.feature(unit: document.unit)
-        XCTAssertTrue(free.inputs.isEmpty)
-        XCTAssertTrue(free.expressions.isEmpty)
+        XCTAssertTrue(free.inputs.isEmpty); XCTAssertTrue(free.expressions.isEmpty)
         guard case .socketHeadFastener(let parameters) = free.parameters else { return XCTFail("Expected fastener.") }
         XCTAssertNil(parameters.seatAlignment)
     }
@@ -131,8 +126,7 @@ final class SketchPlaneHoleViewportTests: XCTestCase {
         let pair = try XCTUnwrap(entries.first)
         XCTAssertNil(pair.issue, pair.issue ?? "")
         XCTAssertEqual(pair.lines, ["2× Entry Ø4.5 mm", "Sketch Plane Hole"])
-        XCTAssertEqual(pair.entranceRadius, 2.25, accuracy: 1e-6)
-        XCTAssertEqual(pair.centers.count, 2)
+        XCTAssertEqual(pair.entranceRadius, 2.25, accuracy: 1e-6); XCTAssertEqual(pair.centers.count, 2)
         for (center, point) in zip(pair.centers.sorted { $0.world.y < $1.world.y }, points) {
             assertDistance(center.world, SIMD3(point.x, point.y, 0), accuracy: 1e-6)
             XCTAssertNotNil(sheet.visibleEntries[.top]?[center.id])
@@ -174,8 +168,7 @@ final class SketchPlaneHoleViewportTests: XCTestCase {
             let sheet = try await ShopDrawingSheet.prepare(for: body, named: "Plate", sectionFraction: 0.5,
                                                             in: reopened.part, geometry: geometry)
             let hole = try XCTUnwrap(sheet.holes.first { $0.id == id })
-            XCTAssertNil(hole.issue)
-            XCTAssertEqual(hole.entranceRadius, radius, accuracy: 1e-6)
+            XCTAssertNil(hole.issue); XCTAssertEqual(hole.entranceRadius, radius, accuracy: 1e-6)
             assertDistance(try XCTUnwrap(hole.centers.first?.world), point, accuracy: 1e-6)
             if stock == flush {
                 XCTAssertTrue(hole.lines.contains(note), "\(hole.lines)")
@@ -194,12 +187,8 @@ final class SketchPlaneHoleViewportTests: XCTestCase {
         try await verify(rear, at: SIMD3(10, 10, -10), radius: 2, note: "Entry Ø4 mm")
 
         reopened.editFeature(id)
-        reopened.changeCommand {
-            $0.hole?.entrance = .counterbore
-            $0.hole?.entranceDepth = "2"
-        }
-        await reopened.previewAndAssert()
-        reopened.applyPreview()
+        reopened.changeCommand { $0.hole?.entrance = .counterbore; $0.hole?.entranceDepth = "2" }
+        await reopened.applyAndWait()
         try await verify(flush, at: SIMD3(10, 10, 0), radius: 4, note: "Counterbore Ø8 mm · 2 mm deep")
         try await verify(gap, at: SIMD3(34, 10, -1), radius: 4, note: "Entry Ø8 mm")
         // The shoulder just touches this plate. Only the through shaft removes material.
@@ -219,42 +208,28 @@ final class SketchPlaneHoleViewportTests: XCTestCase {
             try await waitUntil { document.sketch?.draft.entities.count == index + 1 && !document.isSolvingSketchDraft }
         }
 
-        let sketch = try XCTUnwrap(document.sketch)
-        let ids = sketch.draft.entities.map(\.id)
+        let sketch = try XCTUnwrap(document.sketch), ids = sketch.draft.entities.map(\.id)
         XCTAssertEqual(sketch.degreesOfFreedom, 4)
         document.sketchTools.choose(.select)
         document.selectAllSketchCurves()
         XCTAssertEqual(document.sketchTools.selection, ids.map { SketchRef($0, .point) })
-        XCTAssertTrue(document.canCopySketchCurves)
-        XCTAssertTrue(document.canDeleteSketchSelection)
+        XCTAssertTrue(document.canCopySketchCurves); XCTAssertTrue(document.canDeleteSketchSelection)
         XCTAssertNil(document.sketchDXFExportName)
         let png = try await SketchPNG.render(.init(session: sketch, unit: document.unit))
-        XCTAssertEqual(png.entityCount, 2)
-        XCTAssertNotNil(NSImage(data: png.data))
+        XCTAssertEqual(png.entityCount, 2); XCTAssertNotNil(NSImage(data: png.data))
         await document.finishSketchAndWait()
-        XCTAssertNil(document.sketch)
-        XCTAssertFalse(document.canBegin(.extrude))
+        XCTAssertNil(document.sketch); XCTAssertFalse(document.canBegin(.extrude))
 
-        let frame = NSRect(x: 0, y: 0, width: 720, height: 420)
-        let viewport = try DrawableViewport(document: document)
-        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = viewport
-        viewport.frame = frame
-        viewport.drawableSize = frame.size
+        let (window, viewport) = try hostViewport(document)
         defer { window.close() }
         document.selectBody(stock.bodyId)
         document.orient(.top, animated: false)
-        try click(SIMD3(5, 7, 0), in: viewport, document: document, window: window)
+        try viewport.clickWorld(SIMD3(5, 7, 0), camera: document.camera, in: window)
         XCTAssertEqual(document.selectedFeature, sketch.id)
         document.beginCommand(.hole)
         XCTAssertEqual(document.command?.hole?.sketchCenters, ids)
         document.setSketchHoleStock(stock)
-        document.changeCommand {
-            $0.hole?.sketchDirection = .reverse
-            $0.hole?.depthKind = .throughAll
-            $0.hole?.diameter = "4"
-        }
+        document.changeCommand { $0.hole?.sketchDirection = .reverse; $0.hole?.depthKind = .throughAll; $0.hole?.diameter = "4" }
         await document.previewAndAssert()
         try assertVolumes(document, stock: [stock], expected: [48 * .pi])
         let hole = try XCTUnwrap(document.command?.id)
@@ -272,8 +247,7 @@ final class SketchPlaneHoleViewportTests: XCTestCase {
     }
 
     @MainActor func testNativeSketchPlaneHoleScopeDirectionPreviewAndLocalDrawing() async throws {
-        let service = geometry
-        let history = makeHistory(geometry: service)
+        let service = geometry, history = makeHistory(geometry: service)
         let first = try await plate("Front Plate", x: 0, z: -8, thickness: 6, in: history)
         let second = try await plate("Rear Plate", x: 20, z: -14, thickness: 5, in: history)
         let untouched = try await plate("Other Stock", x: 50, z: 2, thickness: 4, in: history)
@@ -282,13 +256,7 @@ final class SketchPlaneHoleViewportTests: XCTestCase {
         let rearCenter = try circles.positionedCircle(center: Point2(30, 10), radius: 1)
         let layout = try await add(Feature.sketch(circles, name: "Drill Layout"), to: history)
         let document = try await openDocument(copyOf: history.current.package, geometry: service)
-        let frame = NSRect(x: 0, y: 0, width: 720, height: 420)
-        let viewport = try DrawableViewport(document: document)
-        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = viewport
-        viewport.frame = frame
-        viewport.drawableSize = frame.size
+        let (window, viewport) = try hostViewport(document)
         defer { window.close(); document.cancelOperations() }
         let baseline = document.part.package.manifest
 
@@ -301,42 +269,30 @@ final class SketchPlaneHoleViewportTests: XCTestCase {
         XCTAssertEqual(document.command?.sketchHoleTargets, [])
         XCTAssertTrue(document.command?.isSketchPlaneHole == true)
 
-        document.changeCommand {
-            $0.hole?.sketchDirection = .reverse
-            $0.hole?.depthKind = .throughAll
-            $0.hole?.diameter = "4"
-        }
+        document.changeCommand { $0.hole?.sketchDirection = .reverse; $0.hole?.depthKind = .throughAll; $0.hole?.diameter = "4" }
         let guide = try XCTUnwrap(document.holeGuide(for: try XCTUnwrap(document.command)))
         XCTAssertFalse(guide.directionLines.isEmpty)
         XCTAssertTrue(guide.directionLines.contains { $0.z < guide.frame.origin.z })
         document.orient(.top, animated: false)
         document.toggleSketchHoleStockPicking()
         XCTAssertTrue(document.isPickingSketchHoleStock)
-        try click(SIMD3(10, 10, -2), in: viewport, document: document, window: window)
-        try click(SIMD3(30, 10, -9), in: viewport, document: document, window: window)
+        try viewport.clickWorld(SIMD3(10, 10, -2), camera: document.camera, in: window)
+        try viewport.clickWorld(SIMD3(30, 10, -9), camera: document.camera, in: window)
         XCTAssertEqual(document.command?.sketchHoleTargets, [first, second])
         document.toggleSketchHoleStockPicking()
         await document.previewAndAssert()
         try assertVolumes(document, stock: [first, second], expected: [24 * .pi, 20 * .pi])
 
-        document.changeCommand {
-            $0.hole?.depthKind = .blind
-            $0.hole?.depth = "11"
-        }
+        document.changeCommand { $0.hole?.depthKind = .blind; $0.hole?.depth = "11" }
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         try assertVolumes(document, stock: [first, second], expected: [24 * .pi, 8 * .pi])
         let ready = try XCTUnwrap(document.preview?.result.evaluationID)
-        document.changeCommand { $0.hole?.sketchDirection = .normal }
-        await document.waitUntilIdle()
-        XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.preview?.result.evaluationID, ready)
+        await document.changeAndWait { $0.hole?.sketchDirection = .normal }
+        XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.preview?.result.evaluationID, ready)
         XCTAssertEqual(document.part.package.manifest, baseline)
 
-        document.changeCommand {
-            $0.hole?.sketchDirection = .reverse
-            $0.hole?.depthKind = .throughAll
-        }
+        document.changeCommand { $0.hole?.sketchDirection = .reverse; $0.hole?.depthKind = .throughAll }
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         let id = try XCTUnwrap(document.command?.id)
@@ -360,8 +316,7 @@ final class SketchPlaneHoleViewportTests: XCTestCase {
         let sheet = try await ShopDrawingSheet.prepare(for: body, named: "Rear Plate", sectionFraction: 0.5,
                                                         in: reopened.part, geometry: service)
         let hole = try XCTUnwrap(sheet.holes.first { $0.id == id })
-        XCTAssertNil(hole.issue)
-        XCTAssertEqual(hole.lines, ["Entry Ø4 mm", "Sketch Plane Hole"])
+        XCTAssertNil(hole.issue); XCTAssertEqual(hole.lines, ["Entry Ø4 mm", "Sketch Plane Hole"])
         let opening = try XCTUnwrap(hole.centers.first)
         assertDistance(opening.world, SIMD3(30, 10, -9), accuracy: 1e-7)
         XCTAssertNotNil(sheet.visibleEntries[.top]?[opening.id])
@@ -391,21 +346,5 @@ final class SketchPlaneHoleViewportTests: XCTestCase {
         }
         XCTAssertEqual(try XCTUnwrap(document.previewRemovedVolume, file: file, line: line), expected.reduce(0, +),
                        accuracy: 1e-6, file: file, line: line)
-    }
-
-    @MainActor private func click(_ point: SIMD3<Double>, in viewport: DrawableViewport, document: SceneDocument,
-                                  window: NSWindow) throws {
-        viewport.update(increasedContrast: false, light: false)
-        let size = viewport.bounds.size, camera = document.camera
-        let matrix = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
-        let screen = try XCTUnwrap(camera.screenPoint(point, matrix: matrix, size: size))
-        let local = CGPoint(x: screen.x, y: viewport.isFlipped ? screen.y : size.height - screen.y)
-        func event(_ type: NSEvent.EventType) throws -> NSEvent {
-            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: viewport.convert(local, to: nil),
-                                            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
-                                            context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-        }
-        viewport.mouseDown(with: try event(.leftMouseDown))
-        viewport.mouseUp(with: try event(.leftMouseUp))
     }
 }

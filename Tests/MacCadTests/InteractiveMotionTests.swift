@@ -16,8 +16,7 @@ final class InteractiveMotionTests: XCTestCase {
         let spring = try AssemblyJoint.Spring(rateNPerMM: 2, neutralMM: -15)
         for (load, position, reaction) in [(0.0, -10.0, 10.0), (12, -9, 0), (80, 20, -10)] {
             let state = try spring.equilibrium(loadN: load, limits: limits)
-            XCTAssertEqual(state.position, position)
-            XCTAssertEqual(state.reactionN, reaction)
+            XCTAssertEqual(state.position, position); XCTAssertEqual(state.reactionN, reaction)
             XCTAssertEqual(spring.force(at: position) + load + state.reactionN, 0)
         }
         XCTAssertThrowsError(try spring.equilibrium(loadN: .nan, limits: limits))
@@ -49,8 +48,7 @@ final class InteractiveMotionTests: XCTestCase {
         XCTAssertEqual(doc.part.package.manifest, baseline)
         try doc.applyModelingPlan(id: ready.id)
         let saved = try XCTUnwrap(doc.assemblyMotionJoints.first { $0.id == joint.id })
-        XCTAssertEqual(saved.axes, joint.axes)
-        XCTAssertEqual(saved.position, 6)
+        XCTAssertEqual(saved.axes, joint.axes); XCTAssertEqual(saved.position, 6)
         XCTAssertEqual(saved.spring?.force(at: 6), -24)
         XCTAssertEqual(try XCTUnwrap(saved.spring?.energyJ(at: 6)), 0.0576, accuracy: 1e-10)
         XCTAssertEqual(try JSONDecoder().decode(AssemblyJoint.self, from: JSONEncoder().encode(saved)), saved)
@@ -65,8 +63,7 @@ final class InteractiveMotionTests: XCTestCase {
         XCTAssertEqual(playback.position, 1.2)
         XCTAssertEqual(try motion.configuration(at: playback.position).joints.first { $0.id == joint.id }?.cam, saved.cam)
         playback.stopAtContact = true
-        XCTAssertEqual(playback.nextPosition(seconds: 15), 1.2)
-        XCTAssertEqual(playback.nextPosition(seconds: 15), 6)
+        XCTAssertEqual(playback.nextPosition(seconds: 15), 1.2); XCTAssertEqual(playback.nextPosition(seconds: 15), 6)
         doc.undo()
         XCTAssertEqual(doc.assemblyMotionJoints, baseline.assemblyJoints)
         _ = await doc.discardRecovery()
@@ -93,14 +90,12 @@ final class InteractiveMotionTests: XCTestCase {
             return try MotionFit(inside: XCTUnwrap(MotionSpace(args)), rows: forward, margin: 3)
         }
         let snug = try fit(coarse.envelope.maximum.x + 3)
-        XCTAssertEqual(snug.status, "contained")
-        XCTAssertEqual(snug.slack, 0)
+        XCTAssertEqual(snug.status, "contained"); XCTAssertEqual(snug.slack, 0)
         let uncertain = try fit(coarse.sampled.maximum.x + 3)
         XCTAssertEqual(uncertain.status, "unresolved")
         XCTAssertEqual(uncertain.slack, -coarse.curvatureAllowance.x, accuracy: 1e-9)
         let miss = try fit(coarse.sampled.maximum.x + 2)
-        XCTAssertEqual(miss.status, "outside")
-        XCTAssertEqual(miss.face, "+X")
+        XCTAssertEqual(miss.status, "outside"); XCTAssertEqual(miss.face, "+X")
         XCTAssertEqual(miss.sampledSlack, -1, accuracy: 1e-9)
         for value in [0.0, 0.51, -2.12] {
             let solved = try await PartEvaluator(geometry: doc.geometry).positioning(motion.configuration(at: value), in: part)
@@ -144,8 +139,7 @@ final class InteractiveMotionTests: XCTestCase {
     }
 
     @MainActor private func example(_ name: String) async throws -> SceneDocument {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let url = try temporaryFolder().appendingPathComponent(name + ".maccad")
+        let root = repoRoot, url = try temporaryFolder().appendingPathComponent(name + ".maccad")
         try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name + ".maccad"), to: url)
         return try await openDocument(at: url)
     }
@@ -157,10 +151,8 @@ final class InteractiveMotionTests: XCTestCase {
         let id = try XCTUnwrap(part.package.manifest.bodies.first { $0.name == "Motion enclosure" }?.id)
         let body = try XCTUnwrap(part.assembledBodies.first { $0.id == id })
         let space = try await MotionSpace(enclosure: body, geometry: doc.geometry)
-        XCTAssertEqual(space.enclosure, id)
-        XCTAssertEqual(space.low.y, -45, accuracy: 1e-6)
-        XCTAssertEqual(space.low.z, -13, accuracy: 1e-6)
-        XCTAssertEqual(space.high.z, 20, accuracy: 1e-6)
+        XCTAssertEqual(space.enclosure, id); XCTAssertEqual(space.low.y, -45, accuracy: 1e-6)
+        XCTAssertEqual(space.low.z, -13, accuracy: 1e-6); XCTAssertEqual(space.high.z, 20, accuracy: 1e-6)
         let request = MacCadMCP.Arguments(values: ["inside": ["enclosureBodyID": id.description]])
         do {
             _ = try await MotionSpace.resolve(request, in: part, moving: [id], geometry: doc.geometry)
@@ -198,16 +190,14 @@ final class InteractiveMotionTests: XCTestCase {
         doc.selectMovingJoint(joint.id, coordinate: .spin)
         await doc.waitUntilIdle()
         let grip = try XCTUnwrap(doc.jointPlayback)
-        XCTAssertEqual(grip.position, joint.axes?["spin"]?.position)
-        XCTAssertNotNil(grip.crank)
+        XCTAssertEqual(grip.position, joint.axes?["spin"]?.position); XCTAssertNotNil(grip.crank)
         XCTAssertTrue(grip.pose.isEmpty)
         doc.scrubJoint(to: .pi / 2, finish: true)
         await doc.waitUntilIdle()
         XCTAssertTrue(doc.canApplyJointPosition, doc.error ?? "")
         doc.applyAssemblyMotion()
         let updated = try XCTUnwrap(doc.assemblyMotionJoints.first { $0.id == joint.id })
-        XCTAssertEqual(updated.position, joint.position)
-        XCTAssertEqual(updated.axes?["spin"]?.position, .pi / 2)
+        XCTAssertEqual(updated.position, joint.position); XCTAssertEqual(updated.axes?["spin"]?.position, .pi / 2)
         doc.undo()
         XCTAssertEqual(doc.assemblyMotionJoints, original)
     }
@@ -219,10 +209,8 @@ final class InteractiveMotionTests: XCTestCase {
         let state = try XCTUnwrap(doc.jointPlayback, doc.error ?? "")
         var camera = doc.camera
         camera.projection = .perspective
-        let size = CGSize(width: 1040, height: 760)
-        let guide = try XCTUnwrap(state.rail(camera, size))
-        let start = guide.start
-        let world = try XCTUnwrap(state.slideOrigin)
+        let size = CGSize(width: 1040, height: 760), guide = try XCTUnwrap(state.rail(camera, size))
+        let start = guide.start, world = try XCTUnwrap(state.slideOrigin)
         let matrix = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
         var drag = try XCTUnwrap(JointPointerDrag(state: state, cursor: start, camera: camera, size: size, picked: { nil }))
         let axis = state.motion.axis.direction
@@ -233,8 +221,7 @@ final class InteractiveMotionTests: XCTestCase {
         XCTAssertLessThan(simd_distance(try XCTUnwrap(doc.viewportMotion[state.motion.primary]).translation, axis * 15), 0.0001)
         doc.scrubJoint(to: 500, finish: true)
         await doc.waitUntilIdle()
-        XCTAssertEqual(doc.jointPlayback?.position, 74)
-        XCTAssertTrue(doc.canApplyJointPosition, doc.error ?? "")
+        XCTAssertEqual(doc.jointPlayback?.position, 74); XCTAssertTrue(doc.canApplyJointPosition, doc.error ?? "")
         doc.cancelEditing()
         XCTAssertEqual(doc.assemblyMotionJoints.first?.position, 24)
     }
@@ -259,7 +246,7 @@ final class InteractiveMotionTests: XCTestCase {
             try document.applyModelingPlan(id: XCTUnwrap(document.modelingPlan?.id))
             await document.waitUntilIdle()
         }
-        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil }, attachWorkspace: true)
+        let controller = makeDocumentWindow(document, attachWorkspace: true)
         let window = try XCTUnwrap(controller.window)
         window.ignoresMouseEvents = true
         window.alphaValue = 0
@@ -279,21 +266,7 @@ final class InteractiveMotionTests: XCTestCase {
         }
         func capture(_ name: String) async throws {
             try await Task.sleep(for: .milliseconds(80))
-            host.layoutSubtreeIfNeeded()
-            let viewport = try XCTUnwrap(document.solidViewport)
-            viewport.update(increasedContrast: false, light: false)
-            let model = try await ViewportPNG.image(viewport.pngSnapshot(), resolution: .viewport)
-            let slot = try XCTUnwrap(viewport.superview)
-            let frame = NSImageView(frame: viewport.frame)
-            frame.imageScaling = .scaleAxesIndependently
-            frame.image = NSImage(cgImage: model, size: viewport.bounds.size)
-            slot.addSubview(frame, positioned: .above, relativeTo: viewport)
-            defer { frame.removeFromSuperview() }
-            host.displayIfNeeded()
-            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-            try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("motion-" + name + ".png"))
+            try await captureLiveViewportHost(host, document: document).write(to: URL(fileURLWithPath: folder).appendingPathComponent("motion-" + name + ".png"))
         }
         await document.waitUntilIdle()
         try await Task.sleep(for: .milliseconds(280))
@@ -316,8 +289,7 @@ final class InteractiveMotionTests: XCTestCase {
         try await captureIfRequested()
         let doc = try await example("215 Saros Crank")
         defer { doc.cancelOperations() }
-        let original = doc.part.package.manifest
-        let size = CGSize(width: 960, height: 720)
+        let original = doc.part.package.manifest, size = CGSize(width: 960, height: 720)
         let viewport = try DrawableViewport(document: doc)
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -345,10 +317,8 @@ final class InteractiveMotionTests: XCTestCase {
         for pose in doc.viewportMotion.values { XCTAssertEqual(pose.angle, .pi / 4, accuracy: 0.00001) }
         viewport.mouseUp(with: try mouse(.leftMouseUp, degrees: -135))
         await doc.waitUntilIdle()
-        XCTAssertEqual(doc.part.package.manifest, original)
-        XCTAssertTrue(doc.canApplyJointPosition, doc.error ?? "")
-        XCTAssertEqual(doc.camera, camera)
-        XCTAssertTrue(doc.viewportMotion.isEmpty)
+        XCTAssertEqual(doc.part.package.manifest, original); XCTAssertTrue(doc.canApplyJointPosition, doc.error ?? "")
+        XCTAssertEqual(doc.camera, camera); XCTAssertTrue(doc.viewportMotion.isEmpty)
         XCTAssertNotNil(doc.assemblyMotionInterference)
         doc.applyAssemblyMotion()
         XCTAssertNil(doc.jointPlayback)
@@ -362,8 +332,7 @@ final class InteractiveMotionTests: XCTestCase {
         defer { doc.cancelOperations() }
         let original = doc.part.package.manifest
         doc.beginMovingJoint()
-        let state = try XCTUnwrap(doc.jointPlayback, doc.error ?? "")
-        let motion = state.motion
+        let state = try XCTUnwrap(doc.jointPlayback, doc.error ?? ""), motion = state.motion
         let drive = try XCTUnwrap(original.screwDrives.first)
         let sample = motion.cycle(from: motion.limits.upperBound, forward: true, distance: 2.25 * motion.span)
         XCTAssertEqual(sample.value, motion.limits.upperBound - 0.25 * motion.span, accuracy: 1e-8)
@@ -375,8 +344,7 @@ final class InteractiveMotionTests: XCTestCase {
         let path = try await motion.occupancy(in: doc.part, from: motion.limits.lowerBound, to: motion.limits.upperBound,
                                               selecting: [guardBody.id], intervals: 12, using: doc.geometry)
         let guardBox = try XCTUnwrap(path.first)
-        XCTAssertEqual(guardBox.curvatureAllowance, .zero)
-        XCTAssertEqual(guardBox.intervals, 1)
+        XCTAssertEqual(guardBox.curvatureAllowance, .zero); XCTAssertEqual(guardBox.intervals, 1)
         if motion.span > 4 * .pi {
             let range = motion.limits
             let sweep = try await motion.occupancy(in: doc.part, from: range.upperBound, to: range.lowerBound,
@@ -394,8 +362,7 @@ final class InteractiveMotionTests: XCTestCase {
                 XCTAssertEqual(pose.angle, 0)
                 XCTAssertEqual(simd_dot(pose.translation, motion.axis.direction), -10, accuracy: 1e-8)
             } else {
-                XCTAssertEqual(pose.angle, 2 * .pi, accuracy: 1e-8)
-                XCTAssertEqual(pose.translation, .zero)
+                XCTAssertEqual(pose.angle, 2 * .pi, accuracy: 1e-8); XCTAssertEqual(pose.translation, .zero)
             }
         }
         XCTAssertTrue(motion.translating.contains(drive.nut.bodyID))
@@ -405,8 +372,7 @@ final class InteractiveMotionTests: XCTestCase {
         doc.toggleJointCycle()
         try await waitUntil { doc.jointPlayback?.atStop == false }
         doc.cancelAssemblyMotion()
-        XCTAssertNil(doc.jointPlayback)
-        XCTAssertTrue(doc.viewportMotion.isEmpty)
+        XCTAssertNil(doc.jointPlayback); XCTAssertTrue(doc.viewportMotion.isEmpty)
         XCTAssertEqual(doc.part.package.manifest, original)
     }
 
@@ -427,8 +393,7 @@ final class InteractiveMotionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(doc.displayPart.package.manifest.assemblyJoints.first).position, .pi)
         doc.scrubJoint(to: state.motion.saved, finish: true)
         await doc.waitUntilIdle()
-        XCTAssertFalse(doc.canApplyJointPosition)
-        XCTAssertTrue(doc.viewportMotion.isEmpty)
+        XCTAssertFalse(doc.canApplyJointPosition); XCTAssertTrue(doc.viewportMotion.isEmpty)
         doc.cancelAssemblyMotion()
     }
 }

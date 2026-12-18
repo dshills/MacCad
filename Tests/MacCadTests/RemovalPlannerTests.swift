@@ -5,43 +5,36 @@ import MacCadSketch
 
 final class RemovalPlannerTests: XCTestCase {
     func testAnIntermediateObstacleRequiresASeparatePullAndTouchingIsAllowed() async throws {
-        let kernel = geometry
-        let cube = try await kernel.box(width: 4, depth: 4, height: 4)
+        let kernel = geometry, cube = try await kernel.box(width: 4, depth: 4, height: 4)
         let scene = try await kernel.scene(for: cube)
         func block(_ x: Double, _ y: Double) async throws -> EvaluatedBody {
             let shifted = try await kernel.translatedScene(of: scene, by: [x, y, 0])
             return EvaluatedBody(version: .init(CADID(), CADID()), scene: shifted)
         }
         let origin = try await block(0, 0), pin = try await block(18, 0)
-        let wall = try await block(8, 4), handle = try await block(-4, 0)
-        let bodies = [origin, pin, wall, handle]
+        let wall = try await block(8, 4), handle = try await block(-4, 0), bodies = [origin, pin, wall, handle]
         func check(_ removable: [CADID]) async throws -> RemovalPlanner.Plan {
             try await RemovalPlanner.plan(bodies: bodies, target: [origin.id, handle.id], removable: removable,
                                           directions: [.right], offset: 2, using: kernel)
         }
         let blocked = try await check([])
-        XCTAssertEqual(blocked.status, .blocked)
-        XCTAssertEqual(blocked.paths.first?.first?.blocked, [pin.id])
+        XCTAssertEqual(blocked.status, .blocked); XCTAssertEqual(blocked.paths.first?.first?.blocked, [pin.id])
         XCTAssertEqual(blocked.steps.count, 0)
         let result = try await check([wall.id, pin.id])
         XCTAssertEqual(result.status, .clear)
         XCTAssertEqual(result.steps.map(\.bodies), [[pin.id], [origin.id, handle.id]])
-        XCTAssertEqual(result.steps.last?.translation, [28, 0, 0])
-        XCTAssertEqual(result.steps.first?.distance, 6)
+        XCTAssertEqual(result.steps.last?.translation, [28, 0, 0]); XCTAssertEqual(result.steps.first?.distance, 6)
         let found = try await RemovalPlanner.plan(bodies: bodies, target: [origin.id, handle.id], removable: [],
                                                   discoverUpTo: 1, directions: [.right], offset: 2, using: kernel)
         XCTAssertEqual(found.steps.map(\.bodies), result.steps.map(\.bodies))
-        XCTAssertEqual(found.candidatesTested, 1)
-        XCTAssertFalse(found.searchLimited)
+        XCTAssertEqual(found.candidatesTested, 1); XCTAssertFalse(found.searchLimited)
         let fixed = try await RemovalPlanner.plan(bodies: bodies, target: [origin.id], removable: [],
                                                   discoverUpTo: 2, fixed: [pin.id], directions: [.right], offset: 2, using: kernel)
-        XCTAssertEqual(fixed.status, .blocked)
-        XCTAssertEqual(fixed.candidatesTested, 0)
+        XCTAssertEqual(fixed.status, .blocked); XCTAssertEqual(fixed.candidatesTested, 0)
     }
 
     func testFirstObstructionUsesAPrefixDespiteClearEndpoints() async throws {
-        let kernel = geometry
-        let block = try await kernel.box(width: 2, depth: 2, height: 2)
+        let kernel = geometry, block = try await kernel.box(width: 2, depth: 2, height: 2)
         let scene = try await kernel.scene(for: block)
         func cube(_ x: Double) async throws -> EvaluatedBody {
             let shifted = try await kernel.translatedScene(of: scene, by: [x, 0, 0])
@@ -61,13 +54,11 @@ final class RemovalPlannerTests: XCTestCase {
         XCTAssertEqual(second.lastProbe.blocked, [late.id])
         XCTAssertEqual(try XCTUnwrap(second.hitBy), 87, accuracy: 0.001)
         let clear = try await trace([early.id, late.id])
-        XCTAssertEqual(clear.status, .clear)
-        XCTAssertNil(clear.hitBy)
+        XCTAssertEqual(clear.status, .clear); XCTAssertNil(clear.hitBy)
         let overlapping = try await cube(1)
         let start = try await RemovalPlanner.trace(bodies: [moving, overlapping], bodyID: moving.id, direction: .left,
                                                    setAside: [], resolution: 0.01, using: kernel)
-        XCTAssertNil(start.clearThrough)
-        XCTAssertEqual(start.hitBy, 0)
+        XCTAssertNil(start.clearThrough); XCTAssertEqual(start.hitBy, 0)
     }
 
     func testPathSearchRejectsCyclesAndDoesNotPreferAnUnverifiedShortcut() {
@@ -90,19 +81,14 @@ final class RemovalPlannerTests: XCTestCase {
             .init(bodies: [b, c], direction: .left, translation: [-40, 0, 0])
         ]
         let movie = RemovalMovie(steps: steps, sequence: .roundTrip, records: [:])
-        XCTAssertEqual(movie.frame(at: 0).travel, .zero)
-        XCTAssertEqual(movie.frame(at: 0.25).absent, [a])
-        XCTAssertEqual(movie.frame(at: 0.5).moving, [b, c])
-        XCTAssertEqual(movie.frame(at: 0.5).travel, [-40, 0, 0])
-        XCTAssertTrue(movie.frame(at: 0.5).installing)
-        XCTAssertEqual(movie.frame(at: 1).travel, .zero)
+        XCTAssertEqual(movie.frame(at: 0).travel, .zero); XCTAssertEqual(movie.frame(at: 0.25).absent, [a])
+        XCTAssertEqual(movie.frame(at: 0.5).moving, [b, c]); XCTAssertEqual(movie.frame(at: 0.5).travel, [-40, 0, 0])
+        XCTAssertTrue(movie.frame(at: 0.5).installing); XCTAssertEqual(movie.frame(at: 1).travel, .zero)
         XCTAssertTrue(movie.frame(at: 1).absent.isEmpty)
         let installing = RemovalMovie(steps: steps, sequence: .install, records: [:])
         for time in [0.125, 0.375] {
-            let outward = movie.frame(at: time)
-            let inward = installing.frame(at: 1 - time * 2)
-            XCTAssertEqual(outward.absent, inward.absent)
-            XCTAssertEqual(outward.moving, inward.moving)
+            let outward = movie.frame(at: time), inward = installing.frame(at: 1 - time * 2)
+            XCTAssertEqual(outward.absent, inward.absent); XCTAssertEqual(outward.moving, inward.moving)
             XCTAssertEqual(outward.travel, inward.travel)
         }
     }

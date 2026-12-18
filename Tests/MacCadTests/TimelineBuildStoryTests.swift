@@ -8,19 +8,14 @@ import XCTest
 
 final class TimelineBuildStoryTests: XCTestCase {
     @MainActor func testNativeHoleProofAndDepthTestedImagesStopAtSelectedFeature() async throws {
-        let fixture = try await makeFixture()
-        let original = fixture.history.current.package.manifest
+        let fixture = try await makeFixture(), original = fixture.history.current.package.manifest
         let stockVolume = 40.0 * 24 * 8
         let story = try await TimelineBuildStory.build(part: fixture.history.current, featureID: fixture.hole.id)
-        XCTAssertEqual(story.before.bodyCount, 1)
-        XCTAssertEqual(story.before.solidCount, 1)
+        XCTAssertEqual(story.before.bodyCount, 1); XCTAssertEqual(story.before.solidCount, 1)
         XCTAssertEqual(story.after.bodyCount, 1, "Later stock must stay out of the story.")
-        XCTAssertEqual(story.after.solidCount, 1)
-        XCTAssertEqual(story.before.volume, stockVolume, accuracy: 1e-6)
-        XCTAssertEqual(story.volumeChange, -72 * .pi, accuracy: 1e-6)
-        XCTAssertEqual(story.changedCount, 1)
-        XCTAssertEqual(story.addedCount, 0)
-        XCTAssertEqual(story.removedCount, 0)
+        XCTAssertEqual(story.after.solidCount, 1); XCTAssertEqual(story.before.volume, stockVolume, accuracy: 1e-6)
+        XCTAssertEqual(story.volumeChange, -72 * .pi, accuracy: 1e-6); XCTAssertEqual(story.changedCount, 1)
+        XCTAssertEqual(story.addedCount, 0); XCTAssertEqual(story.removedCount, 0)
         XCTAssertEqual(fixture.history.current.package.manifest, original)
 
         let before = try Pixels(story.beforeImage), after = try Pixels(story.afterImage)
@@ -38,19 +33,15 @@ final class TimelineBuildStoryTests: XCTestCase {
     }
 
     @MainActor func testEmptyFrameAndRigidMoveUseOneScaleAndCorrectIsometricOrientation() async throws {
-        let fixture = try await makeFixture()
-        let part = fixture.history.current
+        let fixture = try await makeFixture(), part = fixture.history.current
         let created = try await TimelineBuildStory.build(part: part, featureID: fixture.extrusion.id)
         XCTAssertEqual(created.before, .init(bodyCount: 0, solidCount: 0, volume: 0))
-        XCTAssertNil(created.beforeImage)
-        XCTAssertNotNil(created.afterImage)
+        XCTAssertNil(created.beforeImage); XCTAssertNotNil(created.afterImage)
         XCTAssertEqual(created.addedCount, 1)
 
         let moved = try await TimelineBuildStory.build(part: part, featureID: fixture.move.id)
-        XCTAssertEqual(moved.before.solidCount, 1)
-        XCTAssertEqual(moved.after.solidCount, 1)
-        XCTAssertEqual(moved.changedCount, 1)
-        XCTAssertEqual(moved.volumeChange, 0, accuracy: 1e-6)
+        XCTAssertEqual(moved.before.solidCount, 1); XCTAssertEqual(moved.after.solidCount, 1)
+        XCTAssertEqual(moved.changedCount, 1); XCTAssertEqual(moved.volumeChange, 0, accuracy: 1e-6)
         let before = try Pixels(moved.beforeImage).occupiedBounds(), after = try Pixels(moved.afterImage).occupiedBounds()
         XCTAssertEqual(before.width, after.width, accuracy: 1)
         XCTAssertEqual(before.height, after.height, accuracy: 1)
@@ -59,8 +50,7 @@ final class TimelineBuildStoryTests: XCTestCase {
 
         let stock = try XCTUnwrap(part.bodies(before: fixture.hole.id).first)
         let removed = try await PartLibraryThumbnail.renderStory(before: [stock.scene.mesh], after: [])
-        XCTAssertNotNil(removed.before)
-        XCTAssertNil(removed.after)
+        XCTAssertNotNil(removed.before); XCTAssertNil(removed.after)
     }
 
     @MainActor func testNativeUnionReportsTheConsumedBodySeparatelyFromTheChangedStock() async throws {
@@ -70,19 +60,14 @@ final class TimelineBuildStoryTests: XCTestCase {
         let tool = try bodyFor(toolExtrusion.id, in: history)
         let join = try await add(.boolean(.union), inputs: [.target(stock.version), .tool(tool.version)], to: history)
         let story = try await TimelineBuildStory.build(part: history.current, featureID: join.id)
-        XCTAssertEqual(story.before.bodyCount, 2)
-        XCTAssertEqual(story.before.solidCount, 2)
-        XCTAssertEqual(story.after.bodyCount, 1)
-        XCTAssertEqual(story.after.solidCount, 1)
-        XCTAssertEqual(story.changedCount, 1)
-        XCTAssertEqual(story.removedCount, 1)
-        XCTAssertEqual(story.addedCount, 0)
-        XCTAssertEqual(story.volumeChange, -4 * 5 * 6, accuracy: 1e-6)
+        XCTAssertEqual(story.before.bodyCount, 2); XCTAssertEqual(story.before.solidCount, 2)
+        XCTAssertEqual(story.after.bodyCount, 1); XCTAssertEqual(story.after.solidCount, 1)
+        XCTAssertEqual(story.changedCount, 1); XCTAssertEqual(story.removedCount, 1)
+        XCTAssertEqual(story.addedCount, 0); XCTAssertEqual(story.volumeChange, -4 * 5 * 6, accuracy: 1e-6)
     }
 
     @MainActor func testNativeSuppressionMissingStepAndCancellationAreExplicit() async throws {
-        let fixture = try await makeFixture()
-        let history = fixture.history
+        let fixture = try await makeFixture(), history = fixture.history
         try await edit(history, deletingOrSuppressing: fixture.hole.id) { package in
             let index = try XCTUnwrap(package.manifest.features.firstIndex { $0.id == fixture.hole.id })
             package.manifest.features[index].enabled = false
@@ -142,32 +127,11 @@ final class TimelineBuildStoryTests: XCTestCase {
     }
 
     private struct Pixels {
-        let width: Int
-        let height: Int
-        let bytes: [UInt8]
-
-        init(_ data: Data?) throws {
-            let png = try XCTUnwrap(data)
-            let source = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil))
-            let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
-            width = image.width; height = image.height
-            var storage = [UInt8](repeating: 0, count: image.width * image.height * 4)
-            let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-            let info = CGBitmapInfo.byteOrder32Big.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue))
-            try storage.withUnsafeMutableBytes { buffer in
-                let context = try XCTUnwrap(CGContext(data: buffer.baseAddress, width: image.width, height: image.height,
-                                                      bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space,
-                                                      bitmapInfo: info.rawValue))
-                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-            }
-            bytes = storage
-        }
-
-        func pixel(x: Int, y: Int) -> SIMD4<UInt8> {
-            let index = (y * width + x) * 4
-            return SIMD4(bytes[index], bytes[index + 1], bytes[index + 2], bytes[index + 3])
-        }
-
+        let raster: TestRaster
+        var width: Int { raster.width }
+        var height: Int { raster.height }
+        init(_ data: Data?) throws { raster = try TestRaster(png: data) }
+        func pixel(x: Int, y: Int) -> SIMD4<UInt8> { raster.pixel(atX: x, y: y) }
         func occupiedBounds() throws -> CGRect {
             var left = width, right = -1, top = height, bottom = -1
             for y in 0..<height {

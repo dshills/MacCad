@@ -13,12 +13,10 @@ final class SketchPrimitiveGestureTests: XCTestCase {
         let document = try await openDocument(copyOf: history.current.package)
         defer { document.cancelOperations() }
         document.beginSketch(plane: .xz)
-        let id = try XCTUnwrap(document.sketch?.id)
-        let tools = document.sketchTools
+        let id = try XCTUnwrap(document.sketch?.id), tools = document.sketchTools
         let fixture = NativeCanvas(document)
         defer { fixture.window.close() }
-        let surface = try await fixture.surface()
-        let paper = Paper.Framing.initial.paper(in: surface.bounds.size)
+        let surface = try await fixture.surface(), paper = Paper.Framing.initial.paper(in: surface.bounds.size)
 
         tools.choose(.rectangle)
         tools.snapsToGrid = true
@@ -26,13 +24,11 @@ final class SketchPrimitiveGestureTests: XCTestCase {
         let corner = paper.screen(.zero), opposite = paper.screen(Point2(60, 40))
         try fixture.press(corner, in: surface)
         try fixture.drag(opposite, in: surface)
-        XCTAssertTrue(tools.primitivePress?.didDrag == true)
-        XCTAssertEqual(document.sketch?.draft.entities.count, 0)
+        XCTAssertTrue(tools.primitivePress?.didDrag == true); XCTAssertEqual(document.sketch?.draft.entities.count, 0)
         XCTAssertFalse(document.canUndo)
         try fixture.escape(in: surface)
         try fixture.release(opposite, in: surface)
-        XCTAssertEqual(document.sketch?.draft.entities.count, 0)
-        XCTAssertTrue(tools.guides.isEmpty)
+        XCTAssertEqual(document.sketch?.draft.entities.count, 0); XCTAssertTrue(tools.guides.isEmpty)
         XCTAssertFalse(document.canUndo)
 
         try fixture.press(corner, in: surface)
@@ -45,8 +41,7 @@ final class SketchPrimitiveGestureTests: XCTestCase {
         XCTAssertEqual(rectangle.constraints.filter { $0.kind == .vertical }.count, 2)
         XCTAssertTrue(rectangle.constraints.contains { $0.refs.contains(.origin) })
         document.undo()
-        XCTAssertEqual(document.sketch?.draft.entities.count, 0)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft.entities.count, 0); XCTAssertFalse(document.canUndo)
         document.redo()
         XCTAssertEqual(document.sketch?.draft, rectangle)
 
@@ -80,8 +75,7 @@ final class SketchPrimitiveGestureTests: XCTestCase {
         XCTAssertNil(document.error)
         document.beginCommand(.extrude)
         await document.applyCommand { $0.amount = "8 mm" }
-        let body = try document.firstBody()
-        let volume = 8 * (2400 - 25 * Double.pi)
+        let body = try document.firstBody(), volume = 8 * (2400 - 25 * Double.pi)
         assertSolid(body.scene.properties, volume: volume, min: SIMD3(0, -8, 0), max: SIMD3(60, 0, 40))
         let reopened = try await saveAndReopenDocument(document, named: "Dragged XZ Plate.maccad").document
         defer { reopened.cancelOperations() }
@@ -99,11 +93,9 @@ final class SketchPrimitiveGestureTests: XCTestCase {
         let document = try makeDocument()
         defer { document.cancelOperations() }
         document.beginSketch()
-        let tools = document.sketchTools
-        let fixture = NativeCanvas(document)
+        let tools = document.sketchTools, fixture = NativeCanvas(document)
         defer { fixture.window.close() }
-        let surface = try await fixture.surface()
-        let paper = Paper.Framing.initial.paper(in: surface.bounds.size)
+        let surface = try await fixture.surface(), paper = Paper.Framing.initial.paper(in: surface.bounds.size)
 
         tools.choose(.rectangle)
         await fixture.settle()
@@ -113,18 +105,15 @@ final class SketchPrimitiveGestureTests: XCTestCase {
         tools.primitiveWidth = "-1 mm"
         tools.primitiveHeight = "1 in"
         tools.placeExactPrimitive(toward: .zero, in: document)
-        XCTAssertTrue(tools.canEnterPrimitiveSize)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertTrue(tools.canEnterPrimitiveSize); XCTAssertFalse(document.canUndo)
         tools.primitiveWidth = "12 mm"
         try fixture.panAndCancel(at: paper.screen(Point2(38, 34)), in: surface)
         XCTAssertEqual(tools.guides.count, 1)
         assertXY(try XCTUnwrap(tools.guides.first), anchor.x, anchor.y, accuracy: 1e-10)
-        XCTAssertEqual(tools.primitiveWidth, "12 mm")
-        XCTAssertEqual(tools.primitiveHeight, "1 in")
+        XCTAssertEqual(tools.primitiveWidth, "12 mm"); XCTAssertEqual(tools.primitiveHeight, "1 in")
         tools.placeExactPrimitive(toward: .zero, in: document)
         try await waitForSketchSolve(in: document)
-        let rectangle = try XCTUnwrap(document.sketch?.draft)
-        let bounds = try XCTUnwrap(Paper.Bounds(draft: rectangle))
+        let rectangle = try XCTUnwrap(document.sketch?.draft), bounds = try XCTUnwrap(Paper.Bounds(draft: rectangle))
         assertXY(bounds.minimum, 40, 11.6)
         assertXY(bounds.maximum, 52, 37)
         XCTAssertEqual(rectangle.constraints.compactMap { $0.kind == .length ? $0.value : nil }, [.scalar(12), .scalar(25.4)])
@@ -137,8 +126,7 @@ final class SketchPrimitiveGestureTests: XCTestCase {
         try fixture.press(first, in: surface)
         try fixture.drag(second, in: surface)
         try fixture.release(second, in: surface)
-        XCTAssertTrue(tools.canEnterPrimitiveSize)
-        XCTAssertFalse(document.canUndo)
+        XCTAssertTrue(tools.canEnterPrimitiveSize); XCTAssertFalse(document.canUndo)
         try fixture.press(second, in: surface)
         let width = paper.screen(Point2(36, 24))
         try fixture.drag(width, in: surface)
@@ -167,8 +155,7 @@ final class SketchPrimitiveGestureTests: XCTestCase {
         }
         XCTAssertEqual(tools.guides.count, 1)
         document.cancelCommand()
-        XCTAssertEqual(tools.tool, .line)
-        XCTAssertTrue(tools.guides.isEmpty)
+        XCTAssertEqual(tools.tool, .line); XCTAssertTrue(tools.guides.isEmpty)
         try fixture.click(paper.screen(Point2(59, 30)), in: surface)
         XCTAssertEqual(document.sketch?.draft, chain)
         try fixture.click(paper.screen(Point2(69, 36)), in: surface)

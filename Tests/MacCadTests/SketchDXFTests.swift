@@ -22,14 +22,10 @@ final class SketchDXFTests: XCTestCase {
               case .arc(let second, let secondRadius, _, let secondSweep) = solved.sketch.entities[3].curve else {
             return XCTFail("Expected two analytic arcs from the polyline.")
         }
-        XCTAssertEqual(first.x, 20, accuracy: 1e-10)
-        XCTAssertEqual(first.y, 5, accuracy: 1e-10)
-        XCTAssertEqual(second.x, 0, accuracy: 1e-10)
-        XCTAssertEqual(second.y, 5, accuracy: 1e-10)
-        XCTAssertEqual(firstRadius, 5, accuracy: 1e-10)
-        XCTAssertEqual(secondRadius, 5, accuracy: 1e-10)
-        XCTAssertEqual(firstSweep, .pi, accuracy: 1e-10)
-        XCTAssertEqual(secondSweep, -.pi, accuracy: 1e-10)
+        XCTAssertEqual(first.x, 20, accuracy: 1e-10); XCTAssertEqual(first.y, 5, accuracy: 1e-10)
+        XCTAssertEqual(second.x, 0, accuracy: 1e-10); XCTAssertEqual(second.y, 5, accuracy: 1e-10)
+        XCTAssertEqual(firstRadius, 5, accuracy: 1e-10); XCTAssertEqual(secondRadius, 5, accuracy: 1e-10)
+        XCTAssertEqual(firstSweep, .pi, accuracy: 1e-10); XCTAssertEqual(secondSweep, -.pi, accuracy: 1e-10)
     }
 
     func testUnitsOpenPolylinesAndSeparateLineRemainEditable() throws {
@@ -45,8 +41,7 @@ final class SketchDXFTests: XCTestCase {
         XCTAssertEqual(imported.constraints.count, 2)
         let firstLine = try XCTUnwrap(imported.entities[0].curve.point(.end))
         let secondLine = try XCTUnwrap(imported.entities[2].curve.point(.end))
-        XCTAssertEqual(firstLine.x, 50.8, accuracy: 1e-10)
-        XCTAssertEqual(secondLine.x, 127, accuracy: 1e-10)
+        XCTAssertEqual(firstLine.x, 50.8, accuracy: 1e-10); XCTAssertEqual(secondLine.x, 127, accuracy: 1e-10)
         XCTAssertEqual(secondLine.y, 25.4, accuracy: 1e-10)
         let overridden = try SketchDXF.decode(data, unit: .foot)
         XCTAssertEqual(try XCTUnwrap(overridden.entities[0].curve.point(.end)).x, 609.6, accuracy: 1e-10)
@@ -78,9 +73,7 @@ final class SketchDXFTests: XCTestCase {
                 XCTAssertEqual(actual.x, original.x, accuracy: 1e-10)
                 XCTAssertEqual(actual.y, original.y, accuracy: 1e-10)
             }
-            if let radius = input.radius {
-                XCTAssertEqual(try XCTUnwrap(curve.radius), radius, accuracy: 1e-10)
-            }
+            if let radius = input.radius { XCTAssertEqual(try XCTUnwrap(curve.radius), radius, accuracy: 1e-10) }
             if case .arc(_, _, _, let sweep) = curve { XCTAssertEqual(sweep, .pi, accuracy: 1e-10) }
         }
         let seam = dxf(["0", "ARC", "10", "5", "20", "5", "40", "2", "50", "350", "51", "20"])
@@ -92,8 +85,7 @@ final class SketchDXFTests: XCTestCase {
         guard case .arc(_, _, let start, let span) = try SketchDXF.decode(shifted).entities[0].curve else {
             return XCTFail("Expected a valid arc from equivalent angles outside the first full turn.")
         }
-        XCTAssertEqual(start, 3 * .pi / 2, accuracy: 1e-10)
-        XCTAssertEqual(span, .pi / 2, accuracy: 1e-10)
+        XCTAssertEqual(start, 3 * .pi / 2, accuracy: 1e-10); XCTAssertEqual(span, .pi / 2, accuracy: 1e-10)
         let fullTurn = dxf(["0", "ARC", "10", "5", "20", "5", "40", "2", "50", "-90", "51", "270"])
         XCTAssertThrowsError(try SketchDXF.decode(fullTurn))
     }

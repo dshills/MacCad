@@ -12,10 +12,8 @@ final class TransmissionAnalysisTests: XCTestCase {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal is unavailable.") }
         let renderer = try XCTUnwrap(TransmissionMetal(device:device))
         let report = try MechanicalCalculation.transmission.evaluate(sample)
-        let peak = try XCTUnwrap(report.values["peakDeflectionMM"])
-        let span = try XCTUnwrap(report.trace.last?["xMM"])
-        let wheel = try XCTUnwrap(report.values["wheelPositionMM"])
-        let strip = try XCTUnwrap(renderer.strip(report))
+        let peak = try XCTUnwrap(report.values["peakDeflectionMM"]), span = try XCTUnwrap(report.trace.last?["xMM"])
+        let wheel = try XCTUnwrap(report.values["wheelPositionMM"]), strip = try XCTUnwrap(renderer.strip(report))
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm, width:600, height:320, mipmapped:false)
         descriptor.usage = [.renderTarget]
         descriptor.storageMode = .shared
@@ -32,8 +30,7 @@ final class TransmissionAnalysisTests: XCTestCase {
             }
             XCTAssertEqual(bytes[3],0)
             for row in report.trace.dropFirst().dropLast() {
-                let station = try XCTUnwrap(row["xMM"])
-                let bend = try XCTUnwrap(row["deflectionMM"])
+                let station = try XCTUnwrap(row["xMM"]), bend = try XCTUnwrap(row["deflectionMM"])
                 let x = Int(50+500*station/span)
                 let opaque = (115..<205).filter { bytes[4*($0*600+x)+3] > 127 }
                 let low = try XCTUnwrap(opaque.first), high = try XCTUnwrap(opaque.last)
@@ -52,26 +49,20 @@ final class TransmissionAnalysisTests: XCTestCase {
     @MainActor func testTorqueLoadAndThermalMargin() throws {
         var inputs = sample
         inputs["positionMM"] = 90
-        let answer = try MechanicalCalculation.transmission.evaluate(inputs)
-        let v = answer.values
-        XCTAssertEqual(try XCTUnwrap(v["outputTorqueNm"]), 43.32, accuracy:1e-10)
-        XCTAssertEqual(v["outputRPM"],150)
+        let answer = try MechanicalCalculation.transmission.evaluate(inputs), v = answer.values
+        XCTAssertEqual(try XCTUnwrap(v["outputTorqueNm"]), 43.32, accuracy:1e-10); XCTAssertEqual(v["outputRPM"],150)
         XCTAssertEqual(try XCTUnwrap(v["lostMotionDegrees"]), 0.0015*180/Double.pi, accuracy:1e-10)
         let load = 866.4/cos(20 * Double.pi/180)
         let d = load * pow(180.0,3) / (48 * 210000 * Double.pi * pow(40.0,4) / 64)
-        XCTAssertEqual(try XCTUnwrap(v["leftRadialN"]), load/2, accuracy:1e-10)
-        XCTAssertEqual(v["leftAxialN"],160)
-        XCTAssertEqual(v["rightAxialN"],320)
-        XCTAssertEqual(try XCTUnwrap(v["peakDeflectionMM"]), d, accuracy:1e-10)
+        XCTAssertEqual(try XCTUnwrap(v["leftRadialN"]), load/2, accuracy:1e-10); XCTAssertEqual(v["leftAxialN"],160)
+        XCTAssertEqual(v["rightAxialN"],320); XCTAssertEqual(try XCTUnwrap(v["peakDeflectionMM"]), d, accuracy:1e-10)
         XCTAssertEqual(try XCTUnwrap(v["runningMarginMM"]), (40.06*1.000285 - 40*1.00066)/2-d, accuracy:1e-10)
-        XCTAssertEqual(answer.trace.first?["deflectionMM"],0)
-        XCTAssertEqual(answer.trace.last?["deflectionMM"],0)
+        XCTAssertEqual(answer.trace.first?["deflectionMM"],0); XCTAssertEqual(answer.trace.last?["deflectionMM"],0)
         XCTAssertEqual(answer.trace.compactMap { $0["equivalentMPa"] }.max(),v["equivalentMPa"])
         XCTAssertNotEqual(try TransmissionDiagram.png(answer, fraction:1),try TransmissionDiagram.png(answer,fraction:0))
         inputs["thrustN"] = -500
         let reverse = try MechanicalCalculation.transmission.evaluate(inputs)
-        XCTAssertEqual(reverse.values["leftAxialN"],500)
-        XCTAssertEqual(reverse.values["rightAxialN"],0)
+        XCTAssertEqual(reverse.values["leftAxialN"],500); XCTAssertEqual(reverse.values["rightAxialN"],0)
         for (key,bad) in ["shaftMM":0, "insideMM":40, "positionMM":180, "efficiency":1.1, "pressureDegrees":90] {
             inputs[key] = Double(bad)
             XCTAssertThrowsError(try MechanicalCalculation.transmission.evaluate(inputs))
@@ -96,14 +87,12 @@ final class TransmissionAnalysisTests: XCTestCase {
         let args: Object = ["operatingCases":operating,
                             "deviations":[["name":"seat","lower":-0.01,"upper":0.04] as Object],
                             "constraints":[["metric":"runningMarginMM","minimum":0.005] as Object]]
-        let snapshot = h.current
-        let checks = try DesignChecks(.init(values:args), in:snapshot)
+        let snapshot = h.current, checks = try DesignChecks(.init(values:args), in:snapshot)
         let service = geometry
         let report = try await checks.assess(in:snapshot, geometry:service, requirePass:false) { manifest in
             try await PartHistory.evaluateParameters(manifest,from:snapshot,geometry:service)
         }
-        XCTAssertFalse(report.passed)
-        XCTAssertTrue(report.nominal.problems.isEmpty)
+        XCTAssertFalse(report.passed); XCTAssertTrue(report.nominal.problems.isEmpty)
         XCTAssertEqual(report.nominal.loadResults?.count,2)
         XCTAssertEqual(report.nominal.values[.runningMarginMM],report.nominal.loadResults?.last?["runningMarginMM"] as? Double)
         XCTAssertEqual(report.corners.compactMap { $0["passed"] as? Bool },[true,false])
@@ -112,8 +101,7 @@ final class TransmissionAnalysisTests: XCTestCase {
         oppositeLimit["constraints"] = [["metric":"runningMarginMM","maximum":0.022] as Object]
         let upper = try DesignChecks(.init(values:oppositeLimit), in:snapshot)
         let measured = try await upper.measure(snapshot, geometry:service)
-        XCTAssertEqual(measured.problems.count,1)
-        XCTAssertEqual(measured.problems.first?.hasPrefix("cold ·"),true)
+        XCTAssertEqual(measured.problems.count,1); XCTAssertEqual(measured.problems.first?.hasPrefix("cold ·"),true)
         var invalid = args
         invalid["operatingCases"] = nil
         XCTAssertThrowsError(try DesignChecks(.init(values:invalid), in:snapshot))
