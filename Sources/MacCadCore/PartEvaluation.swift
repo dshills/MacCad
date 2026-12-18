@@ -1874,6 +1874,12 @@ public struct PartEvaluator: Sendable {
             if driven != sketch {
                 result.package.manifest.features[index].parameters = .spatial(.path(driven))
             }
+        case .spatial(.sculpt(let design)):
+            var source: DisplayMesh?
+            if case .target(let version)? = feature.inputs.first {
+                source = try result.targetBody(version).scene.mesh
+            }
+            try await publishGeneratedBody(geometry.sculpt(design, source:source, id:feature.id), feature, index, &result)
         case .spatial(.member(let member)):
             guard let master = try loftPaths(for: feature, in: result).first else {
                 throw SketchError.invalid("The frame member needs a master sketch.")

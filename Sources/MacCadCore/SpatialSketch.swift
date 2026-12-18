@@ -569,6 +569,7 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
 public enum SpatialFeature: Codable, Equatable, Sendable {
     case path(SpatialSketch)
     case surface(SurfaceDesign)
+    case sculpt(SculptDesign)
     case loft(SpatialLoft)
     case member(FrameMember)
 
@@ -577,6 +578,7 @@ public enum SpatialFeature: Codable, Equatable, Sendable {
         case .member: "Frame Member"
         case .path: "3D Sketch"
         case .surface: "Surface"
+        case .sculpt: "Sculpt"
         case .loft(let design): design.profile == .sections ? "Spatial Loft" : "Spatial Sweep"
         }
     }
@@ -595,8 +597,10 @@ public enum SpatialFeature: Codable, Equatable, Sendable {
                 throw SketchError.invalid("3D sketch inputs must match the pinned sketches or surfaces in first-use order.")
             }
             _ = try sketch.samples()
+        case .sculpt(let design):
+            try design.validate(inputs: inputs)
         case .surface(let design):
-            guard inputs.isEmpty else { throw SketchError.invalid("Unexpected spatial input.") }
+            guard inputs == design.surfaceSources.map(FeatureInput.featureSource) else { throw SketchError.invalid("Unexpected spatial input.") }
             try design.validate()
         case .member(let m):
             guard inputs.count == 1, case .featureSource = inputs[0] else {
