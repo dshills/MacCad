@@ -764,6 +764,10 @@ extension Feature.Parameters {
             return fields + p.constraints.flatMap { constraint in
                 SketchDimensionField.fields(of: constraint).map { (.sketchDimension($0), constraint.kind == .angle ? .angle : .length) }
             }
+        case .spatial(.path(let path)):
+            return path.stations.indices.flatMap { i in
+                (0..<3).map { (ModelInputError.Field.stationCoordinate(i+1, $0), ParameterKind.length) }
+            }
         case .spatial, .loft, .boolean, .importSTEP, .pointPattern, .localFace: return []
         }
     }
@@ -1105,6 +1109,13 @@ extension Feature.Parameters {
                 omittedPositions: p.omittedPositions, drillPointAngle: p.drillPointAngle.map { value(.drillPointAngle, $0) },
                 sketchCenters: p.sketchCenters, endOffset: p.endOffset.map { value(.endOffset, $0) },
                 preset: p.preset, multipleTargets: p.multipleTargets, sketchDirection: p.sketchDirection).preservingLegacyPlacement(from: p))
+        case .spatial(.path(var path)):
+            for i in path.stations.indices {
+                for axis in 0..<3 {
+                    path.stations[i].point[axis] = value(.stationCoordinate(i+1, axis), path.stations[i].point[axis])
+                }
+            }
+            return .spatial(.path(path))
         case .spatial, .loft, .boolean, .importSTEP, .pointPattern, .localFace: return self
         }
     }

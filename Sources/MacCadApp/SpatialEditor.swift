@@ -28,6 +28,7 @@ struct SpatialEdit: Identifiable {
     var sources: [CADID]
     var editing: Bool
     var name: String?
+    var expressions: [FeatureExpression] = []
 
     init(_ value: SpatialFeature, sources: [CADID] = [], editing id: CADID? = nil, name: String? = nil) {
         self.id = id ?? CADID()
@@ -40,7 +41,28 @@ struct SpatialEdit: Identifiable {
     static func existing(_ f: Feature) -> Self? {
         guard f.enabled, case .spatial(let value) = f.parameters else { return nil }
         if case .surface = value { return nil }
-        return Self(value, sources: f.inputs.compactMap(\.producer), editing: f.id)
+        var edit = Self(value, sources: f.inputs.compactMap(\.producer), editing: f.id)
+        edit.expressions = f.expressions
+        return edit
+    }
+
+    /// Master station numbers are external references, unlike constraints local to a route.
+    static func checkNumbering(_ id:CADID, firstChanged:Int, expressions:[FeatureExpression],
+                               in manifest:PartManifest) throws {
+        let driven = expressions.contains { expression in
+            if case .stationCoordinate(let n,_) = expression.field { return n >= firstChanged }
+            return false
+        }
+        let used = manifest.features.contains { f in
+            guard f.inputs.contains(.featureSource(id)) else { return false }
+            if case .spatial(.path(let p)) = f.parameters {
+                return p.constraints?.contains { $0.pin?.source == id && ($0.pin?.station ?? 0) >= firstChanged } == true
+            }
+            return false
+        }
+        guard !used && !driven else {
+            throw SketchError.invalid("This would renumber a referenced station. Append at the end or detach the affected links first.")
+        }
     }
 
     @MainActor func apply(_ document: SceneDocument, revision: UInt64, preview: Bool) async throws -> PartEvaluation {
@@ -53,13 +75,16 @@ struct SpatialEdit: Identifiable {
             guard let index = package.manifest.features.firstIndex(where: { $0.id == id }),
                   let old = Self.existing(package.manifest.features[index]), old.value.isCompatible(with: value),
                   package.manifest.features[index].enabled else { throw MCPFailure("Select an enabled \(value.title) to edit.") }
+            if case .path = value { package.manifest.features[index].expressions = expressions }
             package.manifest.features[index].parameters = .spatial(value)
             package.manifest.features[index].inputs = inputs
             if let name { package.manifest.features[index].name = name }
         } else {
             let owner = sources.first.flatMap { source in package.manifest.features.first { $0.id == source }?.componentID }
-            package.manifest.features.append(Feature(.spatial(value), inputs: inputs, name: name, id: id,
-                componentID: sources.isEmpty ? document.activeComponentID : owner))
+            var feature = Feature(.spatial(value), inputs: inputs, name: name, id: id,
+                                  componentID: sources.isEmpty ? document.activeComponentID : owner)
+            feature.expressions = expressions
+            package.manifest.features.append(feature)
         }
         return try await document.evaluateMCPModel(at: revision, selection: id, preview: preview) { history in
             let candidate = try await history.prepare(package, editing: id)
@@ -83,8 +108,8 @@ extension MacCadMCP {
         "kind":choice(SpatialSketch.Constraint.Kind.allCases.map(\.rawValue)),
         "stations":["type":"array","items":integer,"minItems":1,"maxItems":4] as Object,
         "point":spatialPoint, "value":number,
-        "pin":modelingObject(["source":string,"u":number,"v":number,"offset":number],
-                             requiring:["source","u","v","offset"])
+        "pin":modelingObject(["source":string,"u":number,"v":number,"offset":number,
+                              "station":integer,"translation":spatialPoint], requiring:["source"])
     ], requiring:["kind","stations"])
     static let sketch3DTool = tool("sketch_3d", """
     Create with stations in component mm. Omit a duplicate endpoint on closed loops. Smooth uses Hermite tangents.
@@ -98,13 +123,18 @@ extension MacCadMCP {
     Use earlier 1-based station numbers. Use stationAction insert before stationNumber (count+1 appends) or remove
     without station. Fully radiused routes return layout rows and layoutCSV with feed, signed roll and bend.
     Constraints use one-based stations in any order. Use fixed with point or a pin (surface feature source, u, v,
-    signed normal offset in mm). fixX/Y/Z take value. distance and signed deltaX/Y/Z use two points, midpoint and
+    signed normal offset in mm) or a skeleton pin {source:earlierSketchID,station:1,translation:[0,0,0]}.
+    Supply coordinates to replace the driving mm expressions (station, axis x/y/z, formula), [] to detach.
+    These drive authored points or link offsets before constraints. fixX/Y/Z take value. distance and signed deltaX/Y/Z use two points, midpoint and
     pointOnLine put the first point on the other two. For equalLength, parallel, perpendicular and angle (degrees)
     use pairs AB and CD. Coplanar uses four points. Supply constraints:[] to clear, or constraintAction append,
     replace or remove with constraintNumber for existing rows. Drag a station with drag:{station,to:[x,y,z]}.
     Inspect solution for degreesOfFreedom, per-point mobility, redundant rows and residual. Preview tests dependents.
     """, ["revision":integer,"name":string,"featureID":string,"preview":boolean,"smooth":boolean,"closed":boolean,
            "constraints":["type":"array","items":spatialConstraint,"maxItems":128] as Object,
+           "coordinates":["type":"array","maxItems":192,"items":modelingObject(
+               ["station":integer,"axis":choice(["x","y","z"]),"formula":string],
+               requiring:["station","axis","formula"])] as Object,
            "constraint":spatialConstraint,"constraintNumber":integer,
            "constraintAction":choice(["append","replace","remove"]),
            "drag":modelingObject(["station":integer,"to":spatialPoint],requiring:["station","to"]),
@@ -133,6 +163,11 @@ extension MacCadMCP {
             guard existing != nil, stations == nil, number > 0,
                   number <= sketch.stations.count + (action == "insert" ? 1 : 0) else {
                 throw MCPFailure("Use a valid 1-based station number without a second station list.")
+            }
+            if action != "replace", let id {
+                let manifest = document.part.package.manifest
+                try SpatialEdit.checkNumbering(id,firstChanged:number,
+                    expressions:manifest.features.first(where:{ $0.id == id })?.expressions ?? [],in:manifest)
             }
             switch action {
             case "insert": try sketch.changeStation(at:number-1,inserting:args.required("station") as SpatialSketch.Station)
@@ -178,26 +213,35 @@ extension MacCadMCP {
             }
             sketch.constraints = current.isEmpty ? nil : current
         }
-        let surfaces = document.part.package.manifest.features
+        let manifest = document.part.package.manifest
+        let surfaces = manifest.features
+        let prior = surfaces.first { $0.id == id }?.expressions ?? []
+        if let id, let existing, let stations, stations.count != existing.stations.count {
+            try SpatialEdit.checkNumbering(id,firstChanged:1,expressions:prior,in:manifest)
+        }
+        let bindings: [SkeletonCoordinate] = try args.optional("coordinates") ?? SkeletonCoordinate.read(prior)
+        let expressions = try SkeletonCoordinate.resolve(bindings,on:&sketch,existing:prior,in:manifest)
         let ownerID = id ?? sketch.pinSources.first
         let owner = ownerID.flatMap { selected in surfaces.first(where:{ $0.id == selected })?.componentID }
         sketch = try sketch.resolvingPins(in:document.part,owner:owner)
         if args.values["drag"] != nil {
             let drag = Arguments(values:try args.object("drag"))
             try sketch.drag(station:drag.required("station"),to:drag.required("to"))
+            _ = try SkeletonCoordinate.resolve(bindings,on:&sketch,existing:prior,in:manifest)
         }
-        let edit = try SpatialEdit(.path(sketch),sources:sketch.pinSources,editing:id, name:args.optional("name"))
+        var edit = try SpatialEdit(.path(sketch),sources:sketch.pinSources,editing:id, name:args.optional("name"))
+        edit.expressions = expressions
         let preview = try args.optional("preview") ?? false
         let solution = try sketch.solve(), samples = try sketch.samples(subdivisions:40)
         let length = zip(samples,samples.dropFirst()).reduce(0.0) { $0 + simd_distance($1.0,$1.1) }
-        let inspect = existing != nil && !single && !singleRule && rules == nil && !["stations","name","closed","smooth","drag"].contains { args.values[$0] != nil }
+        let inspect = existing != nil && !single && !singleRule && rules == nil && !["stations","name","closed","smooth","drag","coordinates"].contains { args.values[$0] != nil }
         if !inspect {
             _ = try await edit.apply(document,revision:args.required("revision"),preview:preview)
         }
         var result: Object = ["revision":document.part.package.manifest.revision, "featureID":edit.id.description,
                              "preview":preview, "sketch":try json(sketch), "stationsMM":solution.points.map(vector),
                              "solution":try json(solution),
-                             "sampledLengthMM":length]
+                             "coordinates":try json(bindings), "sampledLengthMM":length]
         if !sketch.smooth {
             let schedule = try sketch.schedule()
             result["schedule"] = try json(schedule)
@@ -398,7 +442,12 @@ private struct SpatialRules: View {
     @ViewBuilder private func fixed(_ i:Int,_ rule:Rule) -> some View {
         if !sources.isEmpty {
             Picker("Target",selection:Binding(get:{rule.pin?.source}, set:{ id in
-                update(i) { item in item.pin = id.map { .init(source:$0,u:0.5,v:0.5) } }
+                update(i) { item in item.pin = id.map { source in
+                    if case .spatial(.path)? = sources.first(where:{ $0.id == source })?.parameters {
+                        return SpatialSketch.Pin(source:source,station:1)
+                    }
+                    return SpatialSketch.Pin(source:source,u:0.5,v:0.5)
+                } }
             })) {
                 Text("Coordinates").tag(CADID?.none)
                 ForEach(sources,id:\.id) { feature in
@@ -406,7 +455,20 @@ private struct SpatialRules: View {
                 }
             }
         }
-        if let pin = rule.pin {
+        if let pin = rule.pin, let station = pin.station,
+           case .spatial(.path(let master))? = sources.first(where: { $0.id == pin.source })?.parameters {
+            Picker("Master station",selection:Binding(get:{station},set:{ n in update(i) { $0.pin?.station = n } })) {
+                ForEach(master.stations.indices,id:\.self) { j in Text("\(j+1)").tag(j+1) }
+            }
+            Text("Offset from master · mm").font(.caption)
+            HStack {
+                ForEach(0..<3,id:\.self) { j in
+                    TextField(["X","Y","Z"][j],value:Binding(get:{pin.translation?[j] ?? 0},set:{ v in
+                        update(i) { $0.pin?.translation?[j] = v }
+                    }),format:.number)
+                }
+            }
+        } else if let pin = rule.pin {
             HStack {
                 ForEach(0..<3,id:\.self) { j in
                     let key = [\SpatialSketch.Pin.u,\.v,\.offset][j]
@@ -437,6 +499,7 @@ struct SpatialEditor: View {
     @ObservedObject var document: SceneDocument
     let edit: SpatialEdit
     @State private var draft: SpatialSketch
+    @State private var coordinates: [SkeletonCoordinate]
     @State private var constraints = false
     @State private var highlighted: Int?
     @State private var index = 0
@@ -448,6 +511,7 @@ struct SpatialEditor: View {
     init(document: SceneDocument, edit: SpatialEdit) {
         self.document = document; self.edit = edit
         _revision = State(initialValue: document.part.package.manifest.revision)
+        _coordinates = State(initialValue: SkeletonCoordinate.read(edit.expressions))
         if case .path(let p) = edit.value {
             _draft = State(initialValue:p)
             if p.constraints?.isEmpty == false {
@@ -465,10 +529,11 @@ struct SpatialEditor: View {
         let manifest = document.part.package.manifest, active = owner
         let root = manifest.components.first?.id
         return manifest.features.prefix(while:{$0.id != edit.id}).filter { f in
-            if case .spatial(.surface) = f.parameters {
+            switch f.parameters {
+            case .spatial(.surface), .spatial(.path):
                 return document.part.states[f.id] == .valid && (f.componentID ?? root) == (active ?? root)
+            default: return false
             }
-            return false
         }
     }
     private var selection: SpatialSketch.Constraint? {
@@ -476,7 +541,9 @@ struct SpatialEditor: View {
         return list[i]
     }
     private func resolved() throws -> SpatialSketch {
-        try draft.resolvingPins(in:document.part,owner:owner)
+        var path = draft
+        _ = try SkeletonCoordinate.resolve(coordinates,on:&path,existing:edit.expressions,in:document.part.package.manifest)
+        return try path.resolvingPins(in:document.part,owner:owner)
     }
 
     var body: some View {
@@ -544,6 +611,7 @@ struct SpatialEditor: View {
             if index > 0 { construction }
             Text(draft.stations[index].link == nil ? "Position · mm" : "Offset · mm").font(.headline)
             vector(Binding(get:{draft.stations[index].point}, set:{draft.stations[index].point=$0}))
+            SkeletonCoordinateFields(coordinates:$coordinates,number:index+1).id(index)
             if index>0, draft.stations[index].link == nil { incoming }
             if !draft.smooth, canBend { bendControls }
             if draft.smooth {
@@ -568,6 +636,11 @@ struct SpatialEditor: View {
             let points = (try? draft.solved()) ?? draft.stations.map(\.point)
             let p = points[index]
             let next = index+1 < points.count ? points[index+1] : p + [20,20,0]
+            let n = index + (inserting ? 2 : 1)
+            if coordinates.contains(where: { $0.station >= n }) {
+                throw SketchError.invalid("Clear the affected driving expressions before renumbering stations.")
+            }
+            try SpatialEdit.checkNumbering(edit.id,firstChanged:n,expressions:[],in:document.part.package.manifest)
             try draft.changeStation(at:index + (inserting ? 1 : 0), inserting:inserting ? .init((p+next)/2) : nil)
             index = inserting ? index+1 : max(0,index-1)
             error = ""
@@ -763,7 +836,12 @@ struct SpatialEditor: View {
     private func apply() {
         working = true
         var candidate=edit
-        do { candidate.value = .path(try resolved()) }
+        do {
+            var path = try resolved()
+            candidate.expressions = try SkeletonCoordinate.resolve(coordinates,on:&path,existing:edit.expressions,
+                                                                   in:document.part.package.manifest)
+            candidate.value = .path(path)
+        }
         catch { self.error = error.localizedDescription; working=false;return }
         Task { @MainActor in
             defer { working = false }

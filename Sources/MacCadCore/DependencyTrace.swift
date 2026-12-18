@@ -525,6 +525,8 @@ private extension ModelInputError.Field {
                 return "Punch \(i + 1) \(dimension)"
             }
             return "Punch \(dimension)"
+        case .stationCoordinate(let station, let axis):
+            return "Station \(station) " + ([0:"X", 1:"Y", 2:"Z"][axis] ?? "?")
         case .sheetWidth: return "Sheet width"
         case .sheetRadius: return "Inside bend radius"
         case .sheetKFactor: return "K-factor"

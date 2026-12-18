@@ -29,6 +29,7 @@ public struct ModelInputError: LocalizedError, Equatable, Sendable {
         case punchAlongPitch(CADID), punchAcrossPitch(CADID), punchRowOffset(CADID), punchGridAngle(CADID)
         case punchCenterAlong(CADID), punchCenterAcross(CADID), punchSweep(CADID), punchRotation(CADID)
         case sheetWidth, sheetRadius, sheetKFactor, sheetRun(Int), sheetBend(Int), sheetBendRadius(Int), sheetBendKFactor(Int), sheetBendAllowance(Int), sheetBendDeduction(Int)
+        case stationCoordinate(Int, Int) // One-based station, zero-based axis.
         case rotation(Int), translation(Int), pivot(Int), sketchDimension(SketchDimensionField)
     }
 

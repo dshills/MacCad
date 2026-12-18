@@ -85,6 +85,33 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
     public struct Pin: Codable, Equatable, Sendable {
         public var source: CADID
         public var u, v, offset: Double
+        public var station: Int?
+        public var translation: Point?
+
+        public init(source: CADID, station: Int, translation: Point = .zero) {
+            self.init(source:source, u:0, v:0)
+            self.station = station
+            self.translation = translation
+        }
+
+        private enum CodingKeys: CodingKey { case source, u, v, offset, station, translation }
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy:CodingKeys.self)
+            let source = try c.decode(CADID.self, forKey:.source)
+            if let number = try c.decodeIfPresent(Int.self, forKey:.station) {
+                self.init(source:source, station:number,
+                          translation:try c.decodeIfPresent(Point.self, forKey:.translation) ?? .zero)
+                guard try c.decodeIfPresent(Double.self, forKey:.u) ?? 0 == 0,
+                      try c.decodeIfPresent(Double.self, forKey:.v) ?? 0 == 0,
+                      try c.decodeIfPresent(Double.self, forKey:.offset) ?? 0 == 0 else {
+                    throw SketchError.invalid("A skeleton pin uses a station and translation only.")
+                }
+            } else {
+                guard !c.contains(.translation) else { throw SketchError.invalid("Choose a station for this translation.") }
+                try self.init(source:source, u:c.decode(Double.self, forKey:.u), v:c.decode(Double.self, forKey:.v),
+                              offset:c.decode(Double.self, forKey:.offset))
+            }
+        }
         public init(source: CADID, u: Double, v: Double, offset: Double = 0) {
             self.source = source; self.u = u; self.v = v; self.offset = offset
         }
@@ -139,7 +166,8 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
                 throw SketchError.invalid("Check the target for constraint \(label). Use a positive distance, angle between 0° and 180°, or a valid position.")
             }
             if let pin = c.pin {
-                guard c.kind == .fixed, pin.u.isFinite, pin.v.isFinite, abs(pin.offset) < 1e6 else {
+                guard c.kind == .fixed, pin.u.isFinite, pin.v.isFinite, abs(pin.offset) < 1e6,
+                      (1...64).contains(pin.station ?? 1), simd_length(pin.translation ?? .zero) < 1e6 else {
                     throw SketchError.invalid("Only fixed points accept a finite surface pin (constraint \(label)).")
                 }
             }
@@ -562,7 +590,7 @@ public enum SpatialFeature: Codable, Equatable, Sendable {
         switch self {
         case .path(let sketch):
             guard inputs == sketch.pinSources.map(FeatureInput.featureSource) else {
-                throw SketchError.invalid("3D sketch inputs must match the pinned surfaces in first-use order.")
+                throw SketchError.invalid("3D sketch inputs must match the pinned sketches or surfaces in first-use order.")
             }
             _ = try sketch.samples()
         case .surface(let design):

@@ -3016,13 +3016,27 @@ extension SpatialSketch {
     public func resolvingPins(in part: PartEvaluation, owner: CADID?) throws -> Self {
         guard var rules = constraints, rules.contains(where:{ $0.pin != nil }) else { return self }
         let root = part.package.manifest.components.first?.id
+        var masters: [CADID:[Point]] = [:]
         for i in rules.indices {
             guard let pin = rules[i].pin else { continue }
             guard rules[i].kind == .fixed, abs(pin.offset) < 100_000,
                   part.states[pin.source] == .valid, let source = part.feature(id:pin.source),
-                  (source.componentID ?? root) == (owner ?? root),
-                  case .spatial(.surface(let panel)) = source.parameters else {
-                throw SketchError.invalid("Constraint \(i+1) needs an earlier surface in this component and a finite offset.")
+                  (source.componentID ?? root) == (owner ?? root) else {
+                throw SketchError.invalid("Constraint \(i+1) needs an earlier sketch or surface in this component and a finite offset.")
+            }
+            if let number = pin.station {
+                guard case .spatial(.path(let master)) = source.parameters, number > 0, number <= master.stations.count else {
+                    throw SketchError.invalid("Skeleton pin \(i+1) needs an existing station on \(source.name).")
+                }
+                if masters[pin.source] == nil { masters[pin.source] = try master.solved() }
+                guard let point = masters[pin.source]?[number-1] else {
+                    throw SketchError.invalid("Could not resolve skeleton station \(number).")
+                }
+                rules[i].point = point + (pin.translation ?? .zero)
+                continue
+            }
+            guard case .spatial(.surface(let panel)) = source.parameters else {
+                throw SketchError.invalid("Choose an earlier surface for pin \(i+1).")
             }
             do {
                 let sample = try panel.probe(atU:pin.u,atV:pin.v)
