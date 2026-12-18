@@ -186,7 +186,7 @@ struct MacCadMCP {
     static let tools: [Tool] = [
         driveEngineeringTool, precisionTool, cutterAccessTool, compoundMotionTool,
         gearDriveTool, helpTool, examplesTool, tourTool,
-        sketch3DTool, spatialLoftTool, mechanismTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
+        sketch3DTool, spatialLoftTool, mechanismTool, flexibleTool, frameTool, linkageTool, synthesisTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry.", ["compact": boolean], readOnly: true),
         .init("maccad_new_document", "Create an untitled document. Omit template for an empty part or choose an editable File → New from Template design.",
               ["template": choice(PartTemplate.allCases.map(\.rawValue))]),
@@ -884,6 +884,10 @@ struct MacCadMCP {
             return result
         case "maccad_inspect_stl": return try await inspectSTL(args)
         case "maccad_spatial_loft": return try await spatialLoft(args, in: doc)
+        case "maccad_frame": return try await frame(args, in: doc)
+        case "maccad_flexible_components": return try await flexibleComponents(args, in: doc)
+        case "maccad_linkage": return try await linkage(args, in: doc)
+        case "maccad_synthesize_linkage": return try await synthesizeLinkage(args, in: doc)
         case "maccad_assembly_mechanism": return try await mechanism(args, in: doc)
         case "maccad_structural": return try await structural(args, in: doc, pngs: &pngs)
         case "maccad_optimize_loads": return try await optimizeLoads(args, in: doc, pngs: &pngs)

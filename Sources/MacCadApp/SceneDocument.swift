@@ -444,7 +444,13 @@ final class SceneDocument: ObservableObject {
     @Published var movieProgress: Double?
     var movieTicket: ShopDrawingExportTicket?
     var movieTask: Task<Void, Never>?
+    @Published var linkageOpen = false
+    @Published var synthesisOpen = false
+    @Published var linkageState: LinkagePlayback?
+    var linkagePose: [CADID: MotorDrive.Motion] = [:]
+    var linkageTask: Task<Void, Never>?
     @Published var mechanismOpen = false
+    @Published var flexibleOpen = false
     @Published var compoundState: CompoundControls?
     var compoundTask: Task<Void, Never>?
     var compoundPose: [CADID: MotorDrive.Motion] = [:]
@@ -1655,14 +1661,14 @@ final class SceneDocument: ObservableObject {
     var canStartFeature: Bool {
         if case .none = editingMode {
             return !isWorking && confirmation == nil && pendingImport == nil && !fileFinalizing
-                && explodedEditorID == nil && !isShowingExplodedView && compoundState == nil && !suspensionOpen && assemblyMotionEditorID == nil && motorEditorID == nil
+                && explodedEditorID == nil && !isShowingExplodedView && compoundState == nil && linkageState == nil && !suspensionOpen && assemblyMotionEditorID == nil && motorEditorID == nil
                 && modelingPlan?.isActive != true
         }
         return false
     }
     var canInspectTimelineChange: Bool { !editing && workspace == .solid && !showsStudio && !commandSearch }
     var editing: Bool { featureInsertion != nil || !canStartFeature }
-    var hasCloseableDraft: Bool { editing && compoundState == nil && (explodedEditorID != nil || !isShowingExplodedView) }
+    var hasCloseableDraft: Bool { editing && linkageState == nil && compoundState == nil && (explodedEditorID != nil || !isShowingExplodedView) }
     private var canTraverseSketchHistory: Bool {
         showsSketchCanvas && !isWorking && !fileFinalizing && !commandSearch && solveDraft == nil && !hasSketchPreviewCommand
     }
@@ -5045,6 +5051,7 @@ final class SceneDocument: ObservableObject {
     var studioBatchJob: StudioBatchJob?
 
     func cancelOperations() {
+        closeLinkage()
         closeCompound()
         designStudy?.cancel()
         studioBatchJob?.task?.cancel()
@@ -12535,6 +12542,7 @@ final class SceneDocument: ObservableObject {
         if cancelCurrentModelingPlan() { return }
         if commandSearch { commandSearch = false; return }
         if motorEditorID != nil { closeMotor(); return }
+        if linkageState != nil { closeLinkage(); return }
         if compoundState != nil { closeCompound(); return }
         if suspensionOpen { closeSuspension(); return }
         if assemblyMotionEditorID != nil { cancelAssemblyMotion(); return }
@@ -12666,6 +12674,7 @@ final class SceneDocument: ObservableObject {
 
     /// Exact candidates already contain the transforms. Never draw them twice.
     var viewportMotion: [CADID: MotorDrive.Motion] {
+        if linkageState != nil { return linkagePose }
         if compoundState != nil { return compoundPose }
         if suspensionOpen { return suspensionPose }
         if let jointPlayback { return assemblyMotionCandidate == nil ? jointPlayback.pose : [:] }

@@ -1398,6 +1398,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func editExplodedView() { current?.sceneDocument.beginExplodedView() }
     @objc private func editMotor() { current?.sceneDocument.beginMotor() }
     @objc private func exportMotionMovie() { current?.sceneDocument.chooseMovie() }
+    @objc private func frameDesigner() { current?.sceneDocument.startFrameDesigner() }
+    @objc private func flexEditor() { current?.sceneDocument.flexibleOpen = true }
+    @objc private func linkageStudy() { current?.sceneDocument.linkageOpen = true }
+    @objc private func synthesis() { current?.sceneDocument.synthesisOpen = true }
     @objc private func editMechanism() { current?.sceneDocument.mechanismOpen = true }
     @objc func rightAngleDrive() {
         showSheet("Right-Angle Drive", when: \.canStartFeature, minimum: NSSize(width: 580, height: 450),
@@ -1630,6 +1634,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(editExplodedView): return doc?.canEditExplodedView == true
         case #selector(editMotor): return doc?.canBeginMotor == true
         case #selector(exportMotionMovie): return doc?.canExportMovie == true
+        case #selector(linkageStudy): return doc?.canRunLinkage == true
+        case #selector(frameDesigner), #selector(flexEditor), #selector(synthesis): return doc?.canStartFeature == true
         case #selector(editMechanism): return doc?.canStartFeature == true && doc?.part.active.isEmpty == false
         case #selector(rightAngleDrive), #selector(driveEngineering): return doc?.canStartFeature == true
         case #selector(precisionInspection): return doc?.canStartFeature == true && doc?.part.active.isEmpty == false
@@ -1774,6 +1780,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add("Make Independent…", #selector(makeInstanceIndependent), to: modeling)
         add("Motor Drive…", #selector(editMotor), to: modeling)
         add("Assembly Constraints…", #selector(editMechanism), to: modeling)
+        add("Frame Designer…", #selector(frameDesigner), to: modeling)
+        add("Flexible Components…", #selector(flexEditor), to: modeling)
+        add("Linkage Study…", #selector(linkageStudy), to: modeling)
+        add("Synthesize Linkage…", #selector(synthesis), to: modeling)
         add("Right-Angle Drive…", #selector(rightAngleDrive), to: modeling)
         add("Drive Engineering…", #selector(driveEngineering), to: modeling)
         add("Precision Inspection…", #selector(precisionInspection), to: modeling)

@@ -25,7 +25,7 @@ extension MacCadMCP {
         let rule = modelingObject(["kind":kinds,"a":anchor,"b":anchor,"value":number],requiring:["kind","a","b"])
         let groups: Object = ["type":"array","items":group,"minItems":1,"maxItems":32]
         let rules: Object = ["type":"array","items":rule,"maxItems":128]
-        let graph = modelingObject(["groups":groups,"constraints":rules],requiring:["groups","constraints"])
+        let graph = modelingObject(["groups":groups,"constraints":rules,"study":linkageSchema],requiring:["groups","constraints"])
         let drag = modelingObject(["body":string,"point":spatialPoint,"to":spatialPoint],requiring:["body","point","to"])
         return tool("assembly_mechanism","""
             Inspect with document and revision. Supply mechanism to replace the rigid groups and their simultaneous

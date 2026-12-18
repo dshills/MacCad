@@ -610,6 +610,7 @@ struct WorkspaceView: View {
             }
             GettingStartedTutorial(document: document)
             CompoundMotionPanel(document: document)
+            LinkagePanel(document: document)
             if let insertion = document.featureInsertion {
                 insertionBar(anchor: insertion.anchor, continuingBody: insertion.continuingBody)
                 Divider()
@@ -678,9 +679,13 @@ struct WorkspaceView: View {
         .sheet(item: $document.meshInspection) { MeshReferencePanel(request: $0) }
         .sheet(item: $document.localFaceEditor) { LocalFaceEditor(document: document, item: $0) }
         .sheet(item: $document.surfaceEditor) { SurfaceEditor(document: document, item: $0) }
+        .sheet(isPresented: $document.flexibleOpen) { FlexibleEditor(document: document) }
+        .sheet(isPresented: $document.linkageOpen) { LinkageEditor(document: document) }
+        .sheet(isPresented: $document.synthesisOpen) { SynthesisEditor(document: document) }
         .sheet(isPresented: $document.mechanismOpen) { AssemblyMechanismEditor(document: document) }
         .sheet(item: $document.spatialEditor) { item in
             if case .loft(let loft) = item.value { SpatialLoftEditor(document: document, edit: item, loft: loft) }
+            else if case .member(let member) = item.value { FrameDesigner(document: document, edit: item, member: member) }
             else { SpatialEditor(document: document, edit: item) }
         }
         .sheet(item: $document.wrapEditor) { WrapEditor(document: document, item: $0) }

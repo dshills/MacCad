@@ -48,7 +48,7 @@ struct CommandSearch: View {
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges, moveBodies, addComponent, startNamedPart, moveComponent
         case thinExtrude, thinRevolve, symmetricRevolve, twoSidedRevolve, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
-        case rightAngleDrive, driveEngineering, precisionInspection, compoundMotion
+        case frameDesigner, flexibleComponents, linkageStudy, synthesis, rightAngleDrive, driveEngineering, precisionInspection, compoundMotion
         case vertexPlaneSketch, explodedView, assemblyMotion, mechanism, suspension, structural, loadOptimization, moveJoint, screwDrive, motorDrive, playDrive, playExplosion, exportAnimation
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, zebraStripes, draftAnalysis, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
@@ -172,6 +172,12 @@ struct CommandSearch: View {
                 guard !$0.part.bodies.isEmpty else { return "Create or import a solid first" }
                 return $0.viewportSection != nil || $0.blueprintSplit != nil ? "Close Section and Blueprint" : nil
             }) { $0.beginMotor() }
+            case .frameDesigner: Spec("Frame Designer", "skeleton truss miter beam member cut list") { $0.startFrameDesigner() }
+            case .flexibleComponents: Spec("Flexible Components", "spring belt pulley cable membrane linen") { $0.flexibleOpen = true }
+            case .linkageStudy: Spec("Linkage Study", "leonardo crank torque reactions dynamics sweep", {
+                $0.canRunLinkage ? nil : "Define assembly constraints and close other edits"
+            }) { $0.linkageOpen = true }
+            case .synthesis: Spec("Synthesize Linkage", "inverse rocker stroke design crank") { $0.synthesisOpen = true }
             case .mechanism: Spec("Assembly Constraints", "closed loop linkage solver degree freedom spherical universal", {
                 $0.part.active.isEmpty ? "Create or import a body" : nil
             }) { $0.mechanismOpen = true }
@@ -369,6 +375,10 @@ struct CommandSearch: View {
             case .imageExport: "photo"
             case .saveOrExport: "square.and.arrow.up"
             case .moveJoint: "hand.draw"
+            case .frameDesigner: "square.split.diagonal.2x2"
+            case .flexibleComponents: "waveform.path"
+            case .linkageStudy: "waveform.path.ecg"
+            case .synthesis: "compass.drawing"
             case .mechanism: "point.3.connected.trianglepath.dotted"
             case .rightAngleDrive: "gearshape.2"
             case .driveEngineering: "chart.xyaxis.line"
@@ -450,7 +460,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measureSketchPointDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .playDrive, .playExplosion, .explodedView,
-                       .rightAngleDrive, .driveEngineering, .precisionInspection, .compoundMotion,
+                       .frameDesigner, .flexibleComponents, .linkageStudy, .synthesis, .rightAngleDrive, .driveEngineering, .precisionInspection, .compoundMotion,
                        .assemblyMotion, .mechanism, .suspension, .structural, .loadOptimization, .moveJoint, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
                        .savedViews, .studio, .zebraStripes, .draftAnalysis, .blueprint, .section, .focusMode,
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
