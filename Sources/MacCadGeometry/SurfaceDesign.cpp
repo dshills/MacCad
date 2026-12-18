@@ -3,6 +3,9 @@
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepLib.hxx>
+#include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
+#include <BRepCheck_Analyzer.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Solid.hxx>
@@ -184,15 +187,69 @@ TopoDS_Face region(const MCGTrimmedNurbs &spec, int *index = nullptr) {
 }
 }
 
+MCGStatus mcg_sew_faces(const MCGShape *const *faces, size_t count, const char *seed, MCGShape **result) {
+    if (!result || !seed || !*seed || !faces || count < 2 || count > 128) {
+        return status(MCG_INVALID_INPUT, "Select 2–128 distinct surface bodies.");
+    }
+    *result = nullptr;
+    return guarded([&] {
+        BRepBuilderAPI_Sewing sew(1e-6);
+        for (size_t i=0;i<count;++i) {
+            if (!faces[i] || faces[i]->solid.IsNull() || faces[i]->solid.ShapeType() != TopAbs_FACE)
+                return status(MCG_INVALID_INPUT,"Sew accepts only zero-thickness NURBS sheets.");
+            // Sewing may update edge tolerances. Keep the source faces immutable.
+            sew.Add(BRepBuilderAPI_Copy(faces[i]->solid,true,false).Shape());
+        }
+        sew.Perform();
+        const auto &shell=sew.SewedShape();
+        if (shell.IsNull() || shell.ShapeType()!=TopAbs_SHELL || sew.NbFreeEdges() ||
+            sew.NbMultipleEdges() || sew.NbDeletedFaces() ||
+            mapShapes(shell,TopAbs_FACE).Extent()!=static_cast<int>(count)) {
+            return status(MCG_INVALID_SHAPE, ("Sew requires one closed shell. Free edges: " +
+                std::to_string(sew.NbFreeEdges()) + ", non-manifold edges: " + std::to_string(sew.NbMultipleEdges()) + ".").c_str());
+        }
+        auto solid = BRepBuilderAPI_MakeSolid(TopoDS::Shell(shell)).Solid();
+        if (!BRepLib::OrientClosedSolid(solid) || !BRepAlgoAPI_Check(solid,false,true).IsValid()) {
+            return status(MCG_INVALID_SHAPE,"The sewn shell folds through itself.");
+        }
+        MCGProperties props{};
+        const auto checked = properties(solid,props);
+        if (checked.code != MCG_OK) return checked;
+        auto shape = std::make_unique<MCGShape>();
+        shape->solid = solid;
+        shape->remember(props);
+        auto key = std::string("sewn/") + seed;
+        tagImportedShape(*shape,reinterpret_cast<const uint8_t *>(key.data()),key.size());
+        *result = shape.release();
+        return status();
+    });
+}
+
 MCGStatus mcg_nurbs_solid(MCGTrimmedNurbs cage, double distance, const char *seed, MCGShape **result) {
-    if (!result || !seed || !*seed || !(distance >= 0.05 && distance <= 10000)) {
+    if (!result || !seed || !*seed || !(distance == 0 || (distance >= 0.05 && distance <= 10000))) {
         return status(MCG_INVALID_INPUT,"Choose a normal depth of 0.05 to 10,000 mm.");
     }
     *result = nullptr;
     return guarded([&] {
         BRepOffsetAPI_MakeThickSolid offset;
         int selected = 0;
-        offset.MakeThickSolidBySimple(region(cage, &selected), -distance);
+        auto face=region(cage,&selected);
+        if (distance == 0) {
+            Bnd_Box bounds;
+            BRepBndLib::AddOptimal(face, bounds, false, false);
+            if (!BRepCheck_Analyzer(face).IsValid() || bounds.IsVoid() || bounds.IsOpen() ||
+                !inEnvelope(toPoint(bounds.CornerMin())) || !inEnvelope(toPoint(bounds.CornerMax()))) {
+                return status(MCG_INVALID_SHAPE,"Surface sheet is invalid or outside the modeling envelope.");
+            }
+            auto shape = std::make_unique<MCGShape>();
+            shape->solid = face;
+            shape->remember({0,0,toPoint(bounds.CornerMin()),toPoint(bounds.CornerMax())});
+            auto key = std::string("sheet/") + seed + "/" + std::to_string(selected);
+            tagImportedShape(*shape,reinterpret_cast<const uint8_t *>(key.data()),key.size());
+            *result = shape.release();
+            return status();
+        }
+        offset.MakeThickSolidBySimple(face, -distance);
         if (!offset.IsDone() || offset.Shape().IsNull()) {
             return status(MCG_INVALID_SHAPE,"Cannot offset the NURBS face. Reduce the depth or soften the bend.");
         }

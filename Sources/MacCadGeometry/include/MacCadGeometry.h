@@ -441,6 +441,8 @@ typedef struct {
     const MCGNurbs *cutter;
     double keepU, keepV;
 } MCGTrimmedNurbs;
+#include "Sculpt.h"
+MCGStatus mcg_sew_faces(const MCGShape *const *faces, size_t count, const char *seed, MCGShape **result);
 MCGStatus mcg_nurbs_solid(MCGTrimmedNurbs cage, double distance, const char *seed, MCGShape **result);
 MCGStatus mcg_nurbs_sample(MCGNurbs cage, const double *uv, size_t count, MCGDifferential *samples);
 MCGStatus mcg_nurbs_project(MCGTrimmedNurbs cage, const MCGPoint *points, size_t count, double *uv);

@@ -3900,6 +3900,17 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func sewSheets(_ sheets: [Solid], id: CADID) async throws -> Solid {
+        try await runSolid { result in
+            withExtendedLifetime(sheets) {
+                let pointers: [OpaquePointer?] = sheets.map(\.pointer)
+                return pointers.withUnsafeBufferPointer {
+                    mcg_sew_faces($0.baseAddress, $0.count, id.description, result)
+                }
+            }
+        }
+    }
+
     func runSolid(_ make: @escaping SolidBuilder) async throws -> Solid {
         try await run { try self.makeSolid(make) }
     }

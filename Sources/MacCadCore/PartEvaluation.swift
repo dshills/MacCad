@@ -1890,7 +1890,7 @@ public struct PartEvaluator: Sendable {
             let paths = try loftPaths(for: feature, in: result)
             try await publishGeneratedBody(geometry.spatialLoft(design, paths:paths, id:feature.id), feature, index, &result)
         case .spatial(.surface(let design)):
-            try await publishGeneratedBody(geometry.surfaceDesign(design, id: feature.id), feature, index, &result)
+            try await evaluateSurface(design, feature, index, &result)
         case .helicalCoil(let parameters):
             try await publishGeneratedBody(geometry.helicalCoil(parameters, id: feature.id), feature, index, &result)
         case .leadScrew(let parameters):
@@ -2765,6 +2765,36 @@ public struct PartEvaluator: Sendable {
             for item in solids { added.append((item.profileKey, try await geometry.scene(for: item.solid), item.sweepCaps)) }
             try publishBodies(added, for: feature, at: index, result: &result)
         }
+    }
+
+    private func evaluateSurface(_ design: SurfaceDesign, _ feature: Feature, _ index: Int,
+                                 _ result: inout PartEvaluation) async throws {
+        let root = result.package.manifest.components.first?.id
+        func source(_ id: CADID) throws -> SurfaceDesign {
+            guard result.states[id] == .valid, let upstream=result.feature(id:id),
+                  (upstream.componentID ?? root) == (feature.componentID ?? root),
+                  case .spatial(.surface(let panel)) = upstream.parameters, panel.sew == nil else {
+                throw SketchError.invalid("Restore the upstream surface in this component.")
+            }
+            return panel
+        }
+        if let ids=design.sew {
+            let sheets = try ids.map { id -> Solid in
+                guard try source(id).depth == 0,
+                      let sheet=result.versions.first(where:{$0.key.featureId == id})?.value else {
+                    throw SketchError.invalid("Restore the zero-thickness source sheet.")
+                }
+                return sheet.scene.solid
+            }
+            try await publishGeneratedBody(geometry.sewSheets(sheets,id:feature.id),feature,index,&result,name:"Sewn solid")
+            return
+        }
+        let resolved = try design.resolvingSurfaces(source)
+        if resolved != design {
+            result.package.manifest.features[index].parameters = .spatial(.surface(resolved))
+        }
+        try await publishGeneratedBody(geometry.surfaceDesign(resolved, id: feature.id), feature, index, &result,
+                                       name: resolved.depth == 0 ? "Surface sheet" : nil)
     }
 
     private func publishGeneratedBody(_ solid: Solid, _ feature: Feature, _ index: Int,

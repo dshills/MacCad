@@ -54,6 +54,9 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
         public var trimU, trimV, keepUV: SIMD2<Double>
     }
     public var region: Region?
+    public var match: RimMatch?
+    public var trimSource: CADID?
+    public var sew: [CADID]?
     /// Row-major patch order, U first. Default to legacy single-row panels.
     public var rows: Int
     public var columns: Int { cage != nil ? 1 : (rows > 0 ? patches.count / rows : 0) }
@@ -85,7 +88,7 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
         self.trimV = trimV
     }
 
-    private enum CodingKeys: CodingKey { case origin, axisU, axisV, width, height, depth, patches, continuity, trimU, trimV, rows, seamsU, seamsV, endDepths, wing, cage, region }
+    private enum CodingKeys: CodingKey { case origin, axisU, axisV, width, height, depth, patches, continuity, trimU, trimV, rows, seamsU, seamsV, endDepths, wing, cage, region, match, trimSource, sew }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -106,11 +109,24 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
                   endDepths: try c.decodeIfPresent(SIMD3<Double>.self, forKey: .endDepths),
                   wing: try c.decodeIfPresent(Wing.self, forKey:.wing))
         self.cage=cage
+        match = try c.decodeIfPresent(RimMatch.self,forKey:.match)
+        trimSource = try c.decodeIfPresent(CADID.self,forKey:.trimSource)
+        sew = try c.decodeIfPresent([CADID].self,forKey:.sew)
         region = try c.decodeIfPresent(Region.self, forKey: .region)
         try validate()
     }
 
     public func validate() throws {
+        if let sew {
+            guard (2...128).contains(sew.count), Set(sew).count == sew.count,
+                  match == nil, trimSource == nil, depth == 0, cage != nil else {
+                throw SketchError.invalid("Choose 2–128 distinct sheet features to sew.")
+            }
+        }
+        guard (match == nil || cage != nil), (trimSource == nil || region != nil),
+              Set(surfaceSources).count == surfaceSources.count else {
+            throw SketchError.invalid("Use a NURBS cage and distinct upstream match and trim features.")
+        }
         if let region {
             try region.cutter.validate()
             let seed = region.keepUV
@@ -123,7 +139,7 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
             try cage.validate()
             guard rows == 1, patches.isEmpty, origin == .zero, axisU == [1,0,0], axisV == [0,1,0],
                   width == 120, height == 80, wing == nil, endDepths == nil, seamsU == nil, seamsV == nil,
-                  (0.05...10000).contains(depth),
+                  (depth == 0 || (0.05...10000).contains(depth)),
                   [trimU,trimV].allSatisfy({$0.x >= 0 && $0.y <= 1 && $0.y-$0.x >= 0.0001}) else {
                 throw SketchError.invalid("Use component XYZ poles, a single normal depth and ascending U,V trims inside 0–1. Omit Bézier patch settings.")
             }
@@ -508,7 +524,8 @@ extension GeometryService {
 
     func surfaceBuilder(_ p: SurfaceDesign, id: CADID) throws -> SolidBuilder {
         try p.validate()
-        try p.checkNormalDepth()
+        guard p.sew == nil else { throw SketchError.invalid("Sew requires the source sheets.") }
+        if p.depth != 0 { try p.checkNormalDepth() }
         return { result in
             if let cage=p.cage {
                 return cage.boundedFace(p) { mcg_nurbs_solid($0,p.depth,id.description,result) }
