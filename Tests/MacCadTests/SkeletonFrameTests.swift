@@ -30,3 +30,60 @@ final class SkeletonFrameTests: XCTestCase {
         XCTAssertEqual(try firstBody(in:history).scene.properties.volume,100 * .pi,accuracy:1e-5)
     }
 }
+
+extension SkeletonFrameTests {
+    @MainActor func testFrameMitersStockLengthsAndKernelVolumes() async throws {
+        let points:[SIMD3<Double>] = [[0,0,0],[90,0,0],[90,60,0],[0,60,0]]
+        let path = SpatialSketch(points.map { .init($0) },smooth:false,closed:true)
+        var rail = FrameMember(from:1,to:2,width:10,height:20,wall:2)
+        rail.startMiter = 4; rail.endMiter = 3
+        let cut = try rail.cut(on:points)
+        XCTAssertEqual(cut.blankMM,100,accuracy:1e-7)
+        XCTAssertEqual(cut.start.angleDegrees,45,accuracy:1e-7)
+        let history = PartHistory(evaluator:PartEvaluator(geometry:geometry))
+        let root = try await add(.spatial(.path(path)),inputs:[],to:history)
+        let (body,_) = try await addBody(.spatial(.member(rail)),inputs:[.featureSource(root.id)],to:history)
+        XCTAssertEqual(body.scene.properties.volume,90*(200-96),accuracy:0.001)
+        var post = FrameMember(from:2,to:3,profile:.circle,width:4)
+        post.startButt = 1; post.startStock = 10
+        post.endGap = 3
+        XCTAssertEqual(try post.cut(on:points).lengthMM,52,accuracy:1e-7)
+        post.startStock = 114 // 60 minus a half thickness of 57 and a 3 mm end gap.
+        XCTAssertThrowsError(try post.cut(on:points))
+        post.startStock = nil
+        XCTAssertThrowsError(try post.cut(on:points))
+        rail.startMiter = 2
+        XCTAssertThrowsError(try rail.cut(on:points))
+    }
+
+    @MainActor func testFrameBatchPreviewRebuildAndAtomicUndo() async throws {
+        let document = try makeDocument()
+        defer { document.cancelOperations() }
+        var path = SpatialSketch([.init(.zero),.init([100,0,0]),.init([100,50,0])],smooth:false)
+        let root = SpatialEdit(.path(path))
+        _ = try await root.apply(document,revision:0,preview:false)
+        let revision = document.part.package.manifest.revision
+        var a = FrameMember(from:1,to:2,width:8)
+        a.endMiter = 3
+        var b = FrameMember(from:2,to:3,width:8)
+        b.startMiter = 1
+        let ops = [FrameOperation(member:a,name:"=SUM(B2)"),FrameOperation(member:b)]
+        let preview = try await FrameOperation.apply(ops,source:root.id,in:document,revision:revision,preview:true)
+        XCTAssertEqual(preview.count,2)
+        XCTAssertTrue(FramePiece.csv(preview).contains("'=SUM(B2)"))
+        XCTAssertTrue(document.part.bodies.isEmpty)
+        let rows = try await FrameOperation.apply(ops,source:root.id,in:document,revision:revision,preview:false)
+        XCTAssertEqual(document.part.package.manifest.revision,revision+1)
+        XCTAssertEqual(rows.map(\.cut),preview.map(\.cut))
+        path.stations[1].point.x = 140; path.stations[2].point.x = 140
+        let edit = SpatialEdit(.path(path),editing:root.id)
+        let rebuilt = try await edit.apply(document,revision:revision+1,preview:false)
+        let changed = try FramePiece.list(rebuilt)
+        XCTAssertEqual(changed.map(\.bodyID),rows.map(\.bodyID))
+        XCTAssertEqual(changed[0].cut.blankMM,144,accuracy:1e-7)
+        document.undo()
+        XCTAssertEqual(try FramePiece.list(document.part).map(\.cut),rows.map(\.cut))
+        document.undo()
+        XCTAssertTrue(document.part.bodies.isEmpty)
+    }
+}

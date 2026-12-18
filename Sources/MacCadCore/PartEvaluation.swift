@@ -1283,6 +1283,8 @@ public struct PartEvaluator: Sendable {
                     if !pendingSurfaces.isDisjoint(with: path.pinSources) { flush() }
                     earlierPaths.insert(source.id)
                     order.append(i)
+                case .spatial(.member) where source.inputs.count == 1 && source.inputs[0].producer.map(earlierPaths.contains) == true:
+                    bodies.append(i)
                 case .spatial(.loft) where !source.inputs.isEmpty && source.inputs.allSatisfy({
                     guard case .featureSource(let id) = $0 else { return false }
                     return earlierPaths.contains(id)
@@ -1340,6 +1342,10 @@ public struct PartEvaluator: Sendable {
             return geometry.gearJob(p, id: feature.id)
         case .revolve(let p):
             return try await revolveProfileJob(for: feature, parameters: p, in: result).job
+        case .spatial(.member(let member)):
+            guard let key = feature.parameters.generatedBodyKey(for:feature.id),
+                  let master = try loftPaths(for:feature,in:result).first else { return nil }
+            return try geometry.frameJob(member,on:master,id:feature.id,key:key)
         case .spatial(.loft(let design)):
             guard let key = feature.parameters.generatedBodyKey(for: feature.id) else { return nil }
             let paths = try loftPaths(for: feature, in: result)
@@ -1457,7 +1463,9 @@ public struct PartEvaluator: Sendable {
                     reused.insert(feature.id); continue
                 }
                 if let built = prepared.removeValue(forKey: index) {
-                    let name = feature.parameters.generatedBodyKey(for: feature.id) == nil ? nil : feature.parameters.title
+                    let name: String?
+                    if case .spatial(.member) = feature.parameters { name = feature.name }
+                    else { name = feature.parameters.generatedBodyKey(for: feature.id) == nil ? nil : feature.parameters.title }
                     try publishBodies(built.get(), initialName: name, for: feature, at: index, result: &result)
                 } else {
                     try await evaluate(feature, index: index, result: &result, decodedImports: decodedImports, importedScenes: &importedScenes)
@@ -1866,6 +1874,12 @@ public struct PartEvaluator: Sendable {
             if driven != sketch {
                 result.package.manifest.features[index].parameters = .spatial(.path(driven))
             }
+        case .spatial(.member(let member)):
+            guard let master = try loftPaths(for: feature, in: result).first else {
+                throw SketchError.invalid("The frame member needs a master sketch.")
+            }
+            try await publishGeneratedBody(geometry.frameMember(member,on:master,id:feature.id),
+                                           feature,index,&result,name:feature.name)
         case .spatial(.loft(let design)):
             let paths = try loftPaths(for: feature, in: result)
             try await publishGeneratedBody(geometry.spatialLoft(design, paths:paths, id:feature.id), feature, index, &result)

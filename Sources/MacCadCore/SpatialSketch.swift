@@ -570,9 +570,11 @@ public enum SpatialFeature: Codable, Equatable, Sendable {
     case path(SpatialSketch)
     case surface(SurfaceDesign)
     case loft(SpatialLoft)
+    case member(FrameMember)
 
     public var title: String {
         switch self {
+        case .member: "Frame Member"
         case .path: "3D Sketch"
         case .surface: "Surface"
         case .loft(let design): design.profile == .sections ? "Spatial Loft" : "Spatial Sweep"
@@ -596,6 +598,11 @@ public enum SpatialFeature: Codable, Equatable, Sendable {
         case .surface(let design):
             guard inputs.isEmpty else { throw SketchError.invalid("Unexpected spatial input.") }
             try design.validate()
+        case .member(let m):
+            guard inputs.count == 1, case .featureSource = inputs[0] else {
+                throw SketchError.invalid("A frame member needs one master 3D sketch.")
+            }
+            try m.validate()
         case .loft: break
         }
     }

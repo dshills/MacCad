@@ -55,6 +55,9 @@ struct SpatialEdit: Identifiable {
         }
         let used = manifest.features.contains { f in
             guard f.inputs.contains(.featureSource(id)) else { return false }
+            if case .spatial(.member(let m)) = f.parameters {
+                return m.references.contains { $0 >= firstChanged }
+            }
             if case .spatial(.path(let p)) = f.parameters {
                 return p.constraints?.contains { $0.pin?.source == id && ($0.pin?.station ?? 0) >= firstChanged } == true
             }
@@ -292,6 +295,13 @@ private extension SpatialSketch.Constraint.Kind {
     }
 }
 
+private extension SpatialSketch.Constraint {
+    var displayName:String {
+        if pin?.station != nil { return "Skeleton pin" }
+        return pin == nil ? kind.title : "Surface pin"
+    }
+}
+
 private struct SpatialRules: View {
     typealias Rule = SpatialSketch.Constraint
     typealias Kind = Rule.Kind
@@ -348,7 +358,7 @@ private struct SpatialRules: View {
                     } label: {
                         HStack(spacing:6) {
                             Text("#\(i+1)").monospacedDigit().foregroundStyle(.secondary)
-                            Text(rule.pin != nil ? "Surface pin" : rule.kind.title)
+                            Text(rule.displayName)
                             Spacer()
                             Text(rule.stations.map(String.init).joined(separator:" · ")).font(.caption.monospacedDigit())
                             if solution?.redundant.contains(i+1) == true {
@@ -547,12 +557,14 @@ struct SpatialEditor: View {
     }
 
     var body: some View {
-        let check = Result { try resolved().solve() }
+        let geometry = Result { try resolved() }
+        let check = Result { try geometry.get().solve() }
         let solution = try? check.get()
         return VStack(alignment:.leading,spacing:16) {
             Label("3D Sketch", systemImage:"point.3.connected.trianglepath.dotted").font(.title2.bold())
             HStack(alignment:.top,spacing:18) {
-                SpatialCanvas(sketch:$draft,index:$index,error:$error,solution:solution,rule:selection)
+                SpatialCanvas(sketch:$draft,index:$index,error:$error,solution:solution,rule:selection,
+                              resolved:(try? geometry.get()) ?? draft)
                     .frame(minWidth:425,minHeight:360)
                 VStack(alignment:.leading) {
                     Picker("Edit",selection:$constraints) {
@@ -620,11 +632,11 @@ struct SpatialEditor: View {
                     vector(Binding(get:{draft.stations[index].tangent ?? .zero},set:{draft.stations[index].tangent=$0}))
                 }
             }
-            if let p = try? draft.solved()[index] {
+            if let p = try? resolved().solved()[index] {
                 Text(String(format:"Solved   %.2f   %.2f   %.2f",p.x,p.y,p.z)).font(.caption.monospacedDigit())
             }
             if !draft.smooth { schedule }
-            if (try? draft.solved()) != nil, case .failure(let issue) = Result(catching:{ try draft.samples() }) {
+            if (try? resolved().solved()) != nil, case .failure(let issue) = Result(catching:{ try resolved().samples() }) {
                 Text(issue.localizedDescription).font(.callout).foregroundStyle(.orange)
             }
         }.textFieldStyle(.roundedBorder)
@@ -633,7 +645,7 @@ struct SpatialEditor: View {
 
     private func changeStation(inserting: Bool) {
         do {
-            let points = (try? draft.solved()) ?? draft.stations.map(\.point)
+            let points = (try? resolved().solved()) ?? draft.stations.map(\.point)
             let p = points[index]
             let next = index+1 < points.count ? points[index+1] : p + [20,20,0]
             let n = index + (inserting ? 2 : 1)
@@ -688,7 +700,7 @@ struct SpatialEditor: View {
     private func place(_ kind: SpatialSketch.Link.Kind?) {
         guard index > 0 else { return }
         var s = draft.stations[index]
-        let points = (try? draft.solved()) ?? draft.stations.map(\.point)
+        let points = (try? resolved().solved()) ?? draft.stations.map(\.point)
         s.point = points[index]
         s.relation = nil; s.reference = nil; s.length = nil; s.equalLength = nil; s.angleDegrees = nil
         switch kind {
@@ -748,7 +760,7 @@ struct SpatialEditor: View {
             if !linked {
                 HStack {
                     Toggle("Length",isOn:Binding(get:{draft.stations[index].length != nil},set:{ on in
-                        let p = (try? draft.solved()) ?? draft.stations.map(\.point)
+                        let p = (try? resolved().solved()) ?? draft.stations.map(\.point)
                         guard index > 0 else { return }
                         draft.stations[index].length = on ? simd_distance(p[index], p[index-1]) : nil
                     }))
@@ -771,7 +783,7 @@ struct SpatialEditor: View {
         }
         if let radius = draft.stations[index].bendRadius {
             Button("Use radius on all turns") {
-                guard let p = try? draft.solved() else { return }
+                guard let p = try? resolved().solved() else { return }
                 for i in p.indices where draft.closed || (i > 0 && i+1 < p.count) {
                     let a = p[i]-p[(i+p.count-1)%p.count], b = p[(i+1)%p.count]-p[i]
                     if simd_length(simd_cross(simd_normalize(a),simd_normalize(b))) > 1e-6 {
@@ -783,7 +795,7 @@ struct SpatialEditor: View {
     }
 
     @ViewBuilder private var schedule: some View {
-        if let route = try? draft.schedule() {
+        if let route = try? resolved().schedule() {
             Divider()
             Text(String(format:"Centerline   %.3f mm",route.lengthMM)).font(.headline.monospacedDigit())
             if let layout = route.layout, !layout.rows.isEmpty {
@@ -879,6 +891,7 @@ private struct SpatialCanvas: View {
     @Binding var error: String
     let solution: SpatialSketch.Solution?
     let rule: SpatialSketch.Constraint?
+    let resolved: SpatialSketch
     @State private var yaw = 0.57
     @State private var pitch = 0.49
     @State private var orbit: SIMD2<Double>?
@@ -921,7 +934,7 @@ private struct SpatialCanvas: View {
     }
     var body: some View {
         let points = solution?.points ?? sketch.stations.map(\.point)
-        let path = (try? sketch.samples(subdivisions:32)) ?? points
+        let path = (try? resolved.samples(subdivisions:32)) ?? points
         // Include sharp construction intersections even when generous bend
         // radii move the actual path far inside those corners.
         let extent = path + points
@@ -963,7 +976,7 @@ private struct SpatialCanvas: View {
                         }
                     }
                     line(path,.cyan,2.5)
-                    if let bend = (try? sketch.schedule())?.legs.first(where:{ $0.toStation == index+1 })?.bend {
+                    if let bend = (try? resolved.schedule())?.legs.first(where:{ $0.toStation == index+1 })?.bend {
                         line([bend.start,bend.center,bend.end],.orange.opacity(0.85),1.5)
                         ctx.draw(Text(String(format:"R %.2f",bend.radiusMM)).font(.caption.bold()).foregroundColor(.orange),
                                  at:xy(bend.center),anchor:.topLeading)
@@ -979,7 +992,7 @@ private struct SpatialCanvas: View {
                             ctx.stroke(guide,with:.color(.mint),style:StrokeStyle(lineWidth:2,dash:[5,3]))
                         }
                         let value = rule.value.map { String(format:"  %.2f%@",$0,rule.kind == .angle ? "°" : " mm") } ?? ""
-                        let name = rule.pin == nil ? rule.kind.title : "Surface pin"
+                        let name = rule.displayName
                         let caption = Text(name+value).font(.caption.bold()).foregroundColor(.mint)
                         ctx.draw(caption,at:CGPoint(x:w/2,y:52))
                     }
@@ -1011,7 +1024,7 @@ private struct SpatialCanvas: View {
                         }
                         if sketch.constraints?.isEmpty == false {
                             do {
-                                var moved = sketch
+                                var moved = resolved
                                 try moved.drag(station:index+1,to:point)
                                 sketch = moved
                                 error = ""

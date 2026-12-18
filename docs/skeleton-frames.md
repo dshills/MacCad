@@ -1,0 +1,91 @@
+# Skeletons and structural frames
+
+[MacCad README](../README.md) · [3D sketches](sketching.md#draw-a-3d-sketch) · [Spatial sweeps](solid-modeling.md#sweep-a-profile-along-a-3d-sketch) · [MCP exercise](#replay-through-mcp)
+
+Make a hollow rectangular frame that grows with one dimension. A master 3D sketch locates its corners. The four rails and a separate pinned route follow the same sketch, so you can change their span together. Use a copy for experiments.
+
+## Stretch Leonardo’s wings
+
+On a copy of **Leonardo**, use **Model → Parameters…** to change `wing_span` from **1360 to 1440 mm**. In the authored pose each tip moves 40 mm outward while the shoulder and wrist stations stay in place. Open **Model → Frame Designer…**, choose either wing skeleton and inspect the spar and rib lengths. Select **Copy CSV** to compare the blanks before and after the edit.
+
+## Drive several parts from one sketch
+
+1. In **Model → Parameters…**, add a length named `span` with value **90 mm**.
+2. Choose **Model → 3D Sketch…**. Turn **Smooth** off, enable **Close loop** and enter the four XYZ positions below. The sketch closes automatically.
+3. At stations 2 and 3, expand **Driving expressions** and enter `span` in **X**. Check **Solved**, then apply.
+
+| Station | X (mm) | Y (mm) | Z (mm) |
+| --- | ---: | ---: | ---: |
+| 1 | 0 | 0 | 0 |
+| 2 | 90 | 0 | 0 |
+| 3 | 90 | 60 | 0 |
+| 4 | 0 | 60 | 0 |
+
+Expressions set the position of a free station or the offset of a linked station. Geometric relations and constraints then determine the solved position. To place an intermediate rib, use a **Between** construction at fraction **0.5** of a pair of earlier stations. To keep both sides symmetric, use a mirror construction. Clear an expression to return to the coordinate field.
+
+To make an independent route that follows this master, start another 3D sketch in the same component. Give it two stations. Select station 1, open **Constraints**, add **Fix position** and choose the earlier 3D sketch under **Target**. Set **Master station** to 1 and set the Z offset to **10 mm**. Repeat for station 2 with master station 2. Sweep a **4 mm** circle along this route. Both ends now track the master.
+
+Keep the station numbers stable. To extend the master, append after the last station. MacCad prevents inserts or deletions that would redirect an existing frame, pin or coordinate expression to a different station.
+
+## Make and resize the frame
+
+1. Choose **Model → Frame Designer…**. Choose the original four-station loop in **Skeleton**. The diagram shows proposed spans in orange and existing members in cyan.
+2. Choose **Rectangle**. Set **Width** to 10, **Height** to 20 and **Wall** to 2 mm. Enable **Miter every segment**. The preview should show **4 proposed · 340 mm stock**. Choose **Create Frame**. Each member becomes an editable solid.
+3. Reopen **Frame Designer**. Select an existing row to adjust its stock or joint. **New** starts another member. Choose **Copy CSV** for the selected skeleton's cut list.
+4. Set `span` to **120 mm** in Parameters and recheck the frame. The two long blanks increase from 100 to **130 mm** each. The two short blanks stay at **70 mm**. Total stock becomes **400 mm**. The pinned route now ends at **[120, 0, 10] mm**.
+
+### Choose a joint
+
+For individual members choose **From** and **To** stations. These can be nonconsecutive, for example a diagonal from 1 to 3. The member runs straight between solved stations even on a smooth route. Use a sweep for a curved part.
+
+| End treatment | How to specify it |
+| --- | --- |
+| Square | Cut perpendicular to the member. A positive gap shortens that end along the member axis. |
+| Miter | Select the station across the joint on the neighboring member. For 1 → 2 → 3, give the first member end station 3 and the second member start station 1. Their common cut plane bisects the corner. |
+| Butt | Select a second station on the through member. Enter its full thickness in the joint plane. The cut follows the near side of the through member. Update the thickness if that stock changes. |
+
+Use **Round** for rods or tubing. Set wall to zero for solid stock. Rectangular height initially follows projected Z, or X on a vertical member. Roll rotates the profile about its axis. Match the rolls at nonplanar corners and inspect the fit. Miter planes alone do not ensure matching faces when profiles or rolls differ. Butt cuts use a flat contact plane. They do not cut a curved saddle.
+
+The cut list reports one row per enabled member before any later machining. **Center** measures between the two cut-plane intersections along the axis. **Blank** includes enough length for both long points. Angles are measured from a square cut, so a right-angle miter reads 45°. The CSV includes inward plane normals in component coordinates. Add saw kerf and any shop allowances separately.
+
+## Replay through MCP
+
+Use the full catalog or `--mcp-tools spatial,studies`. Supply the open document ID and latest revision on each modeling call. Create the `span` length with `maccad_edit_parameter` and apply the ready plan. Send this to `maccad_sketch_3d`.
+
+```json
+{
+  "smooth": false, "closed": true,
+  "stations": [
+    {"point":[0,0,0]}, {"point":[90,0,0]},
+    {"point":[90,60,0]}, {"point":[0,60,0]}
+  ],
+  "coordinates": [
+    {"station":2,"axis":"x","formula":"span"},
+    {"station":3,"axis":"x","formula":"span"}
+  ]
+}
+```
+
+Use the returned `featureID` for `MASTER`. Send these fields to `maccad_frame` with `preview:true` first, then repeat without preview.
+
+```json
+{
+  "source":"MASTER",
+  "members":[
+    {"from":1,"to":2,"profile":"rectangle","width":10,"height":20,"wall":2,"startMiter":4,"endMiter":3},
+    {"from":2,"to":3,"profile":"rectangle","width":10,"height":20,"wall":2,"startMiter":1,"endMiter":4},
+    {"from":3,"to":4,"profile":"rectangle","width":10,"height":20,"wall":2,"startMiter":2,"endMiter":1},
+    {"from":4,"to":1,"profile":"rectangle","width":10,"height":20,"wall":2,"startMiter":3,"endMiter":2}
+  ]
+}
+```
+
+Pass a member's `featureID` with its complete revised definition to replace it. Use `startButt` and `startStock` or `endButt` and `endStock` for a butt trim. Optional `startGap`, `endGap` and `rollDegrees` adjust placement. Omit `members` to read the cut list, including `cutListCSV`, `totalBlankMM` and per-piece body IDs. Omit `source` as well to include every frame.
+
+For a separate route in `maccad_sketch_3d`, use a constraint like `{"kind":"fixed","stations":[1],"pin":{"source":"MASTER","station":1,"translation":[0,0,10]}}`. Omit `coordinates` on edit to keep current expressions, or pass an empty array to remove them.
+
+The [native workflow check](../Scripts/verify-frames.py) creates a disposable document, verifies the cut list and pinned route, edits one member and the parameter, then checks body identities after save and reopen.
+
+```sh
+python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-frames.py /Applications/MacCad.app/Contents/MacOS/MacCad
+```

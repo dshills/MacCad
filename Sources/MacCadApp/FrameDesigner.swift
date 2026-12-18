@@ -1,0 +1,416 @@
+import AppKit
+import MacCadCore
+import MacCadSketch
+import SwiftUI
+import simd
+
+struct FramePiece: Codable, Identifiable {
+    let featureID, bodyID, source: CADID
+    let name: String
+    let member: FrameMember
+    let cut: FrameMember.Cut
+    var id: CADID { featureID }
+
+    static func list(_ part:PartEvaluation, source:CADID? = nil) throws -> [Self] {
+        var stations: [CADID:[SIMD3<Double>]] = [:]
+        var rows: [Self] = []
+        var paths: [CADID:SpatialSketch] = [:]
+        for feature in part.package.manifest.features {
+            if case .spatial(.path(let path)) = feature.parameters { paths[feature.id] = path }
+            guard case .spatial(.member(let member)) = feature.parameters, feature.enabled,
+                  let id = feature.inputs.first?.producer, source == nil || source == id else { continue }
+            guard part.states[feature.id] == .valid, let body = feature.outputs.first?.bodyId,
+                  let path = paths[id] else {
+                throw MCPFailure("Resolve the frame member “\(feature.name)” before using its cut list.")
+            }
+            if stations[id] == nil { stations[id] = try path.solved() }
+            rows.append(Self(featureID:feature.id, bodyID:body, source:id, name:feature.name,
+                             member:member, cut:try member.cut(on:stations[id] ?? [])))
+        }
+        return rows
+    }
+
+    static func csv(_ pieces:[Self]) -> String {
+        var lines = ["Member,Feature ID,Body ID,Skeleton ID,From,To,Profile,Width mm,Height mm,Wall mm,Roll deg,Center mm,Blank mm,Start deg,End deg,Start normal X,Y,Z,End normal X,Y,Z"]
+        func number(_ n:Double) -> String { String(format:"%.6f", locale:Locale(identifier:"en_US_POSIX"), n) }
+        for row in pieces {
+            let m = row.member, c = row.cut
+            let n = c.start.inwardNormal, e = c.end.inwardNormal
+            let text = row.name.trimmingCharacters(in:.whitespacesAndNewlines)
+            let prefix = text.first.map { "=+-@".contains($0) } == true ? "'" : ""
+            let name = "\"" + prefix + text.replacingOccurrences(of:"\"",with:"\"\"") + "\""
+            let keys = [name,row.featureID.description,row.bodyID.description,row.source.description,
+                        String(m.from),String(m.to),m.profile.rawValue]
+            let dims = [m.width,m.height ?? m.width,m.wall ?? 0,m.rollDegrees ?? 0,c.lengthMM,c.blankMM]
+            let angles = [c.start.angleDegrees,c.end.angleDegrees,n.x,n.y,n.z,e.x,e.y,e.z]
+            lines.append((keys + dims.map(number) + angles.map(number)).joined(separator:","))
+        }
+        return lines.joined(separator:"\r\n") + "\r\n"
+    }
+}
+
+struct FrameOperation {
+    var member: FrameMember
+    var name: String?
+    var editing: CADID?
+
+    @MainActor static func apply(_ operations:[Self], source:CADID, in document:SceneDocument,
+                                 revision:UInt64, preview:Bool) async throws -> [FramePiece] {
+        var package = document.part.package
+        guard document.canStartFeature, !document.isExporting, (1...128).contains(operations.count),
+              let root = document.part.package.manifest.features.first(where: { $0.id == source }), document.part.states[source] == .valid,
+              case .spatial(.path(let sketch)) = root.parameters else {
+            throw MCPFailure("Finish editing and select a valid 3D sketch for 1–128 members.")
+        }
+        let points = try sketch.solved()
+        var ids = Set<CADID>()
+        var selection:CADID?
+        for op in operations {
+            _ = try op.member.cut(on:points)
+            let name = op.name?.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard name?.isEmpty != true else { throw MCPFailure("Enter a name or omit the field.") }
+            let parameters = Feature.Parameters.spatial(.member(op.member))
+            if let id = op.editing {
+                guard ids.insert(id).inserted, let i = package.manifest.features.firstIndex(where: { $0.id == id }),
+                      package.manifest.features[i].enabled, package.manifest.features[i].inputs == [.featureSource(source)],
+                      case .spatial(.member) = package.manifest.features[i].parameters else {
+                    throw MCPFailure("Edit each enabled member of this skeleton only once.")
+                }
+                package.manifest.features[i].parameters = parameters
+                if let name { package.manifest.features[i].name = name }
+                selection = id
+            } else {
+                let label = name ?? "Member \(op.member.from)–\(op.member.to)"
+                let feature = Feature(parameters, inputs:[.featureSource(source)], name:label, componentID:root.componentID)
+                ids.insert(feature.id)
+                package.manifest.features.append(feature)
+                selection = feature.id
+            }
+        }
+        let candidate = try await document.evaluateMCPModel(at:revision,selection:selection,preview:preview) { history in
+            let proposed = try await history.prepare(package,editing:selection)
+            guard ids.allSatisfy({ proposed.result.states[$0] == .valid }) else {
+                throw MCPFailure("Member generation failed. Check the profile and joint trims.")
+            }
+            _ = try FramePiece.list(proposed.result,source:source)
+            return proposed
+        }
+        return try FramePiece.list(candidate,source:source).filter { ids.contains($0.featureID) }
+    }
+}
+
+extension MacCadMCP {
+    static let frameTool = tool("frame", """
+    Read the current frame cut list and CSV. Optionally filter by source (3D sketch feature ID). To create or
+    replace straight members in one revision, give source and members. from/to are one-based master stations.
+    Width is the full size or circle diameter in mm, rectangular height defaults to width. Positive wall creates
+    tubing. Height points toward projected +Z (+X for vertical axes) before roll. A startMiter or endMiter is
+    the third station on the adjacent member, use on both meeting pieces. For a butt joint use startButt or
+    endButt with the neighboring station and startStock or endStock for the through member thickness. Gaps
+    shorten along the member. Supply featureID on a row to replace its geometry. Edits return affected pieces.
+    """,["revision":integer,"source":string,"preview":boolean,
+         "members":["type":"array","minItems":1,"maxItems":128,"items":modelingObject([
+            "featureID":string,"name":string,"from":integer,"to":integer,"profile":choice(["rectangle","circle"]),
+            "width":number,"height":number,"wall":number,"rollDegrees":number,
+            "startGap":number,"endGap":number,"startMiter":integer,"endMiter":integer,
+            "startButt":integer,"endButt":integer,"startStock":number,"endStock":number
+         ],requiring:["from","to","profile","width"])] as Object],requiring:["revision"])
+
+    func frame(_ args:Arguments, in doc:SceneDocument) async throws -> Object {
+        try requireRevision(args,in:doc)
+        let preview = try args.optional("preview") ?? false
+        let source: CADID? = try args.optional("source")
+        if let source {
+            guard case .spatial(.path)? = doc.part.package.manifest.features.first(where: { $0.id == source })?.parameters else {
+                throw MCPFailure("Choose a 3D sketch as the frame source.")
+            }
+        }
+        let rows:[FramePiece]
+        if args.values["members"] != nil {
+            guard let source, let entries = try args.array("members") as? [Object], (1...128).contains(entries.count) else {
+                throw MCPFailure("Supply a source sketch and 1–128 member definitions.")
+            }
+            let ops = try entries.map { item in
+                let fields = Arguments(values:item)
+                return try FrameOperation(member:Arguments.decode(item),name:fields.optional("name"),
+                                          editing:fields.optional("featureID"))
+            }
+            rows = try await FrameOperation.apply(ops,source:source,in:doc,revision:args.required("revision"),preview:preview)
+        } else {
+            rows = try FramePiece.list(doc.part,source:source)
+        }
+        return ["revision":doc.part.package.manifest.revision,"preview":preview,"members":try json(rows),
+                "totalBlankMM":rows.reduce(0.0) { $0 + $1.cut.blankMM },"cutListCSV":FramePiece.csv(rows)]
+    }
+}
+
+extension SceneDocument {
+    func startFrameDesigner() {
+        spatialEditor = SpatialEdit(.member(FrameMember()),sources:selectedFeature.map { [$0] } ?? [])
+    }
+}
+
+private struct FrameJointPicker: View {
+    @Binding var miter: Int?
+    @Binding var butt: Int?
+    @Binding var stock: Double?
+    @Binding var gap: Double?
+    let title: String
+    let options: [Int]
+
+    var body: some View {
+        VStack(alignment:.leading) {
+            HStack {
+                Text(title).font(.headline)
+                Picker("Joint",selection:Binding(get:{ miter != nil ? 1 : butt != nil ? 2 : 0 },set:{ kind in
+                    miter = kind == 1 ? options.first : nil
+                    butt = kind == 2 ? options.first : nil
+                    stock = butt == nil ? nil : 8
+                })) {
+                    Text("Square").tag(0)
+                    Text("Miter").tag(1).disabled(options.isEmpty)
+                    Text("Butt").tag(2).disabled(options.isEmpty)
+                }.labelsHidden().pickerStyle(.segmented)
+            }
+            if miter != nil || butt != nil {
+                Picker("Adjoining station",selection:Binding(get:{miter ?? butt ?? 0},set:{ value in
+                    if miter != nil { miter = value } else { butt = value }
+                })) {
+                    ForEach(options,id:\.self) { Text("\($0)").tag($0) }
+                }
+            }
+            if let thickness = stock {
+                LabeledContent("Through stock") {
+                    TextField("mm",value:Binding(get:{thickness},set:{stock=$0}),format:.number)
+                }
+            }
+            LabeledContent("Gap along axis") {
+                TextField("mm",value:Binding(get:{gap ?? 0},set:{gap=$0}),format:.number)
+            }
+        }
+    }
+}
+
+struct FrameDesigner: View {
+    @ObservedObject var document: SceneDocument
+    private let revision: UInt64
+    private let paths: [Feature]
+    @State private var source: CADID?
+    @State private var member: FrameMember
+    @State private var editing: CADID?
+    @State private var name: String
+    @State private var chain = false
+    @State private var working = false
+    @State private var error = ""
+    @Environment(\.dismiss) private var dismiss
+
+    init(document:SceneDocument, edit:SpatialEdit, member:FrameMember) {
+        self.document = document
+        let manifest = document.part.package.manifest
+        revision = manifest.revision
+        let paths = manifest.features.filter { f in
+            if case .spatial(.path) = f.parameters { return document.part.states[f.id] == .valid }
+            return false
+        }
+        self.paths = paths
+        _member = State(initialValue:member)
+        _source = State(initialValue:paths.first { $0.id == edit.sources.first }?.id ?? paths.last?.id)
+        _editing = State(initialValue:edit.editing ? edit.id : nil)
+        _name = State(initialValue:manifest.features.first { $0.id == edit.id }?.name ?? "")
+    }
+
+    private var path: SpatialSketch? {
+        if case .spatial(.path(let p))? = paths.first(where:{ $0.id == source })?.parameters { return p }
+        return nil
+    }
+
+    private var operations: [FrameOperation] {
+        let title = name.isEmpty ? nil : name
+        guard chain, let path else { return [.init(member:member,name:title,editing:editing)] }
+        let count = path.stations.count
+        return (0..<(path.closed ? count : count-1)).map { i in
+            var m = member
+            m.from = i+1; m.to = (i+1)%count+1
+            m.startGap = nil; m.endGap = nil
+            m.startButt = nil; m.endButt = nil; m.startStock = nil; m.endStock = nil
+            m.startMiter = path.closed || i > 0 ? (i+count-1)%count+1 : nil
+            m.endMiter = path.closed || i+2 < count ? (i+2)%count+1 : nil
+            return FrameOperation(member:m,name:title.map { "\($0) \(i+1)" })
+        }
+    }
+
+    var body: some View {
+        let points = (try? path?.solved()) ?? []
+        let ops = operations
+        let checks = Result { try ops.map { try $0.member.cut(on:points) } }
+        let cuts = (try? checks.get()) ?? []
+        let existing = Result { try FramePiece.list(document.part,source:source) }
+        let pieces = (try? existing.get()) ?? []
+        return VStack(alignment:.leading,spacing:12) {
+            Label("Frame Designer", systemImage:"point.3.connected.trianglepath.dotted").font(.title2.bold())
+            if paths.isEmpty {
+                ContentUnavailableView("Start with a 3D sketch",systemImage:"pencil.and.ruler",
+                    description:Text("Use 3D Sketch to place stations at the intersections of the members."))
+            } else {
+                HStack(alignment:.top,spacing:20) {
+                    VStack(alignment:.leading) {
+                        Picker("Skeleton",selection:$source) {
+                            ForEach(paths) { Text("\($0.name) · \($0.id.description.prefix(6))").tag(Optional($0.id)) }
+                        }.onChange(of:source) { _,_ in reset() }
+                        FrameDiagram(points:points,existing:pieces.map(\.cut),proposed:cuts)
+                        if case .failure(let problem) = checks {
+                            Text(problem.localizedDescription).foregroundStyle(.orange)
+                        } else {
+                            Text("\(cuts.count) proposed · \(cuts.reduce(0.0) { $0+$1.blankMM },specifier:"%.2f") mm stock")
+                                .font(.headline.monospacedDigit())
+                        }
+                        if let cut = cuts.first, cuts.count == 1 {
+                            Text("Center \(cut.lengthMM,specifier:"%.2f") mm    •    Saw angles \(cut.start.angleDegrees,specifier:"%.2f")° / \(cut.end.angleDegrees,specifier:"%.2f")°")
+                                .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                        if case .failure(let problem) = existing {
+                            Text(problem.localizedDescription).foregroundStyle(.orange)
+                        } else { cutList(pieces) }
+                    }
+                    ScrollView { controls(Array(1...max(2,points.count))).padding(.trailing,8) }.frame(width:276)
+                }
+            }
+            if !error.isEmpty { Text(error).foregroundStyle(.red).lineLimit(3).help(error) }
+            HStack {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                if paths.isEmpty {
+                    Button("New 3D Sketch") {
+                        dismiss()
+                        Task { @MainActor in await Task.yield(); document.startSpatialSketch() }
+                    }
+                } else {
+                    Text("Dimensions in mm").font(.caption).foregroundStyle(.secondary)
+                    Button(editing == nil ? "Create Frame" : "Update Member") { apply(ops) }
+                        .keyboardShortcut(.defaultAction).disabled(cuts.isEmpty)
+                }
+            }
+        }.padding(20).frame(width:810,height:580).disabled(working)
+    }
+
+    private func reset() {
+        member = FrameMember(); name = ""; editing = nil; chain = false; error = ""
+    }
+
+    private func cutList(_ pieces:[FramePiece]) -> some View {
+        VStack(alignment:.leading) {
+            HStack {
+                Text("Cut list · \(pieces.count)").font(.headline)
+                Spacer()
+                Button("New",action:reset)
+                Button("Copy CSV") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(FramePiece.csv(pieces),forType:.string)
+                }.disabled(pieces.isEmpty)
+            }
+            List(pieces) { row in
+                Button {
+                    member = row.member; name = row.name; editing = row.id; chain = false; error = ""
+                } label:{
+                    HStack {
+                        Text(row.name).lineLimit(1)
+                        Spacer()
+                        Text("\(row.member.from) → \(row.member.to)")
+                        Text("\(row.cut.blankMM,specifier:"%.2f") mm").frame(width:105,alignment:.trailing)
+                    }.contentShape(Rectangle()).monospacedDigit()
+                }.buttonStyle(.plain).listRowBackground(editing == row.id ? Color.accentColor.opacity(0.2) : Color.clear)
+            }.frame(height:116)
+        }
+    }
+
+    private func controls(_ stations:[Int]) -> some View {
+        let others = stations.filter { $0 != member.from && $0 != member.to }
+        return VStack(alignment:.leading,spacing:12) {
+            TextField("Member name",text:$name)
+            if editing == nil { Toggle("Miter every segment",isOn:$chain) }
+            if !chain {
+                HStack {
+                    Picker("From",selection:$member.from) {
+                        ForEach(stations,id:\.self) { Text("\($0)").tag($0) }
+                    }
+                    Picker("To",selection:$member.to) {
+                        ForEach(stations,id:\.self) { Text("\($0)").tag($0) }
+                    }
+                }
+            }
+            Picker("Profile",selection:$member.profile) {
+                Text("Rectangle").tag(FrameMember.Profile.rectangle)
+                Text("Round").tag(FrameMember.Profile.circle)
+            }.pickerStyle(.segmented).onChange(of:member.profile) { _,p in
+                if p == .circle { member.height = nil }
+            }
+            LabeledContent(member.profile == .circle ? "Diameter" : "Width") {
+                TextField("Width",value:$member.width,format:.number)
+            }
+            if member.profile == .rectangle {
+                LabeledContent("Height") {
+                    TextField("Height",value:Binding(get:{member.height ?? member.width},set:{member.height=$0}),format:.number)
+                }
+                LabeledContent("Roll °") {
+                    TextField("Roll",value:Binding(get:{member.rollDegrees ?? 0},set:{member.rollDegrees=$0}),format:.number)
+                }
+            }
+            LabeledContent("Wall · 0 for solid") {
+                TextField("Wall",value:Binding(get:{member.wall ?? 0},set:{member.wall=$0}),format:.number)
+            }
+            if chain {
+                Text("Each straight chord gets its own body. Adjacent cuts share a plane. Match rolls at nonplanar corners.").font(.callout)
+            } else {
+                Divider()
+                FrameJointPicker(miter:$member.startMiter,butt:$member.startButt,stock:$member.startStock,
+                                 gap:$member.startGap,title:"Start",options:others)
+                Divider()
+                FrameJointPicker(miter:$member.endMiter,butt:$member.endButt,stock:$member.endStock,
+                                 gap:$member.endGap,title:"End",options:others)
+            }
+        }
+    }
+
+    private func apply(_ ops:[FrameOperation]) {
+        guard let source else { return }
+        working = true
+        Task { @MainActor in
+            defer { working = false }
+            do {
+                _ = try await FrameOperation.apply(ops,source:source,in:document,revision:revision,preview:false)
+                dismiss()
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+private struct FrameDiagram: View {
+    let points: [SIMD3<Double>]
+    let existing, proposed: [FrameMember.Cut]
+    var body: some View {
+        Canvas { context,size in
+            func project(_ p:SIMD3<Double>) -> SIMD2<Double> { [0.86*(p.x-p.y),0.5*(p.x+p.y)-p.z] }
+            let q = points.map(project)
+            guard var low = q.first else { return }
+            var high = low
+            for p in q { low = simd_min(low,p); high = simd_max(high,p) }
+            let scale = min((size.width-65)/max(1,high.x-low.x),(size.height-65)/max(1,high.y-low.y))
+            func map(_ p:SIMD3<Double>) -> CGPoint {
+                let v = (project(p)-(low+high)*0.5)*scale
+                return CGPoint(x:size.width*0.5+v.x,y:size.height*0.5+v.y)
+            }
+            for cut in existing + proposed {
+                var line = Path()
+                line.move(to:map(cut.start.centerMM)); line.addLine(to:map(cut.end.centerMM))
+                context.stroke(line,with:.color(proposed.contains(cut) ? .orange : .cyan.opacity(0.65)),lineWidth:5)
+            }
+            for (i,p) in points.enumerated() {
+                let c = map(p)
+                context.fill(Path(ellipseIn:CGRect(x:c.x-4,y:c.y-4,width:8,height:8)),with:.color(.white))
+                context.draw(Text("\(i+1)").font(.caption.bold()).foregroundStyle(.white),
+                             at:CGPoint(x:c.x+10,y:c.y-10))
+            }
+        }.background(Color(red:0.06,green:0.10,blue:0.15),in:RoundedRectangle(cornerRadius:10))
+            .accessibilityLabel("Skeleton with \(points.count) stations and \(proposed.count) proposed members")
+    }
+}
