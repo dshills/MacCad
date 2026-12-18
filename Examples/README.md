@@ -3633,7 +3633,7 @@ Choose **Model → Drive Engineering…** and increase pair preload from **250 N
 
 [![Leonardo’s cambered linen wings, timber frame and exposed brass flywheel](screenshots/276-leonardo.png)](screenshots/276-leonardo.png)
 
-Choose **Run Linkage**, pause and scrub to **180°**. The crosshead drops 52 mm, both wrists fold and the return springs extend. Open **Results** to track the tip and joint forces. Choose **Done**. On a copy, change **wing_span** from **1360 to 1440 mm**. Both tips move out by 40 mm and the linen follows the longer frame. Recall **Planform** to compare the outline.
+Choose **Run Linkage**, pause and scrub to **180°**. The crosshead drops 52 mm, both wrists fold and the return springs extend. In **Results**, compare **90°** and **270°**. The crosshead returns to the same height, but the two outer wings turn **25°** on the upstroke. Choose **Done**. On a copy, change **wing_span** from **1360 to 1440 mm**. Both tips move out by 40 mm and the linen follows the longer frame. Recall **Planform** to compare the outline.
 
 ### 277 Vinci Rocker
 

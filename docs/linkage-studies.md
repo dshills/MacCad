@@ -22,11 +22,27 @@ Turn the crank on [Rivola](../Examples/README.md#271-rivola-four-bar) and follow
 
 A positive ratio turns anchor B relative to A about A’s axis. Each drive starts in the assembly’s current pose. Change that pose to change the starting phase. The input sweep may be negative. Use positive RPM for its speed. MacCad solves the simultaneous spatial constraints between reported steps, reducing the internal angle increment as the motion becomes more sensitive. A stop reports the interval that could not be traversed on the current branch. A completed sweep checks linkage closure. Check clearances separately.
 
+## Give a hinge a rise, return and dwell
+
+In **Edit Study…**, enable **Cam** beside a hinge. The hinge follows a repeating angle profile. The ratio now sets cam turns per input turn. Negative ratios run the profile backwards. The small plot samples the same steps as the results.
+
+Try [Leonardo](leonardo.md) in **Stroke**. Pause **Run Linkage** and compare **90°** with **270°** in **Results**. The crosshead is at the same height. Only the rising wings turn at their pitch journals.
+
+| Setting | Leonardo | Effect |
+| --- | --- | --- |
+| Start | 180° | Start of the rise, from 0° to just below 360° |
+| Duration | 180° | Rise and return combined, from 1° to 360° |
+| Lift | −25° starboard, +25° port | Signed rotation about the hinge axis at mid-duration, from −180° to 180° |
+
+For a comparison, change **both lifts to 0°** and preview again. Leave **Cam** checked. Unchecking it switches to continuous rotation. Choose **Done** to discard the preview.
+
+MacCad prescribes the motion of an ideal follower. During the active interval its angle is lift × sin⁴(πu), where u goes from 0 to 1. Outside the interval the follower rests. MacCad subtracts the initial lift to keep the authored pose, including for intervals that cross 0°. The solver checks the reversal between frames. Use enough steps to capture short events in graphs and sampled peaks. The law does not generate a physical cam surface or check follower contact.
+
 ## Read the forces
 
 - **Mass and force** entries add together. Unspecified parts are massless in this study. Mass centers, force positions and tracer points use the original assembly coordinates in mm. They move with the chosen group. Force vectors stay fixed in world axes. Choose **Offset force** to apply one away from the mass center.
 - **Inertia** takes three principal moments in kg·mm² through the mass center, aligned with the original assembly X, Y and Z axes. Three zeros model a point mass. Each principal moment must be no greater than the sum of the other two.
-- **Input torque** includes gravity, applied forces and inertia at constant shaft speed. It sums signed drive torques weighted by the drive ratios. For a positive sweep, negative torque calls for braking. Kinetic energy includes translation and rotation. Potential energy uses the assembly origin as the gravity datum.
+- **Input torque** includes gravity, applied forces and inertia at constant shaft speed. It sums signed drive torques weighted by the instantaneous change in hinge angle per input radian. A cam can carry a load during dwell while contributing zero shaft torque. For a positive sweep, negative torque calls for braking. Kinetic energy includes translation and rotation. Potential energy uses the assembly origin as the gravity datum.
 - **Mechanical advantage** divides input radius by the tracer’s travel per input radian. This is ideal tangential force gain. At a stationary tracer the ratio is undefined and the readout disappears.
 - **Reactions** show joint loads on anchor B. The joint moment excludes the separate motor torque. With redundant supports the solver returns a minimum-norm distribution in scaled constraint coordinates. Actual sharing depends on stiffness and manufacturing tolerances.
 

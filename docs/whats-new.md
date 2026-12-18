@@ -8,7 +8,7 @@
 
 [![The folding wings seen from above](../Examples/screenshots/276-planform.png)](leonardo.md)
 
-- [Drive closed linkages](linkage-studies.md) from one or more synchronized hinges. Track a point through a cycle, find limits and inspect input torque, energy and support reactions.
+- [Drive closed linkages](linkage-studies.md) from one or more synchronized hinges. Give a hinge a timed [rise and return](linkage-studies.md#give-a-hinge-a-rise-return-and-dwell). Track a point through a cycle, find limits and inspect input torque, energy and support reactions.
 - [Drive a master sketch](skeleton-frames.md) with named dimensions. Pin other routes to it, place structural members and export miter and butt cuts.
 - [Route a cable or belt](flexible-components.md), measure a spring and stretch a cambered panel between moving supports.
 - [Synthesize a crank-rocker](leonardo.md#design-a-linkage-from-its-stroke) from travel and loading requirements. Inspect the resulting eight solids in [Vinci](../Examples/README.md#277-vinci-rocker).

@@ -55,6 +55,18 @@ Use the local 0.22 development build with the full catalog or `--mcp-tools motio
 3. Use `maccad_linkage` with `{"play":true}` to animate, `{"play":false}` to pause and `{"previewStep":-1}` to leave playback. End the preview before editing.
 4. Read `maccad_frame` for all 164 members and `cutListCSV`. Preview `wing_span` at **1440 mm** with `maccad_edit_parameter`, poll `maccad_plan_status`, inspect and apply with `maccad_apply_plan`. Refresh the revision. Check that the frame IDs still match. [Author the master with maccad_sketch_3d](skeleton-frames.md#replay-through-mcp).
 
+### Compare the two wing pitches
+
+The last two entries of Leonardo’s `study.drivers` use a [return cam](linkage-studies.md#give-a-hinge-a-rise-return-and-dwell). This is the starboard entry.
+
+```json
+{"constraint":18,"ratio":1,"cam":{"startDegrees":180,"durationDegrees":180,"liftDegrees":-25}}
+```
+
+For a study with cams, `frames[].driverDegrees` lists relative hinge angles in driver order. At `previewStep: 30` both pitch angles are zero. At step **90**, the last two angles are **−25°** and **+25°**. To compare, copy the entire returned `study`, set both `cam.liftDegrees` values to 0 and send it with `previewStep: 90`. Close with `previewStep: -1` to leave the saved setup intact.
+
+On a disposable copy, send `applyStep: 90` using the saved study. Read the updated revision, then call `maccad_linkage` again. The applied pose is now step 0. MacCad shifts the saved cam starts to continue the same cycle when the applied drives match the saved drives. If changing the drivers at the same time, include `saveStudy: true` to store the new ones.
+
 For inverse design, create a blank part with `maccad_new_document`. Pass its ID and revision to `maccad_synthesize_linkage` with the following fields.
 
 ```json
