@@ -7,12 +7,67 @@ import simd
 /// mechanism pose supplies their phase offsets and assembly branch.
 public struct LinkageStudy: Codable, Equatable, Sendable {
     public typealias Point = SIMD3<Double>
+
+    /// One smooth rise and return per cam revolution, with zero speed
+    /// and acceleration where the follower joins the dwell.
+    public struct Cam: Codable, Equatable, Sendable {
+        public var startDegrees: Double
+        public var durationDegrees: Double
+        public var liftDegrees: Double
+
+        public init(startDegrees: Double, durationDegrees: Double, liftDegrees: Double) {
+            self.startDegrees = startDegrees
+            self.durationDegrees = durationDegrees
+            self.liftDegrees = liftDegrees
+        }
+
+        /// Angular position and its first two derivatives per cam radian.
+        fileprivate func sample(_ phase: Double) -> (angle: Double, rate: Double, curvature: Double) {
+            let duration = durationDegrees * .pi / 180
+            var offset = (phase - startDegrees * .pi / 180).truncatingRemainder(dividingBy: 2 * .pi)
+            if offset < 0 { offset += 2 * .pi }
+            guard offset < duration else { return (0, 0, 0) }
+            let k = Double.pi / duration
+            let s = sin(k * offset), c = cos(k * offset)
+            let a = liftDegrees * .pi / 180
+            return (a * s * s * s * s, 4 * a * k * s * s * s * c,
+                    4 * a * k * k * s * s * (3 * c * c - s * s))
+        }
+    }
+
     public struct Driver: Codable, Equatable, Sendable {
         public var constraint: Int
         public var ratio: Double
-        public init(constraint: Int, ratio: Double = 1) {
+        public var cam: Cam?
+
+        public init(constraint: Int, ratio: Double = 1, cam: Cam? = nil) {
             self.constraint = constraint
             self.ratio = ratio
+            self.cam = cam
+        }
+
+        /// Relative hinge displacement from the authored pose.
+        public func angleDegrees(at inputDegrees: Double) -> Double {
+            motion(inputDegrees * .pi / 180).angle * 180 / .pi
+        }
+
+        fileprivate func motion(_ phase: Double) -> (angle: Double, rate: Double, curvature: Double) {
+            guard let cam else { return (phase * ratio, ratio, 0) }
+            let follower = cam.sample(phase * ratio)
+            return (follower.angle - cam.sample(0).angle, follower.rate * ratio, follower.curvature * ratio * ratio)
+        }
+
+        /// Never step over a narrow lobe during a long dwell. Approach the
+        /// nearest crest in either direction and solve at the reversal, even
+        /// if the caller requested no output samples inside this excursion.
+        fileprivate func camStepLimit(_ phase: Double, direction: Double) -> Double {
+            guard let cam, cam.liftDegrees != 0 else { return .infinity }
+            let peak = (cam.startDegrees + cam.durationDegrees / 2) * .pi / 180
+            let lead = (peak - phase * ratio).remainder(dividingBy: 2 * .pi) / ratio * direction
+            let half = cam.durationDegrees * .pi / (360 * abs(ratio))
+            if lead < -half { return .infinity }
+            if lead > half { return lead - half + half / 4 }
+            return lead > 1e-9 ? min(lead, half / 4) : half / 4
         }
     }
 
@@ -91,6 +146,12 @@ public struct LinkageStudy: Codable, Equatable, Sendable {
                   (0.001...100).contains(abs(drive.ratio)), abs(sweepDegrees * drive.ratio) <= 2880 else {
                 throw SketchError.invalid("Choose an existing hinge and a signed ratio of 0.001–100. Each drive may turn up to eight times.")
             }
+            if let cam = drive.cam {
+                guard (0..<360).contains(cam.startDegrees), (1...360).contains(cam.durationDegrees),
+                      abs(cam.liftDegrees) <= 180 else {
+                    throw SketchError.invalid("Start the cam at 0° to under 360°, with a 1–360° duration and a signed lift of at most 180°.")
+                }
+            }
         }
         let members = graph.members
         if let tracer {
@@ -160,14 +221,15 @@ extension MechanismSystem {
         let a, b: Int?
         let axis: Point
         let inverseReference: simd_quatd
-        let scale, ratio: Double
+        let scale: Double
+        let drive: LinkageStudy.Driver
 
         func row(_ poses: [Pose], _ phase: Double, scales: [Double]) -> Row {
             let left = a.map { poses[$0].rotation } ?? Pose.identity.rotation
             let right = b.map { poses[$0].rotation } ?? Pose.identity.rotation
             let delta = left.inverse * right * inverseReference
             let angle = 2 * atan2(simd_dot(delta.imag,axis), delta.real)
-            let error = (angle - phase * ratio).remainder(dividingBy: 2 * .pi)
+            let error = (angle - drive.motion(phase).angle).remainder(dividingBy: 2 * .pi)
             let axisWorld = left.act(axis) * scale
             return Row(value: error * scale, index: -1,
                        first: Twist(group: a, linear: .zero, angular: -axisWorld / (a.map { scales[$0] } ?? 1)),
@@ -193,7 +255,7 @@ extension MechanismSystem {
             let right = b.map { initial[$0].rotation } ?? Pose.identity.rotation
             return Motor(a: a, b: b, axis: simd_normalize(c.a.axis!),
                          inverseReference: right.inverse * left,
-                         scale: max(a.map { scales[$0] } ?? 1, b.map { scales[$0] } ?? 1), ratio: drive.ratio)
+                         scale: max(a.map { scales[$0] } ?? 1, b.map { scales[$0] } ?? 1), drive: drive)
         }
         let tracer = study.tracer
         let tracked = tracer?.body.flatMap { owner[$0] }
@@ -228,7 +290,7 @@ extension MechanismSystem {
     /// closed loops and shorten the step if the solution departs from this branch.
     func advance(_ start: State, to target: Double, motors: [Motor]) throws -> State? {
         var current = start
-        let fastest = motors.map { abs($0.ratio) }.max() ?? 1
+        let fastest = motors.map { abs($0.drive.ratio) }.max() ?? 1
         let limit = min(0.18 / fastest, .pi / 4)
         var h = min(abs(target - start.phase), limit)
         var attempts = 0
@@ -236,14 +298,19 @@ extension MechanismSystem {
             attempts += 1
             guard attempts <= 2048, h >= 1e-9 else { return nil }
             let remaining = target - current.phase
-            let delta = min(abs(remaining), h) * (remaining > 0 ? 1.0 : -1.0)
+            let direction = remaining > 0 ? 1.0 : -1.0
+            var step = min(abs(remaining), h)
+            for motor in motors {
+                step = min(step, motor.drive.camStepLimit(current.phase, direction: direction))
+            }
+            let delta = step * direction
             let predicted = moved(current.poses, by: current.tangent, fraction: delta)
             if let solved = try close(predicted, phase: current.phase + delta, motors: motors),
                consistent(current, solved, predicted, delta) {
                 current = solved
                 h = min(h * 2, limit)
             } else {
-                h *= 0.5
+                h = step * 0.5
             }
         }
         return current
@@ -305,7 +372,8 @@ extension MechanismSystem {
             let svd = try factor(rows)
             guard svd.rank == columns else { return nil }
             if rows.allSatisfy({abs($0.value) < 1e-9}) {
-                let rate = [Double](repeating:0, count:rows.count - motors.count) + motors.map { -$0.ratio * $0.scale }
+                let rate = [Double](repeating:0, count:rows.count - motors.count)
+                    + motors.map { -$0.drive.motion(phase).rate * $0.scale }
                 let tangent = svd.step(rate, damping: 0)
                 guard compatible(rows, tangent, rate),
                       poses.allSatisfy({simd_length($0.translation) < 1e6}) else { return nil }
@@ -349,7 +417,11 @@ extension MechanismSystem {
             return powered(poses, phase: state.phase + delta, motors: motors).map { product($0, rate) }
         }
         let positive = derivative(at: h), negative = derivative(at: -h)
-        let change = positive.indices.map { (positive[$0] - negative[$0]) / (2*h) }
+        var change = positive.indices.map { (positive[$0] - negative[$0]) / (2*h) }
+        // J q'' = drive'' − J' q'. The cam can accelerate even at zero lift rate.
+        for (i, motor) in motors.enumerated() {
+            change[positive.count - motors.count + i] -= motor.drive.motion(state.phase).curvature * motor.scale
+        }
         let curve = state.svd.step(change, damping: 0)
         guard compatible(state.rows, curve, change) else {
             throw SketchError.invalid("The linkage acceleration is indeterminate near \(state.phase * 180 / .pi)°. Check for a toggle or a locked joint.")
@@ -430,7 +502,7 @@ extension MechanismSystem {
             multipliers[state.rows.count - motors.count + $0] * motors[$0].scale / 1000
         }
         var total = 0.0
-        for i in motors.indices { total += motors[i].ratio * driverTorques[i] }
+        for i in motors.indices { total += motors[i].drive.motion(state.phase).rate * driverTorques[i] }
         var gain: Double?
         if let tracer = study.tracer, let id = tracer.body, let i = owner[id] {
             let arm = state.poses[i].rotation.act(tracer.point - pivots[i])

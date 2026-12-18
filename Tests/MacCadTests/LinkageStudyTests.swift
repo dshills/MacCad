@@ -105,6 +105,55 @@ final class LinkageStudyTests: XCTestCase {
         XCTAssertThrowsError(try graph.run(drive))
     }
 
+    func testReturnCamTransmitsInstantaneousTorqueAndAcceleratesAtReversal() throws {
+        let id = CADID(), center: P = [100,0,0]
+        let graph = M(groups:[.init(name:"Follower", bodies:[id])], constraints:[hinge(nil,id,.zero)])
+        let cam = LinkageStudy.Cam(startDegrees:0, durationDegrees:180, liftDegrees:-90)
+        let drive = LinkageStudy(drivers:[.init(constraint:1, ratio:2, cam:cam)], sweepDegrees:180, steps:8,
+                                 tracer:.init(body:id, point:center), rpm:30 / .pi, gravity:.zero,
+                                 loads:[.init(body:id, center:center, massKG:2)])
+        let result = try graph.run(drive)
+        XCTAssertNil(result.stop)
+        let d = result.frames.compactMap(\.dynamics)
+        guard d.count == 9 else { return XCTFail("Missing cam dynamics") }
+        // Hinge angle −π/2 sin⁴(2φ), input speed 1 rad/s, inertia 0.02 kg·m².
+        let pi = Double.pi
+        XCTAssertEqual(d[1].kineticJ, 0.01*pi*pi, accuracy:1e-8)
+        XCTAssertEqual(d[1].driverTorquesNM[0], -0.08*pi, accuracy:1e-8)
+        XCTAssertEqual(d[1].torqueNM, 0.08*pi*pi, accuracy:1e-8)
+        XCTAssertEqual(d[3].torqueNM, -d[1].torqueNM, accuracy:1e-8)
+        XCTAssertEqual(d[2].torqueNM, 0, accuracy:1e-8)
+        XCTAssertEqual(d[2].driverTorquesNM[0], 0.16*pi, accuracy:1e-8)
+        XCTAssertLessThan(simd_distance(try XCTUnwrap(result.frames[2].trace), [0,-100,0]), 1e-7)
+        for i in 4...8 {
+            XCTAssertLessThan(simd_distance(try XCTUnwrap(result.frames[i].trace), center), 1e-7)
+            XCTAssertEqual(d[i].driverTorquesNM[0], 0, accuracy:1e-8)
+        }
+    }
+
+    func testCamWrapUsesAuthoredPoseAndChecksBetweenFramesInReverse() throws {
+        var driver = LinkageStudy.Driver(constraint:1, ratio:-2,
+                                        cam:.init(startDegrees:315, durationDegrees:180, liftDegrees:60))
+        let decoded = try JSONDecoder().decode(LinkageStudy.Driver.self, from:JSONEncoder().encode(driver))
+        XCTAssertEqual(decoded, driver)
+        XCTAssertEqual(driver.angleDegrees(at:0), 0, accuracy:1e-9)
+        XCTAssertEqual(driver.angleDegrees(at:22.5), -15, accuracy:1e-9)
+        XCTAssertEqual(driver.angleDegrees(at:-22.5), 45, accuracy:1e-9)
+        XCTAssertEqual(driver.angleDegrees(at:180), 0, accuracy:1e-9)
+
+        // This 1° lobe passes through a straight linkage between two identical dwell poses.
+        let graph = fourBar(toggle:true)
+        driver.cam = .init(startDegrees:355, durationDegrees:1, liftDegrees:90)
+        func solve() throws -> LinkageStudy.Report {
+            try graph.run(.init(drivers:[driver], sweepDegrees:5, steps:1))
+        }
+        XCTAssertNotNil(try solve().stop)
+        driver.cam?.liftDegrees = 0
+        XCTAssertNil(try solve().stop)
+        driver.cam?.durationDegrees = 0
+        XCTAssertThrowsError(try solve())
+    }
+
     func testLoadedFourBarTorqueMatchesWorkAlongConstrainedPath() throws {
         let graph = fourBar()
         let drive = LinkageStudy(drivers:[.init(constraint:1)],sweepDegrees:0.2,steps:2,rpm:120,
