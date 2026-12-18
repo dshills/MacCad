@@ -4,6 +4,8 @@
 
 [Get the source ZIP matching your version](https://github.com/dshills/MacCad/releases) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
+**0.23.0 preview** · [Fair Portofino’s deck](#278-portofino-runabout), [match two canopy panels](#279-seabird-canopy), [twist a propeller blade](#280-levante-propeller) or [reshape a reconstructed scan](#281-brezza-fairing). Examples **278–281** require the new build.
+
 **New in 0.22.0** · [Follow the pedal drive in Leonardo](#276-leonardo-ornithopter) or [design a rocker from its stroke](#277-vinci-rocker). Open examples **276–277** from **Help → Example Gallery** in MacCad 0.22.0 or later.
 
 **New in 0.21.0** · [Steer Nautilus](#275-nautilus-azimuth-thruster), trace the power through two spiral bevel pairs and inspect the propeller. Example **275** requires MacCad 0.21.0 or later.
@@ -3644,3 +3646,35 @@ Recall **Pilot** to see the cradle and hand controls. In **Pedals**, choose **Ru
 [![A synthesized crank-rocker with a red crank, brass coupler and blue rocker](screenshots/277-vinci.png)](screenshots/277-vinci.png)
 
 Recall **Stroke**, then choose **Run Linkage**. The red crank drives a **65°** rocker swing. Pause at **105°** to match this view. Choose **Done → Edit Study…**, change **rpm** from **30** to **15** and choose **Preview**. One turn takes four seconds and the swing stays the same. In an empty part, use **Model → Synthesize Linkage…** to design another stroke.
+
+### 278 Portofino Runabout
+
+[Open Portofino](278%20Portofino%20Runabout.maccad) · [Shape the deck](../docs/portofino.md)
+
+[![Portofino in Studio with a polished mahogany deck, cream seats and exposed V12](screenshots/278-portofino.png)](screenshots/278-portofino.png)
+
+Open a copy. In **Model → Shape Study…** choose **Foredeck crown**, use **Z** with **4 mm** travel and choose **Find shapes**. Compare the first result in **XZ** and apply. In **Model → Parameters…**, change **beam** from **540 to 580 mm**. The deck, hull and windscreen widen together. The instrument diameters stay fixed. Recall **Boatyard** to see the frames.
+
+### 279 Seabird Canopy
+
+[Open Seabird](279%20Seabird%20Canopy.maccad) · [Match a rim](../docs/professional-surfaces.md)
+
+[![Seabird’s matched panels and brass rails](screenshots/279-seabird.png)](screenshots/279-seabird.png)
+
+On a copy, edit **West sail** in History. Choose column **4**, row **2** and raise Z from **79** to **82 mm**. Preview and apply. Open **East sail** and inspect column **1**, row **2**. It follows to **82 mm** and two neighboring rows bend to preserve G2 curvature. The brass rails are fixed references.
+
+### 280 Levante Propeller
+
+[Open Levante](280%20Levante%20Propeller.maccad) · [Sculpt a propeller](../docs/sculpt.md)
+
+[![Bronze propeller with twin sculpted blades and a turned hub](screenshots/280-levante.png)](screenshots/280-levante.png)
+
+Edit **Starboard blade** in History. Under **Twist** change **34°** to **12°**, then choose **Check solid**. The tip flattens while the opposite blade retains its pitch. Apply, then recall **Pitch** to compare the two profiles.
+
+### 281 Brezza Fairing
+
+[Open Brezza](281%20Brezza%20Fairing.maccad) · [Reconstruct from STL](../docs/reverse-engineering.md)
+
+[![Reconstructed curved fairing](screenshots/281-brezza.png)](screenshots/281-brezza.png)
+
+On a copy, edit the Surface in History. Increase depth from **3 to 5 mm**. The top face stays put while the back drops 2 mm. Compare its section against the original [scan](../docs/assets/brezza.stl).

@@ -32,7 +32,7 @@ TOPICS = {
     "Blueprint": "blueprint", "Section": "section", "Constraints": "constraint",
     "Freeform": "freeform", "Studio": "studio", "Clearance": "clearance",
     "Structural analysis": "structural study", "Simulation": "simulat", "Motion": "motor drive",
-    "3D sketch": "3d sketch", "MCP": "mcp", "CAM": "toolpath", "Drawings": "drawing",
+    "3D sketch": "3d sketch", "MCP": "mcp", "Shape Study": "shape study", "Reverse engineering": "scan", "CAM": "toolpath", "Drawings": "drawing",
 }
 
 
@@ -91,7 +91,7 @@ def metadata(model, lesson, document_ids, linked_sources):
         tags.add("Linked designs")
     for feature in features:
         if feature["type"] == "spatial":
-            tags.update(tag for key, tag in (("member", "Frame"), ("path", "3D sketch"), ("loft", "Loft"), ("surface", "Freeform"))
+            tags.update(tag for key, tag in (("member", "Frame"), ("path", "3D sketch"), ("loft", "Loft"), ("surface", "Freeform"), ("sculpt", "Sculpt"))
                         if key in feature["parameters"])
     if design.get("mechanism", {}).get("study"):
         tags.add("Motion")
