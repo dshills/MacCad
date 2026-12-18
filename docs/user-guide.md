@@ -1,6 +1,6 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.21.0 · [Printable PDF](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.22.0 development preview · [Printable guide for the previous release](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 ![Regent Automatic with the housings opened up to reveal the spindle, feed and turret drive](assets/maccad-regent-cutaway.png)
 
@@ -12,6 +12,8 @@ Start with a plate and one hole. Widen the plate and the hole follows its center
 - **Finish and share** · [Photo Studio](#light-a-bearing-carrier) · [MCP](#check-a-design-with-your-ai) · [Export](#choose-the-right-file) · [Troubleshooting](#get-unstuck)
 
 ## Set up your workbench
+
+For the 0.22 development build, open [Leonardo](leonardo.md) and follow a crank through a complete stroke. Use [rigid linkages](linkage-studies.md) to control movement, [skeletons and frame members](skeleton-frames.md) to resize an assembly, and [flexible components](flexible-components.md) to route a cable or shape a membrane.
 
 [Run Nautilus](nautilus.md) to try the new right-angle drives, engineering studies and inspection tools. For a first project, use [Guided Tours and the offline Example Gallery](getting-started.md#explore-at-your-own-pace). Search for **Almach**, choose **Open a Copy** and go to step 4. For 0.19.0, use the matching examples below.
 

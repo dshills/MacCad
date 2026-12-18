@@ -17,11 +17,24 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">275&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0200">What’s&nbsp;new</a>
+  <a href="Examples/README.md">277&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0220">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
+
+## Give a machine its wings
+
+<a href="docs/leonardo.md">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/276-leonardo.png">
+    <img width="100%" src="docs/assets/leonardo-stroke.gif" alt="Leonardo’s brass wheel drives both wings through a complete stroke.">
+  </picture>
+</a>
+
+**[Leonardo · 0.22.0 development preview](docs/leonardo.md)**. Follow the crank through a turn, pause to read the forces, then stretch the wings. A single dimension reshapes the spars and linen. Or [ask your AI to design a linkage](docs/mcp.md#drive-leonardo-through-mcp) from the motion you want.
+
+[Drive a linkage](docs/linkage-studies.md) · [Build a frame](docs/skeleton-frames.md) · [Rig cables and linen](docs/flexible-components.md)
 
 ## Take the helm of an 880-part marine drive
 

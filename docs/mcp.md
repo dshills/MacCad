@@ -33,18 +33,41 @@ Leave `args` as `["--mcp"]` to load all 244 tools in MacCad 0.21.0 (236 in 0.19.
 
 | Catalog | Use it to |
 | --- | --- |
-| `spatial` | Draw 3D routes, sweep, loft, sculpt and analyze surfaces, edit faces, wrap lettering and render the result |
+| `spatial` | Drive master sketches and frames, route flexible components, sweep, loft, sculpt and analyze surfaces, edit faces, wrap lettering and render the result |
 | `studies` | Find a driving dimension, run experiments, measure fit, preview edits, review changes, save and export results |
 | `inspect` | Open an existing model, pick geometry, trace dependencies, measure and check clearances |
 | `studio` | Set materials, lighting and saved views, render images and export motion |
 | `drawings` | Prepare shop sheets, exploded drawings, parts lists and sheet metal output |
 | `plate` | Rebuild drilled STEP stock, match a revision, fit a bolt circle or design an adapter |
 | `turning` | Import a STEP turning, reconstruct an editable shaft, check fits and export a drawing |
-| `motion` | Solve linkages, study suspension, design indexers and gear trains, simulate drives under load, check travel and export animation |
+| `motion` | Synthesize crank-rockers, drive linkages, inspect loads and flexible components, study suspension, design indexers and gear trains, simulate drives under load, check travel and export animation |
 
 To combine the studies and Studio tools, use `["--mcp","--mcp-tools","studies,studio"]`. Each command appears once. A focused session accepts only listed tools and limits the commands inside `maccad_preview_plan` to that same catalog. Misspelled or empty names stop startup. To use the full range of CAD operations, reconnect with `["--mcp"]`.
 
 These presets control the tools offered to the client. They do not isolate files or restrict native window controls. Some include edits, saves and exports. Use a trusted client and explicit paths.
+
+## Drive Leonardo through MCP
+
+Use the local 0.22 development build with the full catalog or `--mcp-tools motion,spatial,studio`. Give each modeling call the current `document` and `revision`. Use an editable copy of [Leonardo](leonardo.md). To start a guided practice copy, call `maccad_tour` with `{"action":"start","tour":"leonardo"}`.
+
+1. Inspect the rigid groups and saved drive with `maccad_assembly_mechanism`. Call `maccad_linkage` with `{"previewStep":0}`. Verify `complete` and check all 121 frames. Inspect `frames[30].dynamics` for the 90° point. Request `includeReactions:true` for per-joint results at every frame. [Load model and units](linkage-studies.md).
+2. Set `previewStep` to **60**. Read `maccad_flexible_components` with `{"displayed":true}`. The **Port return** spring measures **96 mm** at this point and **44 mm** at the start. [Edit the linen and cable routing](flexible-components.md).
+3. Use `maccad_linkage` with `{"play":true}` to animate, `{"play":false}` to pause and `{"previewStep":-1}` to leave playback. End the preview before editing.
+4. Read `maccad_frame` for all 164 members and `cutListCSV`. Preview `wing_span` at **1440 mm** with `maccad_edit_parameter`, poll `maccad_plan_status`, inspect and apply with `maccad_apply_plan`. Refresh the revision. Check that the frame IDs still match. [Author the master with maccad_sketch_3d](skeleton-frames.md#replay-through-mcp).
+
+For inverse design, create a blank part with `maccad_new_document`. Pass its ID and revision to `maccad_synthesize_linkage` with the following fields.
+
+```json
+{
+  "strokeDegrees": 65, "groundMM": 150, "maxCrankMM": 100,
+  "minTransmissionDegrees": 28, "resistingNM": 4, "clearanceMM": 2,
+  "objective": "torque"
+}
+```
+
+Compare up to three candidates. Alternatives for `objective` are `compact` and `transmission`. An empty list means no sampled design meets the limits. Repeat the same search with `"buildRank":1, "preview":true`, then omit `preview` to commit the eight bodies and rigid groups in one edit. Run `maccad_linkage` at the new revision. The default 72 intervals sample about **64.965°** of the **65°** theoretical swing. The ranking uses a constant resisting moment. The generated linkage starts unloaded. [Assumptions and limits](leonardo.md#design-a-linkage-from-its-stroke).
+
+[Repeat the native workflow](../Scripts/verify-leonardo.py) or [verify the span and reopen](../Scripts/verify-frames.py) with `--leonardo`.
 
 ## Learn with MacCad
 

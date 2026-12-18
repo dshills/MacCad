@@ -595,6 +595,6 @@ P16 reruns every row on the signed candidate. Begin with a local `xcodebuild` co
 | STEP support varies across tools and imported assemblies | P11 validates supported instance transforms, colors, inches, and partial geometry before exposing file UI. Use handcrafted fixtures plus publicly licensed representative STEP samples. | Release claims match supported format fields and measured round-trip results. |
 | Required signing access, hardware, or license route is missing | P01 identifies the required owner and evidence. P14/P15 schedule reference access and verify the production credentials on an internal candidate. | Build and test development work continue. Publication requires the missing evidence. |
 
-## Next flagship after Nautilus
+## v0.22.0 · Mechanism design
 
-Reserve **Leonardo da Vinci’s flying machine** for the v0.22.0 development cycle. Explore a Renaissance ornithopter with articulated wings, visible mechanical linkages and an animated flight stroke. Keep it separate from v0.21.0 and its marine drivetrain work.
+[Leonardo](docs/leonardo.md) demonstrates driven closed loops, linkage dynamics, a parametric skeleton, structural frame cuts and flexible rigging. [Vinci](Examples/README.md#277-vinci-rocker) demonstrates inverse linkage design. Use [the MCP exercise](docs/mcp.md#drive-leonardo-through-mcp) to check both workflows on disposable documents.

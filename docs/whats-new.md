@@ -1,6 +1,18 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.22.0
+
+**Local development build** · [Leonardo Ornithopter](leonardo.md) · [Drive it through MCP](mcp.md#drive-leonardo-through-mcp)
+
+[![The folding wings seen from above](../Examples/screenshots/276-planform.png)](leonardo.md)
+
+- [Drive closed linkages](linkage-studies.md) from one or more synchronized hinges. Track a point through a cycle, find limits and inspect input torque, energy and support reactions.
+- [Drive a master sketch](skeleton-frames.md) with named dimensions. Pin other routes to it, place structural members and export miter and butt cuts.
+- [Route a cable or belt](flexible-components.md), measure a spring and stretch a cambered panel between moving supports.
+- [Synthesize a crank-rocker](leonardo.md#design-a-linkage-from-its-stroke) from travel and loading requirements. Inspect the resulting eight solids in [Vinci](../Examples/README.md#277-vinci-rocker).
+- Try the seven-step **Leonardo · Spread the wings** tour and five **Workshop** finishes.
 
 ## MacCad 0.21.0
 
