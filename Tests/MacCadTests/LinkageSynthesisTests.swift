@@ -64,6 +64,21 @@ extension LinkageSynthesisTests {
     let i = try XCTUnwrap(raised.firstIndex { $0.name == "Port return" })
     XCTAssertEqual(
       try XCTUnwrap(lowered[i].lengthMM) - XCTUnwrap(raised[i].lengthMM), 52, accuracy: 1e-5)
+    // The same crank height on the return has a different tip position.
+    let down = try XCTUnwrap(result.frames[3].trace)
+    let up = try XCTUnwrap(result.frames[9].trace)
+    XCTAssertGreaterThan(simd_distance(down, up), 55)
+    let resumed = graph.at(result.frames[9], drivenBy: study)
+    var remaining = try XCTUnwrap(resumed.study)
+    remaining.sweepDegrees = 90
+    remaining.steps = 3
+    let lastQuarter = try await Task.detached { [remaining] in try resumed.run(remaining) }.value
+    XCTAssertEqual(lastQuarter.frames.count, 4)
+    for (a,b) in zip(lastQuarter.frames, result.frames.suffix(4)) {
+      XCTAssertLessThan(simd_distance(try XCTUnwrap(a.trace), try XCTUnwrap(b.trace)), 1e-4)
+      XCTAssertEqual(try XCTUnwrap(a.dynamics).torqueNM, try XCTUnwrap(b.dynamics).torqueNM,
+                     accuracy: 1e-4)
+    }
     document.closeLinkage()
     XCTAssertTrue(document.viewportMotion.isEmpty)
     XCTAssertTrue(document.canStartFeature)

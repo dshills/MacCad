@@ -3,6 +3,23 @@ import MacCadSketch
 import simd
 
 extension AssemblyMechanism {
+  /// Continue a saved cam cycle from a committed pose. The new hinge
+  /// reference already includes the lift at the selected input angle.
+  public func at(_ frame: LinkageStudy.Frame, drivenBy source: LinkageStudy) -> Self {
+    var result = at(frame)
+    guard var saved = study, saved.drivers == source.drivers else { return result }
+    for i in saved.drivers.indices {
+      let driver = saved.drivers[i]
+      guard var cam = driver.cam else { continue }
+      let start = (cam.startDegrees - frame.degrees * driver.ratio)
+        .truncatingRemainder(dividingBy: 360)
+      cam.startDegrees = (start < 0 ? start + 360 : start).truncatingRemainder(dividingBy: 360)
+      saved.drivers[i].cam = cam
+    }
+    result.study = saved
+    return result
+  }
+
   /// Assembly meshes already include the solved initial frame. Apply only
   /// the difference, including when a sweep starts from a committed pose.
   public func playback(_ frame: LinkageStudy.Frame, relativeTo start: LinkageStudy.Frame) -> [CADID:

@@ -25,6 +25,7 @@ class Leonardo(Nautilus):
     def __init__(self):
         super().__init__()
         self.rules, self.flex, self.loads = [], [], []
+        self.drivers = [dict(constraint=1,ratio=1),dict(constraint=2,ratio=-3)]
         self.group = "Keel"
 
     def anchor(self, p, link=None, driven=False):
@@ -125,9 +126,11 @@ class Leonardo(Nautilus):
         self.pin(side+" horn stud",(260*s,-18,131),23,6)
         self.hinge((260*s,-24,177),inner,tip)
         self.hinge((260*s,-13,131),wrist,tip)
-        self.load((418*s,32,194),.15,420)
-        # x, leading edge, trailing edge, spar height. Shared end stations
-        # keep the linen skin closed while the outer wing folds.
+        # The wrist horn folds about Y. A separate journal lets the outer
+        # spars turn about the local span without rotating the folding tie.
+        carrier, tip = tip, side+" feathers"
+        hub = (274*s,-24,177)
+        # x, leading edge, trailing edge, spar height.
         sections = [(45,-30,106,122),(76,-50,136,130),(115,-66,157,139),(159,-79,171,152),
                     (208,-83,176,165),(260,-84,164,177),(302,-91,174,191),
                     (345,-93,152,201),(386,-90,156,211),(426,-82,129,218),
@@ -139,7 +142,10 @@ class Leonardo(Nautilus):
             points.append([(s*x,f,z),(s*x,f+.38*(b-f),z+arch),(s*x,b,z-arch*.9)])
         path = dict(smooth=False,closed=False,stations=[])
         expressions = []
-        for row in points:
+        for j,row in enumerate(points):
+            if j == 6:
+                hub_index = len(path["stations"])
+                path["stations"].append(dict(point=hub))
             for p in row:
                 path['stations'].append(dict(point=p))
                 if span(p[0]):
@@ -155,13 +161,16 @@ class Leonardo(Nautilus):
 
         for j,row in enumerate(points):
             self.group = inner if j<=5 else tip
-            i=3*j
+            i=3*j + (j>=6)
             member(f"rib {j+1} nose",i,i+1,4,5,OAK)
             member(f"rib {j+1} tail",i+1,i+2,3,4,WOOD)
             if not j: continue
-            member(f"spar {j}",i-3,i,6,7,WOOD)
-            member(f"keel {j}",i-2,i+1,3.2,4,OAK)
-            member(f"hem {j}",i-1,i+2,2.6,2.6,PATINA)
+            # At the pitch joint all three rigid members fan out from a
+            # common rotating hub. Only fabric crosses the changing seam.
+            a,b,c = (hub_index,)*3 if j==6 else (i-3,i-2,i-1)
+            member(f"spar {j}",a,i,6,7,WOOD)
+            member(f"keel {j}",b,i+1,3.2,4,OAK)
+            member(f"hem {j}",c,i+2,2.6,2.6,PATINA)
             prev = inner if j<=6 else tip
             for k in range(2):
                 corners=[self.anchor(points[n][a],body,True) for n,a,body in
@@ -171,9 +180,26 @@ class Leonardo(Nautilus):
                 self.cable(f"{side} stitch {j}",self.anchor(points[j-1][1],prev,True),self.anchor(row[2],self.group,True),.77)
         self.cable(side+" suspension",self.anchor((0,22,219)), self.anchor(points[5][0],inner),1.05,restMM=274,rateNPerMM=.14)
         self.cable(side+" bridle",self.anchor((45*s,91,122),inner),self.anchor(points[8][1],tip,True),.85)
-        self.cable(side+" wrist stay",self.anchor((260*s,-24,131),tip),self.anchor(points[10][0],tip,True),.92)
+        self.cable(side+" wrist stay",self.anchor((260*s,-24,131),carrier),self.anchor(points[10][0],tip,True),.92)
+        self.load((418*s,32,194),.15,420)
         self.flex.append(dict(name=side+" return",kind="spring",anchors=[self.anchor((s*20,-45,64),"Crosshead"),
                 self.anchor((s*20,-45,108))],radiusMM=.97,coilMM=6,turns=10,restMM=62,rateNPerMM=.08))
+
+    def feather(self,s):
+        side = "Starboard" if s>0 else "Port"
+        axis, base = (s,0,0), (260*s,-24,177)
+        carrier, tip = side+" hand", side+" feathers"
+        self.group = carrier
+        self.ring(side+" pitch shaft",0,21,3,steel,axis=axis,base=base)
+        self.ring(side+" inner collar",6,9,7,PATINA,3,axis,base)
+        self.ring(side+" thrust washer",19,21,6,gold,3,axis,base)
+        self.group = tip
+        self.ring(side+" pitch journal",9.3,18.7,8,gold,3.1,axis,base)
+        a,b = self.anchor(base,carrier),self.anchor(base,tip)
+        a["axis"] = b["axis"] = axis
+        self.rules.append(dict(kind="hinge",a=a,b=b))
+        self.drivers.append(dict(constraint=len(self.rules),ratio=1,
+                            cam=dict(startDegrees=180,durationDegrees=180,liftDegrees=-25*s)))
 
     def hull(self):
         self.group="Keel"
@@ -251,9 +277,11 @@ class Leonardo(Nautilus):
     def construct(self):
         self.wheel()
         for s in (1,-1): self.wing(s)
-        moving=[dict(name=k,bodies=v) for k,v in self.groups.items()]
+        moving=list(self.groups)
         self.hull()
-        self.explode={k:((1 if k.startswith("Starboard") else -1,0,0),185 if k.endswith("hand") else 80)
+        for s in (1,-1): self.feather(s)
+        moving=[dict(name=k,bodies=self.groups[k]) for k in moving]
+        self.explode={k:((1 if k.startswith("Starboard") else -1,0,0),185 if k.endswith("feathers") else 80)
                       for k in self.groups if k.startswith(("Starboard","Port"))}
         self.explode.update({"Flywheel":((0,-1,0),165),"Pinion":(X,145),"Crosshead":(Z,60),
                              "Connecting rod":((0,-1,0),82),"Keel":((0,0,-1),100),"Tail fan":(Y,105)})
@@ -262,9 +290,9 @@ class Leonardo(Nautilus):
         result["documentId"]=str(NS)
         result["parameters"]=[dict(name="wing_span",kind="length",formula=formula("1360 mm"))]
         result["mechanism"]=dict(groups=moving,constraints=self.rules,
-                study=dict(drivers=[dict(constraint=1,ratio=1),dict(constraint=2,ratio=-3)],
+                study=dict(drivers=self.drivers,
                            steps=120,sweepDegrees=360,rpm=15,inputRadiusMM=26,loads=self.loads,
-                           tracer=self.anchor((680,115,198),"Starboard hand")))
+                           tracer=self.anchor((680,115,198),"Starboard feathers")))
         result["flexibleComponents"]=self.flex
         # Give this model its own stable IDs, independent of sibling examples.
         def remap(v):

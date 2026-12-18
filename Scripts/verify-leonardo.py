@@ -83,6 +83,13 @@ def verify(client, folder, images, animate):
     assert math.dist(frames[0]["trace"],frames[-1]["trace"]) < 1e-5
     assert math.isclose(frames[60]["trace"][2],-137.552,abs_tol=.01)
     print(len(frames),"poses in",round(perf_counter()-start,3),"s. Peak",round(max(abs(f["dynamics"]["torqueNM"]) for f in frames),4),"Nm")
+    for f in frames:
+        theta = f["degrees"]
+        lift = 25 * math.sin(math.radians(theta - 180))**4 if theta > 180 else 0
+        assert math.dist(f["driverDegrees"], [theta,-3*theta,-lift,lift]) < 1e-6
+    travel = math.dist(frames[90]["trace"],frames[30]["trace"])
+    assert math.isclose(travel, 2*math.hypot(139,21)*math.sin(math.radians(12.5)),abs_tol=.001)
+    print("Feathering moves tracer", round(travel,3), "mm at matching crank height")
     def supports():
         flex = call("flexible_components", displayed=True)
         assert "problem" not in flex, flex.get("problem")
@@ -94,6 +101,10 @@ def verify(client, folder, images, animate):
     assert math.isclose(lowered["Port return"]["lengthMM"]-raised["Port return"]["lengthMM"],52,abs_tol=1e-4)
     if images:
         frame("down")
+        for step, name in ((30,"drive"), (90,"return")):
+            call("linkage",previewStep=step)
+            frame(name)
+            supports()
         if animate:
             for i in range(60):
                 call("linkage",previewStep=2*i)
@@ -102,6 +113,28 @@ def verify(client, folder, images, animate):
                     supports()
                     print("Frame",i)
     call("linkage",previewStep=-1)
+    # Hold both wrists at neutral pitch. Only the return stroke should change.
+    held = json.loads(json.dumps(study["study"]))
+    for drive in held["drivers"]:
+        if "cam" in drive:
+            drive["cam"]["liftDegrees"] = 0
+    fixed = call("linkage",study=held)
+    assert fixed["complete"]
+    assert math.dist(fixed["frames"][90]["trace"],frames[30]["trace"]) < 1e-4
+    assert all(math.dist(a["trace"],b["trace"]) < 1e-4
+               for a,b in zip(fixed["frames"][:61],frames[:61],strict=True))
+    # Save at full lift, reopen and check that the lobe finishes in phase.
+    applied = call("linkage",applyStep=90)
+    assert applied["revision"] > ref["revision"]
+    client.call("save_document",document=doc["id"])
+    client.call("close_document",document=doc["id"])
+    doc = client.call("open_document",path=str(path),compact=True)
+    ref.update(document=doc["id"],revision=doc["revision"])
+    resumed = call("linkage")
+    assert resumed["complete"]
+    assert all(math.dist(a["trace"],b["trace"]) < 1e-4
+               for a,b in zip(resumed["frames"][:31],frames[90:],strict=True))
+    print("Neutral pitch, cam phase and 31 saved return poses verified after reopening")
     client.call("close_document",document=doc["id"])
     assert original == (SOURCE/"manifest.json").read_bytes()
     synthesize(client, folder)

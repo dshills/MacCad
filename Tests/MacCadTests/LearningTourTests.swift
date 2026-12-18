@@ -80,7 +80,9 @@ final class LearningTourTests: XCTestCase {
                     XCTAssertEqual(study["steps"] as? Int, 120)
                     XCTAssertEqual(study["rpm"] as? Int, 15)
                     let drives = try XCTUnwrap(study["drivers"] as? [[String: Any]])
-                    XCTAssertEqual(drives.compactMap { $0["ratio"] as? Int }, [1,-3])
+                    XCTAssertEqual(drives.compactMap { $0["ratio"] as? Int }, [1,-3,1,1])
+                    let cams = drives.compactMap { $0["cam"] as? [String:Int] }
+                    XCTAssertEqual(cams.compactMap { $0["liftDegrees"] }, [-25,25])
                 case .parameters where tour == .leonardo: XCTAssertTrue(includes("parameters","wing_span"))
                 case .cycle, .bump: XCTAssertNotNil(model["suspension"], step.title)
                 case .play, .pose, .motor: XCTAssertNotNil(model["motorDrive"], step.title)
