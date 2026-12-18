@@ -1,0 +1,59 @@
+# Build a canopy from linked sheets
+
+[MacCad](../README.md) · [Open Seabird](../Examples/279%20Seabird%20Canopy.maccad) · [Freeform cages](solid-modeling.md#trim-a-blade-at-an-intersection) · [MCP setup](mcp.md#connect-a-client)
+
+[![Two curved sails joined along a smooth crown with brass rails](../Examples/screenshots/279-seabird.png)](../Examples/screenshots/279-seabird.png)
+
+The turquoise and blue panels in **279 Seabird Canopy** are independent NURBS faces with zero thickness. A curvature match keeps the crown smooth as the west sail changes. The trim and feet are separate reference parts.
+
+1. Open a copy. In History, edit **West sail**, choose column **4**, row **2** and raise **Z** from **79** to **82 mm**. Choose **Preview**, then **Apply**.
+2. Edit **East sail**. Column **1**, row **2** now reads **82 mm**. The next two columns follow the west sail to maintain curvature at the seam. Check the reflection with **Zebra**. Choose **Build & fair → Detach** if you want independent controls again.
+3. To see the seam readings, select **West sail** under **Other face**. Set **From** to **U start** and **To** to **U end**. The readout shows maximum gap, tangent-plane angle and principal curvature jump over 33 evenly spaced rim samples. Inspect between the samples for small local defects.
+
+## Make a new sheet
+
+Choose **Model → Surface… → NURBS cage**. Turn on **Sheet**. A sheet has area, a rim and no material volume. To make a wall, turn **Sheet** off and enter a normal depth. Use closed solids for mass, manufacturing and solid exports.
+
+In **Build & fair** choose a construction, click **Sample**, change one height and choose **Replace cage**. Coordinates are XYZ millimeters in the active component. **Preview** checks the shape before **Apply**.
+
+- **Through points** interpolates a network of 2–16 sections. Put one section on each line. Separate its XYZ stations with commas. Use the same 2–16 stations per section. Uniform cubic Hermite spans pass through every crossing with continuous first derivatives.
+- **Boundary fill** makes a Coons surface from four Bézier curves. Enter U start, U end, V start and V end in that order. Use 2–8 controls on each rim. Use matching counts and directions on opposite rims. Corners must meet. The inner controls follow the four boundaries.
+- **Smooth** moves interior controls toward their four neighbors. Use a low strength for a subtle change. The outer rim stays fixed. Recheck interior dimensions after smoothing.
+
+## Link a rim or trim two faces
+
+Choose **Other face**. **From** selects the current rim and **To** selects the rim of the earlier feature. Reverse the second rim if the endpoints pair backward. Choose **G0** for position, **G1** for tangent or **G2** for curvature, then **Match & link**. Preview and apply. The next rebuild resolves the current rim from the source. A surface can have one such driven rim. Match untrimmed rims with compatible degree, knot vector and control count. Higher orders drive more rows of poles. Check that the new shape does not fold over.
+
+**Intersect** draws the crossing. On the current face, position the U and V sliders inside the region to keep and choose **Trim at probe**. Enable **Link upstream cutter** first to follow edits to the cutting feature. Alternatively, for two existing independent NURBS faces, enter a second **Other UV** point and choose **Trim both**. Both features use snapshots so neither depends on a later feature. Choose **Remove trim** to restore a face. The controls, comb and maps still describe the supporting surface. Inspect the preview for the actual trimmed rim.
+
+## Sew a solid
+
+Create a set of sheets that enclose a volume. Start a new NURBS cage and open **Build & fair → Sew to solid**. Select all the sheet features and click **Use sheets** with the selected count. **Preview** checks the shell. A gap, missing wall or multiply shared edge can prevent closure. **Apply** creates one solid linked to the selected sheets. Hide the original sheets before exporting the result.
+
+## Drive the same tools through MCP
+
+Use the full or spatial catalog. Supply the current document and revision on every `maccad_surface` call. Add `preview:true` first, inspect the result and repeat without preview to apply. Use the returned revision on the next edit.
+
+Create a zero-thickness network from three sections.
+
+```json
+{"network":[[[0,0,0],[0,25,16],[0,50,0]],[[50,0,0],[50,30,25],[50,60,0]],[[90,0,5],[90,25,20],[90,50,5]]]}
+```
+
+Or fill a four-sided opening.
+
+```json
+{"boundary":[[[0,0,0],[0,30,16],[0,60,0]],[[90,0,5],[90,30,20],[90,60,5]],[[0,0,0],[45,0,8],[90,0,5]],[[0,60,0],[45,60,10],[90,60,5]]]}
+```
+
+For a pair of compatible features such as Seabird, use the feature IDs from the document. Replace `match` with `inspectRim` to request just the seam report. Use `clearMatch:true` to detach.
+
+```json
+{"featureID":"<East sail>","match":{"featureID":"<West sail>","edge":"uStart","sourceEdge":"uEnd","continuity":"G2","reverse":false}}
+```
+
+- Set `depthMM` to **0** for a sheet or a positive normal depth of at least **0.05** for a wall. Apply `smooth` between **0** and **1** to relax the net.
+- Send `trimBy` with a cutter feature ID and `keepUV` such as `[0.25,0.5]`. Add `linkTrim:true` for a live upstream cutter or `otherKeepUV` for the second region in a two-face snapshot trim. Use `clearRegion:true` on each face to restore it.
+- Send `sew` as an array of **2–128** distinct sheet feature IDs in one component. Read the returned `volumeMM3` and the new feature and body IDs.
+
+Run [verify-seabird.py](../Scripts/verify-seabird.py) with the path to the MacCad executable to test the linked seam on a disposable copy and sew a 10 mm cube.

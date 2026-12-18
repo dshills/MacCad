@@ -1,0 +1,140 @@
+import MacCadCore
+import MacCadSketch
+import SwiftUI
+
+struct SurfaceQuiltControls: View {
+    @Binding var item:SurfaceEdit
+    @Binding var message:String
+    @Binding var pole:Int
+    let sources:[Feature]
+    @State private var strength=0.35
+    @State private var selected=Set<CADID>()
+    @State private var boundary=false
+    @State private var data=""
+    @State private var thickness=3.0
+
+    private var sheets:[Feature] {
+        sources.filter {
+            if case .spatial(.surface(let design))=$0.parameters {return design.depth == 0 && design.sew == nil}
+            return false
+        }
+    }
+
+    var body:some View {
+        HStack {
+            Toggle("Sheet", isOn:Binding(get:{item.design.depth == 0},set:{ zero in
+                if zero {thickness=item.design.depth}
+                item.design.depth=zero ? 0:max(0.05,thickness)
+            })).toggleStyle(.button)
+            if item.design.depth == 0 {
+                Text("Zero thickness").foregroundStyle(.secondary)
+            } else {
+                Text("Depth")
+                TextField("Normal depth",value:$item.design.depth, format:.number)
+                Text("mm")
+            }
+        }
+        DisclosureGroup("Build & fair") {
+            VStack(alignment:.leading,spacing:8) {
+                if let rule=item.design.match {
+                    HStack {
+                        Label("\(rule.continuity.rawValue) · \(rule.edge.rawValue)",systemImage:"link")
+                        Spacer()
+                        Button("Detach") { item.design.match=nil }
+                    }
+                }
+                HStack {
+                    Button("Smooth") {
+                        do {item.design=try item.design.smoothed(strength:strength)}
+                        catch {message=error.localizedDescription}
+                    }
+                    Slider(value:$strength,in:0...1)
+                    Text(strength,format:.percent.precision(.fractionLength(0))).monospacedDigit()
+                }
+                Text("Smooth relaxes interior poles and holds the rim.").font(.caption)
+                Divider()
+                Picker("Rebuild",selection:$boundary) {
+                    Text("Through points").tag(false)
+                    Text("Boundary fill").tag(true)
+                }.pickerStyle(.segmented).labelsHidden()
+                Text(boundary ? "Four Bézier rims in order U start, U end, V start, V end. Keep opposite directions aligned." :
+                     "One section per line. Type XYZ stations in mm, separated by commas.").font(.caption)
+                TextEditor(text:$data).font(.system(.caption,design:.monospaced)).frame(height:86)
+                    .accessibilityLabel("XYZ sections")
+                HStack {
+                    Button("Sample") {
+                        data = boundary ?
+                        "0 0 0, 0 30 16, 0 60 0\n90 0 5, 90 30 20, 90 60 5\n0 0 0, 45 0 8, 90 0 5\n0 60 0, 45 60 10, 90 60 5" :
+                        "0 0 0, 0 25 16, 0 50 0\n50 0 0, 50 30 25, 50 60 0\n90 0 5, 90 25 20, 90 50 5"
+                    }
+                    Button("Replace cage") { fit() }.disabled(data.isEmpty)
+                }
+                if !item.editing && sheets.count >= 2 {
+                    Divider()
+                    Text("Sew to solid").font(.headline)
+                    Text("Select every sheet of a closed shell. The originals stay in the model.").font(.caption)
+                    ForEach(sheets,id:\.id) { f in
+                        Toggle("\(f.name) · \(f.id.description.prefix(6))",isOn:Binding(get:{selected.contains(f.id)},set:{
+                            if $0 {selected.insert(f.id)} else {selected.remove(f.id)}
+                        }))
+                    }
+                    Button("Use \(selected.count) sheets") {
+                        let ids=sheets.map(\.id).filter(selected.contains)
+                        guard let first=sheets.first(where:{selected.contains($0.id)}),
+                              case .spatial(.surface(let seed))=first.parameters else {return}
+                        do {
+                            item=SurfaceEdit(design:try seed.sewing(ids))
+                            pole=0
+                        } catch {message=error.localizedDescription}
+                    }.disabled(selected.count < 2)
+                }
+            }.padding(.top,6)
+        }
+    }
+
+    private func fit() {
+        do {
+            let grid=try data.split(whereSeparator:\.isNewline).map { line in
+                try line.split(separator:",",omittingEmptySubsequences:false).map { station -> SIMD3<Double> in
+                    let fields=station.split(whereSeparator:\.isWhitespace)
+                    guard fields.count==3,let x=Double(fields[0]),let y=Double(fields[1]),let z=Double(fields[2])
+                    else {throw MCPFailure("Enter three numbers per station.")}
+                    return [x,y,z]
+                }
+            }
+            let depth=item.design.depth
+            item.design=try boundary ? .boundary(grid,depth:depth) : .network(grid,depth:depth)
+            item.mutual=nil
+            pole=0
+        } catch {message=error.localizedDescription}
+    }
+}
+
+struct SurfaceRimControls:View {
+    @Binding var item:SurfaceEdit
+    @Binding var message:String
+    let id:CADID
+    let target:SurfaceDesign
+    let edge,sourceEdge:SurfaceDesign.Edge
+    let reverse:Bool
+    @State private var quality=SurfaceDesign.Continuity.G1
+    private var rule:SurfaceDesign.RimMatch {
+        .init(featureID:id,edge:edge,sourceEdge:sourceEdge,continuity:quality,reverse:reverse)
+    }
+    var body:some View {
+        HStack {
+            Picker("Quality",selection:$quality) {
+                ForEach(SurfaceDesign.Continuity.allCases,id:\.self){Text($0.rawValue).tag($0)}
+            }.labelsHidden().pickerStyle(.segmented)
+            Button("Match & link") {
+                do {item.design=try item.design.matched(to:target,by:rule)}
+                catch {message=error.localizedDescription}
+            }
+        }
+        if let report=try? item.design.seamReport(to:target,by:rule) {
+            Text(String(format:"Gap %.5g mm   ·   %.3g°   ·   Δκ %.4g /mm",report.gapMM,report.normalTurnDegrees,report.curvatureJumpPerMM))
+                .font(.caption.monospacedDigit()).foregroundStyle(report.gapMM>0.001 ? Color.orange:.secondary)
+        }
+        Text("Link drives this rim from the other face. Edit the source to reshape both.").font(.caption)
+    }
+}

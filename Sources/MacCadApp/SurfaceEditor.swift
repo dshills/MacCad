@@ -7,6 +7,7 @@ struct SurfaceEdit: Identifiable {
     var id = CADID()
     var design: SurfaceDesign
     var editing = false
+    var mutual: (id:CADID,design:SurfaceDesign)?
 
     static func existing(_ id: CADID, in part: PartEvaluation) -> Self? {
         guard let feature = part.package.manifest.features.first(where: { $0.id == id && $0.enabled }),
@@ -28,25 +29,42 @@ extension SurfaceEdit {
         try design.validate()
         var package = document.part.package
         let parameters = Feature.Parameters.spatial(.surface(design))
+        let links = design.surfaceSources.map(FeatureInput.featureSource)
+        if let mutual {
+            guard let second=package.manifest.features.firstIndex(where:{$0.id == mutual.id}) else {
+                throw MCPFailure("The second surface is no longer available.")
+            }
+            package.manifest.features[second].parameters = .spatial(.surface(mutual.design))
+        }
         if editing {
             guard Self.existing(id, in: document.part) != nil,
                   let i = package.manifest.features.firstIndex(where: { $0.id == id }) else {
                 throw MCPFailure("Choose an enabled Surface feature.")
             }
+            let feature=package.manifest.features[i]
+            if !feature.expressions.isEmpty, case .spatial(.surface(let old))=feature.parameters,
+               old.cage?.rows != design.cage?.rows || old.cage?.columns != design.cage?.columns || old.match != design.match {
+                throw MCPFailure("Detach the parameter drives in Shape Study before changing the cage dimensions or linked rim.")
+            }
             package.manifest.features[i].parameters = parameters
+            package.manifest.features[i].inputs = links
         } else {
             let owner = document.activeComponentID ?? package.manifest.components.first?.id
-            package.manifest.features.append(Feature(parameters, inputs:[], id:id, componentID:owner))
+            package.manifest.features.append(Feature(parameters, inputs:links, id:id, componentID:owner))
         }
         let result = try await document.evaluateMCPModel(at: revision, selection:id, preview:preview) { history in
             let candidate = try await history.prepare(package, editing:id)
-            guard candidate.result.versions.keys.contains(where: { $0.featureId == id }) else {
-                throw MCPFailure("The surface did not form a solid. Check the span boundaries and depth.")
+            guard candidate.result.states[id] == .valid,
+                  candidate.result.versions.keys.contains(where: { $0.featureId == id }) else {
+                throw MCPFailure(candidate.result.states[id]?.message ?? "Could not build the surface. Check the span boundaries and depth.")
+            }
+            if let mutual, candidate.result.states[mutual.id] != .valid {
+                throw MCPFailure("The other keep point did not produce a valid face.")
             }
             return candidate
         }
         guard let body = result.versions.first(where: { $0.key.featureId == id })?.value else {
-            throw MCPFailure("Could not retrieve the stitched solid.")
+            throw MCPFailure("Could not retrieve the surface result.")
         }
         return body
     }
@@ -83,11 +101,15 @@ extension MacCadMCP {
         let region=modelingObject(["cutter":cage,"trimU":vector(2),"trimV":vector(2),"keepUV":vector(2)],
                                   requiring:["cutter","trimU","trimV","keepUV"])
         let rim=choice(SurfaceDesign.Edge.allCases.map(\.rawValue))
+        let match=modelingObject(["featureID":string,"edge":rim,"sourceEdge":rim,"reverse":boolean,
+                                  "continuity":choice(["G0","G1","G2"])],requiring:["featureID","edge","sourceEdge","continuity"])
+        let curves:Object = ["type":"array","items":points,"minItems":2,"maxItems":16]
+        let sheets:Object = ["type":"array","items":string,"minItems":2,"maxItems":128]
         let join=modelingObject(["featureID":string,"kind":choice(SurfaceDesign.Join.allCases.map(\.rawValue)),
                                  "reach":number,"endReach":number,"fromEdge":rim,"toEdge":rim,
                                  "reverse":boolean],requiring:["featureID","kind"])
         let seams: Object = ["type":"array", "maxItems":7, "items":choice(["G0","G1","G2"])]
-        let design = modelingObject(["cage":cage,"region":region,"origin":vector(3),"axisU":vector(3),"axisV":vector(3),"width":number,"height":number,
+        let design = modelingObject(["match":match,"trimSource":string,"cage":cage,"region":region,"origin":vector(3),"axisU":vector(3),"axisV":vector(3),"width":number,"height":number,
                                      "depth":number,"patches":patches,"wing":wing,"continuity":choice(["G0","G1","G2"]),
                                      "trimU":vector(2),"trimV":vector(2),"endDepths":vector(3),
                                      "rows":integer,"seamsU":seams,"seamsV":seams], requiring:[])
@@ -95,6 +117,15 @@ extension MacCadMCP {
                                      "border":choice(SurfaceDesign.Border.allCases.map(\.rawValue)),
                                      "mirrorU":boolean,"mirrorV":boolean], requiring:["liftMM","spreadMM"])
         return tool("surface", """
+            Depth 0 creates a zero-thickness NURBS sheet. Supply network (2–16 arrays of 2–16 XYZ
+            stations, V fastest) or boundary (four Bézier control arrays for U start/end then V
+            start/end, opposite counts equal) instead of design. Both default to sheets. Use depthMM
+            to thicken. Supply sew alone with 2–128 sheet feature IDs to form one associative solid.
+            On a cage, match drives edge from an earlier featureID's sourceEdge with G0, G1 or G2
+            continuity and optional reverse. inspectRim uses the same fields but only reports deviation.
+            clearMatch detaches, smooth (0–1) relaxes interior poles. With trimBy and keepUV, add
+            linkTrim:true for an upstream live cutter or otherKeepUV for a simultaneous snapshot
+            trim on both existing faces. Use clearRegion to undo a region trim on one feature.
             Create a NURBS wall using design.cage instead of patches. Supply degreeU, degreeV (1–7),
             columns and poles in component XYZ mm, V fastest. 2–32 poles per axis, optional positive
             weights and clamped expanded knotsU, knotsV (default open uniform). depth is offset opposite
@@ -135,6 +166,8 @@ extension MacCadMCP {
             """, ["revision":integer, "design":design, "featureID":string, "preview":boolean,
                   "wing":wing,"clearWing":boolean,"pole":pole,"sculpt":sculpt,"map":choice(SurfaceDesign.Field.allCases.map(\.rawValue)),"intervals":integer,
                   "zebra":choice(["3D","Plan"]),"insertKnot":knot,"extend":extend,"join":join,"projectMM":points,"intersect":string,
+                  "boundary":curves,"network":curves,"depthMM":number,"sew":sheets,"smooth":number,
+                  "match":match,"inspectRim":match,"clearMatch":boolean,"linkTrim":boolean,"otherKeepUV":vector(2),
                   "trimBy":string,"keepUV":vector(2),"clearRegion":boolean,
                   "atV":number,"atU":number,"steps":integer,"subdivide":choice(["U","V"])], requiring:["revision"])
     }()
@@ -142,19 +175,50 @@ extension MacCadMCP {
     func surface(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         try requireRevision(args, in:doc)
         let revision = doc.part.package.manifest.revision
-        let design: SurfaceDesign? = try args.optional("design")
+        var design: SurfaceDesign? = try args.optional("design")
+        let boundary:[[SIMD3<Double>]]? = try args.optional("boundary")
+        let network:[[SIMD3<Double>]]? = try args.optional("network")
+        let sheets:[CADID]? = try args.optional("sew")
+        if [design != nil,boundary != nil,network != nil,sheets != nil].filter({$0}).count > 1 {
+            throw MCPFailure("Choose one of design, network, boundary or sew.")
+        }
+        if let boundary { design=try .boundary(boundary) }
+        if let network { design=try .network(network) }
+        if let sheets {
+            guard args.values.keys.allSatisfy({["revision","document","sew","preview"].contains($0)}),
+                  let first=sheets.first, let panel=SurfaceEdit.existing(first,in:doc.part)?.design else {
+                throw MCPFailure("Supply sew with sheet feature IDs only.")
+            }
+            let edit=SurfaceEdit(design:try panel.sewing(sheets))
+            let preview=try args.optional("preview") ?? false
+            let body=try await edit.run(in:doc,revision:revision,preview:preview)
+            return ["revision":doc.part.package.manifest.revision,"preview":preview,"featureID":edit.id.description,
+                    "bodyID":body.version.bodyId.description,"volumeMM3":body.scene.properties.volume,
+                    "sew":sheets.map(\.description),"sheet":false]
+        }
         var edit: SurfaceEdit
         if let id: CADID = try args.optional("featureID") {
             guard let existing = SurfaceEdit.existing(id, in:doc.part) else { throw MCPFailure("Choose an enabled Surface feature ID.") }
             edit = existing
-            if let design { edit.design = design }
+            if let design {
+                guard existing.design.sew == nil else { throw MCPFailure("Edit the source sheets of this closed solid.") }
+                edit.design = design
+            }
         } else if let design {
             edit = SurfaceEdit(design:design)
         } else { throw MCPFailure("Supply design or featureID.") }
+        if let ids=edit.design.sew {
+            guard args.values.keys.allSatisfy({["revision","document","featureID"].contains($0)}),
+                  let body=doc.part.versions.first(where:{$0.key.featureId == edit.id})?.value else {
+                throw MCPFailure("Edit the source sheets of this closed solid.")
+            }
+            return ["revision":revision,"featureID":edit.id.description,"bodyID":body.version.bodyId.description,
+                    "volumeMM3":body.scene.properties.volume,"sew":ids.map(\.description),"sheet":false]
+        }
         func other(_ id:CADID) throws -> SurfaceDesign {
             let p=doc.part
             guard id != edit.id, let feature=p.package.manifest.features.first(where:{$0.id==id}), p.states[id] == .valid,
-                  let target=SurfaceEdit.existing(id,in:p) else {
+                  let target=SurfaceEdit.existing(id,in:p), target.design.sew == nil else {
                 throw MCPFailure("Choose a different, valid NURBS surface feature.")
             }
             let root=p.package.manifest.components.first?.id
@@ -175,6 +239,13 @@ extension MacCadMCP {
         let cutter:CADID? = try args.optional("trimBy")
         let keep:SIMD2<Double>? = try args.optional("keepUV")
         let clearRegion = try args.optional("clearRegion") ?? false
+        let linked = try args.optional("linkTrim") ?? false
+        let otherSeed:SIMD2<Double>? = try args.optional("otherKeepUV")
+        if linked || otherSeed != nil {
+            guard cutter != nil,keep != nil, !(linked && otherSeed != nil) else {
+                throw MCPFailure("Use trimBy and keepUV with either linkTrim or otherKeepUV.")
+            }
+        }
         let changingRegion = cutter != nil || keep != nil || clearRegion
         if changingRegion {
             guard join == nil, !clearRegion || (cutter == nil && keep == nil) else {
@@ -182,9 +253,19 @@ extension MacCadMCP {
             }
             if clearRegion {
                 guard edit.design.region != nil else { throw MCPFailure("This surface has no region trim.") }
-                edit.design.region = nil
+                edit.design.region = nil; edit.design.trimSource = nil
             } else if let cutter, let keep {
-                edit.design = try edit.design.trimmed(by:other(cutter),keepUV:keep)
+                let tool=try other(cutter)
+                if let otherSeed {
+                    guard edit.editing, edit.design.region == nil, tool.region == nil,
+                          edit.design.match == nil, tool.match == nil,
+                          args.values.keys.allSatisfy({["revision","document","featureID","trimBy","keepUV","otherKeepUV","preview"].contains($0)}) else {
+                        throw MCPFailure("Mutually trim two existing unmatched and untrimmed NURBS faces without additional edits.")
+                    }
+                    edit.mutual=(cutter,try tool.trimmed(by:edit.design,keepUV:otherSeed))
+                }
+                edit.design = try edit.design.trimmed(by:tool,keepUV:keep)
+                edit.design.trimSource = linked ? cutter:nil
             } else if cutter == nil, let keep, edit.design.region != nil {
                 edit.design.region?.keepUV = keep
                 try edit.design.validate()
@@ -246,6 +327,21 @@ extension MacCadMCP {
                 edit.design.cage=c
             }
         }
+        let smooth:Double? = try args.optional("smooth")
+        let depth:Double? = try args.optional("depthMM")
+        let rule:SurfaceDesign.RimMatch? = try args.optional("match")
+        let inspect:SurfaceDesign.RimMatch? = try args.optional("inspectRim")
+        let detach=try args.optional("clearMatch") ?? false
+        guard !detach || rule == nil else { throw MCPFailure("Choose match or clearMatch.") }
+        if let depth {edit.design.depth=depth}
+        if let smooth {edit.design=try edit.design.smoothed(strength:smooth)}
+        if detach {edit.design.match=nil}
+        if let rule {edit.design.match=rule}
+        edit.design=try edit.design.resolvingSurfaces(other)
+        let check = try (inspect ?? edit.design.match).map { rule in
+            try edit.design.seamReport(to:other(rule.featureID),by:rule)
+        }
+        let quiltEdit = smooth != nil || depth != nil || rule != nil || detach
         let u = try args.optional("atU") ?? (edit.design.trimU.x+edit.design.trimU.y)/2
         let v = try args.optional("atV") ?? (edit.design.trimV.x+edit.design.trimV.y)/2
         struct Brush: Decodable {
@@ -279,7 +375,7 @@ extension MacCadMCP {
             return try edit.design.zebraGrid(intervals:72,plan:view=="Plan").bands
         }
         let body: EvaluatedBody
-        if !changingRegion && join == nil && extend == nil && knot == nil && design == nil && subdivide == nil && brush == nil && wing == nil && !clear && pole == nil {
+        if !quiltEdit && !changingRegion && join == nil && extend == nil && knot == nil && design == nil && subdivide == nil && brush == nil && wing == nil && !clear && pole == nil {
             guard let existing = doc.part.versions.first(where: { $0.key.featureId == edit.id })?.value else {
                 throw MCPFailure("The Surface is unavailable.")
             }
@@ -292,6 +388,9 @@ extension MacCadMCP {
                 "resolvedPolesMM":try json(edit.design.localPoles()),
                 "design":try json(edit.design),"resolvedHeights":edit.design.controlHeights(),"section":try json(section),
                 "crossSection":try json(crossSection),"probe":try json(probe)]
+        response["sheet"] = edit.design.depth == 0
+        if let check {response["seamReport"]=try json(check)}
+        if let mutual=edit.mutual {response["alsoTrimmed"]=mutual.id.description}
         if edit.design.region != nil { response["analysisDomain"] = "supportSurface" }
         if let analysis { response["analysis"] = try json(analysis) }
         if let reflections { response["zebraValues"] = reflections }
@@ -345,6 +444,8 @@ struct SurfaceEditor: View {
     @State private var project = SIMD3<Double>(45,30,40)
     @State private var curves = [[SIMD3<Double>]]()
     @State private var zebra = false
+    @State private var linkTrim=false
+    @State private var secondPoint=SIMD2<Double>(0.25,0.25)
     @State private var join = SurfaceDesign.Join.curvature
 
     private var isNURBS:Bool { item.design.cage != nil }
@@ -385,7 +486,7 @@ struct SurfaceEditor: View {
         return p.package.manifest.features.filter { f in
             guard f.id != item.id, (f.componentID ?? root) == (document.activeComponentID ?? root),
                   p.states[f.id] == .valid, case .spatial(.surface(let other))=f.parameters else {return false}
-            return other.cage != nil || other.patches.count == 1
+            return other.sew == nil && (other.cage != nil || other.patches.count == 1)
         }
     }
 
@@ -443,7 +544,7 @@ struct SurfaceEditor: View {
                         }
                     }
                     Divider()
-                    HStack { Text("Normal depth"); field("Normal depth",$item.design.depth); Text("mm") }
+                    SurfaceQuiltControls(item:$item,message:$message,pole:$pole,sources:nurbsSources)
                     HStack {
                         Text("Trim U")
                         field("U start",$item.design.trimU.x)
@@ -504,11 +605,11 @@ struct SurfaceEditor: View {
         if let region = item.design.region {
             Divider()
             Label("Kept region",systemImage:"scissors").bold()
-            Text(String(format:"U %.3f   V %.3f   ·   Cutter snapshot",region.keepUV.x,region.keepUV.y))
+            Text(String(format:"U %.3f   V %.3f   ·   ",region.keepUV.x,region.keepUV.y) + (item.design.trimSource == nil ? "Snapshot":"Linked cutter"))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             HStack {
                 Button("Keep at probe") { item.design.region?.keepUV = [atU,atV] }
-                Button("Remove trim") { item.design.region = nil }
+                Button("Remove trim") { item.design.region = nil; item.design.trimSource=nil; item.mutual=nil }
             }
             Text("Preview shows the retained solid. The cage, comb, probe and zebra show the underlying surface.").font(.caption)
         }
@@ -531,11 +632,30 @@ struct SurfaceEditor: View {
                         } catch {message=error.localizedDescription}
                     }
                     Button(item.design.region == nil ? "Trim at probe" : "Replace trim") {
-                        do { item.design = try item.design.trimmed(by:target,keepUV:[atU,atV]) }
+                        do {
+                            item.design = try item.design.trimmed(by:target,keepUV:[atU,atV])
+                            item.design.trimSource=linkTrim ? id:nil
+                            item.mutual=nil
+                        }
                         catch { message = error.localizedDescription }
                     }.disabled(target.region != nil)
                 }
-                Text("Set U and V below the model inside the region to keep. Trim copies the other face.").font(.caption)
+                Toggle("Link upstream cutter",isOn:$linkTrim)
+                Text("Set U and V below the model inside the region to keep.").font(.caption)
+                if item.editing && target.cage != nil && !linkTrim && item.design.region == nil && target.region == nil && item.design.match == nil && target.match == nil {
+                    HStack {
+                        Text("Other UV")
+                        field("Other U",$secondPoint.x)
+                        field("Other V",$secondPoint.y)
+                        Button("Trim both") {
+                            do {
+                                let second = try target.trimmed(by:item.design,keepUV:secondPoint)
+                                item.design = try item.design.trimmed(by:target,keepUV:[atU,atV])
+                                item.mutual=(id,second)
+                            } catch {message=error.localizedDescription}
+                        }
+                    }
+                }
                 if target.cage != nil && item.design.region == nil && target.region == nil {
                     rimControls(target)
                 }
@@ -564,6 +684,9 @@ struct SurfaceEditor: View {
             rimPicker("To",$toRim)
         }
         Toggle("Reverse second rim",isOn:$reverseRim)
+        if let reference {
+            SurfaceRimControls(item:$item,message:$message,id:reference,target:target,edge:fromRim,sourceEdge:toRim,reverse:reverseRim)
+        }
         if join != .stitch {
             HStack {
                 Text("Reach")
@@ -598,15 +721,19 @@ struct SurfaceEditor: View {
             HStack {
                 Label("Surface", systemImage:"point.3.filled.connected.trianglepath.dotted").font(.title2.bold())
                 Spacer()
-                if !item.editing {
+                if !item.editing && item.design.sew == nil {
                     Button(isNURBS ? "Bézier grid" : "NURBS cage",action:changeMode).disabled(task != nil)
                 }
-                Picker("Surface tools",selection:$tool) {
-                    if !isNURBS { Text("Poles").tag(Tool.poles) }
-                    Text("Freeform").tag(Tool.freeform)
-                    Text(isNURBS ? "Inspect" : "Map & Sculpt").tag(Tool.map)
-                }.labelsHidden().pickerStyle(.segmented).frame(width:300).disabled(task != nil)
-                Text(isNURBS ? "NURBS   ·   mm" : "Bicubic Bézier   ·   mm").foregroundStyle(.secondary)
+                if let ids = item.design.sew {
+                    Text("\(ids.count) sheets   →   1 solid").foregroundStyle(.secondary)
+                } else {
+                    Picker("Surface tools",selection:$tool) {
+                        if !isNURBS { Text("Poles").tag(Tool.poles) }
+                        Text("Freeform").tag(Tool.freeform)
+                        Text(isNURBS ? "Inspect" : "Map & Sculpt").tag(Tool.map)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:300).disabled(task != nil)
+                    Text(isNURBS ? "NURBS   ·   mm" : "Bicubic Bézier   ·   mm").foregroundStyle(.secondary)
+                }
             }
             HStack(spacing:18) {
                 VStack(alignment:.leading,spacing:9) {
@@ -615,6 +742,9 @@ struct SurfaceEditor: View {
                             .overlay(alignment:.topLeading) {
                                 Button("Back to editing") { self.preview = nil }.padding(8)
                             }
+                    } else if item.design.sew != nil {
+                        Label("Preview to check closure",systemImage:"cube.transparent")
+                            .foregroundStyle(.secondary).frame(maxHeight:.infinity)
                     } else if mapping {
                         if let report {
                             SurfaceMap(design:item.design,report:report,u:$uStation,v:$vStation)
@@ -628,26 +758,37 @@ struct SurfaceEditor: View {
                                    curves:curves,zebra:zebra && isNURBS,
                                    direction:tool == .freeform ? direction : 2, selected:$pole, message:$message)
                     }
-                    HStack {
-                        Picker("Comb", selection:$alongU) {
-                            Text("U").tag(true)
-                            Text("V").tag(false)
-                        }.pickerStyle(.segmented).frame(width:135)
-                        station("U", $uStation, atU)
-                        station("V", $vStation, atV)
+                    if item.design.sew == nil {
+                        HStack {
+                            Picker("Comb", selection:$alongU) {
+                                Text("U").tag(true)
+                                Text("V").tag(false)
+                            }.pickerStyle(.segmented).frame(width:135)
+                            station("U", $uStation, atU)
+                            station("V", $vStation, atV)
+                        }
+                        comb.frame(height:110)
+                        Text(inspection).font(.caption.monospacedDigit()).lineLimit(3).frame(minHeight:46,alignment:.top)
                     }
-                    comb.frame(height:110)
-                    Text(inspection).font(.caption.monospacedDigit()).lineLimit(3).frame(minHeight:46,alignment:.top)
                 }.frame(width:462)
                 Group {
-                    if mapping { mapInspector }
+                    if let ids=item.design.sew {
+                        ScrollView { VStack(alignment:.leading,spacing:12) {
+                            Label("Sew to solid",systemImage:"cube").font(.headline)
+                            Text("Preview the closed shell. To adjust a seam, edit its original sheet.")
+                            ForEach(ids,id:\.self) { id in
+                                let name = document.part.package.manifest.features.first { $0.id == id }?.name ?? "Missing sheet"
+                                Text("\(name)  ·  \(id.description.prefix(8))")
+                            }
+                        } }
+                    } else if mapping { mapInspector }
                     else if isNURBS { nurbsInspector }
                     else if tool == .freeform { freeformInspector }
                     else { inspector }
                 }.frame(width:326)
             }.disabled(task != nil).frame(height:510)
             HStack {
-                let hint = isNURBS ? (mapping ? "Click to probe the NURBS parameter map." :
+                let hint = item.design.sew != nil ? "Original sheets remain linked to the solid." : isNURBS ? (mapping ? "Click to probe the NURBS parameter map." :
                      "Drag orange poles in component space. Depth follows the negative normal.") : mapping ? "Click the map to probe. Sculpt moves both skins along the frame normal." :
                                      "Drag an orange pole. Cyan poles follow the fill or a seam."
                 Text(message.isEmpty ? hint : message)
@@ -1108,7 +1249,7 @@ struct SurfaceEditor: View {
                 let body = try await item.run(in: document, revision:revision, preview:checking)
                 if !checking { dismiss(); return }
                 preview = body.scene.mesh
-                message = "Stitched solid · \(body.scene.properties.volume.formatted(.number.precision(.fractionLength(0...3)))) mm³"
+                message = body.scene.properties.solidCount == 0 ? "Surface sheet · zero thickness" : "Stitched solid · \(body.scene.properties.volume.formatted(.number.precision(.fractionLength(0...3)))) mm³"
             } catch { preview = nil; message = error.localizedDescription }
         }
     }
