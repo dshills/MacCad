@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load the full catalog (251 tools in the 0.23.0 preview, 248 in 0.22.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load the full catalog (251 tools in 0.23.0, 248 in 0.22.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -48,7 +48,7 @@ These presets control the tools offered to the client. They do not isolate files
 
 ## Fair a deck through MCP
 
-Use the 0.23.0 development executable with `--mcp` or `--mcp --mcp-tools spatial,studio`. Open a **copy** of [Portofino](portofino.md). Read the document ID and current revision and look up the **Foredeck crown** feature ID in `maccad_get_model`.
+Use MacCad 0.23.0 with `--mcp` or `--mcp --mcp-tools spatial,studio`. Open a **copy** of [Portofino](portofino.md). Read the document ID and current revision and look up the **Foredeck crown** feature ID in `maccad_get_model`.
 
 > Keep the edges of Portofino’s foredeck crown fixed. Try five shapes with up to 4 mm of vertical travel. Compare curvature variation, material volume and mass. Show me the best accepted shape before making changes.
 

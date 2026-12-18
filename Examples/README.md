@@ -4,7 +4,7 @@
 
 [Get the source ZIP matching your version](https://github.com/dshills/MacCad/releases) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**0.23.0 preview** · [Fair Portofino’s deck](#278-portofino-runabout), [match two canopy panels](#279-seabird-canopy), [twist a propeller blade](#280-levante-propeller) or [reshape a reconstructed scan](#281-brezza-fairing). Examples **278–281** require the new build.
+**New in 0.23.0** · [Fair Portofino’s deck](#278-portofino-runabout), [match two canopy panels](#279-seabird-canopy), [twist a propeller blade](#280-levante-propeller) or [reshape a reconstructed scan](#281-brezza-fairing). Examples **278–281** require MacCad 0.23.0 or later.
 
 **New in 0.22.0** · [Follow the pedal drive in Leonardo](#276-leonardo-ornithopter) or [design a rocker from its stroke](#277-vinci-rocker). Open examples **276–277** from **Help → Example Gallery** in MacCad 0.22.0 or later.
 

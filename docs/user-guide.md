@@ -1,6 +1,6 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.23.0 preview · [Printable 0.22.0 guide (PDF)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.23.0 · [Printable 0.22.0 guide (PDF)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 ![Regent Automatic with the housings opened up to reveal the spindle, feed and turret drive](assets/maccad-regent-cutaway.png)
 
@@ -14,7 +14,7 @@ Start with a plate and one hole. Widen the plate and the hole follows its center
 
 ## Set up your workbench
 
-For the 0.23.0 preview, open **278 Portofino Runabout** in **Help → Example Gallery**. Choose **Model → Shape Study…** and try a smoother [foredeck](portofino.md). Change the beam to **580 mm**. Recall **Boatyard** to see which parts of the frame widen with the planking.
+In MacCad 0.23.0, open **278 Portofino Runabout** in **Help → Example Gallery**. Choose **Model → Shape Study…** and try a smoother [foredeck](portofino.md). Change the beam to **580 mm**. Recall **Boatyard** to see which parts of the frame widen with the planking.
 
 Choose **Help → Example Gallery**, search for [Leonardo](leonardo.md) and choose **Open a Copy**. Recall **Pedals** and choose **Run Linkage**. Pause at **120°** for one pedal turn or **360°** for one full wingbeat. Use [rigid linkages](linkage-studies.md) to control movement, [skeletons and frame members](skeleton-frames.md) to resize an assembly, and [flexible components](flexible-components.md) to route a cable or shape a membrane.
 

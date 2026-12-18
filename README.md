@@ -40,7 +40,7 @@
 
 [![Portofino’s swept hull, inlaid deck and V12 in Photo Studio](Examples/screenshots/278-portofino.png)](docs/portofino.md)
 
-**[Portofino · 0.23.0 development preview](docs/portofino.md)**. Look through the curved glass, turn the wheel and watch the rudder follow. Ask your [AI to try five foredeck profiles](docs/mcp.md#fair-a-deck-through-mcp). Keep the smoothest one and widen the hull with a single dimension.
+**[Portofino · 0.23.0](docs/portofino.md)**. Look through the curved glass, turn the wheel and watch the rudder follow. Ask your [AI to try five foredeck profiles](docs/mcp.md#fair-a-deck-through-mcp). Keep the smoothest one and widen the hull with a single dimension.
 
 [Match two surfaces](docs/professional-surfaces.md) · [Sculpt a propeller](docs/sculpt.md) · [Turn a scan into an editable part](docs/reverse-engineering.md)
 
