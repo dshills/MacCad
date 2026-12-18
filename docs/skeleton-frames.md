@@ -8,6 +8,8 @@ Make a hollow rectangular frame that grows with one dimension. A master 3D sketc
 
 On a copy of [Leonardo](../Examples/276%20Leonardo%20Ornithopter.maccad), use **Model → Parameters…** to change `wing_span` from **1360 to 1440 mm**. In the authored pose each tip moves 40 mm outward while the shoulder and wrist stations stay in place. Open **Model → Frame Designer…**, choose either wing skeleton and inspect the spar and rib lengths. Drag to orbit the skeleton and separate overlapping labels. Select **Copy CSV** to compare the blanks before and after the edit. Across both wings, 164 blanks grow from **10,320.17 to 10,542.37 mm** total.
 
+[![Leonardo in Planform showing the mirrored spars and rib stations](../Examples/screenshots/276-planform.png)](leonardo.md)
+
 ## Drive several parts from one sketch
 
 1. In **Model → Parameters…**, add a length named `span` with value **90 mm**.
