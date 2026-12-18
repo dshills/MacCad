@@ -241,6 +241,38 @@ vertex Varying viewportVertex(const device Vertex *vertices [[buffer(0)]],
     position.z -= lineDepthOffset * position.w;
     return {position, 7.0, rotatePreview(v.normal.xyz, rotation), v.color, relative, v.normal.w, 0};
 }
+// Each instance shares one indexed grid. Only four support points and
+// camber travel from the CPU. The local corner keeps far-away assemblies
+// precise after camera-relative rebasing with the other origin batches.
+struct MembranePatch {
+    float4 originAndDivisions;
+    float4 across, along, twist, lift;
+};
+
+vertex Varying membraneVertex(constant MembranePatch *patches [[buffer(0)]],
+                              constant float4x4 &camera [[buffer(1)]],
+                              const device float4 *origins [[buffer(2)]],
+                              constant uint &originStart [[buffer(3)]],
+                              uint vertexID [[vertex_id]], uint panel [[instance_id]]) {
+    const MembranePatch p = patches[panel];
+    const float n = p.originAndDivisions.w;
+    const uint pitch = uint(n) + 1;
+    const float2 uv = float2(vertexID % pitch, vertexID / pitch) / n;
+    const float2 bell = uv * (1.0 - uv);
+    const float3 local = p.across.xyz * uv.x + p.along.xyz * uv.y
+        + p.twist.xyz * (uv.x * uv.y) + p.lift.xyz * (16.0 * bell.x * bell.y);
+    // Secant of t(1-t) over the two neighbors. At the perimeter one
+    // neighbor is the vertex itself, as in the CPU triangle grid.
+    const float2 slope = 1.0 - max(uv - 1.0/n, 0.0) - min(uv + 1.0/n, 1.0);
+    const float3 du = p.across.xyz + p.twist.xyz * uv.y + p.lift.xyz * (16.0 * slope.x * bell.y);
+    const float3 dv = p.along.xyz + p.twist.xyz * uv.x + p.lift.xyz * (16.0 * slope.y * bell.x);
+    const float3 normal = normalize(cross(du, dv));
+    const float3 relative = origins[originStart + panel].xyz + local;
+    const float3 grain = p.originAndDivisions.xyz + local;
+    return {camera * float4(relative, 1), 7.0, normal, float4(grain, 0.82), relative,
+            dot(grain, float3(0.018, 1, 0.78)), 0};
+}
+
 // Each occurrence writes disjoint slices. Its surface comes first, followed
 // by the wire range shared by the second draw. Preserve triangle order.
 kernel void packAssembly(const device Vertex *surface [[buffer(0)]],

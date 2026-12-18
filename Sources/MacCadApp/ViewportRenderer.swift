@@ -142,7 +142,7 @@ final class ViewportRenderer {
     }
 
     private enum OriginBatch: Int, CaseIterable {
-        case world, bodies, sketches, selection, section, holeGuide, interference, planes, referenceRepair, directComparison, flexible
+        case world, bodies, sketches, selection, section, holeGuide, interference, planes, referenceRepair, directComparison, flexible, membranes
     }
 
     private struct GridOrigins {
@@ -655,10 +655,30 @@ final class ViewportRenderer {
     private var flexibleInputs = [FlexibleComponent]()
     private var flexibleDraws: [(vertices: MTLBuffer, indices: MTLBuffer, count: Int, preset: BodyAppearancePreset)] = []
 
+    private struct MembranePipelines {
+        let single, multisample: MTLRenderPipelineState
+        let indices: MTLBuffer
+    }
+    private lazy var membranePipelines: MembranePipelines? = {
+        @MainActor func pipeline(_ samples: Int) throws -> MTLRenderPipelineState {
+            try programs.render("membraneVertex", "viewportFragment", samples: samples, depth: true, blend: .alpha)
+        }
+        guard let single = try? pipeline(1),
+              let multisample = try? pipeline(blueprintPipelines == nil ? 1 : Self.coverageSamples),
+              let indices = Self.buffer(device, values: MembranePatch.indices) else { return nil }
+        return MembranePipelines(single: single, multisample: multisample, indices: indices)
+    }()
+    private var membranePatches: [MembranePatch] = []
+    private(set) var gpuMembraneCount = 0
+    var allowsGPUMembranes = true {
+        didSet { if oldValue != allowsGPUMembranes { flexibleInputs = [] } }
+    }
+
     private func prepareFlexibleSurfaces() -> Bool {
         guard let flexibleScene else {
-            if !flexibleDraws.isEmpty || !flexibleInputs.isEmpty {
+            if !flexibleDraws.isEmpty || !flexibleInputs.isEmpty || !membranePatches.isEmpty {
                 flexibleDraws = []; flexibleInputs = []; origins[OriginBatch.flexible.rawValue] = []
+                membranePatches = []; origins[OriginBatch.membranes.rawValue] = []
             }
             return true
         }
@@ -673,6 +693,8 @@ final class ViewportRenderer {
         let items = flexibleScene.posed(transforms)
         guard items != flexibleInputs else { return true }
         var grid = GridOrigins()
+        membranePatches.removeAll(keepingCapacity: true)
+        origins[OriginBatch.membranes.rawValue].removeAll(keepingCapacity: true)
         var draws = flexibleDraws
         draws.removeAll(keepingCapacity: true)
         for kind in FlexibleComponent.Kind.allCases {
@@ -680,7 +702,11 @@ final class ViewportRenderer {
             for item in items where item.kind == kind {
                 // During dragging the route may briefly become impossible, e.g.
                 // overlapping pulleys. Never leave stale geometry at the old pose.
-                if let shape = try? item.evaluate() { surface.append(item, shape) }
+                if kind == .membrane, allowsGPUMembranes, membranePipelines != nil,
+                   let patch = MembranePatch(item: item) {
+                    membranePatches.append(patch)
+                    origins[OriginBatch.membranes.rawValue].append(item.anchors[0].point)
+                } else if let shape = try? item.evaluate() { surface.append(item, shape) }
             }
             guard !surface.indices.isEmpty else { continue }
             let preset: BodyAppearancePreset = switch kind {
@@ -2434,6 +2460,29 @@ final class ViewportRenderer {
                     encoder.drawIndexedPrimitives(type: .triangle, indexCount: draw.count, indexType: .uint32,
                                                   indexBuffer: draw.indices, indexBufferOffset: 0)
                 }
+                encoder.setRenderPipelineState(pipelines.surface)
+            }
+            gpuMembraneCount = 0
+            if !membranePatches.isEmpty, let mesh = membranePipelines {
+                let finish = SurfaceFinish(.wovenLinen)
+                color(faceColor.w > 0 ? faceColor : SIMD4(finish?.color ?? neutral, -2), finish: finish)
+                encoder.setRenderPipelineState(pipelines.surface === geometryPipelines.surface ? mesh.single : mesh.multisample)
+                let stride = MemoryLayout<MembranePatch>.stride
+                // Encoder-owned bytes avoid buffer allocations and synchronizing
+                // in-flight frames. Each batch stays below Metal's 4 KiB limit.
+                membranePatches.withUnsafeBufferPointer { patches in
+                    guard let base = patches.baseAddress else { return }
+                    var start = 0
+                    while start < patches.count {
+                        let count = min(4095 / stride, patches.count - start)
+                        setOriginStart(originStarts[OriginBatch.membranes.rawValue] + UInt32(start))
+                        encoder.setVertexBytes(base.advanced(by: start), length: count * stride, index: 0)
+                        encoder.drawIndexedPrimitives(type: .triangle, indexCount: MembranePatch.indices.count,
+                            indexType: .uint16, indexBuffer: mesh.indices, indexBufferOffset: 0, instanceCount: count)
+                        start += count
+                    }
+                }
+                gpuMembraneCount = membranePatches.count
                 encoder.setRenderPipelineState(pipelines.surface)
             }
             if studio?.showsModelEdges ?? true {

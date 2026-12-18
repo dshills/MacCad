@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 @testable import MacCadCore
 @testable import MacCad
 import MacCadSketch
@@ -7,6 +8,47 @@ import XCTest
 
 final class FlexibleComponentTests: XCTestCase {
     typealias Flex = FlexibleComponent
+
+    @MainActor func testMetalPanelInstancesTrackBothBatchesAndMatchCPUMesh() async throws {
+        let service = geometry, support = CADID()
+        let scene = try await service.scene(for: service.box(width: 12, depth: 10, height: 4))
+        let renderer = try ViewportRenderer()
+        try renderer.setMeshes([scene.mesh])
+        renderer.bodyAppearance.sources = [(support, scene.mesh)]
+        var panels: [Flex] = []
+        // The 52nd patch starts a second constant-buffer batch.
+        for i in 0..<56 {
+            let p = SIMD3<Double>(Double(i%8)*14, Double(i/8)*14, 10)
+            var panel = Flex(name: "Panel \(i)", kind: .membrane, anchors: [
+                .init(point: p), .init(point: p+[12,0,0]),
+                .init(body: support, point: p+[12,12,1]), .init(body: support, point: p+[0,12,0])
+            ])
+            panel.camberMM = i.isMultiple(of: 2) ? 1 : -1
+            panels.append(panel)
+        }
+        var camera = Camera()
+        camera.fit(minimum: .zero, maximum: [112,98,22])
+        func frame() async throws -> Data {
+            let image = try await renderer.captureViewport(width: 320, height: 256, camera: camera,
+                framing: nil, blueprintSplit: nil, section: nil, clearColor: ViewportRenderer.background,
+                contourWidth: 1, studio: nil)
+            return try XCTUnwrap(image.dataProvider?.data) as Data
+        }
+        let empty = try await frame()
+        renderer.flexibleScene = FlexibleScene(items: panels)
+        let initial = try await frame()
+        XCTAssertEqual(renderer.gpuMembraneCount, 56)
+        XCTAssertFalse(initial == empty)
+        renderer.setBodyOffsets([[0,0,5]])
+        let moved = try await frame()
+        XCTAssertFalse(initial == moved)
+        renderer.allowsGPUMembranes = false
+        let reference = try await frame()
+        XCTAssertEqual(renderer.gpuMembraneCount, 0)
+        // Float arithmetic can change subpixel edge coverage and highlights.
+        let diff = zip(moved,reference).reduce(0) { $0 + abs(Int($1.0)-Int($1.1)) }
+        XCTAssertLessThan(Double(diff) / Double(reference.count), 0.35)
+    }
 
     func testLoadedAndLooseCableFollowTransformedSupport() throws {
         let support = CADID()

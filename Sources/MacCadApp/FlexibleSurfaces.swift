@@ -8,6 +8,11 @@ struct FlexibleScene: Sendable {
     let items: [FlexibleComponent]
     let placements: [CADID: AssemblyRigidPose]
 
+    init(items: [FlexibleComponent], placements: [CADID: AssemblyRigidPose] = [:]) {
+        self.items = items
+        self.placements = placements
+    }
+
     init?(_ part: PartEvaluation) {
         guard let saved = part.package.manifest.flexibleComponents, !saved.isEmpty else { return nil }
         items = saved
@@ -114,4 +119,33 @@ struct FlexibleSurface {
         let d = UInt32(vertices.count - 1), c = d - 1, b = d - UInt32(stride), a = b - 1
         indices.append(contentsOf: [a,b,c, b,d,c])
     }
+}
+
+/// Five 16-byte vectors per panel. Keep in sync with MembranePatch in Viewport.metal.
+struct MembranePatch {
+    let originAndDivisions, across, along, twist, lift: SIMD4<Float>
+
+    init?(item: FlexibleComponent) {
+        let p = item.anchors.map(\.point)
+        guard let rise = try? item.membraneLift(corners: p) else { return nil }
+        let u = p[1] - p[0], v = p[3] - p[0]
+        originAndDivisions = SIMD4(SIMD3<Float>(p[0]), Float(FlexibleComponent.Shape.divisions))
+        across = SIMD4(SIMD3<Float>(u), 0)
+        along = SIMD4(SIMD3<Float>(v), 0)
+        twist = SIMD4(SIMD3<Float>(p[2] - p[3] - u), 0)
+        lift = SIMD4(SIMD3<Float>(rise), 0)
+    }
+
+    static let indices: [UInt16] = {
+        let n = FlexibleComponent.Shape.divisions
+        var values = [UInt16]()
+        for row in 0..<n {
+            for column in 0..<n {
+                let a = UInt16(row * (n + 1) + column), b = a + 1
+                let c = a + UInt16(n + 1), d = c + 1
+                values.append(contentsOf: [a,b,c, b,d,c])
+            }
+        }
+        return values
+    }()
 }

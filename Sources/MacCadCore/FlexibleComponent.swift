@@ -195,15 +195,22 @@ public struct FlexibleComponent: Codable, Equatable, Sendable {
         return v.y <= v.z ? [0,1,0] : [0,0,1]
     }
 
-    private func panel(_ shape: inout Shape, _ p: [Point]) throws {
-        let count = Shape.divisions, pitch = count + 1
+    /// Shared validity and signed displacement for CPU and GPU tessellation.
+    public func membraneLift(corners p: [Point]) throws -> Point {
+        guard p.count == 4 else { throw SketchError.invalid("A membrane requires four corners.") }
         let a = p[1] - p[0], b = p[2] - p[3], c = p[3] - p[0], d = p[2] - p[1]
         let normal = simd_cross(a + b, c + d)
         guard simd_length(normal) > 1e-8,
               [simd_cross(a,c), simd_cross(a,d), simd_cross(b,c), simd_cross(b,d)].allSatisfy({ simd_dot(normal, $0) > 0 }) else {
             throw SketchError.invalid("Keep the four corners of \(name) distinct and in perimeter order, without folds.")
         }
-        let lift = simd_normalize(normal) * (camberMM ?? 0)
+        return simd_normalize(normal) * (camberMM ?? 0)
+    }
+
+    private func panel(_ shape: inout Shape, _ p: [Point]) throws {
+        let count = Shape.divisions, pitch = count + 1
+        let a = p[1] - p[0], b = p[2] - p[3], c = p[3] - p[0]
+        let lift = try membraneLift(corners: p)
         var area = 0.0
         for row in 0...count {
             let v = Double(row) / Double(count)
