@@ -81,7 +81,9 @@ public struct AssemblyMechanism: Codable, Equatable, Sendable {
 
     public var groups: [Group]
     public var constraints: [Constraint]
-    public init(groups:[Group], constraints:[Constraint]) {
+    public var study: LinkageStudy?
+    public init(groups:[Group], constraints:[Constraint], study:LinkageStudy? = nil) {
+        self.study = study
         self.groups = groups; self.constraints = constraints
     }
     public var members: Set<CADID> { Set(groups.flatMap(\.bodies)) }
@@ -127,6 +129,7 @@ public struct AssemblyMechanism: Codable, Equatable, Sendable {
                 throw SketchError.invalid("Check the dimension in \(label). Use Spherical for zero separation.")
             }
         }
+        try study?.validate(in:self)
     }
 
     public func solve(drag:Drag? = nil) throws -> Solution {
@@ -140,7 +143,7 @@ public struct AssemblyMechanism: Codable, Equatable, Sendable {
     }
 }
 
-private struct MechanismSystem {
+struct MechanismSystem {
     typealias Point = AssemblyMechanism.Point
     typealias Pose = AssemblyRigidPose
     typealias Drag = AssemblyMechanism.Drag
@@ -262,7 +265,7 @@ private struct MechanismSystem {
         return rows
     }
 
-    func factor(_ rows:[Row]) throws -> SketchFactorization {
+    func matrix(_ rows:[Row]) -> [Double] {
         var matrix = [Double](repeating:0,count:rows.count*columns)
         for (j,row) in rows.enumerated() {
             for g in [row.first,row.second] {
@@ -273,7 +276,11 @@ private struct MechanismSystem {
                 }
             }
         }
-        guard let f = SketchFactorization(rows:rows.count,columns:columns,matrix:matrix) else {
+        return matrix
+    }
+
+    func factor(_ rows:[Row]) throws -> SketchFactorization {
+        guard let f = SketchFactorization(rows:rows.count,columns:columns,matrix:matrix(rows)) else {
             throw SketchError.invalid("Check the axis directions and link lengths in this mechanism.")
         }
         return f
