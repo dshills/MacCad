@@ -1,16 +1,16 @@
 <h1 align="center">MacCad · Make Beautiful Things</h1>
 
 <p align="center">
-  <a href="https://github.com/user-attachments/assets/cfeaac2a-ad04-444e-a570-036d2dfe3aab">
+  <a href="docs/assets/leonardo-film.mp4">
     <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/maccad-film.jpg">
-      <img width="100%" src="docs/assets/maccad-film.webp" alt="MacCad takes apart a tourbillon, simulates a screw machine and checks servo clearance. Open the film with sound.">
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/leonardo-film.jpg">
+      <img width="100%" src="docs/assets/leonardo-film.webp" alt="Can your CAD do this? From Leonardo da Vinci’s sketch to a pedal-driven flying machine flapping its wings over the hills. Watch with sound.">
     </picture>
   </a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/user-attachments/assets/cfeaac2a-ad04-444e-a570-036d2dfe3aab">Watch with sound</a></strong> &nbsp; · &nbsp; 40 seconds &nbsp; · &nbsp; <a href="https://github.com/dshills/MacCad/raw/refs/heads/main/docs/assets/maccad-film.mp4">Download 1080p MP4</a>
+  <strong><a href="docs/assets/leonardo-film.mp4">Watch Leonardo with sound</a></strong> &nbsp; · &nbsp; 40 seconds &nbsp; · &nbsp; 1080p MP4 &nbsp; · &nbsp; <a href="docs/leonardo.md">Explore the mechanism</a>
 </p>
 
 <p align="center">
