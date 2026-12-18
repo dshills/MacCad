@@ -1,5 +1,6 @@
 import Foundation
-import MacCadCore
+@testable import MacCadCore
+@testable import MacCad
 import MacCadSketch
 import simd
 import XCTest
@@ -40,6 +41,28 @@ final class FlexibleComponentTests: XCTestCase {
         XCTAssertThrowsError(try belt.evaluate())
         belt.anchors[1].point = [10,0,0]
         XCTAssertThrowsError(try belt.evaluate())
+    }
+
+    func testDrivenSupportSurvivesParameterRenameAndBuildsIndexedSurface() throws {
+        var manifest = PartManifest(occt: "7.9.0")
+        manifest.setParameters([.init(name: "span", kind: .length, formula: try ParameterFormula("120 mm", unit: .mm))])
+        var cable = Flex(name: "Wire", kind: .cable, anchors: [.init(point: .zero), .init(point: [55,0,0])])
+        cable.anchors[1].xFormula = try ParameterFormula("span / 2", unit: .mm)
+        manifest.flexibleComponents = [cable]
+        try manifest.resolveParameters()
+        XCTAssertEqual(manifest.flexibleComponents?.first?.anchors.last?.point.x, 60)
+        try manifest.renameParameter("span", to: "bridge")
+        manifest.setParameters([.init(name: "bridge", kind: .length, formula: try ParameterFormula("160 mm", unit: .mm))])
+        try manifest.resolveParameters()
+        let driven = try XCTUnwrap(manifest.flexibleComponents?.first)
+        XCTAssertEqual(driven.anchors.last?.xFormula?.text, "bridge / 2")
+        let shape = try driven.evaluate()
+        XCTAssertEqual(shape.report.lengthMM, 80)
+        var surface = FlexibleSurface()
+        surface.append(driven, shape)
+        XCTAssertEqual(surface.indices.count, 12 * 6 + 2 * 10 * 3)
+        XCTAssertLessThan(Int(try XCTUnwrap(surface.indices.max())), surface.vertices.count)
+        XCTAssertEqual(surface.vertices.last?.position.x, 80)
     }
 
     func testSpringCompressionAndPanelPersistence() throws {

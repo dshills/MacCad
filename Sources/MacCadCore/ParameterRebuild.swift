@@ -74,6 +74,7 @@ extension PartManifest {
     mutating func resolveParameters() throws -> [CADID: GeometryFailure] {
         try bindParameterReferences()
         let resolution = try parameterResolution(), names = parameterNamesByID
+        flexibleComponents = try flexibleComponents?.map { try $0.resolved(using: resolution, names: names) }
         var blocked: [CADID: GeometryFailure] = [:]
         for index in features.indices where !features[index].expressions.isEmpty {
             let feature = features[index]

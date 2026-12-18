@@ -13,6 +13,27 @@ public struct FlexibleComponent: Codable, Equatable, Sendable {
         public var point: Point
         /// Signed centreline radius. Negative radii wrap the back of an idler.
         public var pulleyMM: Double?
+        public var xFormula, yFormula, zFormula: ParameterFormula?
+        public static var coordinates: [WritableKeyPath<Self, ParameterFormula?>] { [\.xFormula, \.yFormula, \.zFormula] }
+
+        public init(from decoder: Decoder) throws {
+            let data = try decoder.container(keyedBy: CodingKeys.self)
+            body = try data.decodeIfPresent(CADID.self, forKey: .body)
+            point = try data.decode(Point.self, forKey: .point)
+            pulleyMM = try data.decodeIfPresent(Double.self, forKey: .pulleyMM)
+            func formula(_ key: CodingKeys) throws -> ParameterFormula? {
+                // The MCP wire format uses compact mm expressions. Documents
+                // retain the full formula and the identities of its parameters.
+                if let text = try? data.decode(String.self, forKey: key) {
+                    return try ParameterFormula(text, unit: .mm, locale: .init(identifier: "en_US_POSIX"))
+                }
+                return try data.decodeIfPresent(ParameterFormula.self, forKey: key)
+            }
+            xFormula = try formula(.xFormula)
+            yFormula = try formula(.yFormula)
+            zFormula = try formula(.zFormula)
+        }
+
         public init(body: CADID? = nil, point: Point, pulleyMM: Double? = nil) {
             self.body = body; self.point = point; self.pulleyMM = pulleyMM
         }
@@ -46,6 +67,33 @@ public struct FlexibleComponent: Codable, Equatable, Sendable {
         /// Row-major membrane grid including boundary points.
         public var nodes = [Point]()
         public static let divisions = 12
+    }
+
+    var formulas: [ParameterFormula] {
+        anchors.flatMap { anchor in Anchor.coordinates.compactMap { anchor[keyPath: $0] } }
+    }
+
+    func mappingFormulas(_ transform: (ParameterFormula) throws -> ParameterFormula) rethrows -> Self {
+        var copy = self
+        for i in anchors.indices {
+            for key in Anchor.coordinates {
+                if let formula = anchors[i][keyPath: key] {
+                    copy.anchors[i][keyPath: key] = try transform(formula)
+                }
+            }
+        }
+        return copy
+    }
+
+    public func resolved(using resolution: DocumentParameterResolution, names: [CADID: String]) throws -> Self {
+        var copy = self
+        for i in anchors.indices {
+            for (axis,key) in Anchor.coordinates.enumerated() {
+                guard let formula = anchors[i][keyPath:key] else { continue }
+                copy.anchors[i].point[axis] = try resolution.evaluate(formula, as: .length, namesByID: names)
+            }
+        }
+        return copy
     }
 
     public var supports: Set<CADID> { Set(anchors.compactMap(\.body)) }

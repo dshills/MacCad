@@ -14,7 +14,11 @@ extension SceneDocument {
                 placements[id] = preview.composed(with: placements[id] ?? .identity)
             }
         }
-        return try items.map { try $0.evaluate(placements: placements).report }
+        let manifest = part.package.manifest
+        let resolution = try manifest.parameterResolution(), names = manifest.parameterNamesByID
+        return try items.map {
+            try $0.resolved(using: resolution, names: names).evaluate(placements: placements).report
+        }
     }
 
     func saveFlexible(_ items: [FlexibleComponent], at revision: UInt64) async throws {
@@ -27,7 +31,8 @@ extension SceneDocument {
 
 extension MacCadMCP {
     static let flexibleTool: Tool = {
-        let anchor = modelingObject(["point": spatialPoint, "body": string, "pulleyMM": number], requiring: ["point"])
+        let anchor = modelingObject(["point": spatialPoint, "body": string, "pulleyMM": number,
+                                     "xFormula": string, "yFormula": string, "zFormula": string], requiring: ["point"])
         let supports: Object = ["type":"array","items":anchor,"minItems":2,"maxItems":16]
         let item = modelingObject(["name": string, "kind": choice(FlexibleComponent.Kind.allCases.map(\.rawValue)),
             "anchors": supports, "radiusMM": number, "axis": spatialPoint, "widthMM": number, "coilMM": number,
@@ -36,7 +41,8 @@ extension MacCadMCP {
         return tool("flexible_components", """
             Read flexible assembly components and solved reports. Pass displayed:true to include motion preview.
             Supply components to replace the list, [] to clear, preview:true for a dry run. All supports are
-            authored XYZ points in mm. Omit body for a fixed point. Cable follows ordered supports, belt closes
+            authored XYZ points in mm. Omit body for a fixed point. Optional xFormula, yFormula and zFormula
+            replace an anchor coordinate using named lengths or mm expressions such as wing_span / 2. Cable follows ordered supports, belt closes
             automatically. pulleyMM is a signed pitch radius (negative for reverse idlers). Use a common axis
             (default Z) perpendicular to the pulley plane. radiusMM sets wire radius or belt half thickness,
             widthMM sets belt width. Optional restMM and rateNPerMM give slack, extension, force and elastic energy.
@@ -46,14 +52,31 @@ extension MacCadMCP {
     }()
 
     func flexibleComponents(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
-        try requireRevision(args, in: doc)
         let manifest = doc.part.package.manifest
         let proposed: [FlexibleComponent]? = try args.optional("components")
+        if proposed != nil {
+            try requireRevision(args, in: doc)
+        } else {
+            // Linkage playback counts as an active edit. Read the live supports
+            // without touching the timeline or permitting a simultaneous save.
+            let revision: UInt64 = try args.required("revision")
+            guard revision == manifest.revision else { throw MCPFailure("Read the current model revision first.") }
+        }
         let preview = try args.optional("preview") ?? false
         let displayed = try args.optional("displayed") ?? false
         guard !displayed || proposed == nil else { throw MCPFailure("Read the displayed pose separately from edits.") }
         let items = proposed ?? manifest.flexibleComponents ?? []
-        var response: Object = ["components": try json(items), "preview": preview, "displayed": displayed]
+        var wire = try json(items) as? [Object] ?? []
+        for i in wire.indices {
+            guard var anchors = wire[i]["anchors"] as? [Object] else { continue }
+            for j in anchors.indices {
+                for key in ["xFormula","yFormula","zFormula"] {
+                    if let formula = anchors[j][key] as? Object { anchors[j][key] = formula["text"] }
+                }
+            }
+            wire[i]["anchors"] = anchors
+        }
+        var response: Object = ["components": wire, "preview": preview, "displayed": displayed]
         do {
             let reports = try doc.flexibleReports(items, displayed: displayed)
             response["reports"] = try json(reports)
@@ -164,7 +187,11 @@ private struct FlexibleInspector: View {
                 TextField("Name", text: $item.name).font(.headline)
                 Button("Remove", systemImage: "trash", role: .destructive, action: remove)
             }
-            let result = Result { try item.evaluate(placements: part.assembly.placements) }
+            let result = Result {
+                let manifest = part.package.manifest
+                let driven = try item.resolved(using: manifest.parameterResolution(), names: manifest.parameterNamesByID)
+                return try driven.evaluate(placements: part.assembly.placements)
+            }
             switch result {
             case .success(let shape):
                 HStack {
@@ -243,6 +270,7 @@ private struct FlexibleInspector: View {
         let edit = Binding(get: { item.anchors.indices.contains(i) ? item.anchors[i] : anchor },
                            set: { if item.anchors.indices.contains(i) { item.anchors[i] = $0 } })
         let intermediate = i > 0 && i+1 < item.anchors.count
+        let driven = Flex.Anchor.coordinates.contains { anchor[keyPath: $0] != nil }
         HStack(spacing: 4) {
             Picker("\(i+1)", selection: edit.body) {
                 Text("Ground").tag(nil as CADID?)
@@ -255,7 +283,7 @@ private struct FlexibleInspector: View {
             } label: { Image(systemName: "scope") }.disabled(anchor.body == nil).help("Use authored center")
             ForEach(0..<3) { k in
                 number(Binding(get: { edit.wrappedValue.point[k] }, set: { edit.wrappedValue.point[k] = $0 }),
-                       label: ["X","Y","Z"][k])
+                       label: ["X","Y","Z"][k]).disabled(anchor[keyPath: Flex.Anchor.coordinates[k]] != nil)
             }
             if item.kind == .belt || (item.kind == .cable && intermediate) {
                 field("P", edit.pulleyMM, 0)
@@ -263,6 +291,25 @@ private struct FlexibleInspector: View {
                     .disabled(item.anchors.count <= 2).help("Remove support")
             }
         }
+        DisclosureGroup(driven ? "Driven coordinates" : "Drive from parameters") {
+            HStack {
+                ForEach(0..<3) { k in
+                    let key = Flex.Anchor.coordinates[k]
+                    let label = ["X","Y","Z"][k]
+                    Text(label)
+                    TextField("Formula in mm", text: Binding(get: {
+                        edit.wrappedValue[keyPath:key]?.text ?? ""
+                    }, set: { value in
+                        if value.isEmpty { edit.wrappedValue[keyPath:key] = nil }
+                        else if let f = try? ParameterFormula(value, unit:.mm, locale:.init(identifier:"en_US_POSIX")) {
+                            edit.wrappedValue[keyPath:key] = f
+                        }
+                    })).accessibilityLabel("\(label) formula")
+                }
+            }
+            Text("A formula such as span / 2 replaces the coordinate above. Clear it to detach.")
+                .font(.caption).foregroundStyle(.secondary)
+        }.font(.caption)
     }
 
     private func number(_ binding: Binding<Double>, label: String) -> some View {

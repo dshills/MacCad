@@ -1235,7 +1235,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     public func validate() throws {
-        if parameters == nil, features.allSatisfy(\.expressions.isEmpty) { try validateResolved(); return }
+        if parameters == nil, flexibleComponents == nil, features.allSatisfy(\.expressions.isEmpty) { try validateResolved(); return }
         var resolved = self; try resolved.resolveParameters(); try resolved.validateResolved()
     }
 
@@ -1558,7 +1558,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     private var authoredParameterFormulas: [ParameterFormula] {
-        (parameters ?? []).map(\.formula) + features.flatMap { $0.expressions.map(\.formula) } + shopDrawings.compactMap {
+        let flexible = flexibleComponents?.flatMap(\.formulas) ?? []
+        return flexible + (parameters ?? []).map(\.formula) + features.flatMap { $0.expressions.map(\.formula) } + shopDrawings.compactMap {
             if case .coordinateFormula(let formula) = $0.sectionPosition { return formula }
             return nil
         }
@@ -1574,6 +1575,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 try FeatureExpression(field: $0.field, formula: transform($0.formula))
             }
         }
+        staged.flexibleComponents = try flexibleComponents?.map { try $0.mappingFormulas(transform) }
         staged.drawingLayouts = try drawingLayouts?.map { drawing in
             var drawing = drawing
             if case .coordinateFormula(let formula) = drawing.sectionPosition {

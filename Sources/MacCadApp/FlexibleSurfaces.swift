@@ -56,6 +56,7 @@ struct FlexibleSurface {
         let path = shape.path
         guard path.count > 1 else { return }
         let belt = item.kind == .belt
+        let first = vertices.count
         var radial: P?
         let size = item.radiusMM ?? 1
         for (i, p) in path.enumerated() {
@@ -83,6 +84,18 @@ struct FlexibleSurface {
                     let normal = x * uv.x + y * uv.y
                     vertices.append(Vertex(position: p + normal * size, normal: normal))
                     if i > 0, j > 0 { quad(Self.circle.count) }
+                }
+            }
+        }
+        if !belt {
+            let last = vertices.count - Self.circle.count
+            for start in [first, last] {
+                let axis = start == first ? path[0] - path[1] : path[path.count-1] - path[path.count-2]
+                let normal = unit(axis, fallback: [0,0,1])
+                let base = UInt32(vertices.count)
+                for j in 0..<(Self.circle.count-1) {
+                    vertices.append(Vertex(position: vertices[start+j].position, normal: normal))
+                    if j > 1 { indices.append(contentsOf: [base,base+UInt32(j-1),base+UInt32(j)]) }
                 }
             }
         }
