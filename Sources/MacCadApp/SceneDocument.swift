@@ -448,7 +448,7 @@ final class SceneDocument: ObservableObject {
     @Published var synthesisOpen = false
     @Published var linkageState: LinkagePlayback?
     var linkagePose: [CADID: MotorDrive.Motion] = [:]
-    var linkageTask: Task<Void, Never>?
+    @Published var linkageTask: Task<Void, Never>?
     @Published var mechanismOpen = false
     @Published var flexibleOpen = false
     @Published var compoundState: CompoundControls?

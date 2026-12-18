@@ -54,10 +54,13 @@ extension SceneDocument {
     let revision = part.package.manifest.revision
     linkageTask = Task { [weak self] in
       do {
-        let report = try await Task.detached { try graph.run(study) }.value
+        let work = Task.detached(priority: .userInitiated) { try graph.run(study) }
+        let report = try await withTaskCancellationHandler {
+          try await work.value
+        } onCancel: { work.cancel() }
         guard let self, !Task.isCancelled else { return }
         linkageTask = nil
-        guard revision == part.package.manifest.revision else { return }
+        guard revision == part.package.manifest.revision, canRunLinkage, !linkageOpen else { return }
         try showLinkage(graph: graph, study: study, report: report, step: 0)
         playLinkage()
       } catch {
@@ -139,15 +142,22 @@ struct LinkagePanel: View {
       Divider()
     } else if document.canRunLinkage, let study = document.part.package.manifest.mechanism?.study {
       HStack {
-        Button {
-          document.runLinkage()
-        } label: {
-          Label("Run Linkage", systemImage: "play.circle.fill")
+        if document.linkageTask != nil {
+          ProgressView().controlSize(.small)
+          Text("Solving linkage…")
+          Spacer()
+          Button("Cancel") { document.closeLinkage() }
+        } else {
+          Button {
+            document.runLinkage()
+          } label: {
+            Label("Run Linkage", systemImage: "play.circle.fill")
+          }
+          .buttonStyle(.borderedProminent)
+          Text("\(study.rpm,specifier:"%g") rpm · \(study.steps) steps").foregroundStyle(.secondary)
+          Spacer()
+          Button("Edit Study…") { document.linkageOpen = true }
         }
-        .buttonStyle(.borderedProminent)
-        Text("\(study.rpm,specifier:"%g") rpm · \(study.steps) steps").foregroundStyle(.secondary)
-        Spacer()
-        Button("Edit Study…") { document.linkageOpen = true }
       }.padding(.horizontal, 14).padding(.vertical, 6).background(style.ledger).tint(
         style.controlTint)
       Divider()
@@ -319,6 +329,7 @@ struct LinkageEditor: View {
           }
         }.padding(.trailing, 12)
       }
+      if busy { ProgressView("Preparing study…").controlSize(.small) }
       if !message.isEmpty { Text(message).foregroundStyle(.orange) }
       HStack {
         if graph.study != nil { Button("Clear study") { run(clear: true) } }

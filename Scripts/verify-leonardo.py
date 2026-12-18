@@ -34,6 +34,22 @@ def synthesize(client, folder):
     client.call("close_document", document=doc["id"])
     print("Inverse search, preview, build and solved swing", round(max(angles)-min(angles), 3), "degrees")
 
+    source = ROOT / "Examples/277 Vinci Rocker.maccad"
+    model = shutil.copytree(source, folder/source.name)
+    opened = client.call("open_document", path=str(model), compact=True)
+    assert opened["activeBodyCount"] == 8 and not opened["rebuildIssues"]
+    ref = dict(document=opened["id"], revision=opened["revision"])
+    baseline = client.call("linkage", **ref)
+    assert baseline["study"]["rpm"] == 30
+    slower = client.call("linkage", **ref, study=dict(baseline["study"], rpm=15), previewStep=21)
+    assert slower["complete"] and slower["frames"][21]["degrees"] == 105
+    assert all(math.dist(a["trace"], b["trace"]) < 1e-5
+               for a, b in zip(slower["frames"], motion["frames"], strict=True))
+    client.call("linkage", **ref, previewStep=-1)
+    assert client.call("linkage", **ref)["study"]["rpm"] == 30
+    client.call("close_document", document=opened["id"])
+    print("Vinci at half speed follows the same path and keeps its saved 30 rpm")
+
 
 def verify(client, folder, images, animate):
     original = (SOURCE/"manifest.json").read_bytes()
