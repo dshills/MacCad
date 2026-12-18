@@ -39,6 +39,7 @@ def exercise(client, model, output):
     print(len(catalog), "tools,", loaded["activeBodyCount"], "bodies,", loaded["featureCount"], "features")
     assert not loaded["rebuildIssues"] and loaded["activeBodyCount"] == len(names)
     doc = loaded["id"]
+    assert all(t in catalog for t in ["maccad_compound_motion","maccad_edit_parameter","maccad_export_image"])
     edit = dict(document=doc, revision=loaded["revision"])
 
     if output:
@@ -79,6 +80,13 @@ def exercise(client, model, output):
     preview = client.call("shape_study", **edit, **settings, trialIndex=best)
     assert preview["preview"] and poles() == original
     applied = client.call("shape_study", **edit, **settings, trialIndex=best, preview=False)
+    assert applied["revision"] > edit["revision"]
+    try:
+        client.call("shape_study", **edit, **settings, trialIndex=best, preview=False)
+    except RuntimeError as exc:
+        assert "revision" in str(exc).lower(), exc
+    else:
+        raise AssertionError("Applied the same trial using a stale revision")
     edit["revision"] = applied["revision"]
     changed = poles()
     assert preview["design"] == applied["design"] and changed != original
@@ -106,9 +114,11 @@ def exercise(client, model, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
+    parser.add_argument("--focused", action="store_true", help="Use only the spatial and studio MCP catalogs")
     parser.add_argument("--model", type=Path, default=MODEL)
     parser.add_argument("--images", type=Path)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as td, Client(str(args.executable), sys.stderr, timeout=240) as client:
+    options = ["--mcp-tools", "spatial,studio"] if args.focused else []
+    with tempfile.TemporaryDirectory() as td, Client(str(args.executable), sys.stderr, *options, timeout=240) as client:
         client.initialize("Portofino")
         exercise(client, shutil.copytree(args.model, Path(td) / args.model.name), args.images)

@@ -1,6 +1,21 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.23.0 preview](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.23.0
+
+**Local development preview** · [Portofino Runabout](portofino.md) · [Automate the study](mcp.md#fair-a-deck-through-mcp)
+
+[![Portofino from astern](../Examples/screenshots/278-riviera.png)](portofino.md)
+
+Open **278 Portofino** from the Example Gallery. Choose **Run Compound Motion**, pause and turn the wheel. Recall **Pilot** for the dials and **Transom** for the rudder. Five new Marine finishes bring out the deck grain, stitched seats and metalwork.
+
+- Build [independent surface sheets](professional-surfaces.md) from sections or four boundary curves. Trim, untrim or sew a closed set into a solid.
+- Link a compatible rim with position, tangent or curvature continuity. Edit **279 Seabird** and check the seam in zebra stripes.
+- Shape a [subdivision cage](sculpt.md) with mirrored moves, falloff, creases and control loops.
+- Stack seven deformations on a cage or a linked faceted copy. Reduce the twist of one blade on **280 Levante**.
+- [Fit geometry to an STL](reverse-engineering.md), recover a section or build a patch and inspect its deviation on **281 Brezza**.
+- Compare alternative NURBS walls in [Shape Study](portofino.md). Lock points or drive an axis from a parameter. The spatial MCP catalog covers all six workflows.
 
 ## MacCad 0.22.0
 

@@ -598,3 +598,9 @@ P16 reruns every row on the signed candidate. Begin with a local `xcodebuild` co
 ## v0.22.0 · Mechanism design
 
 [Leonardo](docs/leonardo.md) demonstrates driven closed loops, linkage dynamics, a parametric skeleton, structural frame cuts and flexible rigging. [Vinci](Examples/README.md#277-vinci-rocker) demonstrates inverse linkage design. Use [the MCP exercise](docs/mcp.md#drive-leonardo-through-mcp) to check both workflows on disposable documents.
+
+## v0.23.0 · Surface and shape design
+
+[Portofino](docs/portofino.md) combines linked beam dimensions, NURBS panels, sculpted upholstery and a bounded search over real wall solids. [Seabird](docs/professional-surfaces.md) exercises independent sheets and associative rim continuity. [Levante](docs/sculpt.md) demonstrates subdivision and deformation. [Brezza](docs/reverse-engineering.md) fits and measures an editable panel against a reference mesh.
+
+Run the four native exercises in `Scripts/verify-{portofino,seabird,sculpt,scan}.py` with the Debug executable using the project scratch wrapper. Check the full and spatial [MCP catalogs](docs/mcp.md#fair-a-deck-through-mcp), including preview, revision checks, rebuild and reopen. Keep the current Leonardo film as the project hero.

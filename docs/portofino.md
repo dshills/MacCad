@@ -15,6 +15,15 @@ Choose **Help → Example Gallery**, search for **Portofino** and choose **Open 
 3. Choose **Apply shape**. The history feature stays editable. Undo restores the old net. To try a locked point, enter **13** in **Lock poles** and repeat. Pole 13 is column 3, row 3 on this five-row net.
 4. In **Model → Parameters…**, change **beam** from **540 to 580 mm**. Preview and apply. Each driven Y coordinate scales by 580/540. The hull widens with the deck, frames and glass. The crown keeps its new Z profile. Wheel diameter, engine and seats keep their sizes.
 
+On the supplied boat, trial **4** ranked first. The change is easiest to see in side view. The height of the wall’s bounding box decreases by about 3.65 mm. At the default density the wall uses about 1.43 g less material.
+
+| Foredeck crown | Original | Trial 4 |
+| --- | ---: | ---: |
+| Sampled curvature variation (1/mm) | 0.003704 | 0.002810 |
+| Peak sampled bend (1/mm) | 0.02979 | 0.02441 |
+| Material volume (mm³) | 81,914 | 79,707 |
+| Wall mass (g) | 53.24 | 51.81 |
+
 **Drive this axis from a length** links all coordinates along the chosen component axis to a positive named length. **Pivot** sets the stationary coordinate in mm. Linking replaces formulas for that axis. **Detach** removes those links at the current size. Detach all driven axes before adding rows or columns to the net.
 
 ## Read the study

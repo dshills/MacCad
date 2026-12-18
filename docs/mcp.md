@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load all 248 tools in MacCad 0.22.0. For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load the full catalog (251 tools in the 0.23.0 preview, 248 in 0.22.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -45,6 +45,33 @@ Leave `args` as `["--mcp"]` to load all 248 tools in MacCad 0.22.0. For [structu
 To combine the studies and Studio tools, use `["--mcp","--mcp-tools","studies,studio"]`. Each command appears once. A focused session accepts only listed tools and limits the commands inside `maccad_preview_plan` to that same catalog. Misspelled or empty names stop startup. To use the full range of CAD operations, reconnect with `["--mcp"]`.
 
 These presets control the tools offered to the client. They do not isolate files or restrict native window controls. Some include edits, saves and exports. Use a trusted client and explicit paths.
+
+## Fair a deck through MCP
+
+Use the 0.23.0 development executable with `--mcp` or `--mcp --mcp-tools spatial,studio`. Open a **copy** of [Portofino](portofino.md). Read the document ID and current revision and look up the **Foredeck crown** feature ID in `maccad_get_model`.
+
+> Keep the edges of Portofino’s foredeck crown fixed. Try five shapes with up to 4 mm of vertical travel. Compare curvature variation, material volume and mass. Show me the best accepted shape before making changes.
+
+1. Call `maccad_shape_study` with `document`, `revision`, `featureID` and the fields below. The study builds independent wall solids. `report.rankedIndices` lists accepted trial numbers in order. `report.trials` includes rejected candidates and reasons.
+2. Repeat with the same settings and the first ranked number as `trialIndex`. This previews a full model rebuild and returns the proposed `design`. An empty ranking means no trial qualified.
+3. To accept the preview, repeat with `preview:false`. Read the new revision before the next edit. Use `maccad_edit_parameter` with `action:"set"` to change `beam` to `580 mm`, poll `maccad_plan_status`, then apply the ready plan. Save the copy and reopen it.
+
+```json
+{"goal":"fairness","axis":"z","count":5,"travelMM":4,"densityKgM3":650}
+```
+
+Use `goal` values `fairness`, `mass`, `area` or `volume` (maximum wall material). Set `minVolumeMM3`, `maxExtentChangeMM`, `maximumBendPerMM` or one-based `fixedPoles` for constraints. For a separate linking operation supply `axis:"y"`, `driveParameter:"beam"` and optionally `centerMM`. Remove formulas for that axis with `detach:true`. Link and detach also preview by default. On the supplied crown, the five trials rank `4, 2, 1, 3, 5`. [Compare the measured results](portofino.md#try-a-different-crown). To repeat the full exercise with an isolated document, use the [verification script](../Scripts/verify-portofino.py) from a development checkout. Omit `--focused` to test the full catalog.
+
+```sh
+MACCAD_BACKGROUND_TESTS=1 python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-portofino.py \
+  .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad --focused
+```
+
+| Next operation | Tool and working example |
+| --- | --- |
+| Make sheets, match a rim, measure a seam, trim or sew | [`maccad_surface` on Seabird](professional-surfaces.md) |
+| Move cage elements or stack deformations | [`maccad_sculpt` on Levante](sculpt.md) |
+| Recognize primitives, extract sections, fit or compare a surface | [`maccad_reverse_engineer` on Brezza](reverse-engineering.md) |
 
 ## Drive Leonardo through MCP
 

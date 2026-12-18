@@ -1,17 +1,20 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.22.0 · [Printable guide (PDF)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.23.0 preview · [Printable 0.22.0 guide (PDF)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 ![Regent Automatic with the housings opened up to reveal the spindle, feed and turret drive](assets/maccad-regent-cutaway.png)
 
 Start with a plate and one hole. Widen the plate and the hole follows its center. The same idea carries through this guide, from two gears that share one dimension to the linked turret in the machine above.
 
 - **First project** · [Set up](#set-up-your-workbench) · [Navigate](#find-your-way-around) · [Sketch](#sketch-a-centered-hole) · [Make a solid](#turn-the-sketch-into-a-part) · [Draw it](#make-a-shop-drawing)
+- **Shape design** · [Fair a deck](portofino.md) · [Make and match surface panels](professional-surfaces.md) · [Subdivide and deform](sculpt.md) · [Rebuild a scan](reverse-engineering.md)
 - **Part design** · [Constraints](#control-what-can-move) · [Parameters](#link-width-and-thickness) · [Tools](#choose-a-modeling-tool) · [Direct edits](#edit-a-face) · [Freeform wing](#reshape-a-racing-wing) · [Gears](#drive-two-gears-with-one-dimension) · [Sheet metal](#unfold-a-tray) · [Inspection](#look-inside-an-engine)
 - **Machines** · [Components](#reuse-a-part-in-six-places) · [Joints](#give-a-crank-one-rotation) · [Suspension](#tune-ascaris-steering) · [Structural analysis](#lighten-maranellos-rear-wing) · [Simulation](#find-out-why-a-machine-stalls) · [Assembly drawings](#draw-an-assembly) · [Exploded views](#separate-the-parts)
 - **Finish and share** · [Photo Studio](#light-a-bearing-carrier) · [MCP](#check-a-design-with-your-ai) · [Export](#choose-the-right-file) · [Troubleshooting](#get-unstuck)
 
 ## Set up your workbench
+
+For the 0.23.0 preview, open **278 Portofino Runabout** in **Help → Example Gallery**. Choose **Model → Shape Study…** and try a smoother [foredeck](portofino.md). Change the beam to **580 mm**. Recall **Boatyard** to see which parts of the frame widen with the planking.
 
 Choose **Help → Example Gallery**, search for [Leonardo](leonardo.md) and choose **Open a Copy**. Recall **Pedals** and choose **Run Linkage**. Pause at **120°** for one pedal turn or **360°** for one full wingbeat. Use [rigid linkages](linkage-studies.md) to control movement, [skeletons and frame members](skeleton-frames.md) to resize an assembly, and [flexible components](flexible-components.md) to route a cable or shape a membrane.
 

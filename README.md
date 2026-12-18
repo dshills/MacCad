@@ -17,8 +17,8 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">277&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0220">What’s&nbsp;new</a>
+  <a href="Examples/README.md">281&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0230">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
@@ -35,6 +35,14 @@
 **[Fly Leonardo in MacCad 0.22.0](docs/leonardo.md)**. Follow three turns of the pedals through the brass gears to one wingbeat. Pause on the upstroke to see the outer wings tilt, then widen both wings with a single dimension. Or [ask your AI to design a linkage](docs/mcp.md#drive-leonardo-through-mcp) from the motion you want.
 
 [Drive a linkage](docs/linkage-studies.md) · [Build a frame](docs/skeleton-frames.md) · [Rig cables and linen](docs/flexible-components.md)
+
+## Follow the curve of a mahogany runabout
+
+[![Portofino’s swept hull, inlaid deck and V12 in Photo Studio](Examples/screenshots/278-portofino.png)](docs/portofino.md)
+
+**[Portofino · 0.23.0 development preview](docs/portofino.md)**. Look through the curved glass, turn the wheel and watch the rudder follow. Ask your [AI to try five foredeck profiles](docs/mcp.md#fair-a-deck-through-mcp). Keep the smoothest one and widen the hull with a single dimension.
+
+[Match two surfaces](docs/professional-surfaces.md) · [Sculpt a propeller](docs/sculpt.md) · [Turn a scan into an editable part](docs/reverse-engineering.md)
 
 ## Take the helm of an 880-part marine drive
 
