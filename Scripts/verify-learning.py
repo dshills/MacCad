@@ -41,6 +41,7 @@ def catalog(client, directory):
     results = client.call("help", action="search", query="hollow out a solid")
     assert results["articles"][0]["id"] == "shell", results
     assert illustrated(client, "help", article="shell")["article"]["id"] == "shell"
+    assert illustrated(client, "help", article="leonardo")["article"]["example"] == 276
     page = client.call("examples", action="list", limit=2, offset=1)
     assert page["total"] >= 274 and [row["id"] for row in page["examples"]] == [2, 3]
     cars = client.call("examples", action="list", query="grand maranello", tag="Suspension", difficulty="Advanced")
@@ -133,7 +134,7 @@ def first_part(client, directory):
 def model_tours(client, directory):
     actions = {"denebola": "Recall Open web", "ascari": "Recall Parabolica", "regent": "Recall Feed train",
                "lesmo": "Recall Cascade", "maranello": "Recall Officina", "imperial": "Recall Royal",
-               "spindle": "Select Housing"}
+               "leonardo": "Recall Stroke", "spindle": "Select Housing"}
     assert set(guides(client)) >= set(actions) | {"firstPart"}
     for name, title in actions.items():
         if name == "denebola":
@@ -159,6 +160,19 @@ def model_tours(client, directory):
             if name == "imperial":
                 for step in (5, 6, 7):
                     explore(step)
+        elif name == "leonardo":
+            explore(2)
+            assert client.call("help", action="context", document=document)["article"]["id"] == "leonardo"
+            explore(3)
+            paused = client.call("linkage", document=document, revision=model["revision"], play=False)
+            assert not paused["playing"] and paused["complete"]
+            assert not client.call("tour", action="exit", document=document)["status"]["active"]
+            resumed = client.call("tour", action="resume", tour=name)
+            assert resumed["model"]["id"] == document and resumed["status"]["step"] == 3
+            explore(4)
+            inspection = client.call("tour", action="jump", document=document, step=5)["status"]
+            assert inspection["useToolsDirectly"] and "maccad_linkage" in inspection["tools"]
+            explore(7)
         elif name == "ascari":
             explore(2)
             explore(3)

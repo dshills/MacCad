@@ -2,11 +2,12 @@ import AppKit
 import MacCadCore
 
 enum LearningTour: String, CaseIterable, Codable, Sendable {
-    case firstPart, denebola, ascari, regent, lesmo, maranello, imperial, spindle
+    case firstPart, leonardo, denebola, ascari, regent, lesmo, maranello, imperial, spindle
 
     var title: String {
         switch self {
         case .firstPart: "Make your first part"
+        case .leonardo: "Leonardo · Spread the wings"
         case .denebola: "Denebola · Change a gear"
         case .ascari: "Ascari · Tune the suspension"
         case .regent: "Regent · Run a machining cycle"
@@ -20,6 +21,7 @@ enum LearningTour: String, CaseIterable, Codable, Sendable {
     var exampleNumber: Int? {
         switch self {
         case .firstPart: nil
+        case .leonardo: 276
         case .denebola: 213
         case .ascari: 270
         case .regent: 247
@@ -32,7 +34,7 @@ enum LearningTour: String, CaseIterable, Codable, Sendable {
 
     var minutes: Int {
         switch self {
-        case .firstPart, .spindle: 5
+        case .firstPart, .leonardo, .spindle: 5
         case .regent: 2
         case .denebola, .lesmo: 3
         case .ascari, .maranello, .imperial: 4
@@ -43,6 +45,19 @@ enum LearningTour: String, CaseIterable, Codable, Sendable {
         switch self {
         case .firstPart:
             TutorialStep.allCases.map { .init($0.title, $0.instruction, .plate($0)) }
+        case .leonardo: [
+            .init("Sight along the wings", "Recall Stroke. Find the two shoulder pivots and follow each spar to the tip. Which joints do you expect to fold?", .view("Stroke")),
+            .init("Turn the crank", "Choose Run Linkage. Watch the shoulders lift and the outer wings fold. At the saved 15 rpm, one turn takes four seconds.", .runLinkage,
+                  prompt: "Use maccad_linkage on this practice copy with the current revision, previewStep 0 and play true. Report whether the whole stroke closes."),
+            .init("Read the load", "Choose Pause, then Results. Drag to 180°. The crosshead drops 52 mm and the return springs extend. Compare the input torque with 90°.", .pauseLinkage,
+                  prompt: "With maccad_linkage, pause at previewStep 30. Compare the trace and torque at 90° and 180°. Find the largest absolute torque over the cycle."),
+            .init("Return to the start", "Choose Done to leave playback. Watch the wings return to their starting pose. The saved study remains available.", .closeLinkage),
+            .init("Inspect the drives", "Choose Edit Study… and compare the two ratios. The pinion turns three times in the opposite direction for each crank turn. Cancel to keep the original settings.", .editLinkage,
+                  prompt: "Read the saved study with maccad_linkage. Explain the signed drive ratios and the speed of each hinge. Keep the model unchanged."),
+            .init("Stretch the spars", "Open Parameters. Change wing_span from 1,360 to 1,440 mm. Preview and apply the change. Each tip moves out 40 mm.", .parameters,
+                  prompt: "Preview a change to wing_span from 1360 to 1440 mm with maccad_edit_parameter. Show the affected features and wait for approval before applying."),
+            .init("Compare the span", "Recall Planform. Compare the distance between the tips with the width of the central frame. Run Linkage again, or undo the parameter edit to compare the original wings.", .view("Planform"))
+        ]
         case .denebola: [
             .init("Count the spokes", "Recall Open web in Saved Views. Follow one brass spoke from the keyed hub to the rim. Count six openings.", .view("Open web")),
             .init("Change one number", "Choose Modify → Parameters. Set arms to 8 and preview. Only the center wheel should change. Apply the preview to keep the eight spokes in this copy.", .parameters),
@@ -112,6 +127,7 @@ struct LearningTourStep {
 
     enum Action {
         case plate(TutorialStep), view(String), feature(String), body(String), parameters, editBlade
+        case runLinkage, pauseLinkage, closeLinkage, editLinkage
         case cycle, bump, play, pose(Double), motor, section, drawing, study, studio, metallic, cinema, render
     }
 
@@ -126,7 +142,7 @@ struct LearningTourStep {
         case .body: "Navigator"
         case .parameters, .cycle, .study: "Modify"
         case .bump: "Suspension"
-        case .play, .motor, .pose: "Motion"
+        case .play, .motor, .pose, .runLinkage, .pauseLinkage, .closeLinkage, .editLinkage: "Motion"
         case .drawing: "Drawing"
         case .studio, .metallic, .cinema, .render: "Studio"
         }
@@ -216,6 +232,24 @@ extension LearningTourStep {
                 document.suspensionControls = controls
                 document.suspensionPose = pose.motion
             }
+        case .runLinkage, .pauseLinkage:
+            guard manifest.mechanism?.study != nil else { return nil }
+            if let live = document.linkageState {
+                if case .pauseLinkage = action {
+                    guard live.playing else { return nil }
+                    return Offer(title: "Pause") { document.seekLinkage(document.linkageState?.step ?? live.step) }
+                }
+                guard !live.playing else { return nil }
+                return Offer(title: "Play") { document.playLinkage() }
+            }
+            guard document.canRunLinkage, document.linkageTask == nil else { return nil }
+            return Offer(title: "Run Linkage") { document.runLinkage() }
+        case .closeLinkage:
+            guard document.linkageState != nil else { return nil }
+            return Offer(title: "Done") { document.closeLinkage() }
+        case .editLinkage:
+            guard document.canRunLinkage, document.linkageTask == nil, !document.linkageOpen else { return nil }
+            return Offer(title: "Edit Study…") { document.linkageOpen = true }
         case .play:
             guard manifest.motorDrive != nil else { return nil }
             if let playback = document.playbackDrive {

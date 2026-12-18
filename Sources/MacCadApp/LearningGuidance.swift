@@ -16,6 +16,11 @@ struct LearningGuidance {
         let action = steps[index].action
         let topic = LearningHelp.context(d)
         let manifest = d.part.package.manifest
+        let parameter: (name: String, target: Double, label: String) = switch tour {
+        case .denebola: ("arms", 8, "spokes")
+        case .leonardo: ("wing_span", 1440, "mm wingspan")
+        default: ("mounting_pcd", 90, "mm bolt circle")
+        }
         func matches(_ action: LearningTourStep.Action) -> Bool {
             switch action {
             case .plate(let step): return step.isComplete(in: d)
@@ -24,9 +29,11 @@ struct LearningGuidance {
                 return d.camera == Camera(savedPose: view.pose)
             case .feature(let name): return manifest.features.contains { $0.id == d.selectedFeature && $0.name == name }
             case .body(let name): return manifest.bodies.contains { $0.id == d.selectedBody && $0.name == name }
-            case .parameters:
-                let gear = tour == .denebola
-                return d.parameterValues[gear ? "arms" : "mounting_pcd"]?.value == (gear ? 8 : 90)
+            case .parameters: return d.parameterValues[parameter.name]?.value == parameter.target
+            case .runLinkage: return d.linkageState?.playing == true
+            case .pauseLinkage: return d.linkageState?.playing == false
+            case .closeLinkage: return d.linkageState == nil && d.linkageTask == nil
+            case .editLinkage: return d.linkageOpen
             case .editBlade: return d.surfaceEditor != nil
             case .cycle: return d.suspensionOpen && d.suspensionControls.playing
             case .bump:
@@ -94,13 +101,17 @@ struct LearningGuidance {
                  ("sketch", .plate(.extrude)), ("extrude", .plate(.extrude)),
                  ("section", .section), ("section", .plate(.blueprint)), ("section", .plate(.section)),
                  ("parameters", .parameters), ("motion", .play), ("motion", .pose), ("motion", .motor),
+                 ("leonardo", .runLinkage), ("leonardo", .pauseLinkage),
+                 ("leonardo", .closeLinkage), ("leonardo", .editLinkage),
                  ("simulation", .motor), ("suspension", .cycle), ("suspension", .bump),
                  ("freeform", .editBlade), ("studio", .studio), ("studio", .cinema),
                  ("studio", .metallic), ("studio", .render): return true
             default: return false
             }
         }
-        if topic.id != "workspace", !fitsTool(action), !done {
+        // The saved Stroke and Planform cameras intentionally leave Studio on.
+        let framingLeonardo = tour == .leonardo && topic.id == "studio"
+        if topic.id != "workspace", !framingLeonardo, !fitsTool(action), !done {
             let candidates = steps.indices.filter { fitsTool(steps[$0].action) }
             let target = candidates.last { matches(steps[$0].action) } ?? candidates.first
             if let target {
@@ -113,15 +124,15 @@ struct LearningGuidance {
         if !done, let later = steps.indices.first(where: { i in
             guard i > index else { return false }
             switch steps[i].action {
-            case .body, .feature, .pose, .play, .cycle, .bump, .editBlade, .section: return matches(steps[i].action)
+            case .runLinkage, .pauseLinkage, .editLinkage, .body, .feature, .pose, .play, .cycle, .bump, .editBlade, .section: return matches(steps[i].action)
             default: return false
             }
         }) {
             return detour("You’ve reached “\(steps[later].title)”. Jump there or keep exploring.", later)
         }
         if case .parameters = action, !done, d.part.package.manifest.revision > 1,
-           let value = d.parameterValues[tour == .denebola ? "arms" : "mounting_pcd"]?.value {
-            let label = tour == .denebola ? "spokes" : "mm bolt circle"
+           let value = d.parameterValues[parameter.name]?.value {
+            let label = parameter.label
             return detour("Your version has \(value.formatted()) \(label). Compare it with the original or keep your setting.", article: "parameters")
         }
         return Self(complete: done)

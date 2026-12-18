@@ -218,7 +218,7 @@ private extension LearningTourStep {
     // A remote client needs explicit inputs to complete these steps without a dialog.
     var requiresToolInputs: Bool {
         switch action {
-        case .drawing, .render, .study, .parameters, .motor, .editBlade: true
+        case .drawing, .render, .study, .editLinkage, .parameters, .motor, .editBlade: true
         default: false
         }
     }
@@ -234,6 +234,7 @@ private extension LearningTourStep {
         case .parameters: names = ["list_parameters", "edit_parameter", "review_changes", "apply_plan"]
         case .editBlade: names = ["surface"]
         case .cycle, .bump: names = ["suspension"]
+        case .runLinkage, .pauseLinkage, .closeLinkage, .editLinkage: names = ["linkage"]
         case .play, .pose, .motor: names = ["motor"]
         case .studio, .metallic, .cinema: names = ["studio"]
         case .render: names = ["export_image"]

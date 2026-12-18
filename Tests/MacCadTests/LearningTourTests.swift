@@ -74,6 +74,14 @@ final class LearningTourTests: XCTestCase {
                 case .view(let name): XCTAssertTrue(includes("savedCameraViews", name), step.title)
                 case .body(let name): XCTAssertTrue(includes("bodies", name), step.title)
                 case .feature(let name): XCTAssertTrue(includes("features", name), step.title)
+                case .runLinkage:
+                    let graph = try XCTUnwrap(model["mechanism"] as? [String: Any])
+                    let study = try XCTUnwrap(graph["study"] as? [String: Any])
+                    XCTAssertEqual(study["steps"] as? Int, 120)
+                    XCTAssertEqual(study["rpm"] as? Int, 15)
+                    let drives = try XCTUnwrap(study["drivers"] as? [[String: Any]])
+                    XCTAssertEqual(drives.compactMap { $0["ratio"] as? Int }, [1,-3])
+                case .parameters where tour == .leonardo: XCTAssertTrue(includes("parameters","wing_span"))
                 case .cycle, .bump: XCTAssertNotNil(model["suspension"], step.title)
                 case .play, .pose, .motor: XCTAssertNotNil(model["motorDrive"], step.title)
                 default: break

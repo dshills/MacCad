@@ -8,6 +8,7 @@ final class LearningHelpTests: XCTestCase {
             ("How do I hollow out a solid?", "shell"), ("BOLT CIRC", "hole"), ("round corners", "round"),
             ("How do I cut holes in a plate?", "hole"), ("change color", "appearance"),
             ("see inside", "section"), ("3D sketch", "spatial"), ("play a drive", "motion"),
+            ("linkage study", "leonardo"), ("ornithopter", "leonardo"),
             ("shop drawing pdf", "drawing"), ("keyboard shortcuts", "shortcuts")
         ] {
             XCTAssertEqual(LearningHelp.search(query).first?.id, expected, query)
@@ -40,6 +41,9 @@ final class LearningHelpTests: XCTestCase {
     @MainActor func testContextReflectsEditingWithoutChangingTheDraft() throws {
         let document = try makeDocument()
         XCTAssertEqual(LearningHelp.context(document).id, "workspace")
+        document.linkageOpen = true
+        XCTAssertEqual(LearningHelp.context(document).id, "leonardo")
+        document.linkageOpen = false
         document.beginSketch()
         XCTAssertEqual(LearningHelp.context(document).id, "sketch")
         XCTAssertNotNil(document.sketch)
