@@ -41,11 +41,9 @@ struct WorkflowRecording {
         }
         let oldBodies = Dictionary(uniqueKeysWithValues: before.bodies.map { ($0.id, $0) })
         func setFinish(_ preset: BodyAppearancePreset, in args: inout Object) {
-            if case .custom(let finish) = preset {
-                var custom: Object = ["hex": finish.hex, "metallic": finish.metallic, "roughness": finish.roughness]
-                custom["texture"] = finish.texture?.rawValue
-                custom["grainScale"] = finish.grainScale
-                custom["grainAngleDegrees"] = finish.grainAngleDegrees
+            if case .custom(let f) = preset {
+                var custom: Object = ["hex": f.hex, "metallic": f.metallic, "roughness": f.roughness]
+                custom["texture"] = f.texture?.rawValue; custom["grainScale"] = f.grainScale; custom["grainAngleDegrees"] = f.grainAngleDegrees
                 args["customFinish"] = custom
             } else { args["appearance"] = preset.rawValue }
         }
@@ -134,23 +132,19 @@ struct WorkflowRecording {
 
     private static func template(for feature: Feature) throws -> Object {
         guard var payload = try json(feature) as? Object else { throw MCPFailure("The recorded feature is unavailable.") }
-        payload.removeValue(forKey: "id")
-        payload.removeValue(forKey: "outputs")
+        payload.removeValue(forKey: "id"); payload.removeValue(forKey: "outputs")
         return payload
     }
 
     private mutating func add(_ command: MacCadModelingPlan.Command, _ arguments: Object) throws {
-        let mapped = substitute(arguments, authoredText: false)
-        steps.append(["command": command.rawValue, "arguments": mapped])
+        steps.append(["command": command.rawValue, "arguments": substitute(arguments, authoredText: false)])
         guard steps.count <= MacCadModelingPlan.maximumSteps,
               try JSONSerialization.data(withJSONObject: steps).count <= MacCadModelingPlan.maximumBytes else {
             throw MCPFailure("The recording reached its size limit. Save these steps and start a shorter recording.")
         }
     }
 
-    private static func reference(_ step: Int, path: [Any]) -> Object {
-        ["$result": ["step": step, "path": path]]
-    }
+    private static func reference(_ step: Int, path: [Any]) -> Object { ["$result": ["step": step, "path": path]] }
 
     private mutating func bindCreatedOutputs(_ outputs: [FeatureOutput]) {
         for output in outputs where output.disposition == .create {
@@ -186,14 +180,9 @@ struct WorkflowRecording {
         return Self.literal(text)
     }
 
-    private static func literal(_ text: String) -> Any {
-        text.hasPrefix("$") ? ["$literal": text] : text
-    }
+    private static func literal(_ text: String) -> Any { text.hasPrefix("$") ? ["$literal": text] : text }
 }
 
 private extension Feature {
-    var isRecordable: Bool {
-        if case .importSTEP = parameters { return false }
-        return true
-    }
+    var isRecordable: Bool { if case .importSTEP = parameters { false } else { true } }
 }

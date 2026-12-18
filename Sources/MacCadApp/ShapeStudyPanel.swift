@@ -76,12 +76,12 @@ extension MacCadMCP {
         preview:false with trialIndex to commit an accepted choice. Repeat with the same settings.
         Alternatively pass driveParameter to link one coordinate axis about centerMM to a positive
         length parameter or detach:true to remove that axis's bindings. These actions also preview by default.
-        """,["revision":integer,"featureID":string,"goal":choice(ShapeStudy.Goal.allCases.map(\.rawValue)),
-             "count":integer,"travelMM":number,"densityKgM3":number,"minVolumeMM3":number,
-             "maximumBendPerMM":number,"maxExtentChangeMM":number,"axis":choice(["x","y","z"]),
-             "fixedPoles":["type":"array","items":integer,"maxItems":1024],
-             "trialIndex":integer,"preview":boolean,"driveParameter":string,"detach":boolean,"centerMM":number],
-             requiring:["revision","featureID"])
+        """, ["revision": integer, "featureID": string, "goal": choice(ShapeStudy.Goal.self),
+              "count": integer, "travelMM": number, "densityKgM3": number, "minVolumeMM3": number,
+              "maximumBendPerMM": number, "maxExtentChangeMM": number, "axis": choice(["x", "y", "z"]),
+              "fixedPoles": array(integer, max: 1024),
+              "trialIndex": integer, "preview": boolean, "driveParameter": string, "detach": boolean, "centerMM": number],
+             requiring: ["revision", "featureID"])
     func shapeStudy(_ args:Arguments,in doc:SceneDocument) async throws -> Object {
         try requireRevision(args,in:doc)
         let session=try ShapeSession(doc,args.required("featureID"))
@@ -166,15 +166,15 @@ struct ShapeStudyPanel:View {
                     Text("\(wall.name) · \(number+1)").tag(Optional(wall.id))
                 }
             }
-            Picker("Move along",selection:$options.axis) {
-                Text("X").tag(0); Text("Y").tag(1); Text("Z").tag(2)
-            }.pickerStyle(.segmented)
+            AxisSegmentPicker(title: "Move along", selection: $options.axis)
             if canOptimize {
-                Picker("Minimize",selection:$options.goal) {
-                    Text("Curvature variation").tag(ShapeStudy.Goal.fairness)
-                    Text("Total area").tag(ShapeStudy.Goal.area)
-                    Text("Mass").tag(ShapeStudy.Goal.mass)
-                    Text("Volume loss").tag(ShapeStudy.Goal.volume)
+                CasePicker("Minimize", selection: $options.goal) {
+                    switch $0 {
+                    case .fairness: "Curvature variation"
+                    case .area: "Total area"
+                    case .mass: "Mass"
+                    case .volume: "Volume loss"
+                    }
                 }
                 Stepper("Variants  \(options.count)",value:$options.count,in:1...12)
                 TextField("Travel · mm",value:$options.travelMM,format:.number)

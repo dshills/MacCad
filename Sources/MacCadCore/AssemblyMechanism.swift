@@ -8,34 +8,19 @@ public struct AssemblyMechanism: Codable, Equatable, Sendable {
     public typealias Point = SIMD3<Double>
 
     public struct Pose: Codable, Equatable, Sendable {
-        public var translation: Point
-        public var rotation: SIMD4<Double> // quaternion XYZW
-
-        public init(_ value: AssemblyRigidPose) {
-            translation = value.translation
-            rotation = value.rotation.vector
-        }
-        public var placement: AssemblyRigidPose {
-            .init(rotation: simd_normalize(simd_quatd(vector:rotation)), translation:translation)
-        }
+        public var translation: Point, rotation: SIMD4<Double> // quaternion XYZW
+        public init(_ value: AssemblyRigidPose) { translation = value.translation; rotation = value.rotation.vector }
+        public var placement: AssemblyRigidPose { .init(rotation: simd_normalize(simd_quatd(vector: rotation)), translation: translation) }
     }
 
     public struct Group: Codable, Equatable, Sendable {
-        public var name: String
-        public var bodies: [CADID]
-        public var pose: Pose?
-        public init(name:String, bodies:[CADID], pose:Pose? = nil) {
-            self.name = name; self.bodies = bodies; self.pose = pose
-        }
+        public var name: String, bodies: [CADID], pose: Pose?
+        public init(name: String, bodies: [CADID], pose: Pose? = nil) { self.name = name; self.bodies = bodies; self.pose = pose }
     }
 
     public struct Anchor: Codable, Equatable, Sendable {
-        public var body: CADID?
-        public var point: Point
-        public var axis: Point?
-        public init(body:CADID? = nil, point:Point, axis:Point? = nil) {
-            self.body = body; self.point = point; self.axis = axis
-        }
+        public var body: CADID?, point: Point, axis: Point?
+        public init(body: CADID? = nil, point: Point, axis: Point? = nil) { self.body = body; self.point = point; self.axis = axis }
     }
 
     public enum Kind: String, Codable, CaseIterable, Sendable {
@@ -45,33 +30,22 @@ public struct AssemblyMechanism: Codable, Equatable, Sendable {
     }
 
     public struct Constraint: Codable, Equatable, Sendable {
-        public var kind: Kind
-        public var a, b: Anchor
-        public var value: Double?
-        public init(kind:Kind, a:Anchor, b:Anchor, value:Double? = nil) {
-            self.kind = kind; self.a = a; self.b = b; self.value = value
-        }
+        public var kind: Kind, a, b: Anchor, value: Double?
+        public init(kind: Kind, a: Anchor, b: Anchor, value: Double? = nil) { self.kind = kind; self.a = a; self.b = b; self.value = value }
     }
 
     public struct Drag: Codable, Equatable, Sendable {
-        public var body: CADID
-        public var point, to: Point
-        public init(body:CADID, point:Point, to:Point) {
-            self.body = body; self.point = point; self.to = to
-        }
+        public var body: CADID, point, to: Point
+        public init(body: CADID, point: Point, to: Point) { self.body = body; self.point = point; self.to = to }
     }
 
     public struct Solution: Sendable {
-        public let mechanism: AssemblyMechanism
-        public let rank, degreesOfFreedom, iterations: Int
-        /// Number of independent instantaneous twists for each moving group.
-        public let mobility: [Int]
-        /// One-based rows that add no independent conditions.
-        public let redundant: [Int]
-        public let maxResidual: Double
-        public let dragPoint: Point?
-        public var placements: [CADID:AssemblyRigidPose] {
-            var result = [CADID:AssemblyRigidPose]()
+        public let mechanism: AssemblyMechanism, rank, degreesOfFreedom, iterations: Int
+        /// Instantaneous twists per moving group; one-based redundant constraint rows.
+        public let mobility, redundant: [Int]
+        public let maxResidual: Double, dragPoint: Point?
+        public var placements: [CADID: AssemblyRigidPose] {
+            var result = [CADID: AssemblyRigidPose]()
             for group in mechanism.groups {
                 for id in group.bodies { result[id] = group.pose?.placement ?? .identity }
             }
@@ -79,12 +53,9 @@ public struct AssemblyMechanism: Codable, Equatable, Sendable {
         }
     }
 
-    public var groups: [Group]
-    public var constraints: [Constraint]
-    public var study: LinkageStudy?
-    public init(groups:[Group], constraints:[Constraint], study:LinkageStudy? = nil) {
-        self.study = study
-        self.groups = groups; self.constraints = constraints
+    public var groups: [Group], constraints: [Constraint], study: LinkageStudy?
+    public init(groups: [Group], constraints: [Constraint], study: LinkageStudy? = nil) {
+        self.groups = groups; self.constraints = constraints; self.study = study
     }
     public var members: Set<CADID> { Set(groups.flatMap(\.bodies)) }
 
@@ -172,23 +143,12 @@ struct MechanismSystem {
         }
     }
 
-    struct Row {
-        let value: Double
-        let index: Int
-        let first: Twist
-        let second: Twist
-    }
-    struct Twist {
-        let group: Int?
-        let linear, angular: Point
-    }
+    struct Row { let value: Double; let index: Int; let first, second: Twist }
+    struct Twist { let group: Int?; let linear, angular: Point }
     struct End {
-        let group: Int?
-        let position, axis, arm: Point
-        let rotation: simd_quatd
-        let scale: Double
-        func gradient(_ linear:Point, torque:Point = .zero) -> Twist {
-            Twist(group:group, linear:linear, angular:(simd_cross(arm,linear)+torque)/scale)
+        let group: Int?, position, axis, arm: Point, rotation: simd_quatd, scale: Double
+        func gradient(_ linear: Point, torque: Point = .zero) -> Twist {
+            Twist(group: group, linear: linear, angular: (simd_cross(arm, linear) + torque) / scale)
         }
     }
 

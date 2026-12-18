@@ -4,12 +4,7 @@ import simd
 
 /// Replays a saved model as independently editable history in an existing document.
 public struct NativePartInsertion: Sendable {
-    public enum Selection: Hashable, Sendable {
-        case all
-        case body(CADID)
-        case bodies(Set<CADID>)
-        case component(CADID)
-    }
+    public enum Selection: Hashable, Sendable { case all, body(CADID), bodies(Set<CADID>), component(CADID) }
 
     /// Source components with editable history, including the implicit root of a legacy package.
     public static func reusableComponents(in manifest: PartManifest) -> [PartComponent] {
@@ -19,17 +14,10 @@ public struct NativePartInsertion: Sendable {
         return records.filter { owners.contains($0.id == records.first?.id ? nil : $0.id) }
     }
 
-    private let source: PartEvaluation
-    private let destination: PartEvaluation
-    private let features: [Feature]
-    private let joints: [AssemblyJoint]
-    private let drives: [ScrewDrive]
-    private let threadedBodies: Set<CADID>
-    private let featureIDs: [CADID: CADID]
-    private let bodyIDs: [CADID: CADID]
-    private let relationshipIDs: [CADID: CADID]
-    private let destinationComponents: [PartComponent]
-    private let destinationOwner: CADID?
+    private let source, destination: PartEvaluation; private let features: [Feature]
+    private let joints: [AssemblyJoint]; private let drives: [ScrewDrive]; private let threadedBodies: Set<CADID>
+    private let featureIDs, bodyIDs, relationshipIDs: [CADID: CADID]
+    private let destinationComponents: [PartComponent]; private let destinationOwner: CADID?
     private let copiedComponentIDs: [CADID?: CADID]
     private let libraryPlacement: (bodies: [CADID], origin: SIMD3<Double>)?
     private let libraryComponentPlacement: (sourceID: CADID, origin: SIMD3<Double>)?

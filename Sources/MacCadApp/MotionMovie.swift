@@ -88,31 +88,27 @@ struct MotionMovie {
               ghosts.isEmpty || removal == nil else {
             throw SketchError.invalid("Choose distinct visible bodies to ghost outside removal sequences.")
         }
-        var schedule: [CADID: Int] = [:]
-        var count = 0
+        var schedule: [CADID: Int] = [:], count = 0
         if mode == .stagedExplosion {
             let visible = Set(bodies.map(\.id))
             for group in manifest.explodedView?.groups ?? [] where group.distance > 0 {
                 let members = group.bodyIDs.filter { visible.contains($0) }
-                if members.isEmpty { continue }
+                guard !members.isEmpty else { continue }
                 for body in members { schedule[body] = count }
                 count += 1
             }
             guard count > 0 else { throw SketchError.invalid("Show at least one moving group in the saved layout.") }
         }
-        stages = schedule
-        stageCount = count
+        stages = schedule; stageCount = count
         var settings = document.effectiveStudioSettings
         if !ghosts.isEmpty || removal != nil || mode == .cinematic || mode.sections, settings == nil { settings = StudioSettings.Preset.gallery.settings }
         settings?.transparentPNG = false
         studio = settings
         let lens = document.camera.studioLens(settings)
         if let removal {
-            offsets = [:]
-            camera = try removal.fitted(lens, bodies: bodies)
+            offsets = [:]; camera = try removal.fitted(lens, bodies: bodies)
         } else if mode == .storyboard {
-            offsets = manifest.explodedView?.offsets ?? [:]
-            camera = Camera(savedPose: path[0])
+            offsets = manifest.explodedView?.offsets ?? [:]; camera = Camera(savedPose: path[0])
         } else if mode == .exploded || mode == .stagedExplosion {
             guard let layout = manifest.explodedView else { throw SketchError.invalid("Save an exploded layout first.") }
             offsets = layout.offsets
@@ -122,19 +118,15 @@ struct MotionMovie {
             camera = motor.flatMap { [bodies] in lens.framedForMotor(bodies, travel: $0.pose(at: 1),
                 aspect: 1920.0 / 1080, trackExtrema: $0.trackExtrema, orbit: mode == .cinematicCutaway) } ?? lens.framedForTurntable(bodies, offsets: [:])
         } else if mode == .turntable || mode == .cinematic {
-            offsets = document.studioOffsets(settings)
-            camera = lens.framedForTurntable(bodies, offsets: offsets)
+            offsets = document.studioOffsets(settings); camera = lens.framedForTurntable(bodies, offsets: offsets)
         } else if let motor, settings == nil {
             offsets = [:]
-            camera = lens.framedForMotor(bodies, travel: motor.pose(at: 1), aspect: 1920.0 / 1080,
-                                         trackExtrema: motor.trackExtrema) ?? lens
+            camera = lens.framedForMotor(bodies, travel: motor.pose(at: 1), aspect: 1920.0 / 1080, trackExtrema: motor.trackExtrema) ?? lens
         } else {
-            offsets = document.studioOffsets(settings)
-            camera = lens
+            offsets = document.studioOffsets(settings); camera = lens
         }
         let viewport = try ViewportRenderer()
-        light = WorkspaceTheme.systemIsLight
-        renderer = viewport
+        light = WorkspaceTheme.systemIsLight; renderer = viewport
         renderer.flexibleScene = FlexibleScene(document.part)
         var presets = document.viewportAppearancePresets
         for id in ghosts { presets[id] = .glass }
@@ -358,9 +350,7 @@ extension SceneDocument {
     }
     func chooseMovie(installation: [RemovalPlanner.Pull] = []) {
         guard canExportMovie else { return }
-        let panel = NSSavePanel()
-        let manifest = part.package.manifest
-        let evaluation = part.evaluationID
+        let manifest = part.package.manifest, evaluation = part.evaluationID
         let modes = MotionMovie.Mode.allCases.filter { mode in
             if !installation.isEmpty { return mode == .removal }
             return switch mode {
@@ -375,35 +365,34 @@ extension SceneDocument {
         picker.addItems(withTitles: modes.map(\.title))
         let ghostID = selectedBody.flatMap { id in visibleGeometry.contains(where: { $0.id == id }) ? id : nil }
         let ghost = NSButton(checkboxWithTitle: "Ghost selected body", target: nil, action: nil)
-        if installation.isEmpty {
-            if ghostID != nil {
-                let stack = NSStackView(views: [picker, ghost])
-                stack.orientation = .vertical
-                stack.frame.size = NSSize(width: 255, height: 62)
-                panel.accessoryView = stack
-            } else { panel.accessoryView = picker }
-        }
-        panel.allowedContentTypes = [.mpeg4Movie]
-        panel.title = "Export Animation"
-        panel.message = "Full HD · 24 fps · Motor speed or six seconds for camera and layout moves"
-        panel.nameFieldStringValue = "MacCad Animation.mp4"
-        if !installation.isEmpty {
-            panel.message = "Verified installation · 1080p · 24 fps · Two seconds per step"
-            panel.nameFieldStringValue = "Installation.mp4"
-        }
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let mode = modes[picker.indexOfSelectedItem]
-        movieTask = Task { @MainActor [weak self] in
+        let accessory: NSView? = if !installation.isEmpty { nil }
+        else if ghostID != nil {
+            { let s = NSStackView(views: [picker, ghost]); s.orientation = .vertical; s.frame.size = NSSize(width: 255, height: 62); return s }()
+        } else { picker }
+        let name = installation.isEmpty ? "MacCad Animation.mp4" : "Installation.mp4"
+        let message = installation.isEmpty ? "Full HD · 24 fps · Motor speed or six seconds for camera and layout moves"
+            : "Verified installation · 1080p · 24 fps · Two seconds per step"
+        let startExport: (URL) -> Void = { [weak self] url in
             guard let self else { return }
-            defer { self.movieTask = nil }
-            do {
-                guard self.part.evaluationID == evaluation else { throw SketchError.invalid("The model changed. Review the route again.") }
-                let route = installation.isEmpty ? nil : RemovalMovie(steps: installation, sequence: .install,
-                    records: Dictionary(uniqueKeysWithValues: manifest.bodies.map { ($0.id, $0) }))
-                let movie = try MotionMovie(document: self, mode: mode, seconds: nil, fps: 24, removal: route,
-                                            ghostBodyIDs: ghost.state == .on ? [ghostID].compactMap { $0 } : [])
-                try await self.writeMovie(movie, to: url, overwrite: true, ticket: ShopDrawingExportTicket())
-            } catch is CancellationError {} catch { self.report(error) }
+            let mode = modes[picker.indexOfSelectedItem]
+            self.movieTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                defer { self.movieTask = nil }
+                do {
+                    guard self.part.evaluationID == evaluation else { throw SketchError.invalid("The model changed. Review the route again.") }
+                    let route = installation.isEmpty ? nil : RemovalMovie(steps: installation, sequence: .install,
+                        records: Dictionary(uniqueKeysWithValues: manifest.bodies.map { ($0.id, $0) }))
+                    let movie = try MotionMovie(document: self, mode: mode, seconds: nil, fps: 24, removal: route,
+                                                ghostBodyIDs: ghost.state == .on ? [ghostID].compactMap { $0 } : [])
+                    try await self.writeMovie(movie, to: url, overwrite: true, ticket: ShopDrawingExportTicket())
+                } catch is CancellationError {} catch { self.report(error) }
+            }
+        }
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            MacCadSavePanel.beginSheet(for: window, name: name, types: [.mpeg4Movie], title: "Export Animation",
+                                       message: message, accessory: accessory, completion: startExport)
+        } else if let url = MacCadSavePanel.choose(name: name, types: [.mpeg4Movie], title: "Export Animation") {
+            startExport(url)
         }
     }
 }

@@ -162,31 +162,22 @@ private struct FrameJointPicker: View {
         VStack(alignment:.leading) {
             HStack {
                 Text(title).font(.headline)
-                Picker("Joint",selection:Binding(get:{ miter != nil ? 1 : butt != nil ? 2 : 0 },set:{ kind in
-                    miter = kind == 1 ? options.first : nil
-                    butt = kind == 2 ? options.first : nil
+                Picker("Joint", selection: Binding(get: { miter != nil ? 1 : butt != nil ? 2 : 0 }, set: { kind in
+                    miter = kind == 1 ? options.first : nil; butt = kind == 2 ? options.first : nil
                     stock = butt == nil ? nil : 8
                 })) {
-                    Text("Square").tag(0)
-                    Text("Miter").tag(1).disabled(options.isEmpty)
-                    Text("Butt").tag(2).disabled(options.isEmpty)
+                    Text("Square").tag(0); Text("Miter").tag(1).disabled(options.isEmpty); Text("Butt").tag(2).disabled(options.isEmpty)
                 }.labelsHidden().pickerStyle(.segmented)
             }
             if miter != nil || butt != nil {
-                Picker("Adjoining station",selection:Binding(get:{miter ?? butt ?? 0},set:{ value in
-                    if miter != nil { miter = value } else { butt = value }
-                })) {
-                    ForEach(options,id:\.self) { Text("\($0)").tag($0) }
-                }
+                Picker("Adjoining station", selection: Binding(get: { miter ?? butt ?? 0 }, set: {
+                    if miter != nil { miter = $0 } else { butt = $0 }
+                })) { ForEach(options, id: \.self) { Text("\($0)").tag($0) } }
             }
-            if let thickness = stock {
-                LabeledContent("Through stock") {
-                    TextField("mm",value:Binding(get:{thickness},set:{stock=$0}),format:.number)
-                }
+            if stock != nil {
+                LabeledContent("Through stock") { TextField("mm", value: .optional($stock, default: 8), format: .number) }
             }
-            LabeledContent("Gap along axis") {
-                TextField("mm",value:Binding(get:{gap ?? 0},set:{gap=$0}),format:.number)
-            }
+            LabeledContent("Gap along axis") { TextField("mm", value: .optional($gap, default: 0), format: .number) }
         }
     }
 }
@@ -331,34 +322,19 @@ struct FrameDesigner: View {
             if editing == nil { Toggle("Miter every segment",isOn:$chain) }
             if !chain {
                 HStack {
-                    Picker("From",selection:$member.from) {
-                        ForEach(stations,id:\.self) { Text("\($0)").tag($0) }
-                    }
-                    Picker("To",selection:$member.to) {
-                        ForEach(stations,id:\.self) { Text("\($0)").tag($0) }
-                    }
+                    Picker("From", selection: $member.from) { ForEach(stations, id: \.self) { Text("\($0)").tag($0) } }
+                    Picker("To", selection: $member.to) { ForEach(stations, id: \.self) { Text("\($0)").tag($0) } }
                 }
             }
-            Picker("Profile",selection:$member.profile) {
-                Text("Rectangle").tag(FrameMember.Profile.rectangle)
-                Text("Round").tag(FrameMember.Profile.circle)
-            }.pickerStyle(.segmented).onChange(of:member.profile) { _,p in
-                if p == .circle { member.height = nil }
-            }
-            LabeledContent(member.profile == .circle ? "Diameter" : "Width") {
-                TextField("Width",value:$member.width,format:.number)
-            }
+            Picker("Profile", selection: $member.profile) {
+                Text("Rectangle").tag(FrameMember.Profile.rectangle); Text("Round").tag(FrameMember.Profile.circle)
+            }.pickerStyle(.segmented).onChange(of: member.profile) { _, p in if p == .circle { member.height = nil } }
+            LabeledContent(member.profile == .circle ? "Diameter" : "Width") { TextField("Width", value: $member.width, format: .number) }
             if member.profile == .rectangle {
-                LabeledContent("Height") {
-                    TextField("Height",value:Binding(get:{member.height ?? member.width},set:{member.height=$0}),format:.number)
-                }
-                LabeledContent("Roll °") {
-                    TextField("Roll",value:Binding(get:{member.rollDegrees ?? 0},set:{member.rollDegrees=$0}),format:.number)
-                }
+                LabeledContent("Height") { TextField("Height", value: .optional($member.height, default: member.width), format: .number) }
+                LabeledContent("Roll °") { TextField("Roll", value: .optional($member.rollDegrees, default: 0), format: .number) }
             }
-            LabeledContent("Wall · 0 for solid") {
-                TextField("Wall",value:Binding(get:{member.wall ?? 0},set:{member.wall=$0}),format:.number)
-            }
+            LabeledContent("Wall · 0 for solid") { TextField("Wall", value: .optional($member.wall, default: 0), format: .number) }
             if chain {
                 Text("Each straight chord gets its own body. Adjacent cuts share a plane. Match rolls at nonplanar corners.").font(.callout)
             } else {

@@ -5,60 +5,34 @@ import simd
 /// A saved relationship between one modeled lead screw and its matching nut.
 public struct ScrewDrive: Codable, Equatable, Identifiable, Sendable {
     public struct Endpoint: Codable, Equatable, Hashable, Sendable {
-        public let bodyID: CADID
-        public let featureID: CADID
-
-        public init(bodyID: CADID, featureID: CADID) {
-            self.bodyID = bodyID
-            self.featureID = featureID
-        }
-
+        public let bodyID, featureID: CADID
+        public init(bodyID: CADID, featureID: CADID) { self.bodyID = bodyID; self.featureID = featureID }
         public var version: BodyVersion { BodyVersion(bodyID, featureID) }
-
-        private enum CodingKeys: String, CodingKey {
-            case bodyID = "bodyId"
-            case featureID = "featureId"
-        }
-
+        private enum CodingKeys: String, CodingKey { case bodyID = "bodyId", featureID = "featureId" }
+        private static let allowedKeys: Set<String> = ["bodyId", "featureId"]
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["bodyId", "featureId"])
-            self.init(bodyID: try object.get("bodyId"), featureID: try object.get("featureId"))
+            let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+            self.init(bodyID: try o.get("bodyId"), featureID: try o.get("featureId"))
         }
     }
 
-    public struct Pair: Equatable, Sendable {
-        public let shaft: Endpoint
-        public let nut: Endpoint
-        public let travel: Travel
-    }
+    public struct Pair: Equatable, Sendable { public let shaft, nut: Endpoint; public let travel: Travel }
 
     /// Current motion limits, recomputed from the two modeled solids.
     public struct Travel: Equatable, Sendable {
-        public let minimumAngle: Double
-        public let maximumAngle: Double
-        public let pitch: Double
-        public let lead: Double
-        public let hand: LeadScrewHand
-        public let neutralPosition: Double
-        public let maximumTravel: Double
+        public let minimumAngle, maximumAngle, pitch, lead: Double; public let hand: LeadScrewHand
+        public let neutralPosition, maximumTravel: Double
 
         init(screw: LeadScrewParameters, nut: MatchingNutParameters) throws {
             try nut.validate(for: screw)
-            pitch = screw.pitch
-            lead = screw.lead
-            hand = screw.hand
-            maximumTravel = screw.length - nut.length
+            pitch = screw.pitch; lead = screw.lead; hand = screw.hand; maximumTravel = screw.length - nut.length
             // Keep every start in phase. Subtracting the nut length can leave
             // an exact midpoint just below a whole pitch (e.g. 5.6 − 4 mm).
-            let halfTravel = maximumTravel / 2
-            let pitches = halfTravel / pitch
-            let nearest = pitches.rounded() * pitch
+            let halfTravel = maximumTravel / 2, pitches = halfTravel / pitch, nearest = pitches.rounded() * pitch
             neutralPosition = abs(halfTravel - nearest) <= screw.length.ulp ? nearest : floor(pitches) * pitch
             let radiansPerMillimeter = (hand == .right ? -1.0 : 1.0) * 2 * .pi / lead
-            let first = -neutralPosition * radiansPerMillimeter
-            let last = (maximumTravel - neutralPosition) * radiansPerMillimeter
-            minimumAngle = min(first, last)
-            maximumAngle = max(first, last)
+            let first = -neutralPosition * radiansPerMillimeter, last = (maximumTravel - neutralPosition) * radiansPerMillimeter
+            minimumAngle = min(first, last); maximumAngle = max(first, last)
         }
 
         /// Millimeters from the shaft origin, with angles in radians.
@@ -75,11 +49,7 @@ public struct ScrewDrive: Codable, Equatable, Identifiable, Sendable {
     }
 
     public static let angleRange = (-20 * Double.pi)...(20 * Double.pi)
-    public let id: CADID
-    public let name: String
-    public let shaft: Endpoint
-    public let nut: Endpoint
-    public let angle: Double
+    public let id: CADID; public let name: String; public let shaft, nut: Endpoint; public let angle: Double
 
     public init(id: CADID = CADID(), name: String, shaft: Endpoint, nut: Endpoint, angle: Double = 0) throws {
         guard (1...128).contains(name.unicodeScalars.count), name == name.trimmingCharacters(in: .whitespacesAndNewlines) else {
@@ -91,17 +61,13 @@ public struct ScrewDrive: Codable, Equatable, Identifiable, Sendable {
         guard Self.angleRange.contains(angle) else {
             throw SketchError.invalid("Enter a finite screw angle within ten turns of neutral.")
         }
-        self.id = id
-        self.name = name
-        self.shaft = shaft
-        self.nut = nut
-        self.angle = angle
+        self.id = id; self.name = name; self.shaft = shaft; self.nut = nut; self.angle = angle
     }
 
+    private static let allowedKeys: Set<String> = ["id", "name", "shaft", "nut", "angle"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["id", "name", "shaft", "nut", "angle"])
-        try self.init(id: object.get("id"), name: object.get("name"), shaft: object.get("shaft"),
-                      nut: object.get("nut"), angle: object.get("angle"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(id: o.get("id"), name: o.get("name"), shaft: o.get("shaft"), nut: o.get("nut"), angle: o.get("angle"))
     }
 
     public func withAngle(_ angle: Double) throws -> Self {
@@ -127,11 +93,7 @@ public struct ScrewDrive: Codable, Equatable, Identifiable, Sendable {
     }
 
     struct Solution: Sendable {
-        let shaft: EvaluatedBody
-        let nut: EvaluatedBody
-        let shaftPose: AssemblyRigidPose
-        let nutPose: AssemblyRigidPose
-        let axis: AssemblyAxis
+        let shaft, nut: EvaluatedBody; let shaftPose, nutPose: AssemblyRigidPose; let axis: AssemblyAxis
     }
 
     func solve(in part: PartEvaluation, using geometry: GeometryService, reusing previous: PartEvaluation) async throws -> Solution {
@@ -201,11 +163,6 @@ public struct ScrewDrive: Codable, Equatable, Identifiable, Sendable {
 }
 
 public struct AssemblyConfiguration: Equatable, Sendable {
-    public var joints: [AssemblyJoint]
-    public var drives: [ScrewDrive]
-
-    public init(joints: [AssemblyJoint] = [], drives: [ScrewDrive] = []) {
-        self.joints = joints
-        self.drives = drives
-    }
+    public var joints: [AssemblyJoint]; public var drives: [ScrewDrive]
+    public init(joints: [AssemblyJoint] = [], drives: [ScrewDrive] = []) { self.joints = joints; self.drives = drives }
 }

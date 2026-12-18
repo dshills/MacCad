@@ -44,19 +44,14 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
     }
 
     public struct Coordinate: Codable, Equatable, Sendable {
-        public let position: Double
-        public let minimum: Double
-        public let maximum: Double
-
+        public let position, minimum, maximum: Double
         public init(position: Double, minimum: Double, maximum: Double) {
-            self.position = position
-            self.minimum = minimum
-            self.maximum = maximum
+            self.position = position; self.minimum = minimum; self.maximum = maximum
         }
-
+        private static let allowedKeys: Set<String> = ["position", "minimum", "maximum"]
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["position", "minimum", "maximum"])
-            try self.init(position: object.get("position"), minimum: object.get("minimum"), maximum: object.get("maximum"))
+            let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+            try self.init(position: o.get("position"), minimum: o.get("minimum"), maximum: o.get("maximum"))
         }
     }
 
@@ -69,15 +64,13 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
                   riseDegrees + highDwellDegrees + returnDegrees <= 360 else {
                 throw SketchError.invalid("Use at least 1° each for rise and return, a nonnegative dwell and at most 360° total.")
             }
-            self.riseDegrees = riseDegrees
-            self.highDwellDegrees = highDwellDegrees
-            self.returnDegrees = returnDegrees
+            self.riseDegrees = riseDegrees; self.highDwellDegrees = highDwellDegrees; self.returnDegrees = returnDegrees
         }
 
+        private static let allowedKeys: Set<String> = ["riseDegrees", "highDwellDegrees", "returnDegrees"]
         public init(from decoder: Decoder) throws {
-            let fields = try decoder.wireContainer(requiring: ["riseDegrees", "highDwellDegrees", "returnDegrees"])
-            try self.init(riseDegrees: fields.get("riseDegrees"), highDwellDegrees: fields.get("highDwellDegrees"),
-                          returnDegrees: fields.get("returnDegrees"))
+            let f = try decoder.wireContainer(requiring: Self.allowedKeys)
+            try self.init(riseDegrees: f.get("riseDegrees"), highDwellDegrees: f.get("highDwellDegrees"), returnDegrees: f.get("returnDegrees"))
         }
 
         public var returnStart: Double { riseDegrees + highDwellDegrees }
@@ -110,13 +103,13 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
             guard (0.000001...1e9).contains(rateNPerMM), ModelLimits.signedOffset.contains(neutralMM) else {
                 throw SketchError.invalid("Use 0.000001 to 1 billion N/mm and a neutral position within ±100,000 mm.")
             }
-            self.rateNPerMM = rateNPerMM
-            self.neutralMM = neutralMM
+            self.rateNPerMM = rateNPerMM; self.neutralMM = neutralMM
         }
 
+        private static let allowedKeys: Set<String> = ["rateNPerMM", "neutralMM"]
         public init(from decoder: Decoder) throws {
-            let fields = try decoder.wireContainer(requiring: ["rateNPerMM", "neutralMM"])
-            try self.init(rateNPerMM: fields.get("rateNPerMM"), neutralMM: fields.get("neutralMM"))
+            let f = try decoder.wireContainer(requiring: Self.allowedKeys)
+            try self.init(rateNPerMM: f.get("rateNPerMM"), neutralMM: f.get("neutralMM"))
         }
 
         public func force(at mm: Double) -> Double { rateNPerMM * (neutralMM - mm) }
@@ -131,22 +124,13 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
     }
 
     public struct Anchor: Codable, Equatable, Sendable {
-        public let bodyID: CADID
-        public let faceKey: String
-        public let clockingEdgeKey: String?
+        public let bodyID: CADID; public let faceKey: String; public let clockingEdgeKey: String?
 
         /// A complete circular boundary locates the pivot independently of the face centroid.
         public struct Rim: Codable, Equatable, Sendable {
-            public let edgeKey: String
-            public let inner: Bool
-            public let offsetMM: Double
-            public let phase: Double
-
+            public let edgeKey: String; public let inner: Bool; public let offsetMM, phase: Double
             public init(edgeKey: String, inner: Bool, offsetMM: Double = 0, phase: Double = 0) {
-                self.edgeKey = edgeKey
-                self.inner = inner
-                self.offsetMM = offsetMM
-                self.phase = phase
+                self.edgeKey = edgeKey; self.inner = inner; self.offsetMM = offsetMM; self.phase = phase
             }
         }
         public let rim: Rim?
@@ -155,30 +139,26 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
             guard faceKey.isProvenanceKey, clockingEdgeKey?.isProvenanceKey ?? true else {
                 throw SketchError.invalid("Choose a persistent planar face and boundary edge for the assembly anchor.")
             }
-            self.bodyID = bodyID
-            self.faceKey = faceKey
             if let rim {
                 guard clockingEdgeKey == nil, rim.edgeKey.isProvenanceKey, ModelLimits.signedOffset.contains(rim.offsetMM),
                       ModelLimits.signedFullTurn.contains(rim.phase) else {
                     throw SketchError.invalid("Choose a circular rim with a valid offset and phase instead of a clocking edge.")
                 }
             }
-            self.rim = rim
-            self.clockingEdgeKey = clockingEdgeKey
+            self.bodyID = bodyID; self.faceKey = faceKey; self.rim = rim; self.clockingEdgeKey = clockingEdgeKey
         }
 
+        private static let allowedKeys: Set<String> = ["bodyId", "faceKey", "clockingEdgeKey", "rim"]
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["bodyId", "faceKey", "clockingEdgeKey", "rim"])
-            try self.init(bodyID: object.get("bodyId"), faceKey: object.get("faceKey"),
-                          clockingEdgeKey: object.getPresent("clockingEdgeKey"), rim: object.getPresent("rim"))
+            let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+            try self.init(bodyID: o.get("bodyId"), faceKey: o.get("faceKey"),
+                          clockingEdgeKey: o.getPresent("clockingEdgeKey"), rim: o.getPresent("rim"))
         }
 
         public func encode(to encoder: Encoder) throws {
-            var object = encoder.container(keyedBy: WireKey.self)
-            try object.encode(bodyID, forKey: "bodyId")
-            try object.encode(faceKey, forKey: "faceKey")
-            try object.encodeIfPresent(clockingEdgeKey, forKey: "clockingEdgeKey")
-            try object.encodeIfPresent(rim, forKey: "rim")
+            var o = encoder.container(keyedBy: WireKey.self)
+            try o.encode(bodyID, forKey: "bodyId"); try o.encode(faceKey, forKey: "faceKey")
+            try o.encodeIfPresent(clockingEdgeKey, forKey: "clockingEdgeKey"); try o.encodeIfPresent(rim, forKey: "rim")
         }
 
         /// Save the native reference that fixes this anchor's rotation around its face normal.
@@ -188,11 +168,7 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
             return try Anchor(bodyID: bodyID, faceKey: faceKey, clockingEdgeKey: edge)
         }
 
-        public struct ClockingChoice: Sendable, Identifiable {
-            public let id: String
-            public let ordinal: UInt32
-            public let direction: SIMD3<Double>
-        }
+        public struct ClockingChoice: Sendable, Identifiable { public let id: String; public let ordinal: UInt32; public let direction: SIMD3<Double> }
 
         /// Eligible outer edges in automatic selection order, in authored coordinates.
         public func clockingChoices(for body: EvaluatedBody, using geometry: GeometryService) async throws -> [ClockingChoice] {
@@ -314,19 +290,10 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
     }
 
     public static let maximumCount = 32
-    public let id: CADID
-    public let name: String
-    public let kind: Kind
-    public let parent: Anchor
-    public let child: Anchor
-    public let position: Double
-    public let minimum: Double
-    public let maximum: Double
+    public let id: CADID; public let name: String; public let kind: Kind; public let parent, child: Anchor
+    public let position, minimum, maximum: Double
     /// Signed axial travel per positive turn around the parent face normal.
-    public let leadMMPerTurn: Double?
-    public let axes: [String: Coordinate]?
-    public let cam: Cam?
-    public let spring: Spring?
+    public let leadMMPerTurn: Double?; public let axes: [String: Coordinate]?; public let cam: Cam?; public let spring: Spring?
 
     public func axialOffset(at value: Double) -> Double {
         if let leadMMPerTurn { return value / (2 * .pi) * leadMMPerTurn }
@@ -365,22 +332,14 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         } else if leadMMPerTurn != nil {
             throw SketchError.invalid("Only a helical joint accepts a lead per turn.")
         }
-        self.id = id
-        self.name = name
-        self.kind = kind
-        self.parent = parent
-        self.child = child
-        self.position = position
-        self.minimum = minimum
-        self.maximum = maximum
-        self.leadMMPerTurn = leadMMPerTurn
+        self.id = id; self.name = name; self.kind = kind; self.parent = parent; self.child = child
+        self.position = position; self.minimum = minimum; self.maximum = maximum; self.leadMMPerTurn = leadMMPerTurn
         if cam != nil || spring != nil {
             guard kind.acceptsFollower, minimum < maximum else {
                 throw SketchError.invalid("Use a slider, pin-slot or cylindrical joint with distinct travel stops for a cam or spring.")
             }
         }
-        self.cam = cam
-        self.spring = spring
+        self.cam = cam; self.spring = spring
         let supported = kind.secondaryAxes
         guard (axes ?? [:]).keys.allSatisfy({ key in supported.contains { $0.rawValue == key } }) else {
             throw SketchError.invalid("Choose only the independent axes of this joint type.")
@@ -398,12 +357,15 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         self.axes = coordinates.isEmpty ? nil : coordinates
     }
 
+    private static let allowedKeys: Set<String> = [
+        "id", "name", "kind", "parent", "child", "position", "minimum", "maximum", "leadMMPerTurn", "axes", "cam", "spring"
+    ]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["id", "name", "kind", "parent", "child", "position", "minimum", "maximum", "leadMMPerTurn", "axes", "cam", "spring"])
-        try self.init(id: object.get("id"), name: object.get("name"), kind: object.get("kind"),
-                      parent: object.get("parent"), child: object.get("child"), position: object.get("position"),
-                      minimum: object.get("minimum"), maximum: object.get("maximum"), leadMMPerTurn: object.getPresent("leadMMPerTurn"),
-                      axes: object.getPresent("axes"), cam: object.getPresent("cam"), spring: object.getPresent("spring"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(id: o.get("id"), name: o.get("name"), kind: o.get("kind"), parent: o.get("parent"), child: o.get("child"),
+                      position: o.get("position"), minimum: o.get("minimum"), maximum: o.get("maximum"),
+                      leadMMPerTurn: o.getPresent("leadMMPerTurn"), axes: o.getPresent("axes"),
+                      cam: o.getPresent("cam"), spring: o.getPresent("spring"))
     }
 
     public var movableCoordinates: [Axis?] {
@@ -723,45 +685,27 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-public struct AssemblyAxis: Sendable {
-    public let origin: SIMD3<Double>
-    public let direction: SIMD3<Double>
-}
+public struct AssemblyAxis: Sendable { public let origin, direction: SIMD3<Double> }
 
 public struct AssemblyRigidPose: Sendable {
-    public let rotation: simd_quatd
-    public let translation: SIMD3<Double>
+    public let rotation: simd_quatd; public let translation: SIMD3<Double>
 
-    public init(rotation: simd_quatd, translation: SIMD3<Double>) {
-        self.rotation = rotation
-        self.translation = translation
-    }
-
+    public init(rotation: simd_quatd, translation: SIMD3<Double>) { self.rotation = rotation; self.translation = translation }
     public static let identity = Self(rotation: simd_quatd(real: 1, imag: .zero), translation: .zero)
-
     public func point(_ location: SIMD3<Double>) -> SIMD3<Double> { rotation.act(location) + translation }
 
     public func applied(to frame: SketchFrame) -> SketchFrame {
-        if isIdentity { return frame }
-        return SketchFrame(origin: point(frame.origin), xDirection: rotation.act(frame.xDirection), yDirection: rotation.act(frame.yDirection))
+        isIdentity ? frame : SketchFrame(origin: point(frame.origin), xDirection: rotation.act(frame.xDirection), yDirection: rotation.act(frame.yDirection))
     }
 
     /// Apply the local pose first and this pose second.
     public func composed(with local: Self) -> Self {
-        if isIdentity { return local }
-        if local.isIdentity { return self }
+        if isIdentity { return local }; if local.isIdentity { return self }
         return Self(rotation: simd_normalize(rotation * local.rotation), translation: point(local.translation))
     }
 
-    public var inverse: Self {
-        let inverseRotation = rotation.inverse
-        return Self(rotation: inverseRotation, translation: inverseRotation.act(-translation))
-    }
-
-    public var isIdentity: Bool {
-        rotation.imag == .zero && abs(rotation.real) == 1 && translation == .zero
-    }
-
+    public var inverse: Self { let inv = rotation.inverse; return Self(rotation: inv, translation: inv.act(-translation)) }
+    public var isIdentity: Bool { rotation.imag == .zero && abs(rotation.real) == 1 && translation == .zero }
     func exactlyMatches(_ other: Self) -> Bool {
         translation == other.translation && (rotation.vector == other.rotation.vector || rotation.vector == -other.rotation.vector)
     }
@@ -788,52 +732,28 @@ public struct AssemblyRigidPose: Sendable {
 }
 
 public struct AssemblyPose: Sendable {
-    public fileprivate(set) var bodies: [CADID: EvaluatedBody] = [:]
-    public fileprivate(set) var placements: [CADID: AssemblyRigidPose] = [:]
-    public fileprivate(set) var diagnostics: [CADID: String] = [:]
-    public fileprivate(set) var fittedDiagnostics: [CADID: String] = [:]
-    public fileprivate(set) var screwDriveDiagnostics: [CADID: String] = [:]
-    public fileprivate(set) var axisByJoint: [CADID: AssemblyAxis] = [:]
-
+    public fileprivate(set) var bodies: [CADID: EvaluatedBody] = [:]; public fileprivate(set) var placements: [CADID: AssemblyRigidPose] = [:]
+    public fileprivate(set) var diagnostics: [CADID: String] = [:]; public fileprivate(set) var fittedDiagnostics: [CADID: String] = [:]
+    public fileprivate(set) var screwDriveDiagnostics: [CADID: String] = [:]; public fileprivate(set) var axisByJoint: [CADID: AssemblyAxis] = [:]
     fileprivate var secondaryAxes: [CADID: [AssemblyJoint.Axis: AssemblyAxis]] = [:]
 
     public func motionAxis(for joint: CADID, coordinate: AssemblyJoint.Axis?) -> AssemblyAxis? {
-        if let coordinate { return secondaryAxes[joint]?[coordinate] }
-        return axisByJoint[joint]
+        coordinate.map { secondaryAxes[joint]?[$0] } ?? axisByJoint[joint]
     }
-
     public static let empty = Self()
 }
 
 private enum PlacementRelationship {
-    case joint(AssemblyJoint)
-    case fitted(FittedPartFollowLink)
-    case drive(ScrewDrive)
-
-    var parentID: CADID {
-        switch self {
-        case .joint(let joint): joint.parent.bodyID
-        case .fitted(let link): link.source.bodyId
-        case .drive(let drive): drive.shaft.bodyID
-        }
-    }
-
-    var childID: CADID {
-        switch self {
-        case .joint(let joint): joint.child.bodyID
-        case .fitted(let link): link.child.bodyId
-        case .drive(let drive): drive.nut.bodyID
-        }
-    }
-
+    case joint(AssemblyJoint), fitted(FittedPartFollowLink), drive(ScrewDrive)
+    var parentID: CADID { switch self { case .joint(let j): j.parent.bodyID; case .fitted(let l): l.source.bodyId; case .drive(let d): d.shaft.bodyID } }
+    var childID: CADID { switch self { case .joint(let j): j.child.bodyID; case .fitted(let l): l.child.bodyId; case .drive(let d): d.nut.bodyID } }
     func diagnose(_ message: String, in pose: inout AssemblyPose) {
         switch self {
-        case .joint(let joint): pose.diagnostics[joint.id] = message
-        case .fitted(let link): pose.fittedDiagnostics[link.featureID] = message
-        case .drive(let drive): pose.screwDriveDiagnostics[drive.id] = message
+        case .joint(let j): pose.diagnostics[j.id] = message
+        case .fitted(let l): pose.fittedDiagnostics[l.featureID] = message
+        case .drive(let d): pose.screwDriveDiagnostics[d.id] = message
         }
     }
-
     static func all(joints: [AssemblyJoint], drives: [ScrewDrive], fittedLinks: [FittedPartFollowLink]) -> [Self] {
         joints.map(Self.joint) + fittedLinks.map(Self.fitted) + drives.map(Self.drive)
     }
@@ -843,11 +763,8 @@ private struct PlacementGraph {
     static let conflictMessage = "A body can have only one placement parent. Turn off Follow Source Position or remove the competing joint."
     static let cycleMessage = "Assembly relationships form or depend on a placement cycle. Remove a relationship to restore placement."
 
-    let ordered: [PlacementRelationship]
-    let pending: [PlacementRelationship]
-    let conflicts: Set<CADID>
-    let driveDiagnostics: [CADID: String]
-    let unavailableDriveBodies: Set<CADID>
+    let ordered, pending: [PlacementRelationship]; let conflicts: Set<CADID>
+    let driveDiagnostics: [CADID: String]; let unavailableDriveBodies: Set<CADID>
 
     init(joints: [AssemblyJoint], drives: [ScrewDrive], fittedLinks: [FittedPartFollowLink]) {
         let relationships = PlacementRelationship.all(joints: joints, drives: drives, fittedLinks: fittedLinks)
@@ -938,30 +855,15 @@ private extension FittedPartFollowLink {
 
 extension AssemblyJoint {
     public struct Suggestion: Sendable {
-        public let parent, child: Anchor
-        public let parentFace, childFace: UInt32
-        public let shaftRadius, boreRadius: Double?
-        public let travelMM: Double
-        public var kind: Kind = .fixed
-        public var pitchDistance: Double? = nil
-        public var seatCenter: SIMD3<Double>? = nil
-        public var radialClearance: Double? {
-            guard let shaftRadius, let boreRadius else { return nil }
-            return max(0, boreRadius - shaftRadius)
-        }
+        public let parent, child: Anchor; public let parentFace, childFace: UInt32
+        public let shaftRadius, boreRadius: Double?; public let travelMM: Double
+        public var kind: Kind = .fixed; public var pitchDistance: Double? = nil; public var seatCenter: SIMD3<Double>? = nil
+        public var radialClearance: Double? { shaftRadius.flatMap { s in boreRadius.map { max(0, $0 - s) } } }
     }
 
     private struct Seat {
-        let face: String
-        let ordinal: UInt32
-        let center, normal: SIMD3<Double>
-        let circles: [Circle]
-        struct Circle {
-            let key: String
-            let inner: Bool
-            let center, x: SIMD3<Double>
-            let radius: Double
-        }
+        let face: String; let ordinal: UInt32; let center, normal: SIMD3<Double>; let circles: [Circle]
+        struct Circle { let key: String; let inner: Bool; let center, x: SIMD3<Double>; let radius: Double }
     }
 
     /// Read exact boundaries in authored space, then rank them where the bodies are displayed.

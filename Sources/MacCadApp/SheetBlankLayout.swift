@@ -123,39 +123,25 @@ struct SheetBlankLayout: View {
     }
 
     private func pick(_ point: CGPoint, in map: Map) -> Item {
-        var best = Double.infinity
-        var result = Item.blank
+        var best = Double.infinity, result = Item.blank
         for (i, center) in sheet.flatPunchCenters.enumerated() {
-            let p = map.point(center)
-            let offset = Point2(point.x - p.x, p.y - point.y) / map.scale
-            if sheet.cutouts[i].kind.isNotch && !map.rect.insetBy(dx: -6, dy: -6).contains(point) { continue }
-            let distance = sheet.cutouts[i].coreDistance(fromOffset: offset) * map.scale
-            let radius = sheet.cutouts[i].cornerRadius * map.scale
-            if distance <= max(6, radius), distance < best {
-                best = distance
-                result = .punch(i)
-            }
+            let p = map.point(center), cut = sheet.cutouts[i]
+            if cut.kind.isNotch && !map.rect.insetBy(dx: -6, dy: -6).contains(point) { continue }
+            let d = cut.coreDistance(fromOffset: Point2(point.x - p.x, p.y - point.y) / map.scale) * map.scale
+            if d <= max(6, cut.cornerRadius * map.scale), d < best { best = d; result = .punch(i) }
         }
         for (i, row) in sheet.flangeLayout.enumerated() {
             for (j, hole) in row.holes.enumerated() {
-                let p = map.point(hole)
-                let distance = hypot(point.x - p.x, point.y - p.y)
-                let radius = (row.flange.holes?[j].diameter ?? 0) * map.scale / 2
-                if distance <= max(6, radius), distance < best {
-                    best = distance
-                    result = .wallHole(i, j)
-                }
+                let p = map.point(hole), d = hypot(point.x - p.x, point.y - p.y)
+                if d <= max(6, (row.flange.holes?[j].diameter ?? 0) * map.scale / 2), d < best { best = d; result = .wallHole(i, j) }
             }
             let line = CGRect(origin: map.point(row.start), size: .zero).union(CGRect(origin: map.point(row.end), size: .zero))
             if result == .blank && line.insetBy(dx: -5, dy: -5).contains(point) { result = .flange(i) }
         }
         guard result == .blank, map.rect.insetBy(dx: -8, dy: -24).contains(point) else { return result }
         for (i, center) in sheet.bendCenters.enumerated() {
-            let distance = abs(point.x - map.point(Point2(center, 0)).x)
-            if distance < min(8, best) {
-                best = distance
-                result = .bend(i)
-            }
+            let d = abs(point.x - map.point(Point2(center, 0)).x)
+            if d < min(8, best) { best = d; result = .bend(i) }
         }
         return result
     }

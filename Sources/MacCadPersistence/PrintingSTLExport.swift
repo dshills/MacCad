@@ -3,48 +3,29 @@ import MacCadCore
 import MacCadSketch
 
 public enum PrintingSTLExport {
-    public enum Mode: String, CaseIterable, Sendable {
-        case perBody, separateShells, nativeUnion
-    }
+    public enum Mode: String, CaseIterable, Sendable { case perBody, separateShells, nativeUnion }
 
     /// Totals from the verified Float32 meshes written to the destination.
     public struct Receipt: Sendable {
-        /// Number of STL files, counting ZIP members individually.
-        public let fileCount: Int
-        public let triangleCount: Int
-        /// Separate shells contribute their full volumes, including overlaps.
-        public let volumeMM3: Double
+        /// Number of STL files, counting ZIP members individually. Separate shells contribute full volumes.
+        public let fileCount, triangleCount: Int; public let volumeMM3: Double
     }
 
     public struct SelectedBody: Sendable {
-        public let id: CADID
-        public let name: String
-        public let solid: Solid
-        public let properties: SolidProperties
-
+        public let id: CADID; public let name: String; public let solid: Solid; public let properties: SolidProperties
         public init(id: CADID, name: String, solid: Solid, properties: SolidProperties) {
             self.id = id; self.name = name; self.solid = solid; self.properties = properties
         }
     }
 
     public struct ShellReport: Equatable, Sendable {
-        public enum Finding: String, Sendable {
-            case contact, overlap, containment, unverified
-        }
-
-        public struct Pair: Equatable, Sendable {
-            public let first: String, second: String
-            public let finding: Finding
-        }
-
-        public let sample: [Pair]
-        public let findingCount: Int
-        public let omittedChecks: Int
+        public enum Finding: String, Sendable { case contact, overlap, containment, unverified }
+        public struct Pair: Equatable, Sendable { public let first, second: String; public let finding: Finding }
+        public let sample: [Pair]; public let findingCount, omittedChecks: Int
         public var needsAcknowledgment: Bool { findingCount > 0 || omittedChecks > 0 }
     }
 
-    public static let maximumUnionBodies = 64
-    public static let maximumFileBytes = 64 * 1024 * 1024
+    public static let maximumUnionBodies = 64, maximumFileBytes = 64 * 1024 * 1024
     private static let maximumShellChecks = 512
 
     public static func inspectShells(_ bodies: [SelectedBody], geometry: GeometryService) async throws -> ShellReport {

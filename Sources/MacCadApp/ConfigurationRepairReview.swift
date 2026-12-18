@@ -134,12 +134,8 @@ struct ConfigurationRepairReview: View {
             guard current else { return }
             guard frames.count == 2 else { throw MCPFailure("Both versions need visible solids for comparison.") }
             let difference = comparison.report.current.volumeMM3 - comparison.report.snapshot.volumeMM3
-            delta = abs(difference) < 0.0005 ? 0 : difference
-            images = frames
-        } catch is CancellationError {
-            return
-        } catch {
-            if !Task.isCancelled { self.error = error.localizedDescription }
-        }
+            delta = abs(difference) < 0.0005 ? 0 : difference; images = frames
+        } catch is CancellationError { return }
+        catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 }

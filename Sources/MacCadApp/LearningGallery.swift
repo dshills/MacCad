@@ -1,12 +1,8 @@
 import SwiftUI
 
 struct LearningExample: Identifiable, Codable, Hashable, Sendable {
-    let id: Int
-    let title, difficulty, fileName: String
-    let tags: [String]
-    let exercise: String
-    let bodyCount, featureCount: Int
-    let linkedIDs: [Int]
+    let id: Int; let title, difficulty, fileName: String; let tags: [String]
+    let exercise: String; let bodyCount, featureCount: Int; let linkedIDs: [Int]
 }
 
 struct LearningGallery: Sendable {
@@ -14,18 +10,11 @@ struct LearningGallery: Sendable {
     static let featured = [278, 276, 275, 273]
     static let difficulties = ["Beginner", "Intermediate", "Advanced"]
 
-    private let root: URL
-    let examples: [LearningExample]
-    let tags: [String]
+    private let root: URL; let examples: [LearningExample]; let tags: [String]
 
     private init() {
         root = (Bundle.main.resourceURL ?? Bundle.main.bundleURL).appendingPathComponent("LearningGallery")
-        do {
-            let data = try Data(contentsOf: root.appendingPathComponent("index.json"))
-            examples = try JSONDecoder().decode([LearningExample].self, from: data)
-        } catch {
-            examples = []
-        }
+        examples = (try? JSONDecoder().decode([LearningExample].self, from: Data(contentsOf: root.appendingPathComponent("index.json")))) ?? []
         tags = Set(examples.flatMap(\.tags)).sorted()
     }
 
@@ -42,13 +31,8 @@ struct LearningGallery: Sendable {
         }
     }
 
-    func thumbnailURL(_ example: LearningExample) -> URL {
-        root.appendingPathComponent("\(example.id).jpg")
-    }
-
-    func modelURL(_ example: LearningExample) -> URL {
-        root.appendingPathComponent(String(example.id), isDirectory: true)
-    }
+    func thumbnailURL(_ example: LearningExample) -> URL { root.appendingPathComponent("\(example.id).jpg") }
+    func modelURL(_ example: LearningExample) -> URL { root.appendingPathComponent(String(example.id), isDirectory: true) }
 
     /// Each session gets its own folder, including the whole chain of upstream models.
     /// Source document IDs are preserved so a linked assembly can refresh from those copies.
@@ -91,10 +75,7 @@ struct LearningGalleryView: View {
 
     init(initialID: Int? = nil, open: @escaping (LearningExample) -> Void, teach: @escaping (LearningExample) -> Void,
          saveProject: ((LearningExample) -> Void)? = nil) {
-        _selection = State(initialValue: initialID)
-        self.open = open
-        self.teach = teach
-        self.saveProject = saveProject
+        _selection = State(initialValue: initialID); self.open = open; self.teach = teach; self.saveProject = saveProject
     }
 
     var body: some View {

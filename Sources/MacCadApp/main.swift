@@ -52,18 +52,14 @@ final class MacCadWindow: NSWindow, NSDraggingDestination {
     }
 
     func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
-
     func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         pendingProjectDrop = projectDrop(from: sender)
         let title = pendingProjectDrop?.url.deletingPathExtension().lastPathComponent
         if projectDropFeedback.title != title { projectDropFeedback.title = title }
         return pendingProjectDrop == nil ? [] : .copy
     }
-
     func draggingExited(_ sender: NSDraggingInfo?) { clearProjectDrop() }
-
     func draggingEnded(_ sender: NSDraggingInfo) { clearProjectDrop() }
-
     func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         defer { clearProjectDrop() }
         guard let drop = projectDrop(from: sender), drop == pendingProjectDrop else { return false }
@@ -112,18 +108,13 @@ fileprivate final class ProjectDropFeedback: ObservableObject {
 
 private struct ProjectDropBadge: View {
     @ObservedObject var feedback: ProjectDropFeedback
-
     var body: some View {
         if let title = feedback.title {
-            Label("Open \(title)", systemImage: "doc")
-                .font(.callout.weight(.semibold))
-                .lineLimit(1)
-                .padding(.horizontal, 13)
-                .padding(.vertical, 8)
+            Label("Open \(title)", systemImage: "doc").font(.callout.weight(.semibold)).lineLimit(1)
+                .padding(.horizontal, 13).padding(.vertical, 8)
                 .background(.regularMaterial, in: Capsule())
                 .overlay { Capsule().strokeBorder(Color.accentColor.opacity(0.55), lineWidth: 1) }
-                .padding(.top, 104)
-                .allowsHitTesting(false)
+                .padding(.top, 104).allowsHitTesting(false)
         }
     }
 }
@@ -142,23 +133,32 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     private var closeApproved = false
     private var checkingClose = false
     private let drawingBodyRequests = PassthroughSubject<ShopDrawingPanel.BodyRequest, Never>()
-    private(set) var drawingPanel: NSPanel?
-    private var assemblyDrawingPanel: NSPanel?
-    private var explodedDrawingPanel: NSPanel?
-    private var partsListPanel: NSPanel?
-    private var modelingWorkflowsPanel: NSPanel?
-    private(set) var dependencyInspectorPanel: NSPanel?
+    private enum PanelKey: Hashable {
+        case shopDrawing, assemblyDrawing, explodedDrawing, partsList, modelingWorkflows, dependencyInspector
+
+        var helpArticleID: String? {
+            switch self {
+            case .shopDrawing: "drawing"
+            case .assemblyDrawing: "assembly-drawing"
+            case .explodedDrawing: "exploded"
+            default: nil
+            }
+        }
+    }
+
+    private var panels: [PanelKey: NSPanel] = [:]
+    var drawingPanel: NSPanel? { panels[.shopDrawing] }
+    var dependencyInspectorPanel: NSPanel? { panels[.dependencyInspector] }
     private(set) var dependencyBrowser: DependencyInspectorBrowser?
     var currentHelpArticle: LearningHelpArticle {
-        if drawingPanel?.isKeyWindow == true, let topic = LearningHelp.article("drawing") { return topic }
-        if assemblyDrawingPanel?.isKeyWindow == true, let topic = LearningHelp.article("assembly-drawing") { return topic }
-        if explodedDrawingPanel?.isKeyWindow == true, let topic = LearningHelp.article("exploded") { return topic }
+        for (key, panel) in panels where panel.isKeyWindow {
+            if let id = key.helpArticleID, let topic = LearningHelp.article(id) { return topic }
+        }
         return LearningHelp.context(sceneDocument)
     }
 
     var activeDocumentPanel: NSPanel? {
-        [drawingPanel, assemblyDrawingPanel, explodedDrawingPanel, partsListPanel, modelingWorkflowsPanel, dependencyInspectorPanel]
-            .compactMap { $0 }.first { $0 === NSApp.keyWindow }
+        panels.values.first { $0 === NSApp.keyWindow }
     }
 
     init(document: SceneDocument, openSTEP: @escaping () -> Void,
@@ -209,27 +209,20 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         window.setContentSize(startingSize)
         window.center()
         document.$url.sink { [weak window] url in
+            let stem = url?.deletingPathExtension().lastPathComponent
             window?.representedURL = url
-            window?.title = url?.deletingPathExtension().lastPathComponent
-                ?? initialTitle
-            window?.tab.title = url?.deletingPathExtension().lastPathComponent
-                ?? (startsTutorial ? "MacCad Tutorial" : initialName)
+            window?.title = stem ?? initialTitle
+            window?.tab.title = stem ?? (startsTutorial ? "MacCad Tutorial" : initialName)
             window?.tab.toolTip = url?.path ?? initialTitle
         }.store(in: &observations)
         document.$part.combineLatest(document.$savedRevision).sink { [weak window, weak document] part, saved in
             if document?.url == nil, let title = document?.recoveryTitle {
-                window?.title = title + " — MacCad"
-                window?.tab.title = title
-                window?.tab.toolTip = title
+                window?.title = title + " — MacCad"; window?.tab.title = title; window?.tab.toolTip = title
             }
             window?.isDocumentEdited = part.package.manifest.revision != saved
         }.store(in: &observations)
-        document.$dependencyInspectorRequest.compactMap { $0 }.sink { [weak self] request in
-            self?.showDependencyInspector(request)
-        }.store(in: &observations)
-        document.$part.sink { [weak self] part in
-            self?.dependencyBrowser?.update(from: part)
-        }.store(in: &observations)
+        document.$dependencyInspectorRequest.compactMap { $0 }.sink { [weak self] in self?.showDependencyInspector($0) }.store(in: &observations)
+        document.$part.sink { [weak self] in self?.dependencyBrowser?.update(from: $0) }.store(in: &observations)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -263,14 +256,11 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     func chooseReusablePart() {
         guard let window, window.attachedSheet == nil, sceneDocument.canInsertReusablePart else { return }
         let panel = NSOpenPanel()
-        panel.title = "Insert Reusable Part"
-        panel.prompt = "Choose Part"
-        panel.allowedContentTypes = [.macCadPart]
-        panel.allowsMultipleSelection = false
+        panel.title = "Insert Reusable Part"; panel.prompt = "Choose Part"
+        panel.allowedContentTypes = [.macCadPart]; panel.allowsMultipleSelection = false
         panel.treatsFilePackagesAsDirectories = false
         panel.beginSheetModal(for: window) { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
-            self?.sceneDocument.beginNativeInsertion(from: url)
+            if response == .OK, let url = panel.url { self?.sceneDocument.beginNativeInsertion(from: url) }
         }
     }
 
@@ -279,14 +269,8 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         let request: SceneDocument.ImageExportRequest
         do { request = try sceneDocument.imageExportRequest(for: subject) }
         catch { sceneDocument.report(error); return }
-        let panel = NSSavePanel()
-        panel.title = request.title
-        panel.prompt = "Export"
-        panel.allowedContentTypes = [.png]
-        panel.allowsOtherFileTypes = false
-        panel.nameFieldStringValue = request.filename
-        let choices = ViewportPNG.Resolution.allCases
-        let resolution = NSPopUpButton()
+        let choices = ViewportPNG.Resolution.allCases, resolution = NSPopUpButton()
+        var accessory: NSView?
         if case .solid = request.content {
             resolution.addItems(withTitles: choices.map(\.title))
             if subject == .studio, sceneDocument.studioSettings.framesForHD {
@@ -294,13 +278,11 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
             }
             resolution.setAccessibilityLabel("Image Resolution")
             let options = NSStackView(views: [NSTextField(labelWithString: "Resolution"), resolution])
-            options.orientation = .horizontal
-            options.spacing = 8
-            options.frame.size = options.fittingSize
-            panel.accessoryView = options
+            options.orientation = .horizontal; options.spacing = 8; options.frame.size = options.fittingSize
+            accessory = options
         }
-        panel.beginSheetModal(for: window) { [weak document = sceneDocument] response in
-            guard response == .OK, let output = panel.url else { return }
+        MacCadSavePanel.beginSheet(for: window, name: request.filename, types: [.png], title: request.title,
+                                   prompt: "Export", allowsOther: false, accessory: accessory) { [weak document = sceneDocument] output in
             let selected = choices.indices.contains(resolution.indexOfSelectedItem) ? choices[resolution.indexOfSelectedItem] : .viewport
             document?.exportImage(request, resolution: selected, to: output,
                                   replacingExisting: FileManager.default.fileExists(atPath: output.path))
@@ -309,8 +291,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
 
     private func chooseConfigurationSTLArchive(_ comparisonID: UUID) {
         let document = sceneDocument
-        guard document.canExportConfigurationSTLArchive,
-              document.productConfigurationComparison?.id == comparisonID else { return }
+        guard document.canExportConfigurationSTLArchive, document.productConfigurationComparison?.id == comparisonID else { return }
         let name = document.url?.deletingPathExtension().lastPathComponent ?? document.entry?.name ?? "Model"
         chooseConfigurationZIP(title: "Export Configuration STL Archive", name: name + " Configurations.zip") { [weak document] url, replace in
             document?.exportConfigurationSTLArchive(to: url, comparisonID: comparisonID, replacingExisting: replace)
@@ -322,8 +303,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         guard document.canExportConfigurationFabricationPackage, document.configurationFabricationSelection == selection,
               let row = document.productConfigurationComparison?.rows.first(where: { $0.id == selection.configurationID }) else { return }
         let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/:"))
-        let name = row.name.components(separatedBy: forbidden).joined(separator: "-")
-        let stem = String(name.unicodeScalars.prefix(52))
+        let stem = String(row.name.components(separatedBy: forbidden).joined(separator: "-").unicodeScalars.prefix(52))
         chooseConfigurationZIP(title: "Export Fabrication Package", name: stem + " Fabrication.zip") { [weak document] url, replace in
             document?.exportConfigurationFabricationPackage(to: url, selection: selection, replacingExisting: replace)
         }
@@ -331,37 +311,22 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
 
     private func chooseConfigurationZIP(title: String, name: String, write: @escaping (URL, Bool) -> Void) {
         guard let window, window.attachedSheet == nil else { return }
-        let panel = NSSavePanel()
-        panel.title = title
-        panel.prompt = "Export"
-        panel.allowedContentTypes = [.zip]
-        panel.allowsOtherFileTypes = false
-        panel.nameFieldStringValue = name
-        panel.beginSheetModal(for: window) { response in
-            guard response == .OK, let url = panel.url else { return }
+        MacCadSavePanel.beginSheet(for: window, name: name, types: [.zip], title: title, prompt: "Export", allowsOther: false) { url in
             // AppKit confirms replacement of an existing file. The staging writer checks for changes before installing the archive.
-            let replacesExisting = FileManager.default.fileExists(atPath: url.path)
-            write(url, replacesExisting)
+            write(url, FileManager.default.fileExists(atPath: url.path))
         }
     }
 
     func windowWillClose(_ notification: Notification) {
-        if let closing = notification.object as? NSWindow {
-            if closing === drawingPanel { drawingPanel = nil; return }
-            if closing === assemblyDrawingPanel { assemblyDrawingPanel = nil; return }
-            if closing === explodedDrawingPanel { explodedDrawingPanel = nil; return }
-            if closing === partsListPanel { partsListPanel = nil; return }
-            if closing === modelingWorkflowsPanel { modelingWorkflowsPanel = nil; return }
-            if closing === dependencyInspectorPanel {
-                dependencyInspectorPanel = nil; dependencyBrowser = nil; return
-            }
+        if let closing = notification.object as? NSWindow,
+           let key = panels.first(where: { $0.value === closing })?.key {
+            panels.removeValue(forKey: key)
+            if key == .dependencyInspector { dependencyBrowser = nil }
+            return
         }
-        drawingPanel?.close()
-        assemblyDrawingPanel?.close()
-        explodedDrawingPanel?.close()
-        partsListPanel?.close()
-        modelingWorkflowsPanel?.close()
-        dependencyInspectorPanel?.close()
+        for panel in panels.values { panel.close() }
+        panels.removeAll()
+        dependencyBrowser = nil
         LearningTours.shared.remove(in: sceneDocument)
         sceneDocument.cancelOperations()
         didClose?()
@@ -380,89 +345,11 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         }
     }
 
-    func showShopDrawing(body requestedBody: CADID? = nil, section: ShopDrawingLayoutDraft.Section? = nil) {
-        guard sceneDocument.canShowShopDrawing else { return }
-        let request = (requestedBody ?? sceneDocument.selectedBody).flatMap { bodyID in
-            sceneDocument.part.active[bodyID].map { _ in ShopDrawingPanel.BodyRequest(bodyID: bodyID, section: section) }
-        }
-        if let drawingPanel {
-            if let request { drawingBodyRequests.send(request) }
-            drawingPanel.makeKeyAndOrderFront(nil)
-            return
-        }
-        let panel = makeDrawingPanel(title: "Shop Drawing",
-                                     content: ShopDrawingPanel(document: sceneDocument,
-                                                               bodyRequests: drawingBodyRequests.eraseToAnyPublisher(),
-                                                               initialRequest: request,
-                                                               openPartsList: { [weak self] in self?.showPartsList() }))
-        drawingPanel = panel
-        panel.makeKeyAndOrderFront(nil)
-    }
-
-    func showAssemblyDrawing() {
-        guard sceneDocument.canShowAssemblyDrawing else { return }
-        if let assemblyDrawingPanel { assemblyDrawingPanel.makeKeyAndOrderFront(nil); return }
-        let panel = makeDrawingPanel(title: "Assembly Drawing", content: AssemblyDrawingPanel(document: sceneDocument),
-                                     preferredSize: NSSize(width: 1380, height: 880), minimumSize: NSSize(width: 900, height: 600))
-        assemblyDrawingPanel = panel
-        panel.makeKeyAndOrderFront(nil)
-    }
-
-    func showExplodedDrawing() {
-        guard sceneDocument.canShowExplodedDrawing else { return }
-        if let explodedDrawingPanel { explodedDrawingPanel.makeKeyAndOrderFront(nil); return }
-        let panel = makeDrawingPanel(title: "Exploded Assembly Drawing", content: ExplodedAssemblyDrawingPanel(document: sceneDocument))
-        explodedDrawingPanel = panel
-        panel.makeKeyAndOrderFront(nil)
-    }
-
-    func showPartsList() {
-        guard sceneDocument.canShowPartsList else { return }
-        if let partsListPanel { partsListPanel.makeKeyAndOrderFront(nil); return }
-        let content = PartsListPanel(document: sceneDocument, focusDocument: { [weak self] in self?.focusDocument() })
-        let hasDensities = sceneDocument.part.package.manifest.bodies.contains { $0.densityKgM3 != nil }
-        let panel = makeDrawingPanel(title: "Parts List", content: content,
-                                     preferredSize: NSSize(width: hasDensities ? 930 : 746, height: 480),
-                                     minimumSize: NSSize(width: 530, height: 340))
-        partsListPanel = panel
-        panel.makeKeyAndOrderFront(nil)
-    }
-
-    func showModelingWorkflows(library: ModelingWorkflowLibrary, preview: @escaping (MacCadModelingPlan) throws -> Void) {
-        if let modelingWorkflowsPanel { modelingWorkflowsPanel.makeKeyAndOrderFront(nil); return }
-        let content = ModelingWorkflowsPanel(document: sceneDocument, library: library, focusModel: { [weak self] in
-            self?.focusDocument()
-        }, preview: preview)
-        let panel = makeDrawingPanel(title: "Modeling Workflows", content: content,
-                                     preferredSize: NSSize(width: 700, height: 510), minimumSize: NSSize(width: 550, height: 365))
-        modelingWorkflowsPanel = panel
-        panel.makeKeyAndOrderFront(nil)
-    }
-
-    private func showDependencyInspector(_ request: SceneDocument.DependencyInspectorRequest) {
-        guard window?.attachedSheet == nil else { return }
-        if let dependencyInspectorPanel, let dependencyBrowser {
-            dependencyBrowser.select(request.root, allowingMissing: true)
-            dependencyBrowser.setDirection(request.direction)
-            dependencyInspectorPanel.makeKeyAndOrderFront(nil)
-            return
-        }
-        let browser = DependencyInspectorBrowser(root: request.root, part: sceneDocument.part)
-        browser.setDirection(request.direction)
-        let content = DependencyInspector(browser: browser, document: sceneDocument) { [weak self] id in
-            self?.sceneDocument.revealDependency(id)
-            self?.focusDocument()
-        }
-        let panel = makeDrawingPanel(title: "Dependency Inspector", content: content,
-                                     preferredSize: NSSize(width: 700, height: 510), minimumSize: NSSize(width: 530, height: 340))
-        dependencyBrowser = browser
-        dependencyInspectorPanel = panel
-        panel.makeKeyAndOrderFront(nil)
-    }
-
-    private func makeDrawingPanel<Content: View>(title: String, content: Content,
-                                                     preferredSize: NSSize = NSSize(width: 1050, height: 740),
-                                                     minimumSize: NSSize = NSSize(width: 700, height: 510)) -> NSPanel {
+    private func openPanel<Content: View>(_ key: PanelKey, title: String,
+                                          preferredSize: NSSize = NSSize(width: 1050, height: 740),
+                                          minimumSize: NSSize = NSSize(width: 700, height: 510),
+                                          content: () -> Content) {
+        if let existing = panels[key] { existing.makeKeyAndOrderFront(nil); return }
         let visible = window?.screen?.visibleFrame.size ?? NSSize(width: 1090, height: 780)
         let size = NSSize(width: min(preferredSize.width, visible.width - 40), height: min(preferredSize.height, visible.height - 60))
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
@@ -470,14 +357,67 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         panel.tabbingMode = .disallowed
         Application.prepareBackgroundWindow(panel)
         panel.title = title + " — " + (window?.title ?? "MacCad")
-        panel.minSize = minimumSize
-        panel.isReleasedWhenClosed = false
-        panel.hidesOnDeactivate = false
-        panel.delegate = self
-        panel.contentViewController = NSHostingController(rootView: content)
-        panel.setContentSize(size)
-        panel.center()
-        return panel
+        panel.minSize = minimumSize; panel.isReleasedWhenClosed = false; panel.hidesOnDeactivate = false; panel.delegate = self
+        panel.contentViewController = NSHostingController(rootView: content())
+        panel.setContentSize(size); panel.center(); panels[key] = panel; panel.makeKeyAndOrderFront(nil)
+    }
+
+    func showShopDrawing(body requestedBody: CADID? = nil, section: ShopDrawingLayoutDraft.Section? = nil) {
+        guard sceneDocument.canShowShopDrawing else { return }
+        let request = (requestedBody ?? sceneDocument.selectedBody).flatMap { bodyID in
+            sceneDocument.part.active[bodyID].map { _ in ShopDrawingPanel.BodyRequest(bodyID: bodyID, section: section) }
+        }
+        if let existing = panels[.shopDrawing] {
+            if let request { drawingBodyRequests.send(request) }
+            existing.makeKeyAndOrderFront(nil); return
+        }
+        openPanel(.shopDrawing, title: "Shop Drawing") {
+            ShopDrawingPanel(document: sceneDocument, bodyRequests: drawingBodyRequests.eraseToAnyPublisher(),
+                             initialRequest: request, openPartsList: { [weak self] in self?.showPartsList() })
+        }
+    }
+
+    func showAssemblyDrawing() {
+        guard sceneDocument.canShowAssemblyDrawing else { return }
+        openPanel(.assemblyDrawing, title: "Assembly Drawing", preferredSize: NSSize(width: 1380, height: 880),
+                  minimumSize: NSSize(width: 900, height: 600)) { AssemblyDrawingPanel(document: sceneDocument) }
+    }
+
+    func showExplodedDrawing() {
+        guard sceneDocument.canShowExplodedDrawing else { return }
+        openPanel(.explodedDrawing, title: "Exploded Assembly Drawing") { ExplodedAssemblyDrawingPanel(document: sceneDocument) }
+    }
+
+    func showPartsList() {
+        guard sceneDocument.canShowPartsList else { return }
+        let hasDensities = sceneDocument.part.package.manifest.bodies.contains { $0.densityKgM3 != nil }
+        openPanel(.partsList, title: "Parts List", preferredSize: NSSize(width: hasDensities ? 930 : 746, height: 480),
+                  minimumSize: NSSize(width: 530, height: 340)) {
+            PartsListPanel(document: sceneDocument, focusDocument: { [weak self] in self?.focusDocument() })
+        }
+    }
+
+    func showModelingWorkflows(library: ModelingWorkflowLibrary, preview: @escaping (MacCadModelingPlan) throws -> Void) {
+        openPanel(.modelingWorkflows, title: "Modeling Workflows", preferredSize: NSSize(width: 700, height: 510),
+                  minimumSize: NSSize(width: 550, height: 365)) {
+            ModelingWorkflowsPanel(document: sceneDocument, library: library, focusModel: { [weak self] in self?.focusDocument() }, preview: preview)
+        }
+    }
+
+    private func showDependencyInspector(_ request: SceneDocument.DependencyInspectorRequest) {
+        guard window?.attachedSheet == nil else { return }
+        if let panel = panels[.dependencyInspector], let dependencyBrowser {
+            dependencyBrowser.select(request.root, allowingMissing: true); dependencyBrowser.setDirection(request.direction)
+            panel.makeKeyAndOrderFront(nil); return
+        }
+        let browser = DependencyInspectorBrowser(root: request.root, part: sceneDocument.part)
+        browser.setDirection(request.direction); dependencyBrowser = browser
+        openPanel(.dependencyInspector, title: "Dependency Inspector", preferredSize: NSSize(width: 700, height: 510),
+                  minimumSize: NSSize(width: 530, height: 340)) {
+            DependencyInspector(browser: browser, document: sceneDocument) { [weak self] id in
+                self?.sceneDocument.revealDependency(id); self?.focusDocument()
+            }
+        }
     }
 
     var needsCloseCheck: Bool { sceneDocument.dirty || sceneDocument.hasCloseableDraft || sceneDocument.saving }
@@ -492,10 +432,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if sender === drawingPanel || sender === assemblyDrawingPanel || sender === explodedDrawingPanel || sender === partsListPanel
-            || sender === modelingWorkflowsPanel || sender === dependencyInspectorPanel {
-            return sender.attachedSheet == nil
-        }
+        if panels.values.contains(where: { $0 === sender }) { return sender.attachedSheet == nil }
         if closeApproved { return true }
         guard canRequestClose else { return false }
         if !needsCloseCheck && !sceneDocument.hasPendingSaveRecovery { return true }
@@ -560,6 +497,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private static let sketchPasteboardType = NSPasteboard.PasteboardType("org.maccad.sketch-curves")
     private static let sketchClipboardLimit = 32 * 1024 * 1024
 
+    private struct MenuCommand {
+        let validate: @MainActor (NSMenuItem) -> Bool
+        let run: @MainActor (NSMenuItem) -> Void
+    }
+    private var menuCommands: [Int: MenuCommand] = [:]
     private var windows: [DocumentWindow] = []
     private let documentTabIdentifier = "org.maccad.part." + UUID().uuidString
     private(set) lazy var learning = LearningCenter(application: self)
@@ -567,31 +509,21 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var quitting = false
     private var opening: [URL: (location: NativeDocumentLocation, window: DocumentWindow)] = [:]
     private let documentRecoveryRoot: URL
-    let designHistory: DesignHistoryStore = {
+    private static func testScratchURL(_ child: String, isDirectory: Bool = false) -> URL? {
         #if DEBUG
         if let scratch = ProcessInfo.processInfo.environment["MACCAD_TEST_SCRATCH"], !scratch.isEmpty {
-            return DesignHistoryStore(root: URL(fileURLWithPath: scratch).appendingPathComponent("DesignHistory-v1"))
-        }
-        #endif
-        return DesignHistoryStore()
-    }()
-    private(set) lazy var modelingWorkflows: ModelingWorkflowLibrary = {
-        #if DEBUG
-        if let scratch = ProcessInfo.processInfo.environment["MACCAD_TEST_SCRATCH"], !scratch.isEmpty {
-            return ModelingWorkflowLibrary(file: URL(fileURLWithPath: scratch).appendingPathComponent("Workflows-v1.json"))
-        }
-        #endif
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return ModelingWorkflowLibrary(file: support.appendingPathComponent("MacCad/Workflows-v1.json"))
-    }()
-    static let temporaryLibraryRoot: URL? = {
-        #if DEBUG
-        if let scratch = ProcessInfo.processInfo.environment["MACCAD_TEST_SCRATCH"], !scratch.isEmpty {
-            return URL(fileURLWithPath: scratch, isDirectory: true).appendingPathComponent("Part Library", isDirectory: true)
+            return URL(fileURLWithPath: scratch, isDirectory: true).appendingPathComponent(child, isDirectory: isDirectory)
         }
         #endif
         return nil
+    }
+    let designHistory = Application.testScratchURL("DesignHistory-v1").map { DesignHistoryStore(root: $0) } ?? DesignHistoryStore()
+    private(set) lazy var modelingWorkflows: ModelingWorkflowLibrary = {
+        let file = Self.testScratchURL("Workflows-v1.json")
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("MacCad/Workflows-v1.json")
+        return ModelingWorkflowLibrary(file: file)
     }()
+    static let temporaryLibraryRoot: URL? = testScratchURL("Part Library", isDirectory: true)
     let componentLibrary = ComponentLibraryStore(root: Application.temporaryLibraryRoot)
     var mcpLibraryImport: (id: UUID, preview: ComponentLibraryStore.ImportPreview)?
     var mcpLibraryRecovery: (id: UUID, reset: ComponentLibraryStore.ResetToken, rows: [ComponentLibraryStore.DamagedRow])?
@@ -813,21 +745,17 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return controller
     }
 
+    @objc private func dispatchMenuCommand(_ sender: NSMenuItem) {
+        menuCommands[sender.tag]?.run(sender)
+    }
+
+    // AppKit also calls this action from the native tab bar's + button.
     @objc private func newDocument() { if !quitting { _ = createWindow() } }
     @objc private func newWindow() { if !quitting { _ = createWindow(mode: .windows) } }
-    // AppKit also calls this action from the native tab bar's + button.
     @objc func newWindowForTab(_ sender: Any?) { if !quitting { _ = createWindow(mode: .tabs) } }
     @objc private func newFromTemplate(_ sender: NSMenuItem) {
         guard !quitting, let title = sender.representedObject as? String, let template = PartTemplate(rawValue: title) else { return }
         createWindow(templateName: title).sceneDocument.openTemplate(template)
-    }
-    @objc private func startTutorial() { if !quitting { learning.begin(tour: .firstPart) } }
-    @objc private func showWelcome() { learning.show(.welcome) }
-    @objc private func showTours() { learning.show(.tours) }
-    @objc private func showGallery() { learning.show(.gallery) }
-    @objc private func showHelpCenter() { learning.show(.help) }
-    @objc private func explainCurrentTool() {
-        learning.show(.help, article: current?.currentHelpArticle.id ?? LearningHelp.context(nil).id)
     }
     @objc private func requestHelp(_ note: Notification) {
         guard !quitting, let id = note.object as? String else { return }
@@ -868,12 +796,6 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return controller
     }
 
-    @objc private func openFilePanel() {
-        if !quitting, let url = chooseOpenURL(types: [.macCadPart] + stepFileTypes, treatsPackagesAsDirectories: false) { openFile(at: url) }
-    }
-    @objc private func recoverTurning() { presentRecovery(.turning) }
-    @objc private func recoverPlate() { presentRecovery(.plate) }
-
     private func showSheet<Content: View>(_ title: String, when allowed: KeyPath<SceneDocument, Bool>,
                                           minimum: NSSize, preferred: NSSize,
                                           content: (SceneDocument, @escaping () -> NSWindow?) -> Content) {
@@ -900,42 +822,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 guard close() != nil, let inspected else { return }
                 do {
                     switch inspected {
-                    case .turning(let turned):
-                        _ = try client.openTurningPreview(turned, linked: linked, in: doc)
-                    case .plate(let recovered):
-                        try recovered.source.validate()
-                        _ = try client.openRecipePreview(recovered.plan, from: doc)
+                    case .turning(let turned): _ = try client.openTurningPreview(turned, linked: linked, in: doc)
+                    case .plate(let recovered): try recovered.source.validate(); _ = try client.openRecipePreview(recovered.plan, from: doc)
                     }
                 } catch { doc.report(error) }
             }
-        }
-    }
-
-    @objc private func assemblyLens() {
-        showSheet("Assembly Lens", when: \.canStartFeature, minimum: NSSize(width: 810, height: 530),
-                  preferred: NSSize(width: 990, height: 735)) { doc, close in
-            AssemblyLensSheet(document: doc) { _ = close() }
-        }
-    }
-
-    @objc private func mechanicalDesign() {
-        showSheet("Mechanical Design", when: \.canStartFeature, minimum: NSSize(width: 780, height: 530),
-                  preferred: NSSize(width: 900, height: 620)) { doc, close in
-            MechanicalDesignSheet(document: doc, client: MacCadMCP(application: self)) { _ = close() }
-        }
-    }
-
-    @objc private func linkedAssemblies() {
-        showSheet("Linked Assemblies", when: \.canReviewDesign, minimum: NSSize(width: 710, height: 500),
-                  preferred: NSSize(width: 900, height: 590)) { doc, close in
-            LinkedAssemblySheet(document: doc, client: MacCadMCP(application: self)) { _ = close() }
-        }
-    }
-
-    @objc private func linkedDimensions() {
-        showSheet("Linked Dimensions", when: \.canLinkDimensions, minimum: NSSize(width: 710, height: 500),
-                  preferred: NSSize(width: 900, height: 590)) { doc, close in
-            LinkedDimensionsSheet(document: doc, client: MacCadMCP(application: self)) { _ = close() }
         }
     }
 
@@ -946,26 +837,22 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    @objc private func showDesignHistory() {
-        showSheet("Design History", when: \.canReviewDesign, minimum: NSSize(width: 680, height: 480),
-                  preferred: NSSize(width: 920, height: 640)) { doc, close in
-            DesignHistorySheet(document: doc, store: designHistory) { [weak self] package in
-                guard let self, let parent = close() else { return }
-                if let package, !self.quitting { self.createWindow(beside: parent).sceneDocument.openCopy(package) }
-            }
+    @objc func rightAngleDrive() {
+        showSheet("Right-Angle Drive", when: \.canStartFeature, minimum: NSSize(width: 580, height: 450),
+                  preferred: NSSize(width: 620, height: 462)) { doc, close in
+            RightAngleDriveView(document: doc, client: MacCadMCP(application: self)) { _ = close() }
         }
     }
 
-    @objc private func duplicate() {
-        if !quitting, let source = current?.sceneDocument, source.canDuplicate { createWindow().sceneDocument.openCopy(source.part.package) }
+    @objc func driveEngineering() {
+        showSheet("Drive Engineering", when: \.canStartFeature, minimum: NSSize(width: 780, height: 540),
+                  preferred: NSSize(width: 1030, height: 710)) { doc, close in
+            DriveEngineeringView(document: doc) { _ = close() }
+        }
     }
-    @objc private func saveCopy() { if let current, current.window?.attachedSheet == nil { _ = save(current.sceneDocument, asCopy: true) } }
-    @objc private func saveCurrent() { if let current, current.window?.attachedSheet == nil { _ = save(current.sceneDocument) } }
-    @objc private func showSaveOrExport() { current?.showSaveOrExport() }
-    @objc private func recovery() { Task { await presentRecovery(automatically: false) } }
-    @objc private func revert() {
-        if let doc = current?.sceneDocument, let url = doc.url, !doc.editing, !doc.saving { _ = reload(doc, from: url, label: "Revert") }
-    }
+
+    @objc func precisionInspection() { current?.sceneDocument.openPrecisionInspection() }
+
     @objc private func showWorkspaceSettings() {
         if workspaceSettings == nil {
             workspaceSettings = WorkspaceSettingsController { [weak self] in self?.tabAnchor }
@@ -1082,7 +969,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if LearningCenter.preferences.object(forKey: LearningCenter.launchKey) == nil {
                 LearningCenter.preferences.set(false, forKey: LearningCenter.launchKey)
             }
-            showWelcome()
+            learning.show(.welcome)
         }
         guard !quitting, !automatically || !offers.isEmpty else { return }
         guard !offers.isEmpty else {
@@ -1212,12 +1099,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func saveDestination(for document: SceneDocument, asCopy: Bool) -> URL? {
         if let url = document.url, !asCopy { return url }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.macCadPart]
         let name = windows.first { $0.sceneDocument === document }?.templateName
         let base = document.url?.deletingPathExtension().lastPathComponent ?? document.recoveryTitle ?? name ?? "Untitled"
-        panel.nameFieldStringValue = base + (asCopy ? " Copy" : "") + ".maccad"
-        guard panel.runModal() == .OK, let chosen = panel.url else { return nil }
+        guard let chosen = MacCadSavePanel.choose(name: base + (asCopy ? " Copy" : "") + ".maccad", types: [.macCadPart]) else { return nil }
         let canonical = chosen.standardizedFileURL
         guard windowClaiming(NativeDocumentLocation(canonical), ignoring: document) == nil else {
             document.report(SketchError.invalid("That document is already open. Choose another destination."))
@@ -1226,38 +1110,15 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return canonical
     }
 
-    @objc private func inspectSTL() {
+    private func inspectSTL() {
         guard let window = current?.window, let document = current?.sceneDocument else { return }
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "stl") ?? .data]
-        panel.prompt = "Inspect Reference"
-        panel.beginSheetModal(for: window) { [weak document] result in
-            guard result == .OK, let url = panel.url else { return }
+        MacCadOpenPanel.beginSheet(for: window, types: [UTType(filenameExtension: "stl") ?? .data],
+                                   prompt: "Inspect Reference") { [weak document] url in
             document?.meshInspection = MeshInspection(url: url)
         }
     }
-    @objc private func editLocalFace() {
-        guard let document = current?.sceneDocument else { return }
-        document.localFaceEditor = document.localFaceSelection
-    }
-    @objc private func openSTEP() { chooseSTEP(addingTo: nil) }
-    @objc private func importSTEP() { if let document = current?.sceneDocument { chooseSTEP(addingTo: document) } }
-    @objc private func insertReusablePart() { current?.chooseReusablePart() }
 
-    @objc private func showPartLibrary() {
-        guard !libraryHasFocus else { return }
-        partLibraryWindow.show(for: current?.sceneDocument)
-    }
-
-    @objc private func saveBodyToLibrary() {
-        guard let document = current?.sceneDocument, document.canCaptureLibraryPart else { return }
-        partLibraryWindow.show(for: document, capturing: true)
-    }
-
-    @objc private func saveComponentToLibrary() {
-        guard let document = current?.sceneDocument, document.libraryComponentCaptureChoice != nil else { return }
-        partLibraryWindow.show(for: document, capturingComponent: true)
-    }
+    private func openSTEP() { chooseSTEP(addingTo: nil) }
 
     private func insertLibraryPart(_ entry: ComponentLibraryStore.Entry, into document: SceneDocument,
                                    at origin: SIMD3<Double>) -> Bool {
@@ -1336,25 +1197,17 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func showSketchDXFSavePanel(for document: SceneDocument, in window: NSWindow,
                                        options: SceneDocument.SketchDXFExportOptions) {
-        let units = SketchDXF.Unit.allCases
-        let unit = NSPopUpButton()
-        unit.addItems(withTitles: units.map(\.rawValue))
-        unit.selectItem(withTitle: document.unit.rawValue)
-        let profile = NSPopUpButton()
+        let units = SketchDXF.Unit.allCases, unit = NSPopUpButton(), profile = NSPopUpButton()
+        unit.addItems(withTitles: units.map(\.rawValue)); unit.selectItem(withTitle: document.unit.rawValue)
         var rows = [("Output units", unit)]
         if !options.regions.isEmpty {
             profile.addItems(withTitles: [options.contourScopeTitle] + options.regions.map(\.title))
             profile.selectItem(at: 0)
             rows.insert(("Profile", profile), at: 0)
         }
-        let panel = NSSavePanel()
-        panel.title = "Export Sketch DXF"
-        panel.prompt = "Export"
-        panel.allowedContentTypes = [sketchDXFType]
-        panel.nameFieldStringValue = options.name + ".dxf"
-        panel.accessoryView = sketchDXFOptions(rows)
-        panel.beginSheetModal(for: window) { [weak document] response in
-            guard response == .OK, let document, let url = panel.url, units.indices.contains(unit.indexOfSelectedItem) else { return }
+        MacCadSavePanel.beginSheet(for: window, name: options.name + ".dxf", types: [sketchDXFType],
+                                   title: "Export Sketch DXF", prompt: "Export", accessory: sketchDXFOptions(rows)) { [weak document] url in
+            guard let document, units.indices.contains(unit.indexOfSelectedItem) else { return }
             let outputUnit = units[unit.indexOfSelectedItem]
             let index = options.regions.isEmpty ? 0 : profile.indexOfSelectedItem
             guard (0...options.regions.count).contains(index) else { return }
@@ -1372,78 +1225,23 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             control.setAccessibilityLabel(title)
             return [NSTextField(labelWithString: title), control]
         })
-        grid.column(at: 0).xPlacement = .trailing
-        grid.columnSpacing = 12
-        grid.rowSpacing = 7
+        grid.column(at: 0).xPlacement = .trailing; grid.columnSpacing = 12; grid.rowSpacing = 7
         grid.frame.size = grid.fittingSize
         return grid
     }
 
-    @objc private func exportCurrent() { chooseExport(.step) }
-    @objc private func exportSTL() { chooseExport(.stl) }
-    @objc private func exportViewportPNG() { current?.chooseImageExport(.viewport) }
-    @objc private func exportSelectedPartPNG() { current?.chooseImageExport(.selectedPart) }
-    @objc private func exportSketchPNG() { current?.chooseImageExport(.sketch) }
-    @objc private func exportStudioPNG() { current?.chooseImageExport(.studio) }
-    @objc private func toggleStudio() { current?.sceneDocument.toggleStudio() }
-    @objc private func showShopDrawing() { current?.showShopDrawing() }
-    @objc private func showAssemblyDrawing() { current?.showAssemblyDrawing() }
-    @objc private func showExplodedDrawing() { current?.showExplodedDrawing() }
-    @objc private func showPartsList() { current?.showPartsList() }
-    @objc private func showSavedCameraViews() {
-        guard let current, current.window?.attachedSheet == nil else { return }
-        current.focusDocument()
-        current.sceneDocument.showSavedCameraViews()
-    }
-    @objc private func editExplodedView() { current?.sceneDocument.beginExplodedView() }
-    @objc private func editMotor() { current?.sceneDocument.beginMotor() }
-    @objc private func exportMotionMovie() { current?.sceneDocument.chooseMovie() }
-    @objc private func frameDesigner() { current?.sceneDocument.startFrameDesigner() }
-    @objc private func flexEditor() { current?.sceneDocument.flexibleOpen = true }
-    @objc private func linkageStudy() { current?.sceneDocument.linkageOpen = true }
-    @objc private func synthesis() { current?.sceneDocument.synthesisOpen = true }
-    @objc private func editMechanism() { current?.sceneDocument.mechanismOpen = true }
-    @objc func rightAngleDrive() {
-        showSheet("Right-Angle Drive", when: \.canStartFeature, minimum: NSSize(width: 580, height: 450),
-                  preferred: NSSize(width: 620, height: 462)) { doc, close in
-            RightAngleDriveView(document: doc, client: MacCadMCP(application: self)) { _ = close() }
-        }
-    }
-    @objc func driveEngineering() {
-        showSheet("Drive Engineering", when: \.canStartFeature, minimum: NSSize(width: 780, height: 540),
-                  preferred: NSSize(width: 1030, height: 710)) { doc, close in
-            DriveEngineeringView(document: doc) { _ = close() }
-        }
-    }
-    @objc func precisionInspection() { current?.sceneDocument.openPrecisionInspection() }
-    @objc private func compoundMotion() { current?.sceneDocument.showCompound(.init()) }
-    @objc private func editStructural() { current?.sceneDocument.openStructuralStudy() }
-    @objc private func optimizeLoads() { current?.sceneDocument.openLoadOptimization() }
-    @objc private func editSuspension() { current?.sceneDocument.openSuspension() }
-    @objc private func moveJoint() { current?.sceneDocument.beginMovingJoint() }
-    @objc private func editAssemblyMotion() { current?.sceneDocument.beginAssemblyMotion() }
-    @objc private func toggleExplodedView() { current?.sceneDocument.toggleSavedExplodedView() }
-    @objc private func makeInstanceIndependent() { current?.sceneDocument.beginMakeInstanceIndependent() }
-    @objc private func exportGLB() { exportReview("glb") }
-    @objc private func exportUSDZ() { exportReview("usdz") }
-
     private func exportReview(_ format: String) {
         guard let target = current, let window = target.window, window.attachedSheet == nil else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: format) ?? .data]
-        panel.nameFieldStringValue = "\((window.title as NSString).deletingPathExtension).\(format)"
-        panel.message = "Export visible assembled solids with body finishes and the active Studio decal."
         let revision = target.sceneDocument.part.package.manifest.revision
-        panel.beginSheetModal(for: window) { response in
-            guard response == .OK, let url = panel.url else { return }
+        MacCadSavePanel.beginSheet(for: window, name: "\((window.title as NSString).deletingPathExtension).\(format)",
+                                   types: [UTType(filenameExtension: format) ?? .data],
+                                   message: "Export visible assembled solids with body finishes and the active Studio decal.") { url in
             Task { @MainActor in
                 do {
                     _ = try await MacCadMCP(application: self).export(.init(values: [
                         "format": format, "path": url.path, "revision": revision, "overwrite": true
                     ]), from: target)
-                } catch {
-                    _ = await NSAlert(error: error).beginSheetModal(for: window)
-                }
+                } catch { _ = await NSAlert(error: error).beginSheetModal(for: window) }
             }
         }
     }
@@ -1456,30 +1254,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard !job.bodyIDs.isEmpty, let target = windows.first(where: { $0.sceneDocument === document }),
               let window = target.window, window.attachedSheet == nil else { return }
         target.focusDocument()
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: job.fileExtension) ?? .data]
-        panel.nameFieldStringValue = job.fileName
-        panel.beginSheetModal(for: window) { [weak document] response in
-            if response == .OK, let url = panel.url { document?.exportSelection(job, to: url) }
+        MacCadSavePanel.beginSheet(for: window, name: job.fileName,
+                                   types: [UTType(filenameExtension: job.fileExtension) ?? .data]) { [weak document] url in
+            document?.exportSelection(job, to: url)
         }
     }
 
-    @objc private func model(_ sender: NSMenuItem) { current?.sceneDocument.beginCommand(ModelCommand.Kind.allCases[sender.tag]) }
-    @objc private func sketchPlaneHole() { current?.sceneDocument.beginSketchPlaneHole() }
-    @objc private func captureIntersectingProfileTargets() { current?.sceneDocument.captureIntersectingProfileTargets() }
-    @objc private func findCommand() { current?.sceneDocument.showCommandSearch() }
-    @objc private func findInNavigator() { current?.sceneDocument.findInNavigator() }
-    @objc private func addComponent() {
-        guard let current, current.window?.attachedSheet == nil else { return }
-        current.sceneDocument.requestComponentCreation()
-    }
-
-    @objc private func moveComponent() {
-        guard let current, current.window?.attachedSheet == nil else { return }
-        current.sceneDocument.requestComponentPlacement()
-    }
-
-    @objc private func selectBodyFromNavigator() {
+    private func selectBodyFromNavigator() {
         guard let controller = current, let window = controller.window else { return }
         let document = controller.sceneDocument
         let records = document.part.package.manifest.bodies.filter { document.part.active[$0.id] != nil }
@@ -1501,13 +1282,6 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    @objc private func measure() { current?.sceneDocument.measure() }
-    @objc private func editParameters() { current?.sceneDocument.beginParameterEditing() }
-    @objc private func showDependencyInspector() { current?.sceneDocument.requestDependencyInspector() }
-    @objc private func showModelingWorkflows() {
-        if let current { presentModelingWorkflows(for: current) }
-    }
-
     private func presentModelingWorkflows(for target: DocumentWindow) {
         let document = target.sceneDocument
         target.showModelingWorkflows(library: modelingWorkflows) { [weak self, weak document] plan in
@@ -1515,75 +1289,25 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             try MacCadMCP(application: self).beginPlan(plan, in: document, revision: document.part.package.manifest.revision)
         }
     }
-    @objc private func editProductConfigurations() { current?.sceneDocument.beginProductConfigurations() }
-    @objc private func manufacturingChecks() { current?.sceneDocument.beginManufacturingChecks() }
-    @objc private func toggleFocusMode() { current?.sceneDocument.focusMode.toggle() }
-    @objc private func fit() { current?.sceneDocument.fit() }
-    @objc private func fitSelection() { current?.sceneDocument.fitSelection() }
-    @objc private func isolateSelection() { current?.sceneDocument.isolateSelection() }
-    @objc private func exitBodyIsolation() { current?.sceneDocument.exitBodyIsolation() }
-    @objc private func showAllBodies() { current?.sceneDocument.setAllBodiesVisible(true) }
-    @objc private func hideAllBodies() { current?.sceneDocument.setAllBodiesVisible(false) }
-    @objc private func toggleTangentEdges() { current?.sceneDocument.toggleTangentEdges() }
-    @objc private func shapeStudy() { current?.sceneDocument.shapeStudyOpen = true }
-    @objc private func sculptSurface() { current?.sceneDocument.sculptEditor = SculptEditorItem() }
-    @objc private func makeSurface() { current?.sceneDocument.surfaceEditor = .starter }
-    @objc private func spatialLoft() { current?.sceneDocument.beginSpatialLoft() }
-    @objc private func sketch3D() { current?.sceneDocument.startSpatialSketch() }
-    @objc private func wrapOnCylinder() { if let doc = current?.sceneDocument { doc.wrapEditor = doc.wrapSelection } }
-    @objc private func engraveText() { current?.sceneDocument.beginEngraving() }
-    @objc private func newSketch() { if let doc = current?.sceneDocument { doc.beginSketch(plane: doc.sketchDatum) } }
 
-    @objc private func switchWorkspace(_ sender: NSMenuItem) {
-        if SceneDocument.Workspace.allCases.indices.contains(sender.tag) {
-            current?.sceneDocument.switchWorkspace(to: SceneDocument.Workspace.allCases[sender.tag])
-        }
-    }
-
-    @objc private func orient(_ sender: NSMenuItem) {
-        if Camera.Orientation.allCases.indices.contains(sender.tag) {
-            current?.sceneDocument.orient(Camera.Orientation.allCases[sender.tag],
-                                          animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-        }
-    }
+    private var hasNoSheet: Bool { current?.window?.attachedSheet == nil }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard !quitting else { return false }
         let doc = current?.sceneDocument
         switch menuItem.action {
+        case #selector(dispatchMenuCommand(_:)):
+            return menuCommands[menuItem.tag]?.validate(menuItem) ?? true
         case #selector(closeDocument):
             if learning.window?.isKeyWindow == true || workspaceSettings?.window?.isKeyWindow == true { return true }
             if libraryHasFocus { return partLibraryWindow.canClose }
             if let panel = current?.activeDocumentPanel { return panel.attachedSheet == nil }
             return closeTarget?.canRequestClose == true
-        case #selector(saveCopy), #selector(saveCurrent): return doc?.canSave == true && current?.window?.attachedSheet == nil
-        case #selector(showSaveOrExport): return current?.canShowSaveOrExport == true
-        case #selector(revert): return doc.map { $0.url != nil && !$0.editing && !$0.saving } ?? false
-        case #selector(duplicate): return doc?.canDuplicate == true
-        case #selector(recoverTurning), #selector(recoverPlate): return doc?.canRecoverSolid == true && current?.window?.attachedSheet == nil
-        case #selector(mechanicalDesign): return doc?.canStartFeature == true && current?.window?.attachedSheet == nil
-        case #selector(assemblyLens): return doc?.canStartFeature == true && doc?.part.active.isEmpty == false && current?.window?.attachedSheet == nil
-        case #selector(linkedAssemblies): return doc?.canReviewDesign == true && current?.window?.attachedSheet == nil
-        case #selector(linkedDimensions): return doc?.canLinkDimensions == true && current?.window?.attachedSheet == nil
-        case #selector(showDesignChecks): return doc?.canReviewChecks == true && current?.window?.attachedSheet == nil
-        case #selector(showDesignHistory): return doc?.canReviewDesign == true && current?.window?.attachedSheet == nil
-        case #selector(shapeStudy), #selector(makeSurface), #selector(sculptSurface): return doc?.canStartFeature == true && current?.window?.attachedSheet == nil
-        case #selector(editLocalFace):
-            let edit = doc?.localFaceSelection
-            menuItem.title = edit?.menuTitle ?? "Edit Faces…"
-            return doc?.canStartFeature == true && edit != nil
-        case #selector(inspectSTL): return doc?.editing == false && current?.window?.attachedSheet == nil
-        case #selector(importSTEP), #selector(measure): return doc?.editing == false
-        case #selector(insertReusablePart):
-            return current?.window?.attachedSheet == nil && doc?.canInsertReusablePart == true
-        case #selector(saveBodyToLibrary):
-            return current?.window?.attachedSheet == nil && doc?.canCaptureLibraryPart == true
-        case #selector(saveComponentToLibrary):
-            return current?.window?.attachedSheet == nil && doc?.libraryComponentCaptureChoice != nil
-        case #selector(importSketchDXF):
-            return current?.window?.attachedSheet == nil && doc?.canImportSketchDXF == true
-        case #selector(exportSketchDXF):
-            return current?.window?.attachedSheet == nil && doc?.sketchDXFExportName != nil
+        case #selector(showDesignChecks): return doc?.canReviewChecks == true && hasNoSheet
+        case #selector(rightAngleDrive), #selector(driveEngineering): return doc?.canStartFeature == true
+        case #selector(precisionInspection): return doc?.canStartFeature == true && doc?.part.active.isEmpty == false
+        case #selector(importSketchDXF): return hasNoSheet && doc?.canImportSketchDXF == true
+        case #selector(exportSketchDXF): return hasNoSheet && doc?.sketchDXFExportName != nil
         case #selector(undo), #selector(redo):
             let isUndo = menuItem.action == #selector(undo), editor = textUndoEditor
             menuItem.title = (isUndo ? "Undo" : "Redo") + (editor == nil && doc?.showsSketchCanvas == true ? " Sketch Edit" : "")
@@ -1597,7 +1321,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(deleteInWorkspace):
             if let editor = NSApp.keyWindow?.firstResponder as? NSText { menuItem.title = "Delete"; return editor.isEditable }
             menuItem.title = "Delete Selected Curves"
-            return current?.window?.attachedSheet == nil && doc?.canDeleteSketchSelection == true
+            return hasNoSheet && doc?.canDeleteSketchSelection == true
         case #selector(copyInWorkspace), #selector(pasteInWorkspace):
             let copying = menuItem.action == #selector(copyInWorkspace), label = copying ? "Copy" : "Paste"
             let textAction = copying ? #selector(NSText.copy(_:)) : #selector(NSText.paste(_:))
@@ -1612,83 +1336,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             menuItem.title = label
             return NSApp.target(forAction: textAction, to: nil, from: menuItem) != nil
         case #selector(cancelCommand): return learning.window?.isKeyWindow == true || current != nil
-        case #selector(fit): return current != nil
-        case #selector(exportCurrent), #selector(exportSTL), #selector(exportGLB), #selector(exportUSDZ):
-            return doc?.canChooseExport == true && current?.window?.attachedSheet == nil
-        case #selector(exportViewportPNG): return doc?.canExportImage(.viewport) == true && current?.window?.attachedSheet == nil
-        case #selector(exportSelectedPartPNG): return doc?.canExportImage(.selectedPart) == true && current?.window?.attachedSheet == nil
-        case #selector(exportSketchPNG): return doc?.canExportImage(.sketch) == true && current?.window?.attachedSheet == nil
-        case #selector(spatialLoft), #selector(sketch3D): return doc?.canStartFeature == true
-        case #selector(wrapOnCylinder): return doc?.wrapSelection != nil
-        case #selector(engraveText): return doc?.canStartFeature == true && (doc?.canSketchOnFace == true || doc?.selectedEngraving != nil)
-        case #selector(exportStudioPNG): return doc?.canExportImage(.studio) == true && current?.window?.attachedSheet == nil
-        case #selector(toggleFocusMode):
-            menuItem.title = doc?.focusMode == true ? "Exit Focus Mode" : "Focus Mode"
-            return doc?.canFocusViewport == true
-        case #selector(toggleStudio):
-            menuItem.title = doc?.showsStudio == true ? "Switch to Model" : "Photo Studio"
-            return doc?.showsStudio == true || doc?.canSwitchStudio == true
-        case #selector(showShopDrawing): return doc?.canShowShopDrawing == true
-        case #selector(showAssemblyDrawing): return doc?.canShowAssemblyDrawing == true
-        case #selector(showExplodedDrawing): return doc?.canShowExplodedDrawing == true
-        case #selector(showPartsList): return doc?.canShowPartsList == true
-        case #selector(showSavedCameraViews): return doc?.canManageSavedCameraViews == true
-        case #selector(editExplodedView): return doc?.canEditExplodedView == true
-        case #selector(editMotor): return doc?.canBeginMotor == true
-        case #selector(exportMotionMovie): return doc?.canExportMovie == true
-        case #selector(linkageStudy): return doc?.canRunLinkage == true
-        case #selector(frameDesigner), #selector(flexEditor), #selector(synthesis): return doc?.canStartFeature == true
-        case #selector(editMechanism): return doc?.canStartFeature == true && doc?.part.active.isEmpty == false
-        case #selector(rightAngleDrive), #selector(driveEngineering): return doc?.canStartFeature == true
-        case #selector(precisionInspection): return doc?.canStartFeature == true && doc?.part.active.isEmpty == false
-        case #selector(compoundMotion): return doc?.canOpenCompound == true
-        case #selector(editStructural): return doc?.canStartFeature == true && doc?.part.active.isEmpty == false
-        case #selector(optimizeLoads): return doc?.canOptimizeLoads == true
-        case #selector(editSuspension): return doc?.canStartFeature == true
-        case #selector(moveJoint): return doc?.canMoveJoint == true
-        case #selector(editAssemblyMotion): return doc?.canEditAssemblyMotion == true
-        case #selector(toggleExplodedView):
-            menuItem.title = doc?.isShowingExplodedView == true ? "Show Assembled View" : "Show Exploded View"
-            return doc?.canToggleExplodedView == true
-        case #selector(selectBodyFromNavigator): return doc.map { !$0.editing && !$0.part.bodies.isEmpty } ?? false
-        case #selector(editParameters): return doc?.canEditParameters == true
-        case #selector(showDependencyInspector): return current?.window?.attachedSheet == nil && doc?.dependencySelection != nil
-        case #selector(showModelingWorkflows): return current != nil
-        case #selector(editProductConfigurations): return doc?.canEditProductConfigurations == true
-        case #selector(manufacturingChecks): return doc?.canBeginManufacturingChecks == true
-        case #selector(findCommand): return doc?.canFindCommand == true
-        case #selector(findInNavigator): return doc?.canFindInNavigator == true
-        case #selector(addComponent): return current?.window?.attachedSheet == nil && doc?.canManageComponents == true
-        case #selector(moveComponent):
-            return current?.window?.attachedSheet == nil && (doc.map { $0.canBeginComponentPlacement($0.activeComponentID) } ?? false)
-        case #selector(newSketch): return doc?.canStartFeature == true && doc?.commandSearch == false
-        case #selector(model): return doc?.canBegin(ModelCommand.Kind.allCases[menuItem.tag]) == true
-        case #selector(sketchPlaneHole):
-            return current?.window?.attachedSheet == nil && doc?.canBeginSketchPlaneHole == true && doc?.commandSearch == false
-        case #selector(captureIntersectingProfileTargets):
-            return current?.window?.attachedSheet == nil && doc?.canCaptureIntersectingProfileTargets == true
-        case #selector(makeInstanceIndependent):
-            return doc?.canMakeInstanceIndependent == true && current?.window?.attachedSheet == nil
-        case #selector(switchWorkspace):
-            guard let doc, SceneDocument.Workspace.allCases.indices.contains(menuItem.tag) else { return false }
-            let active = doc.workspace == SceneDocument.Workspace.allCases[menuItem.tag]
-            menuItem.state = active ? .on : .off
-            return !active && doc.canSwitchWorkspace
-        case #selector(fitSelection): return doc?.canFitSelection == true
-        case #selector(isolateSelection): return doc?.canIsolateSelection == true
-        case #selector(exitBodyIsolation): return doc?.showsBodyIsolation == true
-        case #selector(showAllBodies): return doc?.canSetAllBodiesVisible(true) == true
-        case #selector(hideAllBodies): return doc?.canSetAllBodiesVisible(false) == true
-        case #selector(toggleTangentEdges):
-            guard let doc else { return false }
-            menuItem.state = doc.showsTangentEdges ? .on : .off
-            return !doc.showsSketchCanvas
-        case #selector(orient): return doc.map { !$0.showsSketchCanvas } ?? false
         default: return true
         }
     }
 
     private func buildMenus() {
+        menuCommands.removeAll()
+        var nextTag = 1
         let main = NSMenu()
         func menu(_ title: String) -> NSMenu {
             let m = NSMenu(title: title), item = NSMenuItem()
@@ -1701,10 +1355,41 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if let modifiers { item.keyEquivalentModifierMask = modifiers }
             menu.addItem(item)
         }
-        func addItems(_ items: [(String, Selector, String)?], target: AnyObject? = self, to menu: NSMenu) {
-            for entry in items {
-                if let (title, selector, key) = entry { add(title, selector, key: key, target: target, to: menu) }
-                else { menu.addItem(.separator()) }
+        func cmd(_ title: String, key: String = "", modifiers: NSEvent.ModifierFlags? = nil, to menu: NSMenu,
+                 when validate: @escaping @MainActor (NSMenuItem) -> Bool = { _ in true },
+                 run: @escaping @MainActor () -> Void) {
+            let tag = nextTag; nextTag += 1
+            menuCommands[tag] = MenuCommand(validate: validate, run: { _ in run() })
+            add(title, #selector(dispatchMenuCommand(_:)), key: key, modifiers: modifiers, tag: tag, to: menu)
+        }
+        func docCmd(_ title: String, key: String = "", modifiers: NSEvent.ModifierFlags? = nil, to menu: NSMenu,
+                    noSheet: Bool = false, when pred: @escaping @MainActor (SceneDocument) -> Bool = { _ in true },
+                    run: @escaping @MainActor (SceneDocument) -> Void) {
+            cmd(title, key: key, modifiers: modifiers, to: menu, when: { [weak self] _ in
+                guard let self, let doc = self.current?.sceneDocument else { return false }
+                return (!noSheet || self.hasNoSheet) && pred(doc)
+            }, run: { [weak self] in
+                guard let self, !noSheet || self.hasNoSheet, let doc = self.current?.sceneDocument else { return }
+                run(doc)
+            })
+        }
+        func toggleCmd(_ offTitle: String, on onTitle: String, key: String = "", modifiers: NSEvent.ModifierFlags? = nil,
+                       to menu: NSMenu, isOn: @escaping @MainActor (SceneDocument) -> Bool,
+                       when pred: @escaping @MainActor (SceneDocument) -> Bool,
+                       run: @escaping @MainActor (SceneDocument) -> Void) {
+            cmd(offTitle, key: key, modifiers: modifiers, to: menu, when: { [weak self] item in
+                let doc = self?.current?.sceneDocument
+                item.title = doc.map(isOn) == true ? onTitle : offTitle
+                return doc.map(pred) == true
+            }) { [weak self] in if let doc = self?.current?.sceneDocument { run(doc) } }
+        }
+        func sheetCmd<V: View>(_ title: String, to menu: NSMenu, when allowed: KeyPath<SceneDocument, Bool>,
+                               extra: @escaping @MainActor (SceneDocument) -> Bool = { _ in true },
+                               min: NSSize, pref: NSSize,
+                               content: @escaping @MainActor (SceneDocument, @escaping () -> NSWindow?) -> V) {
+            let sheetTitle = title.replacingOccurrences(of: "…", with: "")
+            docCmd(title, to: menu, noSheet: true, when: { $0[keyPath: allowed] && extra($0) }) { [weak self] _ in
+                self?.showSheet(sheetTitle, when: allowed, minimum: min, preferred: pref, content: content)
             }
         }
 
@@ -1722,131 +1407,207 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let templates = NSMenu(title: "New from Template")
         for template in PartTemplate.allCases {
             let item = NSMenuItem(title: template.rawValue, action: #selector(newFromTemplate(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = template.rawValue
-            templates.addItem(item)
+            item.target = self; item.representedObject = template.rawValue; templates.addItem(item)
         }
         let templateMenuItem = NSMenuItem(title: templates.title, action: nil, keyEquivalent: "")
-        templateMenuItem.submenu = templates
-        file.addItem(templateMenuItem)
-        addItems([("Open…", #selector(openFilePanel), "o"),
-                  ("Save", #selector(saveCurrent), "s"), ("Save a Copy…", #selector(saveCopy), ""),
-                  ("Save or Export…", #selector(showSaveOrExport), ""),
-                  ("Design History…", #selector(showDesignHistory), ""),
-                  ("Duplicate", #selector(duplicate), ""), ("Revert to Saved…", #selector(revert), ""),
-                  ("Recover Unsaved Documents…", #selector(recovery), ""), nil,
-                  ("Insert Reusable Part…", #selector(insertReusablePart), ""),
-                  ("Part Library…", #selector(showPartLibrary), ""), ("Save to Part Library…", #selector(saveBodyToLibrary), ""),
-                  ("Save Component to Part Library…", #selector(saveComponentToLibrary), ""),
-                  ("Open STEP…", #selector(openSTEP), ""), ("Import STEP…", #selector(importSTEP), ""),
-                  ("Inspect STL Reference…", #selector(inspectSTL), ""),
-                  ("Export STEP…", #selector(exportCurrent), "e"), ("Export STL…", #selector(exportSTL), ""),
-                  ("Export GLB…", #selector(exportGLB), ""), ("Export USDZ…", #selector(exportUSDZ), ""),
-                  ("Import Sketch DXF…", #selector(importSketchDXF), ""), ("Export Sketch DXF…", #selector(exportSketchDXF), ""),
-                  ("Export Viewport PNG…", #selector(exportViewportPNG), ""),
-                  ("Export Selected Part PNG…", #selector(exportSelectedPartPNG), ""), ("Export Sketch PNG…", #selector(exportSketchPNG), ""),
-                  ("Export Studio PNG…", #selector(exportStudioPNG), ""),
-                  ("Export Animation…", #selector(exportMotionMovie), ""),
-                  ("Shop Drawing…", #selector(showShopDrawing), ""), ("Assembly Drawing…", #selector(showAssemblyDrawing), ""),
-                  ("Exploded Assembly Drawing…", #selector(showExplodedDrawing), ""),
-                  ("Parts List…", #selector(showPartsList), ""), nil,
-                  ("Close", #selector(closeDocument), "w")], to: file)
+        templateMenuItem.submenu = templates; file.addItem(templateMenuItem)
+        cmd("Open…", key: "o", to: file) { [weak self] in
+            guard let self, !self.quitting,
+                  let url = self.chooseOpenURL(types: [.macCadPart] + self.stepFileTypes, treatsPackagesAsDirectories: false) else { return }
+            self.openFile(at: url)
+        }
+        docCmd("Save", key: "s", to: file, noSheet: true, when: \.canSave) { [weak self] doc in _ = self?.save(doc) }
+        docCmd("Save a Copy…", to: file, noSheet: true, when: \.canSave) { [weak self] doc in _ = self?.save(doc, asCopy: true) }
+        cmd("Save or Export…", to: file, when: { [weak self] _ in self?.current?.canShowSaveOrExport == true }) { [weak self] in
+            self?.current?.showSaveOrExport()
+        }
+        sheetCmd("Design History…", to: file, when: \.canReviewDesign, min: NSSize(width: 680, height: 480), pref: NSSize(width: 920, height: 640)) { [weak self] doc, close in
+            DesignHistorySheet(document: doc, store: self?.designHistory ?? DesignHistoryStore()) { [weak self] package in
+                guard let self, let parent = close() else { return }
+                if let package, !self.quitting { self.createWindow(beside: parent).sceneDocument.openCopy(package) }
+            }
+        }
+        docCmd("Duplicate", to: file, when: \.canDuplicate) { [weak self] doc in
+            if self?.quitting == false { self?.createWindow().sceneDocument.openCopy(doc.part.package) }
+        }
+        docCmd("Revert to Saved…", to: file, when: { $0.url != nil && !$0.editing && !$0.saving }) { [weak self] doc in
+            if let url = doc.url { _ = self?.reload(doc, from: url, label: "Revert") }
+        }
+        cmd("Recover Unsaved Documents…", to: file) { [weak self] in Task { await self?.presentRecovery(automatically: false) } }
+        file.addItem(.separator())
+        docCmd("Insert Reusable Part…", to: file, noSheet: true, when: \.canInsertReusablePart) { [weak self] _ in self?.current?.chooseReusablePart() }
+        cmd("Part Library…", to: file) { [weak self] in
+            guard let self, !self.libraryHasFocus else { return }
+            self.partLibraryWindow.show(for: self.current?.sceneDocument)
+        }
+        docCmd("Save to Part Library…", to: file, noSheet: true, when: \.canCaptureLibraryPart) { [weak self] doc in
+            self?.partLibraryWindow.show(for: doc, capturing: true)
+        }
+        docCmd("Save Component to Part Library…", to: file, noSheet: true, when: { $0.libraryComponentCaptureChoice != nil }) { [weak self] doc in
+            self?.partLibraryWindow.show(for: doc, capturingComponent: true)
+        }
+        cmd("Open STEP…", to: file) { [weak self] in self?.openSTEP() }
+        docCmd("Import STEP…", to: file, when: { !$0.editing }) { [weak self] doc in self?.chooseSTEP(addingTo: doc) }
+        docCmd("Inspect STL Reference…", to: file, noSheet: true, when: { !$0.editing }) { [weak self] _ in self?.inspectSTL() }
+        docCmd("Export STEP…", key: "e", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.chooseExport(.step) }
+        docCmd("Export STL…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.chooseExport(.stl) }
+        docCmd("Export GLB…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.exportReview("glb") }
+        docCmd("Export USDZ…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.exportReview("usdz") }
+        add("Import Sketch DXF…", #selector(importSketchDXF), to: file)
+        add("Export Sketch DXF…", #selector(exportSketchDXF), to: file)
+        for (label, subject) in [("Export Viewport PNG…", SceneDocument.ImageExportSubject.viewport),
+                                 ("Export Selected Part PNG…", .selectedPart),
+                                 ("Export Sketch PNG…", .sketch),
+                                 ("Export Studio PNG…", .studio)] {
+            docCmd(label, to: file, noSheet: true, when: { $0.canExportImage(subject) }) { [weak self] _ in self?.current?.chooseImageExport(subject) }
+        }
+        docCmd("Export Animation…", to: file, when: \.canExportMovie) { $0.chooseMovie() }
+        docCmd("Shop Drawing…", to: file, when: \.canShowShopDrawing) { [weak self] _ in self?.current?.showShopDrawing() }
+        docCmd("Assembly Drawing…", to: file, when: \.canShowAssemblyDrawing) { [weak self] _ in self?.current?.showAssemblyDrawing() }
+        docCmd("Exploded Assembly Drawing…", to: file, when: \.canShowExplodedDrawing) { [weak self] _ in self?.current?.showExplodedDrawing() }
+        docCmd("Parts List…", to: file, when: \.canShowPartsList) { [weak self] _ in self?.current?.showPartsList() }
+        file.addItem(.separator())
+        add("Close", #selector(closeDocument), key: "w", to: file)
 
         let edit = menu("Edit")
         add("Undo", #selector(undo), key: "z", to: edit)
         add("Redo", #selector(redo), key: "Z", modifiers: [.command, .shift], to: edit)
         edit.addItem(.separator())
         add("Cut", #selector(NSText.cut(_:)), key: "x", target: nil, to: edit)
-        addItems([("Copy", #selector(copyInWorkspace(_:)), "c"), ("Paste", #selector(pasteInWorkspace(_:)), "v"),
-                  ("Select All", #selector(selectAllInWorkspace(_:)), "a")], to: edit)
+        add("Copy", #selector(copyInWorkspace(_:)), key: "c", to: edit)
+        add("Paste", #selector(pasteInWorkspace(_:)), key: "v", to: edit)
+        add("Select All", #selector(selectAllInWorkspace(_:)), key: "a", to: edit)
         add("Delete Selected Curves", #selector(deleteInWorkspace(_:)), key: "\u{8}", modifiers: [], to: edit)
-        add("Find in Navigator", #selector(findInNavigator), key: "f", to: edit)
+        docCmd("Find in Navigator", key: "f", to: edit, when: \.canFindInNavigator) { $0.findInNavigator() }
         add("Cancel Command", #selector(cancelCommand), key: "\u{1b}", modifiers: [], to: edit)
 
         let modeling = menu("Model")
-        addItems([("Find Command…", #selector(findCommand), "k"), ("Parameters…", #selector(editParameters), ""),
-                  ("Add Component…", #selector(addComponent), ""), ("Move Component…", #selector(moveComponent), ""),
-                  ("Dependency Inspector…", #selector(showDependencyInspector), ""),
-                  ("Modeling Workflows…", #selector(showModelingWorkflows), ""),
-                  ("Product Configurations…", #selector(editProductConfigurations), ""),
-                  ("New Sketch", #selector(newSketch), ""), ("3D Sketch…", #selector(sketch3D), ""),
-                  ("Spatial Sweep & Loft…", #selector(spatialLoft), ""), ("Surface…", #selector(makeSurface), ""),
-                  ("Sculpt…", #selector(sculptSurface), ""), ("Shape Study…", #selector(shapeStudy), ""), ("Engrave Text…", #selector(engraveText), ""),
-                  ("Wrap on Cylinder or Cone…", #selector(wrapOnCylinder), ""),
-                  ("Edit Faces…", #selector(editLocalFace), ""), nil], to: modeling)
-        for (index, kind) in ModelCommand.Kind.allCases.enumerated() {
-            add(kind.rawValue + "…", #selector(model(_:)), tag: index, to: modeling)
-            if kind == .hole { add("Hole from Sketch Plane…", #selector(sketchPlaneHole), to: modeling) }
+        docCmd("Find Command…", key: "k", to: modeling, when: \.canFindCommand) { $0.showCommandSearch() }
+        docCmd("Parameters…", to: modeling, when: \.canEditParameters) { $0.beginParameterEditing() }
+        docCmd("Add Component…", to: modeling, noSheet: true, when: \.canManageComponents) { $0.requestComponentCreation() }
+        docCmd("Move Component…", to: modeling, noSheet: true, when: { $0.canBeginComponentPlacement($0.activeComponentID) }) { $0.requestComponentPlacement() }
+        docCmd("Dependency Inspector…", to: modeling, noSheet: true, when: { $0.dependencySelection != nil }) { $0.requestDependencyInspector() }
+        cmd("Modeling Workflows…", to: modeling, when: { [weak self] _ in self?.current != nil }) { [weak self] in
+            if let current = self?.current { self?.presentModelingWorkflows(for: current) }
+        }
+        docCmd("Product Configurations…", to: modeling, when: \.canEditProductConfigurations) { $0.beginProductConfigurations() }
+        docCmd("New Sketch", to: modeling, when: { $0.canStartFeature && !$0.commandSearch }) { $0.beginSketch(plane: $0.sketchDatum) }
+        docCmd("3D Sketch…", to: modeling, when: \.canStartFeature) { $0.startSpatialSketch() }
+        docCmd("Spatial Sweep & Loft…", to: modeling, when: \.canStartFeature) { $0.beginSpatialLoft() }
+        docCmd("Surface…", to: modeling, noSheet: true, when: \.canStartFeature) { $0.surfaceEditor = .starter }
+        docCmd("Sculpt…", to: modeling, noSheet: true, when: \.canStartFeature) { $0.sculptEditor = SculptEditorItem() }
+        docCmd("Shape Study…", to: modeling, noSheet: true, when: \.canStartFeature) { $0.shapeStudyOpen = true }
+        docCmd("Engrave Text…", to: modeling, when: { $0.canStartFeature && ($0.canSketchOnFace || $0.selectedEngraving != nil) }) { $0.beginEngraving() }
+        docCmd("Wrap on Cylinder or Cone…", to: modeling, when: { $0.wrapSelection != nil }) { $0.wrapEditor = $0.wrapSelection }
+        cmd("Edit Faces…", to: modeling, when: { [weak self] item in
+            let doc = self?.current?.sceneDocument, edit = doc?.localFaceSelection
+            item.title = edit?.menuTitle ?? "Edit Faces…"
+            return doc?.canStartFeature == true && edit != nil
+        }) { [weak self] in if let doc = self?.current?.sceneDocument { doc.localFaceEditor = doc.localFaceSelection } }
+        modeling.addItem(.separator())
+        for kind in ModelCommand.Kind.allCases {
+            docCmd(kind.rawValue + "…", to: modeling, when: { $0.canBegin(kind) }) { $0.beginCommand(kind) }
+            if kind == .hole {
+                docCmd("Hole from Sketch Plane…", to: modeling, noSheet: true, when: { $0.canBeginSketchPlaneHole && !$0.commandSearch }) { $0.beginSketchPlaneHole() }
+            }
         }
         modeling.addItem(.separator())
-        add("Capture Intersecting Targets", #selector(captureIntersectingProfileTargets), to: modeling)
-        add("Make Independent…", #selector(makeInstanceIndependent), to: modeling)
-        add("Motor Drive…", #selector(editMotor), to: modeling)
-        add("Assembly Constraints…", #selector(editMechanism), to: modeling)
-        add("Frame Designer…", #selector(frameDesigner), to: modeling)
-        add("Flexible Components…", #selector(flexEditor), to: modeling)
-        add("Linkage Study…", #selector(linkageStudy), to: modeling)
-        add("Synthesize Linkage…", #selector(synthesis), to: modeling)
+        docCmd("Capture Intersecting Targets", to: modeling, noSheet: true, when: \.canCaptureIntersectingProfileTargets) { $0.captureIntersectingProfileTargets() }
+        docCmd("Make Independent…", to: modeling, noSheet: true, when: \.canMakeInstanceIndependent) { $0.beginMakeInstanceIndependent() }
+        docCmd("Motor Drive…", to: modeling, when: \.canBeginMotor) { $0.beginMotor() }
+        docCmd("Assembly Constraints…", to: modeling, when: { $0.canStartFeature && !$0.part.active.isEmpty }) { $0.mechanismOpen = true }
+        docCmd("Frame Designer…", to: modeling, when: \.canStartFeature) { $0.startFrameDesigner() }
+        docCmd("Flexible Components…", to: modeling, when: \.canStartFeature) { $0.flexibleOpen = true }
+        docCmd("Linkage Study…", to: modeling, when: \.canRunLinkage) { $0.linkageOpen = true }
+        docCmd("Synthesize Linkage…", to: modeling, when: \.canStartFeature) { $0.synthesisOpen = true }
         add("Right-Angle Drive…", #selector(rightAngleDrive), to: modeling)
         add("Drive Engineering…", #selector(driveEngineering), to: modeling)
         add("Precision Inspection…", #selector(precisionInspection), to: modeling)
-        add("Compound Motion…", #selector(compoundMotion), to: modeling)
-        add("Structural Study…", #selector(editStructural), to: modeling)
-        add("Optimize Under Load…", #selector(optimizeLoads), to: modeling)
-        add("Suspension Study…", #selector(editSuspension), to: modeling)
-        add("Assembly Motion…", #selector(editAssemblyMotion), to: modeling)
-        add("Move Joint", #selector(moveJoint), to: modeling)
-        add("Recover Turning…", #selector(recoverTurning), to: modeling)
-        add("Recover Plate…", #selector(recoverPlate), to: modeling)
-        add("Mechanical Design…", #selector(mechanicalDesign), to: modeling)
-        add("Assembly Lens…", #selector(assemblyLens), to: modeling)
-        add("Linked Assemblies…", #selector(linkedAssemblies), to: modeling)
-        add("Linked Dimensions…", #selector(linkedDimensions), to: modeling)
+        docCmd("Compound Motion…", to: modeling, when: \.canOpenCompound) { $0.showCompound(.init()) }
+        docCmd("Structural Study…", to: modeling, when: { $0.canStartFeature && !$0.part.active.isEmpty }) { $0.openStructuralStudy() }
+        docCmd("Optimize Under Load…", to: modeling, when: \.canOptimizeLoads) { $0.openLoadOptimization() }
+        docCmd("Suspension Study…", to: modeling, when: \.canStartFeature) { $0.openSuspension() }
+        docCmd("Assembly Motion…", to: modeling, when: \.canEditAssemblyMotion) { $0.beginAssemblyMotion() }
+        docCmd("Move Joint", to: modeling, when: \.canMoveJoint) { $0.beginMovingJoint() }
+        docCmd("Recover Turning…", to: modeling, noSheet: true, when: \.canRecoverSolid) { [weak self] _ in self?.presentRecovery(.turning) }
+        docCmd("Recover Plate…", to: modeling, noSheet: true, when: \.canRecoverSolid) { [weak self] _ in self?.presentRecovery(.plate) }
+        sheetCmd("Mechanical Design…", to: modeling, when: \.canStartFeature, min: NSSize(width: 780, height: 530), pref: NSSize(width: 900, height: 620)) { [weak self] doc, close in
+            MechanicalDesignSheet(document: doc, client: MacCadMCP(application: self ?? Application())) { _ = close() }
+        }
+        sheetCmd("Assembly Lens…", to: modeling, when: \.canStartFeature, extra: { !$0.part.active.isEmpty },
+                 min: NSSize(width: 810, height: 530), pref: NSSize(width: 990, height: 735)) { doc, close in
+            AssemblyLensSheet(document: doc) { _ = close() }
+        }
+        sheetCmd("Linked Assemblies…", to: modeling, when: \.canReviewDesign, min: NSSize(width: 710, height: 500), pref: NSSize(width: 900, height: 590)) { [weak self] doc, close in
+            LinkedAssemblySheet(document: doc, client: MacCadMCP(application: self ?? Application())) { _ = close() }
+        }
+        sheetCmd("Linked Dimensions…", to: modeling, when: \.canLinkDimensions, min: NSSize(width: 710, height: 500), pref: NSSize(width: 900, height: 590)) { [weak self] doc, close in
+            LinkedDimensionsSheet(document: doc, client: MacCadMCP(application: self ?? Application())) { _ = close() }
+        }
         add("Design Checks…", #selector(showDesignChecks), to: modeling)
-        add("Manufacturing Checks…", #selector(manufacturingChecks), to: modeling)
-        add("Measure", #selector(measure), to: modeling)
+        docCmd("Manufacturing Checks…", to: modeling, when: \.canBeginManufacturingChecks) { $0.beginManufacturingChecks() }
+        docCmd("Measure", to: modeling, when: { !$0.editing }) { $0.measure() }
 
         let view = menu("View")
         for (index, workspace) in SceneDocument.Workspace.allCases.enumerated() {
-            add(workspace.rawValue + " Workspace", #selector(switchWorkspace(_:)), key: String(index + 1), tag: index, to: view)
+            cmd(workspace.rawValue + " Workspace", key: String(index + 1), to: view, when: { [weak self] item in
+                guard let doc = self?.current?.sceneDocument else { return false }
+                let active = doc.workspace == workspace
+                item.state = active ? .on : .off
+                return !active && doc.canSwitchWorkspace
+            }) { [weak self] in self?.current?.sceneDocument.switchWorkspace(to: workspace) }
         }
         view.addItem(.separator())
-        addItems([("Exploded View…", #selector(editExplodedView), ""),
-                  ("Show Exploded View", #selector(toggleExplodedView), "")], to: view)
+        docCmd("Exploded View…", to: view, when: \.canEditExplodedView) { $0.beginExplodedView() }
+        toggleCmd("Show Exploded View", on: "Show Assembled View", to: view, isOn: \.isShowingExplodedView, when: \.canToggleExplodedView) { $0.toggleSavedExplodedView() }
         view.addItem(.separator())
-        add("Focus Mode", #selector(toggleFocusMode), key: "f", modifiers: [.command, .shift], to: view)
-        add("Fit All", #selector(fit), key: "0", to: view)
-        add("Fit Selection", #selector(fitSelection), key: "0", modifiers: [.command, .shift], to: view)
-        add("Saved Views…", #selector(showSavedCameraViews), to: view)
-        add("Photo Studio", #selector(toggleStudio), to: view)
-        addItems([("Isolate Selection", #selector(isolateSelection), ""), ("Exit Isolation", #selector(exitBodyIsolation), ""),
-                  ("Show All Bodies", #selector(showAllBodies), ""), ("Hide All Bodies", #selector(hideAllBodies), ""),
-                  ("Show Tangent Edges", #selector(toggleTangentEdges), "")], to: view)
-        add("Select Body…", #selector(selectBodyFromNavigator), key: "b", modifiers: [.command, .option], to: view)
+        toggleCmd("Focus Mode", on: "Exit Focus Mode", key: "f", modifiers: [.command, .shift], to: view, isOn: \.focusMode, when: \.canFocusViewport) { $0.focusMode.toggle() }
+        cmd("Fit All", key: "0", to: view, when: { [weak self] _ in self?.current != nil }) { [weak self] in self?.current?.sceneDocument.fit() }
+        docCmd("Fit Selection", key: "0", modifiers: [.command, .shift], to: view, when: \.canFitSelection) { $0.fitSelection() }
+        docCmd("Saved Views…", to: view, when: \.canManageSavedCameraViews) { [weak self] doc in
+            guard let current = self?.current, current.window?.attachedSheet == nil else { return }
+            current.focusDocument(); doc.showSavedCameraViews()
+        }
+        toggleCmd("Photo Studio", on: "Switch to Model", to: view, isOn: \.showsStudio, when: { $0.showsStudio || $0.canSwitchStudio }) { $0.toggleStudio() }
+        docCmd("Isolate Selection", to: view, when: \.canIsolateSelection) { $0.isolateSelection() }
+        docCmd("Exit Isolation", to: view, when: \.showsBodyIsolation) { $0.exitBodyIsolation() }
+        docCmd("Show All Bodies", to: view, when: { $0.canSetAllBodiesVisible(true) }) { $0.setAllBodiesVisible(true) }
+        docCmd("Hide All Bodies", to: view, when: { $0.canSetAllBodiesVisible(false) }) { $0.setAllBodiesVisible(false) }
+        cmd("Show Tangent Edges", to: view, when: { [weak self] item in
+            guard let doc = self?.current?.sceneDocument else { return false }
+            item.state = doc.showsTangentEdges ? .on : .off
+            return !doc.showsSketchCanvas
+        }) { [weak self] in self?.current?.sceneDocument.toggleTangentEdges() }
+        docCmd("Select Body…", key: "b", modifiers: [.command, .option], to: view, when: { !$0.editing && !$0.part.bodies.isEmpty }) { [weak self] _ in
+            self?.selectBodyFromNavigator()
+        }
         view.addItem(.separator())
-        for (index, orientation) in Camera.Orientation.allCases.enumerated() {
-            add(orientation.rawValue, #selector(orient(_:)), tag: index, to: view)
+        for orientation in Camera.Orientation.allCases {
+            docCmd(orientation.rawValue, to: view, when: { !$0.showsSketchCanvas }) {
+                $0.orient(orientation, animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            }
         }
         view.addItem(.separator())
         add("Show Tab Bar", #selector(NSWindow.toggleTabBar(_:)), key: "t", modifiers: [.command, .shift], target: nil, to: view)
         add("Show All Tabs", #selector(NSWindow.toggleTabOverview(_:)), target: nil, to: view)
 
         let windowMenu = menu("Window")
-        add("Show Previous Tab", #selector(NSWindow.selectPreviousTab(_:)), key: "\t",
-            modifiers: [.control, .shift], target: nil, to: windowMenu)
-        add("Show Next Tab", #selector(NSWindow.selectNextTab(_:)), key: "\t",
-            modifiers: [.control], target: nil, to: windowMenu)
+        add("Show Previous Tab", #selector(NSWindow.selectPreviousTab(_:)), key: "\t", modifiers: [.control, .shift], target: nil, to: windowMenu)
+        add("Show Next Tab", #selector(NSWindow.selectNextTab(_:)), key: "\t", modifiers: [.control], target: nil, to: windowMenu)
         add("Move Tab to New Window", #selector(NSWindow.moveTabToNewWindow(_:)), target: nil, to: windowMenu)
         add("Merge All Windows", #selector(NSWindow.mergeAllWindows(_:)), target: nil, to: windowMenu)
         NSApp.windowsMenu = windowMenu
+
         let help = menu("Help")
-        add("MacCad Help Center", #selector(showHelpCenter), key: "?", to: help)
-        add("Help for Current Tool", #selector(explainCurrentTool), key: "\u{F704}", modifiers: [], to: help)
+        cmd("MacCad Help Center", key: "?", to: help) { [weak self] in self?.learning.show(.help) }
+        cmd("Help for Current Tool", key: "\u{F704}", modifiers: [], to: help) { [weak self] in
+            self?.learning.show(.help, article: self?.current?.currentHelpArticle.id ?? LearningHelp.context(nil).id)
+        }
         help.addItem(.separator())
-        add("Welcome to MacCad", #selector(showWelcome), to: help)
-        add("Guided Tours", #selector(showTours), to: help)
-        add("Example Gallery", #selector(showGallery), to: help)
-        add("Start MacCad Tutorial", #selector(startTutorial), to: help)
+        cmd("Welcome to MacCad", to: help) { [weak self] in self?.learning.show(.welcome) }
+        cmd("Guided Tours", to: help) { [weak self] in self?.learning.show(.tours) }
+        cmd("Example Gallery", to: help) { [weak self] in self?.learning.show(.gallery) }
+        cmd("Start MacCad Tutorial", to: help) { [weak self] in if self?.quitting == false { self?.learning.begin(tour: .firstPart) } }
         NSApp.helpMenu = help
         NSApp.mainMenu = main
     }

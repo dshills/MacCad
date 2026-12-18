@@ -205,26 +205,23 @@ struct JointPlaybackOverlay: View {
                     if let start = lens.screenPoint(crank.point(0), matrix: matrix, size: size) {
                         Circle().stroke(.white, lineWidth: 2).frame(width: 10, height: 10).position(start)
                     }
-                    let arc = Path { p in
+                    Path { p in
                         let sweep = max(-2 * .pi, min(2 * .pi, playback.delta))
-                        for index in 0...80 {
-                            guard let point = lens.screenPoint(crank.point(sweep * Double(index) / 80), matrix: matrix, size: size) else { return }
-                            if index == 0 { p.move(to: point) } else { p.addLine(to: point) }
+                        for i in 0...80 {
+                            guard let pt = lens.screenPoint(crank.point(sweep * Double(i) / 80), matrix: matrix, size: size) else { return }
+                            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
                         }
-                    }
-                    arc.stroke(accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    }.stroke(accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     knobView(knob, accent)
                 }
                 if let rail {
-                    let arrows = Path { path in
-                        path.move(to: rail.screenPoint(at: -70))
-                        path.addLine(to: rail.screenPoint(at: 70))
+                    let arrows = Path { p in
+                        p.move(to: rail.screenPoint(at: -70)); p.addLine(to: rail.screenPoint(at: 70))
                         for sign in [-1.0, 1] {
                             let from = rail.screenPoint(at: 58 * sign)
                             for side in [-1.0, 1] {
-                                path.move(to: rail.screenPoint(at: 70 * sign))
-                                path.addLine(to: CGPoint(x: from.x + rail.direction.y * 6 * side,
-                                                         y: from.y - rail.direction.x * 6 * side))
+                                p.move(to: rail.screenPoint(at: 70 * sign))
+                                p.addLine(to: CGPoint(x: from.x + rail.direction.y * 6 * side, y: from.y - rail.direction.x * 6 * side))
                             }
                         }
                     }
@@ -234,8 +231,7 @@ struct JointPlaybackOverlay: View {
                 }
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+            .allowsHitTesting(false).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     Image(systemName: playback.playing ? "repeat" : "hand.draw").foregroundStyle(accent)
@@ -243,8 +239,7 @@ struct JointPlaybackOverlay: View {
                     Text(playback.label(playback.position, unit: document.unit)).monospacedDigit().fontWeight(.semibold)
                 }
                 if let contact = playback.contact {
-                    Text(contact.status == .unresolved ? "Path unresolved · motion held" : "Contact stop")
-                        .font(.caption).foregroundStyle(.orange)
+                    Text(contact.status == .unresolved ? "Path unresolved · motion held" : "Contact stop").font(.caption).foregroundStyle(.orange)
                 } else if path == nil && rail == nil {
                     Text("Orbit to see the motion axis or use the slider.").font(.caption)
                 } else if playback.atStop {
@@ -272,28 +267,24 @@ private struct FollowerTrace: View {
 
     var body: some View {
         Canvas { context, size in
-            let width = size.width - 12, height = size.height - 14
+            let w = size.width - 12, h = size.height - 14
             func point(_ angle: Double) -> CGPoint {
-                let lift = cam.position(atDegrees: angle, limits: 0...1)
-                return CGPoint(x: 6 + width * angle / 360, y: 7 + height * (1 - lift))
+                CGPoint(x: 6 + w * angle / 360, y: 7 + h * (1 - cam.position(atDegrees: angle, limits: 0...1)))
             }
-            var grid = Path()
             for angle in [cam.riseDegrees, cam.returnStart, cam.returnEnd] {
                 let x = point(angle).x
-                grid.move(to: CGPoint(x: x, y: 5))
-                grid.addLine(to: CGPoint(x: x, y: size.height - 5))
+                context.strokeLine(.init(x: x, y: 5), .init(x: x, y: size.height - 5), color: .secondary.opacity(0.45), dash: [3, 3])
             }
-            context.stroke(grid, with: .color(.secondary.opacity(0.45)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-            var curve = Path()
-            curve.move(to: point(0))
-            for i in 1...80 { curve.addLine(to: point(cam.riseDegrees * Double(i) / 80)) }
-            curve.addLine(to: point(cam.returnStart))
-            for i in 1...80 { curve.addLine(to: point(cam.returnStart + cam.returnDegrees * Double(i) / 80)) }
-            curve.addLine(to: point(360))
+            var pts: [CGPoint] = [point(0)]
+            pts.reserveCapacity(163)
+            for i in 1...80 { pts.append(point(cam.riseDegrees * Double(i) / 80)) }
+            pts.append(point(cam.returnStart))
+            for i in 1...80 { pts.append(point(cam.returnStart + cam.returnDegrees * Double(i) / 80)) }
+            pts.append(point(360))
+            let curve = Path.polyline(pts)
             context.fill(curve, with: .color(.cyan.opacity(0.13)))
             context.stroke(curve, with: .color(.cyan), lineWidth: 2)
-            let cursor = point(degrees)
-            context.fill(Path(ellipseIn: CGRect(x: cursor.x - 4, y: cursor.y - 4, width: 8, height: 8)), with: .color(.orange))
+            context.fill(.circle(center: point(degrees), radius: 4), with: .color(.orange))
         }
         .frame(height: 58)
         .background(Color.black.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))

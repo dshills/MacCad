@@ -38,12 +38,7 @@ extension SceneDocument {
         }
     }
 
-    func closeCompound() {
-        compoundTask?.cancel()
-        compoundTask = nil
-        compoundPose = [:]
-        compoundState = nil
-    }
+    func closeCompound() { compoundTask?.cancel(); compoundTask = nil; compoundPose = [:]; compoundState = nil }
 }
 
 struct CompoundMotionPanel: View {

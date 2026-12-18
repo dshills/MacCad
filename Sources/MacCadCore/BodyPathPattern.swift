@@ -16,19 +16,19 @@ public struct BodyPointPatternParameters: Codable, Equatable, Sendable {
         guard Set(centers).count == centers.count else {
             throw ModelInputError("Choose each layout center only once.", fields: .profile)
         }
-        self.centers = centers
-        self.result = result
+        self.centers = centers; self.result = result
     }
 
+    private static let allowedKeys: Set<String> = ["centers", "result"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["centers", "result"])
-        try self.init(centers: object.get("centers"), result: object.getPresent("result") ?? .newBody)
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(centers: o.get("centers"), result: o.get("result", default: .newBody))
     }
 
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(centers, forKey: "centers")
-        if result != .newBody { try object.encode(result, forKey: "result") }
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encode(centers, forKey: "centers")
+        try o.encodeIfNotDefault(result, default: .newBody, forKey: "result")
     }
 
     public static func supports(_ entity: SketchEntity) -> Bool {
@@ -122,43 +122,36 @@ public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
         guard (2...count).contains(where: { !omittedInstances.contains($0) }) else {
             throw ModelInputError("Keep at least one copy in the path pattern.", fields: .instances)
         }
-        self.entity = entity
-        self.count = count
-        self.reverse = reverse
-        self.keepOrientation = keepOrientation
-        self.result = result
-        self.omittedInstances = omittedInstances
-        self.continuation = continuation
-        self.pitch = pitch
-        self.endPitch = endPitch
+        self.entity = entity; self.count = count; self.reverse = reverse; self.keepOrientation = keepOrientation
+        self.result = result; self.omittedInstances = omittedInstances; self.continuation = continuation
+        self.pitch = pitch; self.endPitch = endPitch
         if let travel, !travel.isFinite {
             throw ModelInputError("Reduce the pitch or count to keep the total distance finite.", fields: travelFields)
         }
     }
 
+    private static let allowedKeys: Set<String> = [
+        "entity", "count", "reverse", "keepOrientation", "result", "omittedInstances", "continuation", "pitch", "endPitch"
+    ]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["entity", "count", "reverse", "keepOrientation", "result",
-                                                          "omittedInstances", "continuation", "pitch", "endPitch"])
-        let omissions: [Int] = try object.getPresent("omittedInstances") ?? []
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        let omissions: [Int] = try o.get("omittedInstances", default: [])
         let positions = Set(omissions)
         guard positions.count == omissions.count else { throw SketchError.invalid("Duplicate path pattern omission.") }
-        try self.init(entity: object.get("entity"), count: object.get("count"), reverse: object.getPresent("reverse") ?? false,
-                      keepOrientation: object.getPresent("keepOrientation") ?? false, result: object.getPresent("result") ?? .newBody,
-                      omittedInstances: positions, continuation: object.getPresent("continuation") ?? [],
-                      pitch: object.getPresent("pitch"), endPitch: object.getPresent("endPitch"))
+        try self.init(entity: o.get("entity"), count: o.get("count"), reverse: o.get("reverse", default: false),
+                      keepOrientation: o.get("keepOrientation", default: false), result: o.get("result", default: .newBody),
+                      omittedInstances: positions, continuation: o.get("continuation", default: []),
+                      pitch: o.getPresent("pitch"), endPitch: o.getPresent("endPitch"))
     }
 
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(entity, forKey: "entity")
-        try object.encode(count, forKey: "count")
-        if reverse { try object.encode(true, forKey: "reverse") }
-        if keepOrientation { try object.encode(true, forKey: "keepOrientation") }
-        if result != .newBody { try object.encode(result, forKey: "result") }
-        if !omittedInstances.isEmpty { try object.encode(omittedInstances.sorted(), forKey: "omittedInstances") }
-        if !continuation.isEmpty { try object.encode(continuation, forKey: "continuation") }
-        try object.encodeIfPresent(pitch, forKey: "pitch")
-        try object.encodeIfPresent(endPitch, forKey: "endPitch")
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encode(entity, forKey: "entity"); try o.encode(count, forKey: "count")
+        try o.encodeIfTrue(reverse, forKey: "reverse"); try o.encodeIfTrue(keepOrientation, forKey: "keepOrientation")
+        try o.encodeIfNotDefault(result, default: .newBody, forKey: "result")
+        try o.encodeIfNonEmpty(omittedInstances.sorted(), forKey: "omittedInstances")
+        try o.encodeIfNonEmpty(continuation, forKey: "continuation")
+        try o.encodeIfPresent(pitch, forKey: "pitch"); try o.encodeIfPresent(endPitch, forKey: "endPitch")
     }
 
     public static func supports(_ entity: SketchEntity) -> Bool { entity.contributesToProfile }

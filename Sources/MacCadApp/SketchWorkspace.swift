@@ -1357,30 +1357,63 @@ struct SketchDirectDrag {
     }
 }
 
-private struct SketchHoverState {
+@MainActor
+@Observable
+private final class SketchHoverState {
     enum CanvasDrag { case pan(Point2), point(Paper.PointDrag), direct(SketchDirectDrag), marquee, ignored }
     struct Trim { let draft: SketchDraft, curve: CADID, plan: Result<SketchTrimPlan, Error>, span: SketchTrim? }
     struct Extend { let draft: SketchDraft, reference: SketchRef, preview: Result<SketchExtend, Error> }
 
-    var hover: SketchRef?, pastePointer: CGPoint?, patternCenterPointer: Point2?
-    var trim: Trim?, extend: Extend?, guidePoint: Point2?, inference: SketchDrawingInference?, drawingPointer: CGPoint?
+    var hover: SketchRef?
+    var hoveredSpline: CADID?
+    var pastePointer: CGPoint?
+    var patternCenterPointer: Point2?
+    var trim: Trim?
+    var extend: Extend?
+    var guidePoint: Point2?
+    var inference: SketchDrawingInference?
     var snapBypassed = false
-    var canvasDrag: CanvasDrag?
-    var directDrag: SketchDirectDrag? {
-        if case .direct(let drag) = canvasDrag { return drag }
-        return nil
+    var isDraggingCanvas = false
+    var directDrag: SketchDirectDrag?
+    var primitiveAim: Point2?
+    @ObservationIgnored var drawingPointer: CGPoint?
+    @ObservationIgnored private var _canvasDrag: CanvasDrag?
+
+    var canvasDrag: CanvasDrag? {
+        get { _canvasDrag }
+        set {
+            _canvasDrag = newValue
+            let dragging = newValue != nil
+            if isDraggingCanvas != dragging { isDraggingCanvas = dragging }
+            if case .direct(let drag)? = newValue { directDrag = drag }
+            else if directDrag != nil { directDrag = nil }
+        }
     }
 
     var hasHover: Bool {
         hover != nil || pastePointer != nil || patternCenterPointer != nil
-            || trim != nil || extend != nil || guidePoint != nil || drawingPointer != nil
+            || trim != nil || extend != nil || guidePoint != nil || drawingPointer != nil || inference != nil
     }
-    mutating func clearHover() {
-        hover = nil; pastePointer = nil; patternCenterPointer = nil
-        trim = nil; extend = nil; guidePoint = nil; inference = nil; drawingPointer = nil; snapBypassed = false
+    func clearHover() {
+        if hover != nil { hover = nil }
+        if hoveredSpline != nil { hoveredSpline = nil }
+        if pastePointer != nil { pastePointer = nil }
+        if patternCenterPointer != nil { patternCenterPointer = nil }
+        if trim != nil { trim = nil }
+        if extend != nil { extend = nil }
+        if guidePoint != nil { guidePoint = nil }
+        if inference != nil { inference = nil }
+        drawingPointer = nil
+        if snapBypassed { snapBypassed = false }
     }
-    mutating func clearTransientPointers() {
-        pastePointer = nil; hover = nil; guidePoint = nil; inference = nil; drawingPointer = nil; snapBypassed = false
+    func clearTransientPointers() {
+        if pastePointer != nil { pastePointer = nil }
+        if hover != nil { hover = nil }
+        if hoveredSpline != nil { hoveredSpline = nil }
+        if guidePoint != nil { guidePoint = nil }
+        if inference != nil { inference = nil }
+        drawingPointer = nil
+        if snapBypassed { snapBypassed = false }
     }
 }
 
@@ -1388,16 +1421,16 @@ private struct SketchHoverState {
 private final class SketchCanvasCache {
     struct MarkKey: Equatable {
         let draft: SketchDraft, projected: Set<CADID>, framing: Paper.Framing, size: CGSize, unit: LengthUnit, active: CADID?
-        let overlays: [CGRect]
-        let manualPositions: [SketchAnnotationID: Point2]
-        let references: SketchReferenceDimension.Visibility
-        let selected: Set<CADID>
-        let includesConstraints: Bool
+        let overlays: [CGRect], manualPositions: [SketchAnnotationID: Point2]
+        let references: SketchReferenceDimension.Visibility, selected: Set<CADID>, includesConstraints: Bool
     }
     struct HandlesKey: Equatable { let entities: [SketchEntity], tool: SketchTools.Tool, revealed: Set<CADID> }
+    private struct AuthoredKey: Equatable { let entities: [SketchEntity], linked: Set<CADID> }
 
     private var markKey: MarkKey?, cachedMarks = SketchDimensionMark.Layout()
     private var handlesKey: HandlesKey?, cachedHandles: [(SketchRef, Point2)] = []
+    private var authoredKey: AuthoredKey?, cachedAuthored: [SketchEntity] = []
+    private var authoredHandlesKey: HandlesKey?, cachedAuthoredHandles: [(SketchRef, Point2)] = []
 
     func marks(for session: SketchSession, framing: Paper.Framing, plane: Paper,
                unit: LengthUnit, active: CADID?, avoiding overlays: [CGRect],
@@ -1419,10 +1452,20 @@ private final class SketchCanvasCache {
         return cachedMarks
     }
 
+    func authoredEntities(for session: SketchSession) -> [SketchEntity] {
+        let linked = session.linkedEntities
+        let key = AuthoredKey(entities: session.draft.entities, linked: linked)
+        if authoredKey != key {
+            cachedAuthored = linked.isEmpty ? session.draft.entities : session.draft.entities.filter { !linked.contains($0.id) }
+            authoredKey = key
+        }
+        return cachedAuthored
+    }
+
     func handles(for draft: SketchDraft, tool: SketchTools.Tool, selection: [SketchRef],
-                 activeConstraint: CADID?, hover: SketchRef?, highlighted: SketchRef?) -> [(SketchRef, Point2)] {
+                 activeConstraint: CADID?, hoveredSpline: CADID?, highlighted: SketchRef?) -> [(SketchRef, Point2)] {
         let revealed = Self.revealedSplines(in: draft, tool: tool, selection: selection,
-                                            activeConstraint: activeConstraint, hover: hover, highlighted: highlighted)
+                                            activeConstraint: activeConstraint, hoveredSpline: hoveredSpline, highlighted: highlighted)
         let key = HandlesKey(entities: draft.entities, tool: tool, revealed: revealed)
         if handlesKey != key {
             cachedHandles = Self.computeHandles(in: draft.entities, tool: tool, revealed: revealed)
@@ -1431,19 +1474,34 @@ private final class SketchCanvasCache {
         return cachedHandles
     }
 
+    func authoredHandles(for session: SketchSession, tool: SketchTools.Tool, selection: [SketchRef],
+                         activeConstraint: CADID?, hoveredSpline: CADID?, highlighted: SketchRef?) -> (entities: [SketchEntity], handles: [(SketchRef, Point2)]) {
+        let editable = authoredEntities(for: session)
+        let revealed = Self.revealedSplines(in: session.draft, tool: tool, selection: selection,
+                                            activeConstraint: activeConstraint, hoveredSpline: hoveredSpline, highlighted: highlighted)
+        let key = HandlesKey(entities: editable, tool: tool, revealed: revealed)
+        if authoredHandlesKey != key {
+            cachedAuthoredHandles = Self.computeHandles(in: editable, tool: tool, revealed: revealed)
+            authoredHandlesKey = key
+        }
+        return (editable, cachedAuthoredHandles)
+    }
+
     static func handles(in entities: [SketchEntity], draft: SketchDraft, tool: SketchTools.Tool,
-                        selection: [SketchRef], activeConstraint: CADID?, hover: SketchRef?,
+                        selection: [SketchRef], activeConstraint: CADID?, hoveredSpline: CADID?,
                         highlighted: SketchRef?) -> [(SketchRef, Point2)] {
         let revealed = revealedSplines(in: draft, tool: tool, selection: selection,
-                                       activeConstraint: activeConstraint, hover: hover, highlighted: highlighted)
+                                       activeConstraint: activeConstraint, hoveredSpline: hoveredSpline, highlighted: highlighted)
         return computeHandles(in: entities, tool: tool, revealed: revealed)
     }
 
     private static func revealedSplines(in draft: SketchDraft, tool: SketchTools.Tool, selection: [SketchRef],
-                                        activeConstraint: CADID?, hover: SketchRef?, highlighted: SketchRef?) -> Set<CADID> {
+                                        activeConstraint: CADID?, hoveredSpline: CADID?, highlighted: SketchRef?) -> Set<CADID> {
         guard tool == .select, draft.entities.contains(where: { $0.curve.kind == .spline }) else { return [] }
         let related = draft.constraints.first { $0.id == activeConstraint }?.refs ?? []
-        return Set((selection + related + [hover, highlighted].compactMap { $0 }).compactMap(\.entityId))
+        var ids = Set((selection + related + [highlighted].compactMap { $0 }).compactMap(\.entityId))
+        if let hoveredSpline { ids.insert(hoveredSpline) }
+        return ids
     }
 
     private static func computeHandles(in entities: [SketchEntity], tool: SketchTools.Tool, revealed: Set<CADID>) -> [(SketchRef, Point2)] {
@@ -1488,7 +1546,6 @@ struct SketchCanvas: View {
     @State private var selectionActionsFrame = CGRect.null
     @State private var referenceActionsFrame = CGRect.null
     @State private var sketchHeaderFrame = CGRect.null
-    @State private var primitiveAim: Point2?
     @State private var annotationPlacement = SketchLabelPlacement()
     @State private var annotationPointerFocus: SketchAnnotationID?
     @State private var newDrivingConstraint: CADID?
@@ -1507,18 +1564,17 @@ struct SketchCanvas: View {
                 : .init()
             let marks = labelLayout.marks
             let currentHandles = cache.handles(for: session.draft, tool: tools.tool, selection: tools.selection,
-                                               activeConstraint: activeConstraint, hover: interaction.hover,
+                                               activeConstraint: activeConstraint, hoveredSpline: interaction.hoveredSpline,
                                                highlighted: tools.highlightedReference)
-            let trim = tools.pendingTrim ?? interaction.trim.flatMap { $0.draft == session.draft ? $0.span : nil }
-            let extensionPreview = tools.pendingExtend ?? interaction.extend.flatMap {
-                $0.draft == session.draft ? try? $0.preview.get() : nil
-            }
             let rejection = document.rejectedSketchEdit
             let refinement = refinementPreview
             let refinementChanges = changedCurves(in: refinement)
             ZStack(alignment: .topLeading) {
-                drawing(plane, handles: currentHandles, marks: marks, trim: trim,
-                        extensionPreview: extensionPreview, rejection: rejection, refinement: refinement, refinementChanges: refinementChanges)
+                drawing(plane, handles: currentHandles, marks: marks, pendingTrim: tools.pendingTrim,
+                        pendingExtend: tools.pendingExtend, rejection: rejection, refinement: refinement,
+                        refinementChanges: refinementChanges)
+                SketchHoverOverlay(interaction: interaction, document: document, tools: tools, session: session,
+                                   plane: plane, handles: currentHandles, style: style)
                 annotations(marks, rejection: rejection)
             }
             .background {
@@ -1622,10 +1678,9 @@ struct SketchCanvas: View {
                     } else if tools.tool.usesPrimitivePointer {
                         primitiveControls
                     } else if tools.tool.directTransform != nil {
-                        directTransformStatus
+                        SketchDirectTransformStatusView(interaction: interaction, document: document, tools: tools, style: style)
                     } else if tools.tool != .select {
-                        Text(trimPrompt(trim) ?? tools.tool.prompts[min(tools.guides.count, tools.tool.prompts.count - 1)])
-                            .foregroundStyle(style.ink).allowsHitTesting(false)
+                        SketchToolPromptView(interaction: interaction, tools: tools, session: session, style: style)
                     } else if allowsSelectionActions, let target = document.canvasSketchTarget {
                         selectionActions(target)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Sketch canvas")) } action: { selectionActionsFrame = $0 }
@@ -1704,7 +1759,7 @@ struct SketchCanvas: View {
         .onAppear(perform: fitAll)
         .onChange(of: tools.toolActivation) { _, _ in
             interaction.clearHover(); cancelCanvasDrag(); releasedDirectPreview = nil; annotationPlacement.cancel()
-            primitiveAim = nil
+            interaction.primitiveAim = nil
             annotationPointerFocus = nil; focusedAnnotation = nil
         }
         .onChange(of: tools.cancellation) { _, _ in
@@ -1952,49 +2007,13 @@ struct SketchCanvas: View {
         }
     }
 
-    @ViewBuilder private var directTransformStatus: some View {
-        if document.isWorking {
-            ProgressView("Checking Sketch…").controlSize(.small)
-        } else if let error = interaction.directDrag?.diagnostic ?? document.error {
-            Text(error).foregroundStyle(style.invalid)
-        } else if let drag = interaction.directDrag, drag.edit != nil {
-            Text("Proposed shape · original dashed").foregroundStyle(style.linear)
-            if let target = drag.edit?.draft.point(drag.gesture.anchor) {
-                Text(target.formattedCoordinates(in: document.unit)).monospacedDigit().foregroundStyle(style.secondary)
-            }
-        } else {
-            Text(tools.tool.prompts[0]).foregroundStyle(style.ink)
-        }
-    }
-
     private var drawingSnapControls: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 10) {
                 if tools.tool == .line { Toggle("Keep snap constraints", isOn: $tools.keepsLineSnapConstraints) }
                 Toggle("Snap to grid", isOn: $tools.snapsToGrid)
             }.toggleStyle(.checkbox).controlSize(.small)
-            if interaction.snapBypassed || interaction.directDrag?.snapBypassed == true {
-                Text("Snaps off while holding Option").foregroundStyle(style.secondary)
-            } else if let inference = interaction.inference {
-                if let target = inference.target { Text(snapTitle(target)).foregroundStyle(style.linear) }
-                if inference.skippedDenseCurves {
-                    Text("Zoom in for intersections and tangents").foregroundStyle(style.secondary)
-                }
-            }
-        }
-    }
-
-    private func snapTitle(_ target: SketchDrawingTarget) -> String {
-        switch target {
-        case .point(let reference):
-            if tools.tool == .line, tools.keepsLineSnapConstraints,
-               reference.entityId.map(session.projectedEntities.contains) != true { return "Point · will add coincidence" }
-            return reference.role == .center ? "Center" : "Point"
-        case .midpoint: return "Midpoint"
-        case .intersection: return "Intersection"
-        case .tangent: return "Tangent"
-        case .alignment(let axis): return tools.keepsLineSnapConstraints ? "\(axis.title) · will constrain" : axis.title
-        case .grid: return "Grid"
+            SketchSnapStatusView(interaction: interaction, tools: tools, session: session, style: style)
         }
     }
     private var refinementPreview: SketchGeometryPreview? {
@@ -2012,7 +2031,7 @@ struct SketchCanvas: View {
     private func marqueeColor(_ marquee: SketchTools.Marquee) -> Color { marquee.mode == .window ? style.linear : style.valid }
 
     private var allowsSelectionActions: Bool {
-        active && !trackingDrag && interaction.canvasDrag == nil && !ViewportNavigation.spaceHeld
+        active && !trackingDrag && !interaction.isDraggingCanvas && !ViewportNavigation.spaceHeld
     }
 
     private func selectionActions(_ target: SceneDocument.CanvasSketchTarget) -> some View {
@@ -2126,7 +2145,7 @@ struct SketchCanvas: View {
                         } else if tool == .slot {
                             primitiveSizeField("Center distance", text: $tools.primitiveHeight)
                         }
-                        Button("Place") { tools.placeExactPrimitive(toward: primitiveAim, in: document) }
+                        Button("Place") { tools.placeExactPrimitive(toward: interaction.primitiveAim, in: document) }
                             .disabled(document.isSolvingSketchDraft || tools.primitiveWidth.isEmpty ||
                                       (tool == .rectangle && tools.primitiveHeight.isEmpty))
                     }
@@ -2145,7 +2164,7 @@ struct SketchCanvas: View {
             TextField("", text: text)
                 .accessibilityLabel(label)
                 .help("Enter a length using document units, explicit units, or a named parameter.")
-                .onSubmit { tools.placeExactPrimitive(toward: primitiveAim, in: document) }
+                .onSubmit { tools.placeExactPrimitive(toward: interaction.primitiveAim, in: document) }
         }.frame(width: label == "Center distance" ? 91 : 76)
     }
 
@@ -2232,16 +2251,14 @@ struct SketchCanvas: View {
         .buttonStyle(.plain).disabled(!enabled).help(help).accessibilityLabel(accessibility)
     }
 
-    private func drawing(_ plane: Paper, handles: [(SketchRef, Point2)], marks: [SketchDimensionMark], trim: SketchTrim?,
-                         extensionPreview: SketchExtend?, rejection: RejectedSketchEdit?, refinement: SketchGeometryPreview?,
-                         refinementChanges: Set<CADID>) -> some View {
+    private func drawing(_ plane: Paper, handles: [(SketchRef, Point2)], marks: [SketchDimensionMark],
+                         pendingTrim: SketchTrim?, pendingExtend: SketchExtend?, rejection: RejectedSketchEdit?,
+                         refinement: SketchGeometryPreview?, refinementChanges: Set<CADID>) -> some View {
         let style = style, marquee = tools.marquee, selection = marquee?.prospectiveSelection ?? tools.selection
         let marqueeHits = Set(marquee?.hits.compactMap(\.entityId) ?? []), marqueeInk = marquee.map(marqueeColor)
         let selectedEntities = Set(selection.compactMap(\.entityId))
         let related = marquee == nil ? session.draft.constraints.first { $0.id == activeConstraint }?.refs ?? [] : []
-        let hoveredHandle = interaction.hover?.role == .entity ? nil : interaction.hover
-        let drawingToolActive = tools.tool != .select
-        let emphasized = Set(selection + related + [tools.highlightedReference, hoveredHandle].compactMap { $0 })
+        let emphasized = Set(selection + related + [tools.highlightedReference].compactMap { $0 })
         let relatedEntities = Set(related.compactMap(\.entityId)), projected = session.projectedEntities, linked = session.linkedEntities
         let mirror = document.sketchMirror, outline = document.sketchOutline, corner = document.sketchFillet
         let paste = document.sketchPaste, pasted = paste?.preview, move = document.sketchMove, movePreview = move?.presentedPreview
@@ -2251,12 +2268,12 @@ struct SketchCanvas: View {
         let geometryPreview = mirror?.preview ?? outline?.preview ?? pasted ?? patternPreview
         let editingMirror = mirror?.editingLink == nil ? nil : mirror?.preview
         let editingOffset = outline?.editingLink == nil ? nil : outline?.preview
-        let directEdit = interaction.directDrag?.edit ?? (document.isWorking ? releasedDirectPreview : nil)
+        let directEdit = document.isWorking ? releasedDirectPreview : nil
         let proposedChanges = directEdit?.entityIDs ?? refinementChanges
         let previewDraft: SketchDraft? = directEdit?.draft ?? refinement?.session.draft ?? cornerReview?.preview.session.draft ?? editingMirror?.session.draft ?? editingOffset?.session.draft
             ?? pasted?.session.draft ?? movePreview?.session.draft ?? patternPreview?.session.draft
         let previewCurves = editingMirror?.created ?? editingOffset?.created ?? pasted?.created ?? movePreview?.source ?? patternPreview?.created ?? []
-        let extendBoundary = extensionPreview?.boundaryCurve?.entityId ?? extensionPreview?.boundaryEndpoint?.entityId
+        let extendBoundary = pendingExtend?.boundaryCurve?.entityId ?? pendingExtend?.boundaryEndpoint?.entityId
         let closingEdge = active && directEdit == nil && marquee == nil ? document.sketchClosingEdgeProposal : nil
         let closingInk = document.sketchClosingEdgeReady ? style.linear : style.count
         return Canvas { context, _ in
@@ -2266,8 +2283,7 @@ struct SketchCanvas: View {
                let grid = draft.rectangularPatterns.first(where: { $0.id == pattern.linkID }), grid.angle != 0 {
                 drawGridSteps(grid, in: draft, plane: plane, context: context)
             }
-            if let pivot, move?.pickingPivot == false { drawPatternCenter(plane.screen(pivot), color: style.count, in: context) }
-            if let center = interaction.patternCenterPointer { drawPatternCenter(plane.screen(center), color: style.count, in: context) }
+            if let pivot, move?.pickingPivot == false { SketchCanvasDraw.patternCenter(plane.screen(pivot), color: style.count, in: context) }
             if let marquee, let marqueeInk {
                 let box = Path(plane.screenRect(.init(minimum: marquee.start, maximum: marquee.end)))
                 context.fill(box, with: .color(marqueeInk.opacity(0.13)))
@@ -2278,12 +2294,12 @@ struct SketchCanvas: View {
                 context.stroke(path, with: .color(style.secondary.opacity(0.68)), lineWidth: 1)
             }
             for entity in session.draft.entities where proposedChanges.contains(entity.id) {
-                drawPreviewGeometry(entity.curve, color: style.secondary.opacity(0.7),
-                                    stroke: StrokeStyle(lineWidth: 1.5, dash: [4, 5]), in: plane, context: context)
+                SketchCanvasDraw.previewGeometry(entity.curve, color: style.secondary.opacity(0.7),
+                                                 stroke: StrokeStyle(lineWidth: 1.5, dash: [4, 5]), in: plane, style: style, context: context)
             }
             for entity in previewDraft?.entities ?? session.draft.entities where !previewCurves.contains(entity.id) {
                 let chosen = selectedEntities.contains(entity.id) || tools.highlightedReference?.entityId == entity.id
-                    || relatedEntities.contains(entity.id) || interaction.hover == SketchRef(entity.id, .entity) || extendBoundary == entity.id
+                    || relatedEntities.contains(entity.id) || extendBoundary == entity.id
                 let invalid = document.profileIssues.contains(entity.id.description) || rejection?.entities.contains(entity.id) == true
                 let isMirrorAxis = mirror?.axis == entity.id
                 let isOutline = outline?.boundary == entity.id || outline?.preview?.source.contains(entity.id) == true
@@ -2307,8 +2323,7 @@ struct SketchCanvas: View {
                     }
                 }
                 if chosen && tools.tool == .select, case .spline(let start, let c1, let c2, let end) = entity.curve {
-                    let controls = Path { $0.move(to: plane.screen(start)); $0.addLine(to: plane.screen(c1)); $0.move(to: plane.screen(end)); $0.addLine(to: plane.screen(c2)) }
-                    context.stroke(controls, with: .color(style.linear.opacity(0.65)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    SketchCanvasDraw.splineArms(start: start, c1: c1, c2: c2, end: end, in: plane, style: style, context: context)
                 }
             }
             if let cornerReview {
@@ -2316,22 +2331,22 @@ struct SketchCanvas: View {
                     context.stroke(plane.path(for: removed), with: .color(style.invalid.opacity(0.8)), style: StrokeStyle(lineWidth: 1.8, dash: [4, 4]))
                 }
             }
-            if let trim { context.stroke(plane.path(for: trim.removed), with: .color(style.invalid), style: StrokeStyle(lineWidth: 3, lineCap: .round)) }
-            if let extensionPreview {
-                context.stroke(plane.path(for: extensionPreview.added), with: .color(style.linear), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [6, 4]))
+            if let pendingTrim { context.stroke(plane.path(for: pendingTrim.removed), with: .color(style.invalid), style: StrokeStyle(lineWidth: 3, lineCap: .round)) }
+            if let pendingExtend {
+                context.stroke(plane.path(for: pendingExtend.added), with: .color(style.linear), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [6, 4]))
             }
             if let preview = geometryPreview {
                 let previousPreview = document.sketchPattern?.previewIsCurrent == false
                     || mirror?.previewIsCurrent == false || outline?.previewIsCurrent == false
                 let previewInk = previousPreview ? style.secondary : style.linear
                 for entity in preview.session.draft.entities where preview.created.contains(entity.id) {
-                    drawPreviewGeometry(entity.curve, color: previewInk, stroke: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]),
-                                        in: plane, context: context)
+                    SketchCanvasDraw.previewGeometry(entity.curve, color: previewInk, stroke: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]),
+                                                     in: plane, style: style, context: context)
                 }
             }
             if let move, let preview = movePreview { drawMovePreview(preview, current: move.previewIsCurrent, in: plane, context: context) }
-            if let paste, let anchor = paste.placement ?? interaction.pastePointer.map(plane.world) {
-                drawPastePlacement(paste, at: anchor, in: plane, context: context)
+            if let paste, let anchor = paste.placement {
+                SketchCanvasDraw.pastePlacement(paste, at: anchor, in: plane, style: style, context: context)
             }
             @MainActor func drawHandle(_ ref: SketchRef, _ point: Point2, emphasized: Bool) {
                 let loc = plane.screen(point)
@@ -2342,11 +2357,8 @@ struct SketchCanvas: View {
                         : proposedChanges.contains(id) ? style.linear
                         : emphasized ? (marqueeHits.contains(id) ? marqueeInk ?? style.linear : style.linear)
                         : linked.contains(id) ? style.linear.opacity(0.75) : style.ink
-                    drawStandalonePoint(loc, color: ink, emphasized: emphasized || invalid, in: context)
+                    SketchCanvasDraw.standalonePoint(loc, color: ink, emphasized: emphasized || invalid, style: style, in: context)
                     return
-                }
-                if drawingToolActive, hoveredHandle == ref {
-                    context.stroke(Path(ellipseIn: CGRect(x: loc.x - 7, y: loc.y - 7, width: 14, height: 14)), with: .color(style.linear), lineWidth: 1.5)
                 }
                 let r = emphasized ? 4.0 : 2.7, marker = CGRect(x: loc.x - r, y: loc.y - r, width: 2 * r, height: 2 * r)
                 context.fill(ref.role.isSplineControl ? Path(marker) : Path(ellipseIn: marker),
@@ -2354,22 +2366,19 @@ struct SketchCanvas: View {
             }
             let markers = previewDraft.map {
                 SketchCanvasCache.handles(in: $0.entities, draft: session.draft, tool: tools.tool, selection: tools.selection,
-                                          activeConstraint: activeConstraint, hover: interaction.hover, highlighted: tools.highlightedReference)
+                                          activeConstraint: activeConstraint, hoveredSpline: interaction.hoveredSpline, highlighted: tools.highlightedReference)
             } ?? handles
             for (ref, point) in markers where !emphasized.contains(ref) { drawHandle(ref, point, emphasized: false) }
             for (ref, point) in markers where emphasized.contains(ref) { drawHandle(ref, point, emphasized: true) }
             if let closingEdge {
                 let start = plane.screen(closingEdge.start), end = plane.screen(closingEdge.end)
-                let line = Path { path in path.move(to: start); path.addLine(to: end) }
-                context.stroke(line, with: .color(closingInk), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]))
+                context.stroke(Path { $0.move(to: start); $0.addLine(to: end) },
+                               with: .color(closingInk), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]))
                 let radius = min(6, max(2, hypot(end.x - start.x, end.y - start.y) / 4))
                 for point in [start, end] {
-                    let ring = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius))
-                    context.stroke(ring, with: .color(closingInk), lineWidth: 1.6)
+                    context.stroke(Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius)),
+                                   with: .color(closingInk), lineWidth: 1.6)
                 }
-            }
-            if let inference = interaction.inference, let target = inference.target {
-                drawSnapMarker(target, at: inference.point, in: plane, context: context)
             }
             for mark in marks {
                 let active = mark.annotationID == annotationFocus || mark.annotationID == activeConstraint.map(SketchAnnotationID.constraint)
@@ -2387,17 +2396,6 @@ struct SketchCanvas: View {
                     $0.addLine(to: plane.screen(join.anchor + (40 / plane.scale) * join.direction))
                 }
                 context.stroke(directionMark, with: .color(style.linear), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
-            }
-            let guidePoints = primitivePreviewGuides
-            if tools.tool == .point, let point = interaction.guidePoint, hoveredHandle?.role != .point {
-                drawStandalonePoint(plane.screen(point), color: style.count, emphasized: false, in: context)
-            }
-            if !guidePoints.isEmpty {
-                context.stroke(guidePath(guidePoints, in: plane), with: .color(style.count), style: StrokeStyle(lineWidth: 1, dash: [4]))
-                for point in guidePoints {
-                    let p = plane.screen(point)
-                    context.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(style.count))
-                }
             }
         }
         .contentShape(Rectangle()).background(style.paper)
@@ -2451,7 +2449,12 @@ struct SketchCanvas: View {
         .accessibilityLabel("Sketch drawing area")
     }
 
-    private func updateHover(_ next: SketchRef?) { if interaction.hover != next { interaction.hover = next } }
+    private func updateHover(_ next: SketchRef?) {
+        if interaction.hover != next { interaction.hover = next }
+        let spline: CADID? = if tools.tool == .select, let id = next?.entityId,
+            session.draft.entities.contains(where: { $0.id == id && $0.curve.kind == .spline }) { id } else { nil }
+        if interaction.hoveredSpline != spline { interaction.hoveredSpline = spline }
+    }
 
     private var optionHeld: Bool {
         ((NSApp.currentEvent?.modifierFlags ?? []).union(NSEvent.modifierFlags)).contains(.option)
@@ -2463,43 +2466,16 @@ struct SketchCanvas: View {
         let projected = tools.constrainedSplineHandle(world, in: session.draft)
         let inference = projected.map { SketchDrawingInference(point: $0) }
             ?? primitiveDrawingSnap(at: location, plane: plane, bypassing: bypassing)
-        if interaction.drawingPointer != location { interaction.drawingPointer = location }
+        interaction.drawingPointer = location
         if interaction.snapBypassed != bypassing { interaction.snapBypassed = bypassing }
         if interaction.inference != inference { interaction.inference = inference }
         let nextHover: SketchRef? = if case .point(let ref)? = inference.target { ref } else { nil }
         updateHover(nextHover)
         let guide: Point2? = tools.tool == .point || !tools.guides.isEmpty || tools.primitivePress?.didDrag == true ? inference.point : nil
-        if tools.canEnterPrimitiveSize, !isSketchControl(at: location) { primitiveAim = inference.point }
-        if interaction.guidePoint != guide { interaction.guidePoint = guide }
-    }
-
-    private func drawSnapMarker(_ target: SketchDrawingTarget, at point: Point2, in plane: Paper, context: GraphicsContext) {
-        let p = plane.screen(point)
-        let marker: Path
-        switch target {
-        case .point: return
-        case .midpoint:
-            marker = Path {
-                $0.move(to: CGPoint(x: p.x, y: p.y - 7)); $0.addLine(to: CGPoint(x: p.x + 7, y: p.y + 5))
-                $0.addLine(to: CGPoint(x: p.x - 7, y: p.y + 5)); $0.closeSubpath()
-            }
-            context.fill(marker, with: .color(style.paper))
-        case .intersection:
-            marker = Path {
-                $0.move(to: CGPoint(x: p.x - 6, y: p.y - 6)); $0.addLine(to: CGPoint(x: p.x + 6, y: p.y + 6))
-                $0.move(to: CGPoint(x: p.x - 6, y: p.y + 6)); $0.addLine(to: CGPoint(x: p.x + 6, y: p.y - 6))
-            }
-        case .tangent:
-            marker = Path(ellipseIn: CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12))
-        case .alignment:
-            guard let start = tools.drawingPreviewGuides(in: session.draft).first else { return }
-            marker = Path { $0.addLines([plane.screen(start), p]) }
-            context.stroke(marker, with: .color(style.linear), style: StrokeStyle(lineWidth: 1.5, dash: [2, 5]))
-            return
-        case .grid:
-            marker = Path(CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8))
+        if tools.canEnterPrimitiveSize, !isSketchControl(at: location), interaction.primitiveAim != inference.point {
+            interaction.primitiveAim = inference.point
         }
-        context.stroke(marker, with: .color(style.linear), lineWidth: 1.5)
+        if interaction.guidePoint != guide { interaction.guidePoint = guide }
     }
 
     private func drawGridSteps(_ grid: SketchRectangularPattern, in draft: SketchDraft, plane: Paper, context: GraphicsContext) {
@@ -2510,12 +2486,11 @@ struct SketchCanvas: View {
             let length = simd_length(delta)
             guard length * plane.scale > 18 else { return }
             let axis = delta / length, normal = Point2(-axis.y, axis.x)
-            let tip = origin + delta / 2, base = tip - axis * (6 / plane.scale)
-            let wing = normal * (4 / plane.scale)
-            let shaft = Path { $0.addLines([plane.screen(origin), plane.screen(origin + delta)]) }
-            let head = Path { $0.addLines([plane.screen(base + wing), plane.screen(tip), plane.screen(base - wing)]) }
-            context.stroke(shaft, with: .color(color), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
-            context.stroke(head, with: .color(color), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            let tip = origin + delta / 2, base = tip - axis * (6 / plane.scale), wing = normal * (4 / plane.scale)
+            context.stroke(Path { $0.addLines([plane.screen(origin), plane.screen(origin + delta)]) },
+                           with: .color(color), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+            context.stroke(Path { $0.addLines([plane.screen(base + wing), plane.screen(tip), plane.screen(base - wing)]) },
+                           with: .color(color), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
         }
         if grid.columns > 1 { arrow(grid.offset(row: 0, column: 1)) }
         if grid.rows > 1 { arrow(grid.offset(row: 1, column: 0)) }
@@ -2529,140 +2504,24 @@ struct SketchCanvas: View {
                 let orbit: Curve = abs(pattern.sweep) == 2 * .pi ? .circle(center: pattern.center, radius: radius)
                     : .arc(center: pattern.center, radius: radius, startAngle: atan2(direction.y, direction.x), sweep: pattern.sweep)
                 context.stroke(plane.path(for: orbit), with: .color(color), style: StrokeStyle(lineWidth: 1, dash: [3, 5]))
-                let radiusLine = Path { $0.move(to: point); $0.addLine(to: plane.screen(first)) }
-                context.stroke(radiusLine, with: .color(color), style: StrokeStyle(lineWidth: 1, dash: [3, 5]))
+                context.stroke(Path { $0.move(to: point); $0.addLine(to: plane.screen(first)) },
+                               with: .color(color), style: StrokeStyle(lineWidth: 1, dash: [3, 5]))
             }
         }
-        drawPatternCenter(point, color: color, in: context)
-    }
-
-    private func drawPatternCenter(_ center: CGPoint, color: Color, in context: GraphicsContext) {
-        let mark = Path {
-            $0.move(to: CGPoint(x: center.x - 8, y: center.y)); $0.addLine(to: CGPoint(x: center.x + 8, y: center.y))
-            $0.move(to: CGPoint(x: center.x, y: center.y - 8)); $0.addLine(to: CGPoint(x: center.x, y: center.y + 8))
-        }
-        context.stroke(mark, with: .color(color), lineWidth: 1.5)
-    }
-
-    private func drawStandalonePoint(_ center: CGPoint, color: Color, emphasized: Bool, in context: GraphicsContext) {
-        let radius: CGFloat = emphasized ? 6 : 4.5
-        let marker = Path { path in
-            path.move(to: CGPoint(x: center.x, y: center.y - radius))
-            path.addLine(to: CGPoint(x: center.x + radius, y: center.y))
-            path.addLine(to: CGPoint(x: center.x, y: center.y + radius))
-            path.addLine(to: CGPoint(x: center.x - radius, y: center.y))
-            path.closeSubpath()
-        }
-        context.fill(marker, with: .color(emphasized ? color : style.paper))
-        context.stroke(marker, with: .color(color), lineWidth: emphasized ? 1.6 : 1.3)
-    }
-
-    private func drawPreviewGeometry(_ curve: Curve, color: Color, stroke: StrokeStyle, in plane: Paper, context: GraphicsContext) {
-        if case .point(let position) = curve {
-            drawStandalonePoint(plane.screen(position), color: color, emphasized: false, in: context)
-        } else {
-            context.stroke(plane.path(for: curve), with: .color(color), style: stroke)
-        }
+        SketchCanvasDraw.patternCenter(point, color: color, in: context)
     }
 
     private func drawMovePreview(_ preview: SketchGeometryPreview, current: Bool, in plane: Paper, context: GraphicsContext) {
         for entity in session.draft.entities where preview.source.contains(entity.id) {
-            drawPreviewGeometry(entity.curve, color: style.secondary.opacity(0.65),
-                                stroke: StrokeStyle(lineWidth: 1.6, dash: entity.construction ? [5, 4] : []), in: plane, context: context)
+            SketchCanvasDraw.previewGeometry(entity.curve, color: style.secondary.opacity(0.65),
+                                             stroke: StrokeStyle(lineWidth: 1.6, dash: entity.construction ? [5, 4] : []),
+                                             in: plane, style: style, context: context)
         }
         for entity in preview.session.draft.entities where preview.source.contains(entity.id) {
-            drawPreviewGeometry(entity.curve, color: style.linear.opacity(current ? 1 : 0.65),
-                                stroke: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]), in: plane, context: context)
+            SketchCanvasDraw.previewGeometry(entity.curve, color: style.linear.opacity(current ? 1 : 0.65),
+                                             stroke: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]),
+                                             in: plane, style: style, context: context)
         }
-    }
-
-    private func drawPastePlacement(_ paste: SketchPasteDraft, at anchor: Point2, in plane: Paper, context: GraphicsContext) {
-        if paste.preview == nil {
-            let geometry = paste.payload.geometry, offset = anchor - geometry.anchor
-            for entity in geometry.entities {
-                drawPreviewGeometry(entity.curve.translated(by: offset), color: style.linear.opacity(0.75),
-                                    stroke: StrokeStyle(lineWidth: 1.6, dash: [5, 4]), in: plane, context: context)
-            }
-        }
-        let s = plane.screen(anchor)
-        let mark = Path {
-            $0.addEllipse(in: CGRect(x: s.x - 4, y: s.y - 4, width: 8, height: 8))
-            $0.move(to: CGPoint(x: s.x - 8, y: s.y)); $0.addLine(to: CGPoint(x: s.x + 8, y: s.y))
-            $0.move(to: CGPoint(x: s.x, y: s.y - 8)); $0.addLine(to: CGPoint(x: s.x, y: s.y + 8))
-        }
-        context.stroke(mark, with: .color(paste.preview == nil ? style.linear : style.valid), lineWidth: 1.5)
-    }
-
-    private var primitivePreviewGuides: [Point2] {
-        if let press = tools.primitivePress, press.didDrag, tools.guides.isEmpty, tools.tool != .line {
-            return [press.anchor.target?.attachment?.position(in: session.draft) ?? press.anchor.point]
-        }
-        return tools.drawingPreviewGuides(in: session.draft)
-    }
-
-    private func guidePath(_ guidePoints: [Point2], in plane: Paper) -> Path {
-        var points = guidePoints
-        if tools.tool == .spline, points.count == 4 {
-            return plane.path(for: .spline(start: points[0], control1: points[1], control2: points[2], end: points[3]))
-        }
-        guard let anchor = points.first else { return Path() }
-        let size = if tools.canEnterPrimitiveSize, tools.hasPrimitiveSizeInput {
-            try? tools.primitiveSize(unit: document.unit, parameters: document.parameterValues)
-        } else { nil as SketchTools.PrimitiveSize? }
-        let guidePoint = interaction.guidePoint
-        switch tools.tool {
-        case .rectangle:
-            if let size, let height = size.height {
-                let opposite = SketchTools.rectangleOpposite(from: anchor, toward: primitiveAim, width: size.width.value, height: height.value)
-                return rectangleGuide(anchor, opposite, in: plane)
-            }
-            if let guidePoint { return rectangleGuide(anchor, guidePoint, in: plane) }
-        case .circle:
-            if let radius = size.map({ $0.width.value / 2 }) ?? guidePoint.map({ simd_distance(anchor, $0) }) {
-                return plane.path(for: .circle(center: anchor, radius: radius))
-            }
-        case .slot:
-            if points.count == 2 {
-                let second = points[1], delta = second - anchor, distance = simd_length(delta)
-                if distance > 0, let radius = size.map({ $0.width.value / 2 })
-                    ?? guidePoint.map({ SketchTools.slotRadius(at: $0, first: anchor, second: second) }) {
-                    let end = size?.height.map { anchor + $0.value * delta / distance } ?? second
-                    return slotGuide(anchor, end, radius: radius, in: plane)
-                }
-            } else if let guidePoint { points.append(guidePoint) }
-        default: break
-        }
-        guard let guidePoint else {
-            return Path { $0.addLines(points.map(plane.screen)) }
-        }
-        switch tools.tool {
-        case .point: return Path()
-        case .select, .trim, .extend, .translate, .deform: points = [anchor, guidePoint]
-        case .line: if !tools.placingCurveSpan { points = [anchor, guidePoint] }
-        case .rectangle, .circle, .slot: break
-        case .arc:
-            if tools.usesTangentArcJoin {
-                return tools.tangentArcPreview(to: guidePoint, in: session.draft).map(plane.path) ?? Path()
-            }
-            if points.count == 2, let arc = try? Curve.through(anchor, points[1], guidePoint),
-               arc.isValid(in: session.draft.coordinateSpace) { return plane.path(for: arc) }
-            points.append(guidePoint)
-        case .spline:
-            if points.count == 3 { return plane.path(for: .spline(start: anchor, control1: points[1], control2: points[2], end: guidePoint)) }
-            points.append(guidePoint)
-        }
-        return Path { $0.addLines(points.map(plane.screen)) }
-    }
-
-    private func rectangleGuide(_ first: Point2, _ opposite: Point2, in plane: Paper) -> Path {
-        Path(plane.screenRect(.init(minimum: first, maximum: opposite)))
-    }
-
-    private func slotGuide(_ first: Point2, _ second: Point2, radius: Double, in plane: Paper) -> Path {
-        let points = [first, second].map(plane.screen)
-        guard radius > 0 else { return Path { $0.addLines(points) } }
-        return Path { $0.addLines(points) }
-            .strokedPath(StrokeStyle(lineWidth: 2 * radius * plane.scale, lineCap: .round))
     }
 
     private var supportLabel: String {
@@ -2679,24 +2538,21 @@ struct SketchCanvas: View {
         return "\(support) · Offset \(document.unit.formatEditableLength(session.planeOffset.value))"
     }
 
-    private var authoredSketchEntities: [SketchEntity] {
-        let linked = session.linkedEntities
-        return session.draft.entities.filter { !linked.contains($0.id) }
-    }
+    private var authoredSketchEntities: [SketchEntity] { cache.authoredEntities(for: session) }
 
     private func drawingSnap(at location: CGPoint, plane: Paper) -> Paper.SnapHit? {
-        let editable = authoredSketchEntities
-        let editableHandles = SketchCanvasCache.handles(in: editable, draft: session.draft, tool: tools.tool, selection: tools.selection,
-                                                        activeConstraint: activeConstraint, hover: interaction.hover, highlighted: tools.highlightedReference)
-        return plane.drawingSnap(at: location, handles: editableHandles, entities: editable, preferExistingPoint: tools.tool == .point)
+        let cached = cache.authoredHandles(for: session, tool: tools.tool, selection: tools.selection,
+                                           activeConstraint: activeConstraint, hoveredSpline: interaction.hoveredSpline,
+                                           highlighted: tools.highlightedReference)
+        return plane.drawingSnap(at: location, handles: cached.handles, entities: cached.entities, preferExistingPoint: tools.tool == .point)
     }
 
     private func primitiveDrawingSnap(at location: CGPoint, plane: Paper, bypassing: Bool) -> SketchDrawingInference {
         if bypassing { return .init(point: plane.world(location)) }
-        let editable = authoredSketchEntities
-        let handles = SketchCanvasCache.handles(in: editable, draft: session.draft, tool: tools.tool, selection: tools.selection,
-                                                activeConstraint: activeConstraint, hover: interaction.hover, highlighted: tools.highlightedReference)
-        return plane.inferDrawingSnap(at: location, handles: handles, entities: editable,
+        let cached = cache.authoredHandles(for: session, tool: tools.tool, selection: tools.selection,
+                                           activeConstraint: activeConstraint, hoveredSpline: interaction.hoveredSpline,
+                                           highlighted: tools.highlightedReference)
+        return plane.inferDrawingSnap(at: location, handles: cached.handles, entities: cached.entities,
                                       lineStart: tools.tool == .line ? tools.drawingPreviewGuides(in: session.draft).first : nil,
                                       gridStep: tools.snapsToGrid ? plane.gridInterval : nil)
     }
@@ -2860,7 +2716,7 @@ struct SketchCanvas: View {
         } else {
             tools.placePrimitivePoint(point, fromDrag: didDrag ? press.anchor : nil, in: document)
         }
-        if tools.canEnterPrimitiveSize { primitiveAim = point.point }
+        if tools.canEnterPrimitiveSize { interaction.primitiveAim = point.point }
         updateDrawingInference(at: location, plane: plane, bypassing: bypassingSnaps)
         return true
     }
@@ -2942,17 +2798,8 @@ struct SketchCanvas: View {
         return try preview.get()
     }
 
-    private func trimPrompt(_ trim: SketchTrim?) -> String? {
-        guard let trim else { return nil }
-        return trim.releasedConstraints.isEmpty ? retainedTrimMessage(trim) : "Click to review the affected constraints."
-    }
-
     private func retainedTrimMessage(_ trim: SketchTrim) -> String? {
-        switch trim.retainedPointOnCurveCount {
-        case 0: nil
-        case 1: "Keeps the Point on Curve constraint on the retained span."
-        case let count: "Keeps \(count) Point on Curve constraints on their retained spans."
-        }
+        SketchCanvasDraw.retainedTrimMessage(trim)
     }
 
     private var selectedExtendEndpoint: SketchRef? {
@@ -3021,6 +2868,297 @@ struct SketchCanvas: View {
             $0.move(to: CGPoint(x: origin.x, y: 0)); $0.addLine(to: CGPoint(x: origin.x, y: plane.size.height))
         }
         context.stroke(axes, with: .color(style.ink.opacity(style.theme == .highContrast ? 0.65 : 0.32)), lineWidth: 1)
+    }
+}
+
+@MainActor
+private enum SketchCanvasDraw {
+    static func retainedTrimMessage(_ trim: SketchTrim) -> String? {
+        switch trim.retainedPointOnCurveCount {
+        case 0: nil
+        case 1: "Keeps the Point on Curve constraint on the retained span."
+        case let count: "Keeps \(count) Point on Curve constraints on their retained spans."
+        }
+    }
+
+    static func splineArms(start: Point2, c1: Point2, c2: Point2, end: Point2, in plane: Paper, style: WorkspaceStyle, context: GraphicsContext) {
+        let controls = Path { $0.move(to: plane.screen(start)); $0.addLine(to: plane.screen(c1)); $0.move(to: plane.screen(end)); $0.addLine(to: plane.screen(c2)) }
+        context.stroke(controls, with: .color(style.linear.opacity(0.65)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+    }
+
+    static func patternCenter(_ center: CGPoint, color: Color, in context: GraphicsContext) {
+        let mark = Path {
+            $0.move(to: CGPoint(x: center.x - 8, y: center.y)); $0.addLine(to: CGPoint(x: center.x + 8, y: center.y))
+            $0.move(to: CGPoint(x: center.x, y: center.y - 8)); $0.addLine(to: CGPoint(x: center.x, y: center.y + 8))
+        }
+        context.stroke(mark, with: .color(color), lineWidth: 1.5)
+    }
+
+    static func standalonePoint(_ center: CGPoint, color: Color, emphasized: Bool, style: WorkspaceStyle, in context: GraphicsContext) {
+        let r: CGFloat = emphasized ? 6 : 4.5
+        let marker = Path {
+            $0.addLines([CGPoint(x: center.x, y: center.y - r), CGPoint(x: center.x + r, y: center.y),
+                         CGPoint(x: center.x, y: center.y + r), CGPoint(x: center.x - r, y: center.y)])
+            $0.closeSubpath()
+        }
+        context.fill(marker, with: .color(emphasized ? color : style.paper))
+        context.stroke(marker, with: .color(color), lineWidth: emphasized ? 1.6 : 1.3)
+    }
+
+    static func previewGeometry(_ curve: Curve, color: Color, stroke: StrokeStyle, in plane: Paper, style: WorkspaceStyle, context: GraphicsContext) {
+        if case .point(let position) = curve { standalonePoint(plane.screen(position), color: color, emphasized: false, style: style, in: context) }
+        else { context.stroke(plane.path(for: curve), with: .color(color), style: stroke) }
+    }
+
+    static func pastePlacement(_ paste: SketchPasteDraft, at anchor: Point2, in plane: Paper, style: WorkspaceStyle, context: GraphicsContext) {
+        if paste.preview == nil {
+            let geometry = paste.payload.geometry, offset = anchor - geometry.anchor
+            for entity in geometry.entities {
+                previewGeometry(entity.curve.translated(by: offset), color: style.linear.opacity(0.75),
+                                stroke: StrokeStyle(lineWidth: 1.6, dash: [5, 4]), in: plane, style: style, context: context)
+            }
+        }
+        let s = plane.screen(anchor)
+        let mark = Path {
+            $0.addEllipse(in: CGRect(x: s.x - 4, y: s.y - 4, width: 8, height: 8))
+            $0.move(to: CGPoint(x: s.x - 8, y: s.y)); $0.addLine(to: CGPoint(x: s.x + 8, y: s.y))
+            $0.move(to: CGPoint(x: s.x, y: s.y - 8)); $0.addLine(to: CGPoint(x: s.x, y: s.y + 8))
+        }
+        context.stroke(mark, with: .color(paste.preview == nil ? style.linear : style.valid), lineWidth: 1.5)
+    }
+}
+
+private struct SketchHoverOverlay: View {
+    let interaction: SketchHoverState
+    let document: SceneDocument
+    let tools: SketchTools
+    let session: SketchSession
+    let plane: Paper
+    let handles: [(SketchRef, Point2)]
+    let style: WorkspaceStyle
+
+    var body: some View {
+        let hover = interaction.hover
+        let hoveredHandle = hover?.role == .entity ? nil : hover
+        let trim = tools.pendingTrim == nil ? interaction.trim.flatMap { $0.draft == session.draft ? $0.span : nil } : nil
+        let extensionPreview = tools.pendingExtend == nil ? interaction.extend.flatMap { $0.draft == session.draft ? try? $0.preview.get() : nil } : nil
+        let directEdit = interaction.directDrag?.edit
+        let patternPointer = interaction.patternCenterPointer
+        let pastePointer = interaction.pastePointer
+        let inference = interaction.inference
+        let guidePoint = interaction.guidePoint
+        let primitiveAim = interaction.primitiveAim
+        let guidePoints: [Point2] = if let press = tools.primitivePress, press.didDrag, tools.guides.isEmpty, tools.tool != .line {
+            [press.anchor.target?.attachment?.position(in: session.draft) ?? press.anchor.point]
+        } else { tools.drawingPreviewGuides(in: session.draft) }
+        Canvas { context, _ in
+            if let center = patternPointer { SketchCanvasDraw.patternCenter(plane.screen(center), color: style.count, in: context) }
+            if let directEdit {
+                for entity in session.draft.entities where directEdit.entityIDs.contains(entity.id) {
+                    SketchCanvasDraw.previewGeometry(entity.curve, color: style.secondary.opacity(0.7),
+                                                     stroke: StrokeStyle(lineWidth: 1.5, dash: [4, 5]), in: plane, style: style, context: context)
+                }
+                for entity in directEdit.draft.entities where directEdit.entityIDs.contains(entity.id) {
+                    SketchCanvasDraw.previewGeometry(entity.curve, color: style.linear,
+                                                     stroke: StrokeStyle(lineWidth: 2.4, dash: entity.construction ? [5, 4] : []),
+                                                     in: plane, style: style, context: context)
+                }
+            }
+            let extendBoundary = extensionPreview?.boundaryCurve?.entityId ?? extensionPreview?.boundaryEndpoint?.entityId
+            if let id = hover?.role == .entity ? hover?.entityId : nil,
+               let entity = session.draft.entities.first(where: { $0.id == id }) {
+                let isProjected = session.projectedEntities.contains(entity.id)
+                context.stroke(plane.path(for: entity.curve), with: .color(style.linear),
+                               style: StrokeStyle(lineWidth: 2.4, dash: isProjected ? [7, 3] : entity.construction ? [5, 4] : []))
+                if tools.tool == .select, case .spline(let s, let c1, let c2, let e) = entity.curve {
+                    SketchCanvasDraw.splineArms(start: s, c1: c1, c2: c2, end: e, in: plane, style: style, context: context)
+                }
+            }
+            if let extendBoundary, let entity = session.draft.entities.first(where: { $0.id == extendBoundary }) {
+                context.stroke(plane.path(for: entity.curve), with: .color(style.linear),
+                               style: StrokeStyle(lineWidth: 2.4, dash: entity.construction ? [5, 4] : []))
+            }
+            if let trim { context.stroke(plane.path(for: trim.removed), with: .color(style.invalid), style: StrokeStyle(lineWidth: 3, lineCap: .round)) }
+            if let extensionPreview {
+                context.stroke(plane.path(for: extensionPreview.added), with: .color(style.linear),
+                               style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [6, 4]))
+            }
+            if let paste = document.sketchPaste, paste.placement == nil, let pointer = pastePointer {
+                SketchCanvasDraw.pastePlacement(paste, at: plane.world(pointer), in: plane, style: style, context: context)
+            }
+            if let hoveredHandle, let point = handles.first(where: { $0.0 == hoveredHandle })?.1 {
+                let loc = plane.screen(point)
+                if hoveredHandle.role == .point {
+                    SketchCanvasDraw.standalonePoint(loc, color: style.linear, emphasized: true, style: style, in: context)
+                } else {
+                    if tools.tool != .select {
+                        context.stroke(Path(ellipseIn: CGRect(x: loc.x - 7, y: loc.y - 7, width: 14, height: 14)),
+                                       with: .color(style.linear), lineWidth: 1.5)
+                    }
+                    let marker = CGRect(x: loc.x - 4, y: loc.y - 4, width: 8, height: 8)
+                    context.fill(hoveredHandle.role.isSplineControl ? Path(marker) : Path(ellipseIn: marker), with: .color(style.linear))
+                }
+            }
+            if let inference, let target = inference.target {
+                drawSnapMarker(target, at: inference.point, context: context)
+            }
+            if tools.tool == .point, let point = guidePoint, hoveredHandle?.role != .point {
+                SketchCanvasDraw.standalonePoint(plane.screen(point), color: style.count, emphasized: false, style: style, in: context)
+            }
+            if !guidePoints.isEmpty {
+                context.stroke(guidePath(guidePoints, guidePoint: guidePoint, primitiveAim: primitiveAim),
+                               with: .color(style.count), style: StrokeStyle(lineWidth: 1, dash: [4]))
+                for point in guidePoints {
+                    let p = plane.screen(point)
+                    context.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(style.count))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func drawSnapMarker(_ target: SketchDrawingTarget, at point: Point2, context: GraphicsContext) {
+        let p = plane.screen(point)
+        let marker: Path
+        switch target {
+        case .point: return
+        case .midpoint:
+            marker = Path {
+                $0.addLines([CGPoint(x: p.x, y: p.y - 7), CGPoint(x: p.x + 7, y: p.y + 5), CGPoint(x: p.x - 7, y: p.y + 5)])
+                $0.closeSubpath()
+            }
+            context.fill(marker, with: .color(style.paper))
+        case .intersection:
+            marker = Path {
+                $0.move(to: CGPoint(x: p.x - 6, y: p.y - 6)); $0.addLine(to: CGPoint(x: p.x + 6, y: p.y + 6))
+                $0.move(to: CGPoint(x: p.x - 6, y: p.y + 6)); $0.addLine(to: CGPoint(x: p.x + 6, y: p.y - 6))
+            }
+        case .tangent: marker = Path(ellipseIn: CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12))
+        case .alignment:
+            guard let start = tools.drawingPreviewGuides(in: session.draft).first else { return }
+            context.stroke(Path { $0.addLines([plane.screen(start), p]) },
+                           with: .color(style.linear), style: StrokeStyle(lineWidth: 1.5, dash: [2, 5]))
+            return
+        case .grid: marker = Path(CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8))
+        }
+        context.stroke(marker, with: .color(style.linear), lineWidth: 1.5)
+    }
+
+    private func guidePath(_ guidePoints: [Point2], guidePoint: Point2?, primitiveAim: Point2?) -> Path {
+        var points = guidePoints
+        if tools.tool == .spline, points.count == 4 {
+            return plane.path(for: .spline(start: points[0], control1: points[1], control2: points[2], end: points[3]))
+        }
+        guard let anchor = points.first else { return Path() }
+        let size = if tools.canEnterPrimitiveSize, tools.hasPrimitiveSizeInput {
+            try? tools.primitiveSize(unit: document.unit, parameters: document.parameterValues)
+        } else { nil as SketchTools.PrimitiveSize? }
+        switch tools.tool {
+        case .rectangle:
+            if let size, let height = size.height {
+                return Path(plane.screenRect(.init(minimum: anchor, maximum: SketchTools.rectangleOpposite(from: anchor, toward: primitiveAim, width: size.width.value, height: height.value))))
+            }
+            if let guidePoint { return Path(plane.screenRect(.init(minimum: anchor, maximum: guidePoint))) }
+        case .circle:
+            if let radius = size.map({ $0.width.value / 2 }) ?? guidePoint.map({ simd_distance(anchor, $0) }) {
+                return plane.path(for: .circle(center: anchor, radius: radius))
+            }
+        case .slot:
+            if points.count == 2 {
+                let second = points[1], delta = second - anchor, distance = simd_length(delta)
+                if distance > 0, let radius = size.map({ $0.width.value / 2 })
+                    ?? guidePoint.map({ SketchTools.slotRadius(at: $0, first: anchor, second: second) }) {
+                    let end = size?.height.map { anchor + $0.value * delta / distance } ?? second
+                    let line = Path { $0.addLines([anchor, end].map(plane.screen)) }
+                    return radius > 0 ? line.strokedPath(StrokeStyle(lineWidth: 2 * radius * plane.scale, lineCap: .round)) : line
+                }
+            } else if let guidePoint { points.append(guidePoint) }
+        default: break
+        }
+        guard let guidePoint else { return Path { $0.addLines(points.map(plane.screen)) } }
+        switch tools.tool {
+        case .point: return Path()
+        case .select, .trim, .extend, .translate, .deform: points = [anchor, guidePoint]
+        case .line: if !tools.placingCurveSpan { points = [anchor, guidePoint] }
+        case .rectangle, .circle, .slot: break
+        case .arc:
+            if tools.usesTangentArcJoin { return tools.tangentArcPreview(to: guidePoint, in: session.draft).map(plane.path) ?? Path() }
+            if points.count == 2, let arc = try? Curve.through(anchor, points[1], guidePoint),
+               arc.isValid(in: session.draft.coordinateSpace) { return plane.path(for: arc) }
+            points.append(guidePoint)
+        case .spline:
+            if points.count == 3 { return plane.path(for: .spline(start: anchor, control1: points[1], control2: points[2], end: guidePoint)) }
+            points.append(guidePoint)
+        }
+        return Path { $0.addLines(points.map(plane.screen)) }
+    }
+}
+
+private struct SketchDirectTransformStatusView: View {
+    let interaction: SketchHoverState
+    let document: SceneDocument
+    let tools: SketchTools
+    let style: WorkspaceStyle
+
+    var body: some View {
+        if document.isWorking {
+            ProgressView("Checking Sketch…").controlSize(.small)
+        } else if let error = interaction.directDrag?.diagnostic ?? document.error {
+            Text(error).foregroundStyle(style.invalid)
+        } else if let drag = interaction.directDrag, drag.edit != nil {
+            Text("Proposed shape · original dashed").foregroundStyle(style.linear)
+            if let target = drag.edit?.draft.point(drag.gesture.anchor) {
+                Text(target.formattedCoordinates(in: document.unit)).monospacedDigit().foregroundStyle(style.secondary)
+            }
+        } else {
+            Text(tools.tool.prompts[0]).foregroundStyle(style.ink)
+        }
+    }
+}
+
+private struct SketchSnapStatusView: View {
+    let interaction: SketchHoverState
+    let tools: SketchTools
+    let session: SketchSession
+    let style: WorkspaceStyle
+
+    var body: some View {
+        if interaction.snapBypassed || interaction.directDrag?.snapBypassed == true {
+            Text("Snaps off while holding Option").foregroundStyle(style.secondary)
+        } else if let inference = interaction.inference {
+            if let target = inference.target { Text(snapTitle(target)).foregroundStyle(style.linear) }
+            if inference.skippedDenseCurves {
+                Text("Zoom in for intersections and tangents").foregroundStyle(style.secondary)
+            }
+        }
+    }
+
+    private func snapTitle(_ target: SketchDrawingTarget) -> String {
+        switch target {
+        case .point(let reference):
+            if tools.tool == .line, tools.keepsLineSnapConstraints,
+               reference.entityId.map(session.projectedEntities.contains) != true { return "Point · will add coincidence" }
+            return reference.role == .center ? "Center" : "Point"
+        case .midpoint: return "Midpoint"
+        case .intersection: return "Intersection"
+        case .tangent: return "Tangent"
+        case .alignment(let axis): return tools.keepsLineSnapConstraints ? "\(axis.title) · will constrain" : axis.title
+        case .grid: return "Grid"
+        }
+    }
+}
+
+private struct SketchToolPromptView: View {
+    let interaction: SketchHoverState
+    let tools: SketchTools
+    let session: SketchSession
+    let style: WorkspaceStyle
+
+    var body: some View {
+        let trim = tools.pendingTrim ?? interaction.trim.flatMap { $0.draft == session.draft ? $0.span : nil }
+        let prompt = trim.flatMap { $0.releasedConstraints.isEmpty ? SketchCanvasDraw.retainedTrimMessage($0) : "Click to review the affected constraints." }
+            ?? tools.tool.prompts[min(tools.guides.count, tools.tool.prompts.count - 1)]
+        Text(prompt).foregroundStyle(style.ink).allowsHitTesting(false)
     }
 }
 
@@ -3877,18 +4015,12 @@ struct SketchInspector: View {
             VStack(alignment: .leading, spacing: 7) {
                 rectangleDirectionPicker("Rectangle", angled: $inputs.rectangleAngled)
                 rectangleAnchorPicker("Rectangle", selection: $inputs.rectanglePlacement)
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                    rectangleAnchorRows("Rectangle", placement: inputs.rectanglePlacement,
-                                        x: .rectangleX, y: .rectangleY)
-                    precisionRow("Width", label: "Rectangle width", input: .width)
-                    precisionRow("Height", label: "Rectangle height", input: .height)
-                    if inputs.rectangleAngled {
-                        rectangleAngleRow("Rectangle", field: .rectangleAngle)
-                    }
+                precisionGrid {
+                    rectangleAnchorRows("Rectangle", placement: inputs.rectanglePlacement, x: .rectangleX, y: .rectangleY)
+                    precisionRows([("Width", "Rectangle width", .width), ("Height", "Rectangle height", .height)])
+                    if inputs.rectangleAngled { rectangleAngleRow("Rectangle", field: .rectangleAngle) }
                 }
-                if inputs.rectangleAngled {
-                    rectangleAnglePreview(placement: inputs.rectanglePlacement, dimensions: Result { try rectangleGeometry() })
-                }
+                if inputs.rectangleAngled { rectangleAnglePreview(placement: inputs.rectanglePlacement, dimensions: Result { try rectangleGeometry() }) }
                 Button("Add Dimensioned Rectangle", action: positionedRectangle).disabled(document.isSolvingSketchDraft)
             }.id(SketchTools.PrecisionInput.dimensionedRectangle).onSubmit(positionedRectangle)
             if document.canBeginSketchRectangleResize {
@@ -3903,57 +4035,73 @@ struct SketchInspector: View {
                 Text("Uses two selected points or the opposite corners of the first dimensioned rectangle.").font(.caption).foregroundStyle(.secondary)
             }
             DisclosureGroup("Positioned Circle") {
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                    precisionRow("Center X", label: "Center X", input: .centerX)
-                    precisionRow("Center Y", label: "Center Y", input: .centerY)
-                    precisionRow("Diameter", label: "Circle diameter", input: .positionedDiameter)
+                precisionGrid {
+                    precisionRows([("Center X", "Center X", .centerX), ("Center Y", "Center Y", .centerY),
+                                   ("Diameter", "Circle diameter", .positionedDiameter)])
                 }
                 Button("Add Positioned Circle", action: positionedCircle)
             }.onSubmit(positionedCircle)
             DisclosureGroup("Dimensioned Slot", isExpanded: $expandedInputs[includes: .dimensionedSlot]) {
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                    GridRow {
-                        Text("Direction")
-                        enumPicker("Slot direction", selection: $inputs.slotDirection).labelsHidden()
-                    }
+                precisionGrid {
+                    GridRow { Text("Direction"); enumPicker("Slot direction", selection: $inputs.slotDirection).labelsHidden() }
                     if inputs.slotDirection == .atAngle {
                         GridRow {
                             Text("Angle from +X")
-                            numericField("Angle (°)", input: .slotAngle)
-                                .accessibilityLabel("Slot angle")
+                            numericField("Angle (°)", input: .slotAngle).accessibilityLabel("Slot angle")
                                 .help("Counterclockwise from sketch +X. Accepts angle expressions.")
                         }
                     }
-                    precisionRow("First center X", label: "Slot first center X", input: .slotX)
-                    precisionRow("First center Y", label: "Slot first center Y", input: .slotY)
-                    precisionRow("Center distance", label: "Slot center distance", input: .slotDistance)
-                    precisionRow("Width", label: "Slot width", input: .slotWidth)
+                    precisionRows([("First center X", "Slot first center X", .slotX), ("First center Y", "Slot first center Y", .slotY),
+                                   ("Center distance", "Slot center distance", .slotDistance), ("Width", "Slot width", .slotWidth)])
                 }
                 Button("Add Dimensioned Slot", action: positionedSlot)
             }.id(SketchTools.PrecisionInput.dimensionedSlot).onSubmit(positionedSlot)
-            keyholeInputs
-            beltInputs
-            arcInputs
-            arcSlotInputs
-            shaftInputs
-            keywayInputs
-            splinedShaftInputs
-            polygonInputs
-            roundedRectangleInputs
-            dogboneInputs
+            keyholeInputs; beltInputs; arcInputs; arcSlotInputs; shaftInputs
+            keywayInputs; splinedShaftInputs; polygonInputs; roundedRectangleInputs; dogboneInputs
+        }
+    }
+
+    private func precisionGrid<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6, content: content)
+    }
+
+    @ViewBuilder
+    private func precisionRows(_ rows: [(String, String, Input)]) -> some View {
+        ForEach(rows.indices, id: \.self) { index in
+            precisionRow(rows[index].0, label: rows[index].1, input: rows[index].2)
+        }
+    }
+
+    private func captionNote(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func sidePicker(_ title: LocalizedStringKey, selection: Binding<SketchDraft.ShaftFlat>) -> some View {
+        Picker(title, selection: selection) {
+            ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+        }
+    }
+
+    private func diagramSummary<D: View>(width: CGFloat = 84, height: CGFloat? = nil, heading: String? = nil,
+                                         rows: [(String, String, String?)], @ViewBuilder diagram: () -> D) -> some View {
+        HStack(spacing: 10) {
+            diagram().frame(width: width, height: height).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                if let heading { Text(heading).fontWeight(.semibold) }
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    if let help = row.2 { LabeledContent(row.0, value: row.1).help(help) }
+                    else { LabeledContent(row.0, value: row.1) }
+                }
+            }.font(.caption).monospacedDigit()
         }
     }
 
     private func precisionPanel<Content: View>(_ panel: SketchTools.PrecisionInput, _ title: LocalizedStringKey,
-                                                 action: @escaping () -> Void,
-                                                 @ViewBuilder content: @escaping () -> Content) -> some View {
+                                               action: @escaping () -> Void,
+                                               @ViewBuilder content: @escaping () -> Content) -> some View {
         let expanded = $expandedInputs[includes: panel]
         return DisclosureGroup(title, isExpanded: expanded) {
-            if expanded.wrappedValue {
-                VStack(alignment: .leading, spacing: 7) {
-                    content()
-                }
-            }
+            if expanded.wrappedValue { VStack(alignment: .leading, spacing: 7, content: content) }
         }.id(panel).onSubmit(action)
     }
 
@@ -3961,19 +4109,14 @@ struct SketchInspector: View {
         precisionPanel(.roundedRectangle, "Rounded Rectangle", action: positionedRoundedRectangle) {
             rectangleDirectionPicker("Rounded rectangle", angled: $inputs.roundedAngled)
             rectangleAnchorPicker("Rounded rectangle", selection: $inputs.roundedPlacement)
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                rectangleAnchorRows("Rounded rectangle", placement: inputs.roundedPlacement,
-                                    x: .roundedX, y: .roundedY)
-                precisionRow("Overall width", label: "Rounded rectangle width", input: .roundedWidth)
-                precisionRow("Overall height", label: "Rounded rectangle height", input: .roundedHeight)
-                precisionRow("Corner radius", label: "Rounded rectangle radius", input: .roundedRadius)
-                if inputs.roundedAngled {
-                    rectangleAngleRow("Rounded rectangle", field: .roundedAngle)
-                }
+            precisionGrid {
+                rectangleAnchorRows("Rounded rectangle", placement: inputs.roundedPlacement, x: .roundedX, y: .roundedY)
+                precisionRows([("Overall width", "Rounded rectangle width", .roundedWidth),
+                               ("Overall height", "Rounded rectangle height", .roundedHeight),
+                               ("Corner radius", "Rounded rectangle radius", .roundedRadius)])
+                if inputs.roundedAngled { rectangleAngleRow("Rounded rectangle", field: .roundedAngle) }
             }
-            if inputs.roundedAngled {
-                rectangleAnglePreview(placement: inputs.roundedPlacement, dimensions: Result { try roundedRectangleGeometry() })
-            }
+            if inputs.roundedAngled { rectangleAnglePreview(placement: inputs.roundedPlacement, dimensions: Result { try roundedRectangleGeometry() }) }
             Button("Add Rounded Rectangle", action: positionedRoundedRectangle).disabled(document.isSolvingSketchDraft)
         }
     }
@@ -3996,16 +4139,14 @@ struct SketchInspector: View {
             .help("Dogbone cuts diagonally at each corner. T-bone X extends left and right, and T-bone Y extends up and down.")
             .onChange(of: inputs.tBoneAxis) { _, _ in if inputIssue?.field == .dogboneCutter { inputIssue = nil } }
             rectangleAnchorPicker("\(name) pocket", selection: $inputs.dogbonePlacement)
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                rectangleAnchorRows("\(name) pocket", placement: inputs.dogbonePlacement,
-                                    x: .dogboneX, y: .dogboneY)
-                precisionRow("Nominal width", label: "\(name) pocket width", input: .dogboneWidth)
-                precisionRow("Nominal height", label: "\(name) pocket height", input: .dogboneHeight)
+            precisionGrid {
+                rectangleAnchorRows("\(name) pocket", placement: inputs.dogbonePlacement, x: .dogboneX, y: .dogboneY)
+                precisionRows([("Nominal width", "\(name) pocket width", .dogboneWidth),
+                               ("Nominal height", "\(name) pocket height", .dogboneHeight)])
                 precisionRow("Cutter diameter", label: "\(name) cutter diameter", input: .dogboneCutter)
                     .help("Sets the radius of each corner relief to half the cutter diameter.")
             }
-            .onChange(of: inputs[.dogboneWidth]) { _, _ in if inputIssue?.field == .dogboneCutter { inputIssue = nil } }
-            .onChange(of: inputs[.dogboneHeight]) { _, _ in if inputIssue?.field == .dogboneCutter { inputIssue = nil } }
+            .onChange(of: [inputs[.dogboneWidth], inputs[.dogboneHeight]]) { _, _ in if inputIssue?.field == .dogboneCutter { inputIssue = nil } }
             dogbonePreview
             Button("Add \(name) Pocket", action: positionedDogbonePocket).disabled(document.isSolvingSketchDraft)
         }
@@ -4014,37 +4155,19 @@ struct SketchInspector: View {
     @ViewBuilder private var dogbonePreview: some View {
         switch Result(catching: { try dogboneGeometry() }) {
         case .success(let pocket):
-            let width = pocket.width.value, height = pocket.height.value, radius = pocket.cutter.value / 2
-            let axis = inputs.tBoneAxis
-            let relief = switch axis {
-            case .horizontal: Point2(radius, 0)
-            case .vertical: Point2(0, radius)
-            case nil: Point2(repeating: radius - radius / sqrt(2.0))
-            }
-            let sides = switch axis {
-            case .horizontal: "left and right"
-            case .vertical: "top and bottom"
-            case nil: "all four sides"
-            }
+            let width = pocket.width.value, height = pocket.height.value, radius = pocket.cutter.value / 2, axis = inputs.tBoneAxis
+            let relief: Point2 = switch axis { case .horizontal: Point2(radius, 0); case .vertical: Point2(0, radius); case nil: Point2(repeating: radius - radius / sqrt(2.0)) }
+            let sides = switch axis { case .horizontal: "left and right"; case .vertical: "top and bottom"; case nil: "all four sides" }
             HStack(spacing: 10) {
                 dogboneDiagram(width: width, height: height, radius: radius, relief: relief, axis: axis, placement: inputs.dogbonePlacement)
                     .frame(width: 88, height: 88).accessibilityHidden(true)
                 Grid(alignment: .trailing, horizontalSpacing: 8, verticalSpacing: 5) {
                     GridRow { Text(document.unit.rawValue); Text("Nominal"); Text("Overall") }.foregroundStyle(.secondary)
-                    GridRow {
-                        Text("X")
-                        Text(Dimensions.format(width, unit: document.unit))
-                        Text(Dimensions.format(width + 2 * relief.x, unit: document.unit)).fontWeight(.medium)
-                    }
-                    GridRow {
-                        Text("Y")
-                        Text(Dimensions.format(height, unit: document.unit))
-                        Text(Dimensions.format(height + 2 * relief.y, unit: document.unit)).fontWeight(.medium)
-                    }
+                    GridRow { Text("X"); Text(Dimensions.format(width, unit: document.unit)); Text(Dimensions.format(width + 2 * relief.x, unit: document.unit)).fontWeight(.medium) }
+                    GridRow { Text("Y"); Text(Dimensions.format(height, unit: document.unit)); Text(Dimensions.format(height + 2 * relief.y, unit: document.unit)).fontWeight(.medium) }
                 }.font(.caption).monospacedDigit()
             }
-            Text("The arcs extend \(document.unit.formatEditableLength(max(relief.x, relief.y))) past the nominal rectangle on \(sides). Finish the sketch and use Extrude → Cut.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            captionNote("The arcs extend \(document.unit.formatEditableLength(max(relief.x, relief.y))) past the nominal rectangle on \(sides). Finish the sketch and use Extrude → Cut.")
         case .failure(let error): previewError(error)
         }
     }
@@ -4055,8 +4178,7 @@ struct SketchInspector: View {
         return Canvas { context, size in
             let scale = (Double(min(size.width, size.height)) - 10) / max(width + 2 * relief.x, height + 2 * relief.y)
             guard scale > 0 else { return }
-            context.translateBy(x: size.width / 2, y: size.height / 2)
-            context.scaleBy(x: 1, y: -1)
+            context.translateBy(x: size.width / 2, y: size.height / 2); context.scaleBy(x: 1, y: -1)
             let w = width * scale / 2, h = height * scale / 2, r = radius * scale
             let box = CGRect(x: -w, y: -h, width: 2 * w, height: 2 * h)
             let x = w - r + relief.x * scale, y = h - r + relief.y * scale
@@ -4069,9 +4191,7 @@ struct SketchInspector: View {
                 case nil: (Double(index) * 2 - 3) * .pi / 4
                 }
                 profile.addRelativeArc(center: center, radius: r, startAngle: .radians(start), delta: .radians(.pi))
-                var arc = Path()
-                arc.addRelativeArc(center: center, radius: r, startAngle: .radians(start), delta: .radians(.pi))
-                arcs.addPath(arc)
+                arcs.addPath(Path { $0.addRelativeArc(center: center, radius: r, startAngle: .radians(start), delta: .radians(.pi)) })
             }
             profile.closeSubpath()
             context.fill(profile, with: .color(ink.opacity(0.2)))
@@ -4085,113 +4205,70 @@ struct SketchInspector: View {
 
     private var shaftInputs: some View {
         precisionPanel(.dimensionedShaft, "Dimensioned D Shaft", action: positionedShaft) {
-            Picker("Profile", selection: $inputs.shaftDouble) {
-                Text("One Flat").tag(false)
-                Text("Two Flats").tag(true)
-            }.pickerStyle(.segmented)
+            Picker("Profile", selection: $inputs.shaftDouble) { Text("One Flat").tag(false); Text("Two Flats").tag(true) }.pickerStyle(.segmented)
             if inputs.shaftDouble {
                 Picker("Flats", selection: Binding(get: { inputs.shaftDirection }, set: { inputs.shaftFlat = $0 })) {
-                    Text("Horizontal").tag(SketchDraft.ShaftFlat.top)
-                    Text("Vertical").tag(SketchDraft.ShaftFlat.right)
+                    Text("Horizontal").tag(SketchDraft.ShaftFlat.top); Text("Vertical").tag(SketchDraft.ShaftFlat.right)
                 }.pickerStyle(.segmented)
-            } else {
-                Picker("Flat on", selection: $inputs.shaftFlat) {
-                    ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { flat in
-                        Text(flat.rawValue.capitalized).tag(flat)
-                    }
-                }
-            }
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                precisionRow("Center X", label: "Shaft center X", input: .shaftX)
-                precisionRow("Center Y", label: "Shaft center Y", input: .shaftY)
-                precisionRow("Diameter", label: "Shaft diameter", input: .shaftDiameter)
-                precisionRow("Center to flat", label: "Distance from shaft center to flat", input: .shaftOffset)
+            } else { sidePicker("Flat on", selection: $inputs.shaftFlat) }
+            precisionGrid {
+                precisionRows([("Center X", "Shaft center X", .shaftX), ("Center Y", "Shaft center Y", .shaftY),
+                               ("Diameter", "Shaft diameter", .shaftDiameter), ("Center to flat", "Distance from shaft center to flat", .shaftOffset)])
             }
             shaftPreview.frame(height: 84)
-            Text(inputs.shaftDouble ? "Both flats sit the same distance from the center." : "Measure from the shaft center perpendicular to the flat.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button(inputs.shaftDouble ? "Add Double-D Shaft" : "Add D Shaft", action: positionedShaft)
-                .disabled(document.isSolvingSketchDraft)
+            captionNote(inputs.shaftDouble ? "Both flats sit the same distance from the center." : "Measure from the shaft center perpendicular to the flat.")
+            Button(inputs.shaftDouble ? "Add Double-D Shaft" : "Add D Shaft", action: positionedShaft).disabled(document.isSolvingSketchDraft)
         }
     }
 
     @ViewBuilder private var shaftPreview: some View {
         if let shaft = try? shaftGeometry() {
             let radius = shaft.diameter.value / 2, offset = shaft.offset.value
-            let span = inputs.shaftDouble ? 2 * offset : radius + offset
-            let chord = 2 * sqrt((radius - offset) * (radius + offset))
-            HStack(spacing: 10) {
+            let span = inputs.shaftDouble ? 2 * offset : radius + offset, chord = 2 * sqrt((radius - offset) * (radius + offset))
+            diagramSummary(rows: [(inputs.shaftDouble ? "Across flats" : "Overall span", document.unit.formatEditableLength(span), nil),
+                                  ("Flat length", document.unit.formatEditableLength(chord), nil),
+                                  ("Cut depth", document.unit.formatEditableLength(radius - offset), nil)]) {
                 shaftDiagram(offsetRatio: offset / radius, flat: inputs.shaftDirection, doubleFlat: inputs.shaftDouble)
-                    .frame(width: 84).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    LabeledContent(inputs.shaftDouble ? "Across flats" : "Overall span", value: document.unit.formatEditableLength(span))
-                    LabeledContent("Flat length", value: document.unit.formatEditableLength(chord))
-                    LabeledContent("Cut depth", value: document.unit.formatEditableLength(radius - offset))
-                }.font(.caption).monospacedDigit()
             }
         } else {
-            Text("Enter a positive center-to-flat distance smaller than the shaft radius.")
-                .font(.caption).foregroundStyle(.secondary)
+            Text("Enter a positive center-to-flat distance smaller than the shaft radius.").font(.caption).foregroundStyle(.secondary)
         }
     }
 
     private func profileRotation(_ side: SketchDraft.ShaftFlat) -> Double {
-        switch side {
-        case .right: 0
-        case .bottom: .pi / 2
-        case .left: .pi
-        case .top: -.pi / 2
-        }
+        switch side { case .right: 0; case .bottom: .pi / 2; case .left: .pi; case .top: -.pi / 2 }
     }
 
     private func shaftDiagram(offsetRatio: Double, flat: SketchDraft.ShaftFlat, doubleFlat: Bool) -> some View {
-        let ink = style.linear, highlight = style.count, guide = style.secondary
-        let rotation = profileRotation(flat)
+        let ink = style.linear, highlight = style.count, guide = style.secondary, rotation = profileRotation(flat)
         return Canvas { context, size in
-            context.translateBy(x: size.width / 2, y: size.height / 2)
-            context.rotate(by: .radians(rotation))
+            context.translateBy(x: size.width / 2, y: size.height / 2); context.rotate(by: .radians(rotation))
             let radius = (Double(min(size.width, size.height)) - 8) / 2
             let a = acos(offsetRatio), x = radius * offsetRatio, y = radius * sin(a)
-            let blank = Path(ellipseIn: CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius))
-            context.stroke(blank, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            context.stroke(Path(ellipseIn: CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius)),
+                           with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             var profile = Path()
             if doubleFlat {
                 profile.addRelativeArc(center: .zero, radius: radius, startAngle: .radians(a), delta: .radians(.pi - 2 * a))
                 profile.addLine(to: CGPoint(x: -x, y: -y))
                 profile.addRelativeArc(center: .zero, radius: radius, startAngle: .radians(.pi + a), delta: .radians(.pi - 2 * a))
-            } else {
-                profile.addRelativeArc(center: .zero, radius: radius, startAngle: .radians(a), delta: .radians(2 * .pi - 2 * a))
-            }
+            } else { profile.addRelativeArc(center: .zero, radius: radius, startAngle: .radians(a), delta: .radians(2 * .pi - 2 * a)) }
             profile.closeSubpath()
-            context.fill(profile, with: .color(ink.opacity(0.2)))
-            context.stroke(profile, with: .color(ink), lineWidth: 1.25)
-            var flats = Path()
-            for side in doubleFlat ? [x, -x] : [x] {
-                flats.move(to: CGPoint(x: side, y: -y))
-                flats.addLine(to: CGPoint(x: side, y: y))
-            }
+            context.fill(profile, with: .color(ink.opacity(0.2))); context.stroke(profile, with: .color(ink), lineWidth: 1.25)
+            let flats = Path { for side in doubleFlat ? [x, -x] : [x] { $0.move(to: CGPoint(x: side, y: -y)); $0.addLine(to: CGPoint(x: side, y: y)) } }
             context.stroke(flats, with: .color(highlight), lineWidth: 2)
-            var offset = Path()
-            offset.move(to: .zero)
-            offset.addLine(to: CGPoint(x: x, y: 0))
-            context.stroke(offset, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            context.stroke(Path { $0.move(to: .zero); $0.addLine(to: CGPoint(x: x, y: 0)) }, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             context.fill(Path(ellipseIn: CGRect(x: -2, y: -2, width: 4, height: 4)), with: .color(guide))
         }
     }
 
     private var keyholeInputs: some View {
         precisionPanel(.dimensionedKeyhole, "Dimensioned Keyhole", action: positionedKeyhole) {
-            Picker("Slot toward", selection: $inputs.keyholeSide) {
-                ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { side in
-                    Text(side.rawValue.capitalized).tag(side)
-                }
-            }.help("Direction from the head opening to the round end of the slot.")
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                precisionRow("Head center X", label: "Keyhole head center X", input: .keyholeX)
-                precisionRow("Head center Y", label: "Keyhole head center Y", input: .keyholeY)
-                precisionRow("Head diameter", label: "Keyhole head diameter", input: .keyholeDiameter)
-                precisionRow("Neck width", label: "Keyhole neck width", input: .keyholeWidth)
-                precisionRow("Center distance", label: "Keyhole center distance", input: .keyholeDistance)
+            sidePicker("Slot toward", selection: $inputs.keyholeSide).help("Direction from the head opening to the round end of the slot.")
+            precisionGrid {
+                precisionRows([("Head center X", "Keyhole head center X", .keyholeX), ("Head center Y", "Keyhole head center Y", .keyholeY),
+                               ("Head diameter", "Keyhole head diameter", .keyholeDiameter), ("Neck width", "Keyhole neck width", .keyholeWidth),
+                               ("Center distance", "Keyhole center distance", .keyholeDistance)])
             }
             keyholePreview
             Button("Add Dimensioned Keyhole", action: positionedKeyhole).disabled(document.isSolvingSketchDraft)
@@ -4205,56 +4282,37 @@ struct SketchInspector: View {
         switch Result(catching: { try keyholeGeometry() }) {
         case .success(let hole):
             let radius = hole.diameter.value / 2, endRadius = hole.width.value / 2
-            let overall = radius + hole.distance.value + endRadius
-            HStack(spacing: 10) {
-                keyedProfileDiagram(radius: radius, width: hole.width.value, offset: hole.distance.value,
-                                    side: inputs.keyholeSide, roundedEnd: true)
-                    .frame(width: 84, height: 84).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Mounting Slot").fontWeight(.semibold)
-                    LabeledContent("End radius", value: document.unit.formatEditableLength(endRadius))
-                    LabeledContent("Overall length", value: document.unit.formatEditableLength(overall))
-                }.font(.caption).monospacedDigit()
+            diagramSummary(height: 84, heading: "Mounting Slot",
+                           rows: [("End radius", document.unit.formatEditableLength(endRadius), nil),
+                                  ("Overall length", document.unit.formatEditableLength(radius + hole.distance.value + endRadius), nil)]) {
+                keyedProfileDiagram(radius: radius, width: hole.width.value, offset: hole.distance.value, side: inputs.keyholeSide, roundedEnd: true)
             }
-            Text("Size the opening for the screw head and the neck for the shank. Center distance runs from the head center to the center of the round end.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            captionNote("Size the opening for the screw head and the neck for the shank. Center distance runs from the head center to the center of the round end.")
         case .failure(let error): previewError(error)
         }
     }
 
     private var beltInputs: some View {
         precisionPanel(.dimensionedBelt, "Dimensioned Belt Path", action: positionedBelt) {
-            Picker("Pulley 2 toward", selection: $inputs.beltSide) {
-                ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { side in
-                    Text(side.rawValue.capitalized).tag(side)
-                }
-            }.help("Direction from the first pulley center to the second.")
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                precisionRow("First center X", label: "First pulley center X", input: .beltX)
-                precisionRow("First center Y", label: "First pulley center Y", input: .beltY)
-                precisionRow("Diameter 1", label: "First pulley diameter", input: .beltFirstDiameter)
-                precisionRow("Diameter 2", label: "Second pulley diameter", input: .beltSecondDiameter)
-                precisionRow("Center distance", label: "Pulley center distance", input: .beltDistance)
+            sidePicker("Pulley 2 toward", selection: $inputs.beltSide).help("Direction from the first pulley center to the second.")
+            precisionGrid {
+                precisionRows([("First center X", "First pulley center X", .beltX), ("First center Y", "First pulley center Y", .beltY),
+                               ("Diameter 1", "First pulley diameter", .beltFirstDiameter), ("Diameter 2", "Second pulley diameter", .beltSecondDiameter),
+                               ("Center distance", "Pulley center distance", .beltDistance)])
             }
             beltPreview
             Button("Add Dimensioned Belt Path", action: positionedBelt).disabled(document.isSolvingSketchDraft)
         }
-        .onChange(of: [inputs[.beltFirstDiameter], inputs[.beltSecondDiameter]]) { _, _ in
-            if inputIssue?.field == .beltDistance { inputIssue = nil }
-        }
+        .onChange(of: [inputs[.beltFirstDiameter], inputs[.beltSecondDiameter]]) { _, _ in if inputIssue?.field == .beltDistance { inputIssue = nil } }
     }
 
     @ViewBuilder private var beltPreview: some View {
         switch Result(catching: { try beltGeometry() }) {
         case .success(let belt):
-            beltDiagram(first: belt.first.value / 2, second: belt.second.value / 2,
-                        distance: belt.distance.value, side: inputs.beltSide)
-                .frame(height: inputs.beltSide == .top || inputs.beltSide == .bottom ? 124 : 86)
-                .accessibilityHidden(true)
-            LabeledContent("Path length", value: document.unit.formatEditableLength(belt.pathLength))
-                .font(.callout.weight(.medium)).monospacedDigit()
-            Text("The closed path follows the pulley surfaces. To add belt stock, finish the sketch and use Extrude with Thin Wall set to Outside.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            beltDiagram(first: belt.first.value / 2, second: belt.second.value / 2, distance: belt.distance.value, side: inputs.beltSide)
+                .frame(height: inputs.beltSide == .top || inputs.beltSide == .bottom ? 124 : 86).accessibilityHidden(true)
+            LabeledContent("Path length", value: document.unit.formatEditableLength(belt.pathLength)).font(.callout.weight(.medium)).monospacedDigit()
+            captionNote("The closed path follows the pulley surfaces. To add belt stock, finish the sketch and use Extrude with Thin Wall set to Outside.")
         case .failure(let error): previewError(error, includeGeneralErrors: true)
         }
     }
@@ -4268,27 +4326,18 @@ struct SketchInspector: View {
             let scale = min(((vertical ? size.height : size.width) - 8) / length,
                             ((vertical ? size.width : size.height) - 8) / (2 * max(first, second)))
             let r1 = first * scale, r2 = second * scale, span = distance * scale
-            context.translateBy(x: size.width / 2, y: size.height / 2)
-            context.rotate(by: .radians(rotation))
+            context.translateBy(x: size.width / 2, y: size.height / 2); context.rotate(by: .radians(rotation))
             context.translateBy(x: r1 - length * scale / 2, y: 0)
-            var axis = Path()
-            axis.move(to: .zero)
-            axis.addLine(to: CGPoint(x: span, y: 0))
-            context.stroke(axis, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            context.stroke(Path { $0.move(to: .zero); $0.addLine(to: CGPoint(x: span, y: 0)) },
+                           with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             for (index, radius) in [r1, r2].enumerated() {
                 var pulley = context
-                pulley.translateBy(x: index == 0 ? 0 : span, y: 0)
-                pulley.rotate(by: .radians(-rotation))
+                pulley.translateBy(x: index == 0 ? 0 : span, y: 0); pulley.rotate(by: .radians(-rotation))
                 let disk = Path(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2))
-                pulley.fill(disk, with: .color(ink.opacity(0.14)))
-                pulley.stroke(disk, with: .color(ink), lineWidth: 1)
-                if radius >= 9 {
-                    pulley.draw(Text(String(index + 1)).font(.caption.bold()).foregroundColor(ink), at: .zero)
-                } else {
-                    pulley.fill(Path(ellipseIn: CGRect(x: -1.5, y: -1.5, width: 3, height: 3)), with: .color(ink))
-                }
+                pulley.fill(disk, with: .color(ink.opacity(0.14))); pulley.stroke(disk, with: .color(ink), lineWidth: 1)
+                if radius >= 9 { pulley.draw(Text(String(index + 1)).font(.caption.bold()).foregroundColor(ink), at: .zero) }
+                else { pulley.fill(Path(ellipseIn: CGRect(x: -1.5, y: -1.5, width: 3, height: 3)), with: .color(ink)) }
             }
-            // The common normal at each tangent projects the difference in radii onto the centerline.
             let angle = acos((first - second) / distance)
             var belt = Path()
             belt.move(to: CGPoint(x: r1 * cos(angle), y: -r1 * sin(angle)))
@@ -4304,19 +4353,13 @@ struct SketchInspector: View {
     private var keywayInputs: some View {
         precisionPanel(.dimensionedKeyway, "Dimensioned Keyway", action: positionedKeyway) {
             Picker("Keyway on", selection: $inputs.keywaySide) {
-                ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { side in
-                    Text(side.rawValue.capitalized).tag(Optional(side))
-                }
+                ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { Text($0.rawValue.capitalized).tag(Optional($0)) }
                 Text("At Angle").tag(nil as SketchDraft.ShaftFlat?)
-            }.onChange(of: inputs.keywaySide) { _, _ in
-                if inputIssue?.field == .keywayAngle { inputIssue = nil }
-            }
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                precisionRow("Center X", label: "Keyway center X", input: .keywayX)
-                precisionRow("Center Y", label: "Keyway center Y", input: .keywayY)
-                precisionRow("Diameter", label: "Shaft or bore diameter", input: .keywayDiameter)
-                precisionRow("Key width", label: "Keyway width", input: .keywayWidth)
-                precisionRow("Center to floor", label: "Keyway center to floor", input: .keywayOffset)
+            }.onChange(of: inputs.keywaySide) { _, _ in if inputIssue?.field == .keywayAngle { inputIssue = nil } }
+            precisionGrid {
+                precisionRows([("Center X", "Keyway center X", .keywayX), ("Center Y", "Keyway center Y", .keywayY),
+                               ("Diameter", "Shaft or bore diameter", .keywayDiameter), ("Key width", "Keyway width", .keywayWidth),
+                               ("Center to floor", "Keyway center to floor", .keywayOffset)])
                 if inputs.keywaySide == nil {
                     precisionRow("Key angle (°)", label: "Keyway angle", input: .keywayAngle)
                         .help("Measure counterclockwise from +X to the floor midpoint. Choose Right for 0°.")
@@ -4331,85 +4374,59 @@ struct SketchInspector: View {
         let unit = document.unit
         switch Result(catching: { try keywayGeometry() }) {
         case .success(let key):
-            let radius = key.diameter.value / 2, offset = key.offset.value
-            let bore = offset > radius
-            HStack(spacing: 10) {
+            let radius = key.diameter.value / 2, offset = key.offset.value, bore = offset > radius
+            let rows: [(String, String, String?)] = [
+                ("Depth", unit.formatEditableLength(abs(radius - offset)), nil),
+                (bore ? "Overall span" : "Thickness", unit.formatEditableLength(radius + offset), "From the floor through the center to the opposite edge.")
+            ] + (key.angle.map { [("From +X", "\(Dimensions.formatAngle($0.value))°", nil as String?)] } ?? [])
+            diagramSummary(height: 84, heading: bore ? "Bore Keyway" : "Shaft Keyseat", rows: rows) {
                 keyedProfileDiagram(radius: radius, width: key.width.value, offset: offset,
                                     side: inputs.keywaySide ?? .right, roundedEnd: false, bearing: key.angle?.value)
-                    .frame(width: 84, height: 84).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(bore ? "Bore Keyway" : "Shaft Keyseat").fontWeight(.semibold)
-                    LabeledContent("Depth", value: unit.formatEditableLength(abs(radius - offset)))
-                    LabeledContent(bore ? "Overall span" : "Thickness", value: unit.formatEditableLength(radius + offset))
-                        .help("From the floor through the center to the opposite edge.")
-                    if let angle = key.angle {
-                        LabeledContent("From +X", value: "\(Dimensions.formatAngle(angle.value))°")
-                    }
-                }.font(.caption).monospacedDigit()
             }
-            Group {
-                if key.angle != nil {
-                    Text("Measure counterclockwise from +X to the floor midpoint. Choose Right for 0°.")
-                } else {
-                    Text(bore
-                         ? "Cut this profile through a hub. For a shaft, move the floor inside the circle until both sides are recessed."
-                         : "Extrude this profile for a keyed shaft. For a bore cut, set Center to floor above \(unit.formatEditableLength(radius)).")
-                }
-            }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            captionNote(key.angle != nil ? "Measure counterclockwise from +X to the floor midpoint. Choose Right for 0°."
+                        : bore ? "Cut this profile through a hub. For a shaft, move the floor inside the circle until both sides are recessed."
+                        : "Extrude this profile for a keyed shaft. For a bore cut, set Center to floor above \(unit.formatEditableLength(radius)).")
         case .failure(let error): previewError(error)
         }
     }
 
     private func keyedProfileDiagram(radius: Double, width: Double, offset: Double,
                                      side: SketchDraft.ShaftFlat, roundedEnd: Bool, bearing: Double? = nil) -> some View {
-        let ink = style.linear, highlight = style.count, guide = style.secondary
-        let rotation = profileRotation(side)
+        let ink = style.linear, highlight = style.count, guide = style.secondary, rotation = profileRotation(side)
         return Canvas { context, size in
             guard min(size.width, size.height) > 8 else { return }
-            context.translateBy(x: size.width / 2, y: size.height / 2)
-            context.scaleBy(x: 1, y: -1)
+            context.translateBy(x: size.width / 2, y: size.height / 2); context.scaleBy(x: 1, y: -1)
             let reach = max(radius, offset + (roundedEnd ? width / 2 : 0))
             let span = bearing == nil ? radius + reach : 2 * max(radius, hypot(offset, width / 2))
             let scale = (Double(min(size.width, size.height)) - 8) / span
             let r = radius * scale, half = width * scale / 2, end = offset * scale
             if let bearing {
-                var baseline = Path()
-                baseline.move(to: .zero)
-                baseline.addLine(to: CGPoint(x: r + 3, y: 0))
-                context.stroke(baseline, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                var turn = Path()
-                turn.addRelativeArc(center: .zero, radius: min(r, end) * 0.55, startAngle: .radians(0), delta: .radians(bearing))
-                context.stroke(turn, with: .color(highlight), lineWidth: 1.5)
+                context.stroke(Path { $0.move(to: .zero); $0.addLine(to: CGPoint(x: r + 3, y: 0)) },
+                               with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                context.stroke(Path { $0.addRelativeArc(center: .zero, radius: min(r, end) * 0.55, startAngle: .radians(0), delta: .radians(bearing)) },
+                               with: .color(highlight), lineWidth: 1.5)
                 context.rotate(by: .radians(bearing))
             } else {
-                context.rotate(by: .radians(-rotation))
-                context.translateBy(x: (radius - reach) * scale / 2, y: 0)
+                context.rotate(by: .radians(-rotation)); context.translateBy(x: (radius - reach) * scale / 2, y: 0)
             }
             let angle = asin(half / r), lip = r * cos(angle)
-            let circle = Path(ellipseIn: CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r))
-            context.stroke(circle, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            context.stroke(Path(ellipseIn: CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r)),
+                           with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             var slot = Path()
-            slot.move(to: CGPoint(x: lip, y: -half))
-            slot.addLine(to: CGPoint(x: end, y: -half))
-            if roundedEnd {
-                slot.addRelativeArc(center: CGPoint(x: end, y: 0), radius: half, startAngle: .radians(-.pi / 2), delta: .radians(.pi))
-            } else { slot.addLine(to: CGPoint(x: end, y: half)) }
+            slot.move(to: CGPoint(x: lip, y: -half)); slot.addLine(to: CGPoint(x: end, y: -half))
+            if roundedEnd { slot.addRelativeArc(center: CGPoint(x: end, y: 0), radius: half, startAngle: .radians(-.pi / 2), delta: .radians(.pi)) }
+            else { slot.addLine(to: CGPoint(x: end, y: half)) }
             slot.addLine(to: CGPoint(x: lip, y: half))
             var profile = slot
             profile.addRelativeArc(center: .zero, radius: r, startAngle: .radians(angle), delta: .radians(2 * .pi - 2 * angle))
             profile.closeSubpath()
-            context.fill(profile, with: .color(ink.opacity(0.2)))
-            context.stroke(profile, with: .color(ink), lineWidth: 1.25)
+            context.fill(profile, with: .color(ink.opacity(0.2))); context.stroke(profile, with: .color(ink), lineWidth: 1.25)
             context.stroke(slot, with: .color(highlight), lineWidth: 2)
-            var axis = Path()
-            axis.move(to: .zero)
-            axis.addLine(to: CGPoint(x: end, y: 0))
+            let axis = Path { $0.move(to: .zero); $0.addLine(to: CGPoint(x: end, y: 0)) }
             if bearing != nil { context.stroke(axis, with: .color(highlight), lineWidth: 1.5) }
             else { context.stroke(axis, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2])) }
             context.fill(Path(ellipseIn: CGRect(x: -2, y: -2, width: 4, height: 4)), with: .color(guide))
-            if roundedEnd {
-                context.fill(Path(ellipseIn: CGRect(x: end - 2, y: -2, width: 4, height: 4)), with: .color(guide))
-            }
+            if roundedEnd { context.fill(Path(ellipseIn: CGRect(x: end - 2, y: -2, width: 4, height: 4)), with: .color(guide)) }
         }
     }
 
@@ -4417,30 +4434,21 @@ struct SketchInspector: View {
         precisionPanel(.dimensionedSplinedShaft, "Dimensioned Splined Shaft", action: positionedSplinedShaft) {
             Picker("Teeth", selection: $inputs.splinedTeeth) {
                 ForEach(SketchDraft.splinedShaftTeethRange, id: \.self) { Text(String($0)).tag($0) }
-            }.onChange(of: inputs.splinedTeeth) { _, _ in
-                if inputIssue?.field == .splinedWidth || inputIssue?.field == .splinedRoot { inputIssue = nil }
-            }
+            }.onChange(of: inputs.splinedTeeth) { _, _ in if inputIssue?.field == .splinedWidth || inputIssue?.field == .splinedRoot { inputIssue = nil } }
             enumPicker("Orientation", selection: $inputs.splinedOrientation)
-                .onChange(of: inputs.splinedOrientation) { _, _ in
-                    if inputIssue?.field == .splinedAngle { inputIssue = nil }
-                }
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                precisionRow("Center X", label: "Splined shaft center X", input: .splinedX)
-                precisionRow("Center Y", label: "Splined shaft center Y", input: .splinedY)
-                precisionRow("Root radius", label: "Spline root radius", input: .splinedRoot)
-                precisionRow("Tip radius", label: "Spline tip radius", input: .splinedTip)
+                .onChange(of: inputs.splinedOrientation) { _, _ in if inputIssue?.field == .splinedAngle { inputIssue = nil } }
+            precisionGrid {
+                precisionRows([("Center X", "Splined shaft center X", .splinedX), ("Center Y", "Splined shaft center Y", .splinedY),
+                               ("Root radius", "Spline root radius", .splinedRoot), ("Tip radius", "Spline tip radius", .splinedTip)])
                 precisionRow("Tooth width", label: "Spline tooth width", input: .splinedWidth)
                     .help("Distance between the two parallel sides of each tooth.")
                 if inputs.splinedOrientation == .toothAngle {
                     precisionRow("Tooth angle (°)", label: "Spline first tooth angle", input: .splinedAngle)
                         .help("Measure counterclockwise from +X to the first tooth centerline. Choose Tooth Right for 0°.")
                 }
-            }.onChange(of: inputs[.splinedRoot]) { _, _ in
-                if inputIssue?.field == .splinedTip || inputIssue?.field == .splinedWidth { inputIssue = nil }
-            }
+            }.onChange(of: inputs[.splinedRoot]) { _, _ in if inputIssue?.field == .splinedTip || inputIssue?.field == .splinedWidth { inputIssue = nil } }
             splinedShaftPreview
-            Text("Tooth count is fixed at creation. Extrude for a shaft or cut through a hub for a matching bore.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            captionNote("Tooth count is fixed at creation. Extrude for a shaft or cut through a hub for a matching bore.")
             Button("Add Splined Shaft", action: positionedSplinedShaft).disabled(document.isSolvingSketchDraft)
         }
     }
@@ -4450,70 +4458,52 @@ struct SketchInspector: View {
         switch Result(catching: { try splinedShaftGeometry() }) {
         case .success(let shaft):
             let root = shaft.root.value, tip = shaft.tip.value
-            HStack(spacing: 10) {
+            let rows: [(String, String, String?)] = [
+                ("Root Ø", unit.formatEditableLength(2 * root), nil), ("Tip Ø", unit.formatEditableLength(2 * tip), nil),
+                ("Tooth depth", unit.formatEditableLength(tip - root), nil),
+                ("Pitch angle", "\(Dimensions.formatAngle(2 * .pi / Double(inputs.splinedTeeth)))°", nil)
+            ] + (shaft.angle.map { [("From +X", "\(Dimensions.formatAngle($0.value))°", nil as String?)] } ?? [])
+            diagramSummary(width: 88, height: 88, rows: rows) {
                 splineDiagram(root: root, tip: tip, width: shaft.width.value, teeth: inputs.splinedTeeth, angle: shaft.angle?.value ?? 0)
-                    .frame(width: 88, height: 88).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    LabeledContent("Root Ø", value: unit.formatEditableLength(2 * root))
-                    LabeledContent("Tip Ø", value: unit.formatEditableLength(2 * tip))
-                    LabeledContent("Tooth depth", value: unit.formatEditableLength(tip - root))
-                    LabeledContent("Pitch angle", value: "\(Dimensions.formatAngle(2 * .pi / Double(inputs.splinedTeeth)))°")
-                    if let angle = shaft.angle {
-                        LabeledContent("From +X", value: "\(Dimensions.formatAngle(angle.value))°")
-                    }
-                }.font(.caption).monospacedDigit()
             }
-            if shaft.angle != nil {
-                Text("The highlighted tooth turns counterclockwise from +X. Choose Tooth Right for 0°.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
+            if shaft.angle != nil { captionNote("The highlighted tooth turns counterclockwise from +X. Choose Tooth Right for 0°.") }
         case .failure(let error): previewError(error)
         }
     }
 
     private func splineDiagram(root: Double, tip: Double, width: Double, teeth: Int, angle: Double) -> some View {
         let ink = style.linear, highlight = style.count, guide = style.secondary
-        let pitch = 2 * Double.pi / Double(teeth)
-        let halfTip = asin(width / (2 * tip)), halfRoot = asin(width / (2 * root))
+        let pitch = 2 * Double.pi / Double(teeth), halfTip = asin(width / (2 * tip)), halfRoot = asin(width / (2 * root))
         return Canvas { context, size in
             let outer = Double(min(size.width, size.height)) / 2 - 4
             guard outer > 0 else { return }
             let inner = outer * root / tip
-            context.translateBy(x: size.width / 2, y: size.height / 2)
-            context.scaleBy(x: 1, y: -1)
+            context.translateBy(x: size.width / 2, y: size.height / 2); context.scaleBy(x: 1, y: -1)
             for radius in [inner, outer] {
-                let circle = Path(ellipseIn: CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius))
-                context.stroke(circle, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                context.stroke(Path(ellipseIn: CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius)),
+                               with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             }
             if angle > 0 {
-                var axis = Path()
-                axis.move(to: .zero)
-                axis.addLine(to: CGPoint(x: outer + 3, y: 0))
-                context.stroke(axis, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                var bearing = Path()
-                bearing.addRelativeArc(center: .zero, radius: inner * 0.55, startAngle: .radians(0), delta: .radians(angle))
-                context.stroke(bearing, with: .color(highlight), lineWidth: 1.5)
+                context.stroke(Path { $0.move(to: .zero); $0.addLine(to: CGPoint(x: outer + 3, y: 0)) },
+                               with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                context.stroke(Path { $0.addRelativeArc(center: .zero, radius: inner * 0.55, startAngle: .radians(0), delta: .radians(angle)) },
+                               with: .color(highlight), lineWidth: 1.5)
                 context.rotate(by: .radians(angle))
             }
-            // Each pair of concentric arcs is joined by the straight flank between their endpoints.
             var profile = Path()
             for i in 0..<teeth {
-                let angle = Double(i) * pitch
-                profile.addRelativeArc(center: .zero, radius: outer, startAngle: .radians(angle - halfTip),
-                                       delta: .radians(2 * halfTip))
-                profile.addRelativeArc(center: .zero, radius: inner, startAngle: .radians(angle + halfRoot),
-                                       delta: .radians(pitch - 2 * halfRoot))
+                let a = Double(i) * pitch
+                profile.addRelativeArc(center: .zero, radius: outer, startAngle: .radians(a - halfTip), delta: .radians(2 * halfTip))
+                profile.addRelativeArc(center: .zero, radius: inner, startAngle: .radians(a + halfRoot), delta: .radians(pitch - 2 * halfRoot))
             }
             profile.closeSubpath()
-            context.fill(profile, with: .color(ink.opacity(0.2)))
-            context.stroke(profile, with: .color(ink), lineWidth: 1.25)
-            var firstTooth = Path()
+            context.fill(profile, with: .color(ink.opacity(0.2))); context.stroke(profile, with: .color(ink), lineWidth: 1.25)
             let lip = inner * cos(halfRoot), half = inner * sin(halfRoot)
-            firstTooth.move(to: CGPoint(x: lip, y: -half))
-            firstTooth.addRelativeArc(center: .zero, radius: outer, startAngle: .radians(-halfTip), delta: .radians(2 * halfTip))
-            firstTooth.addLine(to: CGPoint(x: lip, y: half))
-            firstTooth.move(to: .zero)
-            firstTooth.addLine(to: CGPoint(x: outer, y: 0))
+            let firstTooth = Path {
+                $0.move(to: CGPoint(x: lip, y: -half))
+                $0.addRelativeArc(center: .zero, radius: outer, startAngle: .radians(-halfTip), delta: .radians(2 * halfTip))
+                $0.addLine(to: CGPoint(x: lip, y: half)); $0.move(to: .zero); $0.addLine(to: CGPoint(x: outer, y: 0))
+            }
             context.stroke(firstTooth, with: .color(highlight), lineWidth: 2)
             context.fill(Path(ellipseIn: CGRect(x: -2, y: -2, width: 4, height: 4)), with: .color(guide))
         }
@@ -4521,16 +4511,13 @@ struct SketchInspector: View {
 
     private var arcInputs: some View {
         precisionPanel(.dimensionedArc, "Dimensioned Arc", action: positionedArc) {
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                precisionRow("Center X", label: "Arc center X", input: .arcX)
-                precisionRow("Center Y", label: "Arc center Y", input: .arcY)
-                precisionRow("Radius", label: "Arc radius", input: .arcRadius)
-                precisionRow("Start angle (°)", label: "Arc start angle", input: .arcStart)
-                precisionRow("Sweep (°)", label: "Arc sweep", input: .arcSweep)
+            precisionGrid {
+                precisionRows([("Center X", "Arc center X", .arcX), ("Center Y", "Arc center Y", .arcY),
+                               ("Radius", "Arc radius", .arcRadius), ("Start angle (°)", "Arc start angle", .arcStart),
+                               ("Sweep (°)", "Arc sweep", .arcSweep)])
             }
             arcPreview.frame(height: 84)
-            Text("Measure from +X and sweep counterclockwise. Enter angles greater than 0° and less than 360°. Use 330° for −30°.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            captionNote("Measure from +X and sweep counterclockwise. Enter angles greater than 0° and less than 360°. Use 330° for −30°.")
             Button("Add Dimensioned Arc", action: positionedArc).disabled(document.isSolvingSketchDraft)
                 .help("Add an editable center, radius and two angles. The arc can guide a Sweep or Path Pattern.")
         }
@@ -4539,106 +4526,72 @@ struct SketchInspector: View {
     @ViewBuilder private var arcPreview: some View {
         if let arc = try? arcGeometry() {
             let radius = arc.radius.value, start = arc.start.value, sweep = arc.sweep.value
-            HStack(spacing: 10) {
+            diagramSummary(rows: [("End angle", "\(Dimensions.formatAngle(Curve.positiveAngle(start + sweep)))°", nil),
+                                  ("Chord", document.unit.formatEditableLength(2 * radius * sin(sweep / 2)), nil),
+                                  ("Arc length", document.unit.formatEditableLength(radius * sweep), nil)]) {
                 arcDiagram(radius: radius, start: start, sweep: sweep)
-                VStack(alignment: .leading, spacing: 4) {
-                    LabeledContent("End angle", value: "\(Dimensions.formatAngle(Curve.positiveAngle(start + sweep)))°")
-                    LabeledContent("Chord", value: document.unit.formatEditableLength(2 * radius * sin(sweep / 2)))
-                    LabeledContent("Arc length", value: document.unit.formatEditableLength(radius * sweep))
-                }.font(.caption).monospacedDigit()
             }
-        } else {
-            Text("Enter valid dimensions to preview the arc.").font(.caption).foregroundStyle(.secondary)
-        }
+        } else { Text("Enter valid dimensions to preview the arc.").font(.caption).foregroundStyle(.secondary) }
     }
 
     private func arcDiagram(radius: Double, start: Double, sweep: Double, width: Double? = nil) -> some View {
         let ink = style.linear, guide = style.secondary, marker = style.count
         return Canvas { context, size in
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let scale = (Double(min(size.width, size.height)) - 10) / (2 * radius + (width ?? 0))
-            let r = radius * scale
-            func point(_ angle: Double) -> CGPoint {
-                CGPoint(x: center.x + r * cos(angle), y: center.y - r * sin(angle))
-            }
-            var guides = Path()
-            for angle in [0, start, start + sweep] {
-                guides.move(to: center)
-                guides.addLine(to: point(angle))
-            }
+            let scale = (Double(min(size.width, size.height)) - 10) / (2 * radius + (width ?? 0)), r = radius * scale
+            func point(_ angle: Double) -> CGPoint { CGPoint(x: center.x + r * cos(angle), y: center.y - r * sin(angle)) }
+            let guides = Path { for angle in [0, start, start + sweep] { $0.move(to: center); $0.addLine(to: point(angle)) } }
             context.stroke(guides, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-            var path = Path()
-            path.addRelativeArc(center: center, radius: r, startAngle: .radians(-start), delta: .radians(-sweep))
+            var path = Path(); path.addRelativeArc(center: center, radius: r, startAngle: .radians(-start), delta: .radians(-sweep))
             if let width {
                 let outline = path.strokedPath(StrokeStyle(lineWidth: max(1, width * scale), lineCap: .round))
-                context.fill(outline, with: .color(ink.opacity(0.2)))
-                context.stroke(outline, with: .color(ink), lineWidth: 1.25)
+                context.fill(outline, with: .color(ink.opacity(0.2))); context.stroke(outline, with: .color(ink), lineWidth: 1.25)
                 context.stroke(path, with: .color(ink), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             } else {
                 context.stroke(path, with: .color(ink), lineWidth: 2.5)
                 let first = point(start), angle = start + sweep, end = point(angle)
                 context.fill(Path(ellipseIn: CGRect(x: first.x - 3, y: first.y - 3, width: 6, height: 6)), with: .color(marker))
-                var arrow = Path()
-                for delta in [-0.5, 0.5] {
-                    arrow.move(to: end)
-                    arrow.addLine(to: CGPoint(x: end.x + 7 * sin(angle + delta), y: end.y + 7 * cos(angle + delta)))
-                }
+                let arrow = Path { for d in [-0.5, 0.5] { $0.move(to: end); $0.addLine(to: CGPoint(x: end.x + 7 * sin(angle + d), y: end.y + 7 * cos(angle + d))) } }
                 context.stroke(arrow, with: .color(ink), lineWidth: 2)
             }
-        }.frame(width: 84).accessibilityHidden(true)
+        }
     }
 
     private var arcSlotInputs: some View {
         precisionPanel(.dimensionedArcSlot, "Dimensioned Arc Slot", action: positionedArcSlot) {
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                precisionRow("Center X", label: "Arc slot center X", input: .arcSlotX)
-                precisionRow("Center Y", label: "Arc slot center Y", input: .arcSlotY)
-                precisionRow("Path radius", label: "Arc slot path radius", input: .arcSlotRadius)
-                precisionRow("Width", label: "Arc slot width", input: .arcSlotWidth)
-                precisionRow("Start angle (°)", label: "Arc slot start angle", input: .arcSlotStart)
-                precisionRow("Sweep (°)", label: "Arc slot sweep", input: .arcSlotSweep)
+            precisionGrid {
+                precisionRows([("Center X", "Arc slot center X", .arcSlotX), ("Center Y", "Arc slot center Y", .arcSlotY),
+                               ("Path radius", "Arc slot path radius", .arcSlotRadius), ("Width", "Arc slot width", .arcSlotWidth),
+                               ("Start angle (°)", "Arc slot start angle", .arcSlotStart), ("Sweep (°)", "Arc slot sweep", .arcSlotSweep)])
             }
             arcSlotPreview.frame(height: 84)
-            Text("Start from +X and sweep counterclockwise. Both angles must be between 0° and 360°, excluding the endpoints. Use 330° for −30°.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            captionNote("Start from +X and sweep counterclockwise. Both angles must be between 0° and 360°, excluding the endpoints. Use 330° for −30°.")
             Button("Add Dimensioned Arc Slot", action: positionedArcSlot).disabled(document.isSolvingSketchDraft)
         }
     }
 
     @ViewBuilder private var arcSlotPreview: some View {
         if let slot = try? arcSlotGeometry() {
-            let radius = slot.path.value, width = slot.width.value
-            let start = slot.start.value, sweep = slot.sweep.value
-            HStack(spacing: 10) {
+            let radius = slot.path.value, width = slot.width.value, start = slot.start.value, sweep = slot.sweep.value
+            diagramSummary(rows: [("Inner R", document.unit.formatEditableLength(radius - width / 2), nil),
+                                  ("Outer R", document.unit.formatEditableLength(radius + width / 2), nil),
+                                  ("Arc length", document.unit.formatEditableLength(radius * sweep), "Length along the centerline between the rounded ends.")]) {
                 arcDiagram(radius: radius, start: start, sweep: sweep, width: width)
-                VStack(alignment: .leading, spacing: 4) {
-                    LabeledContent("Inner R", value: document.unit.formatEditableLength(radius - width / 2))
-                    LabeledContent("Outer R", value: document.unit.formatEditableLength(radius + width / 2))
-                    LabeledContent("Arc length", value: document.unit.formatEditableLength(radius * sweep))
-                        .help("Length along the centerline between the rounded ends.")
-                }.font(.caption).monospacedDigit()
             }
-        } else {
-            Text("Enter valid dimensions to preview the slot.").font(.caption).foregroundStyle(.secondary)
-        }
+        } else { Text("Enter valid dimensions to preview the slot.").font(.caption).foregroundStyle(.secondary) }
     }
 
     private var polygonInputs: some View {
         precisionPanel(.regularPolygon, "Regular Polygon", action: positionedRegularPolygon) {
             let acrossFlats = inputs.polygonSize == .inscribed && inputs.polygonSides.isMultiple(of: 2)
             let diameterLabel = acrossFlats ? "Across flats" : "Diameter"
-            Picker("Sides", selection: $inputs.polygonSides) {
-                ForEach(SketchDraft.polygonSideRange, id: \.self) { Text(String($0)).tag($0) }
-            }
+            Picker("Sides", selection: $inputs.polygonSides) { ForEach(SketchDraft.polygonSideRange, id: \.self) { Text(String($0)).tag($0) } }
             enumPicker("Orientation", selection: $inputs.polygonOrientation)
-                .onChange(of: inputs.polygonOrientation) { _, _ in
-                    if inputIssue?.field == .polygonAngle { inputIssue = nil }
-                }
+                .onChange(of: inputs.polygonOrientation) { _, _ in if inputIssue?.field == .polygonAngle { inputIssue = nil } }
             enumPicker("Size by", selection: $inputs.polygonSize)
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                precisionRow("Center X", label: "Polygon center X", input: .polygonX)
-                precisionRow("Center Y", label: "Polygon center Y", input: .polygonY)
-                precisionRow(diameterLabel, label: "Polygon \(diameterLabel.lowercased())", input: .polygonDiameter)
+            precisionGrid {
+                precisionRows([("Center X", "Polygon center X", .polygonX), ("Center Y", "Polygon center Y", .polygonY),
+                               (diameterLabel, "Polygon \(diameterLabel.lowercased())", .polygonDiameter)])
                 if inputs.polygonOrientation == .vertexAngle {
                     precisionRow("Vertex angle (°)", label: "Polygon first vertex angle", input: .polygonAngle)
                         .help("Measure counterclockwise from +X. Choose Vertex Right for 0°.")
@@ -4653,19 +4606,14 @@ struct SketchInspector: View {
         switch Result(catching: { try polygonGeometry() }) {
         case .success(let shape):
             if case .vertexAngle(let angle) = shape.direction {
-                let radius = shape.radius.value
-                let side = 2 * radius * sin(.pi / Double(inputs.polygonSides))
-                HStack(spacing: 10) {
+                let radius = shape.radius.value, side = 2 * radius * sin(.pi / Double(inputs.polygonSides))
+                diagramSummary(width: 88, height: 88,
+                               rows: [("From +X", "\(Dimensions.formatAngle(angle.value))°", nil),
+                                      ("Vertex radius", document.unit.formatEditableLength(radius), nil),
+                                      ("Side length", document.unit.formatEditableLength(side), nil)]) {
                     polygonDiagram(sides: inputs.polygonSides, angle: angle.value)
-                        .frame(width: 88, height: 88).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        LabeledContent("From +X", value: "\(Dimensions.formatAngle(angle.value))°")
-                        LabeledContent("Vertex radius", value: document.unit.formatEditableLength(radius))
-                        LabeledContent("Side length", value: document.unit.formatEditableLength(side))
-                    }.font(.caption).monospacedDigit()
                 }
-                Text("The highlighted vertex turns counterclockwise from +X. Choose Vertex Right for 0°.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                captionNote("The highlighted vertex turns counterclockwise from +X. Choose Vertex Right for 0°.")
             }
         case .failure(let error): previewError(error, includeGeneralErrors: true)
         }
@@ -4676,25 +4624,18 @@ struct SketchInspector: View {
         return Canvas { context, size in
             let radius = Double(min(size.width, size.height)) / 2 - 6
             guard radius > 0 else { return }
-            context.translateBy(x: size.width / 2, y: size.height / 2)
-            context.scaleBy(x: 1, y: -1)
-            let vertices = (0..<sides).map { index in
-                let bearing = angle + 2 * .pi * Double(index) / Double(sides)
-                return CGPoint(x: radius * cos(bearing), y: radius * sin(bearing))
+            context.translateBy(x: size.width / 2, y: size.height / 2); context.scaleBy(x: 1, y: -1)
+            let vertices = (0..<sides).map { i -> CGPoint in
+                let b = angle + 2 * .pi * Double(i) / Double(sides); return CGPoint(x: radius * cos(b), y: radius * sin(b))
             }
-            var boundary = Path()
-            boundary.addLines(vertices)
-            boundary.closeSubpath()
-            context.fill(boundary, with: .color(ink.opacity(0.14)))
-            context.stroke(boundary, with: .color(ink), lineWidth: 1.4)
-            var axis = Path()
-            axis.move(to: .zero)
-            axis.addLine(to: CGPoint(x: radius + 5, y: 0))
-            context.stroke(axis, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-            var bearing = Path()
-            bearing.addRelativeArc(center: .zero, radius: radius * 0.4, startAngle: .radians(0), delta: .radians(angle))
-            bearing.move(to: .zero)
-            bearing.addLine(to: vertices[0])
+            let boundary = Path { $0.addLines(vertices); $0.closeSubpath() }
+            context.fill(boundary, with: .color(ink.opacity(0.14))); context.stroke(boundary, with: .color(ink), lineWidth: 1.4)
+            context.stroke(Path { $0.move(to: .zero); $0.addLine(to: CGPoint(x: radius + 5, y: 0)) },
+                           with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            let bearing = Path {
+                $0.addRelativeArc(center: .zero, radius: radius * 0.4, startAngle: .radians(0), delta: .radians(angle))
+                $0.move(to: .zero); $0.addLine(to: vertices[0])
+            }
             context.stroke(bearing, with: .color(highlight), lineWidth: 1.7)
             let tip = vertices[0]
             context.fill(Path(ellipseIn: CGRect(x: tip.x - 3, y: tip.y - 3, width: 6, height: 6)), with: .color(highlight))
@@ -4702,11 +4643,8 @@ struct SketchInspector: View {
     }
 
     private func rectangleDirectionPicker(_ name: String, angled: Binding<Bool>) -> some View {
-        Picker("\(name) orientation", selection: angled) {
-            Text("Axis Aligned").tag(false)
-            Text("At Angle").tag(true)
-        }.pickerStyle(.segmented).labelsHidden()
-            .onChange(of: angled.wrappedValue) { _, _ in inputIssue = nil }
+        Picker("\(name) orientation", selection: angled) { Text("Axis Aligned").tag(false); Text("At Angle").tag(true) }
+            .pickerStyle(.segmented).labelsHidden().onChange(of: angled.wrappedValue) { _, _ in inputIssue = nil }
     }
 
     private func rectangleAngleRow(_ name: String, field: Input) -> some View {
@@ -4715,7 +4653,6 @@ struct SketchInspector: View {
     }
 
     nonisolated static func rectangleSpans(width: Double, height: Double, radius: Double, angle: Double) -> Point2 {
-        // Project the rectangle of corner centers, then add the circular extent on each axis.
         let c = abs(cos(angle)), s = abs(sin(angle)), diameter = 2 * radius
         let w = width - diameter, h = height - diameter
         return Point2(w * c + h * s + diameter, h * c + w * s + diameter)
@@ -4728,20 +4665,14 @@ struct SketchInspector: View {
             if let angle = size.angle?.value {
                 let width = size.width.value, height = size.height.value, radius = size.radius.value
                 let spans = Self.rectangleSpans(width: width, height: height, radius: radius, angle: angle)
-                HStack(spacing: 10) {
-                    rectangleDiagram(width: width, height: height, radius: radius, angle: angle,
-                                     placement: placement, spans: spans)
-                        .frame(width: 88, height: 88).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        LabeledContent("From +X", value: "\(Dimensions.formatAngle(angle))°")
-                        LabeledContent("X span", value: document.unit.formatEditableLength(spans.x))
-                        LabeledContent("Y span", value: document.unit.formatEditableLength(spans.y))
-                    }.font(.caption).monospacedDigit()
+                diagramSummary(width: 88, height: 88,
+                               rows: [("From +X", "\(Dimensions.formatAngle(angle))°", nil),
+                                      ("X span", document.unit.formatEditableLength(spans.x), nil),
+                                      ("Y span", document.unit.formatEditableLength(spans.y), nil)]) {
+                    rectangleDiagram(width: width, height: height, radius: radius, angle: angle, placement: placement, spans: spans)
                 }
-                Text(placement == .center
-                     ? "Width turns counterclockwise from +X about the center."
-                     : "Width turns counterclockwise from +X about the original lower-left corner.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                captionNote(placement == .center ? "Width turns counterclockwise from +X about the center."
+                            : "Width turns counterclockwise from +X about the original lower-left corner.")
             }
         case .failure(let error): previewError(error)
         }
@@ -4750,35 +4681,26 @@ struct SketchInspector: View {
     private func rectangleDiagram(width: Double, height: Double, radius: Double, angle: Double,
                                   placement: SketchDraft.RectanglePlacement, spans: Point2) -> some View {
         let ink = style.linear, highlight = style.count, guide = style.secondary
-        // Keep the original corner anchor in view even when the fillet removes it.
         let frame = placement == .center ? spans : Self.rectangleSpans(width: width, height: height, radius: 0, angle: angle)
         return Canvas { context, size in
             let scale = (Double(min(size.width, size.height)) - 12) / max(frame.x, frame.y)
             guard scale > 0 else { return }
-            let w = width * scale, h = height * scale
-            context.translateBy(x: size.width / 2, y: size.height / 2)
-            context.scaleBy(x: 1, y: -1)
-            let projected = spans * scale
-            let bounds = CGRect(x: -projected.x / 2, y: -projected.y / 2, width: projected.x, height: projected.y)
-            context.stroke(Path(bounds), with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            let w = width * scale, h = height * scale, projected = spans * scale
+            context.translateBy(x: size.width / 2, y: size.height / 2); context.scaleBy(x: 1, y: -1)
+            context.stroke(Path(CGRect(x: -projected.x / 2, y: -projected.y / 2, width: projected.x, height: projected.y)),
+                           with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             context.rotate(by: .radians(angle))
             let box = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
             let profile = Path(roundedRect: box, cornerRadius: radius * scale)
-            context.fill(profile, with: .color(ink.opacity(0.2)))
-            context.stroke(profile, with: .color(ink), lineWidth: 1.25)
-            let anchor = placement == .center ? CGPoint.zero : box.origin
-            let end = CGPoint(x: w / 2, y: anchor.y)
-            var arrow = Path()
-            arrow.move(to: anchor)
-            arrow.addLine(to: end)
+            context.fill(profile, with: .color(ink.opacity(0.2))); context.stroke(profile, with: .color(ink), lineWidth: 1.25)
+            let anchor = placement == .center ? CGPoint.zero : box.origin, end = CGPoint(x: w / 2, y: anchor.y)
             let length = min(5, (end.x - anchor.x) / 2)
-            for sign in [CGFloat(-1), 1] {
-                arrow.move(to: end)
-                arrow.addLine(to: CGPoint(x: end.x - length, y: end.y + sign * length * 0.75))
+            let arrow = Path {
+                $0.move(to: anchor); $0.addLine(to: end)
+                for sign in [CGFloat(-1), 1] { $0.move(to: end); $0.addLine(to: CGPoint(x: end.x - length, y: end.y + sign * length * 0.75)) }
             }
             context.stroke(arrow, with: .color(highlight), lineWidth: 2)
-            context.fill(Path(ellipseIn: CGRect(x: anchor.x - 3, y: anchor.y - 3, width: 6, height: 6)),
-                         with: .color(highlight))
+            context.fill(Path(ellipseIn: CGRect(x: anchor.x - 3, y: anchor.y - 3, width: 6, height: 6)), with: .color(highlight))
         }
     }
 
@@ -4836,77 +4758,43 @@ struct SketchInspector: View {
 
     private func precisionDimensionLabels(belts: [SketchDraft.BeltDimensions]) -> [CADID: String] {
         var labels: [CADID: String] = [:]
-        for (kind, pockets) in [("Dogbone", session.draft.dimensionedDogboneRectangles()),
-                                ("T-bone", session.draft.dimensionedTBoneRectangles())] {
-            for (index, pocket) in pockets.enumerated() {
-                let name = "\(kind) \(index + 1)"
-                labels[pocket.anchor] = "\(name) anchor"
-                labels[pocket.width] = "\(name) nominal width"
-                labels[pocket.height] = "\(name) nominal height"
-                labels[pocket.radius] = "\(name) cutter radius"
+        func assign(_ prefix: String, _ pairs: [(CADID?, String)]) {
+            for (id, suffix) in pairs { if let id { labels[id] = "\(prefix) \(suffix)" } }
+        }
+        for (kind, pockets) in [("Dogbone", session.draft.dimensionedDogboneRectangles()), ("T-bone", session.draft.dimensionedTBoneRectangles())] {
+            for (i, p) in pockets.enumerated() {
+                assign("\(kind) \(i + 1)", [(p.anchor, "anchor"), (p.width, "nominal width"), (p.height, "nominal height"), (p.radius, "cutter radius")])
             }
         }
-        for (index, rectangle) in session.draft.angledRoundedRectangles().enumerated() {
-            let name = "Rounded rectangle \(index + 1)"
-            labels[rectangle.anchor] = "\(name) anchor"
-            labels[rectangle.width] = "\(name) width"
-            labels[rectangle.height] = "\(name) height"
-            labels[rectangle.radius] = "\(name) radius"
-            if let angle = rectangle.angle { labels[angle] = "\(name) width angle" }
+        for (i, r) in session.draft.angledRoundedRectangles().enumerated() {
+            assign("Rounded rectangle \(i + 1)", [(r.anchor, "anchor"), (r.width, "width"), (r.height, "height"), (r.radius, "radius"), (r.angle, "width angle")])
         }
-        for (index, rectangle) in session.draft.angledRectangles().enumerated() {
-            let name = "Rectangle \(index + 1)"
-            labels[rectangle.anchor] = "\(name) anchor"
-            labels[rectangle.width] = "\(name) width"
-            labels[rectangle.height] = "\(name) height"
-            if let angle = rectangle.angle { labels[angle] = "\(name) width angle" }
+        for (i, r) in session.draft.angledRectangles().enumerated() {
+            assign("Rectangle \(i + 1)", [(r.anchor, "anchor"), (r.width, "width"), (r.height, "height"), (r.angle, "width angle")])
         }
-        for (index, polygon) in session.draft.angledRegularPolygons().enumerated() {
-            let name = "Polygon \(index + 1)"
-            labels[polygon.anchor] = "\(name) center"
-            labels[polygon.radius] = "\(name) vertex radius"
-            if let angle = polygon.angle { labels[angle] = "\(name) vertex angle" }
+        for (i, p) in session.draft.angledRegularPolygons().enumerated() {
+            assign("Polygon \(i + 1)", [(p.anchor, "center"), (p.radius, "vertex radius"), (p.angle, "vertex angle")])
         }
-        for (index, spline) in session.draft.dimensionedSplinedShafts().enumerated() {
-            let name = "Spline \(index + 1)"
-            labels[spline.anchor] = "\(name) center (\(spline.teeth) teeth)"
-            labels[spline.rootRadius] = "\(name) root radius"
-            labels[spline.tipRadius] = "\(name) tip radius"
-            labels[spline.width] = "\(name) tooth width"
-            if let angle = spline.angle { labels[angle] = "\(name) tooth angle" }
+        for (i, s) in session.draft.dimensionedSplinedShafts().enumerated() {
+            assign("Spline \(i + 1)", [(s.anchor, "center (\(s.teeth) teeth)"), (s.rootRadius, "root radius"), (s.tipRadius, "tip radius"), (s.width, "tooth width"), (s.angle, "tooth angle")])
         }
-        for (index, hole) in session.draft.dimensionedKeyholes().enumerated() {
-            let name = "Keyhole \(index + 1)"
-            labels[hole.anchor] = "\(name) head center"
-            labels[hole.radius] = "\(name) head radius"
-            labels[hole.width] = "\(name) neck width"
-            labels[hole.centerDistance] = "\(name) center distance"
+        for (i, h) in session.draft.dimensionedKeyholes().enumerated() {
+            assign("Keyhole \(i + 1)", [(h.anchor, "head center"), (h.radius, "head radius"), (h.width, "neck width"), (h.centerDistance, "center distance")])
         }
-        for (index, belt) in belts.enumerated() {
-            let name = "Belt \(index + 1)"
-            labels[belt.anchor] = "\(name) first center"
-            labels[belt.firstRadius] = "\(name) pulley 1 radius"
-            labels[belt.secondRadius] = "\(name) pulley 2 radius"
-            labels[belt.centerDistance] = "\(name) center distance"
+        for (i, b) in belts.enumerated() {
+            assign("Belt \(i + 1)", [(b.anchor, "first center"), (b.firstRadius, "pulley 1 radius"), (b.secondRadius, "pulley 2 radius"), (b.centerDistance, "center distance")])
         }
-        for (index, key) in session.draft.dimensionedKeyways().enumerated() {
-            let name = "Keyway \(index + 1)"
-            labels[key.anchor] = "\(name) center"
-            labels[key.radius] = "\(name) radius"
-            labels[key.width] = "\(name) width"
-            labels[key.offset] = "\(name) center to floor"
-            if let angle = key.angle { labels[angle] = "\(name) angle" }
+        for (i, k) in session.draft.dimensionedKeyways().enumerated() {
+            assign("Keyway \(i + 1)", [(k.anchor, "center"), (k.radius, "radius"), (k.width, "width"), (k.offset, "center to floor"), (k.angle, "angle")])
         }
         let arcs = session.draft.dimensionedArcs()
-        guard !arcs.isEmpty else { return labels }
-        let numbers = Dictionary(uniqueKeysWithValues: session.draft.entities.enumerated().map { ($1.id, $0 + 1) })
-        for arc in arcs {
-            guard let number = numbers[arc.arc] else { continue }
-            let name = "Arc \(number)"
-            labels[arc.anchor] = "\(name) center"
-            labels[arc.radius] = "\(name) radius"
-            labels[arc.startAngle] = "\(name) start angle"
-            labels[arc.sweep] = "\(name) sweep"
+        if !arcs.isEmpty {
+            let numbers = Dictionary(uniqueKeysWithValues: session.draft.entities.enumerated().map { ($1.id, $0 + 1) })
+            for a in arcs {
+                if let n = numbers[a.arc] {
+                    assign("Arc \(n)", [(a.anchor, "center"), (a.radius, "radius"), (a.startAngle, "start angle"), (a.sweep, "sweep")])
+                }
+            }
         }
         return labels
     }
@@ -5032,33 +4920,30 @@ struct SketchInspector: View {
                 ForEach(Array(rectangular.enumerated()), id: \.element.id) { index, link in
                     let angle = link.angle == 0 && session.dimensionFormulas[.pattern(link.id, .gridAngle)] == nil
                         ? "" : " · \(LengthUnit.formatAngle(link.angle))"
-                    linkedOperationRow("\(link.columns) × \(link.rows) Rectangular\(angle)", icon: SketchPatternDraft.Kind.rectangular.symbol,
-                                       editHelp: "Edit the sketch pattern",
-                                       editAccessibility: "Edit Pattern \(index + 1), \(link.columns) columns, \(link.rows) rows\(angle)",
-                                       editDisabled: !document.canEditSketchPattern,
-                                       menuAccessibility: "Pattern actions \(index + 1)", menuDisabled: !document.canEditSketchPattern,
-                                       detachDisabled: !link.outputIDs.isSubset(of: active),
-                                       removeTitle: "Remove Pattern", removeHelp: "Keep the source and remove all of this pattern’s copies.",
-                                       edit: { document.editSketchPattern(link.id) },
-                                       detach: { document.makeSketchPatternIndependent(link.id) },
-                                       remove: { document.removeSketchPattern(link.id) })
+                    sketchPatternRow(id: link.id, number: index + 1, title: "\(link.columns) × \(link.rows) Rectangular\(angle)",
+                                     kind: .rectangular, detail: "\(link.columns) columns, \(link.rows) rows\(angle)",
+                                     outputs: link.outputIDs, active: active)
                 }
                 ForEach(Array(circular.enumerated()), id: \.element.id) { index, link in
-                    let sweep = Dimensions.formatAngle(link.sweep), number = rectangular.count + index + 1
-                    linkedOperationRow("\(link.count) Circular · \(sweep)°", icon: SketchPatternDraft.Kind.circular.symbol,
-                                       editHelp: "Edit the sketch pattern",
-                                       editAccessibility: "Edit Pattern \(number), \(link.count) circular instances, \(sweep) degrees",
-                                       editDisabled: !document.canEditSketchPattern,
-                                       menuAccessibility: "Pattern actions \(number)", menuDisabled: !document.canEditSketchPattern,
-                                       detachDisabled: !link.outputIDs.isSubset(of: active),
-                                       removeTitle: "Remove Pattern", removeHelp: "Keep the source and remove all of this pattern’s copies.",
-                                       edit: { document.editSketchPattern(link.id) },
-                                       detach: { document.makeSketchPatternIndependent(link.id) },
-                                       remove: { document.removeSketchPattern(link.id) })
+                    let sweep = Dimensions.formatAngle(link.sweep)
+                    sketchPatternRow(id: link.id, number: rectangular.count + index + 1, title: "\(link.count) Circular · \(sweep)°",
+                                     kind: .circular, detail: "\(link.count) circular instances, \(sweep) degrees",
+                                     outputs: link.outputIDs, active: active)
                 }
                 Divider()
             }
         }
+    }
+
+    private func sketchPatternRow(id: CADID, number: Int, title: String, kind: SketchPatternDraft.Kind,
+                                  detail: String, outputs: Set<CADID>, active: Set<CADID>) -> some View {
+        linkedOperationRow(title, icon: kind.symbol, editHelp: "Edit the sketch pattern",
+                           editAccessibility: "Edit Pattern \(number), \(detail)", editDisabled: !document.canEditSketchPattern,
+                           menuAccessibility: "Pattern actions \(number)", menuDisabled: !document.canEditSketchPattern,
+                           detachDisabled: !outputs.isSubset(of: active), removeTitle: "Remove Pattern",
+                           removeHelp: "Keep the source and remove all of this pattern’s copies.",
+                           edit: { document.editSketchPattern(id) }, detach: { document.makeSketchPatternIndependent(id) },
+                           remove: { document.removeSketchPattern(id) })
     }
 
     private func linkedOperationRow(_ title: String, icon: String, editHelp: String, editAccessibility: String,

@@ -5,14 +5,9 @@ import simd
 /// Replays an instance's local source history without borrowing editable inputs from that source.
 @MainActor
 struct IndependentInstance {
-    private let base: PartEvaluation
-    private let index: Int
-    private let link: Feature
-    private let source: BodyVersion
-    private let occurrence: BodyVersion
-    private let branch: [Feature]
-    private let featureIDs: [CADID: CADID]
-    private let sketches: NativeInsertionSketches
+    private let base: PartEvaluation; private let index: Int; private let link: Feature
+    private let source, occurrence: BodyVersion; private let branch: [Feature]
+    private let featureIDs: [CADID: CADID]; private let sketches: NativeInsertionSketches
     private let parameterCopies: CopiedParameterBindings
 
     init(_ id: CADID, in base: PartEvaluation) throws {
@@ -323,7 +318,7 @@ struct IndependentInstance {
 }
 
 extension FeatureInput {
-    var bodyVersion: BodyVersion? {
+    public var bodyVersion: BodyVersion? {
         switch self {
         case .target(let body), .tool(let body), .face(let body, _), .edge(let body, _),
              .vertex(let body, _), .projectedEdge(let body, _, _): body
@@ -418,9 +413,7 @@ enum IndependentReference {
     }
 
     private struct PlanarFace {
-        let area: Double
-        let center, normal: SIMD3<Double>
-        let edges: [GeometryService.ProjectableEdge]
+        let area: Double; let center, normal: SIMD3<Double>; let edges: [GeometryService.ProjectableEdge]
 
         func matches(area: Double, center: SIMD3<Double>) -> Bool {
             abs(self.area - area) <= max(1e-9, self.area * 1e-9) && IndependentReference.near(self.center, center)
@@ -431,8 +424,7 @@ enum IndependentReference {
                   edges.count == other.edges.count else { return false }
             var remaining = other.edges
             for edge in edges {
-                let matches = remaining.indices.filter { IndependentReference.sameEdge(edge, remaining[$0]) }
-                guard let index = matches.only else { return false }
+                guard let index = remaining.indices.filter({ IndependentReference.sameEdge(edge, remaining[$0]) }).only else { return false }
                 remaining.remove(at: index)
             }
             return true
@@ -457,22 +449,17 @@ enum IndependentReference {
 
     private static func sameEdge(_ a: GeometryService.ProjectableEdge, _ b: GeometryService.ProjectableEdge) -> Bool {
         switch (a, b) {
-        case (.line(let a0, let a1), .line(let b0, let b1)):
-            return samePoints([a0, a1], [b0, b1])
+        case (.line(let a0, let a1), .line(let b0, let b1)): return samePoints([a0, a1], [b0, b1])
         case (.spline(let a0, let a1, let a2, let a3), .spline(let b0, let b1, let b2, let b3)):
             return samePoints([a0, a1, a2, a3], [b0, b1, b2, b3])
         case (.circle(let ca, let na, let sa, let ra, let aa, let fullA),
               .circle(let cb, let nb, let sb, let rb, let ab, let fullB)):
-            guard fullA == fullB, near(ca, cb), abs(ra - rb) <= linearTolerance,
-                  simd_length(simd_cross(na, nb)) <= angularTolerance,
-                  abs(abs(aa) - abs(ab)) <= angularTolerance else { return false }
+            if fullA != fullB || !near(ca, cb) || abs(ra - rb) > linearTolerance
+                || simd_length(simd_cross(na, nb)) > angularTolerance
+                || abs(abs(aa) - abs(ab)) > angularTolerance { return false }
             if fullA { return true }
-            func samples(_ center: SIMD3<Double>, _ normal: SIMD3<Double>, _ start: SIMD3<Double>, _ radius: Double,
-                         _ sweep: Double) -> [SIMD3<Double>] {
-                [0, 0.5, 1].map { sample in
-                    let angle = sweep * sample
-                    return center + radius * (start * cos(angle) + simd_cross(normal, start) * sin(angle))
-                }
+            func samples(_ c: SIMD3<Double>, _ n: SIMD3<Double>, _ s: SIMD3<Double>, _ r: Double, _ w: Double) -> [SIMD3<Double>] {
+                [0, 0.5, 1].map { let a = w * $0; return c + r * (s * cos(a) + simd_cross(n, s) * sin(a)) }
             }
             return samePoints(samples(ca, na, sa, ra, aa), samples(cb, nb, sb, rb, ab))
         default: return false

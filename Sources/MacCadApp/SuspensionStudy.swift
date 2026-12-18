@@ -68,16 +68,15 @@ extension SceneDocument {
 
 extension MacCadMCP {
     static let suspensionTool: Tool = {
-        let point = modelingObject(Dictionary(uniqueKeysWithValues:SuspensionStudy.Hardpoints.controls.map { ($0.0,spatialPoint) }),requiring:[])
-        let setup = modelingObject(["tireRadius":number,"tireWidth":number,"chassisHalfWidth":number,
-            "wheelbaseMM":number,"cgHeightMM":number,"frontBrakePercent":number,
-            "springNPerMM":number,"preloadN":number,"dampingNsPerMM":number,
-            "obstacleCenter":spatialPoint,"obstacleRadius":number,"minimumGap":number],requiring:[])
-        let bodies:Object = ["type":"array","items":string,"minItems":1]
-        let side:Object = ["type":"integer","enum":[-1,1]]
-        let binding = modelingObject(["side":side,"member":choice(SuspensionStudy.Member.allCases.map(\.rawValue)),
-                                      "bodies":bodies],requiring:["side","member","bodies"])
-        let bindings:Object = ["type":"array","items":binding,"maxItems":2*SuspensionStudy.Member.allCases.count]
+        let point = uniformObject(SuspensionStudy.Hardpoints.controls.map(\.0), type: spatialPoint, requiring: [])
+        let setup = modelingObject(["tireRadius": number, "tireWidth": number, "chassisHalfWidth": number,
+            "wheelbaseMM": number, "cgHeightMM": number, "frontBrakePercent": number,
+            "springNPerMM": number, "preloadN": number, "dampingNsPerMM": number,
+            "obstacleCenter": spatialPoint, "obstacleRadius": number, "minimumGap": number], requiring: [])
+        let bodies = array(string, min: 1)
+        let binding = modelingObject(["side": ["type": "integer", "enum": [-1, 1]] as Object,
+                                      "member": choice(SuspensionStudy.Member.self), "bodies": bodies],
+                                     requiring: ["side", "member", "bodies"])
         return tool("suspension","""
             Solve a mirrored double wishbone with rack, pushrod, rocker and spring damper. Millimeters, X lateral, Y aft, Z up.
             Inspect saved study or use defaults. Supply partial points or setup for +X, full bindings to replace assignments.
@@ -100,13 +99,13 @@ extension MacCadMCP {
             Compare named candidate points or spring settings over comparison.racks (default [0]) and odd sweep count.
             Goals bound both sides at all samples. Score sums each target's largest absolute deviation divided by scale.
             Returns ranked extremes, score and disqualifying violations, including Baseline. Trails toggles paths on show/play.
-            """,["revision":integer,"action":choice(["inspect","defaults","save","clear","pose","sweep","continuous","optimize","compare","show","play","close"]),
-                 "points":point,"setup":setup,"bindings":bindings,"clearObstacle":boolean,"preview":boolean,"rebase":boolean,
-                 "positive":number,"negative":number,"rack":number,"speed":number,"pair":bodies,
-                 "travel":number,"count":integer,"rangeY":number,"rangeZ":number,"divisions":integer,"keep":integer,
-                 "clearanceMM":number,"budget":integer,
-                 "comparison":comparisonSchema(point),"trails":boolean],
-            requiring:["revision","action"])
+            """, ["revision": integer, "action": choice(["inspect", "defaults", "save", "clear", "pose", "sweep", "continuous", "optimize", "compare", "show", "play", "close"]),
+                  "points": point, "setup": setup, "bindings": array(binding, max: 2 * SuspensionStudy.Member.allCases.count),
+                  "clearObstacle": boolean, "preview": boolean, "rebase": boolean,
+                  "positive": number, "negative": number, "rack": number, "speed": number, "pair": bodies,
+                  "travel": number, "count": integer, "rangeY": number, "rangeZ": number, "divisions": integer, "keep": integer,
+                  "clearanceMM": number, "budget": integer, "comparison": comparisonSchema(point), "trails": boolean],
+            requiring: ["revision", "action"])
     }()
 
     private func requireSuspensionRevision(_ args:Arguments, in doc:SceneDocument) throws {
@@ -250,13 +249,11 @@ extension MacCadMCP {
                         "minimumGapMM":gap,"continuous":false,"bodyIDs":pair.map(\.description)] as Object
                 }
             } else {
-                let y:Double = try args.optional("rangeY") ?? 15, z:Double = try args.optional("rangeZ") ?? 15
-                let n:Int = try args.optional("divisions") ?? 7, k:Int = try args.optional("keep") ?? 5
-                let search = Task.detached(priority:.userInitiated) { [study] in
-                    try study.optimize(travel:travel,rack:controls.rack,count:count,rangeY:y,rangeZ:z,divisions:n,keep:k)
-                }
-                let report = try await withTaskCancellationHandler { try await search.value } onCancel: { search.cancel() }
-                result["search"] = try json(report)
+                let y: Double = try args.optional("rangeY") ?? 15, z: Double = try args.optional("rangeZ") ?? 15
+                let n: Int = try args.optional("divisions") ?? 7, k: Int = try args.optional("keep") ?? 5
+                result["search"] = try json(try await Self.runDetached { [study] in
+                    try study.optimize(travel: travel, rack: controls.rack, count: count, rangeY: y, rangeZ: z, divisions: n, keep: k)
+                })
             }
         default: throw MCPFailure("Choose a suspension action.")
         }
@@ -300,23 +297,18 @@ private struct SuspensionChart: View {
                 func x(_ z:Double) -> CGFloat { (z/extent+1)*0.5*size.width }
                 func y(_ value:Double) -> CGFloat { 19+(hi-value)/spread*(size.height-38) }
                 for i in 1...3 {
-                    let left = size.width*Double(i)/4
-                    var line = Path()
-                    line.move(to:CGPoint(x:left,y:0)); line.addLine(to:CGPoint(x:left,y:size.height))
-                    context.stroke(line,with:.color(.white.opacity(i==2 ? 0.26 : 0.12)),lineWidth:1)
+                    let left = size.width * Double(i) / 4
+                    context.strokeLine(.init(x: left, y: 0), .init(x: left, y: size.height), color: .white.opacity(i == 2 ? 0.26 : 0.12))
                 }
-                for plus in [false,true] {
-                    let color:Color = plus ? .mint : .orange
-                    var trace = Path()
-                    for (i,row) in samples.enumerated() {
-                        let sample = plus ? row.positive : row.negative
-                        let point = CGPoint(x:x(sample.travelMM),y:y(metric.read(sample)))
-                        if i == 0 { trace.move(to:point) } else { trace.addLine(to:point) }
+                for plus in [false, true] {
+                    let color: Color = plus ? .mint : .orange
+                    let pts = samples.map { row -> CGPoint in
+                        let s = plus ? row.positive : row.negative
+                        return CGPoint(x: x(s.travelMM), y: y(metric.read(s)))
                     }
-                    context.stroke(trace,with:.color(color),style:StrokeStyle(lineWidth:2,dash:plus ? [] : [4,4]))
-                    let location = x(plus ? controls.positive : controls.negative)
-                    let mark = CGRect(x:location-0.75,y:0,width:1.5,height:size.height)
-                    context.fill(Path(mark),with:.color(color.opacity(0.9)))
+                    context.stroke(.polyline(pts), with: .color(color), style: StrokeStyle(lineWidth: 2, dash: plus ? [] : [4, 4]))
+                    let loc = x(plus ? controls.positive : controls.negative)
+                    context.fill(Path(CGRect(x: loc - 0.75, y: 0, width: 1.5, height: size.height)), with: .color(color.opacity(0.9)))
                 }
                 for (number,vertical) in [(hi,10.0),(lo,size.height-10)] {
                     let label = Text(String(format:"%.3f",number)).font(.caption.monospacedDigit()).foregroundColor(.white)
@@ -532,43 +524,25 @@ struct SuspensionInspector: View {
         if study.authored != nil {
             Text(String(format:"Neutral rod Δ %+.3f mm · Solids stay rigid",study.tieRodLengthChangeMM)).font(.caption)
         }
-        slider("+X mm",\.positive,-50...50)
-        slider("−X mm",\.negative,-50...50)
-        slider("Rack",\.rack,-35...35)
-        Picker("Graph",selection:$metric) {
-            ForEach(SuspensionMetric.allCases,id:\.rawValue) { m in Text(m.rawValue).tag(m) }
-        }
+        slider("+X mm", \.positive, -50...50)
+        slider("−X mm", \.negative, -50...50)
+        slider("Rack", \.rack, -35...35)
+        CasePicker("Graph", selection: $metric, label: \.rawValue)
         if !sweep.isEmpty {
-            SuspensionChart(samples:sweep,controls:controls,metric:metric,extent:extent) { value in
-                var c = controls
-                c.playing=false; c.positive=value; c.negative=value
-                document.suspensionControls=c
+            SuspensionChart(samples: sweep, controls: controls, metric: metric, extent: extent) { value in
+                var c = controls; c.playing = false; c.positive = value; c.negative = value
+                document.suspensionControls = c
             }
-            HStack {
-                Text("−\(Int(extent)) mm")
-                Spacer()
-                Text("Drag for heave")
-                Spacer()
-                Text("+\(Int(extent)) mm")
-            }.font(.caption).foregroundStyle(.secondary)
+            HStack { Text("−\(Int(extent)) mm"); Spacer(); Text("Drag for heave"); Spacer(); Text("+\(Int(extent)) mm") }
+                .font(.caption).foregroundStyle(.secondary)
         }
-        if let p=current {
+        if let p = current {
             HStack {
-                Text("Wheel").font(.headline)
-                Spacer()
+                Text("Wheel").font(.headline); Spacer()
                 Text("+X").foregroundStyle(Color.mint)
-                Text("−X").foregroundStyle(Color.orange).frame(width:68,alignment:.trailing)
+                Text("−X").foregroundStyle(Color.orange).frame(width: 68, alignment: .trailing)
             }
-            row("Toe °",p,\.toeDegrees)
-            row("Camber °",p,\.camberDegrees)
-            row("Caster °",p,\.casterDegrees)
-            row("Ratio",p,\.motionRatio)
-            row("Gain °/mm",p,\.camberGainDegreesPerMM)
-            row("Rate N/mm",p,\.wheelRateNPerMM)
-            row("Stroke mm",p,\.compressionMM)
-            row("Spring N",p,\.springN)
-            row("Wheel N",p,\.wheelForceN)
-            row("Tire gap mm",p,\.tireGapMM)
+            ForEach(Self.cornerRows, id: \.0) { label, key in row(label, p, key) }
             geometryReadout(p.geometry)
         }
         Text("Gap uses a tire cylinder against chassis sides and optional sphere at each sampled pose.").font(.caption).foregroundStyle(.secondary)
@@ -670,88 +644,84 @@ struct SuspensionInspector: View {
             }
         }.onChange(of:selection.wrappedValue) { _,_ in measured=""; hit=nil }
     }
-    private func field(_ name:String,_ value:Binding<Double>) -> some View {
-        LabeledContent(name) {
-            TextField(name,value:value,format:.number.precision(.fractionLength(0...6)))
-                .labelsHidden().multilineTextAlignment(.trailing).frame(width:82)
-        }
+    private static let cornerRows: [(String, KeyPath<SuspensionStudy.Corner, Double>)] = [
+        ("Toe °", \.toeDegrees), ("Camber °", \.camberDegrees), ("Caster °", \.casterDegrees),
+        ("Ratio", \.motionRatio), ("Gain °/mm", \.camberGainDegreesPerMM), ("Rate N/mm", \.wheelRateNPerMM),
+        ("Stroke mm", \.compressionMM), ("Spring N", \.springN), ("Wheel N", \.wheelForceN), ("Tire gap mm", \.tireGapMM)
+    ]
+
+    private func field(_ name: String, _ value: Binding<Double>) -> some View {
+        LabeledContent(name) { DecimalTextField(title: name, value: value, width: 82).labelsHidden() }
     }
-    private func xyz(_ value:Binding<SIMD3<Double>>) -> some View {
+    private func xyz(_ value: Binding<SIMD3<Double>>) -> some View {
         HStack {
-            ForEach(0..<3,id:\.self) { i in
-                VStack(alignment:.leading) {
-                    Text(["X","Y","Z"][i]).font(.caption).foregroundStyle(.secondary)
-                    let v = Binding<Double>(get:{value.wrappedValue[i]},set:{value.wrappedValue[i]=$0})
-                    TextField("mm",value:v,format:.number.precision(.fractionLength(0...6)))
+            ForEach(0..<3, id: \.self) { i in
+                VStack(alignment: .leading) {
+                    Text(["X", "Y", "Z"][i]).font(.caption).foregroundStyle(.secondary)
+                    DecimalTextField(title: "mm", value: .map(value, get: { $0[i] }, set: { $0[i] = $1 }))
                 }
             }
         }
     }
-    private func detach(_ body:CADID) {
-        var groups=study.bindings
-        for i in groups.indices { groups[i].bodies.removeAll { $0==body } }
+    private func detach(_ body: CADID) {
+        var groups = study.bindings
+        for i in groups.indices { groups[i].bodies.removeAll { $0 == body } }
         study.bindings = groups.filter { !$0.bodies.isEmpty }
     }
 
-    @ViewBuilder private var setup:some View {
+    @ViewBuilder private var setup: some View {
         Text("Double wishbone · mm").font(.headline)
         Text("X across, Y aft, Z up. The −X wheel mirrors these points. Edits change the study, leaving solid dimensions unchanged.")
             .font(.caption).foregroundStyle(.secondary)
-        Picker("Hardpoint",selection:$selected) {
-            ForEach(points.indices,id:\.self) { i in
-                Text(points[i].0).tag(i)
-            }
+        Picker("Hardpoint", selection: $selected) {
+            ForEach(points.indices, id: \.self) { Text(points[$0].0).tag($0) }
         }
-        xyz($study.points[dynamicMember:points[selected].1])
+        xyz($study.points[dynamicMember: points[selected].1])
         if study.authored != nil {
             Button("Use current points as solid reference") { study.authored = nil }
             Text("Use after remodeling the solids at the revised hardpoints.").font(.caption).foregroundStyle(.secondary)
         }
-        DisclosureGroup("Bodies · \(study.members.count)",isExpanded:$bind) {
-            Picker("Side",selection:$side) { Text("+X").tag(1); Text("−X").tag(-1) }
-            Picker("Member",selection:$member) {
-                ForEach(SuspensionStudy.Member.allCases,id:\.rawValue) { item in Text(item.rawValue).tag(item) }
-            }
-            bodyPicker("Body",$selectedBody)
+        DisclosureGroup("Bodies · \(study.members.count)", isExpanded: $bind) {
+            Picker("Side", selection: $side) { Text("+X").tag(1); Text("−X").tag(-1) }
+            CasePicker("Member", selection: $member, label: \.rawValue)
+            bodyPicker("Body", $selectedBody)
             Button("Assign to member") {
-                guard let body=selectedBody else {return}
+                guard let body = selectedBody else { return }
                 detach(body)
-                if let i=study.bindings.firstIndex(where:{$0.member == member && $0.side == side}) {
+                if let i = study.bindings.firstIndex(where: { $0.member == member && $0.side == side }) {
                     study.bindings[i].bodies.append(body)
-                } else { study.bindings.append(.init(side:side,member:member,bodies:[body])) }
+                } else { study.bindings.append(.init(side: side, member: member, bodies: [body])) }
             }.disabled(selectedBody == nil)
-            let ids=study.bindings.filter { $0.side == side && $0.member == member }.flatMap(\.bodies)
-            ForEach(ids,id:\.self) { id in
+            let ids = study.bindings.filter { $0.side == side && $0.member == member }.flatMap(\.bodies)
+            ForEach(ids, id: \.self) { id in
                 HStack {
-                    Text(document.bodyDisplayNames.label(for:id)).font(.caption)
-                    Spacer()
-                    Button { detach(id) } label:{ Image(systemName:"minus.circle") }.help("Remove assignment")
+                    Text(document.bodyDisplayNames.label(for: id)).font(.caption); Spacer()
+                    Button { detach(id) } label: { Image(systemName: "minus.circle") }.help("Remove assignment")
                 }
             }
         }
-        DisclosureGroup("Spring and damper",isExpanded:$spring) {
-            field("Spring N/mm",$study.setup.springNPerMM)
-            field("Preload N",$study.setup.preloadN)
-            field("Damping N·s/mm",$study.setup.dampingNsPerMM)
-            field("Test speed mm/s",$document.suspensionControls.speed)
+        DisclosureGroup("Spring and damper", isExpanded: $spring) {
+            field("Spring N/mm", $study.setup.springNPerMM)
+            field("Preload N", $study.setup.preloadN)
+            field("Damping N·s/mm", $study.setup.dampingNsPerMM)
+            field("Test speed mm/s", $document.suspensionControls.speed)
             Text("Positive speed means compression. Force is evaluated at the entered speed, independent of playback rate.").font(.caption)
         }
         DisclosureGroup("Vehicle and braking") {
-            field("Wheelbase mm", Binding(get: { study.setup.wheelbase }, set: { study.setup.wheelbaseMM = $0 }))
-            field("CG height mm", Binding(get: { study.setup.cgHeight }, set: { study.setup.cgHeightMM = $0 }))
-            field("Front braking %", Binding(get: { study.setup.brakeShare }, set: { study.setup.frontBrakePercent = $0 }))
+            field("Wheelbase mm", .map($study.setup, get: \.wheelbase, set: { $0.wheelbaseMM = $1 }))
+            field("CG height mm", .map($study.setup, get: \.cgHeight, set: { $0.cgHeightMM = $1 }))
+            field("Front braking %", .map($study.setup, get: \.brakeShare, set: { $0.frontBrakePercent = $1 }))
             Text("Anti-dive assumes outboard front brakes. Wheel rate uses spring rate × motion ratio squared while compressed.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         Divider()
         Text("Tire envelope").font(.headline)
-        field("Tire radius",$study.setup.tireRadius)
-        field("Tire width",$study.setup.tireWidth)
-        field("Chassis half-width",$study.setup.chassisHalfWidth)
-        field("Minimum gap",$study.setup.minimumGap)
-        Toggle("Keep-out sphere",isOn:Binding(get:{study.setup.obstacleCenter != nil},set:{ enabled in
-            study.setup.obstacleCenter = enabled ? [580,0,360] : nil
-            study.setup.obstacleRadius = enabled ? 25 : 0
+        field("Tire radius", $study.setup.tireRadius)
+        field("Tire width", $study.setup.tireWidth)
+        field("Chassis half-width", $study.setup.chassisHalfWidth)
+        field("Minimum gap", $study.setup.minimumGap)
+        Toggle("Keep-out sphere", isOn: .map($study.setup, get: { $0.obstacleCenter != nil }, set: {
+            $0.obstacleCenter = $1 ? [580, 0, 360] : nil; $0.obstacleRadius = $1 ? 25 : 0
         }))
         if let center=Binding($study.setup.obstacleCenter) {
             xyz(center)

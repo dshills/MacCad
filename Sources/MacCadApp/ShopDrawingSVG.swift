@@ -100,18 +100,8 @@ enum ShopDrawingSVG {
                 let path = try pathData(path)
                 let paint = try paint(stroke.color).attributes(for: "stroke")
                 let width = try number(stroke.width)
-                let join: String = switch stroke.join {
-                case .miter: "miter"
-                case .round: "round"
-                case .bevel: "bevel"
-                @unknown default: "miter"
-                }
-                let cap: String = switch stroke.cap {
-                case .butt: "butt"
-                case .round: "round"
-                case .square: "square"
-                @unknown default: "butt"
-                }
+                let join = switch stroke.join { case .miter: "miter"; case .round: "round"; case .bevel: "bevel"; @unknown default: "miter" }
+                let cap = switch stroke.cap { case .butt: "butt"; case .round: "round"; case .square: "square"; @unknown default: "butt" }
                 let miter = stroke.join == .miter ? " stroke-miterlimit=\"10\"" : ""
                 var dash = ""
                 if stroke.dash.contains(where: { $0 > 0 }) {
@@ -171,12 +161,8 @@ enum ShopDrawingSVG {
                 }
                 let element = pointer.pointee
                 let instruction: (String, Int) = switch element.type {
-                case .moveToPoint: ("M", 1)
-                case .addLineToPoint: ("L", 1)
-                case .addQuadCurveToPoint: ("Q", 2)
-                case .addCurveToPoint: ("C", 3)
-                case .closeSubpath: ("Z", 0)
-                @unknown default: ("", 0)
+                case .moveToPoint: ("M", 1); case .addLineToPoint: ("L", 1); case .addQuadCurveToPoint: ("Q", 2)
+                case .addCurveToPoint: ("C", 3); case .closeSubpath: ("Z", 0); @unknown default: ("", 0)
                 }
                 guard !instruction.0.isEmpty else {
                     failure = ShopDrawingError.message("A drawing path could not be represented in SVG.")
@@ -210,13 +196,9 @@ enum ShopDrawingSVG {
             escaped.reserveCapacity(value.utf8.count)
             for scalar in value.unicodeScalars {
                 switch scalar.value {
-                case 0x26: escaped += "&amp;"
-                case 0x3C: escaped += "&lt;"
-                case 0x3E: escaped += "&gt;"
-                case 0x22: escaped += "&quot;"
-                case 0x27: escaped += "&apos;"
-                case 0..<0x20 where scalar.value != 0x9 && scalar.value != 0xA && scalar.value != 0xD,
-                     0xFFFE, 0xFFFF: escaped += "\u{FFFD}"
+                case 0x26: escaped += "&amp;"; case 0x3C: escaped += "&lt;"; case 0x3E: escaped += "&gt;"
+                case 0x22: escaped += "&quot;"; case 0x27: escaped += "&apos;"
+                case 0..<0x20 where scalar.value != 0x9 && scalar.value != 0xA && scalar.value != 0xD, 0xFFFE, 0xFFFF: escaped += "\u{FFFD}"
                 default: escaped.unicodeScalars.append(scalar)
                 }
             }

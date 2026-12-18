@@ -25,31 +25,21 @@ struct PrecisionGraphic: View {
     }
 
     @MainActor func png() throws -> Data {
-        let renderer = ImageRenderer(content:self.frame(width:800,height:500))
-        renderer.scale = 2
-        guard let cg = renderer.cgImage, let data = NSBitmapImageRep(cgImage:cg).representation(using:.png,properties:[:]) else {
-            throw MCPFailure("Couldn’t render the inspection report.")
-        }
-        return data
+        try renderPNG(width: 800, height: 500, error: "Couldn’t render the inspection report.")
     }
 
     private func draw(_ c: inout GraphicsContext) {
-        func label(_ text:String,_ x:Double,_ y:Double,_ size:Double,_ color:Color = .white,_ width:Double = 275) {
-            let t = Text(verbatim:text).font(.system(size:size,weight:.semibold,design:.rounded).monospacedDigit()).foregroundColor(color)
-            c.draw(t,in:CGRect(x:x,y:y-size*0.7,width:width,height:size*1.4))
+        func label(_ text: String, _ x: Double, _ y: Double, _ size: Double, _ color: Color = .white, _ width: Double = 275) {
+            c.draw(Text(verbatim: text).font(.system(size: size, weight: .semibold, design: .rounded).monospacedDigit()).foregroundColor(color),
+                   in: CGRect(x: x, y: y - size * 0.7, width: width, height: size * 1.4))
         }
-        func line(_ x:Double,_ y:Double,_ dx:Double,_ dy:Double,_ color:Color,_ weight:Double = 1) {
-            var path = Path()
-            path.move(to:CGPoint(x:x,y:y))
-            path.addLine(to:CGPoint(x:x+dx,y:y+dy))
-            c.stroke(path,with:.color(color),lineWidth:weight)
+        func line(_ x: Double, _ y: Double, _ dx: Double, _ dy: Double, _ color: Color, _ weight: Double = 1) {
+            c.strokeLine(.init(x: x, y: y), .init(x: x + dx, y: y + dy), color: color, width: weight)
         }
-        func circle(_ x:Double,_ y:Double,_ r:Double) -> Path {
-            Path(ellipseIn:CGRect(x:x-r,y:y-r,width:2*r,height:2*r))
-        }
-        func mm(_ x:Double) -> String { String(format:"%.6g",x) }
-        func number(_ x:Double?) -> String { x.map(mm) ?? "—" }
-        func percent(_ x:Double) -> String { String(format:"%.1f%%",x*100) }
+        func circle(_ x: Double, _ y: Double, _ r: Double) -> Path { .circle(center: .init(x: x, y: y), radius: r) }
+        func mm(_ x: Double) -> String { String(format: "%.6g", x) }
+        func number(_ x: Double?) -> String { x.map(mm) ?? "—" }
+        func percent(_ x: Double) -> String { String(format: "%.1f%%", x * 100) }
         let gradient = Gradient(colors:[Color(red:0.08,green:0.17,blue:0.25),Color(red:0.025,green:0.047,blue:0.086)])
         c.fill(Path(CGRect(x:0,y:0,width:800,height:500)),with:.linearGradient(gradient,startPoint:.zero,endPoint:CGPoint(x:440,y:500)))
         line(24,56,752,0,muted.opacity(0.4))
@@ -97,12 +87,8 @@ struct PrecisionGraphic: View {
                 c.fill(Path(CGRect(x:50,y:333-h,width:398,height:h)),with:.color(mint.opacity(0.08)))
                 line(50,333,398,0,mint)
                 line(50,333-h,398,0,mint)
-                var path = Path()
-                for (i,reading) in readings.enumerated() {
-                    let p = CGPoint(x:50+Double(i)*398/Double(readings.count-1),y:333-(reading-low)*scale)
-                    if i == 0 { path.move(to:p) } else { path.addLine(to:p) }
-                }
-                c.stroke(path,with:.color(accent),lineWidth:2.5)
+                let pts = readings.enumerated().map { CGPoint(x: 50 + Double($0.offset) * 398 / Double(readings.count - 1), y: 333 - ($0.element - low) * scale) }
+                c.stroke(.polyline(pts), with: .color(accent), lineWidth: 2.5)
                 label("Indicator sweep   ·   \(readings.count) samples",100,378,16,muted)
             }
             metrics = [("DEVIATION",number(r.deviationMM)),("ALLOWED",mm(r.allowedMM)),
@@ -152,17 +138,12 @@ struct PrecisionGraphic: View {
 
 extension SceneDocument {
     func openPrecisionInspection() {
-        guard canStartFeature, let window = NSApp.mainWindow, window.attachedSheet == nil,
+        guard canStartFeature, let window = NSApp.mainWindow,
               let initial = picks.last?.version.bodyId ?? selectedBody ?? part.bodies.first?.id else { return }
-        let panel = NSPanel(contentRect:.zero,styleMask:[.titled,.resizable],backing:.buffered,defer:false)
-        panel.title = "Precision Inspection"
-        panel.contentView = NSHostingView(rootView:PrecisionPanel(document:self,choice:initial) { [weak panel] in
-            guard let panel else { return }
-            panel.sheetParent?.endSheet(panel)
-        })
-        panel.setContentSize(NSSize(width:1010,height:645))
-        panel.contentMinSize = NSSize(width:825,height:505)
-        window.beginSheet(panel) { _ in panel.contentView = nil }
+        window.presentModalPanel(title: "Precision Inspection", size: NSSize(width: 1010, height: 645),
+                                 minSize: NSSize(width: 825, height: 505)) { close in
+            PrecisionPanel(document: self, choice: initial, close: close)
+        }
     }
 }
 
@@ -261,25 +242,19 @@ struct PrecisionPanel: View {
         } catch { if ticket == job && !Task.isCancelled { self.error = error.localizedDescription } }
     }
 
-    private func input(_ name:String,_ value:Binding<Double>) -> some View {
-        TextField(name,value:value,format:.number.precision(.fractionLength(0...6))).multilineTextAlignment(.trailing)
-    }
+    private func input(_ name: String, _ value: Binding<Double>) -> some View { DecimalTextField(title: name, value: value) }
 
     @ViewBuilder private func inspectionControls(_ refs:PI.Catalog) -> some View {
         if refs.rims.isEmpty {
             Text("Choose a body with a full circular edge to inspect a diameter. Tool access also works on freeform parts.").foregroundStyle(.secondary)
         } else {
-            Picker("Rim",selection:$settings.rim) {
-                ForEach(refs.rims) { Text($0.label).tag(Optional($0.id)) }
-            }
-            Picker("Control",selection:$settings.control) {
-                ForEach(PI.Control.allCases,id:\.self) { Text($0.title).tag($0) }
-            }
-            input("Tolerance (mm)",$settings.tolerance)
-            Toggle("Use datum frame",isOn:$settings.useFrame)
+            Picker("Rim", selection: $settings.rim) { ForEach(refs.rims) { Text($0.label).tag(Optional($0.id)) } }
+            CasePicker("Control", selection: $settings.control, label: \.title)
+            input("Tolerance (mm)", $settings.tolerance)
+            Toggle("Use datum frame", isOn: $settings.useFrame)
             if settings.useFrame {
-                ForEach(0..<3,id:\.self) { i in
-                    Picker(["A","B","C"][i],selection:$settings.datums[i]) {
+                ForEach(0..<3, id: \.self) { i in
+                    Picker(["A", "B", "C"][i], selection: $settings.datums[i]) {
                         Text("Choose reference").tag("")
                         ForEach(refs.planes) { Text($0.label).tag($0.id) }
                         if i != 1 { ForEach(refs.rims) { Text($0.label).tag($0.id) } }
@@ -287,26 +262,21 @@ struct PrecisionPanel: View {
                 }
                 Text("Pick three perpendicular planes or an axis rim, shoulder plane and off-axis rim.").font(.caption).foregroundStyle(.secondary)
             }
-            Toggle("Compare measurements",isOn:$settings.measured)
+            Toggle("Compare measurements", isOn: $settings.measured)
             if settings.measured {
                 if settings.centers {
-                    input("Near ΔX (mm)",$settings.near.x)
-                    input("Near ΔY (mm)",$settings.near.y)
-                    if settings.control == .position { Toggle("Include far end",isOn:$settings.both) }
+                    input("Near ΔX (mm)", $settings.near.x); input("Near ΔY (mm)", $settings.near.y)
+                    if settings.control == .position { Toggle("Include far end", isOn: $settings.both) }
                     if settings.both || settings.control == .perpendicularity {
-                        input("Far ΔX (mm)",$settings.far.x)
-                        input("Far ΔY (mm)",$settings.far.y)
+                        input("Far ΔX (mm)", $settings.far.x); input("Far ΔY (mm)", $settings.far.y)
                     }
-                    Picker("Size",selection:$settings.condition) {
-                        ForEach(PI.Condition.allCases,id:\.self) { Text($0.title).tag($0) }
-                    }
+                    CasePicker("Size", selection: $settings.condition, label: \.title)
                     if settings.condition != .regardless {
-                        input("Lower limit (mm)",$settings.limits.x)
-                        input("Upper limit (mm)",$settings.limits.y)
-                        input("Actual Ø (mm)",$settings.size)
+                        input("Lower limit (mm)", $settings.limits.x); input("Upper limit (mm)", $settings.limits.y)
+                        input("Actual Ø (mm)", $settings.size)
                     }
                 } else {
-                    TextField("Readings (mm)",text:$settings.readings,prompt:Text("0.01 0.04 -0.02"),axis:.vertical)
+                    TextField("Readings (mm)", text: $settings.readings, prompt: Text("0.01 0.04 -0.02"), axis: .vertical)
                     Text(settings.control == .circularRunout ? "Use signed radial readings around one circle." : "Use heights from the reference plane.").font(.caption)
                 }
             }
@@ -385,16 +355,13 @@ struct PrecisionPanel: View {
         .onChange(of:settings) { invalidate() }
         .onChange(of:tool) { invalidate() }
         .onChange(of:access) { invalidate() }
-        .background(style.window).tint(style.controlTint)
-        .task(id:job) { await solve() }
+        .drawingWindowBackground(style)
+        .task(id: job) { await solve() }
     }
 
-    private func export(_ graphic:PrecisionGraphic) {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = access ? "Cutter access.png" : "Inspection.png"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try graphic.png().write(to:url,options:.atomic) }
-        catch { self.error = error.localizedDescription }
+    private func export(_ graphic: PrecisionGraphic) {
+        error = StudySheet.saveFile(name: access ? "Cutter access.png" : "Inspection.png", types: [.png]) {
+            try graphic.png().write(to: $0, options: .atomic)
+        }
     }
 }

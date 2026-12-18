@@ -6,33 +6,20 @@ import simd
 public enum ManufacturingChecks {
     public enum Process: String, CaseIterable, Hashable, Sendable {
         case fdm, cnc, laser
-
         public var title: String {
-            switch self {
-            case .fdm: "FDM 3D Printing"
-            case .cnc: "CNC Machining"
-            case .laser: "Laser Cutting"
-            }
+            switch self { case .fdm: "FDM 3D Printing"; case .cnc: "CNC Machining"; case .laser: "Laser Cutting" }
         }
     }
 
     public struct Settings: Equatable, Sendable {
-        public static let maximumThreshold = 1_000_000.0
-        public static let overhangAngleRange = 1.0...89.0
-
+        public static let maximumThreshold = 1_000_000.0, overhangAngleRange = 1.0...89.0
         public var process: Process
-        public var minimumWall: Double
-        public var minimumClearance: Double
-        public var toolDiameter: Double
-        /// Angle in degrees above the horizontal build plane.
-        public var overhangAngle: Double
+        /// Dimensions in mm; `overhangAngle` in degrees above the horizontal build plane.
+        public var minimumWall, minimumClearance, toolDiameter, overhangAngle: Double
 
         public init(process: Process, minimumWall: Double, minimumClearance: Double, toolDiameter: Double, overhangAngle: Double) {
-            self.process = process
-            self.minimumWall = minimumWall
-            self.minimumClearance = minimumClearance
-            self.toolDiameter = toolDiameter
-            self.overhangAngle = overhangAngle
+            self.process = process; self.minimumWall = minimumWall; self.minimumClearance = minimumClearance
+            self.toolDiameter = toolDiameter; self.overhangAngle = overhangAngle
         }
 
         public static func defaults(for process: Process) -> Self {
@@ -54,20 +41,10 @@ public enum ManufacturingChecks {
     }
 
     public struct Correction: Equatable, Sendable {
-        public enum Kind: String, Sendable {
-            case fittedWall, fittedClearance, extrusionThickness, holeDiameter
-        }
-
-        public let kind: Kind
-        public let featureID: CADID
-        public let value: Double
-
+        public enum Kind: String, Sendable { case fittedWall, fittedClearance, extrusionThickness, holeDiameter }
+        public let kind: Kind, featureID: CADID, value: Double
         public var field: ModelInputError.Field {
-            switch kind {
-            case .fittedWall, .extrusionThickness: .amount
-            case .fittedClearance: .fitClearance
-            case .holeDiameter: .diameter
-            }
+            switch kind { case .fittedWall, .extrusionThickness: .amount; case .fittedClearance: .fitClearance; case .holeDiameter: .diameter }
         }
     }
 
@@ -76,43 +53,24 @@ public enum ManufacturingChecks {
             case fittedWall, fittedClearance, extrusionThickness, holeDiameter, holeReach, holeReachUnverified
             case fdmOverhang, laserProfileUnverified, interference
         }
-
-        public let id: String
-        public let kind: Kind
-        public let title: String
-        public let message: String
-        public let bodyIDs: [CADID]
-        public let featureID: CADID?
-        public let correction: Correction?
+        public let id: String, kind: Kind, title, message: String, bodyIDs: [CADID], featureID: CADID?, correction: Correction?
         /// Length, depth-to-diameter ratio, facet area, or common volume, according to the finding kind.
-        public let measuredValue: Double?
-        public let threshold: Double?
+        public let measuredValue, threshold: Double?
 
         fileprivate init(_ kind: Kind, _ title: String, _ message: String, bodies: [CADID], feature: CADID? = nil,
                          correction: Correction? = nil, measurement: Double? = nil, threshold: Double? = nil) {
             let identities = feature.map { [$0] } ?? bodies.sorted()
             id = (identities.map(\.description) + [kind.rawValue]).joined(separator: ":")
-            self.kind = kind
-            self.title = title
-            self.message = message
-            bodyIDs = bodies
-            featureID = feature
-            self.correction = correction
-            measuredValue = measurement
-            self.threshold = threshold
+            self.kind = kind; self.title = title; self.message = message; bodyIDs = bodies
+            featureID = feature; self.correction = correction; measuredValue = measurement; self.threshold = threshold
         }
     }
 
     public struct Report: Sendable {
         public let id = UUID()
-        public let evaluationID: UUID
-        public let documentID: CADID
-        public let revision: UInt64
-        public let settings: Settings
-        public fileprivate(set) var findings: [Finding] = []
-        public fileprivate(set) var incompleteReasons: [String] = []
-        public fileprivate(set) var trianglesChecked = 0
-        public fileprivate(set) var laserVerifiedBodyIDs: Set<CADID> = []
+        public let evaluationID: UUID, documentID: CADID, revision: UInt64, settings: Settings
+        public fileprivate(set) var findings: [Finding] = [], incompleteReasons: [String] = []
+        public fileprivate(set) var trianglesChecked = 0, laserVerifiedBodyIDs: Set<CADID> = []
 
         public var isComplete: Bool { incompleteReasons.isEmpty }
         public var scope: [String] {

@@ -11,22 +11,12 @@ public struct InteractiveMotion: Identifiable, Sendable {
         case cylindrical = "Cylindrical", pinSlot = "Pin-slot", planar = "Planar", ball = "Ball"
     }
 
-    public let id: CADID
-    public let name: String
-    public let kind: Kind
-    public let axis: AssemblyAxis
-    public let coordinate: AssemblyJoint.Axis?
-    public let limits: ClosedRange<Double>
-    public let saved: Double
-    public let primary: CADID
-    public let members: Set<CADID>
-    public let translating: Set<CADID>
-    public let lead: Double
+    public let id: CADID; public let name: String; public let kind: Kind; public let axis: AssemblyAxis
+    public let coordinate: AssemblyJoint.Axis?; public let limits: ClosedRange<Double>; public let saved: Double
+    public let primary: CADID; public let members, translating: Set<CADID>; public let lead: Double
     public var cam: AssemblyJoint.Cam? { coordinate == nil ? configuration.joints.first { $0.id == id }?.cam : nil }
     public var spring: AssemblyJoint.Spring? { coordinate == nil ? configuration.joints.first { $0.id == id }?.spring : nil }
-    private let referenceID: UUID
-    private let nutTravel: ScrewDrive.Travel?
-    private let configuration: AssemblyConfiguration
+    private let referenceID: UUID; private let nutTravel: ScrewDrive.Travel?; private let configuration: AssemblyConfiguration
 
     public var angular: Bool { coordinate?.isAngular ?? (kind == .hinge || kind == .ball || kind == .helical || kind == .screw) }
     public var span: Double { limits.upperBound - limits.lowerBound }
@@ -51,37 +41,24 @@ public struct InteractiveMotion: Identifiable, Sendable {
         if let joint = config.joints.first(where: { $0.id == id && $0.kind.hasTravel }) {
             name = joint.name
             switch joint.kind {
-            case .hinge: kind = .hinge
-            case .slider: kind = .slider
-            case .helical: kind = .helical
-            case .cylindrical: kind = .cylindrical
-            case .pinSlot: kind = .pinSlot
-            case .planar: kind = .planar
-            case .ball: kind = .ball
+            case .hinge: kind = .hinge; case .slider: kind = .slider; case .helical: kind = .helical
+            case .cylindrical: kind = .cylindrical; case .pinSlot: kind = .pinSlot
+            case .planar: kind = .planar; case .ball: kind = .ball
             default: throw SketchError.invalid("Choose a moving joint.")
             }
             let travel = try joint.coordinate(coordinate)
-            limits = travel.minimum...travel.maximum
-            saved = travel.position
-            primary = joint.child.bodyID
+            limits = travel.minimum...travel.maximum; saved = travel.position; primary = joint.child.bodyID
             members = AssemblyJoint.movingBodies(from: joint.child.bodyID, with: config, in: part)
-            translating = []
-            lead = joint.leadMMPerTurn ?? 0
-            nutTravel = nil
+            translating = []; lead = joint.leadMMPerTurn ?? 0; nutTravel = nil
         } else if let drive = config.drives.first(where: { $0.id == id }) {
             let travel = try drive.travel(in: part)
-            name = drive.name
-            kind = .screw
+            name = drive.name; kind = .screw
             limits = max(travel.minimumAngle, ScrewDrive.angleRange.lowerBound)...min(travel.maximumAngle, ScrewDrive.angleRange.upperBound)
-            saved = drive.angle
-            primary = drive.shaft.bodyID
+            saved = drive.angle; primary = drive.shaft.bodyID
             members = AssemblyJoint.movingBodies(for: drive, with: config, in: part)
             translating = AssemblyJoint.movingBodies(from: drive.nut.bodyID, with: config, in: part)
-            lead = (travel.hand == .right ? -1 : 1) * travel.lead
-            nutTravel = travel
-        } else {
-            throw SketchError.invalid("Choose a saved moving joint or screw drive.")
-        }
+            lead = (travel.hand == .right ? -1 : 1) * travel.lead; nutTravel = travel
+        } else { throw SketchError.invalid("Choose a saved moving joint or screw drive.") }
         guard limits.contains(saved), span > 0 else { throw SketchError.invalid("Give this motion a nonzero travel range.") }
         // A partially constrained child can slide or spin independently. Never
         // make one appear welded to a parent while scrubbing a rigid group.
@@ -147,13 +124,9 @@ public struct InteractiveMotion: Identifiable, Sendable {
 
 extension InteractiveMotion {
     public struct ContactLimit: Sendable {
-        public let position: Double
-        public let status: AssemblyInterference.Coverage
-        public let pair: [CADID]
-        /// Distance of the limiting pair at the retained pose, never an estimate
-        /// of the minimum through a motion interval.
+        public let position: Double; public let status: AssemblyInterference.Coverage; public let pair: [CADID]
+        /// Distance of the limiting pair at the retained pose, never an estimate of the minimum through a motion interval.
         public let gapMM: Double?
-
         public func clamped(_ requested: Double, from saved: Double) -> Double {
             requested > saved ? min(position, requested) : max(position, requested)
         }
@@ -196,24 +169,16 @@ extension InteractiveMotion {
 
 extension InteractiveMotion {
     public struct Box: Sendable {
-        public let minimum: SIMD3<Double>
-        public let maximum: SIMD3<Double>
+        public let minimum, maximum: SIMD3<Double>
         public var size: SIMD3<Double> { maximum - minimum }
         public var center: SIMD3<Double> { (minimum + maximum) / 2 }
-
-        public func including(_ other: Self) -> Self {
-            Self(minimum: simd_min(minimum, other.minimum), maximum: simd_max(maximum, other.maximum))
-        }
-        public func expanded(by pad: SIMD3<Double>) -> Self {
-            Self(minimum: minimum - pad, maximum: maximum + pad)
-        }
+        public func including(_ other: Self) -> Self { Self(minimum: simd_min(minimum, other.minimum), maximum: simd_max(maximum, other.maximum)) }
+        public func expanded(by pad: SIMD3<Double>) -> Self { Self(minimum: minimum - pad, maximum: maximum + pad) }
     }
 
     public struct Occupancy: Sendable {
-        public let id: CADID
-        public let start, end, sampled, envelope: Box
-        public let curvatureAllowance: SIMD3<Double>
-        public let intervals: Int
+        public let id: CADID; public let start, end, sampled, envelope: Box
+        public let curvatureAllowance: SIMD3<Double>; public let intervals: Int
     }
 
     /// Size the world-aligned space a rigid branch needs, even if another

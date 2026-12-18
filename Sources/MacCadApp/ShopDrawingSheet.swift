@@ -4,13 +4,209 @@ import Foundation
 import MacCadCore
 import MacCadPersistence
 import MacCadSketch
+import os
 import simd
+
+final class BoundedCache<Key: Hashable & Sendable, Value: Sendable>: Sendable {
+    private struct State {
+        var values: [Key: Value] = [:]
+        var order: [Key] = []
+    }
+    private let capacity: Int
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    init(capacity: Int) { self.capacity = max(1, capacity) }
+
+    func get(_ key: Key) -> Value? {
+        state.withLock { s in
+            guard let value = s.values[key] else { return nil }
+            if let index = s.order.firstIndex(of: key), index != s.order.count - 1 {
+                s.order.remove(at: index)
+                s.order.append(key)
+            }
+            return value
+        }
+    }
+
+    func set(_ key: Key, value: Value) {
+        state.withLock { s in
+            if let index = s.order.firstIndex(of: key) { s.order.remove(at: index) }
+            s.order.append(key)
+            s.values[key] = value
+            while s.order.count > capacity {
+                let evicted = s.order.removeFirst()
+                s.values.removeValue(forKey: evicted)
+            }
+        }
+    }
+}
+
+enum DrawingPDFPainter {
+    static let mm = ShopDrawingVectorPage.pointsPerMillimeter
+    static let a3Size = CGSize(width: 420 * mm, height: 297 * mm)
+    static let ink = CGColor(red: 0.09, green: 0.14, blue: 0.20, alpha: 1)
+    static let secondary = CGColor(red: 0.30, green: 0.38, blue: 0.46, alpha: 1)
+    static let rule = CGColor(red: 0.77, green: 0.81, blue: 0.85, alpha: 1)
+    static let accent = CGColor(red: 0.07, green: 0.30, blue: 0.50, alpha: 1)
+    static let hatch = CGColor(red: 0.53, green: 0.64, blue: 0.74, alpha: 1)
+    static let white = CGColor(gray: 1, alpha: 1)
+    static let black = CGColor(gray: 0, alpha: 1)
+
+    struct TextRun {
+        let value: String
+        let line: CTLine
+        let fontName: String
+        let fontSize: Double
+        let color: CGColor
+        var width: Double { CTLineGetTypographicBounds(line, nil, nil, nil) }
+    }
+
+    static func makePDF<T>(size: CGSize, title: String? = nil, errorMessage: String,
+                           _ draw: (CGContext, CGRect) throws -> T) throws -> (Data, T) {
+        var page = CGRect(origin: .zero, size: size)
+        let bytes = NSMutableData()
+        let info = title.map { [kCGPDFContextTitle: $0] as CFDictionary }
+        guard let consumer = CGDataConsumer(data: bytes as CFMutableData),
+              let context = CGContext(consumer: consumer, mediaBox: &page, info) else {
+            throw ShopDrawingError.message(errorMessage)
+        }
+        let result: T
+        do {
+            defer { context.closePDF() }
+            result = try draw(context, page)
+        }
+        return (bytes as Data, result)
+    }
+
+    static func page(_ context: CGContext, _ draw: () throws -> Void) throws {
+        try Task.checkCancellation()
+        context.beginPDFPage(nil)
+        defer { context.endPDFPage() }
+        try draw()
+    }
+
+    static func textRun(_ value: String, font: String? = nil, size: Double, bold: Bool = false,
+                        color: CGColor = ink, tracking: Double = 0) -> TextRun {
+        let name = font ?? (bold ? "HelveticaNeue-Bold" : "HelveticaNeue")
+        let ctFont = CTFontCreateWithName(name as CFString, size, nil)
+        var attrs: [NSAttributedString.Key: Any] = [
+            .init(kCTFontAttributeName as String): ctFont,
+            .init(kCTForegroundColorAttributeName as String): color
+        ]
+        if tracking != 0 { attrs[.init(kCTKernAttributeName as String)] = tracking }
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: attrs))
+        return TextRun(value: value, line: line, fontName: name, fontSize: size, color: color)
+    }
+
+    static func wrap(_ value: String, width: Double, size: Double, bold: Bool = false) -> [String] {
+        let font = CTFontCreateWithName((bold ? "HelveticaNeue-Bold" : "HelveticaNeue") as CFString, size, nil)
+        let string = NSAttributedString(string: value, attributes: [.init(kCTFontAttributeName as String): font])
+        let typesetter = CTTypesetterCreateWithAttributedString(string)
+        var lines: [String] = [], start = 0
+        while start < string.length {
+            let length = max(1, CTTypesetterSuggestLineBreak(typesetter, start, width))
+            lines.append((value as NSString).substring(with: NSRange(location: start, length: length))
+                .trimmingCharacters(in: .whitespaces))
+            start += length
+        }
+        return lines
+    }
+
+    static func drawText(_ value: String, x: Double, y: Double, in context: CGContext, font: String? = nil,
+                         size: Double, bold: Bool = false, color: CGColor = ink, maxWidth: Double? = nil,
+                         centered: Bool = false, truncate: Bool = false, uniformScale: Bool = false,
+                         tracking: Double = 0, minimumSize: Double? = nil, dimensionSpan: Double? = nil) {
+        var run = textRun(value, font: font, size: size, bold: bold, color: color, tracking: tracking)
+        if let maxWidth, let minimumSize, run.width > maxWidth {
+            run = textRun(value, font: font, size: max(minimumSize, size * maxWidth / max(1, run.width)),
+                          bold: bold, color: color, tracking: tracking)
+        }
+        if truncate, let maxWidth, run.width > maxWidth {
+            let omission = textRun("…", font: font, size: size, bold: bold, color: color, tracking: tracking).line
+            let clipped = CTLineCreateTruncatedLine(run.line, maxWidth, .end, omission) ?? omission
+            context.textMatrix = .identity
+            context.textPosition = CGPoint(x: x, y: y)
+            CTLineDraw(clipped, context)
+            return
+        }
+        let width = run.width
+        let scale = maxWidth.map { min(1, $0 / max(1, width)) } ?? 1
+        if uniformScale || centered || dimensionSpan != nil {
+            context.saveGState()
+            var start = centered ? x - width * scale / 2 : x
+            if let span = dimensionSpan, width * scale + 6 > span { start = x + span / 2 + 5 }
+            context.translateBy(x: start, y: y)
+            context.scaleBy(x: scale, y: scale)
+            context.textMatrix = .identity
+            context.textPosition = .zero
+            CTLineDraw(run.line, context)
+            context.restoreGState()
+        } else {
+            context.textMatrix = scale < 1 ? CGAffineTransform(scaleX: scale, y: 1) : .identity
+            context.textPosition = CGPoint(x: x, y: y)
+            CTLineDraw(run.line, context)
+        }
+    }
+
+    static func fill(_ rect: CGRect, in context: CGContext, color: CGColor) {
+        context.setFillColor(color)
+        context.fill(rect)
+    }
+
+    static func strokeLines(_ points: [CGPoint], in context: CGContext, color: CGColor, width: Double = 0.7,
+                            dash: [CGFloat] = []) {
+        guard points.count >= 2 else { return }
+        if !dash.isEmpty { context.saveGState(); context.setLineDash(phase: 0, lengths: dash) }
+        context.setStrokeColor(color)
+        context.setLineWidth(width)
+        context.addLines(between: points)
+        context.strokePath()
+        if !dash.isEmpty { context.restoreGState() }
+    }
+
+    static func strokeOutlines(_ spans: [[SIMD2<Double>]], in context: CGContext, color: CGColor, width: Double,
+                               transform: (SIMD2<Double>) -> CGPoint) throws {
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.setStrokeColor(color)
+        context.setLineWidth(width)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        for (index, span) in spans.enumerated() where span.count > 1 {
+            if index.isMultiple(of: 512) { try Task.checkCancellation(); context.strokePath() }
+            context.addLines(between: span.map(transform))
+        }
+        context.strokePath()
+    }
+
+    static func dashedArrow(from start: CGPoint, to end: CGPoint, in context: CGContext, color: CGColor,
+                            width: Double, dash: [CGFloat], minLength: Double = 5,
+                            headLength: Double = 8, headHalfWidth: Double = 3.5) {
+        let delta = SIMD2(end.x - start.x, end.y - start.y)
+        let length = simd_length(delta)
+        guard length >= minLength else { return }
+        let dir = delta / length, normal = SIMD2(-dir.y, dir.x)
+        let tail = SIMD2(end.x, end.y) - dir * min(headLength, length / 2)
+        let side = normal * min(headHalfWidth, length / 4)
+        strokeLines([start, end], in: context, color: color, width: width, dash: dash)
+        strokeLines([CGPoint(x: tail.x + side.x, y: tail.y + side.y), end,
+                     CGPoint(x: tail.x - side.x, y: tail.y - side.y)], in: context, color: color, width: width)
+    }
+
+    static func spanBounds(_ spans: [[SIMD2<Double>]], extra: [SIMD2<Double>] = []) -> CGRect {
+        var low = SIMD2<Double>(repeating: .infinity), high = -low
+        for span in spans { for p in span { low = simd_min(low, p); high = simd_max(high, p) } }
+        for p in extra { low = simd_min(low, p); high = simd_max(high, p) }
+        guard low.x.isFinite else { return CGRect(x: -0.5, y: -0.5, width: 1, height: 1) }
+        return CGRect(x: low.x, y: low.y, width: high.x - low.x, height: high.y - low.y)
+    }
+}
 
 struct ShopDrawingSheet: Sendable {
     typealias SectionAxis = ShopDrawingSettings.SectionAxis
     typealias SectionPosition = ShopDrawingSettings.SectionPosition
 
-    struct Source: Equatable, Sendable {
+    struct Source: Hashable, Sendable {
         let documentID: CADID
         let evaluationID: UUID
         let bodyID: CADID
@@ -126,7 +322,18 @@ struct ShopDrawingSheet: Sendable {
         pocketCandidates.first { $0.matches(dimension) }
     }
 
-    @MainActor
+    private struct CacheKey: Hashable, Sendable {
+        let source: Source
+        let annotationMeshID: UUID
+        let poseTranslation: SIMD3<Double>?
+        let poseRotation: SIMD4<Double>?
+        let bodyName: String
+        let unit: LengthUnit
+        let includesPocketCandidates: Bool
+    }
+
+    private static let sheetCache = BoundedCache<CacheKey, ShopDrawingSheet>(capacity: 8)
+
     static func prepare(for body: EvaluatedBody, named name: String, sectionFraction: Double,
                         sectionAxis: SectionAxis = .z, sectionReversed: Bool = false, includesHiddenEdges: Bool = false,
                         includesIsometricView: Bool = false,
@@ -136,7 +343,6 @@ struct ShopDrawingSheet: Sendable {
                           includesIsometricView: includesIsometricView, in: part, geometry: geometry)
     }
 
-    @MainActor
     static func prepare(for body: EvaluatedBody, named name: String? = nil, sectionPosition: SectionPosition,
                         sectionAxis: SectionAxis = .z, sectionReversed: Bool = false, includesHiddenEdges: Bool = false,
                         includesIsometricView: Bool = false,
@@ -159,7 +365,6 @@ struct ShopDrawingSheet: Sendable {
         return pose.translation != .zero || pose.rotation.imag != .zero
     }
 
-    @MainActor
     static func prepare(forBodyID id: CADID, sectionPosition: SectionPosition,
                         sectionAxis: SectionAxis = .z, sectionReversed: Bool = false, includesHiddenEdges: Bool = false,
                         includesIsometricView: Bool = false, in part: PartEvaluation, geometry: GeometryService) async throws -> Self {
@@ -193,15 +398,57 @@ struct ShopDrawingSheet: Sendable {
         return ConfigurationFabricationPackage.Drawing(svg: svg, sectionHeightMm: height, warnings: warnings)
     }
 
-    @MainActor
     private static func prepare(for body: EvaluatedBody, annotationBody: EvaluatedBody, annotationPose: AssemblyRigidPose?,
                                 named name: String?, sectionPosition: SectionPosition, sectionAxis: SectionAxis, sectionReversed: Bool,
                                 includesHiddenEdges: Bool, includesIsometricView: Bool, includesPocketCandidates: Bool,
                                 in part: PartEvaluation, geometry: GeometryService) async throws -> Self {
+        let unit = part.package.manifest.displayLengthUnit
+        let bodyName = name ?? BodyDisplayNames(part.package.manifest.bodies).label(for: body.id)
+        let cacheKey = CacheKey(
+            source: Source(part, body: body),
+            annotationMeshID: annotationBody.scene.mesh.id,
+            poseTranslation: annotationPose?.translation,
+            poseRotation: annotationPose?.rotation.vector,
+            bodyName: bodyName,
+            unit: unit,
+            includesPocketCandidates: includesPocketCandidates
+        )
+        if var cached = sheetCache.get(cacheKey) {
+            cached.revision = part.package.manifest.revision
+            let needSection = sectionPosition != cached.sectionPosition || sectionAxis != cached.sectionAxis || sectionReversed != cached.sectionReversed
+            let needHidden = includesHiddenEdges && cached.hiddenOutlines == nil
+            let needIso = includesIsometricView && cached.isometricOutlines == nil
+            if needSection || needHidden || needIso {
+                let baseSheet = cached
+                async let updatedSection: Section? = needSection
+                    ? try prepareSection(sectionPosition, axis: sectionAxis, reversed: sectionReversed,
+                                         origin: baseSheet.origin, of: body, in: part, geometry: geometry)
+                    : nil
+                async let addedHidden: [View: [[SIMD2<Double>]]]? = needHidden
+                    ? try await baseSheet.addingHiddenEdges(of: body.scene.solid, geometry: geometry).hiddenOutlines
+                    : nil
+                async let addedIso: [[SIMD2<Double>]]? = needIso
+                    ? try await baseSheet.addingIsometricView(of: body.scene.solid, geometry: geometry).isometricOutlines
+                    : nil
+                if let s = try await updatedSection {
+                    cached.section = s
+                    cached.sectionPosition = sectionPosition
+                    cached.sectionAxis = sectionAxis
+                    cached.sectionReversed = sectionReversed
+                }
+                if let h = try await addedHidden { cached.hiddenOutlines = h }
+                if let i = try await addedIso { cached.isometricOutlines = i }
+                sheetCache.set(cacheKey, value: cached)
+            }
+            var result = cached
+            if !includesHiddenEdges { result.hiddenOutlines = nil }
+            if !includesIsometricView { result.isometricOutlines = nil }
+            return result
+        }
+
         let properties = body.scene.properties
         let size = properties.maximum - properties.minimum
         let origin = properties.minimum + size / 2
-        let unit = part.package.manifest.displayLengthUnit
         let history = BodyFeatureGraph(of: annotationBody, in: part)
         let authoredThreads = try await ShopDrawingThread.resolve(for: annotationBody, in: part, history: history, using: geometry)
         let threads = annotationPose.map { pose in authoredThreads.map { $0.placed(by: pose) } } ?? authoredThreads
@@ -213,26 +460,46 @@ struct ShopDrawingSheet: Sendable {
             default: return false
             }
         }
-        var projections: [View: GeometryService.DrawingProjection] = [:]
-        for view in View.orthographic {
-            try Task.checkCancellation()
-            let projection = try await geometry.drawingProjection(of: body.scene.solid, origin: origin,
-                                                                   right: view.right, towardViewer: view.towardViewer,
-                                                                   includesHiddenEdges: includesHiddenEdges,
-                                                                   usesFacetedVisibility: hasModeledThread)
-            guard !projection.lines.isEmpty else {
-                throw ShopDrawingError.message("The \(view.title.lowercased()) view has no drawable outline.")
+        let solid = body.scene.solid
+        async let projectionsTask: [View: GeometryService.DrawingProjection] = withThrowingTaskGroup(
+            of: (View, GeometryService.DrawingProjection).self
+        ) { group in
+            for view in View.orthographic {
+                group.addTask {
+                    try Task.checkCancellation()
+                    let p = try await geometry.drawingProjection(of: solid, origin: origin,
+                                                                 right: view.right, towardViewer: view.towardViewer,
+                                                                 includesHiddenEdges: includesHiddenEdges,
+                                                                 usesFacetedVisibility: hasModeledThread)
+                    return (view, p)
+                }
             }
-            projections[view] = projection
+            var map: [View: GeometryService.DrawingProjection] = [:]
+            for try await (view, projection) in group { map[view] = projection }
+            return map
         }
-        try Task.checkCancellation()
-        let section = try await prepareSection(sectionPosition, axis: sectionAxis, reversed: sectionReversed,
+        async let sectionTask = prepareSection(sectionPosition, axis: sectionAxis, reversed: sectionReversed,
                                                origin: origin, of: body, in: part, geometry: geometry)
-        let authoredHoles = try await ShopDrawingHoles.resolve(for: annotationBody, in: part, history: history, using: geometry)
-        let holes = annotationPose.map { pose in authoredHoles.map { $0.placed(by: pose) } } ?? authoredHoles
-        let pocketCandidates = includesPocketCandidates
+        async let holesTask = ShopDrawingHoles.resolve(for: annotationBody, in: part, history: history, using: geometry)
+        async let pocketsTask: [ShopDrawingPocketCandidate] = includesPocketCandidates
             ? try await ShopDrawingPocket.resolve(for: annotationBody, in: part, origin: origin, pose: annotationPose, geometry: geometry)
             : []
+        async let isoTask: [[SIMD2<Double>]]? = includesIsometricView
+            ? try await geometry.drawingLines(of: solid, origin: origin, right: View.isometric.right,
+                                              towardViewer: View.isometric.towardViewer,
+                                              usesFacetedVisibility: hasModeledThread)
+            : nil
+
+        let projections = try await projectionsTask
+        for view in View.orthographic {
+            guard let projection = projections[view], !projection.lines.isEmpty else {
+                throw ShopDrawingError.message("The \(view.title.lowercased()) view has no drawable outline.")
+            }
+        }
+        let section = try await sectionTask
+        let authoredHoles = try await holesTask
+        let holes = annotationPose.map { pose in authoredHoles.map { $0.placed(by: pose) } } ?? authoredHoles
+        let pocketCandidates = try await pocketsTask
         let visibleEntries = Dictionary(uniqueKeysWithValues: projections.map { view, projection in
             (view, ShopDrawingHoles.visibleEntries(of: holes, in: view, arcs: projection.visibleCircularArcs))
         })
@@ -244,21 +511,34 @@ struct ShopDrawingSheet: Sendable {
             guard !calloutIDs.contains(feature.id) else { return nil }
             return "\(feature.name) — \(part.states[feature.id]?.message ?? "The result is unavailable.")"
         }
-        let bodyName = name ?? BodyDisplayNames(part.package.manifest.bodies).label(for: body.id)
-        let sheet = Self(source: Source(part, body: body), mesh: body.scene.mesh, bodyName: bodyName, unit: unit,
+        let actualFaceted = projections.values.contains(where: \.usesFacetedVisibility)
+        var isometricOutlines: [[SIMD2<Double>]]? = nil
+        if includesIsometricView {
+            let lines: [[SIMD2<Double>]]
+            if actualFaceted != hasModeledThread {
+                lines = try await geometry.drawingLines(of: solid, origin: origin, right: View.isometric.right,
+                                                        towardViewer: View.isometric.towardViewer,
+                                                        usesFacetedVisibility: actualFaceted)
+            } else {
+                lines = try await isoTask ?? []
+            }
+            guard !lines.isEmpty else { throw ShopDrawingError.message("The isometric view has no drawable outline.") }
+            isometricOutlines = lines
+        }
+        let sheet = Self(source: cacheKey.source, mesh: body.scene.mesh, bodyName: bodyName, unit: unit,
                          revision: part.package.manifest.revision, origin: origin, size: size,
                          sectionPosition: sectionPosition, sectionAxis: sectionAxis, sectionReversed: sectionReversed, section: section,
                          outlines: projections.mapValues(\.lines),
-                         usesFacetedVisibility: projections.values.contains(where: \.usesFacetedVisibility),
+                         usesFacetedVisibility: actualFaceted,
                          hiddenOutlines: includesHiddenEdges ? projections.mapValues(\.hiddenLines) : nil,
+                         isometricOutlines: isometricOutlines,
                          visibleEntries: visibleEntries, visibleThreadEntries: visibleThreadEntries,
                          holes: holes, threads: threads, pocketCandidates: pocketCandidates,
                          sourceIssues: sourceIssues)
-        if includesIsometricView { return try await sheet.addingIsometricView(of: body.scene.solid, geometry: geometry) }
+        sheetCache.set(cacheKey, value: sheet)
         return sheet
     }
 
-    @MainActor
     func updatingSection(_ position: SectionPosition, axis: SectionAxis, reversed: Bool,
                          for body: EvaluatedBody, in part: PartEvaluation, geometry: GeometryService) async throws -> Self {
         try Task.checkCancellation()
@@ -277,7 +557,6 @@ struct ShopDrawingSheet: Sendable {
         return sheet
     }
 
-    @MainActor
     private static func prepareSection(_ position: SectionPosition, axis: SectionAxis, reversed: Bool,
                                        origin: SIMD3<Double>, of body: EvaluatedBody,
                                        in part: PartEvaluation, geometry: GeometryService) async throws -> Section {
@@ -305,13 +584,20 @@ struct ShopDrawingSheet: Sendable {
 
     func addingHiddenEdges(of solid: Solid, geometry: GeometryService) async throws -> Self {
         guard hiddenOutlines == nil else { return self }
-        var traces: [View: [[SIMD2<Double>]]] = [:]
-        for view in View.orthographic {
-            try Task.checkCancellation()
-            let projection = try await geometry.drawingProjection(of: solid, origin: origin, right: view.right,
-                                                                   towardViewer: view.towardViewer, includesHiddenEdges: true,
-                                                                   usesFacetedVisibility: usesFacetedVisibility)
-            traces[view] = projection.hiddenLines
+        let origin = origin, faceted = usesFacetedVisibility
+        let traces: [View: [[SIMD2<Double>]]] = try await withThrowingTaskGroup(of: (View, [[SIMD2<Double>]]).self) { group in
+            for view in View.orthographic {
+                group.addTask {
+                    try Task.checkCancellation()
+                    let p = try await geometry.drawingProjection(of: solid, origin: origin, right: view.right,
+                                                                 towardViewer: view.towardViewer, includesHiddenEdges: true,
+                                                                 usesFacetedVisibility: faceted)
+                    return (view, p.hiddenLines)
+                }
+            }
+            var result: [View: [[SIMD2<Double>]]] = [:]
+            for try await (view, lines) in group { result[view] = lines }
+            return result
         }
         var sheet = self
         sheet.hiddenOutlines = traces
@@ -475,6 +761,35 @@ struct ShopTurningSchedule: Sendable {
         }
         self.axis = axis
         stations = grouped
+    }
+
+    private struct CacheKey: Hashable, Sendable {
+        let axis: Axis
+        let meshID: UUID
+        let origin: SIMD3<Double>
+    }
+    private enum CachedOutcome: Sendable {
+        case schedule(ShopTurningSchedule)
+        case error(String)
+    }
+    private static let cache = BoundedCache<CacheKey, CachedOutcome>(capacity: 16)
+
+    static func cached(axis: Axis, mesh: DisplayMesh, origin: SIMD3<Double>) throws -> Self {
+        let key = CacheKey(axis: axis, meshID: mesh.id, origin: origin)
+        if let hit = cache.get(key) {
+            switch hit {
+            case .schedule(let s): return s
+            case .error(let message): throw ShopDrawingError.message(message)
+            }
+        }
+        do {
+            let schedule = try Self(axis: axis, mesh: mesh, origin: origin)
+            cache.set(key, value: .schedule(schedule))
+            return schedule
+        } catch {
+            cache.set(key, value: .error(error.localizedDescription))
+            throw error
+        }
     }
 
     func profiles(all: Bool, callouts: [String: ShopDrawingSettings.RimCallout], paperSize: ShopDrawingSettings.PaperSize) -> [[Int]] {
@@ -689,61 +1004,54 @@ struct ShopDrawingPDF: Sendable {
         guard !isometricView || sheet.isometricOutlines != nil else {
             throw ShopDrawingError.message("The isometric linework has not been prepared.")
         }
-        let schedule = try turningAxis.map { try ShopTurningSchedule(axis: $0, mesh: sheet.mesh, origin: sheet.origin) }
+        let schedule = try turningAxis.map { try ShopTurningSchedule.cached(axis: $0, mesh: sheet.mesh, origin: sheet.origin) }
         try schedule?.validate(turningTolerances, callouts: rimCallouts)
         let profiles = schedule?.profiles(all: shaftDimensions, callouts: rimCallouts, paperSize: paperSize) ?? []
         let ranges = schedule?.ranges(on: paperSize) ?? []
-        let pointsPerMillimeter = ShopDrawingVectorPage.pointsPerMillimeter
+        let pointsPerMillimeter = DrawingPDFPainter.mm
         let sheetSize: CGSize = switch paperSize {
-        case .a3: CGSize(width: 420 * pointsPerMillimeter, height: 297 * pointsPerMillimeter)
+        case .a3: DrawingPDFPainter.a3Size
         case .a4: CGSize(width: 297 * pointsPerMillimeter, height: 210 * pointsPerMillimeter)
         case .letter: CGSize(width: 11 * 72, height: 8.5 * 72)
         case .tabloid: CGSize(width: 17 * 72, height: 11 * 72)
         }
-        var page = CGRect(origin: .zero, size: sheetSize)
-        let bytes = NSMutableData()
-        guard let consumer = CGDataConsumer(data: bytes as CFMutableData),
-              let context = CGContext(consumer: consumer, mediaBox: &page,
-                                      [kCGPDFContextTitle: sheet.bodyName + " - Shop Drawing"] as CFDictionary) else {
-            throw ShopDrawingError.message("MacCad couldn’t create the PDF sheet.")
-        }
-
-        let canvas = ShopDrawingCanvas(pdf: context, captureVectors: captureVectors)
-        let designer = Designer(context: canvas)
-        let issues: [String]
-        do {
-            defer { context.closePDF() }
-            context.beginPDFPage(nil)
-            do {
-                defer { context.endPDFPage() }
+        let pageCount = 1 + ranges.count + profiles.count
+        let (data, outcome) = try DrawingPDFPainter.makePDF(
+            size: sheetSize,
+            title: sheet.bodyName + " - Shop Drawing",
+            errorMessage: "MacCad couldn’t create the PDF sheet."
+        ) { context, page -> ([String], ShopDrawingVectorPage?) in
+            let canvas = ShopDrawingCanvas(pdf: context, captureVectors: captureVectors)
+            let designer = Designer(context: canvas)
+            var issues: [String] = []
+            try DrawingPDFPainter.page(context) {
                 issues = try designer.draw(sheet, dimensions: HoleDimensions(sheet: sheet, definitions: dimensions),
                                            pockets: PocketDimensions(sheet: sheet, definitions: pocketDimensions), centerMarks: centerMarks,
                                            boltCircles: boltCircles, holeDimensionGuides: holeDimensionGuides,
                                            hiddenEdges: hiddenEdges, isometricView: isometricView, detailView: detailView,
                                            paperSize: paperSize, printScale: printScale,
                                            titleBlock: titleBlock, overallTolerances: overallTolerances,
-                                           page: page, pointsPerMillimeter: pointsPerMillimeter, pageCount: 1 + ranges.count + profiles.count)
+                                           page: page, pointsPerMillimeter: pointsPerMillimeter, pageCount: pageCount)
             }
             if let schedule {
                 let pages = Designer(context: ShopDrawingCanvas(pdf: context, captureVectors: false))
                 for (index, range) in ranges.enumerated() {
-                    try Task.checkCancellation()
-                    context.beginPDFPage(nil)
-                    defer { context.endPDFPage() }
-                    try pages.drawSchedule(sheet, schedule: schedule, stations: range, tolerances: turningTolerances, paperSize: paperSize,
-                                           page: page, pageNumber: index + 2, pageCount: 1 + ranges.count + profiles.count)
+                    try DrawingPDFPainter.page(context) {
+                        try pages.drawSchedule(sheet, schedule: schedule, stations: range, tolerances: turningTolerances, paperSize: paperSize,
+                                               page: page, pageNumber: index + 2, pageCount: pageCount)
+                    }
                 }
                 for (index, stations) in profiles.enumerated() {
-                    try Task.checkCancellation()
-                    context.beginPDFPage(nil)
-                    defer { context.endPDFPage() }
-                    try pages.drawProfiles(sheet, schedule: schedule, indices: stations, tolerances: turningTolerances,
-                                           callouts: rimCallouts, page: page, pageNumber: ranges.count + index + 2,
-                                           pageCount: 1 + ranges.count + profiles.count)
+                    try DrawingPDFPainter.page(context) {
+                        try pages.drawProfiles(sheet, schedule: schedule, indices: stations, tolerances: turningTolerances,
+                                               callouts: rimCallouts, page: page, pageNumber: ranges.count + index + 2,
+                                               pageCount: pageCount)
+                    }
                 }
             }
+            return (issues, canvas.page(in: page))
         }
-        return Self(data: bytes as Data, issues: issues, vectorPage: canvas.page(in: page))
+        return Self(data: data, issues: outcome.0, vectorPage: outcome.1)
     }
 
     private struct DimensionGuide {
@@ -844,29 +1152,19 @@ struct ShopDrawingPDF: Sendable {
     }
 
     private struct Designer {
-        private struct Layout {
-            let margin: Double
-            let notesWidth: Double
-            let panelBottom: Double
-            let panelHeight: Double
-            let heading: Double
-            let footerRule: Double
+    private struct Layout {
+        let margin, notesWidth, panelBottom, panelHeight, heading, footerRule: Double
 
-            init(paperSize: ShopDrawingSettings.PaperSize, pageHeight: Double) {
-                let compact = paperSize == .a4 || paperSize == .letter
-                margin = compact ? 24 : 34
-                notesWidth = compact ? 230 : 305
-                let (topInset, bottom): (Double, Double) = switch paperSize {
-                case .a4, .letter: (86, 72)
-                case .a3: (149, 114)
-                case .tabloid: (114, 100)
-                }
-                panelBottom = bottom
-                panelHeight = min(282, (pageHeight - topInset - bottom - 14) / 2)
-                heading = pageHeight - (compact ? 30 : 50)
-                footerRule = compact ? 60 : 91
+        init(paperSize: ShopDrawingSettings.PaperSize, pageHeight: Double) {
+            let compact = paperSize == .a4 || paperSize == .letter
+            margin = compact ? 24 : 34; notesWidth = compact ? 230 : 305
+            let (topInset, bottom): (Double, Double) = switch paperSize {
+            case .a4, .letter: (86, 72); case .a3: (149, 114); case .tabloid: (114, 100)
             }
+            panelBottom = bottom; panelHeight = min(282, (pageHeight - topInset - bottom - 14) / 2)
+            heading = pageHeight - (compact ? 30 : 50); footerRule = compact ? 60 : 91
         }
+    }
 
         private struct Panel {
             let frame: CGRect
@@ -926,66 +1224,58 @@ struct ShopDrawingPDF: Sendable {
             }
         }
 
-        private struct DrawingText {
-            let value: String
-            let line: CTLine
-            let fontName: String
-            let fontSize: Double
-            let color: CGColor
-
-            var width: Double { CTLineGetTypographicBounds(line, nil, nil, nil) }
-        }
+        private typealias DrawingText = DrawingPDFPainter.TextRun
 
         let context: ShopDrawingCanvas
-        private let ink = CGColor(red: 0.09, green: 0.14, blue: 0.20, alpha: 1)
-        private let secondary = CGColor(red: 0.30, green: 0.38, blue: 0.46, alpha: 1)
-        private let rule = CGColor(red: 0.77, green: 0.81, blue: 0.85, alpha: 1)
-        private let accent = CGColor(red: 0.07, green: 0.30, blue: 0.50, alpha: 1)
-        private let hatch = CGColor(red: 0.53, green: 0.64, blue: 0.74, alpha: 1)
+        private let ink = DrawingPDFPainter.ink
+        private let secondary = DrawingPDFPainter.secondary
+        private let rule = DrawingPDFPainter.rule
+        private let accent = DrawingPDFPainter.accent
+        private let hatch = DrawingPDFPainter.hatch
+
+        private func fillRect(_ rect: CGRect, color: CGColor) { context.setFillColor(color); context.fill(rect) }
+        private func strokeRect(_ rect: CGRect, color: CGColor, width: Double = 0.6) {
+            context.setStrokeColor(color); context.setLineWidth(width); context.stroke(rect)
+        }
+        private func drawBadgeBox(_ rect: CGRect, stroke color: CGColor, width: Double = 0.6) {
+            fillRect(rect, color: DrawingPDFPainter.white); strokeRect(rect, color: color, width: width)
+        }
+        private func drawRotatedOutlines(_ spans: [[SIMD2<Double>]], center: CGPoint, vertical: Bool,
+                                         scale: Double, color: CGColor, width: Double) throws {
+            for (index, span) in spans.enumerated() {
+                if index.isMultiple(of: 512) { try Task.checkCancellation() }
+                line(span.map { CGPoint(x: center.x + (vertical ? $0.y : $0.x) * scale,
+                                        y: center.y + (vertical ? -$0.x : $0.y) * scale) }, color: color, width: width)
+            }
+        }
 
         func drawProfiles(_ sheet: ShopDrawingSheet, schedule: ShopTurningSchedule, indices: [Int],
                           tolerances: [String: ShopDrawingSettings.DimensionTolerance],
                           callouts: [String: ShopDrawingSettings.RimCallout], page: CGRect,
                           pageNumber: Int, pageCount: Int) throws {
             let compact = page.height < 700, margin = compact ? 22.0 : 32.0
-            let top = page.maxY - margin, right = page.maxX - margin
+            let top = page.maxY - margin, right = page.maxX - margin, side = right - (compact ? 340 : 455)
             let axis = schedule.axis.rawValue.uppercased(), axial = schedule.axis.index
-            let view: ShopDrawingSheet.View = schedule.axis == .y ? .right : .front
-            let vertical = schedule.axis == .z
-            let side = right - (compact ? 340 : 455)
-            context.setFillColor(CGColor(gray: 1, alpha: 1))
-            context.fill(page)
+            let view: ShopDrawingSheet.View = schedule.axis == .y ? .right : .front, vertical = schedule.axis == .z
+            fillRect(page, color: DrawingPDFPainter.white)
             text("SHAFT DIMENSIONS    /    \(axis) AXIS", x: margin, y: top - 9, size: 12, bold: true, color: accent)
             text(sheet.bodyName, x: margin, y: top - 36, size: 22, bold: true, maxWidth: side - margin)
-            text("MODEL REVISION \(sheet.revision)     ·     Sheet \(pageNumber) of \(pageCount)", x: side, y: top - 9,
-                 size: 11, bold: true, color: secondary)
-            text("From S1   ·   \(axis) = \(sheet.length(schedule.datum))   ·   Dimensions in \(sheet.unit.rawValue)",
-                 x: side, y: top - 35, size: 11, color: accent)
-            let bandTop = top - 51
-            let rowHeight = (bandTop - margin - 23) / Double(max(indices.count, 2))
+            text("MODEL REVISION \(sheet.revision)     ·     Sheet \(pageNumber) of \(pageCount)", x: side, y: top - 9, size: 11, bold: true, color: secondary)
+            text("From S1   ·   \(axis) = \(sheet.length(schedule.datum))   ·   Dimensions in \(sheet.unit.rawValue)", x: side, y: top - 35, size: 11, color: accent)
+            let bandTop = top - 51, rowHeight = (bandTop - margin - 23) / Double(max(indices.count, 2))
             for (slot, index) in indices.enumerated() {
-                let station = schedule.stations[index]
-                let y = bandTop - Double(slot) * rowHeight
-                let base = y - rowHeight
+                let station = schedule.stations[index], y = bandTop - Double(slot) * rowHeight, base = y - rowHeight
                 let diameter = station.rims[0].diameter
                 line([CGPoint(x: margin, y: y), CGPoint(x: right, y: y)], color: rule)
-                context.setFillColor(accent)
-                context.fill(CGRect(x: margin, y: y - 28, width: 38, height: 20))
-                text("S\(index + 1)", x: margin + 5, y: y - 22, size: 11, bold: true, color: CGColor(gray: 1, alpha: 1))
+                fillRect(CGRect(x: margin, y: y - 28, width: 38, height: 20), color: accent)
+                text("S\(index + 1)", x: margin + 5, y: y - 22, size: 11, bold: true, color: DrawingPDFPainter.white)
                 text("\(axis) = \(sheet.length(station.coordinate))", x: margin + 49, y: y - 22, size: 11, bold: true)
                 let frame = CGRect(x: margin + 25, y: base + 35, width: side - margin - 103, height: rowHeight - 70)
                 let scale = min(frame.width / sheet.size[axial], frame.height / (vertical ? sheet.size.x : sheet.size.z))
                 let cx = frame.midX, cy = frame.midY
                 let x = cx + (station.coordinate - sheet.origin[axial]) * scale
-                let x0 = cx + (schedule.datum - sheet.origin[axial]) * scale
-                let r = diameter * scale / 2
-                for (i, span) in (sheet.outlines[view] ?? []).enumerated() {
-                    if i.isMultiple(of: 512) { try Task.checkCancellation() }
-                    line(span.map { point in
-                        CGPoint(x: cx + (vertical ? point.y : point.x) * scale,
-                                y: cy + (vertical ? -point.x : point.y) * scale)
-                    }, color: secondary, width: 0.6)
-                }
+                let x0 = cx + (schedule.datum - sheet.origin[axial]) * scale, r = diameter * scale / 2
+                try drawRotatedOutlines(sheet.outlines[view] ?? [], center: CGPoint(x: cx, y: cy), vertical: vertical, scale: scale, color: secondary, width: 0.6)
                 line([CGPoint(x: x, y: cy - r), CGPoint(x: x, y: cy + r)], color: accent, width: 1.6)
                 let extensionX = frame.maxX + 13
                 for sign in [-1.0, 1.0] {
@@ -995,38 +1285,28 @@ struct ShopDrawingPDF: Sendable {
                 }
                 let end = r + (r > 7 ? 0 : 9)
                 line([CGPoint(x: extensionX, y: cy - end), CGPoint(x: extensionX, y: cy + end)], color: accent)
-                text("Ø" + Dimensions.format(diameter, unit: sheet.unit), x: extensionX + 6, y: cy - 3,
-                     size: 9, bold: true, color: accent)
-                let baseline = base + 13
-                let from = CGPoint(x: x0, y: baseline), to = CGPoint(x: x, y: baseline)
+                text("Ø" + Dimensions.format(diameter, unit: sheet.unit), x: extensionX + 6, y: cy - 3, size: 9, bold: true, color: accent)
+                let baseline = base + 13, from = CGPoint(x: x0, y: baseline), to = CGPoint(x: x, y: baseline)
                 line([CGPoint(x: x0, y: cy), CGPoint(x: x0, y: baseline - 5)], color: hatch)
                 if index > 0 {
                     line([CGPoint(x: x, y: cy - r), CGPoint(x: x, y: baseline - 5)], color: hatch)
                     let outside = x - x0 < 18
-                    line([CGPoint(x: x0 - (outside ? 10 : 0), y: baseline),
-                          CGPoint(x: x + (outside ? 10 : 0), y: baseline)], color: accent)
+                    line([CGPoint(x: x0 - (outside ? 10 : 0), y: baseline), CGPoint(x: x + (outside ? 10 : 0), y: baseline)], color: accent)
                     arrow(at: from, toward: SIMD2(outside ? 1 : -1, 0), color: accent)
                     arrow(at: to, toward: SIMD2(outside ? -1 : 1, 0), color: accent)
                 }
-                let length = index == 0 ? "S1" : Dimensions.format(station.coordinate - schedule.datum, unit: sheet.unit)
-                let label = textLine(length, size: 10, bold: true, color: accent)
+                let label = textLine(index == 0 ? "S1" : Dimensions.format(station.coordinate - schedule.datum, unit: sheet.unit), size: 10, bold: true, color: accent)
                 drawText(label, x: x - x0 > label.width + 15 ? (x + x0 - label.width) / 2 : x + 13, y: baseline + 3)
 
-                let pitch = min(32, (rowHeight - 24) / Double(station.rims.count))
-                let center = base + rowHeight * 0.5
+                let pitch = min(32, (rowHeight - 24) / Double(station.rims.count)), center = base + rowHeight * 0.5
                 for (offset, rim) in station.rims.enumerated() {
                     let lineY = center + (Double(station.rims.count - 1) / 2 - Double(offset)) * pitch
-                    let tolerance = rim.reference.flatMap { tolerances[$0] }
-                    let value = "Ø" + sheet.dimensionLabel(rim.diameter, tolerance: tolerance, includingUnit: false)
-                    let note = rim.reference.flatMap { callouts[$0] }
+                    let value = "Ø" + sheet.dimensionLabel(rim.diameter, tolerance: rim.reference.flatMap { tolerances[$0] }, includingUnit: false)
                     let markX = right - (compact ? 189 : 230)
-                    let measured = textLine(value, size: 12, bold: true, color: ink)
-                    let size = 12 * min(1, (markX - side - 8) / max(1, measured.width))
-                    guard size >= 8 else {
-                        throw ShopDrawingError.message("Choose a larger sheet to print the diameter at S\(index + 1).")
-                    }
+                    let size = 12 * min(1, (markX - side - 8) / max(1, textLine(value, size: 12, bold: true, color: ink).width))
+                    guard size >= 8 else { throw ShopDrawingError.message("Choose a larger sheet to print the diameter at S\(index + 1).") }
                     text(value, x: side, y: lineY - 4, size: size, bold: true)
-                    if let note { drawCallout(note, unit: sheet.unit, x: markX, y: lineY, right: right) }
+                    if let note = rim.reference.flatMap({ callouts[$0] }) { drawCallout(note, unit: sheet.unit, x: markX, y: lineY, right: right) }
                 }
             }
             line([CGPoint(x: margin, y: margin + 23), CGPoint(x: right, y: margin + 23)], color: rule)
@@ -1035,16 +1315,14 @@ struct ShopDrawingPDF: Sendable {
         }
 
         private func drawCallout(_ note: ShopDrawingSettings.RimCallout, unit: LengthUnit, x: Double, y: Double, right: Double) {
-            context.setStrokeColor(ink)
-            context.setLineWidth(0.8)
+            context.setStrokeColor(ink); context.setLineWidth(0.8)
             if let datum = note.datum {
                 context.stroke(CGRect(x: x, y: y - 9, width: 18, height: 18))
                 text(datum, x: x + 5, y: y - 4, size: 11, bold: true)
             }
             if let control = note.control, let tolerance = note.toleranceMM {
                 let value = Dimensions.formatMeasurement(tolerance / unit.multiplier, fractionDigits: 6, grouped: false)
-                let width = max(36, textLine(value, size: 9, bold: false, color: ink).width + 9)
-                let left = x + 24
+                let width = max(36, textLine(value, size: 9, bold: false, color: ink).width + 9), left = x + 24
                 context.stroke(CGRect(x: left, y: y - 9, width: 18, height: 18))
                 if control == .circularity {
                     context.strokeEllipse(in: CGRect(x: left + 4, y: y - 5, width: 10, height: 10))
@@ -1064,109 +1342,77 @@ struct ShopDrawingPDF: Sendable {
                 let start = right - 73
                 line([CGPoint(x: start, y: y), CGPoint(x: start + 5, y: y - 8),
                       CGPoint(x: start + 14, y: y + 8), CGPoint(x: right, y: y + 8)], color: ink)
-                text("Ra " + Dimensions.formatMeasurement(ra, fractionDigits: 6, grouped: false),
-                     x: start + 16, y: y - 4, size: 9)
+                text("Ra " + Dimensions.formatMeasurement(ra, fractionDigits: 6, grouped: false), x: start + 16, y: y - 4, size: 9)
             }
         }
 
         func drawSchedule(_ sheet: ShopDrawingSheet, schedule: ShopTurningSchedule, stations range: Range<Int>,
                           tolerances: [String: ShopDrawingSettings.DimensionTolerance],
                           paperSize: ShopDrawingSettings.PaperSize, page: CGRect, pageNumber: Int, pageCount: Int) throws {
-            let compact = page.height < 700
-            let margin = compact ? 24.0 : 34.0
-            let width = page.width - 2 * margin, top = page.height - margin
-            let axis = schedule.axis.rawValue.uppercased()
-            let right = page.width - margin
-            let stationHeight = compact ? 19.0 : 23.0
+            let compact = page.height < 700, margin = compact ? 24.0 : 34.0
+            let width = page.width - 2 * margin, top = page.height - margin, right = page.width - margin
+            let axis = schedule.axis.rawValue.uppercased(), stationHeight = compact ? 19.0 : 23.0
             let tableTop = margin + 44 + stationHeight * Double(max(range.count, 6))
-            let vertical = schedule.axis == .z
-            let view: ShopDrawingSheet.View = schedule.axis == .y ? .right : .front
+            let vertical = schedule.axis == .z, view: ShopDrawingSheet.View = schedule.axis == .y ? .right : .front
             let frame = CGRect(x: margin + 24, y: tableTop + 76, width: width - 48, height: top - 129 - tableTop - 76)
             let axial = schedule.axis.index
             let scale = min(frame.width / sheet.size[axial], frame.height / (vertical ? sheet.size.x : sheet.size.z))
             func number(_ value: Double) -> String { Dimensions.format(value, unit: sheet.unit) }
             func tag(_ index: Int) -> String { "S\(index + 1)" }
 
-            context.setFillColor(CGColor(gray: 1, alpha: 1))
-            context.fill(page)
+            fillRect(page, color: DrawingPDFPainter.white)
             text("TURNING SCHEDULE    /    \(axis) AXIS", x: margin, y: top - 8, size: 12, bold: true, color: accent)
             text(sheet.bodyName, x: margin, y: top - 38, size: 23, bold: true, maxWidth: width - 224)
             text("MODEL REVISION \(sheet.revision)", x: right - 200, y: top - 8, size: 11, bold: true, color: secondary)
-            text("\(paperSize.rawValue) landscape · Sheet \(pageNumber) of \(pageCount)",
-                 x: right - 200, y: top - 32, size: 12, color: secondary)
+            text("\(paperSize.rawValue) landscape · Sheet \(pageNumber) of \(pageCount)", x: right - 200, y: top - 32, size: 12, color: secondary)
             line([CGPoint(x: margin, y: top - 52), CGPoint(x: right, y: top - 52)], color: rule)
-            text("Datum S1   ·   \(axis) = \(sheet.length(schedule.datum))   ·   Travel along +\(axis)",
-                 x: margin, y: top - 73, size: 11, bold: true, color: accent)
+            text("Datum S1   ·   \(axis) = \(sheet.length(schedule.datum))   ·   Travel along +\(axis)", x: margin, y: top - 73, size: 11, bold: true, color: accent)
             text("\(view.title) view · NTS", x: right - 118, y: top - 73, size: 11, color: secondary)
 
             // Z points up in Front. Rotate that projection so positive travel always reads left to right.
             context.setLineDash(phase: 0, lengths: [9, 3, 2, 3])
             line([CGPoint(x: margin, y: frame.midY), CGPoint(x: right, y: frame.midY)], color: hatch)
             context.setLineDash(phase: 0, lengths: [])
-            for (index, span) in (sheet.outlines[view] ?? []).enumerated() {
-                if index.isMultiple(of: 512) { try Task.checkCancellation() }
-                line(span.map { point in
-                    CGPoint(x: frame.midX + (vertical ? point.y : point.x) * scale,
-                            y: frame.midY + (vertical ? -point.x : point.y) * scale)
-                }, color: ink, width: 0.85)
-            }
-            // Alternate sides to spread tight clusters of shoulders. Average two
-            // greedy passes to preserve order while keeping each tag close to its rim.
+            try drawRotatedOutlines(sheet.outlines[view] ?? [], center: CGPoint(x: frame.midX, y: frame.midY), vertical: vertical, scale: scale, color: ink, width: 0.85)
+            // Alternate sides to spread tight clusters of shoulders. Average two greedy passes to preserve order while keeping each tag close to its rim.
             for rail in 0...1 {
                 let indexes = Array(stride(from: range.lowerBound + rail, to: range.upperBound, by: 2))
                 let positions = indexes.map { frame.midX + (schedule.stations[$0].coordinate - sheet.origin[axial]) * scale }
                 var left = positions, right = positions
                 for i in positions.indices.dropFirst() { left[i] = max(left[i], left[i - 1] + 36) }
                 for i in positions.indices.reversed().dropFirst() { right[i] = min(right[i], right[i + 1] - 36) }
-                let sign = rail == 0 ? -1.0 : 1.0
-                let elbow = frame.midY + sign * (frame.height / 2 + 4)
-                let labelY = elbow + sign * 31
+                let sign = rail == 0 ? -1.0 : 1.0, elbow = frame.midY + sign * (frame.height / 2 + 4), labelY = elbow + sign * 31
                 for (slot, index) in indexes.enumerated() {
-                    let station = schedule.stations[index]
-                    let x = positions[slot], y = frame.midY + sign * (station.rims[0].diameter / 2) * scale
-                    let lower = margin + 16 + 36 * Double(slot)
-                    let upper = margin + width - 16 - 36 * Double(indexes.count - slot - 1)
+                    let x = positions[slot], y = frame.midY + sign * (schedule.stations[index].rims[0].diameter / 2) * scale
+                    let lower = margin + 16 + 36 * Double(slot), upper = margin + width - 16 - 36 * Double(indexes.count - slot - 1)
                     let labelX = min(upper, max(lower, (left[slot] + right[slot]) / 2))
-                    line([CGPoint(x: x, y: y), CGPoint(x: x, y: elbow),
-                          CGPoint(x: labelX, y: labelY - sign * 8)], color: accent, width: 0.6)
-                    context.setFillColor(accent)
-                    context.fill(CGRect(x: x - 1.3, y: y - 1.3, width: 2.6, height: 2.6))
+                    line([CGPoint(x: x, y: y), CGPoint(x: x, y: elbow), CGPoint(x: labelX, y: labelY - sign * 8)], color: accent, width: 0.6)
+                    fillRect(CGRect(x: x - 1.3, y: y - 1.3, width: 2.6, height: 2.6), color: accent)
                     context.fill(CGRect(x: labelX - 14, y: labelY - 8, width: 28, height: 16))
-                    let label = textLine(tag(index), size: 10, bold: true, color: CGColor(gray: 1, alpha: 1))
+                    let label = textLine(tag(index), size: 10, bold: true, color: DrawingPDFPainter.white)
                     drawText(label, x: labelX - label.width / 2, y: labelY - 3.3)
                 }
             }
 
             let columns = [0.0, 0.105, 0.255, 0.405, 0.56, 1.0].map { margin + width * $0 + 6 }
-            context.setFillColor(accent)
-            context.fill(CGRect(x: margin, y: tableTop - 2, width: width, height: 23))
-            let headings = ["Station", "World \(axis)", "From S1", "From previous", "Rim diameters (\(sheet.unit.rawValue))"]
-            for (column, header) in headings.enumerated() {
-                text(header, x: columns[column], y: tableTop + 6, size: 10, bold: true, color: CGColor(gray: 1, alpha: 1))
+            fillRect(CGRect(x: margin, y: tableTop - 2, width: width, height: 23), color: accent)
+            for (column, header) in ["Station", "World \(axis)", "From S1", "From previous", "Rim diameters (\(sheet.unit.rawValue))"].enumerated() {
+                text(header, x: columns[column], y: tableTop + 6, size: 10, bold: true, color: DrawingPDFPainter.white)
             }
             for (slot, index) in range.enumerated() {
-                let station = schedule.stations[index]
-                let y = tableTop - Double(slot + 1) * stationHeight
+                let station = schedule.stations[index], y = tableTop - Double(slot + 1) * stationHeight
                 if !slot.isMultiple(of: 2) {
-                    context.setFillColor(CGColor(red: 0.94, green: 0.96, blue: 0.98, alpha: 1))
-                    context.fill(CGRect(x: margin, y: y - 2, width: width, height: stationHeight))
+                    fillRect(CGRect(x: margin, y: y - 2, width: width, height: stationHeight), color: CGColor(red: 0.94, green: 0.96, blue: 0.98, alpha: 1))
                 }
                 let step = index == 0 ? "—" : number(station.coordinate - schedule.stations[index - 1].coordinate)
                 let diameters = station.rims.map { rim in
-                    let tolerance = rim.reference.flatMap { tolerances[$0] }
-                    return "Ø" + sheet.dimensionLabel(rim.diameter, tolerance: tolerance, includingUnit: false)
+                    "Ø" + sheet.dimensionLabel(rim.diameter, tolerance: rim.reference.flatMap { tolerances[$0] }, includingUnit: false)
                 }.joined(separator: "   ·   ")
-                let cells = [tag(index), number(station.coordinate), number(station.coordinate - schedule.datum), step, diameters]
-                for (column, value) in cells.enumerated() {
-                    let bold = column == 0 || column == 4
-                    let color = column == 0 ? accent : ink
-                    let size = compact ? 10.0 : 12.0
-                    let available = columns[column + 1] - columns[column] - 12
-                    let measured = textLine(value, size: size, bold: bold, color: color)
-                    let fitted = size * min(1, available / max(1, measured.width))
+                for (column, value) in [tag(index), number(station.coordinate), number(station.coordinate - schedule.datum), step, diameters].enumerated() {
+                    let bold = column == 0 || column == 4, color = column == 0 ? accent : ink, size = compact ? 10.0 : 12.0
+                    let fitted = size * min(1, (columns[column + 1] - columns[column] - 12) / max(1, textLine(value, size: size, bold: bold, color: color).width))
                     guard fitted >= 8 else { throw ShopDrawingError.message("The diameter limits at \(tag(index)) are too long to print. Choose a larger sheet or simplify the tolerances.") }
-                    text(value, x: columns[column], y: y + 4, size: fitted,
-                         bold: bold, color: color)
+                    text(value, x: columns[column], y: y + 4, size: fitted, bold: bold, color: color)
                 }
             }
             line([CGPoint(x: margin, y: margin + 24), CGPoint(x: right, y: margin + 24)], color: rule)
@@ -1175,61 +1421,46 @@ struct ShopDrawingPDF: Sendable {
         }
 
         func draw(_ sheet: ShopDrawingSheet, dimensions: HoleDimensions, pockets: PocketDimensions, centerMarks: Bool, boltCircles: Bool,
-                  holeDimensionGuides: Bool, hiddenEdges: Bool,
-                  isometricView: Bool, detailView: ShopDrawingSettings.DetailView?,
+                  holeDimensionGuides: Bool, hiddenEdges: Bool, isometricView: Bool, detailView: ShopDrawingSettings.DetailView?,
                   paperSize: ShopDrawingSettings.PaperSize, printScale: ShopDrawingSettings.PrintScale,
                   titleBlock: ShopDrawingSettings.TitleBlock, overallTolerances: ShopDrawingSettings.OverallTolerances,
                   page: CGRect, pointsPerMillimeter: Double, pageCount: Int) throws -> [String] {
             let layout = Layout(paperSize: paperSize, pageHeight: page.height)
-            let margin = layout.margin
-            let width = page.width - 2 * margin
-            let notesWidth = layout.notesWidth
-            let columnsWidth = width - notesWidth - 16
-            let panelWidth = (columnsWidth - 14) / 2
-            let panelHeight = layout.panelHeight
-            let bottom = layout.panelBottom
-            let top = bottom + panelHeight + 14
-            let right = margin + panelWidth + 14
-            let noteX = margin + columnsWidth + 16
+            let margin = layout.margin, width = page.width - 2 * margin, notesWidth = layout.notesWidth
+            let columnsWidth = width - notesWidth - 16, panelWidth = (columnsWidth - 14) / 2, panelHeight = layout.panelHeight
+            let bottom = layout.panelBottom, top = bottom + panelHeight + 14, right = margin + panelWidth + 14, noteX = margin + columnsWidth + 16
             let panels: [ShopDrawingSheet.View: Panel] = [
                 .top: Panel(frame: CGRect(x: margin, y: top, width: panelWidth, height: panelHeight)),
                 .front: Panel(frame: CGRect(x: margin, y: bottom, width: panelWidth, height: panelHeight)),
                 .right: Panel(frame: CGRect(x: right, y: bottom, width: panelWidth, height: panelHeight)),
                 sheet.sectionView: Panel(frame: CGRect(x: right, y: top, width: panelWidth, height: panelHeight))
             ]
-            let scaleLimit = min((panelWidth - 100) / max(sheet.size.x, sheet.size.y),
-                                 (panelHeight - 100) / max(sheet.size.y, sheet.size.z))
-            let ratios: [Double] = [100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01,
-                                    0.005, 0.002, 0.001, 0.0005, 0.0002, 0.0001]
+            let scaleLimit = min((panelWidth - 100) / max(sheet.size.x, sheet.size.y), (panelHeight - 100) / max(sheet.size.y, sheet.size.z))
+            let ratios: [Double] = [100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001, 0.0005, 0.0002, 0.0001]
             let automaticRatio = ratios.first { $0 * pointsPerMillimeter <= scaleLimit } ?? scaleLimit / pointsPerMillimeter
             let requestedRatio = printScale.ratio
             let scaleFits = requestedRatio.map { $0 * pointsPerMillimeter <= scaleLimit } ?? true
-            let ratio = scaleFits ? (requestedRatio ?? automaticRatio) : automaticRatio
-            let scale = ratio * pointsPerMillimeter
+            let ratio = scaleFits ? (requestedRatio ?? automaticRatio) : automaticRatio, scale = ratio * pointsPerMillimeter
             let scaleLabel = ratio >= 1 ? "\(formatScale(ratio)):1" : "1:\(formatScale(1 / ratio))"
 
-            context.setFillColor(CGColor(gray: 1, alpha: 1))
-            context.fill(page)
+            fillRect(page, color: DrawingPDFPainter.white)
             text("SHOP DRAWING", x: margin, y: layout.heading, size: 13, bold: true, color: accent)
             text(sheet.bodyName, x: margin, y: layout.heading - 33, size: 27, bold: true, maxWidth: columnsWidth)
             text("MODEL REVISION \(sheet.revision)", x: noteX, y: layout.heading, size: 12, bold: true, color: secondary)
             text("\(paperSize.rawValue) landscape · Sheet 1 of \(pageCount)", x: noteX, y: layout.heading - 26, size: 12, color: secondary)
             line([CGPoint(x: margin, y: layout.heading - 51), CGPoint(x: page.width - margin, y: layout.heading - 51)], color: rule)
 
-            var dimensionAreas: [ShopDrawingSheet.View: [CGRect]] = [:]
-            var standaloneMarks: [ShopDrawingSheet.View: [CGPoint]] = [:]
-            var cutAreas: [CGRect] = []
+            var dimensionAreas: [ShopDrawingSheet.View: [CGRect]] = [:], standaloneMarks: [ShopDrawingSheet.View: [CGPoint]] = [:], cutAreas: [CGRect] = []
             for view in ShopDrawingSheet.View.orthographic + [sheet.sectionView] {
                 try Task.checkCancellation()
                 guard let panel = panels[view] else { continue }
-                context.setStrokeColor(rule); context.setLineWidth(0.6); context.stroke(panel.frame)
+                strokeRect(panel.frame, color: rule)
                 text(view.title, x: panel.frame.minX + 12, y: panel.frame.maxY - 22, size: 13, bold: true)
                 if view == sheet.sectionView {
                     try drawSection(sheet, in: panel, scale: scale)
                     if sheet.sectionMesh == nil {
                         text(sheet.sectionPositionIssue == nil ? "No material at this position" : "Section position unavailable",
-                             x: panel.frame.minX + 12, y: panel.frame.minY + 12,
-                             size: 12, color: secondary)
+                             x: panel.frame.minX + 12, y: panel.frame.minY + 12, size: 12, color: secondary)
                     }
                 } else {
                     if hiddenEdges, let spans = sheet.hiddenOutlines?[view] {
@@ -1237,9 +1468,7 @@ struct ShopDrawingPDF: Sendable {
                     }
                     if boltCircles {
                         context.withLayer(.center) {
-                            drawBoltCircles(sheet, view: view, in: panel.frame.insetBy(dx: 6, dy: 30), scale: scale) {
-                                panel.point($0, scale: scale)
-                            }
+                            drawBoltCircles(sheet, view: view, in: panel.frame.insetBy(dx: 6, dy: 30), scale: scale) { panel.point($0, scale: scale) }
                         }
                     }
                     try context.withLayer(.visible) {
@@ -1250,14 +1479,10 @@ struct ShopDrawingPDF: Sendable {
                     }
                     if centerMarks {
                         let labeled = dimensions.marks.filter { $0.view == view }.map(\.center)
-                        let points = sheet.standaloneCenterMarks(in: view, excluding: labeled).map {
-                            panel.point(view.project($0.world - sheet.origin), scale: scale)
-                        }
+                        let points = sheet.standaloneCenterMarks(in: view, excluding: labeled).map { panel.point(view.project($0.world - sheet.origin), scale: scale) }
                         standaloneMarks[view] = points
                         context.withLayer(.center) {
-                            for point in points {
-                                drawCenterCross(at: point, halfLength: 3.25, color: secondary, width: 0.45)
-                            }
+                            for point in points { drawCenterCross(at: point, halfLength: 3.25, color: secondary, width: 0.45) }
                         }
                     }
                     if view == sheet.cutView, let coordinate = sheet.sectionCoordinate {
@@ -1414,11 +1639,7 @@ struct ShopDrawingPDF: Sendable {
                 [crop.minX + 2, crop.maxX - 16].map { CGRect(x: $0, y: y - 7, width: 14, height: 14) }
             }
             let badge = boxes.first { box in !occupied.contains { $0.intersects(box.insetBy(dx: -2, dy: -2)) } } ?? boxes[0]
-            context.setFillColor(CGColor(gray: 1, alpha: 1))
-            context.fill(badge)
-            context.setStrokeColor(accent)
-            context.setLineWidth(0.7)
-            context.stroke(badge)
+            drawBadgeBox(badge, stroke: accent, width: 0.7)
             text("B", x: badge.minX + 4, y: badge.minY + 3.5, size: 10, bold: true, color: accent)
             return badge
         }
@@ -1431,30 +1652,22 @@ struct ShopDrawingPDF: Sendable {
                 let p = (vector - crop.center) * crop.scale
                 return CGPoint(x: area.midX + p.x, y: area.midY + p.y)
             }
-            context.setStrokeColor(rule)
-            context.setLineWidth(0.6)
-            context.stroke(frame)
+            strokeRect(frame, color: rule)
             text("Detail B · \(crop.view.title) · \(settings.magnification.rawValue)×", x: frame.minX + 12,
                  y: frame.maxY - 22, size: 13, bold: true, maxWidth: area.width)
             guard !outlines.isEmpty else {
                 text("No visible outline", x: area.minX, y: area.midY - 4, size: 11, color: secondary, maxWidth: area.width)
                 return false
             }
-
-            context.saveGState()
-            defer { context.restoreGState() }
+            context.saveGState(); defer { context.restoreGState() }
             context.clip(to: area.insetBy(dx: -0.45, dy: -0.45))
             if hiddenEdges, let spans = sheet.hiddenOutlines?[crop.view] {
-                let hidden = try crop.clipping(spans)
                 context.setLineDash(phase: 0, lengths: [3, 2])
-                for span in hidden { line(span.map(point), color: secondary, width: 0.55) }
+                for span in try crop.clipping(spans) { line(span.map(point), color: secondary, width: 0.55) }
                 context.setLineDash(phase: 0, lengths: [])
             }
             if boltCircles { drawBoltCircles(sheet, view: crop.view, in: area, scale: crop.scale, point: point) }
-            for span in outlines {
-                try Task.checkCancellation()
-                line(span.map(point), color: ink, width: 0.9)
-            }
+            for span in outlines { try Task.checkCancellation(); line(span.map(point), color: ink, width: 0.9) }
             if centerMarks {
                 for opening in sheet.standaloneCenterMarks(in: crop.view) {
                     let center = crop.view.project(opening.world - sheet.origin)
@@ -1465,32 +1678,20 @@ struct ShopDrawingPDF: Sendable {
         }
 
         private func drawIsometricView(_ outlines: [[SIMD2<Double>]], in frame: CGRect) throws -> Bool {
-            var minimum = SIMD2<Double>(repeating: .infinity)
-            var maximum = SIMD2<Double>(repeating: -.infinity)
+            var minimum = SIMD2<Double>(repeating: .infinity), maximum = SIMD2<Double>(repeating: -.infinity)
             for outline in outlines {
                 try Task.checkCancellation()
-                for point in outline {
-                    minimum = simd_min(minimum, point)
-                    maximum = simd_max(maximum, point)
-                }
+                for point in outline { minimum = simd_min(minimum, point); maximum = simd_max(maximum, point) }
             }
             let extent = maximum - minimum
             guard extent.x.isFinite, extent.y.isFinite, extent.x > 0, extent.y > 0 else { return false }
-            let drawingArea = CGRect(x: frame.minX + 12, y: frame.minY + 10,
-                                     width: frame.width - 24, height: frame.height - 40)
-            let scale = min(drawingArea.width / extent.x, drawingArea.height / extent.y)
-            let center = minimum + extent / 2
-            context.setStrokeColor(rule)
-            context.setLineWidth(0.6)
-            context.stroke(frame)
+            let area = CGRect(x: frame.minX + 12, y: frame.minY + 10, width: frame.width - 24, height: frame.height - 40)
+            let scale = min(area.width / extent.x, area.height / extent.y), center = minimum + extent / 2
+            strokeRect(frame, color: rule)
             text(ShopDrawingSheet.View.isometric.title, x: frame.minX + 12, y: frame.maxY - 22, size: 13, bold: true)
             for outline in outlines {
                 try Task.checkCancellation()
-                let points = outline.map { point in
-                    let p = (point - center) * scale
-                    return CGPoint(x: drawingArea.midX + p.x, y: drawingArea.midY + p.y)
-                }
-                line(points, color: ink, width: 0.9)
+                line(outline.map { let p = ($0 - center) * scale; return CGPoint(x: area.midX + p.x, y: area.midY + p.y) }, color: ink, width: 0.9)
             }
             return true
         }
@@ -1990,11 +2191,7 @@ struct ShopDrawingPDF: Sendable {
                 context.strokeEllipse(in: CGRect(x: end.x - 2.5, y: end.y - 2.5, width: 5, height: 5))
             }
             context.restoreGState()
-            context.setFillColor(CGColor(gray: 1, alpha: 1))
-            context.fill(box)
-            context.setStrokeColor(hatch)
-            context.setLineWidth(0.6)
-            context.stroke(box)
+            drawBadgeBox(box, stroke: hatch)
             drawText(tag, x: box.minX + 3.5, y: box.minY + 2.8)
             return box
         }
@@ -2167,19 +2364,7 @@ struct ShopDrawingPDF: Sendable {
         }
 
         private func wrap(_ value: String, width: Double, size: Double, bold: Bool = false) -> [String] {
-            let font = CTFontCreateWithName((bold ? "HelveticaNeue-Bold" : "HelveticaNeue") as CFString, size, nil)
-            let string = NSAttributedString(string: value,
-                                            attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
-            let typesetter = CTTypesetterCreateWithAttributedString(string)
-            var lines: [String] = []
-            var start = 0
-            while start < string.length {
-                let length = max(1, CTTypesetterSuggestLineBreak(typesetter, start, width))
-                lines.append((value as NSString).substring(with: NSRange(location: start, length: length))
-                    .trimmingCharacters(in: .whitespaces))
-                start += length
-            }
-            return lines
+            DrawingPDFPainter.wrap(value, width: width, size: size, bold: bold)
         }
 
         private func line(_ points: [CGPoint], color: CGColor, width: Double = 0.7) {
@@ -2213,14 +2398,7 @@ struct ShopDrawingPDF: Sendable {
         }
 
         private func textLine(_ value: String, size: Double, bold: Bool, color: CGColor) -> DrawingText {
-            let name = bold ? "HelveticaNeue-Bold" : "HelveticaNeue"
-            let font = CTFontCreateWithName(name as CFString, size, nil)
-            let attributes: [NSAttributedString.Key: Any] = [
-                NSAttributedString.Key(kCTFontAttributeName as String): font,
-                NSAttributedString.Key(kCTForegroundColorAttributeName as String): color
-            ]
-            let line = CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: attributes))
-            return DrawingText(value: value, line: line, fontName: name, fontSize: size, color: color)
+            DrawingPDFPainter.textRun(value, size: size, bold: bold, color: color)
         }
 
         private func drawText(_ text: DrawingText, x: Double, y: Double) {

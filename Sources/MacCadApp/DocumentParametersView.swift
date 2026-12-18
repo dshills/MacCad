@@ -4,19 +4,12 @@ import SwiftUI
 
 struct DocumentParametersView: View {
     private struct ScrubBaseline: Equatable {
-        let formula: ParameterFormula
-        let value: Double
-        var lastValue: Double
-        var gesture: UUID?
+        let formula: ParameterFormula; let value: Double; var lastValue: Double; var gesture: UUID?
     }
 
     private struct Draft: Identifiable, Equatable {
-        let id = UUID()
-        var name: String
-        var kind: ParameterKind
-        var text: String
-        var original: ParameterFormula?
-        var scrub: ScrubBaseline?
+        let id = UUID(); var name: String; var kind: ParameterKind; var text: String
+        var original: ParameterFormula?; var scrub: ScrubBaseline?
 
         func parameter(in unit: LengthUnit) throws -> DocumentParameter {
             let formula = if let original, original.localized() == text { original } else { try ParameterFormula(text, unit: unit) }
@@ -32,12 +25,8 @@ struct DocumentParametersView: View {
     }
 
     private struct DraftEvaluation {
-        let manifest: PartManifest?
-        let values: [String: ParameterValue]?
-        let uses: [String: ParameterUsage]?
-        let error: String?
-        var missingBindings: [MissingParameterBinding] = []
-        var missingByName: [String: MissingParameterBinding] = [:]
+        let manifest: PartManifest?; let values: [String: ParameterValue]?; let uses: [String: ParameterUsage]?; let error: String?
+        var missingBindings: [MissingParameterBinding] = []; var missingByName: [String: MissingParameterBinding] = [:]
         var validDraft: PartManifest? { values == nil ? nil : manifest }
 
         static func evaluate(staged: PartManifest, documentId: CADID, items: [Draft], unit: LengthUnit) -> Self {
@@ -47,37 +36,23 @@ struct DocumentParametersView: View {
             do {
                 manifest.setParameters(try items.map { try $0.parameter(in: unit) })
                 try manifest.bindParameterReferences()
-            } catch {
-                return Self(manifest: nil, values: nil, uses: nil, error: error.localizedDescription)
-            }
+            } catch { return Self(manifest: nil, values: nil, uses: nil, error: error.localizedDescription) }
             let uses = try? manifest.parameterUsage()
             do {
                 let resolution = try manifest.parameterResolution()
                 return Self(manifest: manifest, values: resolution.values, uses: uses, error: nil,
                             missingBindings: try manifest.missingParameterBindings(), missingByName: resolution.missingByName)
-            } catch {
-                return Self(manifest: manifest, values: nil, uses: uses, error: error.localizedDescription)
-            }
+            } catch { return Self(manifest: manifest, values: nil, uses: uses, error: error.localizedDescription) }
         }
     }
 
     @ObservedObject var document: SceneDocument
-    @State private var items: [Draft]
-    @State private var staged: PartManifest
-    @State private var evaluation: DraftEvaluation
-    @State private var renaming: UUID?
-    @State private var newName = ""
-    @State private var renameError: String?
-    @State private var scrubError: String?
-    @State private var linkError: String?
-    @State private var scrubbedManifest: PartManifest?
-    @State private var filterText = ""
-    @State private var revealedParameter: UUID?
-    @FocusState private var filterFocused: Bool
-    @FocusState private var renameFocused: Bool
-    @FocusState private var focusedExpression: UUID?
-    @State private var inspectedUses: UUID?
-    @State private var showsFormulaHelp = false
+    @State private var items: [Draft]; @State private var staged: PartManifest; @State private var evaluation: DraftEvaluation
+    @State private var renaming: UUID?; @State private var newName = ""; @State private var renameError: String?
+    @State private var scrubError: String?; @State private var linkError: String?; @State private var scrubbedManifest: PartManifest?
+    @State private var filterText = ""; @State private var revealedParameter: UUID?
+    @FocusState private var filterFocused: Bool; @FocusState private var renameFocused: Bool; @FocusState private var focusedExpression: UUID?
+    @State private var inspectedUses: UUID?; @State private var showsFormulaHelp = false
     @CurrentWorkspaceStyle private var style
 
     init(document: SceneDocument) {
@@ -145,11 +120,8 @@ struct DocumentParametersView: View {
         .onChange(of: document.unit) { refreshEvaluation() }
         .onChange(of: document.part.package.manifest.documentId) { refreshEvaluation() }
         .onChange(of: evaluation.manifest) { _, manifest in
-            if let scrubbedManifest, manifest == scrubbedManifest {
-                document.previewParameterScrub(evaluation.validDraft)
-            } else {
-                document.parameterDraftChanged(evaluation.validDraft)
-            }
+            if let scrubbedManifest, manifest == scrubbedManifest { document.previewParameterScrub(evaluation.validDraft) }
+            else { document.parameterDraftChanged(evaluation.validDraft) }
         }
     }
 
@@ -295,13 +267,16 @@ struct DocumentParametersView: View {
         }.font(.caption)
     }
 
+    private func adoptManifest(_ manifest: PartManifest) {
+        clearScrubPreviewSource()
+        for (index, parameter) in (manifest.parameters ?? []).enumerated() { items[index].adopt(parameter) }
+        staged = manifest
+    }
+
     private func remove(_ item: Draft) {
         do {
             let remaining = items.filter { $0.id != item.id }
-            staged = try draftManifest(remaining)
-            clearScrubPreviewSource()
-            items = remaining
-            linkError = nil
+            staged = try draftManifest(remaining); clearScrubPreviewSource(); items = remaining; linkError = nil
         } catch { linkError = error.localizedDescription }
     }
 
@@ -311,10 +286,7 @@ struct DocumentParametersView: View {
             try manifest.bindParameterReferences()
             guard let destination = manifest.parameterIdentity(named: name) else { return }
             try manifest.rebindMissingParameter(issue.parameterID, to: destination)
-            clearScrubPreviewSource()
-            for (index, parameter) in (manifest.parameters ?? []).enumerated() { items[index].adopt(parameter) }
-            staged = manifest
-            linkError = nil
+            adoptManifest(manifest); linkError = nil
         } catch { linkError = error.localizedDescription }
     }
 
@@ -349,19 +321,15 @@ struct DocumentParametersView: View {
                     .accessibilityLabel("Remove \(draft.name)")
             }
             HStack(spacing: 8) {
-                Picker("Type", selection: editingBinding(item, \.kind)) {
-                    ForEach(ParameterKind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                }
-                .labelsHidden().fixedSize().disabled(locked)
+                CasePicker("Type", selection: editingBinding(item, \.kind)) { $0.rawValue.capitalized }
+                    .labelsHidden().fixedSize().disabled(locked)
                 TextField("Expression", text: editingBinding(item, \.text))
                     .accessibilityLabel("Expression for \(draft.name)")
-                    .focused($focusedExpression, equals: draft.id)
-                    .disabled(locked)
+                    .focused($focusedExpression, equals: draft.id).disabled(locked)
                     .onSubmit {
                         Task { @MainActor in
                             // Read the binding after the field has submitted its final text.
-                            await Task.yield()
-                            submitDraft(applying: false)
+                            await Task.yield(); submitDraft(applying: false)
                         }
                     }
             }
@@ -473,11 +441,7 @@ struct DocumentParametersView: View {
                 Text("Rename Parameter").font(.headline)
                 TextField("Parameter name", text: $newName).focused($renameFocused).onSubmit { rename(item) }
                 if let renameError { ErrorBanner(message: renameError) }
-                HStack {
-                    Spacer()
-                    Button("Cancel") { renaming = nil }.keyboardShortcut(.cancelAction)
-                    Button("Rename") { rename(item) }.keyboardShortcut(.defaultAction)
-                }
+                ModalActionFooter(confirmTitle: "Rename", prominent: false, onCancel: { renaming = nil }, onConfirm: { rename(item) })
             }
             .padding(14).frame(width: 274).defaultFocus($renameFocused, true)
             .onChange(of: newName) { renameError = nil }
@@ -532,24 +496,18 @@ struct DocumentParametersView: View {
     private func showDependentParameter(named name: String) {
         guard let item = items.first(where: { $0.name == name }) else { return }
         if !NavigatorFilter(filterText).matches(name) { filterText = "" }
-        inspectedUses = item.id
-        revealedParameter = item.id
+        inspectedUses = item.id; revealedParameter = item.id
     }
 
     private func requestRename(_ item: Draft) {
-        filterFocused = false
-        renameError = nil
-        newName = item.name
-        renaming = item.id
+        filterFocused = false; renameError = nil; newName = item.name; renaming = item.id
     }
 
     private func rename(_ item: Draft) {
         do {
             var manifest = try draftManifest()
             try manifest.renameParameter(item.name, to: newName.trimmingCharacters(in: .whitespacesAndNewlines))
-            clearScrubPreviewSource()
-            for (index, parameter) in (manifest.parameters ?? []).enumerated() { items[index].adopt(parameter) }
-            staged = manifest; renaming = nil
+            adoptManifest(manifest); renaming = nil
         } catch { renameError = error.localizedDescription }
     }
 
@@ -575,10 +533,6 @@ struct DocumentParametersView: View {
             manifest.setParameters((manifest.parameters ?? []).filter { $0.name != parameter.name } + [parameter])
             staged = manifest
         }
-        clearScrubPreviewSource()
-        filterText = ""
-        items.append(item)
-        revealedParameter = item.id
-        requestRename(item)
+        clearScrubPreviewSource(); filterText = ""; items.append(item); revealedParameter = item.id; requestRename(item)
     }
 }

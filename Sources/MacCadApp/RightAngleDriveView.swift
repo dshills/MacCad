@@ -34,12 +34,7 @@ struct RightAngleDriveView: View {
     }
 
     private func field(_ title: String, _ value: Binding<Double>) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            TextField(title, value: value, format: .number.precision(.fractionLength(0...5)))
-                .labelsHidden().multilineTextAlignment(.trailing).frame(width: 82)
-        }
+        HStack { Text(title); Spacer(); DecimalTextField(title: title, value: value, decimals: 5, width: 82).labelsHidden() }
     }
 
     var body: some View {
@@ -86,16 +81,12 @@ struct RightAngleDriveView: View {
                 Text(error.localizedDescription).foregroundStyle(.orange)
             } else if let issue { Text(issue).foregroundStyle(.orange) }
             Spacer(minLength: 0)
-            HStack {
-                Spacer()
-                Button("Cancel", action: close).keyboardShortcut(.cancelAction)
-                Button("Preview Drive") {
-                    do {
-                        try client.beginPlan(preview.get(), in: document, revision: document.part.package.manifest.revision)
-                        close()
-                    } catch { issue = error.localizedDescription }
-                }.keyboardShortcut(.defaultAction).disabled((try? preview.get()) == nil || !document.part.package.manifest.features.isEmpty)
+            ModalActionFooter(confirmTitle: "Preview Drive",
+                              confirmDisabled: (try? preview.get()) == nil || !document.part.package.manifest.features.isEmpty,
+                              prominent: false, onCancel: close) {
+                do { try client.beginPlan(preview.get(), in: document, revision: document.part.package.manifest.revision); close() }
+                catch { issue = error.localizedDescription }
             }
-        }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).background(style.window).tint(style.controlTint)
+        }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).drawingWindowBackground(style)
     }
 }

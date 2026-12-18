@@ -19,6 +19,88 @@ enum ShopDrawingDXF {
         return try export.encode(page.items)
     }
 
+    private struct MaskGrid {
+        private let origin: Point
+        private let invCell: Point
+        private let cols: Int
+        private let rows: Int
+        private let cells: [[Int]]
+        private let global: [Int]
+
+        init(bounds: CGRect, masks: [Mask]) {
+            cols = 32; rows = 24
+            origin = Point(Double(bounds.minX), Double(bounds.minY))
+            invCell = Point(Double(cols) / max(Double(bounds.width), 1), Double(rows) / max(Double(bounds.height), 1))
+            var cells = Array(repeating: [Int](), count: cols * rows)
+            var global: [Int] = []
+            for (index, mask) in masks.enumerated() {
+                let b = mask.fill.bounds
+                guard b.low.x.isFinite && b.high.x.isFinite && b.low.y.isFinite && b.high.y.isFinite else { continue }
+                let (x0, x1, y0, y1) = Self.range(b, origin: origin, invCell: invCell, cols: cols, rows: rows)
+                if (x1 - x0 + 1) * (y1 - y0 + 1) > 192 {
+                    global.append(index)
+                } else {
+                    for y in y0...y1 {
+                        let row = y * cols
+                        for x in x0...x1 { cells[row + x].append(index) }
+                    }
+                }
+            }
+            self.cells = cells
+            self.global = global
+        }
+
+        private static func clamp(_ value: Int, _ upper: Int) -> Int { min(max(0, value), upper) }
+
+        private static func range(_ box: Box, origin: Point, invCell: Point, cols: Int, rows: Int) -> (Int, Int, Int, Int) {
+            let x0 = clamp(Int(floor((box.low.x - tolerance - origin.x) * invCell.x)), cols - 1)
+            let x1 = clamp(Int(floor((box.high.x + tolerance - origin.x) * invCell.x)), cols - 1)
+            let y0 = clamp(Int(floor((box.low.y - tolerance - origin.y) * invCell.y)), rows - 1)
+            let y1 = clamp(Int(floor((box.high.y + tolerance - origin.y) * invCell.y)), rows - 1)
+            return (x0, x1, y0, y1)
+        }
+
+        func query(_ box: Box, firstLaterMask: Int, masks: [Mask], stamp: inout Int, visited: inout [Int], into out: inout [Int]) {
+            out.removeAll(keepingCapacity: true)
+            guard firstLaterMask < masks.count,
+                  box.low.x.isFinite && box.high.x.isFinite && box.low.y.isFinite && box.high.y.isFinite else { return }
+            stamp += 1
+            for index in global.reversed() {
+                if index < firstLaterMask { break }
+                if masks[index].fill.bounds.overlaps(box) { out.append(index) }
+            }
+            let (x0, x1, y0, y1) = Self.range(box, origin: origin, invCell: invCell, cols: cols, rows: rows)
+            for y in y0...y1 {
+                let row = y * cols
+                for x in x0...x1 {
+                    for index in cells[row + x].reversed() {
+                        if index < firstLaterMask { break }
+                        if visited[index] != stamp {
+                            visited[index] = stamp
+                            if masks[index].fill.bounds.overlaps(box) { out.append(index) }
+                        }
+                    }
+                }
+            }
+        }
+
+        func contains(_ point: Point, firstLaterMask: Int, masks: [Mask]) -> Bool {
+            guard firstLaterMask < masks.count else { return false }
+            let box = Box(point)
+            for index in global.reversed() {
+                if index < firstLaterMask { break }
+                if masks[index].fill.bounds.overlaps(box), masks[index].contains(point) { return true }
+            }
+            let cx = Self.clamp(Int(floor((point.x - origin.x) * invCell.x)), cols - 1)
+            let cy = Self.clamp(Int(floor((point.y - origin.y) * invCell.y)), rows - 1)
+            for index in cells[cy * cols + cx].reversed() {
+                if index < firstLaterMask { break }
+                if masks[index].fill.bounds.overlaps(box), masks[index].contains(point) { return true }
+            }
+            return false
+        }
+    }
+
     private struct Export {
         let bounds: CGRect
         var writer = Writer()
@@ -36,6 +118,11 @@ enum ShopDrawingDXF {
                 let clips = try item.clips.map { try region($0.path, rule: $0.rule) }
                 masks.append(Mask(index: index, fill: fill, clips: clips))
             }
+            let maskGrid = MaskGrid(bounds: bounds, masks: masks)
+            var visited = Array(repeating: 0, count: masks.count)
+            var stamp = 0
+            var contourMasks: [Int] = []
+            var segmentMasks: [Int] = []
             var firstLaterMask = masks.startIndex
             for (index, item) in items.enumerated() {
                 try Task.checkCancellation()
@@ -44,14 +131,16 @@ enum ShopDrawingDXF {
                 let layer = item.layer.rawValue
                 switch item.content {
                 case .stroke(let path, let style):
-                    try stroke(path, layer: layer, clips: clips, masks: masks[firstLaterMask...],
+                    try stroke(path, layer: layer, clips: clips, masks: masks, firstLaterMask: firstLaterMask,
+                               grid: maskGrid, stamp: &stamp, visited: &visited, contourMasks: &contourMasks, segmentMasks: &segmentMasks,
                                width: Double(style.width), dash: style.dash.map { Double($0) }, phase: Double(style.phase))
                 case .fill(let path, let color):
                     // White paper and knockout fills have no model-space entity. Their geometry
                     // still determines which earlier strokes were visible on the source sheet.
                     if !Self.isPaper(color), color.alpha > tolerance {
-                        try stroke(path, layer: layer, clips: clips, masks: masks[firstLaterMask...], width: 0.35,
-                                   dash: [], phase: 0, closesOpenPaths: true)
+                        try stroke(path, layer: layer, clips: clips, masks: masks, firstLaterMask: firstLaterMask,
+                                   grid: maskGrid, stamp: &stamp, visited: &visited, contourMasks: &contourMasks, segmentMasks: &segmentMasks,
+                                   width: 0.35, dash: [], phase: 0, closesOpenPaths: true)
                     }
                 case .text(let text):
                     let origin = Point(Double(text.origin.x), Double(text.origin.y))
@@ -59,8 +148,8 @@ enum ShopDrawingDXF {
                           text.rotation.isFinite, text.value.utf16.count <= 8192 else {
                         throw ShopDrawingError.message("The drawing contains invalid text geometry.")
                     }
-                    try budget.spend(masks.count - firstLaterMask)
-                    let hidden = masks[firstLaterMask...].contains { $0.contains(origin) }
+                    try budget.spend(1)
+                    let hidden = maskGrid.contains(origin, firstLaterMask: firstLaterMask, masks: masks)
                     if !hidden, clips.allSatisfy({ $0.contains(origin) }) { writer.text(text, layer: layer, bounds: bounds) }
                 }
                 guard writer.content.utf8.count <= maximumBytes else { throw limit() }
@@ -84,14 +173,16 @@ enum ShopDrawingDXF {
             return region
         }
 
-        private mutating func stroke(_ path: CGPath, layer: String, clips: [Region], masks: ArraySlice<Mask>,
+        private mutating func stroke(_ path: CGPath, layer: String, clips: [Region], masks: [Mask], firstLaterMask: Int,
+                                     grid: MaskGrid, stamp: inout Int, visited: inout [Int],
+                                     contourMasks: inout [Int], segmentMasks: inout [Int],
                                      width: Double, dash: [Double], phase: Double, closesOpenPaths: Bool = false) throws {
             let contours = try flatten(path, budget: &budget)
             for contour in contours where contour.points.count >= 2 {
-                try budget.spend(masks.count)
                 let closed = contour.closed || closesOpenPaths
-                let activeMasks = masks.filter { $0.fill.bounds.overlaps(contour.bounds) }
-                if dash.isEmpty, clips.isEmpty, activeMasks.isEmpty {
+                grid.query(contour.bounds, firstLaterMask: firstLaterMask, masks: masks, stamp: &stamp, visited: &visited, into: &contourMasks)
+                try budget.spend(max(1, contourMasks.count))
+                if dash.isEmpty, clips.isEmpty, contourMasks.isEmpty {
                     writer.path(contour.points, closed: closed, width: width, layer: layer, bounds: bounds)
                     continue
                 }
@@ -99,6 +190,7 @@ enum ShopDrawingDXF {
                 var runs: [[Point]] = [], run: [Point] = []
                 let points = contour.points
                 let count = closed ? points.count : points.count - 1
+                let useGridPerSegment = contourMasks.count > 8
                 for index in 0..<count {
                     if index.isMultiple(of: 256) { try Task.checkCancellation() }
                     let segment = Segment(start: points[index], end: points[(index + 1) % points.count])
@@ -108,9 +200,20 @@ enum ShopDrawingDXF {
                     for clip in clips where !visible.isEmpty {
                         visible = intersection(visible, try clip.spans(on: segment, bounds: segmentBounds, budget: &budget))
                     }
-                    for mask in activeMasks where !visible.isEmpty && mask.fill.bounds.overlaps(segmentBounds) {
-                        let covered = try mask.spans(on: segment, bounds: segmentBounds, budget: &budget)
-                        if !covered.isEmpty { visible = intersection(visible, complement(of: covered)) }
+                    if !visible.isEmpty, !contourMasks.isEmpty {
+                        if useGridPerSegment {
+                            grid.query(segmentBounds, firstLaterMask: firstLaterMask, masks: masks,
+                                       stamp: &stamp, visited: &visited, into: &segmentMasks)
+                            for maskIndex in segmentMasks where !visible.isEmpty {
+                                let covered = try masks[maskIndex].spans(on: segment, bounds: segmentBounds, budget: &budget)
+                                if !covered.isEmpty { visible = intersection(visible, complement(of: covered)) }
+                            }
+                        } else {
+                            for maskIndex in contourMasks where !visible.isEmpty && masks[maskIndex].fill.bounds.overlaps(segmentBounds) {
+                                let covered = try masks[maskIndex].spans(on: segment, bounds: segmentBounds, budget: &budget)
+                                if !covered.isEmpty { visible = intersection(visible, complement(of: covered)) }
+                            }
+                        }
                     }
                     if visible.isEmpty, !run.isEmpty { runs.append(run); run = [] }
                     for span in visible {
@@ -216,6 +319,8 @@ enum ShopDrawingDXF {
 
     private struct Box {
         var low = Point(repeating: .infinity), high = Point(repeating: -.infinity)
+
+        init(_ point: Point) { low = point; high = point }
 
         init(points: [Point]) {
             for point in points { low = simd_min(low, point); high = simd_max(high, point) }

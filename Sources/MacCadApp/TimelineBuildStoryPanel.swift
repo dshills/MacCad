@@ -4,23 +4,9 @@ import MacCadSketch
 import SwiftUI
 
 @MainActor final class TimelineBuildStoryController: ObservableObject {
-    struct Request: Equatable {
-        let key: TimelineBuildStory.Key
-        let name: String
-        let operation: String
-        let pinned: Bool
-    }
-
-    enum Content {
-        case loading
-        case ready(TimelineBuildStory.Story)
-        case issue(String)
-    }
-
-    struct Presentation {
-        let request: Request
-        let content: Content
-    }
+    struct Request: Equatable { let key: TimelineBuildStory.Key; let name, operation: String; let pinned: Bool }
+    enum Content { case loading, ready(TimelineBuildStory.Story), issue(String) }
+    struct Presentation { let request: Request; let content: Content }
 
     @Published private(set) var presentation: Presentation?
     private var request: Request?
@@ -36,24 +22,17 @@ import SwiftUI
         }
     }
 
-    func pin(_ feature: Feature, in document: SceneDocument) {
-        show(feature, in: document, pinned: true)
-    }
+    func pin(_ feature: Feature, in document: SceneDocument) { show(feature, in: document, pinned: true) }
 
     @discardableResult
     func dismiss() -> Bool {
         let wasActive = request != nil
-        request = nil
-        work?.cancel()
-        work = nil
+        request = nil; work?.cancel(); work = nil
         if presentation != nil { presentation = nil }
         return wasActive
     }
 
-    func reset() {
-        dismiss()
-        recent.removeAll()
-    }
+    func reset() { dismiss(); recent.removeAll() }
 
     private func show(_ feature: Feature, in document: SceneDocument, pinned: Bool) {
         guard document.canInspectTimelineChange, !feature.outputs.isEmpty else { return }
@@ -145,13 +124,10 @@ struct TimelineBuildStoryOverlay: View {
                 resultSummary(result)
             }
         }
-        .padding(12)
-        .frame(maxWidth: 356, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(style.ink.opacity(0.12)))
+        .padding(12).frame(maxWidth: 356, alignment: .leading)
+        .cardBox(radius: 10, fill: .regularMaterial, stroke: style.ink.opacity(0.12))
         .foregroundStyle(style.ink)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Feature Comparison")
+        .accessibilityElement(children: .contain).accessibilityLabel("Feature Comparison")
     }
 
     private func frame(_ title: String, summary: TimelineBuildStory.Summary, image: Data?) -> some View {

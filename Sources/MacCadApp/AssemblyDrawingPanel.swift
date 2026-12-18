@@ -21,18 +21,10 @@ struct AssemblyDrawingPanel: View {
     @State private var dimension = Layout.Dimension.width
 
     private struct Source: Equatable {
-        let evaluation: UUID
-        let revision: UInt64
-        let visible: [CADID]
-        let planes: [AssemblyDrawing.Plane]
-        let auxiliary: Layout.Auxiliary?
+        let evaluation: UUID, revision: UInt64, visible: [CADID]
+        let planes: [AssemblyDrawing.Plane], auxiliary: Layout.Auxiliary?
     }
-
-    private struct Request: Equatable {
-        let source: Source
-        let layout: Layout
-        let title: String
-    }
+    private struct Request: Equatable { let source: Source; let layout: Layout; let title: String }
 
     init(document: SceneDocument) {
         self.document = document
@@ -129,11 +121,8 @@ struct AssemblyDrawingPanel: View {
         let id = selectedID
         return Binding(get: { layout.sections.first { $0.id == id } ?? layout.sections[0] }, set: { value in
             if id == "A" {
-                layout.axis = value.axis
-                layout.fraction = value.fraction
-                layout.stationMM = value.stationMM
-                layout.detailBodyID = value.detailBodyID
-                layout.offsets = value.offsets
+                layout.axis = value.axis; layout.fraction = value.fraction; layout.stationMM = value.stationMM
+                layout.detailBodyID = value.detailBodyID; layout.offsets = value.offsets
             } else if let i = layout.additionalSections?.firstIndex(where: { $0.id == id }) {
                 layout.additionalSections?[i] = value
             }
@@ -171,13 +160,9 @@ struct AssemblyDrawingPanel: View {
                 }.labelStyle(.iconOnly).disabled(current.id == "A").help("Remove this section and its detail")
             }
             Picker("Section", selection: Binding(get: { current.id }, set: { selectSection($0) })) {
-                ForEach(layout.sections) { entry in
-                    Text("Section \(entry.label)   ·   \(entry.axis.planeLabel)").tag(entry.id)
-                }
+                ForEach(layout.sections) { Text("Section \($0.label)   ·   \($0.axis.planeLabel)").tag($0.id) }
             }.labelsHidden()
-            Picker("Cut plane", selection: section.axis) {
-                ForEach(ShopDrawingSettings.SectionAxis.allCases, id: \.self) { axis in Text(axis.planeLabel).tag(axis) }
-            }.pickerStyle(.segmented).labelsHidden()
+            CasePicker("Cut plane", selection: section.axis, label: \.planeLabel).pickerStyle(.segmented).labelsHidden()
             HStack {
                 Toggle("Fixed", isOn: Binding(get: { current.stationMM != nil }, set: { fixed in
                     var changed = current
@@ -189,7 +174,7 @@ struct AssemblyDrawingPanel: View {
                     section.wrappedValue = changed
                 })).help("Keep the cut at a world coordinate when assembly bounds change")
                 if let station = Binding(section.stationMM) {
-                    TextField("Station", value:station, format:.number.precision(.fractionLength(0...6)))
+                    TextField("Station", value: station, format: .number.precision(.fractionLength(0...6)))
                         .monospacedDigit().multilineTextAlignment(.trailing)
                     Text("mm")
                     Button("Zero") { section.stationMM.wrappedValue = 0 }
@@ -201,8 +186,7 @@ struct AssemblyDrawingPanel: View {
                 }
             }
             if let cached, cached.0 == request.source {
-                let cut = cached.1.cuts[selectedIndex]
-                let unit = cached.1.unit
+                let cut = cached.1.cuts[selectedIndex], unit = cached.1.unit
                 let position = (cut.position / unit.multiplier).formatted(.number.precision(.fractionLength(0...5)))
                 Text("\(current.axis.rawValue.uppercased()) = \(position) \(unit.rawValue)   ·   \(cut.cutBodyIDs.count) cut")
                     .font(.callout).foregroundStyle(.secondary)
@@ -212,15 +196,11 @@ struct AssemblyDrawingPanel: View {
                 if let id = current.detailBodyID, !document.part.visibleBodies.contains(where: { $0.id == id }) {
                     Text("Unavailable component").tag(Optional(id))
                 }
-                ForEach(document.part.visibleBodies, id: \.id) { body in
-                    Text(document.bodyDisplayNames.label(for: body.id)).tag(Optional(body.id))
-                }
+                ForEach(document.part.visibleBodies, id: \.id) { Text(document.bodyDisplayNames.label(for: $0.id)).tag(Optional($0.id)) }
             }
             HStack {
                 Button("Section · \(sectionSheet)") { targetSheet = sectionSheet }
-                if current.detailBodyID != nil {
-                    Button("Detail · \(sectionSheet + 1)") { targetSheet = sectionSheet + 1 }
-                }
+                if current.detailBodyID != nil { Button("Detail · \(sectionSheet + 1)") { targetSheet = sectionSheet + 1 } }
             }.controlSize(.small)
             Text("Enlarge a smaller component cut by \(current.label). The highlighted envelope follows that part.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -248,39 +228,27 @@ struct AssemblyDrawingPanel: View {
         let body = bodies.first { $0.id == selected?.bodyID }
         return VStack(alignment: .leading, spacing: 10) {
             Label("Auxiliary view", systemImage: "viewfinder").font(.headline)
-            if let pickedPlane {
-                Button("Use selected face") { setAuxiliary(pickedPlane) }
-            }
+            if let pickedPlane { Button("Use selected face") { setAuxiliary(pickedPlane) } }
             Picker("Component", selection: Binding(get: { layout.auxiliary?.bodyID }, set: { id in
                 guard let id, let mesh = bodies.first(where: { $0.id == id })?.scene.mesh,
                       let first = mesh.persistentPlanarFaceOrdinals.min(), let key = mesh.faceReferences[first] else {
-                    setAuxiliary(nil)
-                    return
+                    setAuxiliary(nil); return
                 }
                 setAuxiliary(.init(bodyID: id, face: key))
             })) {
                 Text("None").tag(CADID?.none)
                 if let selected, body == nil { Text("Unavailable component").tag(Optional(selected.bodyID)) }
-                ForEach(bodies, id: \.id) { item in
-                    Text(document.bodyDisplayNames.label(for: item.id)).tag(Optional(item.id))
-                }
+                ForEach(bodies, id: \.id) { Text(document.bodyDisplayNames.label(for: $0.id)).tag(Optional($0.id)) }
             }
             if let body, let selected {
                 let mesh = body.scene.mesh
-                Picker("Planar face", selection: Binding(get: { selected.face }, set: { key in
-                    setAuxiliary(.init(bodyID: body.id, face: key))
-                })) {
-                    if !mesh.hasPersistentPlanarFace(for: selected.face) {
-                        Text("Unavailable face").tag(selected.face)
-                    }
+                Picker("Planar face", selection: Binding(get: { selected.face }, set: { setAuxiliary(.init(bodyID: body.id, face: $0)) })) {
+                    if !mesh.hasPersistentPlanarFace(for: selected.face) { Text("Unavailable face").tag(selected.face) }
                     ForEach(mesh.persistentPlanarFaceOrdinals.sorted(), id: \.self) { ordinal in
-                        if let key = mesh.faceReferences[ordinal] {
-                            Text("Face \(ordinal)").tag(key)
-                        }
+                        if let key = mesh.faceReferences[ordinal] { Text("Face \(ordinal)").tag(key) }
                     }
                 }
-                Button("Auxiliary · \(auxiliarySheet)") { targetSheet = auxiliarySheet }
-                    .controlSize(.small)
+                Button("Auxiliary · \(auxiliarySheet)") { targetSheet = auxiliarySheet }.controlSize(.small)
             }
             Text("Look squarely at a planar face to see its true shape. Pick a face in the model first or choose one here.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -384,10 +352,7 @@ struct AssemblyDrawingPanel: View {
     private func exportPDF() {
         guard ready, let snapshot = preview else { return }
         let window = NSApp.keyWindow
-        let save = NSSavePanel()
-        save.allowedContentTypes = [.pdf]
-        save.nameFieldStringValue = snapshot.0.title.replacingOccurrences(of: "/", with: "-") + " Assembly.pdf"
-        guard save.runModal() == .OK, let url = save.url else { return }
+        guard let url = MacCadSavePanel.choose(name: snapshot.0.title + " Assembly.pdf", types: [.pdf]) else { return }
         guard window?.isVisible != false, ready, snapshot.0 == request else {
             feedback = "The drawing changed. Export the refreshed sheets."
             return

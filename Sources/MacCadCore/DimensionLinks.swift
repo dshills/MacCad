@@ -31,31 +31,22 @@ public struct DimensionLink: Codable, Equatable, Sendable {
         guard let name = source.parameterName(for: parameter), let v = try source.parameterValues()[name] else {
             throw SketchError.invalid("The source dimension was deleted. Choose its replacement explicitly.")
         }
-        targetID = target
-        sourceDocumentID = source.documentId
-        sourceParameterID = parameter
-        sourceName = name
-        sourceRevision = source.revision
-        kind = v.kind
-        sourceValue = Self.display(v)
-        self.factor = factor
-        self.offset = offset
-        upstream = source.upstreamDocuments
+        targetID = target; sourceDocumentID = source.documentId; sourceParameterID = parameter
+        sourceName = name; sourceRevision = source.revision; kind = v.kind
+        sourceValue = Self.display(v); self.factor = factor; self.offset = offset; upstream = source.upstreamDocuments
     }
 
+    private static let allowedKeys: Set<String> = [
+        "targetID", "sourceDocumentID", "sourceParameterID", "sourceName",
+        "sourceRevision", "kind", "sourceValue", "factor", "offset", "upstream"
+    ]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["targetID", "sourceDocumentID", "sourceParameterID", "sourceName",
-                                                           "sourceRevision", "kind", "sourceValue", "factor", "offset", "upstream"])
-        targetID = try object.get("targetID")
-        sourceDocumentID = try object.get("sourceDocumentID")
-        sourceParameterID = try object.get("sourceParameterID")
-        sourceName = try object.get("sourceName")
-        sourceRevision = try object.get("sourceRevision")
-        kind = try object.get("kind")
-        sourceValue = try object.get("sourceValue")
-        factor = try object.get("factor")
-        offset = try object.get("offset")
-        upstream = try object.get("upstream")
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        targetID = try o.get("targetID"); sourceDocumentID = try o.get("sourceDocumentID")
+        sourceParameterID = try o.get("sourceParameterID"); sourceName = try o.get("sourceName")
+        sourceRevision = try o.get("sourceRevision"); kind = try o.get("kind")
+        sourceValue = try o.get("sourceValue"); factor = try o.get("factor")
+        offset = try o.get("offset"); upstream = try o.get("upstream")
     }
 }
 

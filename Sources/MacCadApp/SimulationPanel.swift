@@ -78,30 +78,21 @@ struct IndexComparison: View {
                 let a = options[i]
                 HStack(spacing: 16) {
                     Text(String(format: "%02d",i+1)).font(.title.bold()).foregroundStyle(i+1 == rank ? brass : .secondary)
-                    Canvas { context, size in
+                    Canvas { ctx, size in
                         let scale = min((size.width-8) / (options.map(\.span).max() ?? a.span), (size.height-4)/(2*a.radius))
-                        let origin = CGPoint(x: 3 + a.radius * scale, y: size.height/2)
-                        var ctx = context
-                        ctx.translateBy(x: origin.x, y: origin.y)
+                        ctx.translateBy(x: 3 + a.radius * scale, y: size.height / 2)
                         ctx.scaleBy(x: scale, y: scale)
-                        func circle(_ x: Double, _ r: Double, _ color: Color) {
-                            ctx.fill(Path(ellipseIn: CGRect(x: x-r,y: -r,width: 2*r,height: 2*r)),with: .color(color))
-                        }
-                        circle(0, a.radius, brass)
-                        circle(0, (a.d-a.crank)*0.32, midnight)
+                        ctx.fill(.circle(center: .zero, radius: a.radius), with: .color(brass))
+                        ctx.fill(.circle(center: .zero, radius: (a.d - a.crank) * 0.32), with: .color(midnight))
                         for j in 0..<a.geometry.slots {
-                            let u = Double(2*j+1)*a.geometry.halfPitch
-                            var p = Path()
-                            p.move(to: CGPoint(x: (a.d-a.crank)*cos(u), y: (a.d-a.crank)*sin(u)))
-                            p.addLine(to: CGPoint(x: a.radius*cos(u), y: a.radius*sin(u)))
-                            ctx.stroke(p,with: .color(midnight),style: StrokeStyle(lineWidth:a.width,lineCap:.round))
+                            let u = Double(2 * j + 1) * a.geometry.halfPitch
+                            ctx.strokeLine(.init(x: (a.d - a.crank) * cos(u), y: (a.d - a.crank) * sin(u)),
+                                           .init(x: a.radius * cos(u), y: a.radius * sin(u)),
+                                           color: midnight, width: a.width, lineCap: .round)
                         }
-                        circle(a.d, a.roller*0.8, .white)
-                        var arm = Path()
-                        arm.move(to: CGPoint(x:a.d,y:0))
-                        arm.addLine(to: CGPoint(x:a.d+a.crank,y:0))
-                        ctx.stroke(arm,with:.color(mint),style:StrokeStyle(lineWidth:a.width+1,lineCap:.round))
-                        circle(a.d+a.crank, a.roller, .white)
+                        ctx.fill(.circle(center: .init(x: a.d, y: 0), radius: a.roller * 0.8), with: .color(.white))
+                        ctx.strokeLine(.init(x: a.d, y: 0), .init(x: a.d + a.crank, y: 0), color: mint, width: a.width + 1, lineCap: .round)
+                        ctx.fill(.circle(center: .init(x: a.d + a.crank, y: 0), radius: a.roller), with: .color(.white))
                     }.frame(width: 190,height: 104)
                     metric("Span", decimal(a.span) + " mm")
                     metric("Roller Ø", decimal(2*a.roller) + " mm")
@@ -187,19 +178,15 @@ struct SimulationGraphs: View {
                 Spacer()
                 Text(decimal(values[i]) + " " + unit).bold()
             }
-            Canvas { ctx,size in
+            Canvas { ctx, size in
                 let w = size.width, h = size.height
-                func y(_ v: Double) -> Double { 2 + (h-4)*(1 - (v-lo)/max(1e-12,hi-lo)) }
-                var line = Path()
-                line.move(to: CGPoint(x:0,y:y(values[0])))
-                for (j,v) in values.enumerated() {
-                    line.addLine(to: CGPoint(x: w*Double(j)/Double(values.count-1),y:y(v)))
-                }
-                ctx.fill(Path(CGRect(x:0,y:y(0),width:w,height:1)),with:.color(.white.opacity(0.15)))
-                ctx.stroke(line,with:.color(color),lineWidth:1.6)
-                ctx.fill(Path(CGRect(x:w*fraction,y:0,width:1,height:h)),with:.color(.white.opacity(0.45)))
-                ctx.fill(Path(ellipseIn: CGRect(x:w*fraction-3,y:y(values[i])-3,width:6,height:6)),with:.color(.white))
-            }.frame(height:38)
+                func y(_ v: Double) -> Double { 2 + (h - 4) * (1 - (v - lo) / max(1e-12, hi - lo)) }
+                let pts = values.enumerated().map { CGPoint(x: w * Double($0.offset) / Double(values.count - 1), y: y($0.element)) }
+                ctx.fill(Path(CGRect(x: 0, y: y(0), width: w, height: 1)), with: .color(.white.opacity(0.15)))
+                ctx.stroke(.polyline(pts), with: .color(color), lineWidth: 1.6)
+                ctx.fill(Path(CGRect(x: w * fraction, y: 0, width: 1, height: h)), with: .color(.white.opacity(0.45)))
+                ctx.fill(.circle(center: .init(x: w * fraction, y: y(values[i])), radius: 3), with: .color(.white))
+            }.frame(height: 38)
         }
     }
 }
@@ -291,27 +278,21 @@ struct SimulationPanel: View {
 }
 
 extension SceneDocument {
-    func clearSimulationOverlay() {
-        simulationTrail = nil
-        simulationDrive = nil
-        simulationGapMM = nil
-    }
+    func clearSimulationOverlay() { simulationTrail = nil; simulationDrive = nil; simulationGapMM = nil }
 }
 
 private func setting(_ title: String, _ value: Binding<Double>) -> some View {
     HStack {
-        Text(title).font(.caption)
-        Spacer()
-        TextField(title,value:value,format:.number.precision(.fractionLength(0...6)))
-            .textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width:94)
+        Text(title).font(.caption); Spacer()
+        DecimalTextField(title: title, value: value, width: 94).textFieldStyle(.roundedBorder)
     }
 }
 
 struct SimulationSettings: View {
     @Binding var drive: MotorDrive
     var body: some View {
-        VStack(alignment:.leading,spacing:6) {
-            Toggle("Torque-limited motor", isOn: Binding(get:{ drive.load != nil }, set:{ drive.load = $0 ? .init() : nil }))
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("Torque-limited motor", isOn: .toggle($drive.load, default: .init()))
             if let load = Binding($drive.load) {
                 setting("Available torque · N·m", load.torqueNm)
                 setting("Resisting torque · N·m", load.resistanceNm)
@@ -319,12 +300,12 @@ struct SimulationSettings: View {
                 Text("Use the equivalent total inertia and load at the input shaft.").font(.caption).foregroundStyle(.secondary)
             }
             if drive.stages.contains(where: { $0.contact != nil }) || drive.intent != nil {
-                Toggle("Index requirements", isOn: Binding(get:{ drive.intent != nil }, set:{ drive.intent = $0 ? .init() : nil }))
+                Toggle("Index requirements", isOn: .toggle($drive.intent, default: .init()))
                 if let goal = Binding($drive.intent) {
-                    Stepper("Stations · \(goal.wrappedValue.positions)",value:goal.positions,in:3...32)
-                    setting("Maximum window · s",goal.indexSeconds)
-                    setting("Maximum span · mm",goal.envelopeMM)
-                    setting("Minimum play · mm",goal.minimumPlayMM)
+                    Stepper("Stations · \(goal.wrappedValue.positions)", value: goal.positions, in: 3...32)
+                    setting("Maximum window · s", goal.indexSeconds)
+                    setting("Maximum span · mm", goal.envelopeMM)
+                    setting("Minimum play · mm", goal.minimumPlayMM)
                 }
             }
         }
@@ -335,52 +316,44 @@ struct StageResponseEditor: View {
     @Binding var stage: MotorDrive.Stage
     let cams: [CADID]
     let name: (CADID) -> String
-    private var initial: MotorDrive.Track {
-        .init(keys:[.init(fraction:0,value:0),.init(fraction:1,value:0)])
-    }
+    private var initial: MotorDrive.Track { .init(keys: [.init(fraction: 0, value: 0), .init(fraction: 1, value: 0)]) }
     var body: some View {
         if stage.kind == .rotateTrack && stage.contact == nil {
-            Toggle("Independent motor", isOn: Binding(get:{ stage.independentRPM != nil },set:{ on in
-                stage.independentRPM = on ? 12 : nil
-                stage.transmission = nil
-                stage.track = on ? nil : initial
+            Toggle("Independent motor", isOn: .map($stage, get: { $0.independentRPM != nil }, set: {
+                $0.independentRPM = $1 ? 12 : nil; $0.transmission = nil; $0.track = $1 ? nil : initial
             }))
             if let rpm = Binding($stage.independentRPM) {
-                setting("Shaft speed · rpm",rpm)
+                setting("Shaft speed · rpm", rpm)
             } else {
-                Toggle("Backlash and pawl", isOn: Binding(get:{ stage.transmission != nil },set:{ stage.transmission = $0 ? .init() : nil }))
+                Toggle("Backlash and pawl", isOn: .toggle($stage.transmission, default: .init()))
                 if let link = Binding($stage.transmission) {
-                    setting("Backlash · degrees",link.backlashDegrees)
-                    Stepper("Ratchet teeth · \(link.wrappedValue.ratchetTeeth)",value:link.ratchetTeeth,in:0...1000)
+                    setting("Backlash · degrees", link.backlashDegrees)
+                    Stepper("Ratchet teeth · \(link.wrappedValue.ratchetTeeth)", value: link.ratchetTeeth, in: 0...1000)
                     Text("Key the input angle including reversals. Zero teeth disables the pawl.").font(.caption)
                 }
             }
         }
         if stage.kind == .slideTrack {
             if !cams.isEmpty || stage.eccentric != nil {
-                Toggle("Flat tappet on eccentric",isOn:Binding(get:{stage.eccentric != nil},set:{ on in
-                    stage.slider = nil; stage.crossTravel = nil; stage.reverse = nil
-                    stage.eccentric = on ? cams.first : nil
-                    stage.track = on ? nil : initial
+                Toggle("Flat tappet on eccentric", isOn: .map($stage, get: { $0.eccentric != nil }, set: {
+                    $0.slider = nil; $0.crossTravel = nil; $0.reverse = nil
+                    $0.eccentric = $1 ? cams.first : nil; $0.track = $1 ? nil : initial
                 }))
                 if let cam = Binding($stage.eccentric) {
-                    Picker("Cam disk",selection:cam) { ForEach(cams,id:\.self) { id in Text(name(id)).tag(id) } }
+                    Picker("Cam disk", selection: cam) { ForEach(cams, id: \.self) { Text(name($0)).tag($0) } }
                 }
             }
             if stage.track != nil {
-                Toggle("Spring follower", isOn: Binding(get:{stage.slider != nil},set:{stage.slider = $0 ? .init() : nil}))
+                Toggle("Spring follower", isOn: .toggle($stage.slider, default: .init()))
                 if let slide = Binding($stage.slider) {
                     Text("The keys move the spring anchor. Gravity is signed along the slide.").font(.caption)
-                    setting("Mass · kg",slide.massKg)
-                    setting("Spring · N/mm",slide.stiffnessNPerMM)
-                    setting("Damping · N·s/m",slide.dampingNsPerM)
-                    setting("Dry friction · N",slide.frictionN)
-                    setting("Gravity · m/s²",slide.gravityMPerS2)
-                    setting("Lower stop · mm",slide.lowerMM)
-                    setting("Upper stop · mm",slide.upperMM)
+                    setting("Mass · kg", slide.massKg); setting("Spring · N/mm", slide.stiffnessNPerMM)
+                    setting("Damping · N·s/m", slide.dampingNsPerM); setting("Dry friction · N", slide.frictionN)
+                    setting("Gravity · m/s²", slide.gravityMPerS2); setting("Lower stop · mm", slide.lowerMM)
+                    setting("Upper stop · mm", slide.upperMM)
                 }
                 if stage.axis != .z || stage.crossTravel != nil {
-                    Toggle("Second travel on Z",isOn:Binding(get:{stage.crossTravel != nil},set:{stage.crossTravel = $0 ? initial : nil}))
+                    Toggle("Second travel on Z", isOn: .toggle($stage.crossTravel, default: initial))
                     if let track = Binding($stage.crossTravel) {
                         DisclosureGroup("Z transfer") { MotionTrackEditor(track: track, linear: true) }
                     }

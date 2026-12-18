@@ -192,10 +192,10 @@ public struct ParameterFormula: Codable, Equatable, Sendable {
         return Self(text: result.text, lengthUnit: lengthUnit, parameterBindings: parameterBindings == nil ? nil : bindings)
     }
 
+    private static let allowedKeys: Set<String> = ["text", "lengthUnit", "parameterBindings"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["text", "lengthUnit", "parameterBindings"])
-        text = try object.get("text"); lengthUnit = try object.get("lengthUnit")
-        parameterBindings = try object.getPresent("parameterBindings")
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        text = try o.get("text"); lengthUnit = try o.get("lengthUnit"); parameterBindings = try o.getPresent("parameterBindings")
         guard (1...4096).contains(text.utf8.count), text == Dimensions.canonicalFormula(text, locale: Self.wireLocale) else {
             throw SketchError.invalid("Invalid saved parameter expression.")
         }
@@ -218,9 +218,10 @@ public struct DocumentParameter: Codable, Equatable, Identifiable, Sendable {
         self.name = name; self.kind = kind; self.formula = formula
     }
 
+    private static let allowedKeys: Set<String> = ["name", "kind", "formula"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["name", "kind", "formula"])
-        self.init(name: try object.get("name"), kind: try object.get("kind"), formula: try object.get("formula"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        self.init(name: try o.get("name"), kind: try o.get("kind"), formula: try o.get("formula"))
     }
 
     static func validateName(_ name: String) throws {
@@ -334,9 +335,10 @@ public struct FeatureExpression: Codable, Equatable, Sendable {
 
     public init(field: ModelInputError.Field, formula: ParameterFormula) { self.field = field; self.formula = formula }
 
+    private static let allowedKeys: Set<String> = ["field", "formula"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["field", "formula"])
-        self.init(field: try object.get("field"), formula: try object.get("formula"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        self.init(field: try o.get("field"), formula: try o.get("formula"))
     }
 }
 
@@ -591,157 +593,110 @@ public extension SketchOutlineOffset {
 
 extension Feature.Parameters {
     public var expressionFields: [(ModelInputError.Field, ParameterKind)] {
-        func patternFields(_ pattern: CutPattern?) -> [(ModelInputError.Field, ParameterKind)] {
+        typealias Entry = (ModelInputError.Field, ParameterKind)
+        func patternFields(_ pattern: CutPattern?) -> [Entry] {
             switch pattern {
             case .rectangular: [(.columns, .number), (.rows, .number), (.columnSpacing, .length), (.rowSpacing, .length), (.gridAngle, .angle)]
             case .circular: [(.instances, .number), (.patternCenterX, .length), (.patternCenterY, .length), (.sweep, .angle)]
             case nil: []
             }
         }
+        func optionals(_ items: [(Bool, ModelInputError.Field, ParameterKind)]) -> [Entry] {
+            items.compactMap { $0.0 ? ($0.1, $0.2) : nil }
+        }
+        func indexed<T>(_ items: [T?], _ field: (Int) -> ModelInputError.Field, _ kind: ParameterKind = .length) -> [Entry] {
+            items.enumerated().compactMap { $0.element != nil ? (field($0.offset), kind) : nil }
+        }
+        func stationFields(_ count: Int) -> [Entry] {
+            (0..<count).flatMap { i in (0..<3).map { (.stationCoordinate(i + 1, $0), .length) } }
+        }
         switch self {
         case .extrude(let p):
-            var fields: [(ModelInputError.Field, ParameterKind)] = p.extent == .distance ? [(.amount, .length)] : []
-            if p.thinWallThickness != nil { fields.append((.thinWallThickness, .length)) }
-            if p.startOffset != nil { fields.append((.startOffset, .length)) }
-            if p.endOffset != nil { fields.append((.endOffset, .length)) }
-            if p.reverseDistance != nil { fields.append((.reverseDistance, .length)) }
-            if p.draftAngle != nil { fields.append((.extrudeDraftAngle, .angle)) }
-            return fields + patternFields(p.pattern)
+            return optionals([
+                (p.extent == .distance, .amount, .length), (p.thinWallThickness != nil, .thinWallThickness, .length),
+                (p.startOffset != nil, .startOffset, .length), (p.endOffset != nil, .endOffset, .length),
+                (p.reverseDistance != nil, .reverseDistance, .length), (p.draftAngle != nil, .extrudeDraftAngle, .angle)
+            ]) + patternFields(p.pattern)
         case .pathPattern(let p):
-            var fields: [(ModelInputError.Field, ParameterKind)] = [(.instances, .number)]
-            if p.pitch != nil { fields.append((.pathDistance, .length)) }
-            if p.endPitch != nil { fields.append((.pathEndPitch, .length)) }
-            return fields
+            return [(.instances, .number)] + optionals([(p.pitch != nil, .pathDistance, .length), (p.endPitch != nil, .pathEndPitch, .length)])
         case .bodyPattern(let p):
-            var fields = patternFields(p.pattern)
-            if p.axialStep != nil { fields.append((.axialStep, .length)) }
-            return fields
+            return patternFields(p.pattern) + (p.axialStep != nil ? [(.axialStep, .length)] : [])
         case .repeatFeature(let p):
-            let count = (p.countField, ParameterKind.number)
-            return p.arrangement == .circular ? patternFields(p.cutPattern) : [count, (p.spacingField, .length), (.gridAngle, .angle)]
+            return p.arrangement == .circular ? patternFields(p.cutPattern) : [(p.countField, .number), (p.spacingField, .length), (.gridAngle, .angle)]
         case .bodyScale(let p):
-            var fields: [(ModelInputError.Field, ParameterKind)] = [(.amount, .number)]
-            if case .custom? = p.pivot { fields += (0..<3).map { (.pivot($0), .length) } }
-            return fields
+            return [(.amount, .number)] + ({ if case .custom? = p.pivot { (0..<3).map { (.pivot($0), .length) } } else { [] } }())
         case .revolve(let p):
-            var fields: [(ModelInputError.Field, ParameterKind)] = [(.amount, .angle)]
-            if p.reverseAngle != nil { fields.append((.reverseAngle, .angle)) }
-            if p.thinWallThickness != nil { fields.append((.thinWallThickness, .length)) }
-            return fields + patternFields(p.pattern)
+            return [(.amount, .angle)] + optionals([(p.reverseAngle != nil, .reverseAngle, .angle), (p.thinWallThickness != nil, .thinWallThickness, .length)]) + patternFields(p.pattern)
         case .draft: return [(.amount, .angle)]
         case .thread(let p):
-            var fields: [(ModelInputError.Field, ParameterKind)] = p.size == nil ? [(.threadDiameter, .length), (.threadPitch, .length)] : []
-            fields.append((.threadLength, .length))
-            if p.usesAdvancedGeometry { fields.append((.threadStartOffset, .length)) }
-            return fields
+            return optionals([(p.size == nil, .threadDiameter, .length), (p.size == nil, .threadPitch, .length),
+                              (true, .threadLength, .length), (p.usesAdvancedGeometry, .threadStartOffset, .length)])
         case .sheetMetal(let p):
-            var fields: [(ModelInputError.Field, ParameterKind)] = [
-                (.amount, .length), (.sheetWidth, .length), (.sheetRadius, .length), (.sheetKFactor, .number)
-            ]
-            fields += p.runs.indices.map { (.sheetRun($0), .length) }
-            fields += p.bendDegrees.indices.map { (.sheetBend($0), .angle) }
-            for (i, length) in p.bendDeductions.enumerated() where length != nil {
-                fields.append((.sheetBendDeduction(i), .length))
-            }
-            for (i, length) in p.bendAllowances.enumerated() where length != nil {
-                fields.append((.sheetBendAllowance(i), .length))
-            }
-            for (i, factor) in p.bendKFactors.enumerated() where factor != nil {
-                fields.append((.sheetBendKFactor(i), .number))
-            }
-            for (i, radius) in p.bendRadii.enumerated() where radius != nil {
-                fields.append((.sheetBendRadius(i), .length))
-            }
+            var fields: [Entry] = [(.amount, .length), (.sheetWidth, .length), (.sheetRadius, .length), (.sheetKFactor, .number)]
+            fields += p.runs.indices.map { (.sheetRun($0), .length) } + p.bendDegrees.indices.map { (.sheetBend($0), .angle) }
+            fields += indexed(p.bendDeductions, ModelInputError.Field.sheetBendDeduction)
+                + indexed(p.bendAllowances, ModelInputError.Field.sheetBendAllowance)
+                + indexed(p.bendKFactors, ModelInputError.Field.sheetBendKFactor, .number)
+                + indexed(p.bendRadii, ModelInputError.Field.sheetBendRadius)
             for punch in p.punchSeeds {
-                if punch.ring != nil {
-                    fields += [(.punchCenterAlong(punch.id), .length), (.punchCenterAcross(punch.id), .length),
-                               (.punchSweep(punch.id), .angle)]
-                }
-                if punch.kind != .round { fields.append((.punchRotation(punch.id), .angle)) }
-                if punch.grid?.alongPitch != nil { fields.append((.punchAlongPitch(punch.id), .length)) }
-                if punch.grid != nil { fields.append((.punchGridAngle(punch.id), .angle)) }
-                if punch.grid?.rowOffset != nil { fields.append((.punchRowOffset(punch.id), .length)) }
-                if punch.grid?.acrossPitch != nil { fields.append((.punchAcrossPitch(punch.id), .length)) }
-                fields += [(.punchAlong(punch.id), .length), (.punchAcross(punch.id), .length), (.punchDiameter(punch.id), .length)]
-                if punch.centerDistance != nil { fields.append((.punchSpan(punch.id), .length)) }
-                if punch.windowLength != nil { fields.append((.punchLength(punch.id), .length)) }
-                if punch.windowWidth != nil { fields.append((.punchWidth(punch.id), .length)) }
+                let id = punch.id
+                if punch.ring != nil { fields += [(.punchCenterAlong(id), .length), (.punchCenterAcross(id), .length), (.punchSweep(id), .angle)] }
+                fields += optionals([
+                    (punch.kind != .round, .punchRotation(id), .angle), (punch.grid?.alongPitch != nil, .punchAlongPitch(id), .length),
+                    (punch.grid != nil, .punchGridAngle(id), .angle), (punch.grid?.rowOffset != nil, .punchRowOffset(id), .length),
+                    (punch.grid?.acrossPitch != nil, .punchAcrossPitch(id), .length),
+                    (true, .punchAlong(id), .length), (true, .punchAcross(id), .length), (true, .punchDiameter(id), .length),
+                    (punch.centerDistance != nil, .punchSpan(id), .length), (punch.windowLength != nil, .punchLength(id), .length),
+                    (punch.windowWidth != nil, .punchWidth(id), .length)
+                ])
             }
             return fields
         case .helicalCoil(let p):
-            var fields: [(ModelInputError.Field, ParameterKind)] = [
-                (.coilDiameter, .length), (.coilWire, .length), (.coilPitch, .length),
-                (.coilTurns, .number), (.coilPhase, .angle)
-            ]
-            if p.wallThickness != nil { fields.append((.coilWall, .length)) }
-            if p.stripThickness != nil { fields.append((.coilStripThickness, .length)) }
-            if p.endMeanDiameter != nil { fields.append((.coilEndDiameter, .length)) }
-            if p.endPitch != nil { fields.append((.coilEndPitch, .length)) }
-            return fields
+            return [(.coilDiameter, .length), (.coilWire, .length), (.coilPitch, .length), (.coilTurns, .number), (.coilPhase, .angle)]
+                + optionals([(p.wallThickness != nil, .coilWall, .length), (p.stripThickness != nil, .coilStripThickness, .length),
+                             (p.endMeanDiameter != nil, .coilEndDiameter, .length), (p.endPitch != nil, .coilEndPitch, .length)])
         case .gearRack:
-            return [(.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
-                    (.rackBase, .length), (.gearThinning, .length), (.rackTravel, .length), (.gearPressure, .angle),
-                    (.rackLeftExtension, .length), (.rackRightExtension, .length), (.gearHelix, .angle)]
+            return [(.gearTeeth, .number), (.gearModule, .length), (.amount, .length), (.rackBase, .length), (.gearThinning, .length),
+                    (.rackTravel, .length), (.gearPressure, .angle), (.rackLeftExtension, .length), (.rackRightExtension, .length), (.gearHelix, .angle)]
         case .spurGear(let p):
-            var fields: [(ModelInputError.Field, ParameterKind)] = [
-                (.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
-                (p.isInternal ? .gearRim : .gearBore, .length), (.gearThinning, .length), (.gearPhase, .angle),
-                (.gearPressure, .angle)
-            ]
+            var fields: [Entry] = [(.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
+                                   (p.isInternal ? .gearRim : .gearBore, .length), (.gearThinning, .length), (.gearPhase, .angle), (.gearPressure, .angle)]
             if !p.isInternal { fields.append((.gearProfileShift, .number)) }
             if p.spokes != nil {
                 fields += [(.gearSpokeCount, .number), (.gearSpokeWidth, .length), (.gearSpokeInner, .length),
                            (.gearSpokeOuter, .length), (.gearSpokeRadius, .length), (.gearSpokeAngle, .angle)]
             }
-            if p.hub != nil {
-                fields += [(.gearHubDiameter, .length), (.gearHubStart, .length), (.gearHubEnd, .length)]
-            }
-            if p.keyway != nil {
-                fields += [(.gearKeyWidth, .length), (.gearKeyDepth, .length), (.gearKeyAngle, .angle)]
-            }
-            fields.append((.gearHelix, .angle))
-            return fields
+            if p.hub != nil { fields += [(.gearHubDiameter, .length), (.gearHubStart, .length), (.gearHubEnd, .length)] }
+            if p.keyway != nil { fields += [(.gearKeyWidth, .length), (.gearKeyDepth, .length), (.gearKeyAngle, .angle)] }
+            return fields + [(.gearHelix, .angle)]
         case .socketHeadFastener(let p):
-            return p.seatAlignment == nil ? [(.amount, .length)] :
-                [(.amount, .length), (.alignmentGap, .length), (.alignmentTwist, .angle)]
+            return p.seatAlignment == nil ? [(.amount, .length)] : [(.amount, .length), (.alignmentGap, .length), (.alignmentTwist, .angle)]
         case .leadScrew: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length), (.leadStarts, .number)]
         case .matchingNut: return [(.threadLength, .length), (.nutClearance, .length)]
         case .sweep(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
         case .loftOnBody(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
         case .fillet, .chamfer, .bodyMirror, .bodySplit, .hollowLoft: return [(.amount, .length)]
         case .variableFillet(let p):
-            var fields: [(ModelInputError.Field, ParameterKind)] = [(.amount, .length), (.filletEndRadius, .length)]
-            for index in p.stations.indices {
-                fields.append((.filletRadius(at: index), .length))
-                fields.append((.filletPercent(at: index), .number))
-            }
-            return fields
+            return [(.amount, .length), (.filletEndRadius, .length)] + p.stations.indices.flatMap { [(.filletRadius(at: $0), .length), (.filletPercent(at: $0), .number)] }
         case .twoDistanceChamfer: return [(.amount, .length), (.otherChamferDistance, .length)]
         case .distanceAngleChamfer: return [(.amount, .length), (.chamferAngle, .angle)]
         case .shell(let p):
             if p.outwardThickness != nil { return [(.amount, .length), (.outwardThickness, .length)] }
-            var fields: [(ModelInputError.Field, ParameterKind)] = [(.amount, .length)]
-            if p.floorThickness != nil { fields.append((.floorThickness, .length)) }
-            if let mounts = p.mounts {
-                if mounts.columns > 1 { fields.append((.columnSpacing, .length)) }
-                if mounts.rows > 1 { fields.append((.rowSpacing, .length)) }
-            }
-            return fields
+            return [(.amount, .length)] + optionals([(p.floorThickness != nil, .floorThickness, .length),
+                                                     ((p.mounts?.columns ?? 0) > 1, .columnSpacing, .length),
+                                                     ((p.mounts?.rows ?? 0) > 1, .rowSpacing, .length)])
         case .fittedPart: return [(.fitClearance, .length), (.amount, .length)]
         case .transform(let p), .bodyInstance(let p):
             if case .transform = self, p.faceAlignment != nil { return [(.alignmentGap, .length), (.alignmentTwist, .angle)] }
-            var fields = (0..<3).map { (ModelInputError.Field.rotation($0), ParameterKind.angle) }
-            fields += (0..<3).map { (.translation($0), .length) }
+            var fields: [Entry] = (0..<3).map { (.rotation($0), .angle) } + (0..<3).map { (.translation($0), .length) }
             if case .custom? = p.pivot { fields += (0..<3).map { (.pivot($0), .length) } }
             return fields
         case .hole(let p):
-            var fields: [(ModelInputError.Field, ParameterKind)] = if p.sketchCenters != nil { [] }
+            var fields: [Entry] = if p.sketchCenters != nil { [] }
                 else if p.pitchCircle != nil { [(.pitchDiameter, .length), (.seedAngle, .angle)] }
                 else { [(.centerX, .length), (.centerY, .length)] }
-            if p.preset == nil { fields.append((.diameter, .length)) }
-            if case .blind = p.depth { fields.append((.blindDepth, .length)) }
-            if p.endOffset != nil { fields.append((.endOffset, .length)) }
-            if p.drillPointAngle != nil { fields.append((.drillPointAngle, .angle)) }
+            fields += optionals([(p.preset == nil, .diameter, .length), ({ if case .blind = p.depth { true } else { false } }(), .blindDepth, .length),
+                                 (p.endOffset != nil, .endOffset, .length), (p.drillPointAngle != nil, .drillPointAngle, .angle)])
             if p.preset?.kind != .socketHeadClearance {
                 switch p.entrance {
                 case .standard: break
@@ -751,28 +706,17 @@ extension Feature.Parameters {
             }
             return fields + patternFields(p.pattern)
         case .sketch(let p):
-            var fields: [(ModelInputError.Field, ParameterKind)] = [(.planeOffset, .length)]
-            if p.planeAngle != nil { fields.append((.planeAngle, .angle)) }
-            if p.pathAngle != nil { fields.append((.pathAngle, .angle)) }
-            if p.pathDistance != nil { fields.append((.pathDistance, .length)) }
-            fields += p.outlineOffsets.map { (.sketchDimension(.outlineOffset($0.id)), .length) }
-            func sketchPatternFields(_ id: CADID, _ dimensions: [SketchPatternDimension]) -> [(ModelInputError.Field, ParameterKind)] {
+            func sketchPatternFields(_ id: CADID, _ dimensions: [SketchPatternDimension]) -> [Entry] {
                 dimensions.map { (.sketchDimension(.pattern(id, $0)), $0.parameterKind) }
             }
-            fields += p.rectangularPatterns.flatMap { sketchPatternFields($0.id, SketchPatternDimension.rectangularFields) }
-            fields += p.circularPatterns.flatMap { sketchPatternFields($0.id, SketchPatternDimension.circularFields) }
-            return fields + p.constraints.flatMap { constraint in
-                SketchDimensionField.fields(of: constraint).map { (.sketchDimension($0), constraint.kind == .angle ? .angle : .length) }
-            }
-        case .spatial(.surface(let panel)):
-            guard let cage = panel.cage else { return [] }
-            return cage.poles.indices.flatMap { i in
-                (0..<3).map { (ModelInputError.Field.stationCoordinate(i+1, $0), ParameterKind.length) }
-            }
-        case .spatial(.path(let path)):
-            return path.stations.indices.flatMap { i in
-                (0..<3).map { (ModelInputError.Field.stationCoordinate(i+1, $0), ParameterKind.length) }
-            }
+            return optionals([(true, .planeOffset, .length), (p.planeAngle != nil, .planeAngle, .angle),
+                              (p.pathAngle != nil, .pathAngle, .angle), (p.pathDistance != nil, .pathDistance, .length)])
+                + p.outlineOffsets.map { (.sketchDimension(.outlineOffset($0.id)), .length) }
+                + p.rectangularPatterns.flatMap { sketchPatternFields($0.id, SketchPatternDimension.rectangularFields) }
+                + p.circularPatterns.flatMap { sketchPatternFields($0.id, SketchPatternDimension.circularFields) }
+                + p.constraints.flatMap { c in SketchDimensionField.fields(of: c).map { (.sketchDimension($0), c.kind == .angle ? .angle : .length) } }
+        case .spatial(.surface(let panel)): return panel.cage.map { stationFields($0.poles.count) } ?? []
+        case .spatial(.path(let path)): return stationFields(path.stations.count)
         case .spatial, .loft, .boolean, .importSTEP, .pointPattern, .localFace: return []
         }
     }
@@ -795,6 +739,16 @@ extension Feature.Parameters {
             catch { throw ModelInputError(error.localizedDescription, fields: field) }
         }
         func value(_ field: ModelInputError.Field, _ fallback: Double) -> Double { values[field] ?? fallback }
+        func opt(_ current: Double?, _ field: ModelInputError.Field) -> Double? { current.map { value(field, $0) } }
+        func deg(_ field: ModelInputError.Field, _ fallback: Double) -> Double { values[field].map { $0 * (180 / .pi) } ?? fallback }
+        func indexed(_ items: [Double?], _ field: (Int) -> ModelInputError.Field) -> [Double?] {
+            items.enumerated().map { i, v in opt(v, field(i)) }
+        }
+        func resolvePivot(_ pivot: RigidTransform.Pivot?) -> RigidTransform.Pivot? {
+            guard case .custom(var point)? = pivot else { return pivot }
+            for axis in 0..<3 { point[axis] = value(.pivot(axis), point[axis]) }
+            return .custom(point)
+        }
         func resolvedAlignment(_ alignment: RigidTransform.FaceAlignment) throws -> RigidTransform.FaceAlignment {
             try .init(gap: value(.alignmentGap, alignment.gap), twist: value(.alignmentTwist, alignment.twist),
                       normalRelation: alignment.normalRelation, referenceKind: alignment.referenceKind)
@@ -904,15 +858,13 @@ extension Feature.Parameters {
             return .extrude(p)
         case .pathPattern(let p):
             return .pathPattern(try BodyPathPatternParameters(entity: p.entity, count: count(.instances, p.count),
-                                                              reverse: p.reverse, keepOrientation: p.keepOrientation,
-                                                              result: p.result, omittedInstances: p.omittedInstances,
-                                                              continuation: p.continuation,
-                                                              pitch: p.pitch.map { value(.pathDistance, $0) },
-                                                              endPitch: p.endPitch.map { value(.pathEndPitch, $0) }))
+                reverse: p.reverse, keepOrientation: p.keepOrientation, result: p.result, omittedInstances: p.omittedInstances,
+                continuation: p.continuation, pitch: opt(p.pitch, .pathDistance), endPitch: opt(p.endPitch, .pathEndPitch)))
         case .bodyPattern(let p):
-            let pattern = try resolvedPattern(p.pattern)
-            let step = p.axialStep.map { value(.axialStep, $0) }
-            if let plane = p.plane { return .bodyPattern(try BodyPatternParameters(plane: plane, pattern: pattern, result: p.result, keepOrientation: p.keepOrientation, axialStep: step, omittedPositions: p.omittedPositions)) }
+            let pattern = try resolvedPattern(p.pattern), step = opt(p.axialStep, .axialStep)
+            if let plane = p.plane {
+                return .bodyPattern(try BodyPatternParameters(plane: plane, pattern: pattern, result: p.result, keepOrientation: p.keepOrientation, axialStep: step, omittedPositions: p.omittedPositions))
+            }
             guard let frame = p.faceFrame else { throw SketchError.invalid("The body pattern plane is missing.") }
             return .bodyPattern(try BodyPatternParameters(faceFrame: frame, pattern: pattern, result: p.result, keepOrientation: p.keepOrientation, axialStep: step, omittedPositions: p.omittedPositions))
         case .repeatFeature(let p):
@@ -921,157 +873,112 @@ extension Feature.Parameters {
                 center: Point2(value(.patternCenterX, p.center.x), value(.patternCenterY, p.center.y)),
                 sweep: value(.sweep, p.sweep), gridAngle: value(.gridAngle, p.gridAngle)))
         case .bodyScale(let p):
-            var pivot = p.pivot
-            if case .custom(var point)? = pivot {
-                for axis in 0..<3 { point[axis] = value(.pivot(axis), point[axis]) }
-                pivot = .custom(point)
-            }
-            return .bodyScale(try BodyScaleParameters(factor: value(.amount, p.factor), pivot: pivot))
+            return .bodyScale(try BodyScaleParameters(factor: value(.amount, p.factor), pivot: resolvePivot(p.pivot)))
         case .bodyMirror(let p): return .bodyMirror(try BodyMirrorParameters(offset: value(.amount, p.offset), result: p.result))
         case .bodySplit(let p): return .bodySplit(try BodySplitParameters(offset: value(.amount, p.offset), result: p.result))
         case .shell(let p):
             var mounts = p.mounts
             if let source = p.mounts {
-                mounts?.pitchX = value(.columnSpacing, source.pitchX)
-                mounts?.pitchY = value(.rowSpacing, source.pitchY)
+                mounts?.pitchX = value(.columnSpacing, source.pitchX); mounts?.pitchY = value(.rowSpacing, source.pitchY)
             }
-            return .shell(try ShellParameters(thickness: value(.amount, p.thickness),
-                                              floorThickness: p.floorThickness.map { value(.floorThickness, $0) }, method: p.method,
-                                              outwardThickness: p.outwardThickness.map { value(.outwardThickness, $0) }, mounts: mounts))
+            return .shell(try ShellParameters(thickness: value(.amount, p.thickness), floorThickness: opt(p.floorThickness, .floorThickness),
+                method: p.method, outwardThickness: opt(p.outwardThickness, .outwardThickness), mounts: mounts))
         case .draft(let p): return .draft(try DraftParameters(angle: value(.amount, p.angle)))
         case .thread(let p):
             return .thread(try ThreadParameters(nominalDiameter: value(.threadDiameter, p.nominalDiameter),
-                                                pitch: value(.threadPitch, p.pitch), length: value(.threadLength, p.length),
-                                                size: p.size, hand: p.hand,
-                                                startOffset: p.startOffset.map { value(.threadStartOffset, $0) }))
+                pitch: value(.threadPitch, p.pitch), length: value(.threadLength, p.length),
+                size: p.size, hand: p.hand, startOffset: opt(p.startOffset, .threadStartOffset)))
         case .sheetMetal(let p):
             let runs = p.runDimensions.indices.map { value(.sheetRun($0), p.runDimensions[$0]) }
-            let bends = p.bendDegrees.indices.map { index in
-                values[.sheetBend(index)].map { $0 * (180 / .pi) } ?? p.bendDegrees[index]
-            }
+            let bends = p.bendDegrees.indices.map { deg(.sheetBend($0), p.bendDegrees[$0]) }
             let punches = p.punchSeeds.map { punch in
-                SheetMetalParameters.Punch(id: punch.id, run: punch.run,
-                                           along: value(.punchAlong(punch.id), punch.along),
-                                           across: value(.punchAcross(punch.id), punch.across),
-                                           diameter: value(.punchDiameter(punch.id), punch.diameter), kind: punch.kind,
-                                           centerDistance: punch.centerDistance.map { value(.punchSpan(punch.id), $0) },
-                                           windowLength: punch.windowLength.map { value(.punchLength(punch.id), $0) },
-                                           windowWidth: punch.windowWidth.map { value(.punchWidth(punch.id), $0) },
-                                           grid: punch.grid.map { grid in
-                                               .init(columns: grid.columns, rows: grid.rows,
-                                                     alongPitch: grid.alongPitch.map { value(.punchAlongPitch(punch.id), $0) },
-                                                     acrossPitch: grid.acrossPitch.map { value(.punchAcrossPitch(punch.id), $0) },
-                                                     rowOffset: grid.rowOffset.map { value(.punchRowOffset(punch.id), $0) },
-                                                     angleDegrees: values[.punchGridAngle(punch.id)].map { $0 * (180 / .pi) } ?? grid.angle)
-                                           }, ring: punch.ring.map { ring in
-                                               .init(count: ring.count,
-                                                     centerAlong: value(.punchCenterAlong(punch.id), ring.centerAlong),
-                                                     centerAcross: value(.punchCenterAcross(punch.id), ring.centerAcross),
-                                                     sweepDegrees: values[.punchSweep(punch.id)].map { $0 * (180 / .pi) } ?? ring.sweep,
-                                                     rotateCopies: ring.rotateCopies == true)
-                                           }, rotationDegrees: values[.punchRotation(punch.id)].map { $0 * (180 / .pi) } ?? punch.degrees,
-                                           skippedPositions: punch.skippedPositions, alongFrom: punch.alongReference,
-                                           acrossFrom: punch.acrossReference)
-            }
-            let deductions = p.bendDeductions.enumerated().map { i, length in
-                length.map { value(.sheetBendDeduction(i), $0) }
-            }
-            let allowances = p.bendAllowances.enumerated().map { i, length in
-                length.map { value(.sheetBendAllowance(i), $0) }
-            }
-            let factors = p.bendKFactors.enumerated().map { i, factor in
-                factor.map { value(.sheetBendKFactor(i), $0) }
-            }
-            let radii = p.bendRadii.enumerated().map { i, radius in
-                radius.map { value(.sheetBendRadius(i), $0) }
+                let id = punch.id
+                return SheetMetalParameters.Punch(id: id, run: punch.run,
+                    along: value(.punchAlong(id), punch.along), across: value(.punchAcross(id), punch.across),
+                    diameter: value(.punchDiameter(id), punch.diameter), kind: punch.kind,
+                    centerDistance: opt(punch.centerDistance, .punchSpan(id)),
+                    windowLength: opt(punch.windowLength, .punchLength(id)),
+                    windowWidth: opt(punch.windowWidth, .punchWidth(id)),
+                    grid: punch.grid.map {
+                        .init(columns: $0.columns, rows: $0.rows,
+                              alongPitch: opt($0.alongPitch, .punchAlongPitch(id)),
+                              acrossPitch: opt($0.acrossPitch, .punchAcrossPitch(id)),
+                              rowOffset: opt($0.rowOffset, .punchRowOffset(id)),
+                              angleDegrees: deg(.punchGridAngle(id), $0.angle))
+                    },
+                    ring: punch.ring.map {
+                        .init(count: $0.count, centerAlong: value(.punchCenterAlong(id), $0.centerAlong),
+                              centerAcross: value(.punchCenterAcross(id), $0.centerAcross),
+                              sweepDegrees: deg(.punchSweep(id), $0.sweep), rotateCopies: $0.rotateCopies == true)
+                    },
+                    rotationDegrees: deg(.punchRotation(id), punch.degrees),
+                    skippedPositions: punch.skippedPositions, alongFrom: punch.alongReference, acrossFrom: punch.acrossReference)
             }
             return .sheetMetal(try SheetMetalParameters(width: value(.sheetWidth, p.width), thickness: value(.amount, p.thickness),
-                                                        insideRadius: value(.sheetRadius, p.insideRadius),
-                                                        kFactor: value(.sheetKFactor, p.kFactor), runs: runs,
-                                                        bendDegrees: bends, flat: p.flat, punches: punches, bendRadii: radii,
-                                                        bendKFactors: factors, bendAllowances: allowances,
-                                                        bendDeductions: deductions, runBasis: p.runBasis, flanges: p.flanges))
+                insideRadius: value(.sheetRadius, p.insideRadius), kFactor: value(.sheetKFactor, p.kFactor),
+                runs: runs, bendDegrees: bends, flat: p.flat, punches: punches,
+                bendRadii: indexed(p.bendRadii, ModelInputError.Field.sheetBendRadius),
+                bendKFactors: indexed(p.bendKFactors, ModelInputError.Field.sheetBendKFactor),
+                bendAllowances: indexed(p.bendAllowances, ModelInputError.Field.sheetBendAllowance),
+                bendDeductions: indexed(p.bendDeductions, ModelInputError.Field.sheetBendDeduction),
+                runBasis: p.runBasis, flanges: p.flanges))
         case .helicalCoil(let p):
             return .helicalCoil(try HelicalCoilParameters(meanDiameter: value(.coilDiameter, p.meanDiameter),
-                                                         wireDiameter: value(.coilWire, p.wireDiameter),
-                                                         pitch: value(.coilPitch, p.pitch), turns: value(.coilTurns, p.turns),
-                                                         hand: p.hand, phase: value(.coilPhase, p.phase),
-                                                         wallThickness: p.wallThickness.map { value(.coilWall, $0) },
-                                                         endMeanDiameter: p.endMeanDiameter.map { value(.coilEndDiameter, $0) },
-                                                         endPitch: p.endPitch.map { value(.coilEndPitch, $0) },
-                                                         stripThickness: p.stripThickness.map { value(.coilStripThickness, $0) }))
+                wireDiameter: value(.coilWire, p.wireDiameter), pitch: value(.coilPitch, p.pitch), turns: value(.coilTurns, p.turns),
+                hand: p.hand, phase: value(.coilPhase, p.phase), wallThickness: opt(p.wallThickness, .coilWall),
+                endMeanDiameter: opt(p.endMeanDiameter, .coilEndDiameter), endPitch: opt(p.endPitch, .coilEndPitch),
+                stripThickness: opt(p.stripThickness, .coilStripThickness)))
         case .gearRack(let p):
-            let teeth = try count(.gearTeeth, p.teeth, message: "Enter a whole number of teeth.")
-            return .gearRack(try GearRackParameters(teeth: teeth, module: value(.gearModule, p.module),
-                                                    faceWidth: value(.amount, p.faceWidth), baseThickness: value(.rackBase, p.baseThickness),
-                                                    toothThinning: value(.gearThinning, p.toothThinning),
-                                                    travel: value(.rackTravel, p.travel),
-                                                    pressureAngleRadians: value(.gearPressure, p.pressureAngleRadians),
-                                                    leftExtension: value(.rackLeftExtension, p.leftExtension),
-                                                    rightExtension: value(.rackRightExtension, p.rightExtension),
-                                                    helixAngle: value(.gearHelix, p.helixAngle), herringbone: p.herringbone))
+            return .gearRack(try GearRackParameters(teeth: try count(.gearTeeth, p.teeth, message: "Enter a whole number of teeth."),
+                module: value(.gearModule, p.module), faceWidth: value(.amount, p.faceWidth), baseThickness: value(.rackBase, p.baseThickness),
+                toothThinning: value(.gearThinning, p.toothThinning), travel: value(.rackTravel, p.travel),
+                pressureAngleRadians: value(.gearPressure, p.pressureAngleRadians),
+                leftExtension: value(.rackLeftExtension, p.leftExtension), rightExtension: value(.rackRightExtension, p.rightExtension),
+                helixAngle: value(.gearHelix, p.helixAngle), herringbone: p.herringbone))
         case .spurGear(let p):
             let teeth = try count(.gearTeeth, p.teeth, message: "Enter a whole number of teeth.")
             let spokes = try p.spokes.map {
                 try SpurGearParameters.Spokes(count: count(.gearSpokeCount, $0.count, message: "Enter a whole number of spokes."),
-                                              width: value(.gearSpokeWidth, $0.width), innerDiameter: value(.gearSpokeInner, $0.innerDiameter),
-                                              outerDiameter: value(.gearSpokeOuter, $0.outerDiameter), cornerRadius: value(.gearSpokeRadius, $0.cornerRadius),
-                                              angle: value(.gearSpokeAngle, $0.angle))
+                    width: value(.gearSpokeWidth, $0.width), innerDiameter: value(.gearSpokeInner, $0.innerDiameter),
+                    outerDiameter: value(.gearSpokeOuter, $0.outerDiameter), cornerRadius: value(.gearSpokeRadius, $0.cornerRadius),
+                    angle: value(.gearSpokeAngle, $0.angle))
             }
-            let hub = p.hub.map {
-                SpurGearParameters.Hub(diameter: value(.gearHubDiameter, $0.diameter), start: value(.gearHubStart, $0.start),
-                                       end: value(.gearHubEnd, $0.end))
-            }
-            let keyway = p.keyway.map {
-                SpurGearParameters.Keyway(width: value(.gearKeyWidth, $0.width), depth: value(.gearKeyDepth, $0.depth),
-                                          angle: value(.gearKeyAngle, $0.angle))
-            }
-            return .spurGear(try SpurGearParameters(teeth: teeth, module: value(.gearModule, p.module),
-                                                     faceWidth: value(.amount, p.faceWidth), boreDiameter: value(.gearBore, p.boreDiameter),
-                                                     toothThinning: value(.gearThinning, p.toothThinning),
-                                                     phase: value(.gearPhase, p.phase),
-                                                     rimThickness: p.rimThickness.map { value(.gearRim, $0) },
-                                                     pressureAngleRadians: value(.gearPressure, p.pressureAngleRadians),
-                                                     profileShift: value(.gearProfileShift, p.profileShift),
-                                                     helixAngle: value(.gearHelix, p.helixAngle), herringbone: p.herringbone,
-                                                     keyway: keyway, hub: hub, spokes: spokes,
-                                                     bevelMateTeeth: p.bevelMateTeeth, wormStarts: p.wormStarts))
+            let hub = p.hub.map { SpurGearParameters.Hub(diameter: value(.gearHubDiameter, $0.diameter), start: value(.gearHubStart, $0.start), end: value(.gearHubEnd, $0.end)) }
+            let keyway = p.keyway.map { SpurGearParameters.Keyway(width: value(.gearKeyWidth, $0.width), depth: value(.gearKeyDepth, $0.depth), angle: value(.gearKeyAngle, $0.angle)) }
+            return .spurGear(try SpurGearParameters(teeth: teeth, module: value(.gearModule, p.module), faceWidth: value(.amount, p.faceWidth),
+                boreDiameter: value(.gearBore, p.boreDiameter), toothThinning: value(.gearThinning, p.toothThinning), phase: value(.gearPhase, p.phase),
+                rimThickness: opt(p.rimThickness, .gearRim), pressureAngleRadians: value(.gearPressure, p.pressureAngleRadians),
+                profileShift: value(.gearProfileShift, p.profileShift), helixAngle: value(.gearHelix, p.helixAngle),
+                herringbone: p.herringbone, keyway: keyway, hub: hub, spokes: spokes, bevelMateTeeth: p.bevelMateTeeth, wormStarts: p.wormStarts))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length),
-                                                                        seatAlignment: p.seatAlignment.map(resolvedAlignment)))
+                seatAlignment: p.seatAlignment.map(resolvedAlignment)))
         case .leadScrew(let p):
             return .leadScrew(try LeadScrewParameters(family: p.family, nominalDiameter: value(.threadDiameter, p.nominalDiameter),
-                                                      pitch: value(.threadPitch, p.pitch),
-                                                      starts: count(.leadStarts, p.starts, message: "Thread starts must give a whole number."),
-                                                      hand: p.hand, length: value(.threadLength, p.length)))
+                pitch: value(.threadPitch, p.pitch), starts: count(.leadStarts, p.starts, message: "Thread starts must give a whole number."),
+                hand: p.hand, length: value(.threadLength, p.length)))
         case .matchingNut(let p):
-            return .matchingNut(try MatchingNutParameters(length: value(.threadLength, p.length),
-                                                          radialClearance: value(.nutClearance, p.radialClearance)))
+            return .matchingNut(try MatchingNutParameters(length: value(.threadLength, p.length), radialClearance: value(.nutClearance, p.radialClearance)))
         case .hollowLoft(let thickness):
             let resolved = value(.amount, thickness)
             try Feature.validateLoftWallThickness(resolved)
             return .hollowLoft(wallThickness: resolved)
-        case .loftOnBody(let p):
-            return .loftOnBody(try .init(mode: p.mode, wallThickness: p.wallThickness.map { value(.amount, $0) }))
+        case .loftOnBody(let p): return .loftOnBody(try .init(mode: p.mode, wallThickness: opt(p.wallThickness, .amount)))
         case .sweep(let p):
-            return .sweep(try SweepParameters(pathEntityIds: p.pathEntityIds,
-                                              wallThickness: p.wallThickness.map { value(.amount, $0) }, mode: p.mode,
-                                              closesAtStation: p.closesAtStation, wallPlacement: p.wallPlacement))
+            return .sweep(try SweepParameters(pathEntityIds: p.pathEntityIds, wallThickness: opt(p.wallThickness, .amount),
+                mode: p.mode, closesAtStation: p.closesAtStation, wallPlacement: p.wallPlacement))
         case .revolve(var p):
             p.angle = value(.amount, p.angle)
             p.thinWallThickness = try resolveOptional(p.thinWallThickness, .thinWallThickness, validate: ExtrudeParameters.validateThinWallThickness)
-            p.reverseAngle = p.reverseAngle.map { value(.reverseAngle, $0) }
+            p.reverseAngle = opt(p.reverseAngle, .reverseAngle)
             _ = try RevolveParameters.angularLimits(angle: p.angle, symmetric: p.symmetric, reverseAngle: p.reverseAngle)
             p.pattern = try p.pattern.map(resolvedPattern)
             return .revolve(p)
         case .fillet(let p): return .fillet(try length(p))
         case .variableFillet(let p):
             return .variableFillet(try .init(startRadius: value(.amount, p.startRadius), endRadius: value(.filletEndRadius, p.endRadius),
-                                             startVertexKey: p.startVertexKey, endVertexKey: p.endVertexKey,
-                                             stations: p.stations.enumerated().map { i, point in
-                                                 .init(radius: value(.filletRadius(at: i), point.radius),
-                                                       percent: value(.filletPercent(at: i), point.percent))
-                                             }))
+                startVertexKey: p.startVertexKey, endVertexKey: p.endVertexKey,
+                stations: p.stations.enumerated().map { i, pt in .init(radius: value(.filletRadius(at: i), pt.radius), percent: value(.filletPercent(at: i), pt.percent)) }))
         case .chamfer(let p): return .chamfer(try length(p))
         case .twoDistanceChamfer(let p):
             return .twoDistanceChamfer(try .init(distance: value(.amount, p.distance), otherDistance: value(.otherChamferDistance, p.otherDistance)))
@@ -1079,8 +986,7 @@ extension Feature.Parameters {
             return .distanceAngleChamfer(try .init(distance: value(.amount, p.distance), angle: value(.chamferAngle, p.angle)))
         case .fittedPart(let p):
             return .fittedPart(try FittedPartParameters(kind: p.kind, clearance: value(.fitClearance, p.clearance),
-                                                        thickness: value(.amount, p.thickness), followsSource: p.followsSource,
-                                                        fixedPlacement: p.fixedPlacement))
+                thickness: value(.amount, p.thickness), followsSource: p.followsSource, fixedPlacement: p.fixedPlacement))
         case .transform(var p), .bodyInstance(var p):
             if let alignment = p.faceAlignment {
                 guard case .transform = self else { throw SketchError.invalid("A linked instance requires a rigid placement.") }
@@ -1090,13 +996,9 @@ extension Feature.Parameters {
                 p.rotation[axis] = value(.rotation(axis), p.rotation[axis])
                 p.translation[axis] = value(.translation(axis), p.translation[axis])
             }
-            if case .custom(var pivot)? = p.pivot {
-                for axis in 0..<3 { pivot[axis] = value(.pivot(axis), pivot[axis]) }
-                p.pivot = .custom(pivot)
-            }
+            p.pivot = resolvePivot(p.pivot)
             try p.validatePivot()
-            if case .bodyInstance = self { return .bodyInstance(p) }
-            return .transform(p)
+            return if case .bodyInstance = self { .bodyInstance(p) } else { .transform(p) }
         case .hole(let p):
             let depth: HoleParameters.Depth = if case .blind(let old) = p.depth { .blind(value(.blindDepth, old)) } else { p.depth }
             let entrance: HoleParameters.Entrance = switch p.entrance {
@@ -1104,32 +1006,19 @@ extension Feature.Parameters {
             case .counterbore(let d, let depth): .counterbore(diameter: value(.entranceDiameter, d), depth: value(.entranceDepth, depth))
             case .countersink(let d, let angle): .countersink(diameter: value(.entranceDiameter, d), angle: value(.entranceAngle, angle))
             }
-            let pitchCircle = try p.pitchCircle.map {
-                try HoleParameters.PitchCircle(diameter: value(.pitchDiameter, $0.diameter), seedAngle: value(.seedAngle, $0.seedAngle))
-            }
-            return .hole(try HoleParameters(frame: p.frame,
-                center: Point2(value(.centerX, p.center.x), value(.centerY, p.center.y)),
-                diameter: value(.diameter, p.diameter), depth: depth, entrance: entrance,
-                pattern: p.pattern.map(resolvedPattern), pitchCircle: pitchCircle, placementOrigin: p.placementOrigin,
-                omittedPositions: p.omittedPositions, drillPointAngle: p.drillPointAngle.map { value(.drillPointAngle, $0) },
-                sketchCenters: p.sketchCenters, endOffset: p.endOffset.map { value(.endOffset, $0) },
-                preset: p.preset, multipleTargets: p.multipleTargets, sketchDirection: p.sketchDirection).preservingLegacyPlacement(from: p))
+            let pitchCircle = try p.pitchCircle.map { try HoleParameters.PitchCircle(diameter: value(.pitchDiameter, $0.diameter), seedAngle: value(.seedAngle, $0.seedAngle)) }
+            return .hole(try HoleParameters(frame: p.frame, center: Point2(value(.centerX, p.center.x), value(.centerY, p.center.y)),
+                diameter: value(.diameter, p.diameter), depth: depth, entrance: entrance, pattern: p.pattern.map(resolvedPattern),
+                pitchCircle: pitchCircle, placementOrigin: p.placementOrigin, omittedPositions: p.omittedPositions,
+                drillPointAngle: opt(p.drillPointAngle, .drillPointAngle), sketchCenters: p.sketchCenters,
+                endOffset: opt(p.endOffset, .endOffset), preset: p.preset, multipleTargets: p.multipleTargets,
+                sketchDirection: p.sketchDirection).preservingLegacyPlacement(from: p))
         case .spatial(.surface(var panel)):
             guard var cage = panel.cage else { return self }
-            for (field, coordinate) in values {
-                if case .stationCoordinate(let station, let axis) = field {
-                    cage.poles[station - 1][axis] = coordinate
-                }
-            }
-            panel.cage = cage
-            try panel.validate()
-            return .spatial(.surface(panel))
+            for (field, coordinate) in values { if case .stationCoordinate(let station, let axis) = field { cage.poles[station - 1][axis] = coordinate } }
+            panel.cage = cage; try panel.validate(); return .spatial(.surface(panel))
         case .spatial(.path(var path)):
-            for i in path.stations.indices {
-                for axis in 0..<3 {
-                    path.stations[i].point[axis] = value(.stationCoordinate(i+1, axis), path.stations[i].point[axis])
-                }
-            }
+            for i in path.stations.indices { for axis in 0..<3 { path.stations[i].point[axis] = value(.stationCoordinate(i + 1, axis), path.stations[i].point[axis]) } }
             return .spatial(.path(path))
         case .spatial, .loft, .boolean, .importSTEP, .pointPattern, .localFace: return self
         }

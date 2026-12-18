@@ -25,9 +25,7 @@ public enum SketchPathEndpoint: String, CaseIterable, Codable, Sendable {
 }
 
 public struct SketchFrame: Codable, Equatable, Sendable {
-    public let origin: SIMD3<Double>
-    public let xDirection: SIMD3<Double>
-    public let yDirection: SIMD3<Double>
+    public let origin, xDirection, yDirection: SIMD3<Double>
     public var normal: SIMD3<Double> { simd_cross(xDirection, yDirection) }
 
     public init(origin: SIMD3<Double>, xDirection: SIMD3<Double>, yDirection: SIMD3<Double>) {
@@ -303,22 +301,16 @@ public struct SketchFrame: Codable, Equatable, Sendable {
 }
 
 private struct CubicPathStation {
-    let start: Point2
-    let first: Point2
-    let second: Point2
-    let end: Point2
-
+    let start, first, second, end: Point2
     var reversed: Self { Self(start: end, first: second, second: first, end: start) }
     var curve: Curve { .spline(start: start, control1: first, control2: second, end: end) }
-
     private var firstVelocity: Point2 { 3 * (first - start) }
     private var middleVelocity: Point2 { 3 * (second - first) }
     private var lastVelocity: Point2 { 3 * (end - second) }
 
     private func speed(at t: Double) -> Double {
         let r = 1 - t
-        let velocity = (r * r) * firstVelocity + (2 * r * t) * middleVelocity + (t * t) * lastVelocity
-        return simd_length(velocity)
+        return simd_length((r * r) * firstVelocity + (2 * r * t) * middleVelocity + (t * t) * lastVelocity)
     }
 
     static func lengthTolerance(_ length: Double) -> Double { max(1e-9, abs(length) * 1e-13) }
@@ -327,8 +319,7 @@ private struct CubicPathStation {
         func integrate(_ a: Double, _ b: Double, _ fa: Double, _ fm: Double, _ fb: Double,
                        _ estimate: Double, _ tolerance: Double, _ depth: Int) throws -> Double {
             let middle = (a + b) / 2
-            let leftSpeed = speed(at: (a + middle) / 2)
-            let rightSpeed = speed(at: (middle + b) / 2)
+            let leftSpeed = speed(at: (a + middle) / 2), rightSpeed = speed(at: (middle + b) / 2)
             let left = (middle - a) * (fa + 4 * leftSpeed + fm) / 6
             let right = (b - middle) * (fm + 4 * rightSpeed + fb) / 6
             let error = left + right - estimate
@@ -340,9 +331,7 @@ private struct CubicPathStation {
             return try integrate(a, middle, fa, leftSpeed, fm, left, tolerance / 2, depth - 1)
                 + integrate(middle, b, fm, rightSpeed, fb, right, tolerance / 2, depth - 1)
         }
-        let a = speed(at: 0)
-        let m = speed(at: parameter / 2)
-        let b = speed(at: parameter)
+        let a = speed(at: 0), m = speed(at: parameter / 2), b = speed(at: parameter)
         let estimate = parameter * (a + 4 * m + b) / 6
         // A non-dyadic stationary point can need deeper subdivision near the speed cusp.
         return try integrate(0, parameter, a, m, b, estimate, Self.lengthTolerance(estimate), 48)
@@ -350,9 +339,7 @@ private struct CubicPathStation {
 
     func parameter(at distance: Double, totalLength: Double) throws -> Double {
         let tolerance = Self.lengthTolerance(distance)
-        var low = 0.0
-        var high = 1.0
-        var parameter = distance / totalLength
+        var low = 0.0, high = 1.0, parameter = distance / totalLength
         for _ in 0..<52 {
             try Task.checkCancellation()
             let error = try length(to: parameter) - distance
@@ -361,8 +348,7 @@ private struct CubicPathStation {
             parameter = (low + high) / 2
         }
         // At a cusp the arc-length inversion can round to either side of the stationary point.
-        let acceleration = 2 * max(simd_distance(firstVelocity, middleVelocity),
-                                   simd_distance(middleVelocity, lastVelocity))
+        let acceleration = 2 * max(simd_distance(firstVelocity, middleVelocity), simd_distance(middleVelocity, lastVelocity))
         let resolvableSpeed = max(SketchSolver.linearTolerance, sqrt(8 * tolerance * acceleration))
         guard speed(at: parameter) > resolvableSpeed else {
             throw GeometryFailure(.reference, "The spline has no usable tangent at this distance.", fields: .pathDistance)
@@ -371,13 +357,9 @@ private struct CubicPathStation {
     }
 
     func segment(at t: Double, keepingEnd: Bool) -> Self {
-        func interpolate(_ a: Point2, _ b: Point2) -> Point2 { a + (b - a) * t }
-        let a = interpolate(start, first)
-        let b = interpolate(first, second)
-        let c = interpolate(second, end)
-        let left = interpolate(a, b)
-        let right = interpolate(b, c)
-        let station = interpolate(left, right)
+        func lerp(_ a: Point2, _ b: Point2) -> Point2 { a + (b - a) * t }
+        let a = lerp(start, first), b = lerp(first, second), c = lerp(second, end)
+        let left = lerp(a, b), right = lerp(b, c), station = lerp(left, right)
         return keepingEnd ? Self(start: station, first: right, second: c, end: end)
             : Self(start: start, first: a, second: left, end: station)
     }
@@ -545,8 +527,7 @@ public enum SketchProjection {
 }
 
 public struct BodyVersion: Hashable, Sendable {
-    public let bodyId: CADID
-    public let featureId: CADID
+    public let bodyId, featureId: CADID
     public init(_ bodyId: CADID, _ featureId: CADID) { self.bodyId = bodyId; self.featureId = featureId }
 }
 
@@ -647,12 +628,8 @@ public struct EngravingLabel: Codable, Equatable, Sendable {
 
     public init(text: String, font: String = "Helvetica-Bold", height: Double = 3,
                 offsetX: Double = 0, offsetY: Double = 0, angle: Double = 0) {
-        self.text = text
-        self.font = font
-        self.height = height
-        self.offsetX = offsetX
-        self.offsetY = offsetY
-        self.angle = angle
+        self.text = text; self.font = font; self.height = height
+        self.offsetX = offsetX; self.offsetY = offsetY; self.angle = angle
     }
 
     public func validate() throws {
@@ -681,9 +658,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     public var circularPatterns: [SketchCircularPattern]
     public var mirrorLinks: [SketchMirrorLink]
     public var planeOffset: Double
-    public var planeAngle: Double?
-    public var pathAngle: Double?
-    public var pathDistance: Double?
+    public var planeAngle, pathAngle, pathDistance: Double?
     /// Projected entities that use the relative placement of their source and destination components.
     public var worldProjectedEdgeIDs: Set<CADID>
     /// Rebuild a single planar face support through the source-to-destination component pose.
@@ -716,12 +691,12 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     ]
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
-        let entities: [SketchEntity] = try object.get("entities")
-        let rectangular: [SketchRectangularPattern] = try object.getIfPresent("rectangularPatterns") ?? []
-        let circular: [SketchCircularPattern] = try object.getIfPresent("circularPatterns") ?? []
-        let mirrors: [SketchMirrorLink] = try object.getPresent("mirrorLinks") ?? []
-        let worldProjectedEdges: [CADID] = try object.getPresent("worldProjectedEdgeIDs") ?? []
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        let entities: [SketchEntity] = try o.get("entities")
+        let rectangular: [SketchRectangularPattern] = try o.getIfPresent("rectangularPatterns", default: [])
+        let circular: [SketchCircularPattern] = try o.getIfPresent("circularPatterns", default: [])
+        let mirrors: [SketchMirrorLink] = try o.get("mirrorLinks", default: [])
+        let worldProjectedEdges: [CADID] = try o.get("worldProjectedEdgeIDs", default: [])
         guard Set(worldProjectedEdges).count == worldProjectedEdges.count else {
             throw SketchError.invalid("A sketch contains duplicate placed projection identities.")
         }
@@ -729,15 +704,15 @@ public struct SketchParameters: Codable, Equatable, Sendable {
         guard derived.isDisjoint(with: entities.lazy.map(\.id)) else {
             throw SketchError.invalid("A stored sketch must omit linked pattern and mirror copies.")
         }
-        self.init(frame: try object.get("frame"),
-                  draft: SketchDraft(entities: entities, constraints: try object.get("constraints"),
-                                     outlineOffsets: try object.getIfPresent("outlineOffsets") ?? [],
+        self.init(frame: try o.get("frame"),
+                  draft: SketchDraft(entities: entities, constraints: try o.get("constraints"),
+                                     outlineOffsets: try o.getIfPresent("outlineOffsets", default: []),
                                      rectangularPatterns: rectangular, circularPatterns: circular, mirrorLinks: mirrors),
-                  planeOffset: try object.getIfPresent("planeOffset") ?? 0,
-                  planeAngle: try object.getIfPresent("planeAngle"), pathAngle: try object.getIfPresent("pathAngle"),
-                  pathDistance: try object.getIfPresent("pathDistance"), worldProjectedEdgeIDs: Set(worldProjectedEdges),
-                  usesPlacedFaceSupport: try object.getPresent("usesPlacedFaceSupport") ?? false)
-        engraving = try object.getPresent("engraving")
+                  planeOffset: try o.getIfPresent("planeOffset", default: 0),
+                  planeAngle: try o.getIfPresent("planeAngle"), pathAngle: try o.getIfPresent("pathAngle"),
+                  pathDistance: try o.getIfPresent("pathDistance"), worldProjectedEdgeIDs: Set(worldProjectedEdges),
+                  usesPlacedFaceSupport: try o.get("usesPlacedFaceSupport", default: false))
+        engraving = try o.getPresent("engraving")
         try engraving?.validate()
         try Self.validatePlaneOffset(planeOffset)
         if let planeAngle { try Self.validatePlaneAngle(planeAngle) }
@@ -746,18 +721,18 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     }
 
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(frame, forKey: "frame"); try object.encode(entities, forKey: "entities"); try object.encode(constraints, forKey: "constraints")
-        if !outlineOffsets.isEmpty { try object.encode(outlineOffsets, forKey: "outlineOffsets") }
-        if !rectangularPatterns.isEmpty { try object.encode(rectangularPatterns, forKey: "rectangularPatterns") }
-        if !circularPatterns.isEmpty { try object.encode(circularPatterns, forKey: "circularPatterns") }
-        if !mirrorLinks.isEmpty { try object.encode(mirrorLinks, forKey: "mirrorLinks") }
-        if planeOffset != 0 { try object.encode(planeOffset, forKey: "planeOffset") }
-        try object.encodeIfPresent(planeAngle, forKey: "planeAngle"); try object.encodeIfPresent(pathAngle, forKey: "pathAngle")
-        try object.encodeIfPresent(pathDistance, forKey: "pathDistance")
-        if !worldProjectedEdgeIDs.isEmpty { try object.encode(worldProjectedEdgeIDs.sorted(), forKey: "worldProjectedEdgeIDs") }
-        if usesPlacedFaceSupport { try object.encode(true, forKey: "usesPlacedFaceSupport") }
-        try object.encodeIfPresent(engraving, forKey: "engraving")
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encode(frame, forKey: "frame"); try o.encode(entities, forKey: "entities"); try o.encode(constraints, forKey: "constraints")
+        try o.encodeIfNonEmpty(outlineOffsets, forKey: "outlineOffsets")
+        try o.encodeIfNonEmpty(rectangularPatterns, forKey: "rectangularPatterns")
+        try o.encodeIfNonEmpty(circularPatterns, forKey: "circularPatterns")
+        try o.encodeIfNonEmpty(mirrorLinks, forKey: "mirrorLinks")
+        try o.encodeIfNotDefault(planeOffset, default: 0, forKey: "planeOffset")
+        try o.encodeIfPresent(planeAngle, forKey: "planeAngle"); try o.encodeIfPresent(pathAngle, forKey: "pathAngle")
+        try o.encodeIfPresent(pathDistance, forKey: "pathDistance")
+        if !worldProjectedEdgeIDs.isEmpty { try o.encode(worldProjectedEdgeIDs.sorted(), forKey: "worldProjectedEdgeIDs") }
+        try o.encodeIfTrue(usesPlacedFaceSupport, forKey: "usesPlacedFaceSupport")
+        try o.encodeIfPresent(engraving, forKey: "engraving")
     }
 
     static func validatePlaneOffset(_ distance: Double) throws {
@@ -824,19 +799,16 @@ public struct RectangularCutPattern: Codable, Equatable, Sendable {
     private static let allowedKeys: Set<String> = ["columns", "rows", "columnSpacing", "rowSpacing", "angle"]
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
-        try self.init(columns: object.get("columns"), rows: object.get("rows"),
-                      columnSpacing: object.get("columnSpacing"), rowSpacing: object.get("rowSpacing"),
-                      angle: object.getPresent("angle") ?? 0)
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(columns: o.get("columns"), rows: o.get("rows"), columnSpacing: o.get("columnSpacing"),
+                      rowSpacing: o.get("rowSpacing"), angle: o.get("angle", default: 0))
     }
 
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(columns, forKey: "columns")
-        try object.encode(rows, forKey: "rows")
-        try object.encode(columnSpacing, forKey: "columnSpacing")
-        try object.encode(rowSpacing, forKey: "rowSpacing")
-        if angle != 0 { try object.encode(angle, forKey: "angle") }
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encode(columns, forKey: "columns"); try o.encode(rows, forKey: "rows")
+        try o.encode(columnSpacing, forKey: "columnSpacing"); try o.encode(rowSpacing, forKey: "rowSpacing")
+        try o.encodeIfNotDefault(angle, default: 0, forKey: "angle")
     }
 }
 
@@ -995,12 +967,8 @@ public struct FeatureRepeatParameters: Codable, Equatable, Sendable {
     public enum Arrangement: String, Codable, CaseIterable, Sendable { case linearX, linearY, circular }
     public static let instanceCount = 2...32
 
-    public let mode: Mode
-    public let arrangement: Arrangement
-    public let count: Int
-    public let spacing: Double
-    public let center: Point2
-    public let sweep: Double
+    public let mode: Mode, arrangement: Arrangement, count: Int
+    public let spacing: Double, center: Point2, sweep: Double
     public let cutPattern: CutPattern
 
     /// Counterclockwise rotation of the chosen linear axis in the placed
@@ -1044,27 +1012,22 @@ public struct FeatureRepeatParameters: Codable, Equatable, Sendable {
     private static let linearKeys: Set<String> = ["mode", "arrangement", "count", "spacing", "gridAngle"]
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.container(keyedBy: WireKey.self)
-        let arrangement: Arrangement = try object.get("arrangement")
-        try object.requireKeys(arrangement == .circular ? Self.circularKeys : Self.linearKeys)
+        let o = try decoder.container(keyedBy: WireKey.self), arrangement: Arrangement = try o.get("arrangement")
+        try o.requireKeys(arrangement == .circular ? Self.circularKeys : Self.linearKeys)
         if arrangement == .circular {
-            try self.init(mode: object.get("mode"), arrangement: arrangement, count: object.get("count"),
-                          center: object.get("center"), sweep: object.get("sweep"))
+            try self.init(mode: o.get("mode"), arrangement: arrangement, count: o.get("count"),
+                          center: o.get("center"), sweep: o.get("sweep"))
         } else {
-            try self.init(mode: object.get("mode"), arrangement: arrangement, count: object.get("count"),
-                          spacing: object.get("spacing"), gridAngle: object.getPresent("gridAngle") ?? 0)
+            try self.init(mode: o.get("mode"), arrangement: arrangement, count: o.get("count"),
+                          spacing: o.get("spacing"), gridAngle: o.get("gridAngle", default: 0))
         }
     }
 
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(mode, forKey: "mode"); try object.encode(arrangement, forKey: "arrangement"); try object.encode(count, forKey: "count")
-        if arrangement == .circular {
-            try object.encode(center, forKey: "center"); try object.encode(sweep, forKey: "sweep")
-        } else {
-            try object.encode(spacing, forKey: "spacing")
-            if gridAngle != 0 { try object.encode(gridAngle, forKey: "gridAngle") }
-        }
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encode(mode, forKey: "mode"); try o.encode(arrangement, forKey: "arrangement"); try o.encode(count, forKey: "count")
+        if arrangement == .circular { try o.encode(center, forKey: "center"); try o.encode(sweep, forKey: "sweep") }
+        else { try o.encode(spacing, forKey: "spacing"); try o.encodeIfNotDefault(gridAngle, default: 0, forKey: "gridAngle") }
     }
 }
 
@@ -1124,23 +1087,21 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
     private static let allowedKeys: Set<String> = ["plane", "faceFrame", "pattern", "result", "keepOrientation", "axialStep", "omittedPositions"]
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
-        let omissions: [HolePatternPosition] = try object.getPresent("omittedPositions") ?? []
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        let omissions: [HolePatternPosition] = try o.get("omittedPositions", default: [])
         guard Set(omissions).count == omissions.count else { throw SketchError.invalid("Duplicate body pattern omission.") }
-        try self.init(plane: object.getPresent("plane"), faceFrame: object.getPresent("faceFrame"), pattern: object.get("pattern"),
-                      result: object.getPresent("result") ?? .newBody, keepOrientation: object.getPresent("keepOrientation") ?? false,
-                      axialStep: object.getPresent("axialStep"),
-                      omittedPositions: Set(omissions))
+        try self.init(plane: o.getPresent("plane"), faceFrame: o.getPresent("faceFrame"), pattern: o.get("pattern"),
+                      result: o.get("result", default: .newBody), keepOrientation: o.get("keepOrientation", default: false),
+                      axialStep: o.getPresent("axialStep"), omittedPositions: Set(omissions))
     }
 
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encodeIfPresent(plane, forKey: "plane"); try object.encodeIfPresent(faceFrame, forKey: "faceFrame")
-        try object.encode(pattern, forKey: "pattern")
-        if keepOrientation { try object.encode(true, forKey: "keepOrientation") }
-        try object.encodeIfPresent(axialStep, forKey: "axialStep")
-        if !omittedPositions.isEmpty { try object.encode(orderedOmissions, forKey: "omittedPositions") }
-        if result != .newBody { try object.encode(result, forKey: "result") }
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encodeIfPresent(plane, forKey: "plane"); try o.encodeIfPresent(faceFrame, forKey: "faceFrame")
+        try o.encode(pattern, forKey: "pattern"); try o.encodeIfTrue(keepOrientation, forKey: "keepOrientation")
+        try o.encodeIfPresent(axialStep, forKey: "axialStep")
+        try o.encodeIfNonEmpty(orderedOmissions, forKey: "omittedPositions")
+        try o.encodeIfNotDefault(result, default: .newBody, forKey: "result")
     }
 
     struct Placement: Sendable {
@@ -1237,35 +1198,26 @@ public struct BodyMirrorParameters: Codable, Equatable, Sendable {
     }
 
     private static let allowedKeys: Set<String> = ["offset", "result"]
-
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
-        try self.init(offset: object.get("offset"), result: object.getPresent("result") ?? .newBody)
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(offset: o.get("offset"), result: o.get("result", default: .newBody))
     }
-
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(offset, forKey: "offset")
-        if result != .newBody { try object.encode(result, forKey: "result") }
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encode(offset, forKey: "offset"); try o.encodeIfNotDefault(result, default: .newBody, forKey: "result")
     }
 }
 
 public struct BodySplitParameters: Codable, Equatable, Sendable {
     public enum Result: String, Codable, CaseIterable, Sendable {
         case both, keepPositive, keepNegative
-
         public var title: String {
-            switch self {
-            case .both: "Keep Both"
-            case .keepPositive: "Keep Positive"
-            case .keepNegative: "Keep Negative"
-            }
+            switch self { case .both: "Keep Both"; case .keepPositive: "Keep Positive"; case .keepNegative: "Keep Negative" }
         }
     }
 
     public static let offsetRange = ModelLimits.signedOffset
-    public let offset: Double
-    public let result: Result
+    public let offset: Double, result: Result
 
     public init(offset: Double, result: Result = .both) throws {
         self.offset = try requireInRange(offset, Self.offsetRange, "Enter a split plane offset from −100,000 to 100,000 mm.", fields: .amount)
@@ -1273,14 +1225,12 @@ public struct BodySplitParameters: Codable, Equatable, Sendable {
     }
     private static let allowedKeys: Set<String> = ["offset", "result"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
-        try self.init(offset: object.get("offset"), result: object.getPresent("result") ?? .both)
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(offset: o.get("offset"), result: o.get("result", default: .both))
     }
-
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(offset, forKey: "offset")
-        if result != .both { try object.encode(result, forKey: "result") }
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encode(offset, forKey: "offset"); try o.encodeIfNotDefault(result, default: .both, forKey: "result")
     }
     static func positiveOutputKey(for source: CADID) -> String { "split/\(source)/positive" }
 }
@@ -1355,15 +1305,9 @@ extension ShellParameters {
         public init(columns: Int = 2, rows: Int = 2, pitchX: Double = 40, pitchY: Double = 24,
                     diameter: Double = 8, height: Double = 8, ribLength: Double = 3,
                     pilotDiameter: Double = 3, pilotDepth: Double = 6) {
-            self.columns = columns
-            self.rows = rows
-            self.pitchX = pitchX
-            self.pitchY = pitchY
-            self.diameter = diameter
-            self.height = height
-            self.ribLength = ribLength
-            self.pilotDiameter = pilotDiameter
-            self.pilotDepth = pilotDepth
+            self.columns = columns; self.rows = rows; self.pitchX = pitchX; self.pitchY = pitchY
+            self.diameter = diameter; self.height = height; self.ribLength = ribLength
+            self.pilotDiameter = pilotDiameter; self.pilotDepth = pilotDepth
         }
 
         private static let allowedKeys: Set<String> = [
@@ -1411,14 +1355,9 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
         case move, heal, remove, replace, wrap, diameter, tilt, boreLayout
         public var title: String {
             switch self {
-            case .move: "Move Face"
-            case .heal: "Heal Hole"
-            case .remove: "Delete and Heal"
-            case .replace: "Replace Face"
-            case .wrap: "Wrap"
-            case .diameter: "Change Diameter"
-            case .tilt: "Tilt Face"
-            case .boreLayout: "Bore Layout"
+            case .move: "Move Face"; case .heal: "Heal Hole"; case .remove: "Delete and Heal"
+            case .replace: "Replace Face"; case .wrap: "Wrap"; case .diameter: "Change Diameter"
+            case .tilt: "Tilt Face"; case .boreLayout: "Bore Layout"
             }
         }
     }
@@ -1584,20 +1523,18 @@ public struct SweepParameters: Codable, Equatable, Sendable {
     private static let allowedKeys: Set<String> = ["pathEntityIds", "wallThickness", "mode", "closesAtStation", "wallPlacement"]
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
-        try self.init(pathEntityIds: object.get("pathEntityIds"), wallThickness: object.getIfPresent("wallThickness"),
-                      mode: object.getPresent("mode") ?? .newBody,
-                      closesAtStation: object.getIfPresent("closesAtStation") ?? false,
-                      wallPlacement: object.getPresent("wallPlacement") ?? .inward)
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(pathEntityIds: o.get("pathEntityIds"), wallThickness: o.getIfPresent("wallThickness"),
+                      mode: o.get("mode", default: .newBody), closesAtStation: o.getIfPresent("closesAtStation", default: false),
+                      wallPlacement: o.get("wallPlacement", default: .inward))
     }
 
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(pathEntityIds, forKey: "pathEntityIds")
-        try object.encodeIfPresent(wallThickness, forKey: "wallThickness")
-        if mode != .newBody { try object.encode(mode, forKey: "mode") }
-        if wallPlacement != .inward { try object.encode(wallPlacement, forKey: "wallPlacement") }
-        if closesAtStation { try object.encode(true, forKey: "closesAtStation") }
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encode(pathEntityIds, forKey: "pathEntityIds"); try o.encodeIfPresent(wallThickness, forKey: "wallThickness")
+        try o.encodeIfNotDefault(mode, default: .newBody, forKey: "mode")
+        try o.encodeIfNotDefault(wallPlacement, default: .inward, forKey: "wallPlacement")
+        try o.encodeIfTrue(closesAtStation, forKey: "closesAtStation")
     }
 
     /// Identifies the section in sketch coordinates. Sweep validates its relationship to the path separately.
@@ -2052,14 +1989,18 @@ public struct HoleParameters: Codable, Equatable, Sendable {
     private enum DepthKind: String, Codable { case blind, throughAll, toFace }
     private enum EntranceKind: String, Codable { case standard, counterbore, countersink }
 
+    private static let baseKeys: Set<String> = [
+        "frame", "center", "diameter", "preset", "depthKind", "entrance", "pattern",
+        "centerOnFace", "pitchCircle", "placementOrigin", "omittedPositions", "sketchCenters", "multipleTargets", "sketchDirection"
+    ]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.container(keyedBy: WireKey.self)
-        let depthKind: DepthKind = try object.get("depthKind"), entranceKind: EntranceKind = try object.get("entrance")
-        var keys: Set<String> = ["frame", "center", "diameter", "preset", "depthKind", "entrance", "pattern",
-                                 "centerOnFace", "pitchCircle", "placementOrigin", "omittedPositions", "sketchCenters", "multipleTargets", "sketchDirection"]
+        let o = try decoder.container(keyedBy: WireKey.self)
+        let depthKind: DepthKind = try o.get("depthKind"), entranceKind: EntranceKind = try o.get("entrance")
+        var keys = Self.baseKeys
         let depth: Depth
         switch depthKind {
-        case .blind: keys.formUnion(["depth", "drillPointAngle"]); depth = .blind(try object.get("depth"))
+        case .blind: keys.formUnion(["depth", "drillPointAngle"]); depth = .blind(try o.get("depth"))
         case .throughAll: depth = .throughAll
         case .toFace: keys.insert("endOffset"); depth = .toFace
         }
@@ -2068,63 +2009,55 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         case .standard: entrance = .standard
         case .counterbore:
             keys.formUnion(["entranceDiameter", "entranceDepth"])
-            entrance = .counterbore(diameter: try object.get("entranceDiameter"), depth: try object.get("entranceDepth"))
+            entrance = .counterbore(diameter: try o.get("entranceDiameter"), depth: try o.get("entranceDepth"))
         case .countersink:
             keys.formUnion(["entranceDiameter", "entranceAngle"])
-            entrance = .countersink(diameter: try object.get("entranceDiameter"), angle: try object.get("entranceAngle"))
+            entrance = .countersink(diameter: try o.get("entranceDiameter"), angle: try o.get("entranceAngle"))
         }
-        try object.requireKeys(keys)
-        let placementOrigin: PlacementOrigin = try object.getPresent("placementOrigin") ?? .authoredFrame
-        let omissions: [HolePatternPosition] = try object.getPresent("omittedPositions") ?? []
+        try o.requireKeys(keys)
+        let placementOrigin: PlacementOrigin = try o.get("placementOrigin", default: .authoredFrame)
+        let omissions: [HolePatternPosition] = try o.get("omittedPositions", default: [])
         let omittedPositions = Set(omissions)
-        guard omittedPositions.count == omissions.count else {
-            throw SketchError.invalid("A hole pattern position can be omitted only once.")
-        }
-        try self.init(frame: object.get("frame"), center: object.get("center"), diameter: object.get("diameter"),
-                      depth: depth, entrance: entrance, pattern: object.getIfPresent("pattern"),
-                      pitchCircle: object.getIfPresent("pitchCircle"), placementOrigin: placementOrigin,
-                      omittedPositions: omittedPositions, drillPointAngle: object.getPresent("drillPointAngle"),
-                      sketchCenters: object.getPresent("sketchCenters"), endOffset: object.getPresent("endOffset"),
-                      preset: object.getPresent("preset"), multipleTargets: object.getPresent("multipleTargets") ?? false,
-                      sketchDirection: object.getPresent("sketchDirection"))
-        let centerOnFace = try object.getIfPresent("centerOnFace") ?? false
+        guard omittedPositions.count == omissions.count else { throw SketchError.invalid("A hole pattern position can be omitted only once.") }
+        try self.init(frame: o.get("frame"), center: o.get("center"), diameter: o.get("diameter"),
+                      depth: depth, entrance: entrance, pattern: o.getIfPresent("pattern"),
+                      pitchCircle: o.getIfPresent("pitchCircle"), placementOrigin: placementOrigin,
+                      omittedPositions: omittedPositions, drillPointAngle: o.getPresent("drillPointAngle"),
+                      sketchCenters: o.getPresent("sketchCenters"), endOffset: o.getPresent("endOffset"),
+                      preset: o.getPresent("preset"), multipleTargets: o.get("multipleTargets", default: false),
+                      sketchDirection: o.getPresent("sketchDirection"))
+        let centerOnFace = try o.getIfPresent("centerOnFace", default: false)
         requiresCenterOnFace = sketchDirection == nil
             && (multipleTargets || sketchCenters != nil || placementOrigin == .faceCentroid || pitchCircle != nil || centerOnFace)
     }
 
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(frame, forKey: "frame"); try object.encode(center, forKey: "center")
-        if placementOrigin != .authoredFrame { try object.encode(placementOrigin, forKey: "placementOrigin") }
-        if requiresCenterOnFace { try object.encode(true, forKey: "centerOnFace") }
-        try object.encode(diameter, forKey: "diameter")
-        try object.encodeIfPresent(preset, forKey: "preset")
-        try object.encodeIfPresent(sketchDirection, forKey: "sketchDirection")
-        if multipleTargets { try object.encode(true, forKey: "multipleTargets") }
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encode(frame, forKey: "frame"); try o.encode(center, forKey: "center")
+        try o.encodeIfNotDefault(placementOrigin, default: .authoredFrame, forKey: "placementOrigin")
+        try o.encodeIfTrue(requiresCenterOnFace, forKey: "centerOnFace")
+        try o.encode(diameter, forKey: "diameter"); try o.encodeIfPresent(preset, forKey: "preset")
+        try o.encodeIfPresent(sketchDirection, forKey: "sketchDirection")
+        try o.encodeIfTrue(multipleTargets, forKey: "multipleTargets")
         switch depth {
         case .blind(let value):
-            try object.encode(DepthKind.blind, forKey: "depthKind"); try object.encode(value, forKey: "depth")
-            try object.encodeIfPresent(drillPointAngle, forKey: "drillPointAngle")
-        case .throughAll: try object.encode(DepthKind.throughAll, forKey: "depthKind")
-        case .toFace:
-            try object.encode(DepthKind.toFace, forKey: "depthKind")
-            try object.encodeIfPresent(endOffset, forKey: "endOffset")
+            try o.encode(DepthKind.blind, forKey: "depthKind"); try o.encode(value, forKey: "depth")
+            try o.encodeIfPresent(drillPointAngle, forKey: "drillPointAngle")
+        case .throughAll: try o.encode(DepthKind.throughAll, forKey: "depthKind")
+        case .toFace: try o.encode(DepthKind.toFace, forKey: "depthKind"); try o.encodeIfPresent(endOffset, forKey: "endOffset")
         }
         switch entrance {
-        case .standard: try object.encode(EntranceKind.standard, forKey: "entrance")
+        case .standard: try o.encode(EntranceKind.standard, forKey: "entrance")
         case .counterbore(let diameter, let depth):
-            try object.encode(EntranceKind.counterbore, forKey: "entrance")
-            try object.encode(diameter, forKey: "entranceDiameter"); try object.encode(depth, forKey: "entranceDepth")
+            try o.encode(EntranceKind.counterbore, forKey: "entrance")
+            try o.encode(diameter, forKey: "entranceDiameter"); try o.encode(depth, forKey: "entranceDepth")
         case .countersink(let diameter, let angle):
-            try object.encode(EntranceKind.countersink, forKey: "entrance")
-            try object.encode(diameter, forKey: "entranceDiameter"); try object.encode(angle, forKey: "entranceAngle")
+            try o.encode(EntranceKind.countersink, forKey: "entrance")
+            try o.encode(diameter, forKey: "entranceDiameter"); try o.encode(angle, forKey: "entranceAngle")
         }
-        try object.encodeIfPresent(pattern, forKey: "pattern")
-        try object.encodeIfPresent(pitchCircle, forKey: "pitchCircle")
-        try object.encodeIfPresent(sketchCenters, forKey: "sketchCenters")
-        if !omittedPositions.isEmpty {
-            try object.encode(omittedPositions.sorted { $0.archiveOrder < $1.archiveOrder }, forKey: "omittedPositions")
-        }
+        try o.encodeIfPresent(pattern, forKey: "pattern"); try o.encodeIfPresent(pitchCircle, forKey: "pitchCircle")
+        try o.encodeIfPresent(sketchCenters, forKey: "sketchCenters")
+        if !omittedPositions.isEmpty { try o.encode(omittedPositions.sorted { $0.archiveOrder < $1.archiveOrder }, forKey: "omittedPositions") }
     }
 }
 
@@ -2138,9 +2071,7 @@ public struct ThreadParameters: Codable, Equatable, Sendable {
 
     public enum Hand: String, CaseIterable, Codable, Hashable, Sendable { case right, left }
 
-    public let nominalDiameter: Double
-    public let pitch: Double
-    public let length: Double
+    public let nominalDiameter, pitch, length: Double
     public let size: HolePreset.Size?
     public let hand: Hand
     /// Nonnegative distance added after the built-in runout at the selected rim.
@@ -2192,20 +2123,17 @@ public struct ThreadParameters: Codable, Equatable, Sendable {
     private static let allowedKeys: Set<String> = ["nominalDiameter", "pitch", "length", "size", "hand", "startOffset"]
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
-        try self.init(nominalDiameter: object.get("nominalDiameter"), pitch: object.get("pitch"), length: object.get("length"),
-                      size: object.getPresent("size"), hand: object.getPresent("hand") ?? .right,
-                      startOffset: object.getPresent("startOffset"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(nominalDiameter: o.get("nominalDiameter"), pitch: o.get("pitch"), length: o.get("length"),
+                      size: o.getPresent("size"), hand: o.get("hand", default: .right), startOffset: o.getPresent("startOffset"))
     }
 
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(nominalDiameter, forKey: "nominalDiameter")
-        try object.encode(pitch, forKey: "pitch")
-        try object.encode(length, forKey: "length")
-        try object.encodeIfPresent(size, forKey: "size")
-        if usesAdvancedGeometry { try object.encode(hand, forKey: "hand") }
-        try object.encodeIfPresent(startOffset, forKey: "startOffset")
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encode(nominalDiameter, forKey: "nominalDiameter"); try o.encode(pitch, forKey: "pitch"); try o.encode(length, forKey: "length")
+        try o.encodeIfPresent(size, forKey: "size")
+        if usesAdvancedGeometry { try o.encode(hand, forKey: "hand") }
+        try o.encodeIfPresent(startOffset, forKey: "startOffset")
     }
 }
 
@@ -2252,17 +2180,12 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public var mode: Mode
     public var extent: Extent
     public var pattern: CutPattern?
-    public var thinWallThickness: Double?
+    public var thinWallThickness, startOffset, reverseDistance, draftAngle, endOffset: Double?
     public var thinWallPlacement: ThinWallPlacement
     /// Authored curve direction used to orient an open, one-sided wall.
     public var thinWallAnchor: CADID?
-    public var startOffset: Double?
-    public var reverseDistance: Double?
     public var profileCurveIDs: [CADID]?
     public var profileRegion: SketchRegionReference?
-    public var draftAngle: Double?
-    /// Signed perpendicular distance from the To Face support. Positive values stop short of the face.
-    public var endOffset: Double?
     /// Require the referenced trimmed face to cover the projected profile.
     public var requiresEndFaceCoverage: Bool
     /// An explicit ordered scope of profile targets. The first Join target owns the result.
@@ -2380,37 +2303,30 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     ]
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
-        self.init(distance: try object.get("distance"), direction: try object.get("direction"),
-                  mode: try object.get("mode"), extent: try object.getIfPresent("extent") ?? .distance,
-                  pattern: try object.getIfPresent("pattern"), thinWallThickness: try object.getPresent("thinWallThickness"),
-                  startOffset: try object.getPresent("startOffset"), reverseDistance: try object.getPresent("reverseDistance"),
-                  profileCurveIDs: try object.getPresent("profileCurveIDs"), draftAngle: try object.getPresent("draftAngle"),
-                  endOffset: try object.getPresent("endOffset"), multipleTargets: try object.getPresent("multipleTargets") ?? false,
-                  profileRegion: try object.getPresent("profileRegion"),
-                  requiresEndFaceCoverage: try object.getPresent("requiresEndFaceCoverage") ?? false,
-                  thinWallPlacement: try object.getPresent("thinWallPlacement") ?? .centered,
-                  thinWallAnchor: try object.getPresent("thinWallAnchor"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        self.init(distance: try o.get("distance"), direction: try o.get("direction"), mode: try o.get("mode"),
+                  extent: try o.getIfPresent("extent", default: .distance), pattern: try o.getIfPresent("pattern"),
+                  thinWallThickness: try o.getPresent("thinWallThickness"), startOffset: try o.getPresent("startOffset"),
+                  reverseDistance: try o.getPresent("reverseDistance"), profileCurveIDs: try o.getPresent("profileCurveIDs"),
+                  draftAngle: try o.getPresent("draftAngle"), endOffset: try o.getPresent("endOffset"),
+                  multipleTargets: try o.get("multipleTargets", default: false), profileRegion: try o.getPresent("profileRegion"),
+                  requiresEndFaceCoverage: try o.get("requiresEndFaceCoverage", default: false),
+                  thinWallPlacement: try o.get("thinWallPlacement", default: .centered), thinWallAnchor: try o.getPresent("thinWallAnchor"))
         try validate()
     }
 
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(distance, forKey: "distance"); try object.encode(direction, forKey: "direction")
-        try object.encode(mode, forKey: "mode")
-        if extent != .distance { try object.encode(extent, forKey: "extent") }
-        try object.encodeIfPresent(pattern, forKey: "pattern")
-        try object.encodeIfPresent(thinWallThickness, forKey: "thinWallThickness")
-        if thinWallPlacement != .centered { try object.encode(thinWallPlacement, forKey: "thinWallPlacement") }
-        try object.encodeIfPresent(thinWallAnchor, forKey: "thinWallAnchor")
-        try object.encodeIfPresent(startOffset, forKey: "startOffset")
-        try object.encodeIfPresent(reverseDistance, forKey: "reverseDistance")
-        try object.encodeIfPresent(profileCurveIDs, forKey: "profileCurveIDs")
-        try object.encodeIfPresent(profileRegion, forKey: "profileRegion")
-        try object.encodeIfPresent(draftAngle, forKey: "draftAngle")
-        try object.encodeIfPresent(endOffset, forKey: "endOffset")
-        if requiresEndFaceCoverage { try object.encode(true, forKey: "requiresEndFaceCoverage") }
-        if multipleTargets { try object.encode(true, forKey: "multipleTargets") }
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encode(distance, forKey: "distance"); try o.encode(direction, forKey: "direction"); try o.encode(mode, forKey: "mode")
+        try o.encodeIfNotDefault(extent, default: .distance, forKey: "extent")
+        try o.encodeIfPresent(pattern, forKey: "pattern"); try o.encodeIfPresent(thinWallThickness, forKey: "thinWallThickness")
+        try o.encodeIfNotDefault(thinWallPlacement, default: .centered, forKey: "thinWallPlacement")
+        try o.encodeIfPresent(thinWallAnchor, forKey: "thinWallAnchor"); try o.encodeIfPresent(startOffset, forKey: "startOffset")
+        try o.encodeIfPresent(reverseDistance, forKey: "reverseDistance"); try o.encodeIfPresent(profileCurveIDs, forKey: "profileCurveIDs")
+        try o.encodeIfPresent(profileRegion, forKey: "profileRegion"); try o.encodeIfPresent(draftAngle, forKey: "draftAngle")
+        try o.encodeIfPresent(endOffset, forKey: "endOffset")
+        try o.encodeIfTrue(requiresEndFaceCoverage, forKey: "requiresEndFaceCoverage")
+        try o.encodeIfTrue(multipleTargets, forKey: "multipleTargets")
     }
 
     func sweepRange(frame: SketchFrame, target: SolidProperties?) -> (start: Double, distance: Double) {
@@ -2604,45 +2520,40 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
     ]
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
         let axis: Axis
-        if object.contains("axis") {
-            guard !object.contains("axisEntityId") else { throw SketchError.invalid("A Revolve must have exactly one axis source.") }
-            switch try object.get("axis") as String {
+        if o.contains("axis") {
+            guard !o.contains("axisEntityId") else { throw SketchError.invalid("A Revolve must have exactly one axis source.") }
+            switch try o.get("axis") as String {
             case "sketchX": axis = .sketchX; case "sketchY": axis = .sketchY; case "referenceEdge": axis = .referenceEdge
             default: throw SketchError.invalid("Unknown Revolve axis source.")
             }
-        } else {
-            axis = .constructionLine(try object.get("axisEntityId"))
-        }
-        self.init(angle: try object.get("angle"), mode: try object.get("mode"), axis: axis,
-                  profileCurveIDs: try object.getPresent("profileCurveIDs"), pattern: try object.getPresent("pattern"),
-                  multipleTargets: try object.getPresent("multipleTargets") ?? false, profileRegion: try object.getPresent("profileRegion"),
-                  thinWallThickness: try object.getPresent("thinWallThickness"),
-                  thinWallPlacement: try object.getPresent("thinWallPlacement") ?? .centered,
-                  thinWallAnchor: try object.getPresent("thinWallAnchor"), symmetric: try object.getPresent("symmetric") ?? false,
-                  reverseAngle: try object.getPresent("reverseAngle"))
+        } else { axis = .constructionLine(try o.get("axisEntityId")) }
+        self.init(angle: try o.get("angle"), mode: try o.get("mode"), axis: axis,
+                  profileCurveIDs: try o.getPresent("profileCurveIDs"), pattern: try o.getPresent("pattern"),
+                  multipleTargets: try o.get("multipleTargets", default: false), profileRegion: try o.getPresent("profileRegion"),
+                  thinWallThickness: try o.getPresent("thinWallThickness"),
+                  thinWallPlacement: try o.get("thinWallPlacement", default: .centered),
+                  thinWallAnchor: try o.getPresent("thinWallAnchor"), symmetric: try o.get("symmetric", default: false),
+                  reverseAngle: try o.getPresent("reverseAngle"))
         try validate()
     }
 
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(angle, forKey: "angle"); try object.encode(mode, forKey: "mode")
-        if symmetric { try object.encode(true, forKey: "symmetric") }
-        try object.encodeIfPresent(reverseAngle, forKey: "reverseAngle")
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encode(angle, forKey: "angle"); try o.encode(mode, forKey: "mode")
+        try o.encodeIfTrue(symmetric, forKey: "symmetric"); try o.encodeIfPresent(reverseAngle, forKey: "reverseAngle")
         switch axis {
-        case .constructionLine(let id): try object.encode(id, forKey: "axisEntityId")
-        case .sketchX: try object.encode("sketchX", forKey: "axis")
-        case .sketchY: try object.encode("sketchY", forKey: "axis")
-        case .referenceEdge: try object.encode("referenceEdge", forKey: "axis")
+        case .constructionLine(let id): try o.encode(id, forKey: "axisEntityId")
+        case .sketchX: try o.encode("sketchX", forKey: "axis")
+        case .sketchY: try o.encode("sketchY", forKey: "axis")
+        case .referenceEdge: try o.encode("referenceEdge", forKey: "axis")
         }
-        try object.encodeIfPresent(profileCurveIDs, forKey: "profileCurveIDs")
-        try object.encodeIfPresent(profileRegion, forKey: "profileRegion")
-        try object.encodeIfPresent(thinWallThickness, forKey: "thinWallThickness")
-        if thinWallPlacement != .centered { try object.encode(thinWallPlacement, forKey: "thinWallPlacement") }
-        try object.encodeIfPresent(thinWallAnchor, forKey: "thinWallAnchor")
-        try object.encodeIfPresent(pattern, forKey: "pattern")
-        if multipleTargets { try object.encode(true, forKey: "multipleTargets") }
+        try o.encodeIfPresent(profileCurveIDs, forKey: "profileCurveIDs"); try o.encodeIfPresent(profileRegion, forKey: "profileRegion")
+        try o.encodeIfPresent(thinWallThickness, forKey: "thinWallThickness")
+        try o.encodeIfNotDefault(thinWallPlacement, default: .centered, forKey: "thinWallPlacement")
+        try o.encodeIfPresent(thinWallAnchor, forKey: "thinWallAnchor"); try o.encodeIfPresent(pattern, forKey: "pattern")
+        try o.encodeIfTrue(multipleTargets, forKey: "multipleTargets")
     }
 }
 
@@ -2748,26 +2659,21 @@ public struct RigidTransform: Codable, Equatable, Sendable {
         private static let allowedKeys: Set<String> = ["kind", "point"]
 
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: Self.allowedKeys)
-            let kind: Kind = try object.get("kind")
-            switch kind {
+            let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+            switch try o.get("kind") as Kind {
             case .bodyCentroid:
-                guard !object.contains("point") else { throw SketchError.invalid("A body centroid pivot cannot include custom coordinates.") }
+                guard !o.contains("point") else { throw SketchError.invalid("A body centroid pivot cannot include custom coordinates.") }
                 self = .bodyCentroid
             case .custom:
-                let point: [Double] = try object.get("point")
-                guard point.count == 3 else { throw SketchError.invalid("A custom pivot requires exactly three coordinates.") }
-                self = .custom(SIMD3(point[0], point[1], point[2]))
+                self = .custom(try o.getVector3("point", message: "A custom pivot requires exactly three coordinates."))
             }
         }
 
         public func encode(to encoder: Encoder) throws {
-            var object = encoder.container(keyedBy: WireKey.self)
+            var o = encoder.container(keyedBy: WireKey.self)
             switch self {
-            case .bodyCentroid: try object.encode(Kind.bodyCentroid, forKey: "kind")
-            case .custom(let point):
-                try object.encode(Kind.custom, forKey: "kind")
-                try object.encode([point.x, point.y, point.z], forKey: "point")
+            case .bodyCentroid: try o.encode(Kind.bodyCentroid, forKey: "kind")
+            case .custom(let p): try o.encode(Kind.custom, forKey: "kind"); try o.encode([p.x, p.y, p.z], forKey: "point")
             }
         }
     }
@@ -2793,17 +2699,15 @@ public struct RigidTransform: Codable, Equatable, Sendable {
         private static let allowedKeys: Set<String> = ["gap", "twist", "normalRelation", "referenceKind"]
 
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: Self.allowedKeys)
-            try self.init(gap: object.get("gap"), twist: object.get("twist"),
-                          normalRelation: object.get("normalRelation"),
-                          referenceKind: object.getPresent("referenceKind") ?? .planarFace)
+            let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+            try self.init(gap: o.get("gap"), twist: o.get("twist"), normalRelation: o.get("normalRelation"),
+                          referenceKind: o.get("referenceKind", default: .planarFace))
         }
 
         public func encode(to encoder: Encoder) throws {
-            var object = encoder.container(keyedBy: WireKey.self)
-            try object.encode(gap, forKey: "gap"); try object.encode(twist, forKey: "twist")
-            try object.encode(normalRelation, forKey: "normalRelation")
-            if referenceKind != .planarFace { try object.encode(referenceKind, forKey: "referenceKind") }
+            var o = encoder.container(keyedBy: WireKey.self)
+            try o.encode(gap, forKey: "gap"); try o.encode(twist, forKey: "twist"); try o.encode(normalRelation, forKey: "normalRelation")
+            try o.encodeIfNotDefault(referenceKind, default: .planarFace, forKey: "referenceKind")
         }
     }
 
@@ -2987,24 +2891,20 @@ public struct FittedPartParameters: Codable, Equatable, Sendable {
     public static let clearanceRange = 0.0...100_000.0
     public static let thicknessRange = ModelLimits.positiveLength
     public let kind: FittedPartKind
-    public let clearance: Double
-    public let thickness: Double
+    public let clearance, thickness: Double
     public let followsSource: Bool
     public let fixedPlacement: FittedPartPlacement?
 
     public init(kind: FittedPartKind, clearance: Double, thickness: Double, followsSource: Bool = true,
                 fixedPlacement: FittedPartPlacement? = nil) throws {
         self.kind = kind
-        self.clearance = try requireInRange(clearance, Self.clearanceRange,
-                                           "Enter a clearance from 0 to 100,000 mm.", fields: .fitClearance)
-        self.thickness = try requireInRange(thickness, Self.thicknessRange,
-                                           "Enter a thickness from 0.001 to 100,000 mm.", fields: .amount)
+        self.clearance = try requireInRange(clearance, Self.clearanceRange, "Enter a clearance from 0 to 100,000 mm.", fields: .fitClearance)
+        self.thickness = try requireInRange(thickness, Self.thicknessRange, "Enter a thickness from 0.001 to 100,000 mm.", fields: .amount)
         guard followsSource == (fixedPlacement == nil) else {
             throw SketchError.invalid("An independently placed fitted part needs a saved placement.")
         }
         try fixedPlacement?.validate()
-        self.followsSource = followsSource
-        self.fixedPlacement = fixedPlacement
+        self.followsSource = followsSource; self.fixedPlacement = fixedPlacement
     }
 
     private static let allowedKeys: Set<String> = ["kind", "clearance", "thickness", "followsSource", "fixedPlacement"]
@@ -3276,27 +3176,35 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         Set(inputs.compactMap { if case .edge(_, let key) = $0 { key } else { nil } })
     }
 
-    func validatedBooleanInputs() throws -> (target: BodyVersion, tools: [BodyVersion]) {
+    private func firstTarget(_ message: String, fields: ModelInputError.Field...) throws -> BodyVersion {
         guard case .target(let target)? = inputs.first else {
-            throw GeometryFailure(.invalidInput, "Choose a target body for the Boolean.", fields: .target)
+            throw GeometryFailure(.invalidInput, message, fields: fields)
         }
+        return target
+    }
+
+    private func firstTargetModelError(_ message: String) throws -> BodyVersion {
+        guard case .target(let target)? = inputs.first else { throw ModelInputError(message, fields: .target) }
+        return target
+    }
+
+    func validatedBooleanInputs() throws -> (target: BodyVersion, tools: [BodyVersion]) {
+        let target = try firstTarget("Choose a target body for the Boolean.", fields: .target)
         guard (1...Self.booleanToolLimit).contains(inputs.count - 1) else {
             throw GeometryFailure(.invalidInput, "Choose between 1 and \(Self.booleanToolLimit) tool bodies.", fields: .tool)
         }
-        var bodies: Set<CADID> = [target.bodyId], tools: [BodyVersion] = []
-        for (index, input) in inputs.dropFirst().enumerated() {
+        var bodies: Set<CADID> = [target.bodyId]
+        let tools = try inputs.dropFirst().enumerated().map { index, input -> BodyVersion in
             guard case .tool(let tool) = input, bodies.insert(tool.bodyId).inserted else {
                 throw GeometryFailure(.invalidInput, "Choose a distinct body for tool \(index + 1).", fields: .tool, inputIndex: index)
             }
-            tools.append(tool)
+            return tool
         }
         return (target, tools)
     }
 
     func validatedEdgeInputs() throws -> (target: BodyVersion, edges: [String]) {
-        guard case .target(let target)? = inputs.first else {
-            throw GeometryFailure(.invalidInput, "Select the body whose edges you want to modify.")
-        }
+        let target = try firstTarget("Select the body whose edges you want to modify.")
         guard inputs.count >= 2 else { throw GeometryFailure(.missingInput, "Select at least one edge.", fields: .edges) }
         let edges = try inputs.dropFirst().map { input in
             guard case .edge(let owner, let key) = input, owner == target else {
@@ -3384,7 +3292,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     }
 
     func validatedVariableFilletInputs() throws -> (target: BodyVersion, edge: String) {
-        guard case .target(let target)? = inputs.first else { throw ModelInputError("Choose the body to fillet.", fields: .target) }
+        let target = try firstTargetModelError("Choose the body to fillet.")
         guard inputs.count == 2, case .edge(let owner, let edge) = inputs[1], owner == target, edge.isProvenanceKey else {
             throw ModelInputError("Choose one edge on the body to start the fillet.", fields: .edges)
         }
@@ -3392,7 +3300,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     }
 
     func validatedFaceChamferInputs() throws -> (target: BodyVersion, face: String, edges: [String]) {
-        guard case .target(let target)? = inputs.first else { throw ModelInputError("Choose the body to chamfer.", fields: .target) }
+        let target = try firstTargetModelError("Choose the body to chamfer.")
         guard case .face(let owner, let face)? = inputs.dropFirst().first, owner == target, face.isProvenanceKey else {
             throw ModelInputError("Choose a reference face on the body to chamfer.", fields: .support)
         }
@@ -3521,9 +3429,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     }
 
     func validatedDraftInputs() throws -> (target: BodyVersion, neutral: String, walls: [String]) {
-        guard case .target(let target)? = inputs.first else {
-            throw GeometryFailure(.invalidInput, "Select a body for Draft Faces.", fields: .target)
-        }
+        let target = try firstTarget("Select a body for Draft Faces.", fields: .target)
         guard case .face(let owner, let neutral)? = inputs.dropFirst().first, owner == target, neutral.isProvenanceKey else {
             throw GeometryFailure(.invalidInput, "Select a neutral face on the target body.", fields: .support)
         }
@@ -3542,9 +3448,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     }
 
     public func validatedThreadInputs() throws -> (target: BodyVersion, wall: String, rim: String) {
-        guard case .target(let target)? = inputs.first else {
-            throw GeometryFailure(.invalidInput, "Select a body for Thread.", fields: .target)
-        }
+        let target = try firstTarget("Select a body for Thread.", fields: .target)
         guard case .face(let wallBody, let wall)? = inputs.dropFirst().first, wallBody == target, wall.isProvenanceKey else {
             throw GeometryFailure(.invalidInput, "Choose a cylindrical wall on the target body.", fields: .faces)
         }
@@ -3606,77 +3510,59 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     private static let importSTEPKeys: Set<String> = ["sourceName", "solids", "assemblySource"]
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
-        id = try object.get("id"); name = try object.get("name"); enabled = try object.get("enabled")
-        inputs = try object.get("inputs"); outputs = try object.get("outputs")
-        expressions = try object.getIfPresent("expressions") ?? []
-        componentID = try object.getPresent("componentId")
-        let body = try object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
-        let type: String = try object.get("type")
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        id = try o.get("id"); name = try o.get("name"); enabled = try o.get("enabled")
+        inputs = try o.get("inputs"); outputs = try o.get("outputs")
+        expressions = try o.getIfPresent("expressions", default: [])
+        componentID = try o.getPresent("componentId")
+        let body = try o.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
+        let type: String = try o.get("type")
+        func decode<T: Decodable>(_ make: (T) -> Parameters) throws -> Parameters { make(try o.get("parameters")) }
         switch type {
-        case "sketch": parameters = .sketch(try object.get("parameters"))
-        case "extrude": parameters = .extrude(try object.get("parameters"))
-        case "revolve": parameters = .revolve(try object.get("parameters"))
+        case "sketch": parameters = try decode(Parameters.sketch); case "extrude": parameters = try decode(Parameters.extrude)
+        case "revolve": parameters = try decode(Parameters.revolve); case "sweep": parameters = try decode(Parameters.sweep)
+        case "hole": parameters = try decode(Parameters.hole); case "repeatFeature": parameters = try decode(Parameters.repeatFeature)
+        case "thread": parameters = try decode(Parameters.thread); case "sheetMetal": parameters = try decode(Parameters.sheetMetal)
+        case "spurGear": parameters = try decode(Parameters.spurGear); case "gearRack": parameters = try decode(Parameters.gearRack)
+        case "spatial": parameters = try decode(Parameters.spatial); case "helicalCoil": parameters = try decode(Parameters.helicalCoil)
+        case "socketHeadFastener": parameters = try decode(Parameters.socketHeadFastener)
+        case "leadScrew": parameters = try decode(Parameters.leadScrew); case "matchingNut": parameters = try decode(Parameters.matchingNut)
+        case "shell": parameters = try decode(Parameters.shell); case "localFace": parameters = try decode(Parameters.localFace)
+        case "draft": parameters = try decode(Parameters.draft); case "transform": parameters = try decode(Parameters.transform)
+        case "bodyScale": parameters = try decode(Parameters.bodyScale); case "pathPattern": parameters = try decode(Parameters.pathPattern)
+        case "pointPattern": parameters = try decode(Parameters.pointPattern); case "bodyPattern": parameters = try decode(Parameters.bodyPattern)
+        case "bodyMirror": parameters = try decode(Parameters.bodyMirror); case "bodySplit": parameters = try decode(Parameters.bodySplit)
+        case "bodyInstance": parameters = try decode(Parameters.bodyInstance); case "fittedPart": parameters = try decode(Parameters.fittedPart)
         case "loft":
             try body.requireKeys(Self.loftKeys)
             let thickness: Double? = try body.getPresent("wallThickness")
             if let mode: ExtrudeParameters.Mode = try body.getPresent("mode") {
                 parameters = .loftOnBody(try .init(mode: mode, wallThickness: thickness))
             } else if let thickness {
-                try Self.validateLoftWallThickness(thickness)
-                parameters = .hollowLoft(wallThickness: thickness)
+                try Self.validateLoftWallThickness(thickness); parameters = .hollowLoft(wallThickness: thickness)
             } else { parameters = .loft }
-        case "sweep": parameters = .sweep(try object.get("parameters"))
-        case "hole": parameters = .hole(try object.get("parameters"))
-        case "repeatFeature": parameters = .repeatFeature(try object.get("parameters"))
-        case "thread": parameters = .thread(try object.get("parameters"))
-        case "sheetMetal": parameters = .sheetMetal(try object.get("parameters"))
-        case "spurGear": parameters = .spurGear(try object.get("parameters"))
-        case "gearRack": parameters = .gearRack(try object.get("parameters"))
-        case "spatial": parameters = .spatial(try object.get("parameters"))
-        case "helicalCoil": parameters = .helicalCoil(try object.get("parameters"))
-        case "socketHeadFastener": parameters = .socketHeadFastener(try object.get("parameters"))
-        case "leadScrew": parameters = .leadScrew(try object.get("parameters"))
-        case "matchingNut": parameters = .matchingNut(try object.get("parameters"))
-        case "shell": parameters = .shell(try object.get("parameters"))
-        case "localFace": parameters = .localFace(try object.get("parameters"))
-        case "draft": parameters = .draft(try object.get("parameters"))
-        case "transform": parameters = .transform(try object.get("parameters"))
-        case "bodyScale": parameters = .bodyScale(try object.get("parameters"))
-        case "pathPattern": parameters = .pathPattern(try object.get("parameters"))
-        case "pointPattern": parameters = .pointPattern(try object.get("parameters"))
-        case "bodyPattern": parameters = .bodyPattern(try object.get("parameters"))
-        case "bodyMirror": parameters = .bodyMirror(try object.get("parameters"))
-        case "bodySplit": parameters = .bodySplit(try object.get("parameters"))
-        case "bodyInstance": parameters = .bodyInstance(try object.get("parameters"))
-        case "fittedPart": parameters = .fittedPart(try object.get("parameters"))
         case "boolean":
             try body.requireKeys(Self.booleanKeys)
-            parameters = .boolean(try body.get("operation"), keepTool: try body.getPresent("keepTool") ?? false)
+            parameters = .boolean(try body.get("operation"), keepTool: try body.get("keepTool", default: false))
         case "chamfer", "fillet":
             let amountKey: WireKey = type == "fillet" ? "radius" : "distance"
             try body.requireKeys(type == "chamfer" ? Self.chamferKeys : Self.filletKeys)
             let amount: Double = try body.get(amountKey)
-            guard ModelLimits.positiveLength.contains(amount) else {
-                throw SketchError.invalid("Invalid \(type) \(amountKey.stringValue).")
-            }
+            guard ModelLimits.positiveLength.contains(amount) else { throw SketchError.invalid("Invalid \(type) \(amountKey.stringValue).") }
             requiresExplicitTangentEdges = body.contains("explicitTangentEdges")
             if requiresExplicitTangentEdges, try !(body.get("explicitTangentEdges") as Bool) {
                 throw SketchError.invalid("The explicit tangent edge marker must be true.")
             }
             if type == "fillet", Self.variableFilletKeys.contains(where: body.contains) {
-                let end: Double = try body.get("endRadius")
-                let startKey: String = try body.get("startVertexKey"), endKey: String = try body.get("endVertexKey")
+                let end: Double = try body.get("endRadius"), startKey: String = try body.get("startVertexKey"), endKey: String = try body.get("endVertexKey")
                 if let stations: [VariableFilletParameters.Middle] = try body.getPresent("stations") {
                     guard !stations.isEmpty, !body.contains("middleRadius"), !body.contains("middlePercent") else {
                         throw SketchError.invalid("Use a nonempty station list or a single middle radius.")
                     }
-                    parameters = .variableFillet(try .init(startRadius: amount, endRadius: end, startVertexKey: startKey,
-                                                           endVertexKey: endKey, stations: stations))
+                    parameters = .variableFillet(try .init(startRadius: amount, endRadius: end, startVertexKey: startKey, endVertexKey: endKey, stations: stations))
                 } else {
-                    parameters = .variableFillet(try .init(startRadius: amount, endRadius: end, startVertexKey: startKey,
-                                                           endVertexKey: endKey, middleRadius: body.getPresent("middleRadius"),
-                                                           middlePercent: body.getPresent("middlePercent")))
+                    parameters = .variableFillet(try .init(startRadius: amount, endRadius: end, startVertexKey: startKey, endVertexKey: endKey,
+                                                           middleRadius: body.getPresent("middleRadius"), middlePercent: body.getPresent("middlePercent")))
                 }
                 break
             }
@@ -3699,94 +3585,55 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     }
 
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(id, forKey: "id"); try object.encode(name, forKey: "name")
-        try object.encode(enabled, forKey: "enabled"); try object.encode(inputs, forKey: "inputs")
-        try object.encode(outputs, forKey: "outputs")
-        try object.encodeIfPresent(componentID, forKey: "componentId")
-        if !expressions.isEmpty { try object.encode(expressions, forKey: "expressions") }
-        func encodePayload<T: Encodable>(_ type: String, _ value: T) throws {
-            try object.encode(type, forKey: "type"); try object.encode(value, forKey: "parameters")
-        }
-        func encodeNested(_ type: String, _ write: (inout KeyedEncodingContainer<WireKey>) throws -> Void) throws {
-            try object.encode(type, forKey: "type")
-            var body = object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
-            try write(&body)
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encode(id, forKey: "id"); try o.encode(name, forKey: "name"); try o.encode(enabled, forKey: "enabled")
+        try o.encode(inputs, forKey: "inputs"); try o.encode(outputs, forKey: "outputs")
+        try o.encodeIfPresent(componentID, forKey: "componentId"); try o.encodeIfNonEmpty(expressions, forKey: "expressions")
+        func payload<T: Encodable>(_ type: String, _ value: T) throws { try o.encode(type, forKey: "type"); try o.encode(value, forKey: "parameters") }
+        func nested(_ type: String, _ write: (inout KeyedEncodingContainer<WireKey>) throws -> Void) throws {
+            try o.encode(type, forKey: "type"); var body = o.nestedContainer(keyedBy: WireKey.self, forKey: "parameters"); try write(&body)
         }
         switch parameters {
-        case .sketch(let p): try encodePayload("sketch", p)
-        case .extrude(let p): try encodePayload("extrude", p)
-        case .revolve(let p): try encodePayload("revolve", p)
+        case .sketch(let p): try payload("sketch", p); case .extrude(let p): try payload("extrude", p)
+        case .revolve(let p): try payload("revolve", p); case .sweep(let p): try payload("sweep", p)
+        case .hole(let p): try payload("hole", p); case .repeatFeature(let p): try payload("repeatFeature", p)
+        case .thread(let p): try payload("thread", p); case .sheetMetal(let p): try payload("sheetMetal", p)
+        case .spurGear(let p): try payload("spurGear", p); case .gearRack(let p): try payload("gearRack", p)
+        case .spatial(let p): try payload("spatial", p); case .helicalCoil(let p): try payload("helicalCoil", p)
+        case .socketHeadFastener(let p): try payload("socketHeadFastener", p); case .leadScrew(let p): try payload("leadScrew", p)
+        case .matchingNut(let p): try payload("matchingNut", p); case .shell(let p): try payload("shell", p)
+        case .localFace(let p): try payload("localFace", p); case .draft(let p): try payload("draft", p)
+        case .transform(let p): try payload("transform", p); case .bodyScale(let p): try payload("bodyScale", p)
+        case .pathPattern(let p): try payload("pathPattern", p); case .pointPattern(let p): try payload("pointPattern", p)
+        case .bodyPattern(let p): try payload("bodyPattern", p); case .bodyMirror(let p): try payload("bodyMirror", p)
+        case .bodySplit(let p): try payload("bodySplit", p); case .bodyInstance(let p): try payload("bodyInstance", p)
+        case .fittedPart(let p): try payload("fittedPart", p)
         case .loft, .hollowLoft:
-            try encodeNested("loft") { try $0.encodeIfPresent(parameters.loftWallThickness, forKey: "wallThickness") }
+            try nested("loft") { try $0.encodeIfPresent(parameters.loftWallThickness, forKey: "wallThickness") }
         case .loftOnBody(let p):
-            try encodeNested("loft") {
-                try $0.encode(p.mode, forKey: "mode")
-                try $0.encodeIfPresent(p.wallThickness, forKey: "wallThickness")
-            }
-        case .sweep(let p): try encodePayload("sweep", p)
-        case .hole(let p): try encodePayload("hole", p)
-        case .repeatFeature(let p): try encodePayload("repeatFeature", p)
-        case .thread(let p): try encodePayload("thread", p)
-        case .sheetMetal(let p): try encodePayload("sheetMetal", p)
-        case .spurGear(let p): try encodePayload("spurGear", p)
-        case .gearRack(let p): try encodePayload("gearRack", p)
-        case .spatial(let p): try encodePayload("spatial", p)
-        case .helicalCoil(let p): try encodePayload("helicalCoil", p)
-        case .socketHeadFastener(let p): try encodePayload("socketHeadFastener", p)
-        case .leadScrew(let p): try encodePayload("leadScrew", p)
-        case .matchingNut(let p): try encodePayload("matchingNut", p)
-        case .shell(let p): try encodePayload("shell", p)
-        case .localFace(let p): try encodePayload("localFace", p)
-        case .draft(let p): try encodePayload("draft", p)
-        case .transform(let p): try encodePayload("transform", p)
-        case .bodyScale(let p): try encodePayload("bodyScale", p)
-        case .pathPattern(let p): try encodePayload("pathPattern", p)
-        case .pointPattern(let p): try encodePayload("pointPattern", p)
-        case .bodyPattern(let p): try encodePayload("bodyPattern", p)
-        case .bodyMirror(let p): try encodePayload("bodyMirror", p)
-        case .bodySplit(let p): try encodePayload("bodySplit", p)
-        case .bodyInstance(let p): try encodePayload("bodyInstance", p)
-        case .fittedPart(let p): try encodePayload("fittedPart", p)
+            try nested("loft") { try $0.encode(p.mode, forKey: "mode"); try $0.encodeIfPresent(p.wallThickness, forKey: "wallThickness") }
         case .boolean(let operation, let keepTool):
-            try encodeNested("boolean") {
-                try $0.encode(operation, forKey: "operation")
-                if keepTool { try $0.encode(true, forKey: "keepTool") }
-            }
+            try nested("boolean") { try $0.encode(operation, forKey: "operation"); try $0.encodeIfTrue(keepTool, forKey: "keepTool") }
         case .fillet(let amount), .chamfer(let amount):
             let isFillet = if case .fillet = parameters { true } else { false }
-            try encodeNested(isFillet ? "fillet" : "chamfer") {
+            try nested(isFillet ? "fillet" : "chamfer") {
                 try $0.encode(amount, forKey: isFillet ? "radius" : "distance")
-                if requiresExplicitTangentEdges { try $0.encode(true, forKey: "explicitTangentEdges") }
+                try $0.encodeIfTrue(requiresExplicitTangentEdges, forKey: "explicitTangentEdges")
             }
-        case .twoDistanceChamfer(let chamfer):
-            try encodeNested("chamfer") {
-                try $0.encode(chamfer.distance, forKey: "distance"); try $0.encode(chamfer.otherDistance, forKey: "otherDistance")
-                try $0.encode(true, forKey: "explicitTangentEdges")
-            }
-        case .distanceAngleChamfer(let chamfer):
-            try encodeNested("chamfer") {
-                try $0.encode(chamfer.distance, forKey: "distance"); try $0.encode(chamfer.angle, forKey: "angle")
-                try $0.encode(true, forKey: "explicitTangentEdges")
-            }
-        case .variableFillet(let fillet):
-            try encodeNested("fillet") {
-                try $0.encode(fillet.startRadius, forKey: "radius"); try $0.encode(fillet.endRadius, forKey: "endRadius")
-                if fillet.stations.count > 1 {
-                    try $0.encode(fillet.stations, forKey: "stations")
-                } else if let middle = fillet.middle {
-                    try $0.encode(middle.radius, forKey: "middleRadius")
-                    try $0.encode(middle.percent, forKey: "middlePercent")
-                }
-                try $0.encode(fillet.startVertexKey, forKey: "startVertexKey"); try $0.encode(fillet.endVertexKey, forKey: "endVertexKey")
-                if requiresExplicitTangentEdges { try $0.encode(true, forKey: "explicitTangentEdges") }
+        case .twoDistanceChamfer(let c):
+            try nested("chamfer") { try $0.encode(c.distance, forKey: "distance"); try $0.encode(c.otherDistance, forKey: "otherDistance"); try $0.encode(true, forKey: "explicitTangentEdges") }
+        case .distanceAngleChamfer(let c):
+            try nested("chamfer") { try $0.encode(c.distance, forKey: "distance"); try $0.encode(c.angle, forKey: "angle"); try $0.encode(true, forKey: "explicitTangentEdges") }
+        case .variableFillet(let f):
+            try nested("fillet") {
+                try $0.encode(f.startRadius, forKey: "radius"); try $0.encode(f.endRadius, forKey: "endRadius")
+                if f.stations.count > 1 { try $0.encode(f.stations, forKey: "stations") }
+                else if let middle = f.middle { try $0.encode(middle.radius, forKey: "middleRadius"); try $0.encode(middle.percent, forKey: "middlePercent") }
+                try $0.encode(f.startVertexKey, forKey: "startVertexKey"); try $0.encode(f.endVertexKey, forKey: "endVertexKey")
+                try $0.encodeIfTrue(requiresExplicitTangentEdges, forKey: "explicitTangentEdges")
             }
         case .importSTEP(let name, let parts):
-            try encodeNested("importSTEP") {
-                try $0.encode(name, forKey: "sourceName")
-                try $0.encode(parts, forKey: "solids")
-                if let assemblySource { try $0.encode(assemblySource, forKey: "assemblySource") }
-            }
+            try nested("importSTEP") { try $0.encode(name, forKey: "sourceName"); try $0.encode(parts, forKey: "solids"); try $0.encodeIfPresent(assemblySource, forKey: "assemblySource") }
         }
     }
 }
@@ -3794,11 +3641,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
 /// A six-digit sRGB color shared by custom materials and Studio backdrops.
 public struct OpaqueSRGB: Hashable, Codable, Sendable {
     public let red, green, blue: UInt8
-    public init(_ red: UInt8, _ green: UInt8, _ blue: UInt8) {
-        self.red = red
-        self.green = green
-        self.blue = blue
-    }
+    public init(_ red: UInt8, _ green: UInt8, _ blue: UInt8) { self.red = red; self.green = green; self.blue = blue }
 
     public init(hex: String) throws {
         guard hex.utf8.count == 7, hex.first == "#", hex.dropFirst().allSatisfy({ $0.isASCII && $0.isHexDigit }),
@@ -3811,10 +3654,7 @@ public struct OpaqueSRGB: Hashable, Codable, Sendable {
     public var hex: String { String(format: "#%02X%02X%02X", red, green, blue) }
     public var rgb: SIMD3<Float> { SIMD3(Float(red), Float(green), Float(blue)) / 255 }
     public init(from decoder: Decoder) throws { try self.init(hex: decoder.singleValueContainer().decode(String.self)) }
-    public func encode(to encoder: Encoder) throws {
-        var value = encoder.singleValueContainer()
-        try value.encode(hex)
-    }
+    public func encode(to encoder: Encoder) throws { var value = encoder.singleValueContainer(); try value.encode(hex) }
 }
 
 public struct BodyFinish: Hashable, Codable, Sendable {
@@ -3826,8 +3666,7 @@ public struct BodyFinish: Hashable, Codable, Sendable {
         case brushed, turned, textured, oxidized, anodized, polished, metallicFlake, twill, milled, pearl
     }
     public let texture: Texture?
-    public let grainScale: Double?
-    public let grainAngleDegrees: Double?
+    public let grainScale, grainAngleDegrees: Double?
     private enum CodingKeys: String, CodingKey { case color = "hex", metallic, roughness, texture, grainScale, grainAngleDegrees }
 
     public init(hex: String, metallic: Double, roughness: Double,
@@ -3835,19 +3674,15 @@ public struct BodyFinish: Hashable, Codable, Sendable {
         if let angle = grainAngleDegrees, !(texture == .twill || texture == .milled) || !(-180...180).contains(angle) {
             throw SketchError.invalid("Use a grain direction from −180° to 180° for twill or milled surfaces.")
         }
-        self.grainAngleDegrees = grainAngleDegrees
         if let grainScale, texture == nil || !(0.25...8).contains(grainScale) {
             throw SketchError.invalid("Choose a surface texture and a grain scale from 0.25 to 8.")
         }
-        self.texture = texture
-        self.grainScale = grainScale
         let color = try OpaqueSRGB(hex: hex)
         guard (0...1).contains(metallic), (0.01...1).contains(roughness) else {
             throw SketchError.invalid("Use metallic from 0 to 1 and roughness from 0.01 to 1.")
         }
-        self.color = color
-        self.metallic = metallic
-        self.roughness = roughness
+        self.color = color; self.metallic = metallic; self.roughness = roughness
+        self.texture = texture; self.grainScale = grainScale; self.grainAngleDegrees = grainAngleDegrees
     }
 
     private static let allowedKeys: Set<String> = ["hex", "metallic", "roughness", "texture", "grainScale", "grainAngleDegrees"]
@@ -3859,9 +3694,7 @@ public struct BodyFinish: Hashable, Codable, Sendable {
                       grainAngleDegrees: values.getPresent("grainAngleDegrees"))
     }
 
-    public var rgb: SIMD3<Float> {
-        color.rgb
-    }
+    public var rgb: SIMD3<Float> { color.rgb }
 }
 
 public enum BodyAppearancePreset: Hashable, Codable, Sendable {
@@ -3891,64 +3724,27 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
         .mahogany, .marineVarnish, .polishedChrome, .stitchedLeather, .brushedBronze
     ]
 
-    public var rawValue: String {
-        switch self {
-        case .default: "default"
-        case .plastic: "plastic"
-        case .steel: "steel"
-        case .aluminum: "aluminum"
-        case .brushedAluminum: "brushedAluminum"
-        case .polishedSteel: "polishedSteel"
-        case .anodizedBlue: "anodizedBlue"
-        case .brass: "brass"
-        case .copper: "copper"
-        case .castIron: "castIron"
-        case .rubber: "rubber"
-        case .brushedTitanium: "brushedTitanium"
-        case .satinBronze: "satinBronze"
-        case .polishedGold: "polishedGold"
-        case .anodizedBlack: "anodizedBlack"
-        case .anodizedRed: "anodizedRed"
-        case .ceramicIvory: "ceramicIvory"
-        case .racingEnamel: "racingEnamel"
-        case .texturedNylon: "texturedNylon"
-        case .turnedAluminum: "turnedAluminum"
-        case .turnedSteel: "turnedSteel"
-        case .turnedBrass: "turnedBrass"
-        case .cobaltMetallic: "cobaltMetallic"
-        case .garnetMetallic: "garnetMetallic"
-        case .pearlWhite: "pearlWhite"
-        case .glass: "glass"
-        case .acrylic: "acrylic"
-        case .knurledSteel: "knurledSteel"
-        case .knurledBrass: "knurledBrass"
-        case .groundSteel: "groundSteel"
-        case .amberGrease: "amberGrease"
-        case .frostedGlass: "frostedGlass"
-        case .oilFilm: "oilFilm"
-        case .wornSteel: "wornSteel"
-        case .flyCutAluminum: "flyCutAluminum"
-        case .engravedBrass: "engravedBrass"
-        case .carbonTwill: "carbonTwill"
-        case .slickRubber: "slickRubber"
-        case .anodizedTitanium: "anodizedTitanium"
-        case .forgedMagnesium: "forgedMagnesium"
-        case .auroraPearl: "auroraPearl"
-        case .milledAluminum: "milledAluminum"
-        case .rossoMetallic: "rossoMetallic"
-        case .mahogany: "mahogany"
-        case .marineVarnish: "marineVarnish"
-        case .polishedChrome: "polishedChrome"
-        case .stitchedLeather: "stitchedLeather"
-        case .brushedBronze: "brushedBronze"
-        case .walnut: "walnut"
-        case .oak: "oak"
-        case .agedBrass: "agedBrass"
-        case .leather: "leather"
-        case .wovenLinen: "wovenLinen"
-        case .custom: "custom"
+        public var rawValue: String {
+            switch self {
+            case .default: "default"; case .plastic: "plastic"; case .steel: "steel"; case .aluminum: "aluminum"
+            case .brushedAluminum: "brushedAluminum"; case .polishedSteel: "polishedSteel"; case .anodizedBlue: "anodizedBlue"
+            case .brass: "brass"; case .copper: "copper"; case .castIron: "castIron"; case .rubber: "rubber"
+            case .brushedTitanium: "brushedTitanium"; case .satinBronze: "satinBronze"; case .polishedGold: "polishedGold"
+            case .anodizedBlack: "anodizedBlack"; case .anodizedRed: "anodizedRed"; case .ceramicIvory: "ceramicIvory"
+            case .racingEnamel: "racingEnamel"; case .texturedNylon: "texturedNylon"; case .turnedAluminum: "turnedAluminum"
+            case .turnedSteel: "turnedSteel"; case .turnedBrass: "turnedBrass"; case .cobaltMetallic: "cobaltMetallic"
+            case .garnetMetallic: "garnetMetallic"; case .pearlWhite: "pearlWhite"; case .glass: "glass"
+            case .acrylic: "acrylic"; case .knurledSteel: "knurledSteel"; case .knurledBrass: "knurledBrass"
+            case .groundSteel: "groundSteel"; case .amberGrease: "amberGrease"; case .frostedGlass: "frostedGlass"
+            case .oilFilm: "oilFilm"; case .wornSteel: "wornSteel"; case .flyCutAluminum: "flyCutAluminum"
+            case .engravedBrass: "engravedBrass"; case .carbonTwill: "carbonTwill"; case .slickRubber: "slickRubber"
+            case .anodizedTitanium: "anodizedTitanium"; case .forgedMagnesium: "forgedMagnesium"; case .auroraPearl: "auroraPearl"
+            case .milledAluminum: "milledAluminum"; case .rossoMetallic: "rossoMetallic"; case .mahogany: "mahogany"
+            case .marineVarnish: "marineVarnish"; case .polishedChrome: "polishedChrome"; case .stitchedLeather: "stitchedLeather"
+            case .brushedBronze: "brushedBronze"; case .walnut: "walnut"; case .oak: "oak"
+            case .agedBrass: "agedBrass"; case .leather: "leather"; case .wovenLinen: "wovenLinen"; case .custom: "custom"
+            }
         }
-    }
 
     private static let presetsByName: [String: Self] = Dictionary(uniqueKeysWithValues: allCases.map { ($0.rawValue, $0) })
 
@@ -3992,20 +3788,18 @@ public struct BodyRecord: Identifiable, Codable, Equatable, Sendable {
     private static let allowedKeys: Set<String> = ["id", "name", "visible", "appearance", "densityKgM3"]
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
-        self.init(id: try object.get("id"), name: try object.get("name"), visible: try object.get("visible"),
-                  appearance: try object.getPresent("appearance") ?? .default, densityKgM3: try object.getPresent("densityKgM3"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        self.init(id: try o.get("id"), name: try o.get("name"), visible: try o.get("visible"),
+                  appearance: try o.get("appearance", default: .default), densityKgM3: try o.getPresent("densityKgM3"))
         try Self.validateDensity(densityKgM3)
     }
 
     public func encode(to encoder: Encoder) throws {
         try Self.validateDensity(densityKgM3)
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(id, forKey: "id")
-        try object.encode(name, forKey: "name")
-        try object.encode(visible, forKey: "visible")
-        if appearance != .default { try object.encode(appearance, forKey: "appearance") }
-        try object.encodeIfPresent(densityKgM3, forKey: "densityKgM3")
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encode(id, forKey: "id"); try o.encode(name, forKey: "name"); try o.encode(visible, forKey: "visible")
+        try o.encodeIfNotDefault(appearance, default: .default, forKey: "appearance")
+        try o.encodeIfPresent(densityKgM3, forKey: "densityKgM3")
     }
 }
 
@@ -4046,8 +3840,27 @@ extension Decoder {
 
 extension KeyedDecodingContainer where Key == WireKey {
     func get<T: Decodable>(_ key: WireKey) throws -> T { try decode(T.self, forKey: key) }
+    func get<T: Decodable>(_ key: WireKey, default fallback: T) throws -> T { try getPresent(key) ?? fallback }
     func getIfPresent<T: Decodable>(_ key: WireKey) throws -> T? { try decodeIfPresent(T.self, forKey: key) }
+    func getIfPresent<T: Decodable>(_ key: WireKey, default fallback: T) throws -> T { try getIfPresent(key) ?? fallback }
     func getPresent<T: Decodable>(_ key: WireKey) throws -> T? { contains(key) ? try decode(T.self, forKey: key) : nil }
+    func getVector3(_ key: WireKey, message: String) throws -> SIMD3<Double> {
+        let coords: [Double] = try get(key)
+        guard coords.count == 3 else { throw SketchError.invalid(message) }
+        return SIMD3(coords[0], coords[1], coords[2])
+    }
+}
+
+extension KeyedEncodingContainer {
+    mutating func encodeIfNotDefault<T: Encodable & Equatable>(_ value: T, default defaultValue: T, forKey key: Key) throws {
+        if value != defaultValue { try encode(value, forKey: key) }
+    }
+    mutating func encodeIfNonEmpty<T: Encodable & Collection>(_ value: T, forKey key: Key) throws {
+        if !value.isEmpty { try encode(value, forKey: key) }
+    }
+    mutating func encodeIfTrue(_ value: Bool, forKey key: Key) throws {
+        if value { try encode(true, forKey: key) }
+    }
 }
 
 extension StringProtocol {

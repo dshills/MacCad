@@ -1,6 +1,11 @@
 import MacCadCore
 import SwiftUI
 
+fileprivate extension ParameterKind {
+    var unitLabel: String { self == .length ? "mm" : self == .angle ? "°" : "" }
+    var unitSuffix: String { self == .length ? " mm" : self == .angle ? "°" : "" }
+}
+
 /// A read-only run of the same checks used to admit a proposed MCP edit.
 /// Keep nominal results distinct from a failure at a tolerance corner.
 @MainActor
@@ -95,10 +100,7 @@ struct DesignChecksSheet: View {
                     ForEach(rows.indices, id: \.self) { i in
                         let row = rows[i]
                         Button {
-                            comparison = nil
-                            page = 1
-                            selected = i
-                            sample = Self.initialSample(row)
+                            comparison = nil; page = 1; selected = i; sample = Self.initialSample(row)
                         } label: {
                             HStack(alignment: .top, spacing: 8) {
                                 mark(row["passed"] as? Bool == true)
@@ -168,18 +170,13 @@ struct DesignChecksSheet: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(samples.indices, id: \.self) { i in
-                                    Button {
-                                        page = 1
-                                        sample = i
-                                    } label: {
+                                    Button { page = 1; sample = i } label: {
                                         HStack(spacing: 6) {
                                             mark(Self.passed(samples[i]))
                                             Text(sampleTitle(i, in: row, reading: samples[i])).font(.callout.weight(.medium))
                                         }.padding(.vertical, 7).padding(.horizontal, 10)
-                                            .background(sample == i ? Color.accentColor.opacity(0.17) : .clear,
-                                                        in: RoundedRectangle(cornerRadius: 7))
-                                            .overlay(RoundedRectangle(cornerRadius: 7)
-                                                .strokeBorder(sample == i ? Color.accentColor : Color.secondary.opacity(0.28)))
+                                            .cardBox(radius: 7, fill: sample == i ? Color.accentColor.opacity(0.17) : .clear,
+                                                     stroke: sample == i ? Color.accentColor : Color.secondary.opacity(0.28))
                                     }.buttonStyle(.plain).id(i).accessibilityAddTraits(sample == i ? .isSelected : [])
                                 }
                             }
@@ -220,21 +217,18 @@ struct DesignChecksSheet: View {
         if let axes = row["axes"] as? [String], axes.count == 1,
            let value = (reading["values"] as? [Double])?.first,
            let parameter = try? document.part.package.manifest.parameterValues()[axes[0]] {
-            let unit = parameter.kind == .length ? " mm" : parameter.kind == .angle ? "°" : ""
-            return StudySheet.number(value) + unit
+            return StudySheet.number(value) + parameter.kind.unitSuffix
         }
         return "Limit \(index)"
     }
 
     private func inputs(_ row: Object, _ reading: Object) -> String {
-        let axes = row["axes"] as? [String] ?? []
-        let values = reading["values"] as? [Double]
+        let axes = row["axes"] as? [String] ?? [], values = reading["values"] as? [Double]
         let parameters = try? document.part.package.manifest.parameterValues()
         return axes.enumerated().map { index, name in
             let nominal = parameters?[name]
             let value = values?[index] ?? nominal?.studyValue
-            let unit = nominal?.kind == .length ? " mm" : nominal?.kind == .angle ? "°" : ""
-            return name + "   " + (value.map(StudySheet.number) ?? "—") + unit
+            return name + "   " + (value.map(StudySheet.number) ?? "—") + (nominal?.kind.unitSuffix ?? "")
         }.joined(separator: "    ·    ")
     }
 
@@ -269,27 +263,22 @@ struct DesignChecksSheet: View {
         }
         if let scan = reading["drive"] as? Object {
             if let issue = scan["problem"] as? String { return issue }
-            if let pair = scan["tightest"] as? Object, let mm = pair["distanceMM"] as? Double {
-                let prefix = scan["driveStatus"] as? String == "clear" ? "Travel clear. " : ""
-                return prefix + "Smallest sampled gap   \(StudySheet.number(mm)) mm"
+            if let mm = (scan["tightest"] as? Object)?["distanceMM"] as? Double {
+                return (scan["driveStatus"] as? String == "clear" ? "Travel clear. " : "") + "Smallest sampled gap   \(StudySheet.number(mm)) mm"
             }
         }
         if let scan = reading["travel"] as? Object, let status = scan["travelStatus"] as? String {
-            if let hit = scan["smallestSampledShortfall"] as? Object, let gap = hit["distanceMM"] as? Double {
+            if let gap = (scan["smallestSampledShortfall"] as? Object)?["distanceMM"] as? Double {
                 return "Clearance below minimum. Sampled gap   \(StudySheet.number(gap)) mm"
             }
             return "Travel   \(status)"
         }
-        if let fit = reading["fit"] as? Object, let slack = fit["slackMM"] as? Double {
-            return "Space remaining   \(StudySheet.number(slack)) mm"
-        }
+        if let slack = (reading["fit"] as? Object)?["slackMM"] as? Double { return "Space remaining   \(StudySheet.number(slack)) mm" }
         if let fixture = reading["fixture"] as? Object, let n = fixture["pinCount"] as? Int, let gap = fixture["minimumGapMM"] as? Double {
             return "\(n == 1 ? "1 pin fits. Land intact." : "\(n) pins fit. Lands intact.") Minimum gap \(StudySheet.number(gap)) mm."
         }
         if let stack = reading["stack"] as? Object {
-            if let gauge = stack["passage"] as? Object, let margin = gauge["radialMarginMM"] as? Double {
-                return "Radial margin   \(StudySheet.number(margin)) mm"
-            }
+            if let margin = (stack["passage"] as? Object)?["radialMarginMM"] as? Double { return "Radial margin   \(StudySheet.number(margin)) mm" }
             if let count = stack["layerCount"] as? Int { return "\(count) material spans" }
         }
         if let metrics = reading["metrics"] as? Object {
@@ -309,20 +298,15 @@ struct DesignChecksSheet: View {
     }
 
     private func run() async {
-        comparison = nil
-        busy = true
-        error = nil
-        evaluation = nil
+        comparison = nil; busy = true; error = nil; evaluation = nil
         do {
             let source = try await client.inspectionSource(.init(values: ["revision": document.part.package.manifest.revision]), in: document)
             let inputs: [Object] = saved ? try MacCadMCP.storedChecks(source.part.package.manifest)
                 : [["name": "No interference", "assembly": Object()]]
-            let checks = try DesignRequirements(.init(values: ["requirements": inputs]))
-            let results = try await checks.evaluate(source, geometry: document.geometry, requirePass: false, detail: .summary)
+            let results = try await DesignRequirements(.init(values: ["requirements": inputs]))
+                .evaluate(source, geometry: document.geometry, requirePass: false, detail: .summary)
             try source.validate()
-            rules = inputs
-            rows = results.rows
-            page = 1
+            rules = inputs; rows = results.rows; page = 1
             selected = rows.firstIndex { $0["passed"] as? Bool != true } ?? 0
             sample = Self.initialSample(rows[selected])
             evaluation = source.part.evaluationID
@@ -334,18 +318,16 @@ struct DesignChecksSheet: View {
     private func keepCheck() {
         do {
             guard !saved, current else { return }
-            let json = try JSONSerialization.data(withJSONObject: rules)
-            try document.saveDesignChecks(SavedDesignChecks(json: json, in: document.part.package.manifest))
+            try document.saveDesignChecks(SavedDesignChecks(json: try JSONSerialization.data(withJSONObject: rules),
+                                                            in: document.part.package.manifest))
             refresh += 1
         } catch { self.error = error.localizedDescription }
     }
 
     private func illustrate() async {
-        image = nil
-        imageIssue = nil
+        image = nil; imageIssue = nil
         guard current, rows.indices.contains(selected) else { return }
-        let row = rows[selected]
-        let samples = Self.samples(row)
+        let row = rows[selected], samples = Self.samples(row)
         guard samples.indices.contains(sample) else { return }
         let reading = samples[sample]
         guard reading["error"] == nil else { imageIssue = "This configuration could not be evaluated."; return }
@@ -356,8 +338,7 @@ struct DesignChecksSheet: View {
             }
             let source = try await client.variedInspection(.init(values: request), in: document)
             let result = try await illustration(reading, request: request, source: source)
-            try source.validate()
-            try Task.checkCancellation()
+            try source.validate(); try Task.checkCancellation()
             image = result
         } catch is CancellationError { return }
         catch { if !Task.isCancelled { imageIssue = error.localizedDescription } }
@@ -416,18 +397,10 @@ extension SceneDocument {
 struct LiveDesignChecks: View {
     @ObservedObject var document: SceneDocument
     @AppStorage("MacCad.liveDesignChecks") private var enabled = true
-    @State private var result: Result?
-    @State private var report: DesignDiagnostics?
-    @State private var reportID: UUID?
-    @State private var reportError: String?
-    @State private var showReview = false
+    @State private var result: Result?; @State private var report: DesignDiagnostics?
+    @State private var reportID: UUID?; @State private var reportError: String?; @State private var showReview = false
 
-    struct Result {
-        let evaluation: UUID
-        let title: String
-        let explanation: String
-        let passed: Bool
-    }
+    struct Result { let evaluation: UUID; let title, explanation: String; let passed: Bool }
 
     static func evaluate(_ document: SceneDocument, expected: UUID) async throws -> Result {
         let source = MacCadMCP.InspectionSource(part: document.part, details: [:]) {
@@ -486,11 +459,7 @@ struct LiveDesignChecks: View {
         }
         .font(.caption.weight(.medium)).padding(.horizontal, 12).padding(.vertical, 6)
         .task(id: target, priority: .utility) {
-            result = nil
-            showReview = false
-            report = nil
-            reportError = nil
-            reportID = nil
+            result = nil; showReview = false; report = nil; reportError = nil; reportID = nil
             guard let target else { return }
             do {
                 try await Task.sleep(for: .milliseconds(800))
@@ -498,8 +467,7 @@ struct LiveDesignChecks: View {
                     let screen = try await DesignDiagnostics.evaluate(document.part, previous: document.previousEvaluation)
                     try Task.checkCancellation()
                     guard document.part.evaluationID == target else { return }
-                    report = screen
-                    reportID = target
+                    report = screen; reportID = target
                 } catch is CancellationError { return }
                 catch { reportError = "Advisories unavailable" }
                 if saved { result = try await Self.evaluate(document, expected: target) }
@@ -598,17 +566,9 @@ struct RepairSuggestions: View {
     @ObservedObject var document: SceneDocument
     let close: () -> Void
     @Binding var comparison: NSImage?
-    @State private var driver = ""
-    @State private var step = 0.1
-    @State private var pending: DesignStudy?
-    struct Option: Identifiable {
-        let id: Int
-        let value: Double
-    }
-
-    @State private var result: (study: DesignStudy, options: [Option])?
-    @State private var rendering = false
-    @State private var issue: String?
+    @State private var driver = ""; @State private var step = 0.1; @State private var pending: DesignStudy?
+    struct Option: Identifiable { let id: Int; let value: Double }
+    @State private var result: (study: DesignStudy, options: [Option])?; @State private var rendering = false; @State private var issue: String?
 
     static func search(_ document: SceneDocument, driver: String, step: Double) throws -> DesignStudy {
         let input: MacCadMCP.Object = ["name":driver, "step":step, "increase":3, "decrease":3]
@@ -644,8 +604,8 @@ struct RepairSuggestions: View {
                     ForEach(dimensions,id:\.name) { item in Text(item.name).tag(item.name) }
                 }.labelsHidden().disabled(pending != nil)
                 HStack {
-                    Text(current.kind == .length ? "Step (mm)" : current.kind == .angle ? "Step (°)" : "Step")
-                    TextField("Step",value:$step,format:.number).textFieldStyle(.roundedBorder)
+                    Text(current.kind.unitLabel.isEmpty ? "Step" : "Step (\(current.kind.unitLabel))")
+                    TextField("Step", value: $step, format: .number).textFieldStyle(.roundedBorder)
                         .disabled(pending != nil)
                 }
                 if let pending {
@@ -653,34 +613,29 @@ struct RepairSuggestions: View {
                 } else if let result {
                     ForEach(result.options) { option in
                         Button("Preview \(option.value.formatted(.number.precision(.fractionLength(0...6))))") {
-                            do {
-                                try result.study.preview(option.id, in: document)
-                                close()
-                            } catch { issue = error.localizedDescription }
+                            do { try result.study.preview(option.id, in: document); close() }
+                            catch { issue = error.localizedDescription }
                         }
                     }
-                    Button(rendering ? "Rendering…" : "Compare with current") {
-                        rendering = true
-                        issue = nil
-                    }.disabled(rendering)
-                    .task(id: rendering) {
-                        guard rendering else { return }
-                        defer { rendering = false }
-                        do {
-                            let (_, data) = try await result.study.render(indices: result.options.map(\.id),
-                                includeBaseline: true, preset: .gallery, in: document)
-                            try Task.checkCancellation()
-                            guard self.result?.study === result.study else { return }
-                            comparison = NSImage(data: data)
-                        } catch is CancellationError {} catch { issue = error.localizedDescription }
-                    }
+                    Button(rendering ? "Rendering…" : "Compare with current") { rendering = true; issue = nil }
+                        .disabled(rendering)
+                        .task(id: rendering) {
+                            guard rendering else { return }
+                            defer { rendering = false }
+                            do {
+                                let (_, data) = try await result.study.render(indices: result.options.map(\.id),
+                                    includeBaseline: true, preset: .gallery, in: document)
+                                try Task.checkCancellation()
+                                guard self.result?.study === result.study else { return }
+                                comparison = NSImage(data: data)
+                            } catch is CancellationError {} catch { issue = error.localizedDescription }
+                        }
                 } else {
                     Button("Try up to ±3 steps") { run(current.name) }.disabled(step <= 0)
                 }
                 if let issue { Text(issue).font(.caption).foregroundStyle(.secondary) }
             }
-            .onChange(of:driver) { result = nil; issue = nil; comparison = nil }
-            .onChange(of:step) { result = nil; issue = nil; comparison = nil }
+            .onChange(of: "\(driver)/\(step)") { result = nil; issue = nil; comparison = nil }
             .onDisappear { pending?.cancel() }
         }
     }
@@ -698,11 +653,8 @@ struct RepairSuggestions: View {
                 let summary = study.receipt(in:document.part)
                 guard summary["state"] as? String != "canceled" else { return }
                 let choices = Self.options(summary)
-                if !choices.isEmpty {
-                    result = (study, choices)
-                } else {
-                    issue = summary["error"] as? String ?? "No passing change found in the tested range."
-                }
+                if !choices.isEmpty { result = (study, choices) }
+                else { issue = summary["error"] as? String ?? "No passing change found in the tested range." }
             }
         } catch { issue = error.localizedDescription }
     }
@@ -714,19 +666,11 @@ struct RepairSuggestions: View {
     @ObservedObject var document: SceneDocument
     let close: () -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var lower = 1.0
-    @State private var upper = 10.0
-    @State private var objective = DesignChecks.Metric.volumeMM3
-    @State private var direction = "minimize"
-    @State private var target = 0.0
-    @State private var trials = 64
-    @State private var requireSaved = true
-    @State private var running = false
-    @State private var progress = 0
-    @State private var study: DesignStudy?
-    @State private var message = ""
-    @State private var winner: Int?
+    @State private var name = ""; @State private var lower = 1.0; @State private var upper = 10.0
+    @State private var objective = DesignChecks.Metric.volumeMM3; @State private var direction = "minimize"
+    @State private var target = 0.0; @State private var trials = 64; @State private var requireSaved = true
+    @State private var running = false; @State private var progress = 0; @State private var study: DesignStudy?
+    @State private var message = ""; @State private var winner: Int?
 
     var body: some View {
         let manifest = document.part.package.manifest
@@ -735,9 +679,9 @@ struct RepairSuggestions: View {
             Label("Optimize a dimension",systemImage:"scope").font(.title2.bold())
             Text("Search visible geometry for the best measured result. Preview the winner before applying.").foregroundStyle(.secondary)
             Form {
-                Picker("Driver",selection:$name) {
-                    ForEach(drivers,id:\.name) { d in
-                        Text(d.name + (d.kind == .length ? " · mm" : d.kind == .angle ? " · °" : "")).tag(d.name)
+                Picker("Driver", selection: $name) {
+                    ForEach(drivers, id: \.name) { d in
+                        Text(d.name + (d.kind.unitLabel.isEmpty ? "" : " · \(d.kind.unitLabel)")).tag(d.name)
                     }
                 }
                 HStack {

@@ -245,8 +245,8 @@ final class RepeatArrangementCanvas: NSView {
     override func resetCursorRects() {
         guard let document else { return }
         for handle in RepeatArrangementHandle.allCases where document.canDragRepeatArrangement(handle) {
-            if let position = location(of: handle) {
-                addCursorRect(CGRect(x: position.x - 10, y: position.y - 10, width: 20, height: 20), cursor: .openHand)
+            if let p = location(of: handle) {
+                addCursorRect(CGRect(x: p.x - 10, y: p.y - 10, width: 20, height: 20), cursor: .openHand)
             }
         }
     }
@@ -255,34 +255,30 @@ final class RepeatArrangementCanvas: NSView {
         guard let diagram, let document, let command = document.command else { return }
         let cursor = convert(event.locationInWindow, from: nil)
         let handle = RepeatArrangementHandle.allCases.compactMap { handle -> (RepeatArrangementHandle, Double)? in
-            guard document.canDragRepeatArrangement(handle), let position = location(of: handle) else { return nil }
-            let distance = hypot(cursor.x - position.x, cursor.y - position.y)
-            return distance <= 12 ? (handle, distance) : nil
+            guard document.canDragRepeatArrangement(handle), let p = location(of: handle) else { return nil }
+            let d = hypot(cursor.x - p.x, cursor.y - p.y)
+            return d <= 12 ? (handle, d) : nil
         }.min { $0.1 < $1.1 }?.0
         guard let handle else { return }
-
         window?.makeFirstResponder(self)
         guard document.command == command, let token = document.beginRepeatArrangementDrag(handle) else { return }
         let projection = diagram.projection(in: bounds.size)
-        interaction = Interaction(token: token, diagram: diagram, drag: .init(handle: handle, down: cursor,
-                                                                                projection: projection, diagram: diagram))
+        interaction = Interaction(token: token, diagram: diagram,
+                                  drag: .init(handle: handle, down: cursor, projection: projection, diagram: diagram))
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard var gesture = interaction, document?.repeatArrangementDrag == gesture.token else { return }
         let cursor = convert(event.locationInWindow, from: nil)
         if gesture.edit != nil || hypot(cursor.x - gesture.drag.down.x, cursor.y - gesture.drag.down.y) >= 2 {
-            gesture.edit = gesture.drag.update(at: cursor)
-            interaction = gesture
-            needsDisplay = true
+            gesture.edit = gesture.drag.update(at: cursor); interaction = gesture; needsDisplay = true
         }
     }
 
     override func mouseUp(with event: NSEvent) {
         mouseDragged(with: event)
         guard let interaction else { return }
-        self.interaction = nil
-        needsDisplay = true
+        self.interaction = nil; needsDisplay = true
         document?.finishRepeatArrangementDrag(interaction.token, edit: interaction.edit)
     }
 
@@ -291,10 +287,7 @@ final class RepeatArrangementCanvas: NSView {
         super.keyDown(with: event)
     }
 
-    override func resignFirstResponder() -> Bool {
-        _ = discardDrag()
-        return super.resignFirstResponder()
-    }
+    override func resignFirstResponder() -> Bool { _ = discardDrag(); return super.resignFirstResponder() }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if window !== newWindow { _ = discardDrag() }
@@ -303,28 +296,22 @@ final class RepeatArrangementCanvas: NSView {
 
     private func discardDrag() -> Bool {
         guard let interaction else { return false }
-        self.interaction = nil
-        needsDisplay = true
+        self.interaction = nil; needsDisplay = true
         return document?.cancelRepeatArrangementDrag(interaction.token) == true
     }
 
     override func draw(_ dirtyRect: NSRect) {
         let paper = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
-        NSColor(style.paper).setFill()
-        paper.fill()
-        NSColor(style.secondary).withAlphaComponent(0.24).setStroke()
-        paper.stroke()
-        guard bounds.width >= 20, bounds.height >= 20, let diagram = interaction?.diagram ?? diagram else { return }
-
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSColor(style.paper).setFill(); paper.fill()
+        NSColor(style.secondary).withAlphaComponent(0.24).setStroke(); paper.stroke()
+        guard bounds.width >= 20, bounds.height >= 20, let diagram = interaction?.diagram ?? diagram,
+              let cg = NSGraphicsContext.current?.cgContext else { return }
+        cg.saveGState(); defer { cg.restoreGState() }
         paper.addClip()
         let projection = interaction?.drag.projection ?? diagram.projection(in: bounds.size)
         var values = diagram.values
         if let edit = interaction?.edit { values.place(edit) }
-
-        let axisColor = NSColor(style.secondary).withAlphaComponent(0.34)
-        let origin = projection.screen(.zero)
+        let axisColor = NSColor(style.secondary).withAlphaComponent(0.34), origin = projection.screen(.zero)
         if bounds.minY + 14..<bounds.maxY ~= origin.y {
             stroke([CGPoint(x: 0, y: origin.y), CGPoint(x: bounds.maxX, y: origin.y)], color: axisColor)
             label("X", at: CGPoint(x: bounds.maxX - 10, y: origin.y - 14), color: NSColor(style.secondary))
@@ -333,34 +320,24 @@ final class RepeatArrangementCanvas: NSView {
             stroke([CGPoint(x: origin.x, y: 0), CGPoint(x: origin.x, y: bounds.maxY)], color: axisColor)
             label("Y", at: CGPoint(x: origin.x + 4, y: 2), color: NSColor(style.secondary))
         }
-        if diagram.arrangement == .circular {
-            stroke(diagram.sweepGuide(values: values).map(projection.screen), color: axisColor, dashed: true)
-        } else {
-            let last = diagram.transform(at: diagram.count - 1, values: values)(diagram.anchor)
-            stroke([projection.screen(diagram.anchor), projection.screen(last)], color: axisColor, dashed: true)
-        }
-
+        let guide = diagram.arrangement == .circular ? diagram.sweepGuide(values: values).map(projection.screen)
+            : [projection.screen(diagram.anchor), projection.screen(diagram.transform(at: diagram.count - 1, values: values)(diagram.anchor))]
+        stroke(guide, color: axisColor, dashed: true)
         var labels: [CGRect] = []
         let sourceColor = NSColor(style.ink), copyColor = NSColor(style.linear)
         for index in 0..<diagram.count {
-            let placement = diagram.transform(at: index, values: values)
-            let color = index == 0 ? sourceColor : copyColor
-            for outline in diagram.outlines {
-                stroke(outline.map { projection.screen(placement($0)) }, color: color)
-            }
-            let anchor = projection.screen(placement(diagram.anchor))
-            let title = index == 0 ? "Source" : "\(index + 1)"
+            let placement = diagram.transform(at: index, values: values), color = index == 0 ? sourceColor : copyColor
+            for outline in diagram.outlines { stroke(outline.map { projection.screen(placement($0)) }, color: color) }
+            let anchor = projection.screen(placement(diagram.anchor)), title = index == 0 ? "Source" : "\(index + 1)"
             let position = CGPoint(x: anchor.x + 8, y: anchor.y + 6)
             let area = CGRect(x: position.x, y: position.y, width: CGFloat(title.count * 6 + 4), height: 12)
             if bounds.contains(area), !labels.contains(where: { $0.intersects(area) }) {
-                label(title, at: position, color: color)
-                labels.append(area)
+                label(title, at: position, color: color); labels.append(area)
             }
         }
         for handle in RepeatArrangementHandle.allCases where handle.isAvailable(in: diagram.arrangement) {
             let position = projection.screen(diagram.handlePosition(handle, values: values))
-            let active = interaction?.drag.handle == handle
-            let enabled = active || document?.canDragRepeatArrangement(handle) == true
+            let enabled = interaction?.drag.handle == handle || document?.canDragRepeatArrangement(handle) == true
             drawHandle(handle, at: position, enabled: enabled)
         }
     }
@@ -369,11 +346,8 @@ final class RepeatArrangementCanvas: NSView {
         let extent = CGRect(x: point.x - 5, y: point.y - 5, width: 10, height: 10)
         let color = NSColor(enabled ? style.count : style.secondary)
         let marker = handle == .center ? NSBezierPath(ovalIn: extent) : NSBezierPath(roundedRect: extent, xRadius: 2, yRadius: 2)
-        NSColor(style.paper).setFill()
-        marker.fill()
-        color.setStroke()
-        marker.lineWidth = 1.6
-        marker.stroke()
+        NSColor(style.paper).setFill(); marker.fill()
+        color.setStroke(); marker.lineWidth = 1.6; marker.stroke()
         if handle == .center {
             stroke([CGPoint(x: point.x - 2, y: point.y), CGPoint(x: point.x + 2, y: point.y)], color: color)
             stroke([CGPoint(x: point.x, y: point.y - 2), CGPoint(x: point.x, y: point.y + 2)], color: color)
@@ -382,13 +356,10 @@ final class RepeatArrangementCanvas: NSView {
 
     private func stroke(_ points: [CGPoint], color: NSColor, dashed: Bool = false) {
         guard let first = points.first else { return }
-        let path = NSBezierPath()
-        path.move(to: first)
+        let path = NSBezierPath(); path.move(to: first)
         for point in points.dropFirst() { path.line(to: point) }
         if dashed { path.setLineDash([3, 3], count: 2, phase: 0) }
-        color.setStroke()
-        path.lineWidth = 1.1
-        path.stroke()
+        color.setStroke(); path.lineWidth = 1.1; path.stroke()
     }
 
     private func label(_ title: String, at point: CGPoint, color: NSColor) {

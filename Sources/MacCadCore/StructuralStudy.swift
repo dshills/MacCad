@@ -10,9 +10,7 @@ public enum StructuralStudy {
     public struct Material: Sendable {
         public let youngMPa, poisson, yieldMPa: Double
         public init(youngMPa: Double, poisson: Double, yieldMPa: Double) {
-            self.youngMPa = youngMPa
-            self.poisson = poisson
-            self.yieldMPa = yieldMPa
+            self.youngMPa = youngMPa; self.poisson = poisson; self.yieldMPa = yieldMPa
         }
         public static let aluminum = Material(youngMPa: 69_000, poisson: 0.33, yieldMPa: 276)
         public static let steel = Material(youngMPa: 200_000, poisson: 0.30, yieldMPa: 250)
@@ -21,19 +19,13 @@ public enum StructuralStudy {
 
     public struct Result: Sendable {
         public let maxStressMPa, maxDisplacementMM, minSafetyFactor, volumeMM3, volumeError: Double
-        public let reactionN, forceN, pitch: Point
-        public let positions, displacements: [Point]
-        public let elements: [[Int]]
-        public let stressMPa: [Double]
-        public let fixed, loaded: [Int]
+        public let reactionN, forceN, pitch: Point; public let positions, displacements: [Point]
+        public let elements: [[Int]]; public let stressMPa: [Double]; public let fixed, loaded: [Int]
         public let yieldMPa: Double
         public var defaultScale: Double { min(1e6, pitch.max() / max(maxDisplacementMM, 1e-20)) }
     }
 
-    private struct Failure: LocalizedError {
-        let errorDescription: String?
-        init(_ s: String) { errorDescription = s }
-    }
+    private struct Failure: LocalizedError { let errorDescription: String?; init(_ s: String) { errorDescription = s } }
 
     private typealias Index = SIMD3<Int>
     private static let corners: [Index] = (0..<8).map { [$0 & 1, ($0 >> 1) & 1, $0 >> 2] }

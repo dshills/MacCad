@@ -17,20 +17,12 @@ public struct MotorDrive: Codable, Equatable, Sendable {
     public struct Track: Codable, Equatable, Sendable {
         public enum Curve: String, Codable, CaseIterable, Sendable { case linear, smooth }
         public struct Key: Codable, Equatable, Sendable {
-            public var fraction: Double
-            public var value: Double
-            public init(fraction: Double, value: Double) {
-                self.fraction = fraction
-                self.value = value
-            }
+            public var fraction, value: Double
+            public init(fraction: Double, value: Double) { self.fraction = fraction; self.value = value }
         }
-        public var keys: [Key]
-        public var cycles: Int
-        public var curve: Curve
+        public var keys: [Key]; public var cycles: Int; public var curve: Curve
         public init(keys: [Key], cycles: Int = 1, curve: Curve = .smooth) {
-            self.keys = keys
-            self.cycles = cycles
-            self.curve = curve
+            self.keys = keys; self.cycles = cycles; self.curve = curve
         }
 
         fileprivate func validate(linear: Bool) throws {
@@ -82,53 +74,34 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         }
     }
     public struct Stage: Codable, Equatable, Sendable {
-        public var body: CADID
-        public var kind: Kind
-        public var axis: Axis
+        public var body: CADID; public var kind: Kind; public var axis: Axis
         public var driver: CADID?
         /// Internal ring, fixed in reduction or clutched to the sun in direct drive.
-        public var fixedRing: CADID?
-        public var followers: [CADID]?
-        public var pivot: SIMD3<Double>?
+        public var fixedRing: CADID?; public var followers: [CADID]?; public var pivot: SIMD3<Double>?
         /// Optional pitch diameter for non-gear wheels. Native gear diameters come from the feature.
-        public var diameterMM: Double?
-        public var feedMM: Double?
+        public var diameterMM, feedMM: Double?
         /// Absolute spin turns about a moving pivot per carrier revolution.
-        public var spinTurns: Double?
-        public var track: Track?
-        public var contact: IndexContact?
+        public var spinTurns: Double?; public var track: Track?; public var contact: IndexContact?
         /// Travel of a spring-loaded carriage relative to its commanded anchor.
-        public var slider: Slider?
-        public var transmission: Transmission?
-        public var independentRPM: Double?
+        public var slider: Slider?; public var transmission: Transmission?; public var independentRPM: Double?
         public var crossTravel: Track?
         /// Circular cam on a previous rotation track acting on this flat slide.
-        public var eccentric: CADID?
-        public var reverse: Bool?
+        public var eccentric: CADID?; public var reverse: Bool?
         public init(body: CADID, kind: Kind, axis: Axis, driver: CADID? = nil, fixedRing: CADID? = nil, followers: [CADID]? = nil,
                     pivot: SIMD3<Double>? = nil, diameterMM: Double? = nil, feedMM: Double? = nil,
                     spinTurns: Double? = nil, reverse: Bool? = nil, track: Track? = nil, contact: IndexContact? = nil) {
             self.body = body; self.kind = kind; self.axis = axis; self.driver = driver; self.fixedRing = fixedRing; self.followers = followers
             self.pivot = pivot; self.diameterMM = diameterMM; self.feedMM = feedMM; self.reverse = reverse
-            self.spinTurns = spinTurns
-            self.track = track; self.contact = contact
+            self.spinTurns = spinTurns; self.track = track; self.contact = contact
         }
         public var members: [CADID] {
-            var result = [body] + (followers ?? [])
-            if kind == .lockedCarrier, let fixedRing { result.append(fixedRing) }
-            return result
+            [body] + (followers ?? []) + (kind == .lockedCarrier ? fixedRing.map { [$0] } ?? [] : [])
         }
     }
 
-    public var rpm: Double
-    public var turns: Double
-    public var stages: [Stage]
-    public var load: Load?
-    public var intent: Intent?
+    public var rpm, turns: Double; public var stages: [Stage]; public var load: Load?; public var intent: Intent?
     public var clock: Clock { Clock(rpm: rpm, turns: turns, load: load) }
-    public init(rpm: Double, turns: Double, stages: [Stage]) {
-        self.rpm = rpm; self.turns = turns; self.stages = stages
-    }
+    public init(rpm: Double, turns: Double, stages: [Stage]) { self.rpm = rpm; self.turns = turns; self.stages = stages }
 
     public func validate() throws {
         guard (0.1...3000).contains(abs(rpm)), (0.001...1000).contains(turns), (1...100).contains(stages.count) else {
@@ -217,19 +190,14 @@ public struct MotorDrive: Codable, Equatable, Sendable {
     }
     public struct Resolved: Sendable {
         public struct Step: Sendable {
-            public let stage: Stage
-            public let pivot: SIMD3<Double>
+            public let stage: Stage; public let pivot: SIMD3<Double>
             /// Revolutions (or millimeters for linear stages) per motor revolution.
-            public let ratio: Double
-            public let pitch: Double?
-            fileprivate let carrier: Int?
+            public let ratio: Double; public let pitch: Double?; fileprivate let carrier: Int?
             public internal(set) var indexer: IndexGeometry? = nil
             public internal(set) var response: Response? = nil
             public internal(set) var cam: Cam? = nil
         }
-        public let drive: MotorDrive
-        public let steps: [Step]
-        fileprivate let evaluationID: UUID
+        public let drive: MotorDrive; public let steps: [Step]; fileprivate let evaluationID: UUID
         public var duration: Double { drive.clock.duration }
         public internal(set) var envelopeMM: Double = 0
         /// Signed angle swept by the input shaft over the entire study.
@@ -883,22 +851,12 @@ extension MotorDrive.Resolved {
     /// A witness proves a violation even if the budget ran out before refinement.
     public struct Sweep: Sendable {
         public enum Status: String, Sendable { case clear, blocked, unresolved }
-        public struct Witness: Sendable {
-            public let first, second: CADID
-            public let fraction, distance, volume: Double
-        }
-        public let probes: Int
-        public let interval: ClosedRange<Double>?
-        public let witness: Witness?
-        public let diagnostic: String?
+        public struct Witness: Sendable { public let first, second: CADID; public let fraction, distance, volume: Double }
+        public let probes: Int; public let interval: ClosedRange<Double>?; public let witness: Witness?; public let diagnostic: String?
         public var status: Status { witness != nil ? .blocked : interval == nil ? .clear : .unresolved }
     }
 
-    private struct Candidate {
-        let i, j: Int
-        let orbit: EccentricRotation?
-        let left, right: Double
-    }
+    private struct Candidate { let i, j: Int; let orbit: EccentricRotation?; let left, right: Double }
 
     /// Certify a strictly positive running gap on every pair with relative motion.
     /// An internal mounting contact is allowed in a rigid group, but overlap is not.

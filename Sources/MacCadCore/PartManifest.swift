@@ -5,9 +5,8 @@ import simd
 
 public struct PayloadRecord: Codable, Equatable, Sendable {
     public enum Purpose: String, Codable, Sendable { case importedBRep, derivedBRep }
-    public let path: String
+    public let path, sha256: String
     public let lengthBytes: Int
-    public let sha256: String
     public let purpose: Purpose
     public let cacheKey: String?
 
@@ -16,10 +15,11 @@ public struct PayloadRecord: Codable, Equatable, Sendable {
         purpose = .importedBRep; cacheKey = nil
     }
 
+    private static let allowedKeys: Set<String> = ["path", "lengthBytes", "sha256", "purpose", "cacheKey"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["path", "lengthBytes", "sha256", "purpose", "cacheKey"])
-        path = try object.get("path"); lengthBytes = try object.get("lengthBytes")
-        sha256 = try object.get("sha256"); purpose = try object.get("purpose"); cacheKey = try object.getIfPresent("cacheKey")
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        path = try o.get("path"); lengthBytes = try o.get("lengthBytes")
+        sha256 = try o.get("sha256"); purpose = try o.get("purpose"); cacheKey = try o.getIfPresent("cacheKey")
         guard isWellFormed else { throw SketchError.invalid("Invalid geometry payload record.") }
     }
 
@@ -92,59 +92,43 @@ public struct ShopDrawingHoleCenter: Codable, Hashable, Sendable {
             }
         }
 
+        private static let seedKeys: Set<String> = ["kind"]
+        private static let rectKeys: Set<String> = ["kind", "row", "column"]
+        private static let circKeys: Set<String> = ["kind", "instance"]
+        private static let sketchKeys: Set<String> = ["kind", "entityId"]
+
         public init(from decoder: Decoder) throws {
-            let object = try decoder.container(keyedBy: WireKey.self)
-            switch try object.get("kind") as Kind {
-            case .seed:
-                try object.requireKeys(["kind"])
-                self = .seed
-            case .rectangular:
-                try object.requireKeys(["kind", "row", "column"])
-                self = .rectangular(row: try object.get("row"), column: try object.get("column"))
-            case .circular:
-                try object.requireKeys(["kind", "instance"])
-                self = .circular(instance: try object.get("instance"))
-            case .sketchCenter:
-                try object.requireKeys(["kind", "entityId"])
-                self = .sketchCenter(try object.get("entityId"))
+            let o = try decoder.container(keyedBy: WireKey.self)
+            switch try o.get("kind") as Kind {
+            case .seed: try o.requireKeys(Self.seedKeys); self = .seed
+            case .rectangular: try o.requireKeys(Self.rectKeys); self = .rectangular(row: try o.get("row"), column: try o.get("column"))
+            case .circular: try o.requireKeys(Self.circKeys); self = .circular(instance: try o.get("instance"))
+            case .sketchCenter: try o.requireKeys(Self.sketchKeys); self = .sketchCenter(try o.get("entityId"))
             }
             guard isValid else { throw SketchError.invalid("Invalid drawing hole center position.") }
         }
 
         public func encode(to encoder: Encoder) throws {
             guard isValid else { throw SketchError.invalid("Invalid drawing hole center position.") }
-            var object = encoder.container(keyedBy: WireKey.self)
+            var o = encoder.container(keyedBy: WireKey.self)
             switch self {
-            case .seed:
-                try object.encode(Kind.seed, forKey: "kind")
+            case .seed: try o.encode(Kind.seed, forKey: "kind")
             case .rectangular(let row, let column):
-                try object.encode(Kind.rectangular, forKey: "kind")
-                try object.encode(row, forKey: "row")
-                try object.encode(column, forKey: "column")
-            case .circular(let instance):
-                try object.encode(Kind.circular, forKey: "kind")
-                try object.encode(instance, forKey: "instance")
-            case .sketchCenter(let entity):
-                try object.encode(Kind.sketchCenter, forKey: "kind")
-                try object.encode(entity, forKey: "entityId")
+                try o.encode(Kind.rectangular, forKey: "kind"); try o.encode(row, forKey: "row"); try o.encode(column, forKey: "column")
+            case .circular(let instance): try o.encode(Kind.circular, forKey: "kind"); try o.encode(instance, forKey: "instance")
+            case .sketchCenter(let entity): try o.encode(Kind.sketchCenter, forKey: "kind"); try o.encode(entity, forKey: "entityId")
             }
         }
     }
 
     public struct Copy: Codable, Hashable, Sendable {
-        public let featureID: CADID
-        public let key: String
-
+        public let featureID: CADID, key: String
         private enum CodingKeys: String, CodingKey { case featureID = "featureId", key }
-
-        public init(featureID: CADID, key: String) {
-            self.featureID = featureID
-            self.key = key
-        }
-
+        public init(featureID: CADID, key: String) { self.featureID = featureID; self.key = key }
+        private static let allowedKeys: Set<String> = ["featureId", "key"]
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["featureId", "key"])
-            self.init(featureID: try object.get("featureId"), key: try object.get("key"))
+            let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+            self.init(featureID: try o.get("featureId"), key: try o.get("key"))
             guard key.isProvenanceKey else { throw SketchError.invalid("Invalid drawing hole copy key.") }
         }
     }
@@ -153,28 +137,21 @@ public struct ShopDrawingHoleCenter: Codable, Hashable, Sendable {
     public let position: Position
     /// Copy features in source-to-result order.
     public let copies: [Copy]
-
     private enum CodingKeys: String, CodingKey { case featureID = "featureId", position, copies }
-
     public init(featureID: CADID, position: Position, copies: [Copy] = []) {
-        self.featureID = featureID
-        self.position = position
-        self.copies = copies
+        self.featureID = featureID; self.position = position; self.copies = copies
     }
-
+    private static let allowedKeys: Set<String> = ["featureId", "position", "copies"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["featureId", "position", "copies"])
-        self.init(featureID: try object.get("featureId"), position: try object.get("position"),
-                  copies: try object.getPresent("copies") ?? [])
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        self.init(featureID: try o.get("featureId"), position: try o.get("position"), copies: try o.get("copies", default: []))
         try validate()
     }
-
     public func encode(to encoder: Encoder) throws {
         try validate()
-        var object = encoder.container(keyedBy: CodingKeys.self)
-        try object.encode(featureID, forKey: .featureID)
-        try object.encode(position, forKey: .position)
-        if !copies.isEmpty { try object.encode(copies, forKey: .copies) }
+        var o = encoder.container(keyedBy: CodingKeys.self)
+        try o.encode(featureID, forKey: .featureID); try o.encode(position, forKey: .position)
+        try o.encodeIfNonEmpty(copies, forKey: .copies)
     }
 
     fileprivate func validate() throws {
@@ -207,8 +184,7 @@ public struct ShopDrawingDimension: Codable, Equatable, Identifiable, Sendable {
 
     public init(id: CADID = CADID(), view: View, kind: Kind, first: ShopDrawingHoleCenter,
                 second: ShopDrawingHoleCenter? = nil, tolerance: ShopDrawingSettings.DimensionTolerance? = nil) throws {
-        try first.validate()
-        try second?.validate()
+        try first.validate(); try second?.validate()
         if kind.requiresSecondCenter {
             guard let second, second != first else {
                 throw SketchError.invalid("Choose two different hole centers for the spacing dimension.")
@@ -216,32 +192,21 @@ public struct ShopDrawingDimension: Codable, Equatable, Identifiable, Sendable {
         } else if second != nil {
             throw SketchError.invalid("Choose one hole center for the location dimension.")
         }
-        self.id = id
-        self.view = view
-        self.kind = kind
-        self.first = first
-        self.second = second
-        self.tolerance = tolerance
+        self.id = id; self.view = view; self.kind = kind; self.first = first; self.second = second; self.tolerance = tolerance
     }
 
+    private static let allowedKeys: Set<String> = ["id", "view", "kind", "first", "second", "tolerance"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["id", "view", "kind", "first", "second", "tolerance"])
-        try self.init(id: object.get("id"), view: object.get("view"), kind: object.get("kind"),
-                      first: object.get("first"), second: object.getPresent("second"),
-                      tolerance: object.getPresent("tolerance"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(id: o.get("id"), view: o.get("view"), kind: o.get("kind"),
+                      first: o.get("first"), second: o.getPresent("second"), tolerance: o.getPresent("tolerance"))
     }
 }
 
 public struct ShopDrawingPocketDimension: Codable, Equatable, Identifiable, Sendable {
     public enum Kind: String, Codable, CaseIterable, Sendable {
         case width, depth
-
-        public var title: String {
-            switch self {
-            case .width: "Pocket Width"
-            case .depth: "Pocket Depth"
-            }
-        }
+        public var title: String { self == .width ? "Pocket Width" : "Pocket Depth" }
     }
 
     public let id: CADID
@@ -252,47 +217,34 @@ public struct ShopDrawingPocketDimension: Codable, Equatable, Identifiable, Send
     public let edgeID: CADID?
     public let tolerance: ShopDrawingSettings.DimensionTolerance?
 
-    private enum CodingKeys: String, CodingKey {
-        case id, view, kind, tolerance
-        case cutID = "cutId"
-        case edgeID = "edgeId"
-    }
+    private enum CodingKeys: String, CodingKey { case id, view, kind, tolerance; case cutID = "cutId", edgeID = "edgeId" }
 
     public init(id: CADID = CADID(), view: ShopDrawingDimension.View, kind: Kind, cutID: CADID,
                 edgeID: CADID? = nil, tolerance: ShopDrawingSettings.DimensionTolerance? = nil) throws {
         guard (kind == .width) == (edgeID != nil) else {
-            let message = kind == .width ? "Choose a pocket floor edge for the width dimension."
-                : "Choose a pocket cut for the depth dimension."
-            throw SketchError.invalid(message)
+            throw SketchError.invalid(kind == .width ? "Choose a pocket floor edge for the width dimension."
+                                                     : "Choose a pocket cut for the depth dimension.")
         }
-        self.id = id
-        self.view = view
-        self.kind = kind
-        self.cutID = cutID
-        self.edgeID = edgeID
-        self.tolerance = tolerance
+        self.id = id; self.view = view; self.kind = kind; self.cutID = cutID; self.edgeID = edgeID; self.tolerance = tolerance
     }
 
+    private static let allowedKeys: Set<String> = ["id", "view", "kind", "cutId", "edgeId", "tolerance"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["id", "view", "kind", "cutId", "edgeId", "tolerance"])
-        try self.init(id: object.get("id"), view: object.get("view"), kind: object.get("kind"),
-                      cutID: object.get("cutId"), edgeID: object.getPresent("edgeId"), tolerance: object.getPresent("tolerance"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(id: o.get("id"), view: o.get("view"), kind: o.get("kind"),
+                      cutID: o.get("cutId"), edgeID: o.getPresent("edgeId"), tolerance: o.getPresent("tolerance"))
     }
 }
 
 /// Paper settings only. The drawing always measures the current assembled solids.
 public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
     public struct Revision: Codable, Equatable, Sendable {
-        public var code = ""
-        public var date = ""
-        public var author = ""
-        public var change = ""
+        public var code = "", date = "", author = "", change = ""
         public init() {}
     }
 
     public enum Dimension: String, CaseIterable, Codable, Sendable {
         case width, depth, height, positionX, positionY, detailWidth, detailHeight
-
         public var isOverall: Bool { self == .width || self == .depth || self == .height }
     }
 
@@ -305,21 +257,15 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
         public var stationMM: Double?
         public var detailBodyID: CADID?
         public var offsets: [String: Double]
-
         public var label: String { "\(id)–\(id)" }
         public var detailID: String {
-            guard let index = Self.ids.firstIndex(of: id) else { return "?" }
-            return String("BDFHJLNPRTVXZ".dropFirst(index).prefix(1))
+            Self.ids.firstIndex(of: id).map { String("BDFHJLNPRTVXZ".dropFirst($0).prefix(1)) } ?? "?"
         }
 
         public init(id: String, axis: ShopDrawingSettings.SectionAxis, fraction: Double = 0.5, stationMM: Double? = nil,
                     detailBodyID: CADID? = nil, offsets: [String: Double] = [:]) {
-            self.id = id
-            self.axis = axis
-            self.fraction = fraction
-            self.stationMM = stationMM
-            self.detailBodyID = detailBodyID
-            self.offsets = offsets
+            self.id = id; self.axis = axis; self.fraction = fraction
+            self.stationMM = stationMM; self.detailBodyID = detailBodyID; self.offsets = offsets
         }
 
         public init(from decoder: Decoder) throws {
@@ -333,11 +279,7 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
         }
     }
 
-    public var title = ""
-    public var organization = ""
-    public var number = ""
-    public var drawnBy = ""
-    public var checkedBy = ""
+    public var title = "", organization = "", number = "", drawnBy = "", checkedBy = ""
     public var revisions: [Revision] = []
     public var axis: ShopDrawingSettings.SectionAxis = .y
     public var fraction: Double = 0.5
@@ -345,14 +287,9 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
     public var detailBodyID: CADID?
     /// Signed offsets from the default dimension lane, in paper mm.
     public var offsets: [String: Double] = [:]
-    public struct Auxiliary: Codable, Equatable, Sendable {
-        public let bodyID: CADID
-        public let face: String
-
-        public init(bodyID: CADID, face: String) {
-            self.bodyID = bodyID
-            self.face = face
-        }
+    public struct Auxiliary: Codable, Hashable, Sendable {
+        public let bodyID: CADID, face: String
+        public init(bodyID: CADID, face: String) { self.bodyID = bodyID; self.face = face }
     }
     public var auxiliary: Auxiliary?
 
@@ -416,22 +353,8 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
 public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public enum SectionAxis: String, Codable, CaseIterable, Sendable {
         case x, y, z
-
-        public var planeLabel: String {
-            switch self {
-            case .x: "YZ"
-            case .y: "XZ"
-            case .z: "XY"
-            }
-        }
-
-        public var index: Int {
-            switch self {
-            case .x: 0
-            case .y: 1
-            case .z: 2
-            }
-        }
+        public var planeLabel: String { switch self { case .x: "YZ"; case .y: "XZ"; case .z: "XY" } }
+        public var index: Int { switch self { case .x: 0; case .y: 1; case .z: 2 } }
     }
 
     public enum SectionPosition: Equatable, Sendable {
@@ -444,106 +367,74 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
 
         public func coordinateValue(using parameters: [String: ParameterValue]) throws -> Double? {
             switch self {
-            case .fraction: return nil
-            case .coordinate(let coordinate): return coordinate
-            case .coordinateFormula(let formula): return try formula.evaluate(as: .length, resolve: parameters.resolve)
+            case .fraction: nil
+            case .coordinate(let coordinate): coordinate
+            case .coordinateFormula(let formula): try formula.evaluate(as: .length, resolve: parameters.resolve)
             }
         }
     }
 
     public enum PaperSize: String, Codable, CaseIterable, Sendable {
-        case a3 = "A3"
-        case a4 = "A4"
-        case letter = "Letter"
-        case tabloid = "Tabloid"
+        case a3 = "A3", a4 = "A4", letter = "Letter", tabloid = "Tabloid"
     }
 
     public enum PrintScale: String, Codable, CaseIterable, Sendable {
-        case automatic
-        case doubleSize = "2:1"
-        case actualSize = "1:1"
-        case halfSize = "1:2"
-        case oneFifth = "1:5"
-        case oneTenth = "1:10"
-
+        case automatic, doubleSize = "2:1", actualSize = "1:1", halfSize = "1:2", oneFifth = "1:5", oneTenth = "1:10"
         public var title: String { self == .automatic ? "Automatic" : rawValue }
-
         public var ratio: Double? {
             switch self {
-            case .automatic: nil
-            case .doubleSize: 2
-            case .actualSize: 1
-            case .halfSize: 0.5
-            case .oneFifth: 0.2
-            case .oneTenth: 0.1
+            case .automatic: nil; case .doubleSize: 2; case .actualSize: 1
+            case .halfSize: 0.5; case .oneFifth: 0.2; case .oneTenth: 0.1
             }
         }
     }
 
     public struct DetailView: Codable, Equatable, Sendable {
-        public enum Magnification: Int, Codable, CaseIterable, Sendable {
-            case two = 2, three = 3, four = 4
-        }
-
+        public enum Magnification: Int, Codable, CaseIterable, Sendable { case two = 2, three = 3, four = 4 }
         public let view: ShopDrawingDimension.View
         /// Fractions of the current projected body bounds, measured from the left and bottom.
-        public let centerX: Double
-        public let centerY: Double
+        public let centerX, centerY: Double
         public let magnification: Magnification
 
-        public init(view: ShopDrawingDimension.View, centerX: Double, centerY: Double,
-                    magnification: Magnification) throws {
+        public init(view: ShopDrawingDimension.View, centerX: Double, centerY: Double, magnification: Magnification) throws {
             guard (0...1).contains(centerX), (0...1).contains(centerY) else {
                 throw SketchError.invalid("Set the detail center between 0% and 100% along each view axis.")
             }
-            self.view = view
-            self.centerX = centerX == 0 ? 0 : centerX
-            self.centerY = centerY == 0 ? 0 : centerY
+            self.view = view; self.centerX = centerX == 0 ? 0 : centerX; self.centerY = centerY == 0 ? 0 : centerY
             self.magnification = magnification
         }
 
+        private static let allowedKeys: Set<String> = ["view", "centerX", "centerY", "magnification"]
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["view", "centerX", "centerY", "magnification"])
-            try self.init(view: object.get("view"), centerX: object.get("centerX"), centerY: object.get("centerY"),
-                          magnification: object.get("magnification"))
+            let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+            try self.init(view: o.get("view"), centerX: o.get("centerX"), centerY: o.get("centerY"), magnification: o.get("magnification"))
         }
     }
 
     public struct TitleBlock: Codable, Equatable, Sendable {
-        public let partNumber: String
-        public let drawingRevision: String
-        public let material: String
-
-        public init() {
-            partNumber = ""; drawingRevision = ""; material = ""
-        }
-
+        public let partNumber, drawingRevision, material: String
+        public init() { partNumber = ""; drawingRevision = ""; material = "" }
         public init(partNumber: String, drawingRevision: String, material: String) throws {
             self.partNumber = try Self.field(partNumber, named: "Part Number", limit: 48)
             self.drawingRevision = try Self.field(drawingRevision, named: "Drawing Revision", limit: 24)
             self.material = try Self.field(material, named: "Material", limit: 96)
         }
-
         public var isEmpty: Bool { partNumber.isEmpty && drawingRevision.isEmpty && material.isEmpty }
-
+        private static let allowedKeys: Set<String> = ["partNumber", "drawingRevision", "material"]
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["partNumber", "drawingRevision", "material"])
-            try self.init(partNumber: object.getPresent("partNumber") ?? "",
-                          drawingRevision: object.getPresent("drawingRevision") ?? "",
-                          material: object.getPresent("material") ?? "")
+            let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+            try self.init(partNumber: o.get("partNumber", default: ""), drawingRevision: o.get("drawingRevision", default: ""),
+                          material: o.get("material", default: ""))
         }
-
         public func encode(to encoder: Encoder) throws {
-            var object = encoder.container(keyedBy: WireKey.self)
-            if !partNumber.isEmpty { try object.encode(partNumber, forKey: "partNumber") }
-            if !drawingRevision.isEmpty { try object.encode(drawingRevision, forKey: "drawingRevision") }
-            if !material.isEmpty { try object.encode(material, forKey: "material") }
+            var o = encoder.container(keyedBy: WireKey.self)
+            try o.encodeIfNonEmpty(partNumber, forKey: "partNumber")
+            try o.encodeIfNonEmpty(drawingRevision, forKey: "drawingRevision")
+            try o.encodeIfNonEmpty(material, forKey: "material")
         }
-
         private static func field(_ text: String, named name: String, limit: Int) throws -> String {
-            let invalid = CharacterSet.controlCharacters.union(.newlines)
             let normalized = text.trimmingCharacters(in: .whitespaces)
-            guard text.rangeOfCharacter(from: invalid) == nil, normalized.unicodeScalars.count <= limit else {
+            guard text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil, normalized.unicodeScalars.count <= limit else {
                 throw SketchError.invalid("\(name) must be a single line of at most \(limit) characters.")
             }
             return normalized
@@ -552,21 +443,18 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
 
     public struct DimensionTolerance: Codable, Equatable, Sendable {
         /// Positive deviation magnitudes in millimeters. Lower is subtracted from the nominal size.
-        public let upper: Double
-        public let lower: Double
-
+        public let upper, lower: Double
         public init(upper: Double, lower: Double) throws {
             let range = 0...ModelLimits.signedOffset.upperBound
             guard range.contains(upper), range.contains(lower) else {
                 throw SketchError.invalid("Enter tolerance magnitudes from 0 to 100,000 mm.")
             }
-            self.upper = upper == 0 ? 0 : upper
-            self.lower = lower == 0 ? 0 : lower
+            self.upper = upper == 0 ? 0 : upper; self.lower = lower == 0 ? 0 : lower
         }
-
+        private static let allowedKeys: Set<String> = ["upper", "lower"]
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["upper", "lower"])
-            try self.init(upper: object.get("upper"), lower: object.get("lower"))
+            let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+            try self.init(upper: o.get("upper"), lower: o.get("lower"))
         }
     }
 
@@ -577,11 +465,9 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
             case circularity, circularRunout
         }
 
-        public let datum: String?
+        public let datum, relativeTo: String?
         public let control: Control?
-        public let toleranceMM: Double?
-        public let relativeTo: String?
-        public let raMicrometers: Double?
+        public let toleranceMM, raMicrometers: Double?
 
         public init(datum: String? = nil, control: Control? = nil, toleranceMM: Double? = nil,
                     relativeTo: String? = nil, raMicrometers: Double? = nil) throws {
@@ -605,18 +491,16 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
             guard (control == .circularRunout) == (relativeTo != nil), relativeTo == nil || relativeTo != datum else {
                 throw SketchError.invalid("Only circular runout uses a reference datum. Select a different rim as that datum.")
             }
-            self.datum = datum
-            self.control = control
-            self.toleranceMM = toleranceMM
-            self.relativeTo = relativeTo
-            self.raMicrometers = raMicrometers
+            self.datum = datum; self.control = control; self.toleranceMM = toleranceMM
+            self.relativeTo = relativeTo; self.raMicrometers = raMicrometers
         }
 
+        private static let allowedKeys: Set<String> = ["datum", "control", "toleranceMM", "relativeTo", "raMicrometers"]
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["datum", "control", "toleranceMM", "relativeTo", "raMicrometers"])
-            try self.init(datum: object.getPresent("datum"), control: object.getPresent("control"),
-                          toleranceMM: object.getPresent("toleranceMM"), relativeTo: object.getPresent("relativeTo"),
-                          raMicrometers: object.getPresent("raMicrometers"))
+            let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+            try self.init(datum: o.getPresent("datum"), control: o.getPresent("control"),
+                          toleranceMM: o.getPresent("toleranceMM"), relativeTo: o.getPresent("relativeTo"),
+                          raMicrometers: o.getPresent("raMicrometers"))
         }
 
         public static func validate(_ values: [String: Self]) throws {
@@ -634,50 +518,32 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     }
 
     public struct OverallTolerances: Codable, Equatable, Sendable {
-        public var x: DimensionTolerance?
-        public var y: DimensionTolerance?
-        public var z: DimensionTolerance?
-
+        public var x, y, z: DimensionTolerance?
         public init(x: DimensionTolerance? = nil, y: DimensionTolerance? = nil, z: DimensionTolerance? = nil) {
             self.x = x; self.y = y; self.z = z
         }
-
         public var isEmpty: Bool { x == nil && y == nil && z == nil }
-
         public subscript(axis: SectionAxis) -> DimensionTolerance? {
-            get {
-                switch axis { case .x: x; case .y: y; case .z: z }
-            }
-            set {
-                switch axis { case .x: x = newValue; case .y: y = newValue; case .z: z = newValue }
-            }
+            get { switch axis { case .x: x; case .y: y; case .z: z } }
+            set { switch axis { case .x: x = newValue; case .y: y = newValue; case .z: z = newValue } }
         }
-
+        private static let allowedKeys: Set<String> = ["x", "y", "z"]
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["x", "y", "z"])
-            try self.init(x: object.getPresent("x"), y: object.getPresent("y"), z: object.getPresent("z"))
+            let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+            try self.init(x: o.getPresent("x"), y: o.getPresent("y"), z: o.getPresent("z"))
         }
     }
 
-    public static let sectionRange = 0.01...0.99
-    public static let sectionCoordinateRange = ModelLimits.signedOffset
-    public static let maximumCount = 16
-    public static let maximumDimensionCount = 8
-    public static let maximumPocketDimensionCount = 8
+    public static let sectionRange = 0.01...0.99, sectionCoordinateRange = ModelLimits.signedOffset
+    public static let maximumCount = 16, maximumDimensionCount = 8, maximumPocketDimensionCount = 8
 
     public let bodyID: CADID
     public fileprivate(set) var sectionPosition: SectionPosition
     public let sectionAxis: SectionAxis
-    public let sectionReversed: Bool
-    public let centerMarks: Bool
-    public let boltCircles: Bool
-    public let holeDimensionGuides: Bool
-    public let hiddenEdges: Bool
-    public let isometricView: Bool
+    public let sectionReversed, centerMarks, boltCircles, holeDimensionGuides, hiddenEdges, isometricView, shaftDimensions: Bool
     public let turningAxis: SectionAxis?
     /// Deviations keyed by a persistent circular edge reference, independent of station order.
     public let turningTolerances: [String: DimensionTolerance]
-    public let shaftDimensions: Bool
     public let rimCallouts: [String: RimCallout]
     public let detailView: DetailView?
     public let paperSize: PaperSize
@@ -747,101 +613,77 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         guard pocketDimensionIDs.count == pocketDimensions.count, holeDimensionIDs.isDisjoint(with: pocketDimensionIDs) else {
             throw SketchError.invalid("A drawing cannot repeat a pocket dimension identity.")
         }
-        self.bodyID = bodyID
-        self.sectionPosition = sectionPosition
-        self.sectionAxis = sectionAxis
-        self.sectionReversed = sectionReversed
-        self.centerMarks = centerMarks
-        self.boltCircles = boltCircles
-        self.holeDimensionGuides = holeDimensionGuides
-        self.hiddenEdges = hiddenEdges
-        self.isometricView = isometricView
         guard turningTolerances.count <= 64, turningTolerances.keys.allSatisfy({ $0.isProvenanceKey }) else {
             throw SketchError.invalid("A drawing can tolerance up to 64 turned diameters with valid edge references.")
         }
         try RimCallout.validate(rimCallouts)
-        self.rimCallouts = rimCallouts
-        self.shaftDimensions = shaftDimensions
-        self.turningAxis = turningAxis
-        self.turningTolerances = turningTolerances
-        self.detailView = detailView
-        self.paperSize = paperSize
-        self.printScale = printScale
-        self.dimensions = dimensions
-        self.pocketDimensions = pocketDimensions
-        self.titleBlock = titleBlock
-        self.overallTolerances = overallTolerances
+        self.bodyID = bodyID; self.sectionPosition = sectionPosition; self.sectionAxis = sectionAxis
+        self.sectionReversed = sectionReversed; self.centerMarks = centerMarks; self.boltCircles = boltCircles
+        self.holeDimensionGuides = holeDimensionGuides; self.hiddenEdges = hiddenEdges; self.isometricView = isometricView
+        self.rimCallouts = rimCallouts; self.shaftDimensions = shaftDimensions; self.turningAxis = turningAxis
+        self.turningTolerances = turningTolerances; self.detailView = detailView; self.paperSize = paperSize
+        self.printScale = printScale; self.dimensions = dimensions; self.pocketDimensions = pocketDimensions
+        self.titleBlock = titleBlock; self.overallTolerances = overallTolerances
     }
 
+    private static let allowedKeys: Set<String> = [
+        "bodyId", "sectionFraction", "sectionCoordinate", "sectionFormula", "sectionAxis", "sectionReversed",
+        "centerMarks", "boltCircles", "holeDimensionGuides", "hiddenEdges", "isometricView", "turningAxis",
+        "turningTolerances", "shaftDimensions", "rimCallouts", "paperSize", "printScale", "dimensions",
+        "titleBlock", "overallTolerances", "detailView", "pocketDimensions"
+    ]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionCoordinate", "sectionFormula",
-                                                          "sectionAxis", "sectionReversed", "centerMarks", "boltCircles",
-                                                          "holeDimensionGuides", "hiddenEdges", "isometricView", "turningAxis",
-                                                          "turningTolerances", "shaftDimensions", "rimCallouts", "paperSize",
-                                                          "printScale", "dimensions", "titleBlock", "overallTolerances",
-                                                          "detailView", "pocketDimensions"])
-        let fraction: Double? = try object.getPresent("sectionFraction")
-        let coordinate: Double? = try object.getPresent("sectionCoordinate")
-        let formula: ParameterFormula? = try object.getPresent("sectionFormula")
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        let fraction: Double? = try o.getPresent("sectionFraction")
+        let coordinate: Double? = try o.getPresent("sectionCoordinate")
+        let formula: ParameterFormula? = try o.getPresent("sectionFormula")
         let sectionPosition: SectionPosition
         switch (fraction, coordinate, formula) {
-        case (.some(let value), nil, nil): sectionPosition = .fraction(value)
-        case (nil, .some(let value), nil): sectionPosition = .coordinate(value)
-        case (nil, nil, .some(let value)): sectionPosition = .coordinateFormula(value)
+        case (.some(let v), nil, nil): sectionPosition = .fraction(v)
+        case (nil, .some(let v), nil): sectionPosition = .coordinate(v)
+        case (nil, nil, .some(let v)): sectionPosition = .coordinateFormula(v)
         default: throw SketchError.invalid("The drawing layout must store exactly one section position.")
         }
-        try self.init(bodyID: object.get("bodyId"), sectionPosition: sectionPosition,
-                      sectionAxis: object.getPresent("sectionAxis") ?? .z,
-                      sectionReversed: object.getPresent("sectionReversed") ?? false,
-                      centerMarks: object.getPresent("centerMarks") ?? false,
-                      boltCircles: object.getPresent("boltCircles") ?? false,
-                      holeDimensionGuides: object.getPresent("holeDimensionGuides") ?? false,
-                      hiddenEdges: object.getPresent("hiddenEdges") ?? false,
-                      isometricView: object.getPresent("isometricView") ?? false,
-                      turningAxis: object.getPresent("turningAxis"),
-                      turningTolerances: object.getPresent("turningTolerances") ?? [:],
-                      shaftDimensions: object.getPresent("shaftDimensions") ?? false,
-                      rimCallouts: object.getPresent("rimCallouts") ?? [:],
-                      paperSize: object.getPresent("paperSize") ?? .a3,
-                      printScale: object.getPresent("printScale") ?? .automatic,
-                      dimensions: object.getPresent("dimensions") ?? [],
-                      titleBlock: object.getPresent("titleBlock") ?? .init(),
-                      overallTolerances: object.getPresent("overallTolerances") ?? .init(), detailView: object.getPresent("detailView"),
-                      pocketDimensions: object.getPresent("pocketDimensions") ?? [])
+        try self.init(bodyID: o.get("bodyId"), sectionPosition: sectionPosition,
+                      sectionAxis: o.get("sectionAxis", default: .z), sectionReversed: o.get("sectionReversed", default: false),
+                      centerMarks: o.get("centerMarks", default: false), boltCircles: o.get("boltCircles", default: false),
+                      holeDimensionGuides: o.get("holeDimensionGuides", default: false), hiddenEdges: o.get("hiddenEdges", default: false),
+                      isometricView: o.get("isometricView", default: false), turningAxis: o.getPresent("turningAxis"),
+                      turningTolerances: o.get("turningTolerances", default: [:]), shaftDimensions: o.get("shaftDimensions", default: false),
+                      rimCallouts: o.get("rimCallouts", default: [:]), paperSize: o.get("paperSize", default: .a3),
+                      printScale: o.get("printScale", default: .automatic), dimensions: o.get("dimensions", default: []),
+                      titleBlock: o.get("titleBlock", default: .init()), overallTolerances: o.get("overallTolerances", default: .init()),
+                      detailView: o.getPresent("detailView"), pocketDimensions: o.get("pocketDimensions", default: []))
     }
 
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: CodingKeys.self)
-        try object.encode(bodyID, forKey: .bodyID)
+        var o = encoder.container(keyedBy: CodingKeys.self)
+        try o.encode(bodyID, forKey: .bodyID)
         switch sectionPosition {
-        case .fraction(let value): try object.encode(value, forKey: .sectionFraction)
-        case .coordinate(let value): try object.encode(value, forKey: .sectionCoordinate)
-        case .coordinateFormula(let formula): try object.encode(formula, forKey: .sectionFormula)
+        case .fraction(let value): try o.encode(value, forKey: .sectionFraction)
+        case .coordinate(let value): try o.encode(value, forKey: .sectionCoordinate)
+        case .coordinateFormula(let formula): try o.encode(formula, forKey: .sectionFormula)
         }
-        if sectionAxis != .z { try object.encode(sectionAxis, forKey: .sectionAxis) }
-        if sectionReversed { try object.encode(sectionReversed, forKey: .sectionReversed) }
-        if centerMarks { try object.encode(true, forKey: .centerMarks) }
-        if boltCircles { try object.encode(true, forKey: .boltCircles) }
-        if holeDimensionGuides { try object.encode(true, forKey: .holeDimensionGuides) }
-        if hiddenEdges { try object.encode(true, forKey: .hiddenEdges) }
-        if isometricView { try object.encode(true, forKey: .isometricView) }
-        if shaftDimensions { try object.encode(true, forKey: .shaftDimensions) }
-        if !rimCallouts.isEmpty { try object.encode(rimCallouts, forKey: .rimCallouts) }
-        try object.encodeIfPresent(turningAxis, forKey: .turningAxis)
-        if !turningTolerances.isEmpty { try object.encode(turningTolerances, forKey: .turningTolerances) }
-        if paperSize != .a3 { try object.encode(paperSize, forKey: .paperSize) }
-        if printScale != .automatic { try object.encode(printScale, forKey: .printScale) }
-        if !dimensions.isEmpty { try object.encode(dimensions, forKey: .dimensions) }
-        if !pocketDimensions.isEmpty { try object.encode(pocketDimensions, forKey: .pocketDimensions) }
-        if !titleBlock.isEmpty { try object.encode(titleBlock, forKey: .titleBlock) }
-        if !overallTolerances.isEmpty { try object.encode(overallTolerances, forKey: .overallTolerances) }
-        if let detailView { try object.encode(detailView, forKey: .detailView) }
+        try o.encodeIfNotDefault(sectionAxis, default: .z, forKey: .sectionAxis)
+        try o.encodeIfTrue(sectionReversed, forKey: .sectionReversed); try o.encodeIfTrue(centerMarks, forKey: .centerMarks)
+        try o.encodeIfTrue(boltCircles, forKey: .boltCircles); try o.encodeIfTrue(holeDimensionGuides, forKey: .holeDimensionGuides)
+        try o.encodeIfTrue(hiddenEdges, forKey: .hiddenEdges); try o.encodeIfTrue(isometricView, forKey: .isometricView)
+        try o.encodeIfTrue(shaftDimensions, forKey: .shaftDimensions)
+        try o.encodeIfNonEmpty(rimCallouts, forKey: .rimCallouts); try o.encodeIfPresent(turningAxis, forKey: .turningAxis)
+        try o.encodeIfNonEmpty(turningTolerances, forKey: .turningTolerances)
+        try o.encodeIfNotDefault(paperSize, default: .a3, forKey: .paperSize)
+        try o.encodeIfNotDefault(printScale, default: .automatic, forKey: .printScale)
+        try o.encodeIfNonEmpty(dimensions, forKey: .dimensions); try o.encodeIfNonEmpty(pocketDimensions, forKey: .pocketDimensions)
+        if !titleBlock.isEmpty { try o.encode(titleBlock, forKey: .titleBlock) }
+        if !overallTolerances.isEmpty { try o.encode(overallTolerances, forKey: .overallTolerances) }
+        try o.encodeIfPresent(detailView, forKey: .detailView)
     }
 }
 
 /// Named, display-only displacements of bodies in a part document.
-public struct ExplodedViewLayout: Codable, Equatable, Sendable {
-    public struct Group: Identifiable, Codable, Equatable, Sendable {
+public struct ExplodedViewLayout: Codable, Hashable, Sendable {
+    public struct Group: Identifiable, Codable, Hashable, Sendable {
         public static let maximumNameLength = 64
         public static let distanceRange = 0.0...100_000.0
 
@@ -869,11 +711,8 @@ public struct ExplodedViewLayout: Codable, Equatable, Sendable {
             guard Self.distanceRange.contains(distance) else {
                 throw SketchError.invalid("Enter an exploded distance from 0 to 100,000 mm.")
             }
-            self.id = id
-            self.name = trimmed
-            self.bodyIDs = bodyIDs
-            self.direction = direction
-            self.distance = distance == 0 ? 0 : distance
+            self.id = id; self.name = trimmed; self.bodyIDs = bodyIDs
+            self.direction = direction; self.distance = distance == 0 ? 0 : distance
         }
 
         public var offset: SIMD3<Double> {
@@ -889,23 +728,17 @@ public struct ExplodedViewLayout: Codable, Equatable, Sendable {
             case bodyIDs = "bodyIds"
         }
 
+        private static let allowedKeys: Set<String> = ["id", "name", "bodyIds", "direction", "distance"]
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["id", "name", "bodyIds", "direction", "distance"])
-            let direction: [Double] = try object.get("direction")
-            guard direction.count == 3 else {
-                throw SketchError.invalid("An exploded direction requires three coordinates.")
-            }
-            try self.init(id: object.get("id"), name: object.get("name"), bodyIDs: object.get("bodyIds"),
-                          direction: SIMD3(direction[0], direction[1], direction[2]), distance: object.get("distance"))
+            let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+            let dir = try o.getVector3("direction", message: "An exploded direction requires three coordinates.")
+            try self.init(id: o.get("id"), name: o.get("name"), bodyIDs: o.get("bodyIds"), direction: dir, distance: o.get("distance"))
         }
 
         public func encode(to encoder: Encoder) throws {
-            var object = encoder.container(keyedBy: CodingKeys.self)
-            try object.encode(id, forKey: .id)
-            try object.encode(name, forKey: .name)
-            try object.encode(bodyIDs, forKey: .bodyIDs)
-            try object.encode([direction.x, direction.y, direction.z], forKey: .direction)
-            try object.encode(distance, forKey: .distance)
+            var o = encoder.container(keyedBy: CodingKeys.self)
+            try o.encode(id, forKey: .id); try o.encode(name, forKey: .name); try o.encode(bodyIDs, forKey: .bodyIDs)
+            try o.encode([direction.x, direction.y, direction.z], forKey: .direction); try o.encode(distance, forKey: .distance)
         }
     }
 
@@ -918,9 +751,7 @@ public struct ExplodedViewLayout: Codable, Equatable, Sendable {
               groups.reduce(0, { $0 + $1.bodyIDs.count }) <= Self.maximumBodyCount else {
             throw SketchError.invalid("An exploded view supports up to \(Self.maximumGroups) groups and \(Self.maximumBodyCount) assigned bodies.")
         }
-        guard Set(groups.map(\.id)).count == groups.count else {
-            throw SketchError.invalid("Explosion group identities must be distinct.")
-        }
+        guard Set(groups.map(\.id)).count == groups.count else { throw SketchError.invalid("Explosion group identities must be distinct.") }
         var assigned: Set<CADID> = []
         for group in groups {
             guard group.bodyIDs.allSatisfy({ assigned.insert($0).inserted }) else {
@@ -937,28 +768,24 @@ public struct ExplodedViewLayout: Codable, Equatable, Sendable {
         })
     }
 
+    private static let allowedKeys: Set<String> = ["groups"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["groups"])
-        try self.init(groups: object.get("groups"))
+        try self.init(groups: decoder.wireContainer(requiring: Self.allowedKeys).get("groups"))
     }
 }
 
 public struct ComponentPlacement: Codable, Equatable, Sendable {
     public static let translationRange = ModelLimits.signedOffset
     public static let rotationRange = ModelLimits.signedFullTurn
-
-    public let translation: SIMD3<Double>
-    public let rotation: SIMD3<Double>
-
+    public let translation: SIMD3<Double>, rotation: SIMD3<Double>
     public init(translation: SIMD3<Double> = .zero, rotation: SIMD3<Double> = .zero) {
         self.translation = translation; self.rotation = rotation
     }
-
     public static let identity = Self()
-
+    private static let allowedKeys: Set<String> = ["translation", "rotation"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["translation", "rotation"])
-        self.init(translation: try object.get("translation"), rotation: try object.get("rotation"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        self.init(translation: try o.get("translation"), rotation: try o.get("rotation"))
         try validate()
     }
 
@@ -990,10 +817,10 @@ public struct PartComponent: Identifiable, Codable, Equatable, Sendable {
         self.id = id; self.name = name; self.placement = placement
     }
 
+    private static let allowedKeys: Set<String> = ["id", "name", "placement"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["id", "name", "placement"])
-        id = try object.get("id"); name = try object.get("name")
-        placement = try object.getPresent("placement")
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        id = try o.get("id"); name = try o.get("name"); placement = try o.getPresent("placement")
     }
 
     static func nameKey(_ name: String) -> String {
@@ -1189,48 +1016,43 @@ public struct PartManifest: Codable, Equatable, Sendable {
         features.insert(features.remove(at: bounds.currentIndex), at: index)
     }
 
+    private static let allowedKeys: Set<String> = [
+        "schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
+        "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
+        "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "dimensionLinks",
+        "explodedView", "mechanism", "suspension", "compoundMotion", "flexibleComponents",
+        "assemblyJoints", "screwDrives", "parameterIdentities", "lockedParameterIds",
+        "configurations", "configurationRules", "savedCameraViews", "components"
+    ]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
-                                                           "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
-                                                           "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "dimensionLinks", "explodedView", "mechanism", "suspension", "compoundMotion", "flexibleComponents", "assemblyJoints", "screwDrives",
-                                                           "parameterIdentities", "lockedParameterIds", "configurations", "configurationRules", "savedCameraViews",
-                                                           "components"])
-        guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
-        documentId = try object.get("documentId"); revision = try object.get("revision")
-        displayLengthUnit = try object.get("displayLengthUnit"); features = try object.get("features")
-        parameters = try object.getIfPresent("parameters"); bodies = try object.get("bodies")
-        let identities: [String: CADID]? = try object.getPresent("parameterIdentities")
-        savedParameterIdentities = identities?.isEmpty == false ? identities : nil
-        let locked: [CADID]? = try object.getPresent("lockedParameterIds")
-        savedLockedParameterIDs = locked?.isEmpty == false ? locked?.sorted() : nil
-        let variants: [ModelConfiguration]? = try object.getPresent("configurations")
-        savedConfigurations = variants?.isEmpty == false ? variants : nil
-        let rules: [ConfigurationRule]? = try object.getPresent("configurationRules")
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        func nonEmpty<C: Decodable & Collection>(_ key: WireKey) throws -> C? {
+            let value: C? = try o.getPresent(key); return value?.isEmpty == false ? value : nil
+        }
+        guard try o.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
+        documentId = try o.get("documentId"); revision = try o.get("revision")
+        displayLengthUnit = try o.get("displayLengthUnit"); features = try o.get("features")
+        parameters = try o.getIfPresent("parameters"); bodies = try o.get("bodies")
+        savedParameterIdentities = try nonEmpty("parameterIdentities")
+        let locked: [CADID]? = try nonEmpty("lockedParameterIds")
+        savedLockedParameterIDs = locked?.sorted()
+        savedConfigurations = try nonEmpty("configurations")
+        let rules: [ConfigurationRule]? = try o.getPresent("configurationRules")
         try Self.checkRuleList(rules ?? [])
         savedConfigurationRules = rules?.isEmpty == false ? rules : nil
-        let components: [PartComponent]? = try object.getPresent("components")
-        savedComponents = components?.isEmpty == false ? components : nil
-        sketchVisibility = try object.get("sketchVisibility"); payloads = try object.get("payloads")
-        writtenWithOCCT = try object.get("writtenWithOCCT")
-        assemblyDrawing = try object.getPresent("assemblyDrawing")
-        try assemblyDrawing?.validate()
-        let drawings: [ShopDrawingSettings]? = try object.getPresent("shopDrawings")
-        drawingLayouts = drawings?.isEmpty == false ? drawings : nil
-        let views: [SavedCameraView]? = try object.getPresent("savedCameraViews")
-        cameraViews = views?.isEmpty == false ? views : nil
-        let layout: ExplodedViewLayout? = try object.getPresent("explodedView")
-        motorDrive = try object.getPresent("motorDrive")
-        designRequirements = try object.getPresent("designRequirements")
-        savedDimensionLinks = try object.getPresent("dimensionLinks")
-        explodedView = layout
-        mechanism = try object.getPresent("mechanism")
-        suspension = try object.getPresent("suspension")
-        compoundMotion = try object.getPresent("compoundMotion")
-        flexibleComponents = try object.getPresent("flexibleComponents")
-        let joints: [AssemblyJoint]? = try object.getPresent("assemblyJoints")
-        let drives: [ScrewDrive]? = try object.getPresent("screwDrives")
+        savedComponents = try nonEmpty("components")
+        sketchVisibility = try o.get("sketchVisibility"); payloads = try o.get("payloads")
+        writtenWithOCCT = try o.get("writtenWithOCCT")
+        assemblyDrawing = try o.getPresent("assemblyDrawing"); try assemblyDrawing?.validate()
+        drawingLayouts = try nonEmpty("shopDrawings"); cameraViews = try nonEmpty("savedCameraViews")
+        motorDrive = try o.getPresent("motorDrive"); designRequirements = try o.getPresent("designRequirements")
+        savedDimensionLinks = try o.getPresent("dimensionLinks")
+        explodedView = try o.getPresent("explodedView")
+        mechanism = try o.getPresent("mechanism"); suspension = try o.getPresent("suspension")
+        compoundMotion = try o.getPresent("compoundMotion"); flexibleComponents = try o.getPresent("flexibleComponents")
         savedAssemblyJoints = nil; savedScrewDrives = nil
-        try setAssemblyConfiguration(.init(joints: joints ?? [], drives: drives ?? []))
+        try setAssemblyConfiguration(.init(joints: try o.get("assemblyJoints", default: []), drives: try o.get("screwDrives", default: [])))
         try validate()
     }
 
@@ -1732,41 +1554,26 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 try validateSketchProjections(projections, sketch: sketch, expressions: feature.expressions)
             case .extrude(let parameters):
                 try parameters.validate()
-                if parameters.multipleTargets {
-                    try validateScopedProfile(feature)
-                } else {
-                    try validateProfile(feature, mode: parameters.mode, support: parameters.extent == .toFace ? .endFace : nil)
-                }
+                try validateProfileFeature(feature, multiple: parameters.multipleTargets, mode: parameters.mode,
+                                           support: parameters.extent == .toFace ? .endFace : nil)
                 try validatePatternCenter(parameters.pattern, for: feature)
             case .revolve(let parameters):
                 try parameters.validate()
-                if parameters.multipleTargets {
-                    try validateScopedProfile(feature)
-                } else {
-                    try validateProfile(feature, mode: parameters.mode, support: parameters.axis == .referenceEdge ? .axisEdge : nil)
-                }
+                try validateProfileFeature(feature, multiple: parameters.multipleTargets, mode: parameters.mode,
+                                           support: parameters.axis == .referenceEdge ? .axisEdge : nil)
                 try validatePatternCenter(parameters.pattern, for: feature)
             case .loft, .hollowLoft, .loftOnBody:
                 if let thickness = feature.parameters.loftWallThickness { try Feature.validateLoftWallThickness(thickness) }
                 let inputs = try feature.validatedLoftInputs()
                 // A removed sketch remains a repairable reference in the history.
-                for id in inputs.profiles {
-                    try requireSketch(id, "A loft section must reference a sketch.", field: .profile)
-                }
+                for id in inputs.profiles { try requireSketch(id, "A loft section must reference a sketch.", field: .profile) }
                 if let id = inputs.rail { try requireSketch(id, "The guide rail must reference a sketch.", field: .path) }
-                let created = feature.outputs.filter { $0.disposition == .create }
-                if let output = created.first,
-                   created != [FeatureOutput(output.bodyId, .create, feature.loftOutputKey)] { throw invalidRoles() }
-                let updated = feature.outputs.filter { $0.disposition == .update }
-                guard inputs.target.map({ validUpdate(updated, $0) }) ?? updated.isEmpty else { throw invalidRoles() }
+                try validateSingleCreateOrUpdate(feature.outputs, key: feature.loftOutputKey, target: inputs.target)
             case .sweep(let parameters):
                 let inputs = try feature.validatedSweepInputs(for: parameters.mode)
                 try requireSketch(inputs.section, "Sweep requires two sketch inputs.", field: .profile)
                 try requireSketch(inputs.path, "Sweep requires two sketch inputs.", field: .path)
-                let created = feature.outputs.filter { $0.disposition == .create }
-                if let output = created.first, created != [FeatureOutput(output.bodyId, .create, feature.sweepOutputKey)] { throw invalidRoles() }
-                let updated = feature.outputs.filter { $0.disposition == .update }
-                guard inputs.target.map({ validUpdate(updated, $0) }) ?? updated.isEmpty else { throw invalidRoles() }
+                try validateSingleCreateOrUpdate(feature.outputs, key: feature.sweepOutputKey, target: inputs.target)
             case .hole(let parameters):
                 let inputs = try feature.validatedHoleInputs(parameters)
                 guard feature.outputs.isEmpty || feature.outputs == inputs.targets.map({ .updating($0.bodyId) }) else { throw invalidRoles() }
@@ -1921,16 +1728,15 @@ public struct PartManifest: Codable, Equatable, Sendable {
         }
         for id in parameterIDs { try define(id) }
         for configuration in configurations { try define(configuration.id) }
+        func requireIdentityKind(_ ids: some Sequence<CADID>, in allowed: Set<CADID>, _ message: String) throws {
+            guard Set(ids).intersection(identities).isSubset(of: allowed) else { throw SketchError.invalid(message) }
+        }
         // Retired parameters may remain in inactive variants for repair.
-        let configuredIDs = Set(configurations.flatMap { $0.overrides.flatMap(\.referencedParameterIDs) })
-            .union(configurationRules.flatMap { [$0.left, $0.right] })
-        guard configuredIDs.intersection(identities).isSubset(of: parameterIDs) else {
-            throw SketchError.invalid("A configuration references an identity that is not a parameter.")
-        }
-        let boundIDs = Set(authoredParameterFormulas.flatMap { $0.parameterBindings.map { Array($0.values) } ?? [] })
-        guard boundIDs.intersection(identities).isSubset(of: parameterIDs) else {
-            throw SketchError.invalid("A formula references an identity that is not a parameter.")
-        }
+        try requireIdentityKind(configurations.flatMap { $0.overrides.flatMap(\.referencedParameterIDs) }
+                                    + configurationRules.flatMap { [$0.left, $0.right] },
+                                in: parameterIDs, "A configuration references an identity that is not a parameter.")
+        try requireIdentityKind(authoredParameterFormulas.flatMap { $0.parameterBindings.map { Array($0.values) } ?? [] },
+                                in: parameterIDs, "A formula references an identity that is not a parameter.")
         let jointBodyIDs = Set(assemblyJoints.flatMap { [$0.parent.bodyID, $0.child.bodyID] }
                                + screwDrives.flatMap { [$0.shaft.bodyID, $0.nut.bodyID] })
         try suspension?.validate()
@@ -1938,38 +1744,27 @@ public struct PartManifest: Codable, Equatable, Sendable {
         if let flexibleComponents { try FlexibleComponent.validate(flexibleComponents, bodies: bodyIds) }
         if let mechanism {
             try mechanism.validate()
-            guard mechanism.members.isSubset(of:bodyIds) else {
+            guard mechanism.members.isSubset(of: bodyIds) else {
                 throw SketchError.invalid("Remove the affected bodies from the mechanism before deleting them.")
             }
-            guard mechanism.members.isDisjoint(with:jointBodyIDs) else {
+            guard mechanism.members.isDisjoint(with: jointBodyIDs) else {
                 throw SketchError.invalid("A mechanism group cannot also be placed by a joint or screw drive.")
             }
         }
-        guard jointBodyIDs.intersection(identities).isSubset(of: bodyIds) else {
-            throw SketchError.invalid("An assembly joint references an identity that is not a body.")
-        }
+        try requireIdentityKind(jointBodyIDs, in: bodyIds, "An assembly joint references an identity that is not a body.")
         for drive in screwDrives {
-            let endpoints = [drive.shaft, drive.nut]
-            guard endpoints.allSatisfy({ !identities.contains($0.featureID) || indexById[$0.featureID] != nil }) else {
+            guard [drive.shaft, drive.nut].allSatisfy({ !identities.contains($0.featureID) || indexById[$0.featureID] != nil }) else {
                 throw SketchError.invalid("A screw drive must reference modeled hardware features.")
             }
         }
         // A removed body may leave a drawing in place for Undo. It cannot resolve to any other kind of identity.
-        guard drawingBodyIDs.intersection(identities).isSubset(of: bodyIds) else {
-            throw SketchError.invalid("A shop drawing references an identity that is not a body.")
-        }
+        try requireIdentityKind(drawingBodyIDs, in: bodyIds, "A shop drawing references an identity that is not a body.")
         // An unavailable member stays in the layout for repair or Undo.
         if let motorDrive {
             try motorDrive.validate()
-            let motorIDs = Set(motorDrive.stages.flatMap(\.members))
-            guard motorIDs.intersection(identities).isSubset(of: bodyIds) else {
-                throw SketchError.invalid("A motor stage references an identity that is not a body.")
-            }
+            try requireIdentityKind(motorDrive.stages.flatMap(\.members), in: bodyIds, "A motor stage references an identity that is not a body.")
         }
-        let explodedBodyIDs = Set(explodedView?.groups.flatMap(\.bodyIDs) ?? [])
-        guard explodedBodyIDs.intersection(identities).isSubset(of: bodyIds) else {
-            throw SketchError.invalid("An exploded group references an identity that is not a body.")
-        }
+        try requireIdentityKind(explodedView?.groups.flatMap(\.bodyIDs) ?? [], in: bodyIds, "An exploded group references an identity that is not a body.")
     }
 
     private static func validDerivedOutput(_ output: FeatureOutput, prefix: String, suffix: String = "") -> Bool {
@@ -2032,6 +1827,16 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     private enum ProfileSupport { case endFace, axisEdge }
+
+    private func validateProfileFeature(_ feature: Feature, multiple: Bool, mode: ExtrudeParameters.Mode, support: ProfileSupport?) throws {
+        if multiple { try validateScopedProfile(feature) } else { try validateProfile(feature, mode: mode, support: support) }
+    }
+
+    private func validateSingleCreateOrUpdate(_ outputs: [FeatureOutput], key: String, target: BodyVersion?) throws {
+        let created = outputs.filter { $0.disposition == .create }, updated = outputs.filter { $0.disposition == .update }
+        if let output = created.first, created != [FeatureOutput(output.bodyId, .create, key)] { throw invalidRoles() }
+        guard target.map({ validUpdate(updated, $0) }) ?? updated.isEmpty else { throw invalidRoles() }
+    }
 
     private func validateScopedProfile(_ feature: Feature) throws {
         let targets = try feature.validatedScopedProfileInputs()

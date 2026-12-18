@@ -85,7 +85,7 @@ struct SolidViewportWorkspace: View {
     }
 
     @ObservedObject var document: SceneDocument
-    @ObservedObject var viewportCamera: ViewportCamera
+    let viewportCamera: ViewportCamera
     @Binding var split: Double?
     @Binding var section: ViewportSection?
     let style: WorkspaceStyle
@@ -107,7 +107,7 @@ struct SolidViewportWorkspace: View {
     @State private var blueprintResults: [BlueprintRequest: BlueprintResult] = [:]
     @State private var blueprintPins: [BlueprintPin] = []
     @State private var showBlueprintDimensions = false
-    @State private var viewportDetail = ViewportDetailCache()
+    @State private var activeRefinements: [UUID: DisplayMesh] = [:]
     @State private var patternStations: (guide: PathPatternGuide, points: [SIMD3<Double>])?
     @State private var componentHandleSelection: ComponentViewportHandle?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -140,6 +140,13 @@ struct SolidViewportWorkspace: View {
         let partActions = !focusMode && !exploded && !studio && !inspectingSketchGeometry && prompt == nil ? document.selectedCanvasPartTarget : nil
         let dimensionDraft = document.inlineSolidDimensionDraft
         let drivingDimensions = comparison == nil && activeSection == nil && !inspectingSketchGeometry ? document.inlineSolidDimensions : []
+        let modelDetail = document.adaptiveDetail && comparesGeometry && !document.editing && document.measurementMode == nil
+        let refinementEnabled = (comparison != nil || modelDetail) && activeSection == nil && !document.showsSketchCanvas
+        let refinements = refinementEnabled ? activeRefinements : [:]
+        let displayed = refinements.isEmpty ? bodies : bodies.map { $0.usingDisplayMesh(in: refinements) }
+        let labels = annotations.compactMap { annotation in
+            blueprintResults[annotation.request]?.anchors.flatMap { blueprintLabel(annotation.feature, anchors: $0, bodies: displayed) }
+        }
         GeometryReader { geometry in
             let availableTrailWidth = geometry.size.width - 24
             let showHistory = historyOverride ?? (geometry.size.width >= 800)
@@ -152,16 +159,6 @@ struct SolidViewportWorkspace: View {
             let bottomControlsHeight = max(collapsedTrail ? max(trailHeight, partActionsHeight) : stackedHeight,
                                            prompt == nil ? 0 : pickPromptFrame.height)
             let sectionPanelSpace = max(0, geometry.size.height - controlsTopInset - toolStripHeight - bottomControlsHeight - 28)
-            let density = blueprintDensity(in: geometry.size)
-            let modelDetail = document.adaptiveDetail && comparesGeometry && !document.editing && document.measurementMode == nil
-            let detail = ViewportDetailCache.request(for: bodies, enabled: (comparison != nil || modelDetail) && activeSection == nil && !document.showsSketchCanvas,
-                                                     canRefine: !document.editing && !document.isWorking, pixelsPerMillimeter: density)
-            // Keep a cached mesh through small zoom changes around the first request threshold.
-            let refinements = detail.active && density >= 10 ? viewportDetail.meshes : [:]
-            let displayed = refinements.isEmpty ? bodies : bodies.map { $0.usingDisplayMesh(in: refinements) }
-            let labels = annotations.compactMap { annotation in
-                blueprintResults[annotation.request]?.anchors.flatMap { blueprintLabel(annotation.feature, anchors: $0, bodies: displayed) }
-            }
             ZStack(alignment: .topTrailing) {
                 MetalViewport(document: document, viewportCamera: viewportCamera, blueprintSplit: comparison, section: activeSection,
                               sectionGeometry: result?.geometry, focusedSectionBody: focusedSlice?.body, refinements: refinements,
@@ -171,16 +168,20 @@ struct SolidViewportWorkspace: View {
                               selectComponentHandle: { componentHandleSelection = $0 })
                 SolidOperationDropOverlay(indicator: document.solidOperationDropIndicator)
                 if let edit = document.selectedFaceEdit, !drivingDimensions.isEmpty {
-                    DirectDimensionLabel(document: document, edit: edit, camera: viewportCamera.value, size: geometry.size, style: style)
+                    CameraObserver(camera: viewportCamera) { camera in
+                        DirectDimensionLabel(document: document, edit: edit, camera: camera, size: geometry.size, style: style)
+                    }
                 }
                 if showRims, let selected, case .hole(let callout)? = blueprintResults[selected.request]?.anchors {
                     holeSelectionOverlay(callout)
                 }
                 if !exploded, !studio, let reading = document.viewportReading, let span = reading.span {
-                    MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
-                                           camera: viewportCamera.value, split: split, section: activeSection, style: style,
-                                           marksCenters: document.measuresCircleCenters,
-                                           tint: reading.mode == .wallThickness ? style.linear : nil)
+                    CameraObserver(camera: viewportCamera) { camera in
+                        MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
+                                               camera: camera, split: split, section: activeSection, style: style,
+                                               marksCenters: document.measuresCircleCenters,
+                                               tint: reading.mode == .wallThickness ? style.linear : nil)
+                    }
                 }
                 if !studio, let activeSection, document.marksSectionCentroid || document.marksSectionAxes,
                    let point = result?.geometry?.centroid(focusing: document.sectionFocus) {
@@ -193,27 +194,18 @@ struct SolidViewportWorkspace: View {
                     pointGuide(at: pivot.point, title: pivot.title, section: activeSection)
                 }
                 if !exploded, !studio, comparison == nil, activeSection == nil,
-                   let handles = document.solidViewport?.rotationHandles(camera: viewportCamera.value, size: geometry.size) {
-                    let focused = componentHandleSelection.flatMap { $0.rotating ? $0.axis : nil }
-                    let active = componentHandles ? document.componentRotationAxis : document.directBodyRotationActiveAxis
-                    BodyRotationHandleOverlay(handles: handles,
-                                              activeAxis: active.flatMap(BodyPlacementHandles.Axis.init(rawValue:)) ?? (componentHandles ? focused : nil),
-                                              activeAngle: componentHandles ? document.componentRotationAngle : document.directBodyRotationAngle)
-                }
-                if !exploded, !studio, comparison == nil, activeSection == nil,
-                   let handles = document.solidViewport?.placementHandles(camera: viewportCamera.value, size: geometry.size) {
-                    let focused = componentHandleSelection.flatMap { $0.rotating ? nil : $0.axis }
-                    let active = componentHandles ? document.componentTranslationAxis : document.directBodyPlacementActiveAxis
-                    BodyPlacementHandleOverlay(handles: handles,
-                                               activeAxis: active.flatMap(BodyPlacementHandles.Axis.init(rawValue:)) ?? (componentHandles ? focused : nil))
-                }
-                if !inspectingSketchGeometry, !exploded, !studio, comparison == nil, activeSection == nil,
-                   let handles = document.solidViewport?.extrusionDepthHandles(camera: viewportCamera.value, size: geometry.size) {
-                    ExtrusionDepthHandleOverlay(handles: handles, activeField: document.activeExtrusionDepthField, unit: document.unit)
+                   document.componentPlacementHandleGuide != nil || document.directBodyPlacementGuide != nil
+                    || (!inspectingSketchGeometry && !document.extrusionDepthGuides.isEmpty) {
+                    CameraObserver(camera: viewportCamera) { camera in
+                        handleOverlays(camera: camera, size: geometry.size, componentHandles: componentHandles,
+                                       inspectingSketchGeometry: inspectingSketchGeometry)
+                    }
                 }
                 if !exploded, !studio, !document.editing, let pitchCircle = document.viewportPitchCircle {
-                    PitchCircleOverlay(measurement: pitchCircle, unit: document.unit, camera: viewportCamera.value,
-                                       split: split, section: activeSection, style: style)
+                    CameraObserver(camera: viewportCamera) { camera in
+                        PitchCircleOverlay(measurement: pitchCircle, unit: document.unit, camera: camera,
+                                           split: split, section: activeSection, style: style)
+                    }
                 }
                 if !exploded, !studio, let guide = document.viewportBodyPatternGuide { bodyPatternGuide(guide, section: activeSection) }
                 if !exploded, !studio, let guide = document.viewportPathPatternGuide { pathPatternGuide(guide, section: activeSection) }
@@ -230,17 +222,22 @@ struct SolidViewportWorkspace: View {
                 }
                 if let split = comparison {
                     if showBlueprintDimensions, let dimensions {
-                        BlueprintDimensionsOverlay(dimensions: dimensions, scope: dimensionScope(dimensionBodies),
-                                                   camera: viewportCamera.value, split: split, unit: document.unit, style: style,
-                                                   topClearance: dimensionTopClearance,
-                                                   reportFrame: { dimensionFrames[$0] = $1 })
+                        CameraObserver(camera: viewportCamera) { camera in
+                            BlueprintDimensionsOverlay(dimensions: dimensions, scope: dimensionScope(dimensionBodies),
+                                                       camera: camera, split: split, unit: document.unit, style: style,
+                                                       topClearance: dimensionTopClearance,
+                                                       reportFrame: { dimensionFrames[$0] = $1 })
+                        }
                     }
                     if !labels.isEmpty {
                         let obstructions = [sectionControlsFrame, showsTrail ? featureTrailFrame : .zero,
                                             prompt == nil ? .zero : pickPromptFrame, partActions == nil ? .zero : partActionsFrame]
                             + (showBlueprintDimensions && dimensions != nil
                                ? BlueprintDimensionsOverlay.Annotation.allCases.compactMap { dimensionFrames[$0] } : [])
-                        BlueprintCallouts(camera: viewportCamera.value, split: split, style: style, labels: labels,
+                        BlueprintCallouts(viewportCamera: viewportCamera, split: split, style: style, labels: labels,
+                                          labelSignature: BlueprintCalloutSignature(requests: blueprintRequests,
+                                                                                    meshes: displayed.map(\.scene.mesh.id),
+                                                                                    unit: document.unit),
                                           obstructions: obstructions)
                     }
                     divider(width: geometry.size.width, height: geometry.size.height, fraction: split)
@@ -261,7 +258,7 @@ struct SolidViewportWorkspace: View {
                                         blueprintPinControls(current: currentPin)
                                     }
                                 }
-                                .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                                .viewportCard()
                                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toolStripHeight = $0 }
                             }
                             if let activeSection, !dockSection {
@@ -275,11 +272,20 @@ struct SolidViewportWorkspace: View {
                                 .fixedSize(horizontal: true, vertical: false)
                             }
                         }
-                        ViewOrientationControl(camera: viewportCamera.value, style: style) { document.orient($0, animated: !reduceMotion) }
+                        CameraObserver(camera: viewportCamera) { camera in
+                            ViewOrientationControl(camera: camera, style: style) { document.orient($0, animated: !reduceMotion) }
+                        }
                     }
                     .padding(.trailing, 12).padding(.top, controlsTopInset)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { sectionControlsFrame = $0 }
+                    .solidViewportFrame { sectionControlsFrame = $0 }
                     .padding(.leading, 12)
+                }
+            }
+            .background {
+                if refinementEnabled {
+                    ViewportDetailRefiner(viewportCamera: viewportCamera, geometry: document.geometry, bodies: bodies,
+                                          enabled: refinementEnabled, canRefine: !document.editing && !document.isWorking,
+                                          size: geometry.size, activeRefinements: $activeRefinements)
                 }
             }
             .overlay {
@@ -290,8 +296,12 @@ struct SolidViewportWorkspace: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                if let playback = document.jointPlayback {
-                    JointPlaybackOverlay(document: document, camera: viewportCamera, playback: playback)
+                if document.jointPlayback != nil {
+                    CameraObserver(camera: viewportCamera) { _ in
+                        if let playback = document.jointPlayback {
+                            JointPlaybackOverlay(document: document, camera: viewportCamera, playback: playback)
+                        }
+                    }
                 } else if let drive = document.playbackDrive {
                     PlaybackControls(document: document, camera: viewportCamera, drive: drive)
                 } else if !inspectingSketchGeometry, !studio, document.showsBodyIsolation || document.canRestoreCanvasParts {
@@ -305,7 +315,7 @@ struct SolidViewportWorkspace: View {
                                 .help("Restore parts hidden from this viewport")
                         }
                     }
-                    .padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                    .viewportCard(padding: 6)
                     .padding(.leading, 12).padding(.top, comparison == nil ? 58 : 86)
                 }
             }
@@ -313,10 +323,12 @@ struct SolidViewportWorkspace: View {
                 if !focusMode && !studio && comparison == nil && activeSection == nil {
                     if document.editingGear != nil, document.preview != nil, document.confirmation == nil {
                         ReviewGeometryPicker(title: "Compare gear", document: document)
-                            .fixedSize().padding(5).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9)).padding(.top, 12)
+                            .fixedSize().viewportCard(padding: 5, radius: 9).padding(.top, 12)
                     } else if document.showsComponentSelection, let id = document.activeComponentID,
                               !document.showsBodyIsolation && !document.canRestoreCanvasParts {
-                        componentActions(id: id, size: geometry.size, bodies: bodies)
+                        CameraObserver(camera: viewportCamera) { camera in
+                            componentActions(id: id, camera: camera, size: geometry.size, bodies: bodies)
+                        }
                     }
                 }
             }
@@ -327,13 +339,13 @@ struct SolidViewportWorkspace: View {
                     sketchSolidPreviewBanner.padding(12)
                 } else if let prompt {
                     pickPrompt(prompt.message, icon: prompt.icon, tint: prompt.tint)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { pickPromptFrame = $0 }
+                        .solidViewportFrame { pickPromptFrame = $0 }
                         .padding(12)
                 } else if componentHandles {
                     componentPlacementKeyboardHint.padding(12)
                 } else if let partActions {
                     selectedPartControls(partActions)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { partActionsFrame = $0 }
+                        .solidViewportFrame { partActionsFrame = $0 }
                         .padding(.horizontal, 12)
                         .padding(.trailing, collapsedTrail ? max(38, featureTrailFrame.width) + 6 : 0)
                         .padding(.bottom, showsTrail && showHistory ? trailHeight + 18 : 12)
@@ -352,7 +364,7 @@ struct SolidViewportWorkspace: View {
                 if showsTrail {
                     featureRail(trail, showHistory: showHistory, maxWidth: min(availableTrailWidth, 480))
                         .disabled(dimensionDraft != nil)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { featureTrailFrame = $0 }
+                        .solidViewportFrame { featureTrailFrame = $0 }
                         .padding(12)
                 }
             }
@@ -365,11 +377,9 @@ struct SolidViewportWorkspace: View {
                 if let activeSection, let focusedSlice { fitSectionCut(focusedSlice, plane: activeSection, size: geometry.size) }
             }
             .coordinateSpace(name: "Solid viewport")
-            .task(id: RefinementRequest(detail: detail, camera: detail.level == nil ? nil : viewportCamera.value)) {
-                await refineViewport(detail, bodies: bodies)
-            }
         }
         .onChange(of: document.componentPlacementDraft?.id) { _, _ in componentHandleSelection = nil }
+        .onChange(of: refinementEnabled) { _, enabled in if !enabled && !activeRefinements.isEmpty { activeRefinements = [:] } }
         .task(id: request) { guard let request, let activeSection else { return }; await sample(request, plane: activeSection, bodies: sampledBodies) }
         .task(id: sectionTools.alignment) {
             guard let pick = sectionTools.alignment, section != nil, !exploded else { return }
@@ -381,16 +391,32 @@ struct SolidViewportWorkspace: View {
             }
             if !Task.isCancelled, sectionTools.alignment == pick { sectionTools.alignment = nil }
         }
-        .onChange(of: exploded) { _, active in
-            if active { sectionTools.alignment = nil; sectionTools.alignmentError = nil }
+        .onChange(of: exploded || section == nil) { _, reset in
+            if reset { sectionTools.alignment = nil; sectionTools.alignmentError = nil }
         }
-        .onChange(of: section == nil) { _, closed in if closed { sectionTools.alignment = nil; sectionTools.alignmentError = nil } }
         .onChange(of: result?.geometry?.id) { _, id in if id != nil && focusedSlice == nil && document.sectionFocus != nil { document.sectionFocus = nil } }
-        .task(id: blueprintRequests) {
-            await buildBlueprintAnchors(annotations)
+        .task(id: blueprintRequests) { await buildBlueprintAnchors(annotations) }
+        .onChange(of: document.part.package.manifest.documentId) { blueprintPins.removeAll() }
+    }
+
+    @ViewBuilder
+    private func handleOverlays(camera: Camera, size: CGSize, componentHandles: Bool, inspectingSketchGeometry: Bool) -> some View {
+        if let handles = document.solidViewport?.rotationHandles(camera: camera, size: size) {
+            let focused = componentHandleSelection.flatMap { $0.rotating ? $0.axis : nil }
+            let active = componentHandles ? document.componentRotationAxis : document.directBodyRotationActiveAxis
+            BodyRotationHandleOverlay(handles: handles,
+                                      activeAxis: active.flatMap(BodyPlacementHandles.Axis.init(rawValue:)) ?? (componentHandles ? focused : nil),
+                                      activeAngle: componentHandles ? document.componentRotationAngle : document.directBodyRotationAngle)
         }
-        .onChange(of: document.part.package.manifest.documentId) {
-            blueprintPins.removeAll()
+        if let handles = document.solidViewport?.placementHandles(camera: camera, size: size) {
+            let focused = componentHandleSelection.flatMap { $0.rotating ? nil : $0.axis }
+            let active = componentHandles ? document.componentTranslationAxis : document.directBodyPlacementActiveAxis
+            BodyPlacementHandleOverlay(handles: handles,
+                                       activeAxis: active.flatMap(BodyPlacementHandles.Axis.init(rawValue:)) ?? (componentHandles ? focused : nil))
+        }
+        if !inspectingSketchGeometry,
+           let handles = document.solidViewport?.extrusionDepthHandles(camera: camera, size: size) {
+            ExtrusionDepthHandleOverlay(handles: handles, activeField: document.activeExtrusionDepthField, unit: document.unit)
         }
     }
 
@@ -414,30 +440,22 @@ struct SolidViewportWorkspace: View {
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 selectedPartLabel(target.bodyName).frame(maxWidth: 160)
-                ForEach(actions, id: \.self) { action in
-                    partActionButton(action, target: target).fixedSize()
-                }
+                ForEach(actions, id: \.self) { partActionButton($0, target: target).fixedSize() }
             }.fixedSize()
             HStack(spacing: 8) {
                 selectedPartLabel(target.bodyName).frame(maxWidth: 110)
-                ForEach(actions, id: \.self) { action in
-                    partActionButton(action, target: target, iconOnly: true)
-                }
+                ForEach(actions, id: \.self) { partActionButton($0, target: target, iconOnly: true) }
             }.fixedSize()
             Menu {
-                ForEach(actions, id: \.self) { action in partActionButton(action, target: target) }
-            } label: {
-                selectedPartLabel(target.bodyName)
-            }
+                ForEach(actions, id: \.self) { partActionButton($0, target: target) }
+            } label: { selectedPartLabel(target.bodyName) }
             .accessibilityLabel("Part actions for \(target.bodyName)")
         }
-        .controlSize(.small)
-        .padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        .controlSize(.small).viewportCard(padding: 6)
     }
 
     private func selectedPartLabel(_ name: String) -> some View {
-        Label(name, systemImage: "cube").font(.caption.weight(.semibold)).lineLimit(1)
-            .help(name)
+        Label(name, systemImage: "cube").font(.caption.weight(.semibold)).lineLimit(1).help(name)
     }
 
     private func partActionButton(_ action: SceneDocument.CanvasPartAction, target: SceneDocument.CanvasPartTarget,
@@ -445,19 +463,16 @@ struct SolidViewportWorkspace: View {
         Button { document.runCanvasPartAction(action, on: target) } label: {
             if iconOnly { Label(action.title, systemImage: action.icon).labelStyle(.iconOnly) }
             else { Label(action.title, systemImage: action.icon) }
-        }
-        .help(action.title)
+        }.help(action.title)
     }
 
     private func projectionSourceBanner(_ source: SceneDocument.SketchProjectionSource) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Projection Source", systemImage: "link").font(.subheadline.weight(.semibold))
-                .foregroundStyle(style.linear)
+            Label("Projection Source", systemImage: "link").font(.subheadline.weight(.semibold)).foregroundStyle(style.linear)
             Text(document.projectedEdgeLabel(source.pick.version, key: source.pick.key)).font(.callout)
             Text(source.featureName).font(.caption).foregroundStyle(.secondary)
             Button("Back to Sketch", systemImage: "arrow.uturn.backward", action: document.returnToProjectingSketch)
-        }
-        .padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        }.viewportCard(padding: 10)
     }
 
     private var sketchSolidPreviewBanner: some View {
@@ -467,14 +482,12 @@ struct SolidViewportWorkspace: View {
             Label(title, systemImage: current ? "cube" : "clock.arrow.circlepath")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(current ? style.linear : style.secondary)
             Button("Back to Sketch", systemImage: "arrow.uturn.backward", action: document.toggleSketchSolidPreview)
-        }
-        .padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        }.viewportCard(padding: 10)
     }
 
-    private func componentActions(id: CADID, size: CGSize, bodies: [EvaluatedBody]) -> some View {
+    private func componentActions(id: CADID, camera: Camera, size: CGSize, bodies: [EvaluatedBody]) -> some View {
         let name = document.componentRows.first(where: { $0.id == id })?.name ?? "Component"
         let title = document.url?.deletingPathExtension().lastPathComponent ?? "Assembly"
-        let camera = viewportCamera.value
         let matrix = camera.matrix(aspect: Float(size.width / max(size.height, 1)), relativeTo: camera.center)
         let points = bodies.filter { document.componentOwner(ofBody: $0.id) == id }.compactMap { body in
             let bounds = body.scene.properties
@@ -499,16 +512,12 @@ struct SolidViewportWorkspace: View {
                 Circle().fill(style.linear).frame(width: 6, height: 6).position(anchor).allowsHitTesting(false)
             }
             HStack(spacing: 14) {
-                Button("Isolate", systemImage: "scope") { document.isolateComponent(id) }
-                    .disabled(!document.canIsolateComponent(id))
-                Button("Zoom To", systemImage: "viewfinder", action: document.zoomToActiveComponent)
-                    .disabled(points.isEmpty)
+                Button("Isolate", systemImage: "scope") { document.isolateComponent(id) }.disabled(!document.canIsolateComponent(id))
+                Button("Zoom To", systemImage: "viewfinder", action: document.zoomToActiveComponent).disabled(points.isEmpty)
                 Button("Measure", systemImage: "ruler", action: document.measure)
                 Menu {
-                    Button("Move Component…") { document.beginComponentPlacement(id) }
-                        .disabled(!document.canBeginComponentPlacement(id))
-                    Button("Hide Component") { document.setComponentVisible(false, for: id) }
-                        .disabled(!document.canManageComponents)
+                    Button("Move Component…") { document.beginComponentPlacement(id) }.disabled(!document.canBeginComponentPlacement(id))
+                    Button("Hide Component") { document.setComponentVisible(false, for: id) }.disabled(!document.canManageComponents)
                 } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden)
                     .fixedSize().accessibilityLabel("Component actions")
             }
@@ -523,35 +532,6 @@ struct SolidViewportWorkspace: View {
         Button("Saved Views", systemImage: "bookmark") { document.showSavedCameraViews() }
             .disabled(!document.canManageSavedCameraViews)
             .popover(isPresented: $document.showsSavedCameraViews, arrowEdge: .top) { SavedCameraViews(document: document) }
-    }
-
-    private func blueprintDensity(in size: CGSize) -> Double {
-        let width = (size.width * displayScale).rounded()
-        let height = (size.height * displayScale).rounded()
-        guard width > 0, height > 0 else { return 0 }
-        return viewportCamera.value.orthographicPointsPerMillimeter(in: CGSize(width: width, height: height), aspect: Float(width / height))
-    }
-
-    // A pan or orbit can keep the same zoom band. Wait for the entire camera
-    // to settle before scheduling another OCCT refinement.
-    private struct RefinementRequest: Equatable {
-        let detail: ViewportDetailCache.Request
-        let camera: Camera?
-    }
-
-    private func refineViewport(_ request: ViewportDetailCache.Request, bodies: [EvaluatedBody]) async {
-        guard !Task.isCancelled else { return }
-        if !viewportDetail.meshes.keys.allSatisfy(request.sources.contains) || !request.active {
-            viewportDetail.retain(sources: request.sources)
-        }
-        guard let level = request.level else { return }
-        do {
-            try await Task.sleep(for: .milliseconds(140))
-            if let refined = try await viewportDetail.refining(bodies, to: level, using: document.geometry) {
-                try Task.checkCancellation()
-                viewportDetail = refined
-            }
-        } catch { return }
     }
 
     private func toggleLabel(_ title: String, systemImage: String, active: Bool) -> some View {
@@ -653,7 +633,9 @@ struct SolidViewportWorkspace: View {
     }
 
     private func dimensionFitRegion(split: Double, viewport: CGSize) -> CGRect? {
-        guard let pane = BlueprintProjection(camera: viewportCamera.value, split: split, size: viewport, displayScale: displayScale)?.pane else { return nil }
+        let pixelWidth = Int((viewport.width * displayScale).rounded()), pixelHeight = Int((viewport.height * displayScale).rounded())
+        guard pixelHeight > 0,
+              let pane = ViewportDivider(split, drawableWidth: pixelWidth)?.pane(in: CGRect(origin: .zero, size: viewport), blueprint: true) else { return nil }
         let top = dimensionTopClearance + 20, width = pane.width - 82, height = pane.maxY - top - 108
         return width >= 52 && height >= 52 ? CGRect(x: pane.minX + 32, y: top, width: width, height: height) : nil
     }
@@ -857,17 +839,30 @@ struct SolidViewportWorkspace: View {
     }
 
     private func guideCanvas(section: ViewportSection?,
-                             draw: @escaping (inout GraphicsContext, CGSize, simd_float4x4, CGRect, ViewportSection?,
+                             draw: @escaping (Camera, inout GraphicsContext, CGSize, simd_float4x4, CGRect, ViewportSection?,
                                               (SIMD3<Double>) -> CGPoint?) -> Void) -> some View {
-        let camera = viewportCamera.value
-        return ViewportGuideCanvas(camera: camera, split: split, section: section) { canvas, size, matrix, pane, section in
-            var context = canvas; context.clip(to: Path(pane))
-            draw(&context, size, matrix, pane, section) { world in
-                guard section?.retains(world, relativeTo: .zero) != false,
-                      let point = camera.screenPoint(world, matrix: matrix, size: size), pane.contains(point) else { return nil }
-                return point
+        CameraObserver(camera: viewportCamera) { camera in
+            ViewportGuideCanvas(camera: camera, split: split, section: section) { canvas, size, matrix, pane, section in
+                var context = canvas; context.clip(to: Path(pane))
+                draw(camera, &context, size, matrix, pane, section) { world in
+                    guard section?.retains(world, relativeTo: .zero) != false,
+                          let point = camera.screenPoint(world, matrix: matrix, size: size), pane.contains(point) else { return nil }
+                    return point
+                }
             }
         }
+    }
+
+    private func strokeHalo(_ path: Path, tint: Color, width: CGFloat = 1.5, halo: CGFloat = 3,
+                            haloOpacity: Double = 1, dash: [CGFloat] = [], in context: inout GraphicsContext) {
+        context.stroke(path, with: .color(style.paper.opacity(haloOpacity)), lineWidth: halo)
+        context.stroke(path, with: .color(tint), style: StrokeStyle(lineWidth: width, dash: dash))
+    }
+
+    private func strokeDot(at point: CGPoint, radius: CGFloat, fill: Color, stroke: Color,
+                           lineWidth: CGFloat = 1.5, in context: inout GraphicsContext) {
+        let dot = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius))
+        context.fill(dot, with: .color(fill)); context.stroke(dot, with: .color(stroke), lineWidth: lineWidth)
     }
 
     private func strokeCrosshair(at point: CGPoint, radius: CGFloat, arm: CGFloat, filled: Bool,
@@ -877,8 +872,7 @@ struct SolidViewportWorkspace: View {
         var marker = circle
         marker.move(to: CGPoint(x: point.x - arm, y: point.y)); marker.addLine(to: CGPoint(x: point.x + arm, y: point.y))
         marker.move(to: CGPoint(x: point.x, y: point.y - arm)); marker.addLine(to: CGPoint(x: point.x, y: point.y + arm))
-        context.stroke(marker, with: .color(style.paper), lineWidth: haloWidth)
-        context.stroke(marker, with: .color(tint), lineWidth: 1.5)
+        strokeHalo(marker, tint: tint, halo: haloWidth, in: &context)
     }
 
     private func drawPill(_ title: String, font: Font, tint: Color, opacity: Double = 1,
@@ -890,19 +884,17 @@ struct SolidViewportWorkspace: View {
     }
 
     private func holeSelectionOverlay(_ callout: BlueprintHoleCallout) -> some View {
-        let eye = SIMD3<Double>(viewportCamera.value.eyeDirection)
-        return guideCanvas(section: nil) { context, _, _, pane, _, project in
+        guideCanvas(section: nil) { camera, context, _, _, pane, _, project in
+            let eye = SIMD3<Double>(camera.eyeDirection)
             for rims in callout.selectionRims where simd_dot(rims.outward, eye) > 0.05 {
                 var outline = Path()
                 for edge in rims.edges {
                     rims.mesh.forEachDisplaySegment(of: edge) { a, b in
                         guard let start = project(a + rims.mesh.origin), let end = project(b + rims.mesh.origin) else { return }
-                        outline.move(to: start)
-                        outline.addLine(to: end)
+                        outline.move(to: start); outline.addLine(to: end)
                     }
                 }
-                context.stroke(outline, with: .color(style.paper.opacity(0.9)), lineWidth: 4)
-                context.stroke(outline, with: .color(style.linear), lineWidth: 2)
+                strokeHalo(outline, tint: style.linear, width: 2, halo: 4, haloOpacity: 0.9, in: &context)
                 if let center = rims.pitchCenter, let first = rims.centers.first, rims.centers.count > 1 {
                     let x = first - center, y = simd_cross(rims.outward, x)
                     var circle = Path(), connected = false
@@ -913,16 +905,13 @@ struct SolidViewportWorkspace: View {
                         connected = true
                     }
                     context.stroke(circle, with: .color(style.count), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
-                    if let point = project(center) {
-                        strokeCrosshair(at: point, radius: 4, arm: 8, filled: true, haloWidth: 3, tint: style.count, in: &context)
-                    }
+                    if let point = project(center) { strokeCrosshair(at: point, radius: 4, arm: 8, filled: true, haloWidth: 3, tint: style.count, in: &context) }
                 }
                 if let seed = rims.seed, let point = project(seed) {
                     strokeCrosshair(at: point, radius: 3, arm: 6, filled: true, haloWidth: 3, tint: style.count, in: &context)
                     if rims.centers.count > 1 {
-                        let rect = CGRect(x: point.x + 12, y: point.y - 11, width: 88, height: 22)
                         drawPill("Seed · \(rims.centers.count)×", font: .caption.monospaced().bold(), tint: style.count,
-                                 in: rect, pane: pane, context: &context)
+                                 in: CGRect(x: point.x + 12, y: point.y - 11, width: 88, height: 22), pane: pane, context: &context)
                     }
                 }
             }
@@ -931,28 +920,27 @@ struct SolidViewportWorkspace: View {
 
     private func centroidMarker(at location: SIMD3<Double>, section: ViewportSection,
                                 axes: SectionMoments.PrincipalAxes?, reticle: Bool) -> some View {
-        let camera = viewportCamera.value
-        return ViewportGuideCanvas(camera: camera, split: split, section: section) { canvas, size, matrix, pane, plane in
-            guard plane != nil, let point = camera.screenPoint(location, matrix: matrix, size: size),
-                  pane.contains(point) else { return }
-            var context = canvas
-            context.clip(to: Path(pane))
-            context.withCGContext { cg in
-                if let axes {
-                    SectionMarker.drawAxes(axes, in: cg, at: point, center: location, camera: camera, matrix: matrix,
-                                           size: size, scale: 1, yUp: false, hasReticle: reticle)
+        CameraObserver(camera: viewportCamera) { camera in
+            ViewportGuideCanvas(camera: camera, split: split, section: section) { canvas, size, matrix, pane, plane in
+                guard plane != nil, let point = camera.screenPoint(location, matrix: matrix, size: size),
+                      pane.contains(point) else { return }
+                var context = canvas; context.clip(to: Path(pane))
+                context.withCGContext { cg in
+                    if let axes {
+                        SectionMarker.drawAxes(axes, in: cg, at: point, center: location, camera: camera, matrix: matrix,
+                                               size: size, scale: 1, yUp: false, hasReticle: reticle)
+                    }
+                    if reticle { SectionMarker.draw(in: cg, at: point, scale: 1) }
                 }
-                if reticle { SectionMarker.draw(in: cg, at: point, scale: 1) }
             }
         }
     }
 
     private func pointGuide(at location: SIMD3<Double>, title: String, section: ViewportSection?) -> some View {
-        guideCanvas(section: section) { context, size, _, pane, _, project in
+        guideCanvas(section: section) { _, context, size, _, pane, _, project in
             guard let point = project(location) else { return }
             strokeCrosshair(at: point, radius: 6, arm: 9, filled: true, haloWidth: 3.5, tint: style.count, in: &context)
-            let font = Font.caption.weight(.semibold)
-            let labelSize = context.resolve(Text(title).font(font)).measure(in: size)
+            let font = Font.caption.weight(.semibold), labelSize = context.resolve(Text(title).font(font)).measure(in: size)
             let w = labelSize.width + 10, h = labelSize.height + 6
             let x = point.x + 12 + w < pane.maxX ? point.x + 12 : point.x - w - 12
             drawPill(title, font: font, tint: style.count, opacity: 0.96,
@@ -961,13 +949,9 @@ struct SolidViewportWorkspace: View {
     }
 
     private func pointPatternGuide(seed: SIMD3<Double>, copies: [SIMD3<Double>], section: ViewportSection?) -> some View {
-        guideCanvas(section: section) { context, _, _, pane, _, project in
+        guideCanvas(section: section) { _, context, _, _, pane, _, project in
             let points = ([seed] + copies).map(project)
-            // Reserve the markers first. A dense layout can shed labels at this
-            // zoom without obscuring a different center or renumbering the rest.
-            var reserved = points.compactMap { point in
-                point.map { CGRect(x: $0.x - 9, y: $0.y - 9, width: 18, height: 18) }
-            }
+            var reserved = points.compactMap { $0.map { CGRect(x: $0.x - 9, y: $0.y - 9, width: 18, height: 18) } }
             for (index, point) in points.enumerated() {
                 guard let point else { continue }
                 let width: CGFloat = index < 9 ? 18 : index < 99 ? 24 : 32
@@ -976,39 +960,31 @@ struct SolidViewportWorkspace: View {
                     guard pane.contains(box), !reserved.contains(where: { $0.intersects(box) }) else { continue }
                     drawPill(String(index + 1), font: .caption2.bold(), tint: index == 0 ? style.count : style.linear,
                              in: box, pane: pane, context: &context)
-                    reserved.append(box.insetBy(dx: -2, dy: -2))
-                    break
+                    reserved.append(box.insetBy(dx: -2, dy: -2)); break
                 }
             }
             for point in points.dropFirst().compactMap({ $0 }) {
                 strokeCrosshair(at: point, radius: 4, arm: 6, filled: false, haloWidth: 3, tint: style.linear, in: &context)
             }
-            if let point = points[0] {
-                strokeCrosshair(at: point, radius: 7, arm: 10, filled: true, haloWidth: 4, tint: style.count, in: &context)
-            }
+            if let point = points[0] { strokeCrosshair(at: point, radius: 7, arm: 10, filled: true, haloWidth: 4, tint: style.count, in: &context) }
         }
     }
 
     private func pathPatternGuide(_ guide: PathPatternGuide, section: ViewportSection?) -> some View {
         let points = patternStations?.guide == guide ? patternStations?.points ?? [] : []
-        return guideCanvas(section: section) { context, _, _, pane, _, project in
+        return guideCanvas(section: section) { _, context, _, _, pane, _, project in
             for (index, world) in points.enumerated().reversed() {
                 guard let p = project(world) else { continue }
-                let omitted = guide.parameters.omittedInstances.contains(index + 1)
                 if index == 0 {
                     strokeCrosshair(at: p, radius: 6, arm: 9, filled: true, haloWidth: 4, tint: style.count, in: &context)
-                } else if omitted {
+                } else if guide.parameters.omittedInstances.contains(index + 1) {
                     var cross = Path()
                     for sign: CGFloat in [-1, 1] {
-                        cross.move(to: CGPoint(x: p.x - 4, y: p.y - sign * 4))
-                        cross.addLine(to: CGPoint(x: p.x + 4, y: p.y + sign * 4))
+                        cross.move(to: CGPoint(x: p.x - 4, y: p.y - sign * 4)); cross.addLine(to: CGPoint(x: p.x + 4, y: p.y + sign * 4))
                     }
-                    context.stroke(cross, with: .color(style.paper), lineWidth: 4)
-                    context.stroke(cross, with: .color(style.secondary), lineWidth: 2)
+                    strokeHalo(cross, tint: style.secondary, width: 2, halo: 4, in: &context)
                 } else {
-                    let dot = Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6))
-                    context.fill(dot, with: .color(style.linear))
-                    context.stroke(dot, with: .color(style.paper), lineWidth: 1)
+                    strokeDot(at: p, radius: 3, fill: style.linear, stroke: style.paper, lineWidth: 1, in: &context)
                 }
                 if index < 2 && (index == 0 || project(points[0]).map({ hypot($0.x - p.x, $0.y - p.y) > 26 }) != false) {
                     drawPill("\(index + 1)", font: .caption2.bold(), tint: index == 0 ? style.count : style.linear,
@@ -1016,7 +992,6 @@ struct SolidViewportWorkspace: View {
                 }
             }
         }.task(id: guide) {
-            // Solving equal distances on splines is independent of the camera.
             if patternStations?.guide == guide { return }
             let points = await Task.detached(priority: .userInitiated) { (try? guide.points()) ?? [] }.value
             if !Task.isCancelled { patternStations = (guide, points) }
@@ -1024,8 +999,8 @@ struct SolidViewportWorkspace: View {
     }
 
     private func bodyPatternGuide(_ guide: BodyPatternGuide, section: ViewportSection?) -> some View {
-        let camera = viewportCamera.value, frame = guide.frame
-        return guideCanvas(section: section) { context, _, _, _, _, project in
+        let frame = guide.frame
+        return guideCanvas(section: section) { camera, context, _, _, _, _, project in
             if guide.showsOrigin, let origin = project(frame.origin) {
                 if guide.showsAxes {
                     let extent = Double(camera.radius * camera.scale) * 0.22
@@ -1034,8 +1009,7 @@ struct SolidViewportWorkspace: View {
                         let dx = end.x - origin.x, dy = end.y - origin.y, length = hypot(dx, dy)
                         guard length > 12 else { continue }
                         var arm = Path(); arm.move(to: origin); arm.addLine(to: end)
-                        context.stroke(arm, with: .color(style.paper), lineWidth: 3)
-                        context.stroke(arm, with: .color(tint), lineWidth: 1.5)
+                        strokeHalo(arm, tint: tint, in: &context)
                         let offset = CGPoint(x: end.x + 9 * dx / length, y: end.y + 9 * dy / length)
                         context.fill(Path(roundedRect: CGRect(x: offset.x - 7, y: offset.y - 7, width: 14, height: 14),
                                           cornerRadius: 3), with: .color(style.paper))
@@ -1051,11 +1025,8 @@ struct SolidViewportWorkspace: View {
             if let center = guide.center, let point = project(frame.world(center)) {
                 if let rise = guide.rise, let end = project(frame.world(center) + rise * frame.normal),
                    hypot(end.x - point.x, end.y - point.y) > 14 {
-                    var axis = Path()
-                    axis.move(to: point)
-                    axis.addLine(to: end)
-                    context.stroke(axis, with: .color(style.paper), lineWidth: 3)
-                    context.stroke(axis, with: .color(style.linear), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    var axis = Path(); axis.move(to: point); axis.addLine(to: end)
+                    strokeHalo(axis, tint: style.linear, dash: [5, 4], in: &context)
                     strokeCrosshair(at: end, radius: 5, arm: 7, filled: false, haloWidth: 3, tint: style.linear, in: &context)
                 }
                 strokeCrosshair(at: point, radius: 7, arm: 10, filled: false, haloWidth: 4, tint: style.count, in: &context)
@@ -1064,19 +1035,14 @@ struct SolidViewportWorkspace: View {
     }
 
     private func circularAlignmentGuide(_ guides: [SceneDocument.CircularAlignmentGuide], section: ViewportSection?) -> some View {
-        let camera = viewportCamera.value
-        return guideCanvas(section: section) { context, size, matrix, _, section, project in
+        guideCanvas(section: section) { camera, context, size, matrix, _, section, project in
             for guide in guides {
                 let tint = guide.role == .moving ? style.linear : style.count, extent = guide.normal * (2 * guide.radius)
                 let span = MeasurementReading.Span(first: guide.center - extent, second: guide.center + extent)
                 guard let axis = span.projected(camera: camera, matrix: matrix, size: size, section: section) else { continue }
                 var line = Path(); line.move(to: axis.start); line.addLine(to: axis.end)
-                context.stroke(line, with: .color(style.paper.opacity(0.9)), lineWidth: 3)
-                context.stroke(line, with: .color(tint), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                if let center = project(guide.center) {
-                    let dot = Path(ellipseIn: CGRect(x: center.x - 3, y: center.y - 3, width: 6, height: 6))
-                    context.fill(dot, with: .color(style.paper)); context.stroke(dot, with: .color(tint), lineWidth: 1.5)
-                }
+                strokeHalo(line, tint: tint, haloOpacity: 0.9, dash: [4, 3], in: &context)
+                if let center = project(guide.center) { strokeDot(at: center, radius: 3, fill: style.paper, stroke: tint, in: &context) }
                 let dx = axis.end.x - axis.start.x, dy = axis.end.y - axis.start.y, length = hypot(dx, dy)
                 if length > 8, axis.visibleVertices.contains(axis.end) {
                     let x = dx / length, y = dy / length
@@ -1090,10 +1056,8 @@ struct SolidViewportWorkspace: View {
     }
 
     private func thinWallGuide(_ guide: SceneDocument.ThinWallGuide, section: ViewportSection?) -> some View {
-        let camera = viewportCamera.value
-        return guideCanvas(section: section) { context, size, matrix, pane, _, project in
+        guideCanvas(section: section) { camera, context, size, matrix, pane, _, project in
             guard let point = project(guide.center) else { return }
-            // Project the local tangent and side at the same point, including in perspective.
             let p = matrix * SIMD4<Float>(SIMD3<Float>(guide.center - camera.center), 1)
             func direction(_ vector: SIMD3<Double>) -> SIMD2<Double> {
                 let d = matrix * SIMD4<Float>(SIMD3<Float>(vector), 0)
@@ -1104,34 +1068,26 @@ struct SolidViewportWorkspace: View {
             let along = simd_normalize(tangent)
             var across = SIMD2(along.y, -along.x)
             if simd_dot(across, left) < 0 { across = -across }
-            func offset(_ x: Double, _ y: Double) -> CGPoint {
-                let delta = along * x + across * y
-                return CGPoint(x: point.x + delta.x, y: point.y + delta.y)
-            }
+            func offset(_ x: Double, _ y: Double) -> CGPoint { let d = along * x + across * y; return CGPoint(x: point.x + d.x, y: point.y + d.y) }
             var arrow = Path()
             arrow.addLines([offset(-14, 0), offset(14, 0)])
-            arrow.move(to: offset(6, 5))
-            arrow.addLine(to: offset(14, 0))
-            arrow.addLine(to: offset(6, -5))
-            context.stroke(arrow, with: .color(style.paper), lineWidth: 5)
-            context.stroke(arrow, with: .color(style.linear), lineWidth: 2)
+            arrow.move(to: offset(6, 5)); arrow.addLine(to: offset(14, 0)); arrow.addLine(to: offset(6, -5))
+            strokeHalo(arrow, tint: style.linear, width: 2, halo: 5, in: &context)
             guard simd_dot(across, left) > 0.05 * simd_length(tangent) else { return }
             for (side, title, y) in [(ThinWallPlacement.left, "L", 16.0), (.right, "R", -16.0)] {
                 let center = offset(0, y)
-                let rect = CGRect(x: center.x - 8, y: center.y - 8, width: 16, height: 16)
                 drawPill(title, font: .caption2.bold(), tint: guide.placement == side ? style.count : style.ink,
-                         in: rect, pane: pane, context: &context)
+                         in: CGRect(x: center.x - 8, y: center.y - 8, width: 16, height: 16), pane: pane, context: &context)
             }
         }.allowsHitTesting(false)
     }
 
     private func variableFilletGuide(start: SIMD3<Double>, end: SIMD3<Double>, section: ViewportSection?) -> some View {
-        guideCanvas(section: section) { context, size, _, pane, _, project in
+        guideCanvas(section: section) { _, context, size, _, pane, _, project in
             let font = Font.caption2.weight(.semibold)
             for (world, title, tint, direction) in [(start, "Start", style.linear, CGFloat(-1)), (end, "End", style.count, CGFloat(1))] {
                 guard let point = project(world) else { continue }
-                let marker = Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8))
-                context.fill(marker, with: .color(style.paper)); context.stroke(marker, with: .color(tint), lineWidth: 1.5)
+                strokeDot(at: point, radius: 4, fill: style.paper, stroke: tint, in: &context)
                 let labelSize = context.resolve(Text(title).font(font)).measure(in: size)
                 let w = labelSize.width + 10, h = labelSize.height + 4
                 let rect = CGRect(x: max(pane.minX, min(point.x - w / 2, pane.maxX - w)),
@@ -1242,6 +1198,71 @@ struct SolidViewportWorkspace: View {
         }
         .accessibilityLabel("\(feature.name) in feature trail, \(state?.title ?? "Pending")")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+}
+
+private struct CameraObserver<Content: View>: View {
+    @ObservedObject var camera: ViewportCamera
+    @ViewBuilder let content: (Camera) -> Content
+    var body: some View { content(camera.value) }
+}
+
+private struct ViewportDetailRefiner: View {
+    private struct RefinementRequest: Equatable {
+        let detail: ViewportDetailCache.Request
+        let camera: Camera?
+    }
+
+    @ObservedObject var viewportCamera: ViewportCamera
+    let geometry: GeometryService
+    let bodies: [EvaluatedBody]
+    let enabled: Bool
+    let canRefine: Bool
+    let size: CGSize
+    @Binding var activeRefinements: [UUID: DisplayMesh]
+    @State private var cache = ViewportDetailCache()
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        let width = (size.width * displayScale).rounded(), height = (size.height * displayScale).rounded()
+        let density = width > 0 && height > 0
+            ? viewportCamera.value.orthographicPointsPerMillimeter(in: CGSize(width: width, height: height), aspect: Float(width / height)) : 0
+        let detail = ViewportDetailCache.request(for: bodies, enabled: enabled, canRefine: canRefine, pixelsPerMillimeter: density)
+        // Keep a cached mesh through small zoom changes around the first request threshold.
+        let shouldShow = detail.active && density >= 10
+        Color.clear
+            .onChange(of: shouldShow) { _, shown in sync(shown ? cache.meshes : [:]) }
+            .task(id: RefinementRequest(detail: detail, camera: detail.level == nil ? nil : viewportCamera.value)) {
+                guard !Task.isCancelled else { return }
+                if !cache.meshes.keys.allSatisfy(detail.sources.contains) || !detail.active {
+                    cache.retain(sources: detail.sources)
+                    sync(shouldShow ? cache.meshes : [:])
+                }
+                guard let level = detail.level else { return }
+                do {
+                    try await Task.sleep(for: .milliseconds(140))
+                    if let refined = try await cache.refining(bodies, to: level, using: geometry) {
+                        try Task.checkCancellation()
+                        cache = refined
+                        sync(shouldShow ? refined.meshes : [:])
+                    }
+                } catch { return }
+            }
+    }
+
+    private func sync(_ next: [UUID: DisplayMesh]) {
+        if activeRefinements.count != next.count || activeRefinements.contains(where: { next[$0.key]?.id != $0.value.id }) {
+            activeRefinements = next
+        }
+    }
+}
+
+private extension View {
+    func viewportCard(padding: CGFloat = 8, radius: CGFloat = 8) -> some View {
+        self.padding(padding).background(.regularMaterial, in: RoundedRectangle(cornerRadius: radius))
+    }
+    func solidViewportFrame(_ update: @escaping (CGRect) -> Void) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { update($0) }
     }
 }
 
@@ -1807,12 +1828,7 @@ struct BlueprintHolePath: Sendable {
             return simd_distance(mesh.edgePoints[first], mesh.edgePoints[last]) <= min(tolerance, circle.radius * 1e-4)
         }
         let guide = HolePlacementGuide(parameters: evidence.parameters, frame: frame, sketchCenters: sketchCenters)
-        let shaftRadius = evidence.parameters.diameter * 0.5
-        let seatDepth: Double = switch evidence.parameters.entrance {
-        case .standard: 0
-        case .counterbore(_, let depth): depth
-        case .countersink(let diameter, let angle): (diameter * 0.5 - shaftRadius) / tan(angle * 0.5)
-        }
+        let shaftRadius = evidence.parameters.diameter * 0.5, seatDepth = evidence.parameters.seatDepth()
         let openingRadius = guide.radii.last ?? shaftRadius
         func matchesCutter(_ radius: Double, at depth: Double) -> Bool {
             if case .blind(let length) = evidence.parameters.depth, depth > length + tolerance {
@@ -1952,11 +1968,7 @@ struct BlueprintHolePath: Sendable {
         let guide = HolePlacementGuide(parameters: evidence.parameters, frame: frame, sketchCenters: sketchCenters)
         let offsets = indices.map { evidence.positionOffsets[$0] }
         guard offsets.allSatisfy({ guide.centers.indices.contains($0) }) else { return [] }
-        let seatDepth = switch evidence.parameters.entrance {
-        case .standard: 0.0
-        case .counterbore(_, let depth): depth
-        case .countersink(let diameter, let angle): (diameter - preset.diameter) / (2 * tan(angle / 2))
-        }
+        let seatDepth = evidence.parameters.seatDepth(shaftDiameter: preset.diameter)
         let shaftLength: Double?
         switch evidence.parameters.depth {
         case .blind(let depth): shaftLength = depth - seatDepth
@@ -2171,7 +2183,23 @@ struct BlueprintFaceCallout: Sendable {
     }
 }
 
-struct BlueprintProjection {
+private extension HoleParameters {
+    func seatDepth(shaftDiameter: Double? = nil) -> Double {
+        let shaft = shaftDiameter ?? diameter
+        return switch entrance {
+        case .standard: 0
+        case .counterbore(_, let depth): depth
+        case .countersink(let diameter, let angle): (diameter - shaft) / (2 * tan(angle * 0.5))
+        }
+    }
+
+    func pitchCenter(in frame: SketchFrame, scale: Double) -> SIMD3<Double>? {
+        if case .circular(let pattern)? = pattern { return frame.world(pattern.center * scale) }
+        return nil
+    }
+}
+
+struct BlueprintProjection: Sendable {
     let camera: Camera; let split: Double; let size: CGSize; let drawableSize: CGSize; let pane: CGRect
     private let transform: simd_double4x4
     private let clipPlanes: [SIMD4<Double>]
@@ -2406,9 +2434,7 @@ struct BlueprintHoleCallout: Sendable {
                             // Drawing leaders belong to the new copies. Selection also marks the original
                             // seed if its entry rim still exists on the final mesh.
                             let seed = frame.world(hole.center * path.lengthScale)
-                            let pitch: SIMD3<Double>? = if case .circular(let pattern)? = hole.pattern {
-                                frame.world(pattern.center * path.lengthScale)
-                            } else { nil }
+                            let pitch = hole.pitchCenter(in: frame, scale: path.lengthScale)
                             let selection = BlueprintHoleAnchors(worldCenters: includesExistingSeed ? [seed] + centers : centers,
                                 radius: style.radius, outward: outward, mesh: body.scene.mesh, pitchCenter: pitch, seed: seed)
                             let verified = style.usesAuthoredDimensions
@@ -2494,9 +2520,7 @@ struct BlueprintHoleAnchors: Sendable {
         } else { positions.centers(in: guide) }
         let centers = active.map { frame.world($0 * lengthScale) }
         let radius = (guide.radii.last ?? parameters.diameter / 2) * lengthScale
-        let pitch: SIMD3<Double>? = if case .circular(let pattern)? = parameters.pattern {
-            frame.world(pattern.center * lengthScale)
-        } else { nil }
+        let pitch = parameters.pitchCenter(in: frame, scale: lengthScale)
         self.init(worldCenters: centers, radius: radius, outward: frame.normal, mesh: mesh, pitchCenter: pitch,
                   seed: guide.centers.first.map { frame.world($0 * lengthScale) })
     }
@@ -2786,62 +2810,116 @@ struct BlueprintCalloutPlacement {
 
 private struct BlueprintCalloutLabel {
     let tint: Color
-    let resolve: (BlueprintProjection) -> (point: CGPoint, lines: [String])?
+    let resolve: @Sendable (BlueprintProjection) -> (point: CGPoint, lines: [String])?
 
-    init(tint: Color, resolve: @escaping (BlueprintProjection) -> (point: CGPoint, lines: [String])?) {
-        self.tint = tint
-        self.resolve = resolve
+    init(tint: Color, resolve: @escaping @Sendable (BlueprintProjection) -> (point: CGPoint, lines: [String])?) {
+        self.tint = tint; self.resolve = resolve
     }
 
-    init(tint: Color, lines: [String], anchorPoint: @escaping (BlueprintProjection) -> CGPoint?) {
+    init(tint: Color, lines: [String], anchorPoint: @escaping @Sendable (BlueprintProjection) -> CGPoint?) {
         self.init(tint: tint) { projection in anchorPoint(projection).map { ($0, lines) } }
     }
 }
 
+private struct BlueprintCalloutSignature: Equatable {
+    let requests: [AnyHashable]
+    let meshes: [UUID]
+    let unit: LengthUnit
+
+    init<R: Hashable>(requests: [R], meshes: [UUID], unit: LengthUnit) {
+        self.requests = requests.map(AnyHashable.init)
+        self.meshes = meshes
+        self.unit = unit
+    }
+}
+
 private struct BlueprintCallouts: View {
-    let camera: Camera
+    private struct SolveKey: Equatable {
+        let camera: Camera
+        let split: Double
+        let size: CGSize
+        let displayScale: CGFloat
+        let signature: BlueprintCalloutSignature
+        let obstructions: [CGRect]
+    }
+    private struct ResolvedCallout {
+        let tint: Color
+        let point: CGPoint
+        let lines: [String]
+    }
+
+    @ObservedObject var viewportCamera: ViewportCamera
     let split: Double
     let style: WorkspaceStyle
     let labels: [BlueprintCalloutLabel]
+    let labelSignature: BlueprintCalloutSignature
     let obstructions: [CGRect]
     @Environment(\.displayScale) private var displayScale
+    @State private var canvasSize = CGSize.zero
+    @State private var resolved: (key: SolveKey, pane: CGRect, items: [ResolvedCallout])?
+    @State private var lastCamera: Camera?
 
     var body: some View {
-        Canvas { context, size in
-            guard let projection = BlueprintProjection(camera: camera, split: split, size: size, displayScale: displayScale,
-                                                       avoiding: obstructions)
-            else { return }
-            let pane = projection.pane, padding = CGSize(width: 6, height: 4)
+        let camera = viewportCamera.value
+        let key = SolveKey(camera: camera, split: split, size: canvasSize, displayScale: displayScale,
+                           signature: labelSignature, obstructions: obstructions)
+        Canvas { context, _ in
+            guard let resolved, resolved.key.camera == camera, resolved.key.split == split else { return }
+            let pane = resolved.pane, padding = CGSize(width: 6, height: 4)
             let width = pane.width - 2 * (BlueprintCalloutPlacement.margin + padding.width)
             guard width > 0 else { return }
             let font = Font.system(.caption, design: .monospaced)
-            let ideal = CGFloat.greatestFiniteMagnitude
-            let idealSize = CGSize(width: ideal, height: ideal)
-            let projected = labels.compactMap { label in label.resolve(projection).map { (label.tint, $0.point, $0.lines) } }
-            let anchors = projected.map(\.1)
-            var occupied = obstructions
-            var leaders: [(anchor: CGPoint, contact: CGPoint)] = []
+            let idealSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+            let anchors = resolved.items.map(\.point)
+            var occupied = obstructions, leaders: [(anchor: CGPoint, contact: CGPoint)] = []
             var ink = context
             ink.clip(to: Path(pane))
-            for (tint, anchor, lines) in projected {
-                let wrapped = BlueprintCalloutPlacement.wrappedLines(lines, width: width) { line in
-                    ink.resolve(Text(line).font(font)).measure(in: idealSize).width
+            for item in resolved.items {
+                let wrapped = BlueprintCalloutPlacement.wrappedLines(item.lines, width: width) {
+                    ink.resolve(Text($0).font(font)).measure(in: idealSize).width
                 }
-                let text = ink.resolve(Text(wrapped.joined(separator: "\n")).font(font).foregroundStyle(tint))
+                let text = ink.resolve(Text(wrapped.joined(separator: "\n")).font(font).foregroundStyle(item.tint))
                 let textSize = text.measure(in: CGSize(width: width, height: .greatestFiniteMagnitude))
                 let boxSize = CGSize(width: min(width, ceil(textSize.width)) + 2 * padding.width,
                                      height: ceil(textSize.height) + 2 * padding.height)
-                guard let placement = BlueprintCalloutPlacement.resolve(anchor: anchor, boxSize: boxSize, in: pane,
-                                                                          avoiding: occupied, leavingVisible: anchors,
-                                                                          leavingLeadersVisible: leaders) else { continue }
+                guard let placement = BlueprintCalloutPlacement.resolve(anchor: item.point, boxSize: boxSize, in: pane,
+                                                                        avoiding: occupied, leavingVisible: anchors,
+                                                                        leavingLeadersVisible: leaders) else { continue }
                 occupied.append(placement.box)
-                leaders.append((anchor, placement.contact))
-                var leader = Path()
-                leader.move(to: anchor)
-                leader.addLine(to: placement.contact)
-                ink.stroke(leader, with: .color(tint.opacity(0.8)), lineWidth: 1)
+                leaders.append((item.point, placement.contact))
+                var leader = Path(); leader.move(to: item.point); leader.addLine(to: placement.contact)
+                ink.stroke(leader, with: .color(item.tint.opacity(0.8)), lineWidth: 1)
                 ink.fill(Path(roundedRect: placement.box, cornerRadius: 4), with: .color(style.paper.opacity(0.96)))
                 ink.draw(text, in: placement.box.insetBy(dx: padding.width, dy: padding.height))
+            }
+        }
+        .onGeometryChange(for: CGSize.self, of: \.size) { canvasSize = $0 }
+        .task(id: key) {
+            guard canvasSize.width > 0, canvasSize.height > 0 else { return }
+            let cameraMoved = lastCamera != nil && lastCamera != camera
+            lastCamera = camera
+            if cameraMoved {
+                do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+            }
+            let resolvers = labels.map(\.resolve), tints = labels.map(\.tint)
+            let scale = displayScale, size = canvasSize, split = split, obstructions = obstructions
+            let worker = Task.detached(priority: .userInitiated) { () -> (CGRect, [(Int, CGPoint, [String])])? in
+                guard !Task.isCancelled,
+                      let projection = BlueprintProjection(camera: camera, split: split, size: size,
+                                                           displayScale: scale, avoiding: obstructions) else { return nil }
+                var found: [(Int, CGPoint, [String])] = []
+                for (index, resolve) in resolvers.enumerated() {
+                    if Task.isCancelled { return nil }
+                    if let match = resolve(projection) { found.append((index, match.point, match.lines)) }
+                }
+                return (projection.pane, found)
+            }
+            let output = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            guard !Task.isCancelled else { return }
+            if let (pane, found) = output {
+                resolved = (key, pane, found.map { ResolvedCallout(tint: tints[$0.0], point: $0.1, lines: $0.2) })
+            } else {
+                resolved = nil
             }
         }
         .allowsHitTesting(false).accessibilityHidden(true)

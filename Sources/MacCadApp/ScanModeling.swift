@@ -396,26 +396,24 @@ enum ScanModeling {
         var region: Region?
 
         func analyze(_ mesh: MeshReference) async throws -> Output {
-            let job = Task.detached(priority:.userInitiated) { () throws -> Output in
+            try await MacCadMCP.runDetached { () throws -> Output in
                 try Task.checkCancellation()
                 switch action {
-                case .recognize: return .primitives(try recognize(mesh,region:region))
+                case .recognize: return .primitives(try recognize(mesh, region: region))
                 case .section:
-                    let paths = try contours(mesh,axis:axis,offset:offset)
+                    let paths = try contours(mesh, axis: axis, offset: offset)
                     guard (1...paths.count).contains(contour) else {
                         throw MCPFailure("Choose a contour between 1 and \(paths.count).")
                     }
-                    let path = paths[contour-1]
-                    let sketch = try path.fit(stations:stations,smooth:smooth)
+                    let path = paths[contour - 1], sketch = try path.fit(stations: stations, smooth: smooth)
                     return .section(path, paths.count, sketch, try sketch.samples())
                 case .compare, .patch:
                     guard (action == .compare) == (comparison != nil) else {
                         throw MCPFailure("Choose an enabled Surface for comparison only.")
                     }
-                    return .patch(try patch(mesh,axis:axis,depth:depth,compare:comparison), comparing:action == .compare)
+                    return .patch(try patch(mesh, axis: axis, depth: depth, compare: comparison), comparing: action == .compare)
                 }
             }
-            return try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
         }
     }
 

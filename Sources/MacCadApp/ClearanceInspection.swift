@@ -6,13 +6,13 @@ import simd
 extension MacCadMCP {
     static var inspectClearanceTool: Tool {
         tool("inspect_clearance", "Measure the nearest gap between two bodies, check optional inclusive minimumClearanceMM and maximumClearanceMM, return a native PNG with a magnified section. Set detailWidthMM to 3–20 times the gap. Overlap shows the shared material in red. translationMM moves only the first part temporarily in XYZ and isolates the pair. Use it separately from pose and motorFraction. Contact or an unresolved section returns measurements and imageUnavailable. Inspect the current revision, a ready planId, or a measured studyID with index and optional cornerIndex for a tolerance case. Optional variation sets 1–5 unlocked drivers to absolute values in mm, degrees or numbers before posing. Use motorFraction (0–1) to isolate a pair at a saved drive position instead of pose. Accepts inspection fields from check_drive and travel corners. No changes.",
-             ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
-              "configurationID": string, "variation": variationSchema, "motorFraction": number, "pose": modelingObject(["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)),
-                                      "target": number, "unit": choice(["mm", "rad"])], requiring: ["motionID", "target", "unit"]),
-              "minimumClearanceMM": number, "maximumClearanceMM": number, "detailWidthMM": number,
-              "translationMM": ["type": "array", "items": number, "minItems": 3, "maxItems": 3] as Object,
-              "bodyIDs": ["type": "array", "items": string, "minItems": 2, "maxItems": 2, "uniqueItems": true] as Object],
-             requiring: ["revision", "bodyIDs"], readOnly: true)
+             withInspectionContext(extra: [
+                "motorFraction": number,
+                "pose": modelingObject(["motionID": string, "axis": choice(AssemblyJoint.Axis.self), "target": number, "unit": choice(["mm", "rad"])],
+                                       requiring: ["motionID", "target", "unit"]),
+                "minimumClearanceMM": number, "maximumClearanceMM": number, "detailWidthMM": number,
+                "translationMM": array(number, min: 3, max: 3), "bodyIDs": array(string, min: 2, max: 2, unique: true)
+             ]), requiring: ["revision", "bodyIDs"], readOnly: true)
     }
 
     func inspectClearance(_ args: Arguments, in doc: SceneDocument,
@@ -68,24 +68,20 @@ extension MacCadMCP {
             positionLabel = "    /    TRAVEL " + StudySheet.number(simd_length(delta)) + " mm"
         }
         try source.validate()
-        let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
+        let records = Self.bodyRecords(in: part)
         let reading = try await doc.geometry.clearance(between: bodies[0].scene.solid, and: bodies[1].scene.solid)
         try source.validate()
         let status = ClearanceReport.Status(reading, minimum: minimum)
-        var result: Object = ["bodyIDs": ids.map(\.description),
-                              "status": status.rawValue, "distanceMM": reading.distance,
+        var result: Object = ["bodyIDs": ids.map(\.description), "status": status.rawValue, "distanceMM": reading.distance,
                               "minimumClearanceMM": minimum, "overlapMM3": reading.overlapVolume]
-        result["pose"] = args.values["pose"]
-        result["motorFraction"] = fraction
-        result["translationMM"] = translation
+        result["pose"] = args.values["pose"]; result["motorFraction"] = fraction; result["translationMM"] = translation
         result.merge(source.details) { _, value in value }
         if let maximum {
             result["maximumClearanceMM"] = maximum
             if status == .clear, reading.exceeds(maximum) { result["status"] = "aboveMaximum" }
         }
         if reading.overlapVolume == 0 {
-            result["firstPointMM"] = vector(reading.firstPoint)
-            result["secondPointMM"] = vector(reading.secondPoint)
+            result["firstPointMM"] = vector(reading.firstPoint); result["secondPointMM"] = vector(reading.secondPoint)
         }
         if let label = source.inspectionLabel { positionLabel += "    /    " + label }
         if reading.overlapVolume > 0 {
@@ -102,22 +98,18 @@ extension MacCadMCP {
                                     measurement: "\(StudySheet.number(body.scene.properties.volume)) mm³", flagged: false))
             }
             panels.append(.init(bodies: [.init(mesh: overlap, preset: .anodizedRed)], label: "Interference",
-                                dimensions: "Shared material", measurement: "\(StudySheet.number(reading.overlapVolume)) mm³",
-                                flagged: true))
+                                dimensions: "Shared material", measurement: "\(StudySheet.number(reading.overlapVolume)) mm³", flagged: true))
             do {
                 let png = try await StudySheet.render(panels, view: camera, preset: .gallery)
                 try source.validate()
                 result["imageKind"] = "interference"
                 return (result, [png])
             } catch {
-                try source.validate()
-                result["imageUnavailable"] = error.localizedDescription
-                return (result, [])
+                try source.validate(); result["imageUnavailable"] = error.localizedDescription; return (result, [])
             }
         }
         guard reading.distance > 0 else {
-            result["imageUnavailable"] = "There is no positive gap to magnify."
-            return (result, [])
+            result["imageUnavailable"] = "There is no positive gap to magnify."; return (result, [])
         }
         let width: Double = try args.optional("detailWidthMM") ?? reading.distance * 6
         let multiple = width / reading.distance
@@ -125,41 +117,22 @@ extension MacCadMCP {
             throw MCPFailure("Choose detailWidthMM between 3 and 20 times the measured gap of \(reading.distance) mm.")
         }
         let section: ClearanceInspection?
-        do {
-            section = try await ClearanceInspection.section(bodies, reading: reading, width: width, geometry: doc.geometry)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            try source.validate()
-            result["imageUnavailable"] = error.localizedDescription
-            return (result, [])
-        }
+        do { section = try await ClearanceInspection.section(bodies, reading: reading, width: width, geometry: doc.geometry) }
+        catch is CancellationError { throw CancellationError() }
+        catch { try source.validate(); result["imageUnavailable"] = error.localizedDescription; return (result, []) }
         try source.validate()
         guard let section else {
-            result["imageUnavailable"] = "A section could not resolve both measured edges at this scale."
-            return (result, [])
+            result["imageUnavailable"] = "A section could not resolve both measured edges at this scale."; return (result, [])
         }
         let selected = Set(ids)
         let visible = fraction != nil || translation != nil ? bodies : part.assembledBodies.filter { selected.contains($0.id) || records[$0.id]?.visible == true }
-        guard let pose = camera.framedForHD(visible, offsets: [:], section: nil, fill: 0.86) else {
-            throw MCPFailure("Unable to frame the assembly.")
-        }
-        let frame = ViewportPNG.comparisonFrame(ViewportPNG.comparisonBodies(visible, records), camera: pose)
-        let photo = try await ViewportPNG.image(frame, resolution: .viewport)
+        let photo = try await StudySheet.bodyPhoto(visible, records: records, camera: camera, fill: 0.86, error: "Unable to frame the assembly.")
         let names = ids.map { records[$0]?.name ?? $0.description }
-        let subject: String
-        if let index = source.details["index"] as? Int {
-            let corner = (source.details["cornerIndex"] as? Int).map { "    /    CORNER \($0)" } ?? ""
-            subject = "STUDY ROW \(index)" + corner
-        }
-        else if source.details["planId"] != nil { subject = "PLAN PREVIEW" }
-        else { subject = "MACCAD" }
+        let subject = StudySheet.scopeLabel(from: source.details, fallback: "MACCAD")
         let png = try section.sheet(photo: photo, names: names, minimum: minimum, maximum: maximum, subject: subject + positionLabel, pull: pull)
         try source.validate()
-        result["sectionOriginMM"] = vector(section.center)
-        result["sectionNormal"] = vector(section.normal)
-        result["detailWidthMM"] = section.detailWidth
-        result["names"] = names
+        result["sectionOriginMM"] = vector(section.center); result["sectionNormal"] = vector(section.normal)
+        result["detailWidthMM"] = section.detailWidth; result["names"] = names
         return (result, [png])
     }
 }
@@ -237,14 +210,9 @@ extension ClearanceInspection {
 
     @MainActor func sheet(photo: CGImage, names: [String], minimum: Double, maximum: Double?,
                           subject: String, pull: Stop? = nil) throws -> Data {
-        let size = CGRect(x: 0, y: 0, width: 1680, height: 1100)
-        guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
-                                      bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw ViewportPNG.Failure.encode }
+        let context = try StudySheet.makeBitmapContext(width: 1680, height: 1100)
         try draw(in: context, photo: photo, names: names, minimum: minimum, maximum: maximum, subject: subject, pull: pull)
-        guard let image = context.makeImage(),
-              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw ViewportPNG.Failure.encode }
-        return data
+        return try StudySheet.encodePNG(context)
     }
 
     @MainActor func draw(in context: CGContext, photo: CGImage, names: [String], minimum: Double, maximum: Double?,
@@ -253,9 +221,7 @@ extension ClearanceInspection {
         let overview = CGRect(x: 32, y: 32, width: 832, height: 434)
         let detail = CGRect(x: 884, y: 214, width: 764, height: 702)
         let canvas = CGRect(x: detail.minX, y: 32, width: detail.width, height: 922)
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        try StudySheet.withNSGraphics(context) {
         let navy = NSColor(srgbRed: 0.033, green: 0.059, blue: 0.094, alpha: 1)
         let card = NSColor(srgbRed: 0.065, green: 0.106, blue: 0.153, alpha: 1)
         let aqua = NSColor(srgbRed: 0.32, green: 0.83, blue: 0.88, alpha: 1)
@@ -263,18 +229,10 @@ extension ClearanceInspection {
         let colors = [aqua, amber]
         let muted = NSColor(srgbRed: 0.66, green: 0.74, blue: 0.84, alpha: 1)
         func label(_ text: String, _ box: CGRect, _ size: CGFloat, _ color: NSColor, align: NSTextAlignment = .left) {
-            let style = NSMutableParagraphStyle()
-            style.lineBreakMode = .byTruncatingTail
-            style.alignment = align
-            let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold)
-            (text as NSString).draw(in: box, withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
+            StudySheet.drawLabel(text, in: box, size: size, color: color, alignment: align)
         }
         func line(_ start: CGPoint, _ end: CGPoint, _ color: NSColor, _ width: CGFloat) {
-            context.setStrokeColor(color.cgColor)
-            context.setLineWidth(width)
-            context.move(to: start)
-            context.addLine(to: end)
-            context.strokePath()
+            DrawingPDFPainter.strokeLines([start, end], in: context, color: color.cgColor, width: width)
         }
         navy.setFill()
         size.fill()
@@ -385,5 +343,6 @@ extension ClearanceInspection {
             label("XYZ   " + coords + " mm", CGRect(x: 910, y: y, width: 710, height: 33), 19, muted)
         }
         label(distance, CGRect(x: focus.x + 22, y: focus.y - 30, width: 350, height: 51), 31, .white)
+        }
     }
 }

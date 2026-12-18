@@ -310,8 +310,7 @@ struct CutterAccess: Equatable, Codable, Sendable {
     }
 
     func analyze(scene: SolidScene) async throws -> Analysis {
-        let task = Task.detached(priority:.userInitiated) { try solve(scene) }
-        return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+        try await MacCadMCP.runDetached { try solve(scene) }
     }
 
     private func solve(_ scene: SolidScene) throws -> Analysis {

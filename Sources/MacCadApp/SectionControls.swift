@@ -3,42 +3,25 @@ import MacCadSketch
 import SwiftUI
 
 struct SectionOffsetDisplay {
-    struct HiddenPrecision {
-        let shownOffset: Double
-        let description: String
-    }
-
-    let text: String
-    let hiddenPrecision: HiddenPrecision?
+    struct HiddenPrecision { let shownOffset: Double; let description: String }
+    let text: String, hiddenPrecision: HiddenPrecision?
 
     init(offset: Double, unit: LengthUnit, locale: Locale = .current) {
         text = Dimensions.format(offset, unit: unit, locale: locale)
         guard let shown = try? Dimensions.length(text, unit: unit, locale: locale),
-              abs(offset - shown) > 4 * max(offset.ulp, shown.ulp) else {
-            hiddenPrecision = nil; return
-        }
+              abs(offset - shown) > 4 * max(offset.ulp, shown.ulp) else { hiddenPrecision = nil; return }
         let delta = unit.formatLength(abs(offset - shown), grouped: false, locale: locale)
-        hiddenPrecision = HiddenPrecision(shownOffset: shown,
-                                          description: "\(delta) \(offset > shown ? "above" : "below") shown offset")
+        hiddenPrecision = HiddenPrecision(shownOffset: shown, description: "\(delta) \(offset > shown ? "above" : "below") shown offset")
     }
 }
 
 struct SectionControls: View {
-    let section: ViewportSection
-    let bounds: [SolidProperties]
-    let unit: LengthUnit
-    let geometry: ViewportSectionGeometry?
-    let error: String?
-    let bodyNames: BodyDisplayNames
-    let focusedBody: CADID?
-    let eyeDirection: SIMD3<Float>
-    let canAlignToFace: Bool
-    let isAligningToFace: Bool
-    let alignToFace: () -> Void
-    let update: (ViewportSection) -> Void
-    let lookAtSection: () -> Void
-    let focusCut: (CADID?) -> Void
-    let fitCut: () -> Void
+    let section: ViewportSection, bounds: [SolidProperties], unit: LengthUnit
+    let geometry: ViewportSectionGeometry?, error: String?, bodyNames: BodyDisplayNames
+    let focusedBody: CADID?, eyeDirection: SIMD3<Float>
+    let canAlignToFace: Bool, isAligningToFace: Bool
+    let alignToFace: () -> Void, update: (ViewportSection) -> Void
+    let lookAtSection: () -> Void, focusCut: (CADID?) -> Void, fitCut: () -> Void
     @Binding var marksCentroid: Bool
     @Binding var marksAxes: Bool
     @State private var offsetText = ""
@@ -48,9 +31,7 @@ struct SectionControls: View {
     @State private var showsMoments = false
     @FocusState private var typingOffset: Bool
 
-    private var supportedOffsets: ClosedRange<Double> {
-        section.axis == nil ? -350_000...350_000 : -100_000...100_000
-    }
+    private var supportedOffsets: ClosedRange<Double> { section.axis == nil ? -350_000...350_000 : -100_000...100_000 }
 
     var body: some View {
         let display = SectionOffsetDisplay(offset: section.offset, unit: unit)
@@ -98,7 +79,7 @@ struct SectionControls: View {
             }
             Divider()
             if let message = inputError ?? error {
-                Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                ValidationBanner(message: message)
             } else if let geometry {
                 if geometry.surfaces.isEmpty {
                     Text("No material at this plane").foregroundStyle(.secondary)
@@ -106,12 +87,10 @@ struct SectionControls: View {
                     let multiple = geometry.surfaces.count > 1
                     let totals = geometry.surfaces.reduce(into: SectionTotals()) { $0.include($1.surface) }
                     sectionMetric(multiple ? "Section area (sum)" : "Section area", value: unit.formatArea(totals.area))
-                    let total = totals.perimeter.map { unit.formatLength($0) } ?? "Unavailable"
-                    sectionMetric(multiple ? "Perimeter (sum)" : "Perimeter", value: total)
+                    sectionMetric(multiple ? "Perimeter (sum)" : "Perimeter",
+                                  value: totals.perimeter.map { unit.formatLength($0) } ?? "Unavailable")
                         .help("Cut boundary length including holes, summed across the bodies in this section.")
-                    if let center = totals.centroid {
-                        centroidReadout(center, surfaces: geometry.surfaces)
-                    }
+                    if let center = totals.centroid { centroidReadout(center, surfaces: geometry.surfaces) }
                     momentReadout(totals, surfaces: geometry.surfaces)
                     bodyAreas(geometry.surfaces)
                 }
@@ -121,36 +100,30 @@ struct SectionControls: View {
         }
         .font(.caption).padding(10).frame(width: 243)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
-        .onChange(of: section.offset, initial: true) { _, value in
-            if !typingOffset { offsetText = Dimensions.format(value, unit: unit) }
-        }
-        .onChange(of: section.plane) {
-            offsetText = Dimensions.format(section.offset, unit: unit); typingOffset = false; inputError = nil
-        }
-        .onChange(of: unit) { _, value in
-            offsetText = Dimensions.format(section.offset, unit: value); inputError = nil
-        }
+        .onChange(of: section.offset, initial: true) { _, value in if !typingOffset { offsetText = Dimensions.format(value, unit: unit) } }
+        .onChange(of: section.plane) { offsetText = Dimensions.format(section.offset, unit: unit); typingOffset = false; inputError = nil }
+        .onChange(of: unit) { _, value in offsetText = Dimensions.format(section.offset, unit: value); inputError = nil }
     }
 
     private func sectionMetric(_ name: String, value: String) -> some View {
         HStack(spacing: 4) {
-            Text(name)
-            Spacer(minLength: 0)
+            Text(name); Spacer(minLength: 0)
             Text(value).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85).layoutPriority(1)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(name)
-        .accessibilityValue(value)
+        .accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityValue(value)
+    }
+
+    @ViewBuilder private func cutScopeLabel(for selected: ViewportSectionGeometry.Slice?,
+                                            surfaces: [ViewportSectionGeometry.Slice], fallback: String) -> some View {
+        if surfaces.count > 1 {
+            Text(selected.map { bodyNames.label(for: $0.body.bodyId) } ?? fallback).foregroundStyle(.secondary).lineLimit(2)
+        }
     }
 
     private func centroidReadout(_ overall: SIMD3<Double>, surfaces: [ViewportSectionGeometry.Slice]) -> some View {
-        let selected = surfaces.first { $0.body.bodyId == focusedBody }
-        let center = selected?.surface.centroid ?? overall
+        let selected = surfaces.first { $0.body.bodyId == focusedBody }, center = selected?.surface.centroid ?? overall
         return DisclosureGroup("Area centroid", isExpanded: $showsCentroid) {
-            if surfaces.count > 1 {
-                Text(selected.map { bodyNames.label(for: $0.body.bodyId) } ?? "All cuts · area weighted")
-                    .foregroundStyle(.secondary).lineLimit(2)
-            }
+            cutScopeLabel(for: selected, surfaces: surfaces, fallback: "All cuts · area weighted")
             sectionMetric("World X", value: unit.formatLength(center.x))
             sectionMetric("World Y", value: unit.formatLength(center.y))
             sectionMetric("World Z", value: unit.formatLength(center.z))
@@ -164,10 +137,7 @@ struct SectionControls: View {
         let selected = surfaces.first { $0.body.bodyId == focusedBody }
         let moments = selected == nil ? totals.moments : selected?.surface.moments
         return DisclosureGroup("Second moments of area", isExpanded: $showsMoments) {
-            if surfaces.count > 1 {
-                Text(selected.map { bodyNames.label(for: $0.body.bodyId) } ?? "All cuts · common centroid")
-                    .foregroundStyle(.secondary).lineLimit(2)
-            }
+            cutScopeLabel(for: selected, surfaces: surfaces, fallback: "All cuts · common centroid")
             if let moments {
                 sectionMetric("Minimum", value: unit.formatAreaMoment(moments.minimum))
                 sectionMetric("Maximum", value: unit.formatAreaMoment(moments.maximum))
@@ -176,14 +146,9 @@ struct SectionControls: View {
                     Toggle("Show principal axes", isOn: $marksAxes).toggleStyle(.checkbox)
                         .help("Show the axes in the viewport and PNG. Look at Section to see them face-on.")
                 }
-                if moments.principalAxes == nil {
-                    Text("Equal moments · no unique axes").foregroundStyle(.secondary)
-                } else if marksAxes {
-                    Text("Minimum · solid cyan\nMaximum · dashed gold").foregroundStyle(.secondary)
-                }
-            } else {
-                Text("Unavailable for this cut").foregroundStyle(.secondary)
-            }
+                if moments.principalAxes == nil { Text("Equal moments · no unique axes").foregroundStyle(.secondary) }
+                else if marksAxes { Text("Minimum · solid cyan\nMaximum · dashed gold").foregroundStyle(.secondary) }
+            } else { Text("Unavailable for this cut").foregroundStyle(.secondary) }
         }
         .help("Principal moments about axes through the area centroid. Polar is their sum. Select a body below to isolate its cut.")
     }

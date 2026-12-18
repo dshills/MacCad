@@ -11,14 +11,9 @@ public struct LinkageStudy: Codable, Equatable, Sendable {
     /// One smooth rise and return per cam revolution, with zero speed
     /// and acceleration where the follower joins the dwell.
     public struct Cam: Codable, Equatable, Sendable {
-        public var startDegrees: Double
-        public var durationDegrees: Double
-        public var liftDegrees: Double
-
+        public var startDegrees, durationDegrees, liftDegrees: Double
         public init(startDegrees: Double, durationDegrees: Double, liftDegrees: Double) {
-            self.startDegrees = startDegrees
-            self.durationDegrees = durationDegrees
-            self.liftDegrees = liftDegrees
+            self.startDegrees = startDegrees; self.durationDegrees = durationDegrees; self.liftDegrees = liftDegrees
         }
 
         /// Angular position and its first two derivatives per cam radian.
@@ -36,14 +31,9 @@ public struct LinkageStudy: Codable, Equatable, Sendable {
     }
 
     public struct Driver: Codable, Equatable, Sendable {
-        public var constraint: Int
-        public var ratio: Double
-        public var cam: Cam?
-
+        public var constraint: Int, ratio: Double, cam: Cam?
         public init(constraint: Int, ratio: Double = 1, cam: Cam? = nil) {
-            self.constraint = constraint
-            self.ratio = ratio
-            self.cam = cam
+            self.constraint = constraint; self.ratio = ratio; self.cam = cam
         }
 
         /// Relative hinge displacement from the authored pose.
@@ -72,21 +62,11 @@ public struct LinkageStudy: Codable, Equatable, Sendable {
     }
 
     public struct Load: Codable, Equatable, Sendable {
-        public var body: CADID
-        public var center: Point
-        public var massKG: Double
-        public var inertiaKGMM2: Point
-        public var forceN: Point
-        public var point: Point?
-
+        public var body: CADID, center: Point, massKG: Double, inertiaKGMM2, forceN: Point, point: Point?
         public init(body: CADID, center: Point, massKG: Double, inertiaKGMM2: Point = .zero,
                     forceN: Point = .zero, point: Point? = nil) {
-            self.body = body
-            self.center = center
-            self.massKG = massKG
-            self.inertiaKGMM2 = inertiaKGMM2
-            self.forceN = forceN
-            self.point = point
+            self.body = body; self.center = center; self.massKG = massKG
+            self.inertiaKGMM2 = inertiaKGMM2; self.forceN = forceN; self.point = point
         }
 
         public init(from decoder: Decoder) throws {
@@ -99,26 +79,14 @@ public struct LinkageStudy: Codable, Equatable, Sendable {
         }
     }
 
-    public var drivers: [Driver]
-    public var sweepDegrees: Double
-    public var steps: Int
-    public var tracer: AssemblyMechanism.Anchor?
-    public var rpm: Double
-    public var inputRadiusMM: Double
-    public var gravity: Point
-    public var loads: [Load]
+    public var drivers: [Driver], sweepDegrees: Double, steps: Int, tracer: AssemblyMechanism.Anchor?
+    public var rpm, inputRadiusMM: Double, gravity: Point, loads: [Load]
 
     public init(drivers: [Driver], sweepDegrees: Double = 360, steps: Int = 72,
                 tracer: AssemblyMechanism.Anchor? = nil, rpm: Double = 30, inputRadiusMM: Double = 25,
                 gravity: Point = [0,0,-9.80665], loads: [Load] = []) {
-        self.drivers = drivers
-        self.sweepDegrees = sweepDegrees
-        self.steps = steps
-        self.tracer = tracer
-        self.rpm = rpm
-        self.inputRadiusMM = inputRadiusMM
-        self.gravity = gravity
-        self.loads = loads
+        self.drivers = drivers; self.sweepDegrees = sweepDegrees; self.steps = steps; self.tracer = tracer
+        self.rpm = rpm; self.inputRadiusMM = inputRadiusMM; self.gravity = gravity; self.loads = loads
     }
 
     public init(from decoder: Decoder) throws {
@@ -170,30 +138,18 @@ public struct LinkageStudy: Codable, Equatable, Sendable {
         }
     }
 
-    public struct Reaction: Codable, Sendable {
-        public let constraint: Int
-        public let forceN: Point
-        public let momentNM: Point
-    }
-
+    public struct Reaction: Codable, Sendable { public let constraint: Int; public let forceN, momentNM: Point }
     public struct Dynamics: Codable, Sendable {
         public let torqueNM, kineticJ, potentialJ, equivalentInertiaKGM2: Double
         public let mechanicalAdvantage: Double?
         public let driverTorquesNM: [Double]
         public let reactions: [Reaction]
     }
-
     public struct Frame: Sendable {
-        public let degrees: Double
-        public let poses: [AssemblyMechanism.Pose]
-        public let trace: Point?
-        public let dynamics: Dynamics?
+        public let degrees: Double; public let poses: [AssemblyMechanism.Pose]
+        public let trace: Point?; public let dynamics: Dynamics?
     }
-
-    public struct Report: Sendable {
-        public let frames: [Frame]
-        public let stop: String?
-    }
+    public struct Report: Sendable { public let frames: [Frame]; public let stop: String? }
 }
 
 extension AssemblyMechanism {
@@ -238,10 +194,7 @@ extension MechanismSystem {
     }
 
     struct State {
-        let phase: Double
-        let poses: [Pose]
-        let rows: [Row]
-        let svd: SketchFactorization
+        let phase: Double; let poses: [Pose]; let rows: [Row]; let svd: SketchFactorization
         /// World translation (mm) and scaled angular increments per input radian.
         let tangent: [Double]
     }

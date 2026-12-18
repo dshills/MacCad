@@ -68,8 +68,7 @@ struct ModelingWorkflowsPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(10)
             }
         }
-        .background(workspaceStyle.window)
-        .tint(workspaceStyle.controlTint)
+        .drawingWindowBackground(workspaceStyle)
         .onChange(of: selection, initial: true) { _, _ in resetInputs() }
         .sheet(isPresented: $adjustsInput) {
             if let workflow = selected {
@@ -83,11 +82,7 @@ struct ModelingWorkflowsPanel: View {
         }
         .confirmationDialog("Delete this workflow from the library?", isPresented: $deletesWorkflow, titleVisibility: .visible) {
             Button("Delete Workflow", role: .destructive) {
-                perform {
-                    guard let selection else { return }
-                    try library.remove(selection)
-                    self.selection = nil
-                }
+                perform { guard let selection else { return }; try library.remove(selection); self.selection = nil }
             }
         }
         .fileImporter(isPresented: $importsWorkflow, allowedContentTypes: [.json]) { result in
@@ -110,12 +105,10 @@ struct ModelingWorkflowsPanel: View {
                     Text(workflow.name).font(.title3.bold())
                     ForEach(workflow.variables) { variable in
                         if variable.type == .boolean {
-                            Toggle(variable.name, isOn: Binding(get: { switches[variable.name] ?? false },
-                                                                set: { switches[variable.name] = $0 }))
+                            Toggle(variable.name, isOn: .map($switches, get: { $0[variable.name] ?? false }, set: { $0[variable.name] = $1 }))
                         } else {
                             LabeledContent(variable.name) {
-                                TextField(variable.type.title, text: Binding(get: { inputs[variable.name] ?? "" },
-                                                                           set: { inputs[variable.name] = $0 }))
+                                TextField(variable.type.title, text: .map($inputs, get: { $0[variable.name] ?? "" }, set: { $0[variable.name] = $1 }))
                                     .textFieldStyle(.roundedBorder)
                             }
                         }
@@ -134,8 +127,7 @@ struct ModelingWorkflowsPanel: View {
                     Button("Export Workflow…") {
                         perform {
                             exportDocument = WorkflowJSON(data: try workflow.encoded())
-                            exportName = workflow.name
-                            exportsWorkflow = true
+                            exportName = workflow.name; exportsWorkflow = true
                         }
                     }
                     Divider()
@@ -165,9 +157,7 @@ struct ModelingWorkflowsPanel: View {
         perform {
             let workflow = try ModelingWorkflow(name: draftName, steps: document.workflowDraft)
             try library.save(workflow)
-            selection = workflow.id
-            draftName = ""
-            document.discardWorkflowRecording()
+            selection = workflow.id; draftName = ""; document.discardWorkflowRecording()
         }
     }
 

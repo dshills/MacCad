@@ -31,44 +31,27 @@ public struct DependencyNode: Identifiable, Equatable, Sendable {
 
         public var title: String {
             switch self {
-            case .parameter: "Parameter"
-            case .sketch: "Sketch"
-            case .feature: "Feature"
-            case .sketchEntity: "Sketch Entity"
-            case .body: "Body"
-            case .drawing: "Shop Drawing"
-            case .joint: "Assembly Joint"
-            case .screwDrive: "Screw Drive"
-            case .configuration: "Configuration"
+            case .parameter: "Parameter"; case .sketch: "Sketch"; case .feature: "Feature"
+            case .sketchEntity: "Sketch Entity"; case .body: "Body"; case .drawing: "Shop Drawing"
+            case .joint: "Assembly Joint"; case .screwDrive: "Screw Drive"; case .configuration: "Configuration"
             }
         }
     }
 
-    public enum Status: Sendable {
-        case available, suppressed, missing, malformedExpression, consumed
-    }
+    public enum Status: Sendable { case available, suppressed, missing, malformedExpression, consumed }
 
-    public let id: ID
-    public let title: String
-    public let kind: Kind
-    public fileprivate(set) var status: Status
-    public fileprivate(set) var detail: String?
+    public let id: ID, title: String, kind: Kind
+    public fileprivate(set) var status: Status, detail: String?
 }
 
 public struct DependencyTrace: Equatable, Sendable {
     public enum Direction: Sendable { case inputs, outputs }
-
     public struct Entry: Identifiable, Equatable, Sendable {
-        public let node: DependencyNode
-        public let via: DependencyNode
-        public let distance: Int
-        public let relationships: [String]
+        public let node, via: DependencyNode; public let distance: Int; public let relationships: [String]
         public var id: DependencyNode.ID { node.id }
     }
-
     public static let pageSize = 50
-    public let entries: [Entry]
-    public let returnsToRoot: Bool
+    public let entries: [Entry], returnsToRoot: Bool
     public var pageCount: Int { (entries.count + Self.pageSize - 1) / Self.pageSize }
 
     public func page(_ index: Int) -> [Entry] {
@@ -82,35 +65,19 @@ public struct DependencyTrace: Equatable, Sendable {
 /// their exact authored producer even when it is downstream or suppressed.
 public struct DependencyGraph: Sendable {
     private typealias ID = DependencyNode.ID
-    private struct Edge: Sendable {
-        let id: ID
-        let relationships: [String]
-    }
+    private struct Edge: Sendable { let id: ID; let relationships: [String] }
+    private let nodes: [ID: DependencyNode], inputs, outputs: [ID: [Edge]]
+    private let parameterIDs: [String: ID], entityOwners, bodyWriters: [CADID: CADID]
 
-    private let nodes: [ID: DependencyNode]
-    private let inputs: [ID: [Edge]]
-    private let outputs: [ID: [Edge]]
-    private let parameterIDs: [String: ID]
-    private let entityOwners: [CADID: CADID]
-    private let bodyWriters: [CADID: CADID]
-
-    public init(_ manifest: PartManifest) {
-        self.init(manifest, evaluated: nil)
-    }
-
-    /// Separates published native outputs from reserved authored records
-    /// using an existing evaluation, without asking the kernel to rebuild.
-    public init(_ part: PartEvaluation) {
-        self.init(part.package.manifest, evaluated: part)
-    }
+    public init(_ manifest: PartManifest) { self.init(manifest, evaluated: nil) }
+    /// Separates published native outputs from reserved authored records without asking the kernel to rebuild.
+    public init(_ part: PartEvaluation) { self.init(part.package.manifest, evaluated: part) }
 
     private init(_ manifest: PartManifest, evaluated: PartEvaluation?) {
         var catalog = DependencyCatalog(manifest, evaluated: evaluated)
         catalog.read(manifest)
-        nodes = catalog.nodes
-        parameterIDs = catalog.parameterIDs
-        entityOwners = catalog.entityOwners
-        bodyWriters = catalog.bodyWriters
+        nodes = catalog.nodes; parameterIDs = catalog.parameterIDs
+        entityOwners = catalog.entityOwners; bodyWriters = catalog.bodyWriters
         inputs = Self.adjacency(catalog.edges, nodes: catalog.nodes, in: .inputs)
         outputs = Self.adjacency(catalog.edges, nodes: catalog.nodes, in: .outputs)
     }
@@ -162,22 +129,12 @@ public struct DependencyGraph: Sendable {
 
 private struct DependencyCatalog {
     typealias ID = DependencyNode.ID
-    struct Pair: Hashable {
-        let source: ID
-        let consumer: ID
-    }
+    struct Pair: Hashable { let source, consumer: ID }
 
-    private let featureIndices: [CADID: Int]
-    private let bodyNames: [CADID: String]
-    private let versions: Set<BodyVersion>
-    private let evaluated: PartEvaluation?
-    private var disabledWriters: [CADID: CADID] = [:]
-    private var consumers: [CADID: CADID] = [:]
-    private(set) var nodes: [ID: DependencyNode] = [:]
-    private(set) var edges: [Pair: Set<String>] = [:]
-    private(set) var parameterIDs: [String: ID] = [:]
-    private(set) var entityOwners: [CADID: CADID] = [:]
-    private(set) var bodyWriters: [CADID: CADID] = [:]
+    private let featureIndices: [CADID: Int], bodyNames: [CADID: String], versions: Set<BodyVersion>, evaluated: PartEvaluation?
+    private var disabledWriters: [CADID: CADID] = [:], consumers: [CADID: CADID] = [:]
+    private(set) var nodes: [ID: DependencyNode] = [:], edges: [Pair: Set<String>] = [:]
+    private(set) var parameterIDs: [String: ID] = [:], entityOwners: [CADID: CADID] = [:], bodyWriters: [CADID: CADID] = [:]
 
     init(_ manifest: PartManifest, evaluated: PartEvaluation?) {
         featureIndices = Dictionary(manifest.features.enumerated().map { ($0.element.id, $0.offset) },
@@ -502,20 +459,11 @@ private extension ModelInputError.Field {
              .punchLength(let id), .punchWidth(let id), .punchAlongPitch(let id), .punchAcrossPitch(let id), .punchRowOffset(let id), .punchGridAngle(let id),
              .punchCenterAlong(let id), .punchCenterAcross(let id), .punchSweep(let id), .punchRotation(let id):
             let dimension = switch self {
-            case .punchAlong: "along"
-            case .punchAcross: "across"
-            case .punchLength: "window length"
-            case .punchWidth: "window width"
-            case .punchAlongPitch: "along pitch"
-            case .punchAcrossPitch: "across pitch"
-            case .punchRowOffset: "row offset"
-            case .punchGridAngle: "grid angle"
-            case .punchCenterAlong: "ring center along"
-            case .punchCenterAcross: "ring center across"
-            case .punchSweep: "ring sweep"
-            case .punchRotation: "rotation"
-            case .punchSpan: "center distance"
-            default: "diameter"
+            case .punchAlong: "along"; case .punchAcross: "across"; case .punchLength: "window length"
+            case .punchWidth: "window width"; case .punchAlongPitch: "along pitch"; case .punchAcrossPitch: "across pitch"
+            case .punchRowOffset: "row offset"; case .punchGridAngle: "grid angle"; case .punchCenterAlong: "ring center along"
+            case .punchCenterAcross: "ring center across"; case .punchSweep: "ring sweep"; case .punchRotation: "rotation"
+            case .punchSpan: "center distance"; default: "diameter"
             }
             if case .sheetMetal(let sheet) = feature.parameters, let i = sheet.punchSeeds.firstIndex(where: { $0.id == id }) {
                 if sheet.punchSeeds[i].kind == .keyhole {
@@ -526,13 +474,9 @@ private extension ModelInputError.Field {
             }
             return "Punch \(dimension)"
         case .stationCoordinate(let station, let axis):
-            if case .spatial(.surface) = feature.parameters {
-                return "Surface pole \(station) " + ([0:"X", 1:"Y", 2:"Z"][axis] ?? "?")
-            }
-            return "Station \(station) " + ([0:"X", 1:"Y", 2:"Z"][axis] ?? "?")
-        case .sheetWidth: return "Sheet width"
-        case .sheetRadius: return "Inside bend radius"
-        case .sheetKFactor: return "K-factor"
+            let prefix = if case .spatial(.surface) = feature.parameters { "Surface pole" } else { "Station" }
+            return "\(prefix) \(station) " + ([0: "X", 1: "Y", 2: "Z"][axis] ?? "?")
+        case .sheetWidth: return "Sheet width"; case .sheetRadius: return "Inside bend radius"; case .sheetKFactor: return "K-factor"
         case .sheetRun(let index):
             if case .sheetMetal(let sheet) = feature.parameters, sheet.runBasis == .outside { return "Outside leg \(index + 1)" }
             return "Straight run \(index + 1)"
@@ -542,9 +486,7 @@ private extension ModelInputError.Field {
         case .sheetBendRadius(let index): return "Bend \(index + 1) inside radius"
         case .sheetBend(let index): return "Bend \(index + 1) angle"
         case .sketchDimension: return "Driving sketch dimension"
-        case .rotation: return "Rotation"
-        case .translation: return "Translation"
-        case .pivot: return "Pivot"
+        case .rotation: return "Rotation"; case .translation: return "Translation"; case .pivot: return "Pivot"
         default:
             let name = String(describing: self)
             return name.dropFirst().reduce(into: String(name.prefix(1)).uppercased()) { title, letter in

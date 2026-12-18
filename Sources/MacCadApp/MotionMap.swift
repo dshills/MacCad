@@ -5,27 +5,20 @@ import simd
 
 extension MacCadMCP {
     static var envelopeProperties: Object {
-        var fields = travelProperties
-        fields.removeValue(forKey: "minimumClearanceMM")
-        fields.removeValue(forKey: "clearanceBodyID")
-        let xyz: Object = ["type": "array", "items": number, "minItems": 3, "maxItems": 3]
+        var fields = travelProperties.filter { $0.key != "minimumClearanceMM" && $0.key != "clearanceBodyID" }
+        let xyz = array(number, min: 3, max: 3)
         fields["inside"] = ["anyOf": [
             modelingObject(["minimumMM": xyz, "maximumMM": xyz], requiring: ["minimumMM", "maximumMM"]),
             modelingObject(["enclosureBodyID": string], requiring: ["enclosureBodyID"])
         ]]
-        fields["bodyIDs"] = strings
-        fields["intervals"] = integer
-        fields["clearanceMM"] = number
+        fields["bodyIDs"] = strings; fields["intervals"] = integer; fields["clearanceMM"] = number
         return fields
     }
 
     static var motionEnvelopeTool: Tool {
-        var fields = envelopeProperties
-        fields.merge(["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
-                      "configurationID": string, "variation": variationSchema, "includeImage": boolean,
-                      "projection": choice(["xy", "xz", "yz"])] as Object) { _, new in new }
-        return tool("motion_envelope", "Size a world-aligned guard for one saved joint axis or drive from start (default saved) to target. Includes all moving bodies unless bodyIDs specified. Adds clearanceMM on every side. Set inside to minimumMM and maximumMM XYZ corners or enclosureBodyID for a stationary axis-aligned box with one rectangular cavity. Only contained proves fit. Uses solid bounds and a conservative curvature allowance between 1–128 intervals. Full geometric stroke, even through contact. Run check_travel separately for interference. Returns dimensions and by default a PNG motion map. Supports plan, study and temporary parameter variation.",
-                    fields, requiring: ["revision", "motionID", "target"], readOnly: true)
+        tool("motion_envelope", "Size a world-aligned guard for one saved joint axis or drive from start (default saved) to target. Includes all moving bodies unless bodyIDs specified. Adds clearanceMM on every side. Set inside to minimumMM and maximumMM XYZ corners or enclosureBodyID for a stationary axis-aligned box with one rectangular cavity. Only contained proves fit. Uses solid bounds and a conservative curvature allowance between 1–128 intervals. Full geometric stroke, even through contact. Run check_travel separately for interference. Returns dimensions and by default a PNG motion map. Supports plan, study and temporary parameter variation.",
+             withInspectionContext(envelopeProperties, extra: ["includeImage": boolean, "projection": choice(["xy", "xz", "yz"])]),
+             requiring: ["revision", "motionID", "target"], readOnly: true)
     }
 
     static func measureEnvelope(_ args: Arguments, source: InspectionSource, geometry: GeometryService) async throws -> (Object, MotionMap) {
@@ -65,12 +58,9 @@ extension MacCadMCP {
     }
 
     static var driveEnvelopeTool: Tool {
-        var fields = driveEnvelopeProperties
-        fields.merge(["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
-                      "configurationID": string, "variation": variationSchema, "includeMembers": boolean, "includeImage": boolean,
-                      "projection": choice(["xy", "xz", "yz"])] as Object) { _, new in new }
-        return tool("drive_envelope", "Bound the space used by a complete saved motor drive, including followers, keyed motion and orbiting stages. Optional bodyIDs select moving parts only. Add clearanceMM on all six sides. Set inside to minimumMM and maximumMM XYZ corners or enclosureBodyID to follow a stationary axis-aligned box with one rectangular cavity. Only contained proves fit. Uses 1–128 intervals (automatic by default) within 4096 rotated bounds. Set includeMembers true for per-body dimensions. Set includeImage true for a projected path PNG with optional projection xy, xz or yz. Stationary parts and internal collisions are excluded. Supports plans, studies and variations.",
-                    fields, requiring: ["revision"], readOnly: true)
+        tool("drive_envelope", "Bound the space used by a complete saved motor drive, including followers, keyed motion and orbiting stages. Optional bodyIDs select moving parts only. Add clearanceMM on all six sides. Set inside to minimumMM and maximumMM XYZ corners or enclosureBodyID to follow a stationary axis-aligned box with one rectangular cavity. Only contained proves fit. Uses 1–128 intervals (automatic by default) within 4096 rotated bounds. Set includeMembers true for per-body dimensions. Set includeImage true for a projected path PNG with optional projection xy, xz or yz. Stationary parts and internal collisions are excluded. Supports plans, studies and variations.",
+             withInspectionContext(driveEnvelopeProperties, extra: ["includeMembers": boolean, "includeImage": boolean, "projection": choice(["xy", "xz", "yz"])]),
+             requiring: ["revision"], readOnly: true)
     }
 
     static func measureDriveEnvelope(_ args: Arguments, source: InspectionSource, geometry: GeometryService)
@@ -109,7 +99,7 @@ extension MacCadMCP {
         let box = rows.dropFirst().reduce(rows[0].envelope) { $0.including($1.envelope) }
         let endpoints = rows.reduce(rows[0].start) { $0.including($1.start).including($1.end) }
         let guardBox = box.expanded(by: SIMD3(repeating: margin))
-        let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
+        let records = bodyRecords(in: part)
         func vector(_ p: SIMD3<Double>) -> [Double] { [p.x, p.y, p.z] }
         func dimensions(_ bounds: InteractiveMotion.Box) -> Object {
             ["minimumMM": vector(bounds.minimum), "maximumMM": vector(bounds.maximum),
@@ -153,29 +143,19 @@ extension MacCadMCP {
         guard try args.optional("includeImage") ?? !motor else { return (report, []) }
         var info = report
         do {
-            let part = source.part
-            let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
+            let part = source.part, records = Self.bodyRecords(in: part)
             let included = Set(try args.optional("bodyIDs") ?? map.path.members)
             let members = part.assembledBodies.filter { included.contains($0.id) }
             let visible = part.assembledBodies.filter { included.contains($0.id) || records[$0.id]?.visible == true }
-            guard let view = camera.framedForHD(visible, offsets: [:], section: nil, fill: 0.88) else {
-                throw MCPFailure("Unable to frame the assembly.")
-            }
-            let frame = ViewportPNG.comparisonFrame(ViewportPNG.comparisonBodies(visible, records), camera: view)
-            let photo = try await ViewportPNG.image(frame, resolution: .viewport)
+            let photo = try await StudySheet.bodyPhoto(visible, records: records, camera: camera, fill: 0.88, error: "Unable to frame the assembly.")
             let trace = try await map.trace(members)
             try source.validate()
             let scope = members.count == 1 ? records[members[0].id]?.name ?? "Moving body" : "\(members.count) moving bodies"
-            let label = (source.inspectionLabel).map { "   /   " + $0 } ?? ""
-            let limiting = map.fit.flatMap { records[$0.bodyID]?.name }
-            let png = try map.sheet(photo, trace: trace, scope: scope + label, limiting: limiting)
+            let label = source.inspectionLabel.map { "   /   " + $0 } ?? ""
+            let png = try map.sheet(photo, trace: trace, scope: scope + label, limiting: map.fit.flatMap { records[$0.bodyID]?.name })
             return (info, [png])
         } catch is CancellationError { throw CancellationError() }
-        catch {
-            try source.validate()
-            info["imageUnavailable"] = error.localizedDescription
-            return (info, [])
-        }
+        catch { try source.validate(); info["imageUnavailable"] = error.localizedDescription; return (info, []) }
     }
 }
 
@@ -344,10 +324,7 @@ struct MotionMap: Sendable {
         }
         let steps = min(desired, 2_000_000 / max(1, triangles) - 1)
         guard steps >= 2 else { throw MCPFailure("Select fewer moving bodies to draw the path.") }
-        let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        guard let c = CGContext(data: nil, width: 1624, height: 1600, bitsPerComponent: 8,
-                                bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { throw ViewportPNG.Failure.encode }
+        let c = try StudySheet.makeBitmapContext(width: 1624, height: 1600)
         c.scaleBy(x: 2, y: 2)
         c.setLineWidth(1)
         c.setStrokeColor(red: 0.14, green: 0.22, blue: 0.30, alpha: 0.68)
@@ -422,24 +399,16 @@ struct MotionMap: Sendable {
     }
 
     @MainActor func sheet(_ photo: CGImage, trace: CGImage, scope: String, limiting: String?) throws -> Data {
-        guard let c = CGContext(data: nil, width: 1720, height: 1100, bitsPerComponent: 8, bytesPerRow: 0,
-                                space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
-                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw ViewportPNG.Failure.encode }
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+        let c = try StudySheet.makeBitmapContext(width: 1720, height: 1100)
+        StudySheet.withNSGraphics(c) {
         let card = NSColor(srgbRed: 0.065, green: 0.106, blue: 0.153, alpha: 1)
         let aqua = NSColor(srgbRed: 0.33, green: 0.91, blue: 0.84, alpha: 1)
         let gold = NSColor(srgbRed: 1, green: 0.73, blue: 0.35, alpha: 1)
         let muted = NSColor(srgbRed: 0.68, green: 0.76, blue: 0.85, alpha: 1)
         func label(_ text: String, _ x: Double, _ y: Double, _ width: Double, _ size: Double, _ color: NSColor,
                    _ alignment: NSTextAlignment = .left) {
-            let style = NSMutableParagraphStyle()
-            style.lineBreakMode = .byTruncatingTail
-            style.alignment = alignment
-            let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold)
-            (text as NSString).draw(in: CGRect(x: x, y: y, width: width, height: size * 1.5),
-                                    withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
+            StudySheet.drawLabel(text, in: CGRect(x: x, y: y, width: width, height: size * 1.5),
+                                 size: size, color: color, alignment: alignment)
         }
         func value(_ n: Double) -> String { StudySheet.number(abs(n) < 1e-9 ? 0 : n) }
         let title: String, saved: String, closed: Bool
@@ -508,9 +477,8 @@ struct MotionMap: Sendable {
         c.rotate(by: .pi / 2)
         label(value(bounds.size[vertical]) + " mm", -240, 0, 480, 24, .white, .center)
         c.restoreGState()
-        guard let image = c.makeImage(), let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-        else { throw ViewportPNG.Failure.encode }
-        return data
+        }
+        return try StudySheet.encodePNG(c)
     }
 }
 
@@ -534,33 +502,27 @@ struct MotionCaseInterior {
 
 extension MacCadMCP {
     static var motionGuardTool: Tool {
-        var fields = travelProperties
-        fields.removeValue(forKey:"minimumClearanceMM")
-        fields.removeValue(forKey:"clearanceBodyID")
-        fields.merge(["revision":integer,"wallMM":number,"clearanceMM":number,"intervals":integer,
-                      "prefix":string,"preview":boolean,"motor":boolean,"checkName":string]) { _, new in new }
+        var fields = travelProperties.filter { $0.key != "minimumClearanceMM" && $0.key != "clearanceBodyID" }
+        fields.merge(["revision": integer, "wallMM": number, "clearanceMM": number, "intervals": integer,
+                      "prefix": string, "preview": boolean, "motor": boolean, "checkName": string]) { _, new in new }
         return tool("design_motion_enclosure", "Design an editable rectangular open-top enclosure around a saved joint stroke (motionID and target) or the full saved motor (motor true, omit joint fields). Includes all stationary solids, hidden bodies and the starting model. Positive clearanceMM and wallMM. All walls and the floor share the wall parameter. Report only by default. Preview checks interference with the new case at the current pose. For motor true, optional checkName verifies the full drive inside the new cavity and adds the named requirement in the same edit. Internal collisions need a separate check. Rerun sizing after edits to the mechanism.",
-                    fields,requiring:["revision","wallMM","clearanceMM"])
+                    fields, requiring: ["revision", "wallMM", "clearanceMM"])
     }
 
     func designMotionEnclosure(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
-        try requireRevision(args,in:doc)
-        let source = try await variedInspection(args,in:doc)
-        let measured: Object, bounds: InteractiveMotion.Box
+        try requireRevision(args, in: doc)
+        let source = try await variedInspection(args, in: doc)
+        let (measured, map): (Object, MotionMap)
         if try args.optional("motor") == true {
             guard ["motionID", "axis", "start", "target", "unit"].allSatisfy({ args.values[$0] == nil }) else {
                 throw MCPFailure("Use motor alone for the full drive. Omit the joint ID, axis, unit and positions.")
             }
-            let (report, map) = try await Self.measureDriveEnvelope(args, source: source, geometry: doc.geometry)
-            measured = report
-            bounds = map.bounds
+            (measured, map) = try await Self.measureDriveEnvelope(args, source: source, geometry: doc.geometry)
         } else {
-            let (report, map) = try await Self.measureEnvelope(args, source: source, geometry: doc.geometry)
-            measured = report
-            bounds = map.bounds
+            (measured, map) = try await Self.measureEnvelope(args, source: source, geometry: doc.geometry)
         }
         try source.validate()
-        return try prepareEnclosure(args, in: doc, bounds: bounds, measured: measured)
+        return try prepareEnclosure(args, in: doc, bounds: map.bounds, measured: measured)
     }
 
     /// Use the exact measured draft after checking that it matches the saved drive.

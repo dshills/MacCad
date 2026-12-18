@@ -13,23 +13,13 @@ final class PartLibraryWindow: NSWindowController, NSWindowDelegate {
     private static let packType = UTType(exportedAs: "org.maccad.part-library-pack", conformingTo: .json)
 
     struct Capture {
-        let package: PartPackage
-        let thumbnail: Data?
-        let componentID: CADID?
-
+        let package: PartPackage, thumbnail: Data?, componentID: CADID?
         init(package: PartPackage, thumbnail: Data?, componentID: CADID? = nil) {
-            self.package = package
-            self.thumbnail = thumbnail
-            self.componentID = componentID
+            self.package = package; self.thumbnail = thumbnail; self.componentID = componentID
         }
     }
 
-    struct ComponentCaptureChoice {
-        let id: CADID
-        let name: String
-        let bodyCount: Int
-        let sketchCount: Int
-    }
+    struct ComponentCaptureChoice { let id: CADID; let name: String; let bodyCount, sketchCount: Int }
 
     private let model: PartLibraryModel
 
@@ -59,18 +49,13 @@ final class PartLibraryWindow: NSWindowController, NSWindowDelegate {
     var canClose: Bool { window?.attachedSheet == nil && model.canClose }
 
     func show(for document: SceneDocument?, capturing: Bool = false, capturingComponent: Bool = false) {
-        setTarget(document)
-        showWindow(nil)
-        window?.makeKeyAndOrderFront(nil)
+        setTarget(document); showWindow(nil); window?.makeKeyAndOrderFront(nil)
         model.reload(captureAfterLoad: capturingComponent ? .component : capturing ? .bodies : nil)
     }
 
     func setTarget(_ document: SceneDocument?) { model.setTarget(document) }
-
     func clearTarget(_ document: SceneDocument) { model.clearTarget(document) }
-
     func windowShouldClose(_ sender: NSWindow) -> Bool { canClose }
-
     func windowWillClose(_ notification: Notification) { model.close() }
 
     static func dragItem(for id: UUID) -> NSPasteboardItem {
@@ -86,43 +71,30 @@ final class PartLibraryWindow: NSWindowController, NSWindowDelegate {
 
     private func choosePack() {
         guard let window, window.attachedSheet == nil, model.canManagePack else { return }
-        let panel = NSOpenPanel()
-        panel.title = "Import Library Pack"
-        panel.prompt = "Review Pack"
-        panel.allowedContentTypes = [Self.packType]
-        panel.allowsMultipleSelection = false
-        panel.treatsFilePackagesAsDirectories = false
-        panel.beginSheetModal(for: window) { [weak self] response in
-            if response == .OK, let url = panel.url { self?.model.reviewPack(url) }
+        MacCadOpenPanel.beginSheet(for: window, types: [Self.packType], title: "Import Library Pack", prompt: "Review Pack") { [weak self] in
+            self?.model.reviewPack($0)
         }
     }
 
     private func exportPack() {
         guard model.canManagePack else { return }
-        chooseExport(title: "Export Library Pack", filename: "MacCad Part Library.maccadlib", type: Self.packType) { [weak self] url in
-            self?.model.exportPack(url)
+        chooseExport(title: "Export Library Pack", filename: "MacCad Part Library.maccadlib", type: Self.packType) { [weak self] in
+            self?.model.exportPack($0)
         }
     }
 
     private func exportPart(_ entry: ComponentLibraryStore.Entry) {
         let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/:"))
-        let clean = entry.name.components(separatedBy: forbidden).joined(separator: "-")
-        let stem = String(clean.prefix(80)).trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-        chooseExport(title: "Export MacCad Part", filename: (stem.isEmpty ? "Part" : stem) + ".maccad", type: Self.partType) { [weak self] url in
-            self?.model.exportPart(entry.id, to: url)
+        let stem = String(entry.name.components(separatedBy: forbidden).joined(separator: "-").prefix(80))
+            .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        chooseExport(title: "Export MacCad Part", filename: (stem.isEmpty ? "Part" : stem) + ".maccad", type: Self.partType) { [weak self] in
+            self?.model.exportPart(entry.id, to: $0)
         }
     }
 
     private func chooseExport(title: String, filename: String, type: UTType, write: @escaping (URL) -> Void) {
         guard let window, window.attachedSheet == nil, model.canManage else { return }
-        let panel = NSSavePanel()
-        panel.title = title
-        panel.nameFieldStringValue = filename
-        panel.allowedContentTypes = [type]
-        panel.canCreateDirectories = true
-        panel.beginSheetModal(for: window) { response in
-            if response == .OK, let url = panel.url { write(url) }
-        }
+        MacCadSavePanel.beginSheet(for: window, name: filename, types: [type], title: title, completion: write)
     }
 }
 
@@ -133,49 +105,27 @@ private final class PartLibraryModel: ObservableObject {
 
     enum Removal {
         case saved(Entry), damaged(DamagedRow)
-
-        var label: String {
-            switch self {
-            case .saved(let entry): entry.name
-            case .damaged(let row): row.label
-            }
-        }
+        var label: String { switch self { case .saved(let e): e.name; case .damaged(let r): r.label } }
     }
 
-    struct ResetDraft: Identifiable {
-        let id = UUID()
-        let token: ComponentLibraryStore.ResetToken
-    }
-
+    struct ResetDraft: Identifiable { let id = UUID(); let token: ComponentLibraryStore.ResetToken }
     enum CaptureRequest { case bodies, component }
 
     struct NameEditor: Identifiable {
         enum Kind {
-            case bodies
-            case component(PartLibraryWindow.ComponentCaptureChoice)
-
-            var componentChoice: PartLibraryWindow.ComponentCaptureChoice? {
-                if case .component(let choice) = self { choice } else { nil }
-            }
-
+            case bodies, component(PartLibraryWindow.ComponentCaptureChoice)
+            var componentChoice: PartLibraryWindow.ComponentCaptureChoice? { if case .component(let c) = self { c } else { nil } }
             var staleMessage: String {
                 componentChoice == nil ? "The source document changed. Choose the bodies again."
                     : "The source document or active component changed. Choose the component again."
             }
         }
-
-        enum Purpose {
-            case capture(Kind, evaluationID: UUID, revision: UInt64)
-            case rename(entryID: UUID)
-        }
+        enum Purpose { case capture(Kind, evaluationID: UUID, revision: UInt64), rename(entryID: UUID) }
 
         let id = UUID()
-        let purpose: Purpose
-        let initialName: String
-        let bodies: [ReusableBodiesPicker.Choice]
-        let selectedBodyIDs: Set<CADID>
-        var groupName = ""
-        var issue: String?
+        let purpose: Purpose, initialName: String
+        let bodies: [ReusableBodiesPicker.Choice], selectedBodyIDs: Set<CADID>
+        var groupName = "", issue: String?
 
         var selectsBodies: Bool { if case .capture(.bodies, _, _) = purpose { true } else { false } }
         var renaming: Bool { if case .rename = purpose { true } else { false } }
@@ -184,17 +134,8 @@ private final class PartLibraryModel: ObservableObject {
         }
     }
 
-    struct PackReview {
-        let filename: String
-        let preview: ComponentLibraryStore.ImportPreview
-    }
-
-    private struct Work {
-        let id = UUID()
-        var title: String
-        var canCancel: Bool
-        let needsTarget: Bool
-    }
+    struct PackReview { let filename: String; let preview: ComponentLibraryStore.ImportPreview }
+    private struct Work { let id = UUID(); var title: String; var canCancel: Bool; let needsTarget: Bool }
 
     @Published private var catalog: ComponentLibraryStore.Catalog?
     @Published var selection: UUID?
@@ -222,8 +163,7 @@ private final class PartLibraryModel: ObservableObject {
     }
 
     var targetName: String? {
-        guard let target else { return nil }
-        return target.url?.deletingPathExtension().lastPathComponent ?? target.recoveryTitle ?? "Untitled"
+        target.map { $0.url?.deletingPathExtension().lastPathComponent ?? $0.recoveryTitle ?? "Untitled" }
     }
 
     var status: String? { work?.title }
@@ -245,34 +185,25 @@ private final class PartLibraryModel: ObservableObject {
     var offersReset: Bool { catalog?.resetToken != nil }
     var needsRecovery: Bool { didLoad && !isHealthy }
     private var isHealthy: Bool {
-        guard let catalog else { return false }
-        return catalog.damagedRows.isEmpty && !catalog.isPartial && catalog.resetToken == nil && catalog.diagnostic == nil
+        catalog.map { $0.damagedRows.isEmpty && !$0.isPartial && $0.resetToken == nil && $0.diagnostic == nil } ?? false
     }
-
-    private var canUseTarget: Bool {
-        guard let target else { return false }
-        return target.canInsertReusablePart && !target.commandSearch
-    }
+    private var canUseTarget: Bool { target.map { $0.canInsertReusablePart && !$0.commandSearch } ?? false }
 
     var matchingEntries: [Entry] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return term.isEmpty ? entries : entries.filter { $0.name.localizedStandardContains(term) }
     }
-
     var selectedEntry: Entry? { matchingEntries.first { $0.id == selection } }
 
     func setTarget(_ document: SceneDocument?) {
         guard target !== document else { return }
         if let editor = nameEditor, case .capture = editor.purpose { nameEditor = nil }
         if work?.needsTarget == true { cancelWork() }
-        objectWillChange.send()
-        target = document
+        objectWillChange.send(); target = document
         targetChanges = document?.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
     }
 
-    func clearTarget(_ document: SceneDocument) {
-        if target === document { setTarget(nil) }
-    }
+    func clearTarget(_ document: SceneDocument) { if target === document { setTarget(nil) } }
 
     func close() {
         cancelWork()
@@ -283,11 +214,8 @@ private final class PartLibraryModel: ObservableObject {
     func reload(captureAfterLoad: CaptureRequest? = nil) {
         guard canManage else { return }
         run("Loading saved parts…", needsTarget: captureAfterLoad != nil, refreshOnError: false, afterSuccess: { model in
-            switch captureAfterLoad {
-            case .bodies?: model.startCapture()
-            case .component?: model.startComponentCapture()
-            case nil: break
-            }
+            if captureAfterLoad == .bodies { model.startCapture() }
+            else if captureAfterLoad == .component { model.startComponentCapture() }
         }) { model, id in
             let refreshed = try await model.store.catalog()
             try model.requireCurrent(id)
@@ -327,36 +255,31 @@ private final class PartLibraryModel: ObservableObject {
         nameEditor = nil
         switch editor.purpose {
         case .capture(let kind, let evaluationID, let revision):
-            guard let target, canUseTarget, matchesCapture(kind, bodies: bodies, in: target),
-                  target.part.evaluationID == evaluationID, target.part.package.manifest.revision == revision else {
-                error = kind.staleMessage
-                return
+            guard let target, canUseTarget, captureMatches(kind, bodies: bodies, in: target, evaluationID: evaluationID, revision: revision) else {
+                error = kind.staleMessage; return
             }
             let title = kind.componentChoice == nil ? "Rebuilding the selected solids…" : "Rebuilding the component…"
             run(title, needsTarget: true) { model, id in
                 let result: PartLibraryWindow.Capture
                 do {
-                    switch kind {
-                    case .bodies: result = try await model.capture(target, bodies)
-                    case .component(let choice): result = try await model.captureComponent(target, choice.id)
+                    result = switch kind {
+                    case .bodies: try await model.capture(target, bodies)
+                    case .component(let choice): try await model.captureComponent(target, choice.id)
                     }
                     guard (kind.componentChoice != nil) == (result.componentID != nil) else {
                         throw ModelInputError("The library copy did not retain its capture scope.")
                     }
-                }
-                catch {
+                } catch {
                     if !(error is CancellationError), model.target === target, model.work?.id == id,
-                       model.matchesCapture(kind, bodies: bodies, in: target),
-                       target.part.evaluationID == evaluationID, target.part.package.manifest.revision == revision {
+                       model.captureMatches(kind, bodies: bodies, in: target, evaluationID: evaluationID, revision: revision) {
                         model.nameEditor = NameEditor(purpose: editor.purpose, initialName: name, bodies: editor.bodies,
                                                       selectedBodyIDs: bodies, groupName: editor.groupName, issue: error.localizedDescription)
                     }
                     throw error
                 }
                 try model.requireCurrent(id)
-                guard model.target === target, model.canUseTarget, model.matchesCapture(kind, bodies: bodies, in: target),
-                      target.part.evaluationID == evaluationID,
-                      target.part.package.manifest.revision == revision else {
+                guard model.target === target, model.canUseTarget,
+                      model.captureMatches(kind, bodies: bodies, in: target, evaluationID: evaluationID, revision: revision) else {
                     throw ModelInputError(kind.staleMessage)
                 }
                 model.work?.canCancel = false; model.work?.title = "Saving part…"
@@ -372,10 +295,12 @@ private final class PartLibraryModel: ObservableObject {
         }
     }
 
-    private func matchesCapture(_ kind: NameEditor.Kind, bodies: Set<CADID>, in source: SceneDocument) -> Bool {
+    private func captureMatches(_ kind: NameEditor.Kind, bodies: Set<CADID>, in source: SceneDocument,
+                                evaluationID: UUID, revision: UInt64) -> Bool {
+        guard source.part.evaluationID == evaluationID, source.part.package.manifest.revision == revision else { return false }
         switch kind {
-        case .bodies: !bodies.isEmpty && bodies.allSatisfy { source.part.active[$0] != nil }
-        case .component(let choice): source.libraryComponentCaptureChoice?.id == choice.id
+        case .bodies: return !bodies.isEmpty && bodies.allSatisfy { source.part.active[$0] != nil }
+        case .component(let choice): return source.libraryComponentCaptureChoice?.id == choice.id
         }
     }
 
@@ -438,33 +363,27 @@ private final class PartLibraryModel: ObservableObject {
         }
     }
 
-    func cancelPack() {
-        guard work == nil else { return }
-        packReview = nil; error = nil
-    }
+    func cancelPack() { guard work == nil else { return }; packReview = nil; error = nil }
 
     func exportPack(_ url: URL) {
         guard canManagePack else { return }
-        run("Writing library pack…", canCancel: false) { model, id in
-            try await model.store.exportPack(to: url)
-            try model.requireCurrent(id)
-            model.notice = "Exported \(url.lastPathComponent)"
-        }
+        exportFile("Writing library pack…", to: url) { try await $0.store.exportPack(to: url) }
     }
 
     func exportPart(_ entry: UUID, to url: URL) {
         guard canManage else { return }
-        run("Writing MacCad part…", canCancel: false) { model, id in
-            try await model.store.exportPart(id: entry, to: url)
+        exportFile("Writing MacCad part…", to: url) { try await $0.store.exportPart(id: entry, to: url) }
+    }
+
+    private func exportFile(_ title: String, to url: URL, write: @escaping @MainActor (PartLibraryModel) async throws -> Void) {
+        run(title, canCancel: false) { model, id in
+            try await write(model)
             try model.requireCurrent(id)
             model.notice = "Exported \(url.lastPathComponent)"
         }
     }
 
-    func cancelWork() {
-        guard canCancelWork else { return }
-        task?.cancel(); task = nil; work = nil
-    }
+    func cancelWork() { guard canCancelWork else { return }; task?.cancel(); task = nil; work = nil }
 
     private func requireCurrent(_ id: UUID) throws {
         try Task.checkCancellation()
@@ -503,8 +422,7 @@ private final class PartLibraryModel: ObservableObject {
         let refreshed = try await store.catalog()
         try requireCurrent(workID)
         if select != nil { query = ""; selection = select }
-        replaceCatalog(refreshed)
-        self.notice = notice
+        replaceCatalog(refreshed); self.notice = notice
     }
 
     private func replaceCatalog(_ refreshed: ComponentLibraryStore.Catalog) {
@@ -516,38 +434,29 @@ private final class PartLibraryModel: ObservableObject {
 
 private struct PartLibraryEditor: View {
     @ObservedObject var model: PartLibraryModel
-    let choosePack: () -> Void
-    let exportPack: () -> Void
-    let exportPart: (ComponentLibraryStore.Entry) -> Void
+    let choosePack: () -> Void, exportPack: () -> Void, exportPart: (ComponentLibraryStore.Entry) -> Void
     @CurrentWorkspaceStyle private var style
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let review = model.packReview {
-                packPreview(review)
-            } else {
-                browser
-            }
+            if let review = model.packReview { packPreview(review) } else { browser }
         }
-        .background(style.window)
-        .tint(style.controlTint)
-        .sheet(item: $model.nameEditor, onDismiss: loadAfterNameEditor) { editor in
-            PartLibraryNameEditor(editor: editor, cancel: { model.nameEditor = nil }) { name, bodies in
-                model.submitName(name, bodies: bodies, editor: editor)
+        .drawingWindowBackground(style)
+        .sheet(item: $model.nameEditor, onDismiss: { if !model.didLoad && model.error == nil { model.reload() } }) { editor in
+            PartLibraryNameEditor(editor: editor, cancel: { model.nameEditor = nil }) {
+                model.submitName($0, bodies: $1, editor: editor)
             }
         }
         .sheet(item: $model.resetDraft) { draft in
             PartLibraryResetEditor(cancel: { model.resetDraft = nil }, reset: { model.reset(draft) })
         }
-        .confirmationDialog("Remove Saved Copy?", isPresented: removalPresented, titleVisibility: .visible,
+        .confirmationDialog("Remove Saved Copy?", isPresented: .isPresent($model.pendingRemoval), titleVisibility: .visible,
                             presenting: model.pendingRemoval) { removal in
             Button("Remove", role: .destructive) { model.remove(removal) }
         } message: { removal in
             switch removal {
-            case .saved:
-                Text("Remove “\(removal.label)” from the library?")
-            case .damaged:
-                Text("Permanently remove damaged copy “\(removal.label)” from the library?")
+            case .saved: Text("Remove “\(removal.label)” from the library?")
+            case .damaged: Text("Permanently remove damaged copy “\(removal.label)” from the library?")
             }
         }
         .onExitCommand {
@@ -556,40 +465,21 @@ private struct PartLibraryEditor: View {
         }
     }
 
-    private var removalPresented: Binding<Bool> {
-        Binding(get: { model.pendingRemoval != nil }, set: { if !$0 { model.pendingRemoval = nil } })
-    }
-
-    private func loadAfterNameEditor() {
-        if !model.didLoad && model.error == nil { model.reload() }
-    }
-
     private var browser: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                TextField("Search Saved Parts", text: $model.query)
-                    .textFieldStyle(.roundedBorder)
+                TextField("Search Saved Parts", text: $model.query).textFieldStyle(.roundedBorder)
                 Button("Save to Part Library…", systemImage: "plus", action: model.startCapture)
                     .disabled(!model.canCapture).help("Save a copy of a body and its editable features from the current document")
                     .accessibilityIdentifier("library-save-bodies")
                 Button("Save Component…", systemImage: "square.stack.3d.up", action: model.startComponentCapture)
                     .disabled(!model.canCaptureComponent).help("Save the active component, including its unused sketches")
                     .accessibilityIdentifier("library-save-component")
-            }
-            .controlSize(.small).padding(14)
+            }.controlSize(.small).padding(14)
             Divider()
-            if model.needsRecovery {
-                recoveryNotice
-                Divider()
-            }
-            if model.matchingEntries.isEmpty && model.damagedRows.isEmpty {
-                emptyState
-            } else {
-                partList
-            }
-            Divider()
-            feedback
-            footer
+            if model.needsRecovery { recoveryNotice; Divider() }
+            if model.matchingEntries.isEmpty && model.damagedRows.isEmpty { emptyState } else { partList }
+            Divider(); feedback; footer
         }
     }
 
@@ -617,43 +507,25 @@ private struct PartLibraryEditor: View {
                     .font(.callout.weight(.semibold)).foregroundStyle(style.count)
                 Spacer(minLength: 4)
                 Button("Refresh") { model.reload() }.disabled(!model.canManage)
-                if model.offersReset {
-                    Button("Reset Library…", action: model.beginReset).disabled(!model.canReset)
-                }
+                if model.offersReset { Button("Reset Library…", action: model.beginReset).disabled(!model.canReset) }
             }.controlSize(.small)
-            if let diagnostic = model.recoveryDiagnostic {
-                Text(diagnostic).lineLimit(3).help(diagnostic)
-            }
+            if let diagnostic = model.recoveryDiagnostic { Text(diagnostic).lineLimit(3).help(diagnostic) }
             if !model.isPartial && !model.damagedRows.isEmpty {
                 Text("Remove damaged copies to restore saving, renaming, and library pack transfer.")
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }
-        .font(.caption).foregroundStyle(.secondary)
-        .padding(.horizontal, 14).padding(.vertical, 10)
+        }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.vertical, 10)
     }
 
     private var partList: some View {
         List(selection: $model.selection) {
-            ForEach(model.matchingEntries) { entry in
-                partRow(entry)
-                    .tag(entry.id)
-                    .contextMenu { partActions(entry) }
-            }
+            ForEach(model.matchingEntries) { entry in partRow(entry).tag(entry.id).contextMenu { partActions(entry) } }
             if !model.damagedRows.isEmpty {
-                Section("Damaged Saved Copies") {
-                    ForEach(model.damagedRows) { row in damagedRow(row) }
-                }
+                Section("Damaged Saved Copies") { ForEach(model.damagedRows, content: damagedRow) }
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(style.ledger)
-        .onKeyPress(.return) {
-            guard model.canInsert else { return .ignored }
-            model.insertSelected()
-            return .handled
-        }
+        .listStyle(.plain).scrollContentBackground(.hidden).background(style.ledger)
+        .onKeyPress(.return) { guard model.canInsert else { return .ignored }; model.insertSelected(); return .handled }
     }
 
     private func damagedRow(_ row: ComponentLibraryStore.DamagedRow) -> some View {
@@ -782,31 +654,19 @@ private struct PartLibraryEditor: View {
 }
 
 private struct PartLibraryDragSource: NSViewRepresentable {
-    let id: UUID
-    let thumbnail: Data?
-    let fallbackSymbol: String
-    let select: () -> Void
-
+    let id: UUID; let thumbnail: Data?; let fallbackSymbol: String; let select: () -> Void
     func makeNSView(context: Context) -> DragView { DragView() }
 
     func updateNSView(_ view: DragView, context: Context) {
-        view.id = id
+        view.id = id; view.select = select
         view.thumbnail = thumbnail.flatMap { NSImage(data: $0) }
             ?? NSImage(systemSymbolName: fallbackSymbol, accessibilityDescription: nil)
-        view.select = select
     }
 
     final class DragView: NSView, NSDraggingSource {
-        var id: UUID?
-        var thumbnail: NSImage?
-        var select: (() -> Void)?
-        private var press: NSPoint?
+        var id: UUID?; var thumbnail: NSImage?; var select: (() -> Void)?; private var press: NSPoint?
 
-        override func mouseDown(with event: NSEvent) {
-            select?()
-            press = event.locationInWindow
-        }
-
+        override func mouseDown(with event: NSEvent) { select?(); press = event.locationInWindow }
         override func mouseUp(with event: NSEvent) { press = nil }
 
         override func mouseDragged(with event: NSEvent) {
@@ -814,8 +674,7 @@ private struct PartLibraryDragSource: NSViewRepresentable {
             self.press = nil
             let item = NSDraggingItem(pasteboardWriter: PartLibraryWindow.dragItem(for: id))
             let point = convert(event.locationInWindow, from: nil)
-            let frame = NSRect(x: point.x - 30, y: point.y - 30, width: 60, height: 60)
-            item.setDraggingFrame(frame, contents: thumbnail)
+            item.setDraggingFrame(NSRect(x: point.x - 30, y: point.y - 30, width: 60, height: 60), contents: thumbnail)
             beginDraggingSession(with: [item], event: event, source: self).animatesToStartingPositionsOnCancelOrFail = true
         }
 
@@ -826,8 +685,7 @@ private struct PartLibraryDragSource: NSViewRepresentable {
 }
 
 private struct PartLibraryResetEditor: View {
-    let cancel: () -> Void
-    let reset: () -> Void
+    let cancel, reset: () -> Void
     @State private var confirmsDeletion = false
 
     var body: some View {
@@ -835,39 +693,31 @@ private struct PartLibraryResetEditor: View {
             Text("Reset Part Library").font(.headline)
             Text("This permanently deletes all saved parts and damaged copies in the library.")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
-            Toggle("Permanently delete all saved library copies", isOn: $confirmsDeletion)
-                .toggleStyle(.checkbox)
+            Toggle("Permanently delete all saved library copies", isOn: $confirmsDeletion).toggleStyle(.checkbox)
             HStack {
                 Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Reset Library", role: .destructive, action: reset)
-                    .disabled(!confirmsDeletion)
+                Button("Reset Library", role: .destructive, action: reset).disabled(!confirmsDeletion)
             }
         }.padding(18).frame(width: 355)
     }
 }
 
 private struct PartLibraryNameEditor: View {
-    let editor: PartLibraryModel.NameEditor
-    let cancel: () -> Void
-    let submit: (String, Set<CADID>) -> Void
-    @State private var name: String
-    @State private var selectedBodies: Set<CADID>
-    @State private var defaultName: String
-    @State private var issue: String?
+    let editor: PartLibraryModel.NameEditor; let cancel: () -> Void; let submit: (String, Set<CADID>) -> Void
+    @State private var name: String; @State private var selectedBodies: Set<CADID>
+    @State private var defaultName: String; @State private var issue: String?
     @FocusState private var nameFocused: Bool
 
     init(editor: PartLibraryModel.NameEditor, cancel: @escaping () -> Void, submit: @escaping (String, Set<CADID>) -> Void) {
         self.editor = editor; self.cancel = cancel; self.submit = submit
         _name = State(initialValue: editor.initialName)
         _defaultName = State(initialValue: Self.suggestedName(for: editor.selectedBodyIDs, editor: editor))
-        _selectedBodies = State(initialValue: editor.selectedBodyIDs)
-        _issue = State(initialValue: editor.issue)
+        _selectedBodies = State(initialValue: editor.selectedBodyIDs); _issue = State(initialValue: editor.issue)
     }
 
     private var title: String {
-        if editor.renaming { return "Rename Saved Part" }
-        return editor.component == nil ? "Save to Part Library" : "Save Component to Part Library"
+        editor.renaming ? "Rename Saved Part" : editor.component == nil ? "Save to Part Library" : "Save Component to Part Library"
     }
 
     private var canSubmit: Bool {
@@ -884,9 +734,7 @@ private struct PartLibraryNameEditor: View {
                 HStack(spacing: 10) {
                     Text("\(component.bodyCount.formatted()) \(component.bodyCount == 1 ? "body" : "bodies")")
                     Text("\(component.sketchCount.formatted()) \(component.sketchCount == 1 ? "sketch" : "sketches")")
-                }
-                .font(.caption).foregroundStyle(.secondary)
-                .accessibilityIdentifier("library-component-capture-counts")
+                }.font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("library-component-capture-counts")
             }
             if let issue { ErrorBanner(message: issue) }
             TextField("Name", text: $name).focused($nameFocused).onSubmit(save)
@@ -898,17 +746,13 @@ private struct PartLibraryNameEditor: View {
         .onChange(of: selectedBodies) { _, selection in
             let updated = Self.suggestedName(for: selection, editor: editor)
             if name == defaultName { name = updated }
-            defaultName = updated
-            issue = nil
+            defaultName = updated; issue = nil
         }
     }
 
     private static func suggestedName(for selection: Set<CADID>, editor: PartLibraryModel.NameEditor) -> String {
-        if selection.count > 1 { return editor.groupName }
-        return editor.bodies.first { selection.contains($0.id) }?.name ?? ""
+        selection.count > 1 ? editor.groupName : editor.bodies.first { selection.contains($0.id) }?.name ?? ""
     }
 
-    private func save() {
-        if canSubmit { submit(name, selectedBodies) }
-    }
+    private func save() { if canSubmit { submit(name, selectedBodies) } }
 }

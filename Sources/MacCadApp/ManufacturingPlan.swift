@@ -131,26 +131,16 @@ struct ManufacturingPlan: Encodable {
         let results: [TurningSetup.Inspection]
 
         init(key: String, value: Double, readings: [TurningSetup.Inspection]) {
-            dimension = key
-            nominalMM = value
+            dimension = key; nominalMM = value
             results = readings.filter { $0.reading.dimension == key }
-            if key.hasPrefix("station_") {
-                instrument = "Height gauge"; datum = "Left face"
-            } else if key.hasPrefix("land_") {
-                instrument = "OD micrometer"; datum = "Spindle axis"
-            } else if key.hasPrefix("corner_") {
-                instrument = "Comparator"; datum = "Profile vertex"
-            } else if key.contains("_x_") || key.contains("_y_") {
-                instrument = "CMM"; datum = key.contains("_x_") ? "Left edge" : "Lower edge"
-            } else if key.hasSuffix("_depth") {
-                instrument = "Depth gauge"; datum = "Entry face"
-            } else if key.hasSuffix("_recess") {
-                instrument = "Comparator"; datum = "Entry face"
-            } else if key.contains("diameter") {
-                instrument = "Bore gauge"; datum = "Bore axis"
-            } else {
-                instrument = "Micrometer"; datum = "Opposite face"
-            }
+            (instrument, datum) = if key.hasPrefix("station_") { ("Height gauge", "Left face") }
+            else if key.hasPrefix("land_") { ("OD micrometer", "Spindle axis") }
+            else if key.hasPrefix("corner_") { ("Comparator", "Profile vertex") }
+            else if key.contains("_x_") || key.contains("_y_") { ("CMM", key.contains("_x_") ? "Left edge" : "Lower edge") }
+            else if key.hasSuffix("_depth") { ("Depth gauge", "Entry face") }
+            else if key.hasSuffix("_recess") { ("Comparator", "Entry face") }
+            else if key.contains("diameter") { ("Bore gauge", "Bore axis") }
+            else { ("Micrometer", "Opposite face") }
         }
     }
     let stock: String
@@ -271,18 +261,14 @@ struct SetupPacket {
     }
 
     @MainActor func pdf() throws -> Data {
-        let bytes = NSMutableData()
-        var box = CGRect(x:0,y:0,width:842,height:595)
-        guard let consumer = CGDataConsumer(data:bytes),
-              let context = CGContext(consumer:consumer,mediaBox:&box,nil) else { throw MCPFailure("Cannot create setup sheets.") }
-        for index in pages.indices {
-            let renderer = ImageRenderer(content:SetupPage(packet:self,index:index))
-            context.beginPDFPage(nil)
-            renderer.render { _, draw in draw(context) }
-            context.endPDFPage()
-        }
-        context.closePDF()
-        return bytes as Data
+        try DrawingPDFPainter.makePDF(size: CGSize(width: 842, height: 595), errorMessage: "Cannot create setup sheets.") { context, _ in
+            for index in pages.indices {
+                let renderer = ImageRenderer(content: SetupPage(packet: self, index: index))
+                context.beginPDFPage(nil)
+                renderer.render { _, draw in draw(context) }
+                context.endPDFPage()
+            }
+        }.0
     }
 }
 
@@ -346,71 +332,59 @@ private struct SetupPage: View {
                 metric("CHECKS","\(plan.inspection.count)")
                 metric("CYCLE",String(format:"%.2f min",packet.simulation.estimate.cycleMinutes))
             }.padding(14).background(sea.opacity(0.08))
-            Canvas { ctx,size in
-                let center = CGPoint(x:size.width/2,y:size.height/2)
+            Canvas { ctx, size in
+                let center = CGPoint(x: size.width / 2, y: size.height / 2)
                 func line(_ a: CGPoint, _ b: CGPoint, dashed: Bool = false) {
-                    var path = Path()
-                    path.addLines([a,b])
-                    ctx.stroke(path,with:.color(sea),style:.init(lineWidth:0.85,dash:dashed ? [5,2] : []))
+                    ctx.strokeLine(a, b, color: sea, width: 0.85, dash: dashed ? [5, 2] : [])
                 }
-                func outline(_ path:Path, fill:Color, dashed:Bool = false) {
-                    ctx.fill(path,with:.color(fill))
-                    ctx.stroke(path,with:.color(ink),style:.init(lineWidth:1.1,dash:dashed ? [3,2] : []))
+                func outline(_ path: Path, fill: Color, dashed: Bool = false) {
+                    ctx.fill(path, with: .color(fill))
+                    ctx.stroke(path, with: .color(ink), style: .init(lineWidth: 1.1, dash: dashed ? [3, 2] : []))
                 }
                 func dimensions(_ box: CGRect, width: String, height: String) {
-                    let x = box.maxX+18, y = box.maxY+20
-                    for u in [box.minX,box.maxX] {
-                        line(.init(x:u,y:box.maxY+3),.init(x:u,y:y+4))
-                    }
-                    for v in [box.minY,box.maxY] {
-                        line(.init(x:box.maxX+3,y:v),.init(x:x+4,y:v))
-                    }
-                    line(.init(x:box.minX,y:y),.init(x:box.maxX,y:y))
-                    line(.init(x:x,y:box.minY),.init(x:x,y:box.maxY))
-                    ctx.draw(Text(width).font(.system(size:12,weight:.semibold)),at:.init(x:center.x,y:y+12))
-                    ctx.draw(Text(height).font(.system(size:12,weight:.semibold)),at:.init(x:x+6,y:center.y),anchor:.leading)
+                    let x = box.maxX + 18, y = box.maxY + 20
+                    for u in [box.minX, box.maxX] { line(.init(x: u, y: box.maxY + 3), .init(x: u, y: y + 4)) }
+                    for v in [box.minY, box.maxY] { line(.init(x: box.maxX + 3, y: v), .init(x: x + 4, y: v)) }
+                    line(.init(x: box.minX, y: y), .init(x: box.maxX, y: y))
+                    line(.init(x: x, y: box.minY), .init(x: x, y: box.maxY))
+                    ctx.draw(Text(width).font(.system(size: 12, weight: .semibold)), at: .init(x: center.x, y: y + 12))
+                    ctx.draw(Text(height).font(.system(size: 12, weight: .semibold)), at: .init(x: x + 6, y: center.y), anchor: .leading)
                 }
                 let fill = sea.opacity(0.14)
                 switch packet.simulation.setup {
                 case .mill(let r):
-                    let scale = min((size.width-200)/r.widthMM,(size.height-84)/r.heightMM)
-                    let w = r.widthMM*scale, h = r.heightMM*scale
-                    let box = CGRect(x:center.x-w/2,y:center.y-h/2,width:w,height:h)
-                    outline(Path(box),fill:fill)
+                    let scale = min((size.width - 200) / r.widthMM, (size.height - 84) / r.heightMM)
+                    let w = r.widthMM * scale, h = r.heightMM * scale
+                    let box = CGRect(x: center.x - w / 2, y: center.y - h / 2, width: w, height: h)
+                    outline(Path(box), fill: fill)
                     for op in r.operations.reversed() {
-                        let d = op.diameterMM*scale
+                        let rad = op.diameterMM * scale / 2
                         for p in op.centers {
-                            let x = box.minX+p.x*scale, y = box.maxY-p.y*scale
-                            outline(Path(ellipseIn:.init(x:x-d/2,y:y-d/2,width:d,height:d)),
-                                    fill:op.kind == "Through bore" ? .white : sea.opacity(0.2),dashed:op.side == "Bottom")
-                            line(.init(x:x-3,y:y),.init(x:x+3,y:y))
-                            line(.init(x:x,y:y-3),.init(x:x,y:y+3))
+                            let pt = CGPoint(x: box.minX + p.x * scale, y: box.maxY - p.y * scale)
+                            outline(.circle(center: pt, radius: rad),
+                                    fill: op.kind == "Through bore" ? .white : sea.opacity(0.2), dashed: op.side == "Bottom")
+                            line(.init(x: pt.x - 3, y: pt.y), .init(x: pt.x + 3, y: pt.y))
+                            line(.init(x: pt.x, y: pt.y - 3), .init(x: pt.x, y: pt.y + 3))
                         }
                     }
-                    dimensions(box,width:mm(r.widthMM)+"   ·   T "+mm(r.thicknessMM),height:mm(r.heightMM))
+                    dimensions(box, width: mm(r.widthMM) + "   ·   T " + mm(r.thicknessMM), height: mm(r.heightMM))
                 case .lathe(let r):
                     let outer = r.operations.filter { !$0.operation.hasPrefix("Bore") }
-                    let d = outer.map { max($0.firstDiameterMM,$0.lastDiameterMM) }.max() ?? r.machine.stockDiameterMM
-                    let length = packet.simulation.length
-                    let scale = min((size.width-200)/length,(size.height-84)/d)
-                    let x0 = center.x-length*scale/2
-                    for bore in [false,true] {
-                        var points = [CGPoint]()
+                    let d = outer.map { max($0.firstDiameterMM, $0.lastDiameterMM) }.max() ?? r.machine.stockDiameterMM
+                    let length = packet.simulation.length, scale = min((size.width - 200) / length, (size.height - 84) / d)
+                    let x0 = center.x - length * scale / 2
+                    for bore in [false, true] {
                         let ops = r.operations.filter { $0.operation.hasPrefix("Bore") == bore }.sorted { $0.startMM < $1.startMM }
-                        for op in ops {
-                            points.append(.init(x:x0+op.startMM*scale,y:center.y-op.firstDiameterMM*scale/2))
-                            points.append(.init(x:x0+op.endMM*scale,y:center.y-op.lastDiameterMM*scale/2))
-                        }
-                        guard !points.isEmpty else { continue }
-                        var path = Path()
-                        path.addLines(points + points.reversed().map { .init(x:$0.x,y:2*center.y-$0.y) })
-                        path.closeSubpath()
-                        outline(path,fill:bore ? .white : fill)
+                        let pts = ops.flatMap { [CGPoint(x: x0 + $0.startMM * scale, y: center.y - $0.firstDiameterMM * scale / 2),
+                                                 CGPoint(x: x0 + $0.endMM * scale, y: center.y - $0.lastDiameterMM * scale / 2)] }
+                        guard !pts.isEmpty else { continue }
+                        outline(.polyline(pts + pts.reversed().map { .init(x: $0.x, y: 2 * center.y - $0.y) }, closed: true),
+                                fill: bore ? .white : fill)
                     }
-                    line(.init(x:x0-15,y:center.y),.init(x:center.x+length*scale/2+15,y:center.y),dashed:true)
-                    dimensions(.init(x:x0,y:center.y-d*scale/2,width:length*scale,height:d*scale),width:mm(length),height:"Ø"+mm(d))
+                    line(.init(x: x0 - 15, y: center.y), .init(x: center.x + length * scale / 2 + 15, y: center.y), dashed: true)
+                    dimensions(.init(x: x0, y: center.y - d * scale / 2, width: length * scale, height: d * scale), width: mm(length), height: "Ø" + mm(d))
                 }
-            }.frame(height:289)
+            }.frame(height: 289)
             Text(plan.tooling).font(.system(size:12,weight:.semibold))
             Text("\(plan.features.count) features   ·   \(packet.simulation.steps.count) operations   ·   \(packet.simulation.steps.flatMap(\.contacts).count) fixture contacts")
                 .font(.system(size:11)).foregroundStyle(sea)
@@ -438,20 +412,14 @@ struct SetupPacketPreview: View {
                     ForEach(packet.pages.indices,id:\.self) { i in Text("\(i+1) · \(packet.pages[i].title)").tag(i) }
                 }.frame(width:245)
                 Spacer()
-                Button("Save PDF…",systemImage:"square.and.arrow.down") {
-                    let panel = NSSavePanel()
-                    panel.allowedContentTypes = [.pdf]
-                    panel.nameFieldStringValue = "Setup and inspection.pdf"
-                    guard panel.runModal() == .OK, let url = panel.url else { return }
-                    do { try packet.pdf().write(to:url,options:.atomic) }
-                    catch { issue = error.localizedDescription }
+                Button("Save PDF…", systemImage: "square.and.arrow.down") {
+                    issue = StudySheet.saveFile(name: "Setup and inspection.pdf", types: [.pdf]) {
+                        try packet.pdf().write(to: $0, options: .atomic)
+                    }
                 }
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            SetupPage(packet:packet,index:index).shadow(radius:3)
-        }.padding(16)
-        .alert("Cannot save setup",isPresented:Binding(get:{ issue != nil },set:{ if !$0 { issue = nil } })) {
-            Button("OK") { issue = nil }
-        } message: { Text(issue ?? "") }
+            SetupPage(packet: packet, index: index).shadow(radius: 3)
+        }.padding(16).errorAlert("Cannot save setup", message: $issue)
     }
 }

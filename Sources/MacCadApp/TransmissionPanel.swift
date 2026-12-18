@@ -9,14 +9,8 @@ struct TransmissionDiagram: View {
     private static let size = CGSize(width: 600, height: 320)
 
     @MainActor static func png(_ result: MechanicalCalculation.Result, fraction: Double) throws -> Data {
-        let view = TransmissionDiagram(report:result, fraction:fraction).frame(width:size.width,height:size.height)
-        let renderer = ImageRenderer(content:view)
-        renderer.scale = 2
-        guard let cg = renderer.cgImage,
-              let data = NSBitmapImageRep(cgImage:cg).representation(using:.png,properties:[:]) else {
-            throw MCPFailure("Could not render the transmission diagram.")
-        }
-        return data
+        try TransmissionDiagram(report: result, fraction: fraction)
+            .renderPNG(width: size.width, height: size.height, error: "Could not render the transmission diagram.")
     }
 
     var body: some View {
@@ -36,44 +30,33 @@ struct TransmissionDiagram: View {
         let frame = CGRect(origin:.zero,size:Self.size)
         context.fill(Path(frame),with:.linearGradient(Gradient(colors:[Color(red:0.07,green:0.14,blue:0.22),ink]),
                                                        startPoint:.zero,endPoint:CGPoint(x:280,y:320)))
-        func label(_ s:String,_ x:Double,_ y:Double,_ pt:CGFloat,_ color:Color = .white,_ anchor: UnitPoint = .leading) {
-            let text = Text(verbatim:s).font(.system(size:pt,weight:.semibold,design:.rounded).monospacedDigit()).foregroundColor(color)
-            context.draw(text,at:CGPoint(x:x,y:y),anchor:anchor)
+        func label(_ s: String, _ x: Double, _ y: Double, _ pt: CGFloat, _ color: Color = .white, _ anchor: UnitPoint = .leading) {
+            context.draw(Text(verbatim: s).font(.system(size: pt, weight: .semibold, design: .rounded).monospacedDigit()).foregroundColor(color),
+                         at: CGPoint(x: x, y: y), anchor: anchor)
         }
-        func line(_ a:CGPoint,_ b:CGPoint,_ color:Color,_ width:Double = 1) {
-            var path = Path()
-            path.move(to:a)
-            path.addLine(to:b)
-            context.stroke(path,with:.color(color),style:StrokeStyle(lineWidth:width,lineCap:.round))
+        func line(_ a: CGPoint, _ b: CGPoint, _ color: Color, _ width: Double = 1) {
+            context.strokeLine(a, b, color: color, width: width, lineCap: .round)
         }
-        func box(_ rect:CGRect,_ radius:Double,_ color:Color) {
-            context.fill(Path(roundedRect:rect,cornerRadius:radius),with:.color(color))
+        func box(_ rect: CGRect, _ radius: Double, _ color: Color) {
+            context.fill(Path(roundedRect: rect, cornerRadius: radius), with: .color(color))
         }
-        func number(_ n:Double) -> String { n.formatted(.number.precision(.significantDigits(1...4))) }
-        func value(_ key:String) -> Double { v[key] ?? 0 }
+        func number(_ n: Double) -> String { n.formatted(.number.precision(.significantDigits(1...4))) }
+        func value(_ key: String) -> Double { v[key] ?? 0 }
         let stress = value("equivalentMPa"), deflection = value("peakDeflectionMM")
-        let gap = value("hotRadialMM") - deflection*fraction
-        let gearX = 50 + 500*(value("wheelPositionMM")/span)
-        label("OUTPUT SHAFT",22,23,13,ice)
-        label("Load  \(Int((fraction*100).rounded()))%",578,23,14,copper,.trailing)
-        line(CGPoint(x:20,y:41),CGPoint(x:580,y:41),mute.opacity(0.35))
-        let stages = [("INPUT",value("inputNm"),value("inputRPM")),("COUNTERSHAFT",value("intermediateNm"),value("intermediateRPM")),("OUTPUT",value("outputTorqueNm"),value("outputRPM"))]
-        for (i,stage) in stages.enumerated() {
-            let x = 22 + Double(i)*193
-            label(stage.0,x,60,11,mute)
-            label(number(stage.1*fraction)+" N·m",x,81,17)
-            label(number(stage.2)+" rpm",x+98,81,13,mute)
+        let gap = value("hotRadialMM") - deflection * fraction, gearX = 50 + 500 * (value("wheelPositionMM") / span)
+        label("OUTPUT SHAFT", 22, 23, 13, ice)
+        label("Load  \(Int((fraction * 100).rounded()))%", 578, 23, 14, copper, .trailing)
+        line(.init(x: 20, y: 41), .init(x: 580, y: 41), mute.opacity(0.35))
+        let stages = [("INPUT", value("inputNm"), value("inputRPM")), ("COUNTERSHAFT", value("intermediateNm"), value("intermediateRPM")), ("OUTPUT", value("outputTorqueNm"), value("outputRPM"))]
+        for (i, stage) in stages.enumerated() {
+            let x = 22 + Double(i) * 193
+            label(stage.0, x, 60, 11, mute); label(number(stage.1 * fraction) + " N·m", x, 81, 17); label(number(stage.2) + " rpm", x + 98, 81, 13, mute)
         }
-        for i in 1..<10 {
-            let x = 50 + Double(i)*50
-            line(CGPoint(x:x,y:125),CGPoint(x:x,y:205),mute.opacity(0.12))
-        }
-        for y in [138.0,160,182] { line(CGPoint(x:26,y:y),CGPoint(x:574,y:y),mute.opacity(0.2)) }
-        for x in [50.0,550] {
-            box(.init(x:x-16,y:116,width:32,height:44),5,mute.opacity(0.25))
-            for y in [123.0,153] {
-                context.fill(Path(ellipseIn:CGRect(x:x-5,y:y-5,width:10,height:10)),with:.color(ice))
-            }
+        for i in 1..<10 { line(.init(x: 50 + Double(i) * 50, y: 125), .init(x: 50 + Double(i) * 50, y: 205), mute.opacity(0.12)) }
+        for y in [138.0, 160, 182] { line(.init(x: 26, y: y), .init(x: 574, y: y), mute.opacity(0.2)) }
+        for x in [50.0, 550] {
+            box(.init(x: x - 16, y: 116, width: 32, height: 44), 5, mute.opacity(0.25))
+            for y in [123.0, 153] { context.fill(.circle(center: .init(x: x, y: y), radius: 5), with: .color(ice)) }
         }
         let arm = value("loadDeflectionMM") / max(deflection,1e-20)
         let wheelY = 138 + 49*fraction*arm

@@ -4,33 +4,24 @@ import SwiftUI
 import simd
 
 enum SketchAnnotationID: Hashable {
-    case constraint(CADID)
-    case reference(CADID, SketchReferenceDimension.Kind)
+    case constraint(CADID), reference(CADID, SketchReferenceDimension.Kind)
 }
 
 struct SketchReferenceDimension: Equatable {
     enum Kind: Hashable {
         case length, radius
-
         var constraintKind: SketchConstraint.Kind { self == .length ? .length : .radius }
         var prefix: String { self == .length ? "L " : "R" }
     }
 
     enum Visibility: CaseIterable, Hashable {
         case selected, all, hidden
-
         var title: String {
-            switch self {
-            case .selected: "Selected Geometry"
-            case .all: "All Geometry"
-            case .hidden: "Hide Measurements"
-            }
+            switch self { case .selected: "Selected Geometry"; case .all: "All Geometry"; case .hidden: "Hide Measurements" }
         }
     }
 
-    let entity: CADID
-    let kind: Kind
-    let value: Double
+    let entity: CADID, kind: Kind, value: Double
     var id: SketchAnnotationID { .reference(entity, kind) }
 
     func label(in unit: LengthUnit) -> String { "\(kind.prefix)\(Dimensions.format(value, unit: unit)) \(unit.rawValue)" }
@@ -39,25 +30,17 @@ struct SketchReferenceDimension: Equatable {
         guard visibility != .hidden, visibility == .all || !selection.isEmpty else { return [] }
         let driving = Set(draft.constraints.compactMap { constraint -> SketchAnnotationID? in
             guard case .scalar = constraint.value, let entity = constraint.refs.first?.entityId else { return nil }
-            switch constraint.kind {
-            case .length: return .reference(entity, .length)
-            case .radius: return .reference(entity, .radius)
-            default: return nil
-            }
+            switch constraint.kind { case .length: return .reference(entity, .length); case .radius: return .reference(entity, .radius); default: return nil }
         })
         return draft.entities.compactMap { entity in
             guard !entity.construction, visibility == .all || selection.contains(entity.id) else { return nil }
             let reference: Self
             switch entity.curve {
-            case .line(let start, let end):
-                reference = Self(entity: entity.id, kind: .length, value: simd_distance(start, end))
-            case .circle(_, let radius), .arc(_, let radius, _, _):
-                reference = Self(entity: entity.id, kind: .radius, value: radius)
-            default:
-                return nil
+            case .line(let start, let end): reference = Self(entity: entity.id, kind: .length, value: simd_distance(start, end))
+            case .circle(_, let radius), .arc(_, let radius, _, _): reference = Self(entity: entity.id, kind: .radius, value: radius)
+            default: return nil
             }
-            guard reference.value.isFinite, reference.value > 0, !driving.contains(reference.id) else { return nil }
-            return reference
+            return reference.value.isFinite && reference.value > 0 && !driving.contains(reference.id) ? reference : nil
         }
     }
 
@@ -67,8 +50,7 @@ struct SketchReferenceDimension: Equatable {
         return session.draft.constraintChoices(for: [SketchRef(entity, .entity)]).first { $0.kind == kind.constraintKind }
     }
 
-    @MainActor
-    func makeDriving(in document: SceneDocument) -> CADID? {
+    @MainActor func makeDriving(in document: SceneDocument) -> CADID? {
         guard document.canChooseSketchTool, document.sketchTools.tool == .select, !document.isSolvingSketchDraft,
               let session = document.sketch, session.status?.accepted == true,
               let current = Self.measure(in: session.draft, visibility: .selected, selection: [entity]).first,
@@ -80,39 +62,23 @@ struct SketchReferenceDimension: Equatable {
 }
 
 struct SketchDimensionMark: Identifiable {
-    struct Layout {
-        var marks: [SketchDimensionMark] = []
-        var hiddenCount = 0
-        var hasCrowding = false
-    }
+    struct Layout { var marks: [SketchDimensionMark] = []; var hiddenCount = 0; var hasCrowding = false }
 
-    let id: CADID
-    let kind: SketchConstraint.Kind
-    let label: String
-    let labelPosition: CGPoint
-    let path: Path
-    var crowded = false
-    var reference: SketchReferenceDimension?
+    let id: CADID, kind: SketchConstraint.Kind, label: String, labelPosition: CGPoint, path: Path
+    var crowded = false, reference: SketchReferenceDimension?
     var annotationID: SketchAnnotationID { reference?.id ?? .constraint(id) }
     var angular: Bool { kind == .angle }
     var fixedPoint: Bool { kind == .fixPoint }
     var labelSize: CGSize { Self.labelSize(for: kind, label: label) }
     var labelFrame: CGRect { Self.frame(at: labelPosition, size: labelSize) }
 
-    static let relationMarkSize = CGSize(width: 20, height: 18)
-    static let canvasLimitPerFamily = 128
+    static let relationMarkSize = CGSize(width: 20, height: 18), canvasLimitPerFamily = 128
 
     private typealias DimensionProjection = (path: Path, label: CGVector, leader: CGVector)
 
     private struct Annotation {
-        let id: CADID
-        let kind: SketchConstraint.Kind
-        let label: String
-        let positions: [CGPoint]
-        let witness: Path
-        let leader: CGVector
+        let id: CADID, kind: SketchConstraint.Kind, label: String, positions: [CGPoint], witness: Path, leader: CGVector
         var reference: SketchReferenceDimension?
-
         var annotationID: SketchAnnotationID { reference?.id ?? .constraint(id) }
         var preferred: CGPoint { positions[0] }
         var size: CGSize { labelSize(for: kind, label: label) }
@@ -143,8 +109,9 @@ struct SketchDimensionMark: Identifiable {
         let ordered = includesConstraints ? sketch.constraints.filter { $0.kind.hasScalar }
             + sketch.constraints.filter { !$0.kind.hasScalar } : []
         let exclusions = overlays.filter { !$0.isEmpty }.map { $0.insetBy(dx: -4, dy: -4) }
-        var annotations = annotations(for: ordered, in: plane, sketch: sketch, unit: unit, active: active)
-        if !references.isEmpty { annotations += referenceAnnotations(references, in: sketch, plane: plane, unit: unit) }
+        let curves = Dictionary(uniqueKeysWithValues: sketch.entities.map { ($0.id, $0.curve) })
+        var annotations = annotations(for: ordered, in: plane, curves: curves, unit: unit, active: active)
+        if !references.isEmpty { annotations += referenceAnnotations(references, curves: curves, plane: plane, unit: unit) }
         var hiddenCount = 0
         let viewport = CGRect(origin: .zero, size: plane.size)
         if onCanvas {
@@ -249,10 +216,8 @@ struct SketchDimensionMark: Identifiable {
     }
 
     private static func annotations(for ordered: [SketchConstraint], in plane: Paper,
-                                    sketch: SketchDraft, unit: LengthUnit, active: CADID?) -> [Annotation] {
-        let curves = Dictionary(uniqueKeysWithValues: sketch.entities.map { ($0.id, $0.curve) })
+                                    curves: [CADID: Curve], unit: LengthUnit, active: CADID?) -> [Annotation] {
         var annotations: [Annotation] = []
-
         for constraint in ordered {
             func curve(_ index: Int) -> Curve? {
                 constraint.refs.indices.contains(index) ? constraint.refs[index].entityId.flatMap { curves[$0] } : nil
@@ -268,15 +233,14 @@ struct SketchDimensionMark: Identifiable {
                 if let glyph = relationMarkLabel(constraint.kind), let ref = constraint.refs.first,
                    let location = relationLocation(constraint.kind, refs: constraint.refs, anchor: anchor)
                        ?? tangentContact(constraint.kind, curve(0), curve(1)) ?? anchor(ref) {
-                    let base = vector(plane.screen(location)), fixed = constraint.kind == .fixPoint
-                    let offsets: [CGVector] = fixed
+                    let base = vector(plane.screen(location))
+                    let offsets: [CGVector] = constraint.kind == .fixPoint
                         ? [.init(dx: 21, dy: -15), .init(dx: -21, dy: -15), .init(dx: 21, dy: 15), .init(dx: -21, dy: 15)]
                         : [.init(dx: 13, dy: -12), .init(dx: -13, dy: -12), .init(dx: 13, dy: 13)]
-                    let witness: Path
-                    if constraint.kind == .symmetricPoints, active == constraint.id, constraint.refs.count == 3,
-                       let first = anchor(constraint.refs[0]), let second = anchor(constraint.refs[1]) {
-                        witness = stroke([[vector(plane.screen(first)), vector(plane.screen(second))]])
-                    } else { witness = Path() }
+                    let witness: Path = if constraint.kind == .symmetricPoints, active == constraint.id, constraint.refs.count == 3,
+                                           let first = anchor(constraint.refs[0]), let second = anchor(constraint.refs[1]) {
+                        stroke([[vector(plane.screen(first)), vector(plane.screen(second))]])
+                    } else { Path() }
                     annotations.append(Annotation(id: constraint.id, kind: constraint.kind, label: glyph, positions: offsets.map { point(base + $0) },
                                                   witness: witness, leader: base))
                 }
@@ -297,8 +261,7 @@ struct SketchDimensionMark: Identifiable {
                 label = "\(horizontal ? "X" : "Y") \(Dimensions.format(amount, unit: unit)) \(unit.rawValue)"
             case .radius:
                 guard let curve = curve(0) else { continue }
-                projection = radial(curve, in: plane)
-                label = "R\(Dimensions.format(amount, unit: unit)) \(unit.rawValue)"
+                projection = radial(curve, in: plane); label = "R\(Dimensions.format(amount, unit: unit)) \(unit.rawValue)"
             case .angle:
                 guard case .line(let a, let b) = curve(0), case .line(let c, let d) = curve(1) else { continue }
                 projection = angle(from: b - a, to: d - c, at: a, sweep: amount, in: plane)
@@ -312,20 +275,14 @@ struct SketchDimensionMark: Identifiable {
         return annotations
     }
 
-    private static func referenceAnnotations(_ references: [SketchReferenceDimension], in draft: SketchDraft,
+    private static func referenceAnnotations(_ references: [SketchReferenceDimension], curves: [CADID: Curve],
                                              plane: Paper, unit: LengthUnit) -> [Annotation] {
-        let curves = Dictionary(uniqueKeysWithValues: draft.entities.map { ($0.id, $0.curve) })
-        return references.compactMap { reference in
+        references.compactMap { reference in
             guard let curve = curves[reference.entity] else { return nil }
-            let projection = if case .line(let start, let end) = curve {
-                linear(start, end, in: plane)
-            } else {
-                radial(curve, in: plane)
-            }
+            let projection = if case .line(let start, let end) = curve { linear(start, end, in: plane) } else { radial(curve, in: plane) }
             guard let projection else { return nil }
             return Annotation(id: reference.entity, kind: reference.kind.constraintKind, label: "(\(reference.label(in: unit)))",
-                              positions: [point(projection.label)], witness: projection.path, leader: projection.leader,
-                              reference: reference)
+                              positions: [point(projection.label)], witness: projection.path, leader: projection.leader, reference: reference)
         }
     }
 
@@ -346,13 +303,15 @@ struct SketchDimensionMark: Identifiable {
         CGRect(x: 4, y: 29, width: max(0, plane.size.width - 8), height: max(0, plane.size.height - 80))
     }
 
+    private static func clamp(_ point: CGPoint, to rect: CGRect) -> CGPoint {
+        CGPoint(x: min(rect.maxX, max(rect.minX, point.x)), y: min(rect.maxY, max(rect.minY, point.y)))
+    }
+
     private static func clampedPosition(_ target: CGPoint, size: CGSize, in area: CGRect, avoiding exclusions: [CGRect]) -> CGPoint? {
         guard target.x.isFinite, target.y.isFinite, area.width >= size.width, area.height >= size.height else { return nil }
-        let centers = area.insetBy(dx: size.width / 2, dy: size.height / 2)
-        let point = CGPoint(x: min(centers.maxX, max(centers.minX, target.x)), y: min(centers.maxY, max(centers.minY, target.y)))
+        let point = clamp(target, to: area.insetBy(dx: size.width / 2, dy: size.height / 2))
         let canPlace: (CGRect) -> Bool = { frame in !exclusions.contains { $0.intersects(frame) } }
-        if canPlace(frame(at: point, size: size)) { return point }
-        return nearbyPosition(from: point, size: size, within: area, avoiding: exclusions, canPlace: canPlace)
+        return canPlace(frame(at: point, size: size)) ? point : nearbyPosition(from: point, size: size, within: area, avoiding: exclusions, canPlace: canPlace)
     }
 
     static func family(for kind: SketchConstraint.Kind) -> SketchLabelPlacement.Family {
@@ -362,8 +321,7 @@ struct SketchDimensionMark: Identifiable {
     private static func labelSize(for kind: SketchConstraint.Kind, label: String) -> CGSize {
         let width = 8 * CGFloat(label.count) + 10
         if kind.hasScalar { return CGSize(width: width, height: 22) }
-        if kind == .fixPoint { return relationMarkSize }
-        return CGSize(width: max(relationMarkSize.width, width), height: relationMarkSize.height)
+        return kind == .fixPoint ? relationMarkSize : CGSize(width: max(relationMarkSize.width, width), height: relationMarkSize.height)
     }
 
     private static func frame(at position: CGPoint, size: CGSize) -> CGRect {
@@ -374,8 +332,7 @@ struct SketchDimensionMark: Identifiable {
                                        avoiding exclusions: [CGRect], canPlace: (CGRect) -> Bool) -> CGPoint? {
         guard area.width >= size.width, area.height >= size.height else { return nil }
         let centers = area.insetBy(dx: size.width / 2, dy: size.height / 2)
-        let clearance = Paper.pointHitRadius + 2
-        let xStep = size.width / 2 + clearance, yStep = size.height / 2 + clearance
+        let clearance = Paper.pointHitRadius + 2, xStep = size.width / 2 + clearance, yStep = size.height / 2 + clearance
         guard centers.insetBy(dx: -max(48, xStep), dy: -max(48, yStep)).contains(preferred) else { return nil }
         var offsets: [CGVector] = [.zero, .init(dx: 0, dy: -yStep), .init(dx: 0, dy: yStep),
                                    .init(dx: xStep, dy: 0), .init(dx: -xStep, dy: 0),
@@ -385,35 +342,21 @@ struct SketchDimensionMark: Identifiable {
         for overlay in exclusions where overlay.intersects(preferredFrame) {
             // A wrapped tool strip may take up more than one normal placement step.
             offsets.append(contentsOf: [
-                .init(dx: overlay.minX - preferredFrame.maxX - 1, dy: 0),
-                .init(dx: overlay.maxX - preferredFrame.minX + 1, dy: 0),
-                .init(dx: 0, dy: overlay.minY - preferredFrame.maxY - 1),
-                .init(dx: 0, dy: overlay.maxY - preferredFrame.minY + 1)
+                .init(dx: overlay.minX - preferredFrame.maxX - 1, dy: 0), .init(dx: overlay.maxX - preferredFrame.minX + 1, dy: 0),
+                .init(dx: 0, dy: overlay.minY - preferredFrame.maxY - 1), .init(dx: 0, dy: overlay.maxY - preferredFrame.minY + 1)
             ])
         }
-        return offsets.map {
-            CGPoint(x: min(centers.maxX, max(centers.minX, preferred.x + $0.dx)),
-                    y: min(centers.maxY, max(centers.minY, preferred.y + $0.dy)))
-        }.filter { canPlace(frame(at: $0, size: size)) }.min {
-            hypot($0.x - preferred.x, $0.y - preferred.y) < hypot($1.x - preferred.x, $1.y - preferred.y)
-        }
+        return offsets.map { clamp(CGPoint(x: preferred.x + $0.dx, y: preferred.y + $0.dy), to: centers) }
+            .filter { canPlace(frame(at: $0, size: size)) }
+            .min { hypot($0.x - preferred.x, $0.y - preferred.y) < hypot($1.x - preferred.x, $1.y - preferred.y) }
     }
 
     private static func relationMarkLabel(_ kind: SketchConstraint.Kind) -> String? {
         switch kind {
-        case .coincident: "◌"
-        case .horizontal, .horizontalAlignment: "H"
-        case .vertical, .verticalAlignment: "V"
-        case .parallel: "∥"
-        case .perpendicular: "⊥"
-        case .equalLength, .equalRadius: "="
-        case .midpoint: "M"
-        case .pointOnCurve: "∈"
-        case .symmetricPoints: "↔"
-        case .concentric: "◎"
-        case .tangent, .tangentAtJoin: "T"
-        case .tangentInside: "Ti"
-        case .fixPoint: kind.title
+        case .coincident: "◌"; case .horizontal, .horizontalAlignment: "H"; case .vertical, .verticalAlignment: "V"
+        case .parallel: "∥"; case .perpendicular: "⊥"; case .equalLength, .equalRadius: "="
+        case .midpoint: "M"; case .pointOnCurve: "∈"; case .symmetricPoints: "↔"; case .concentric: "◎"
+        case .tangent, .tangentAtJoin: "T"; case .tangentInside: "Ti"; case .fixPoint: kind.title
         case .distance, .horizontalDistance, .verticalDistance, .length, .radius, .angle, .lockCurve: nil
         }
     }
@@ -499,24 +442,16 @@ struct SketchDimensionMark: Identifiable {
 struct SketchLabelPlacement {
     enum Family: CaseIterable, Hashable {
         case dimensions, constraints, references
-
         var resetTitle: String {
             switch self {
-            case .dimensions: "Reset Dimension Labels"
-            case .constraints: "Reset Constraint Labels"
-            case .references: "Reset Reference Labels"
+            case .dimensions: "Reset Dimension Labels"; case .constraints: "Reset Constraint Labels"; case .references: "Reset Reference Labels"
             }
         }
     }
 
     enum KeyMove { case left, right, up, down, reset }
 
-    private struct Drag {
-        let mark: SketchDimensionMark
-        let origin: CGPoint
-        var didMove = false
-        var preview: Point2?
-    }
+    private struct Drag { let mark: SketchDimensionMark, origin: CGPoint; var didMove = false, preview: Point2? }
 
     private(set) var positions: [SketchAnnotationID: Point2] = [:]
     private var drag: Drag?
@@ -528,22 +463,17 @@ struct SketchLabelPlacement {
 
     var displayedPositions: [SketchAnnotationID: Point2] {
         guard let drag, let preview = drag.preview else { return positions }
-        var displayed = positions
-        displayed[drag.mark.annotationID] = preview
-        return displayed
+        var displayed = positions; displayed[drag.mark.annotationID] = preview; return displayed
     }
 
-    mutating func begin(_ mark: SketchDimensionMark, at pointer: CGPoint) {
-        drag = Drag(mark: mark, origin: pointer)
-    }
+    mutating func begin(_ mark: SketchDimensionMark, at pointer: CGPoint) { drag = Drag(mark: mark, origin: pointer) }
 
     mutating func update(to pointer: CGPoint, in plane: Paper, avoiding overlays: [CGRect]) {
         guard var current = drag else { return }
         let change = CGPoint(x: pointer.x - current.origin.x, y: pointer.y - current.origin.y)
         guard current.didMove || hypot(change.x, change.y) >= 3 else { return }
         current.didMove = true
-        let start = current.mark.labelPosition
-        let target = CGPoint(x: start.x + change.x, y: start.y + change.y)
+        let target = CGPoint(x: current.mark.labelPosition.x + change.x, y: current.mark.labelPosition.y + change.y)
         if let clamped = SketchDimensionMark.clampedPosition(target, size: current.mark.labelSize, in: plane, avoiding: overlays) {
             current.preview = plane.world(clamped)
         }
@@ -560,9 +490,7 @@ struct SketchLabelPlacement {
     }
 
     @discardableResult mutating func cancel() -> Bool {
-        guard drag != nil else { return false }
-        drag = nil
-        return true
+        guard drag != nil else { return false }; drag = nil; return true
     }
 
     mutating func move(_ mark: SketchDimensionMark, by direction: KeyMove, largeStep: Bool,
@@ -571,10 +499,8 @@ struct SketchLabelPlacement {
         let distance: CGFloat = largeStep ? 20 : 2
         var target = mark.labelPosition
         switch direction {
-        case .left: target.x -= distance
-        case .right: target.x += distance
-        case .up: target.y -= distance
-        case .down: target.y += distance
+        case .left: target.x -= distance; case .right: target.x += distance
+        case .up: target.y -= distance; case .down: target.y += distance
         case .reset: positions[mark.annotationID] = nil; return
         }
         if let clamped = SketchDimensionMark.clampedPosition(target, size: mark.labelSize, in: plane, avoiding: overlays) {
@@ -582,15 +508,8 @@ struct SketchLabelPlacement {
         }
     }
 
-    mutating func retain(_ ids: Set<SketchAnnotationID>) {
-        cancel()
-        positions = positions.filter { ids.contains($0.key) }
-    }
-
-    mutating func reset(_ ids: Set<SketchAnnotationID>) {
-        cancel()
-        for id in ids { positions[id] = nil }
-    }
+    mutating func retain(_ ids: Set<SketchAnnotationID>) { cancel(); positions = positions.filter { ids.contains($0.key) } }
+    mutating func reset(_ ids: Set<SketchAnnotationID>) { cancel(); for id in ids { positions[id] = nil } }
 }
 
 private func vector(_ point: CGPoint) -> CGVector { CGVector(dx: point.x, dy: point.y) }

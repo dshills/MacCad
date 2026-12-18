@@ -11,13 +11,7 @@ struct StockSimulationFrame: View {
     }
 
     @MainActor func png() throws -> Data {
-        let render = ImageRenderer(content:self.frame(width:900,height:450))
-        render.scale = 2
-        guard let image = render.cgImage,
-              let data = NSBitmapImageRep(cgImage:image).representation(using:.png,properties:[:]) else {
-            throw MCPFailure("Cannot render the removal frame.")
-        }
-        return data
+        try renderPNG(width: 900, height: 450, error: "Cannot render the removal frame.")
     }
 
     var body: some View {
@@ -84,16 +78,7 @@ private struct StockDiagram {
     private var contact: Bool { active.contacts.contains { $0.station == state.station } }
 
     mutating func draw() {
-        var grid = Path()
-        for x in stride(from:0.0,to:size.width,by:24) {
-            grid.move(to:.init(x:x,y:0))
-            grid.addLine(to:.init(x:x,y:size.height))
-        }
-        for y in stride(from:0.0,to:size.height,by:24) {
-            grid.move(to:.init(x:0,y:y))
-            grid.addLine(to:.init(x:size.width,y:y))
-        }
-        context.stroke(grid,with:.color(.white.opacity(0.065)),lineWidth:0.65)
+        context.drawGrid(in: size, step: 24, color: .white.opacity(0.065), width: 0.65)
         switch simulation.setup {
         case .lathe(let r): lathe(r)
         case .mill(let r): mill(r)
@@ -102,26 +87,19 @@ private struct StockDiagram {
 
     private func stripe(_ path: Path, _ tone: Color, vertical: Bool = false) {
         let rect = path.boundingRect
-        let end = vertical ? CGPoint(x:rect.maxX,y:rect.minY) : CGPoint(x:rect.minX,y:rect.maxY)
-        let colors = [tone.opacity(0.68),tone,.white.opacity(0.84),tone,tone.opacity(0.55)]
-        context.fill(path,with:.linearGradient(.init(colors:colors), startPoint:rect.origin,endPoint:end))
-        context.stroke(path,with:.color(tone),lineWidth:1)
+        let end = vertical ? CGPoint(x: rect.maxX, y: rect.minY) : CGPoint(x: rect.minX, y: rect.maxY)
+        context.fill(path, with: .linearGradient(.init(colors: [tone.opacity(0.68), tone, .white.opacity(0.84), tone, tone.opacity(0.55)]),
+                                                 startPoint: rect.origin, endPoint: end))
+        context.stroke(path, with: .color(tone), lineWidth: 1)
     }
 
     private func line(_ path: Path, _ tone: Color, dash: Bool = false) {
-        context.stroke(path,with:.color(tone),style:.init(lineWidth:1.2,dash:dash ? [4,3] : []))
+        context.stroke(path, with: .color(tone), style: .init(lineWidth: 1.2, dash: dash ? [4, 3] : []))
     }
 
     private func caption(_ text: String, x: Double, y: Double) {
-        context.draw(Text(text).font(.system(size:11,weight:.medium,design:.monospaced))
-            .foregroundColor(.white.opacity(0.86)), at:CGPoint(x:x,y:y))
-    }
-
-    private func polygon(_ vertices: [CGPoint]) -> Path {
-        var path = Path()
-        path.addLines(vertices)
-        path.closeSubpath()
-        return path
+        context.draw(Text(text).font(.system(size: 11, weight: .medium, design: .monospaced))
+            .foregroundColor(.white.opacity(0.86)), at: CGPoint(x: x, y: y))
     }
 
     private func lathe(_ r: TurningSetup.Report) {
@@ -162,49 +140,36 @@ private struct StockDiagram {
                     gripRadius = max(gripRadius,a+(b-a)*(widest-leftX)/(rightX-leftX))
                 }
             }
-            for sign in [-1.0,1.0] {
-                let edge = bore ? cy : cy+sign*radius
-                func point(_ u:Double,_ v:Double) -> CGPoint { .init(x:u,y:cy+sign*v) }
-                let cut = polygon([.init(x:x0,y:edge),point(x0,h0),point(x,h),.init(x:x,y:edge)])
-                context.fill(cut,with:.color(ink))
-                let excess = polygon([.init(x:x,y:edge),point(x,h),point(x1,h1),.init(x:x1,y:edge)])
-                context.fill(excess,with:.color(.orange.opacity(0.36)))
-                var section = Path()
-                section.addLines([point(x0,h0),point(x1,h1)])
-                line(section,current ? .orange : .mint)
+            for sign in [-1.0, 1.0] {
+                let edge = bore ? cy : cy + sign * radius
+                func point(_ u: Double, _ v: Double) -> CGPoint { .init(x: u, y: cy + sign * v) }
+                context.fill(.polyline([.init(x: x0, y: edge), point(x0, h0), point(x, h), .init(x: x, y: edge)], closed: true), with: .color(ink))
+                context.fill(.polyline([.init(x: x, y: edge), point(x, h), point(x1, h1), .init(x: x1, y: edge)], closed: true), with: .color(.orange.opacity(0.36)))
+                context.strokeLine(point(x0, h0), point(x1, h1), color: current ? .orange : .mint, width: 1.2)
             }
         }
-        line(Path(stock),.white.opacity(0.4),dash:true)
-        var axis = Path()
-        axis.addLines([.init(x:0,y:cy),.init(x:size.width,y:cy)])
-        line(axis,.white.opacity(0.5),dash:true)
+        line(Path(stock), .white.opacity(0.4), dash: true)
+        context.strokeLine(.init(x: 0, y: cy), .init(x: size.width, y: cy), color: .white.opacity(0.5), width: 1.2, dash: [4, 3])
         if active.side != "Review" && active.side != "Prep" && simulation.grip > 0 {
-            for y in [cy-gripRadius-18,cy+gripRadius] {
-                stripe(Path(CGRect(x:jawX,y:y,width:grip,height:18)),contact ? .red : .gray)
+            for y in [cy - gripRadius - 18, cy + gripRadius] {
+                stripe(Path(CGRect(x: jawX, y: y, width: grip, height: 18)), contact ? .red : .gray)
             }
-            caption("CHUCK",x:min(size.width-30,max(30,jawX+grip/2)),y:cy+gripRadius+30)
+            caption("CHUCK", x: min(size.width - 30, max(30, jawX + grip / 2)), y: cy + gripRadius + 30)
         }
         if let tool = state.tool {
-            let x = start + scale*(tool.edgeCenterXMM ?? tool.xMM)
-            let y = cy-scale*(tool.edgeCenterYMM ?? tool.yMM)
-            let corner = scale*simulation.noseRadiusMM
-            let width = max(3,scale*tool.diameterMM)
+            let x = start + scale * (tool.edgeCenterXMM ?? tool.xMM), y = cy - scale * (tool.edgeCenterYMM ?? tool.yMM)
+            let corner = scale * simulation.noseRadiusMM, width = max(3, scale * tool.diameterMM)
             if tool.kind == "Insert" {
-                let edge = min(y-8,max(8,width))
-                stripe(Path(CGRect(x:x-width/2,y:6,width:width,height:max(0,y-edge))),contact ? .red : bronze,vertical:true)
-                let insert = CGRect(x:x-width/2,y:y+corner-edge,width:width,height:edge)
-                stripe(Path(roundedRect:insert,cornerRadius:corner),.yellow,vertical:true)
+                let edge = min(y - 8, max(8, width))
+                stripe(Path(CGRect(x: x - width / 2, y: 6, width: width, height: max(0, y - edge))), contact ? .red : bronze, vertical: true)
+                stripe(Path(roundedRect: CGRect(x: x - width / 2, y: y + corner - edge, width: width, height: edge), cornerRadius: corner), .yellow, vertical: true)
             } else {
-                let left = active.side == "Left"
-                let span = min(tool.projectionMM*scale,left ? x : size.width-x)
-                let rect = CGRect(x:left ? x-span : x,y:cy-width/2,width:span,height:width)
-                stripe(Path(rect),bronze)
-                let shank = CGRect(x:x-width/6,y:y,width:width/3,height:max(0,cy-y))
-                stripe(Path(shank),bronze,vertical:true)
+                let left = active.side == "Left", span = min(tool.projectionMM * scale, left ? x : size.width - x)
+                stripe(Path(CGRect(x: left ? x - span : x, y: cy - width / 2, width: span, height: width)), bronze)
+                stripe(Path(CGRect(x: x - width / 6, y: y, width: width / 3, height: max(0, cy - y))), bronze, vertical: true)
             }
-            let tip = CGRect(x:x-corner,y:y-corner,width:2*corner,height:2*corner)
-            context.fill(Path(ellipseIn:tip),with:.color(.yellow))
-            caption(String(format:"X %.2f    Ø %.2f mm", tool.xMM, tool.yMM*2),x:cx,y:size.height-8)
+            context.fill(.circle(center: .init(x: x, y: y), radius: corner), with: .color(.yellow))
+            caption(String(format: "X %.2f    Ø %.2f mm", tool.xMM, tool.yMM * 2), x: cx, y: size.height - 8)
         }
     }
 
@@ -294,30 +259,21 @@ private struct StockDiagram {
             let depth = r.dimensions["group_\(op.group)_depth"] ?? r.thicknessMM
             context.fill(Path(CGRect(x:cx-pilot,y:top,width:2*pilot,height:depth*scale)),with:.color(ink))
         }
-        let cut = polygon([.init(x:cx-radius,y:top),.init(x:cx+radius,y:top),.init(x:cx+tip,y:bottom),.init(x:cx-tip,y:bottom)])
-        context.fill(cut,with:.color(ink))
-        line(Path(CGRect(x:cx-half,y:top,width:2*half,height:op.depthMM*scale)),.mint,dash:true)
-        let offset = tool.yMM-op.centers[state.station-1].y
-        let x = cx+offset*scale
-        let toolWidth = tool.diameterMM*scale
-        let holder = tool.holderDiameterMM*scale
-        let cutter = r.cutter(for:op)
-        let apex = bottom+cutter.tip*scale
-        let neck = apex-tool.projectionMM*scale
-        let shoulder = max(neck,apex-cutter.cone*scale)
-        let flute = max(neck,apex-m.fluteMM*scale)
+        context.fill(.polyline([.init(x: cx - radius, y: top), .init(x: cx + radius, y: top), .init(x: cx + tip, y: bottom), .init(x: cx - tip, y: bottom)], closed: true), with: .color(ink))
+        line(Path(CGRect(x: cx - half, y: top, width: 2 * half, height: op.depthMM * scale)), .mint, dash: true)
+        let x = cx + (tool.yMM - op.centers[state.station - 1].y) * scale
+        let toolWidth = tool.diameterMM * scale, holder = tool.holderDiameterMM * scale, cutter = r.cutter(for: op)
+        let apex = bottom + cutter.tip * scale, neck = apex - tool.projectionMM * scale
+        let shoulder = max(neck, apex - cutter.cone * scale), flute = max(neck, apex - m.fluteMM * scale)
         if shoulder > neck {
-            stripe(Path(CGRect(x:x-toolWidth/2,y:neck,width:toolWidth,height:shoulder-neck)),.gray,vertical:true)
+            stripe(Path(CGRect(x: x - toolWidth / 2, y: neck, width: toolWidth, height: shoulder - neck)), .gray, vertical: true)
         }
         if sink {
-            stripe(polygon([.init(x:x-toolWidth/2,y:shoulder),.init(x:x+toolWidth/2,y:shoulder),
-                            .init(x:x,y:apex)]),bronze,vertical:true)
+            stripe(.polyline([.init(x: x - toolWidth / 2, y: shoulder), .init(x: x + toolWidth / 2, y: shoulder), .init(x: x, y: apex)], closed: true), bronze, vertical: true)
         } else {
-            stripe(Path(CGRect(x:x-toolWidth/2,y:flute,width:toolWidth,height:bottom-flute)),bronze,vertical:true)
-            for tick in stride(from:flute,to:bottom-5,by:7) {
-                var edge = Path()
-                edge.addLines([.init(x:x-toolWidth/2,y:tick),.init(x:x+toolWidth/2,y:tick+5)])
-                line(edge,.yellow)
+            stripe(Path(CGRect(x: x - toolWidth / 2, y: flute, width: toolWidth, height: bottom - flute)), bronze, vertical: true)
+            for tick in stride(from: flute, to: bottom - 5, by: 7) {
+                context.strokeLine(.init(x: x - toolWidth / 2, y: tick), .init(x: x + toolWidth / 2, y: tick + 5), color: .yellow, width: 1.2)
             }
         }
         stripe(Path(CGRect(x:x-holder/2,y:neck-24,width:holder,height:24)),contact ? .red : .gray,vertical:true)
@@ -388,10 +344,7 @@ private struct StockSimulationPanel: View {
             Text("Nominal cuts assume every pass succeeds, even at contact. Check trajectories, approach, feeds and workholding separately.")
                 .foregroundStyle(.secondary).font(.caption)
         }
-        .padding(18).frame(width:1000,height:640)
-        .alert("Review simulation",isPresented:Binding(get:{ issue != nil },set:{ if !$0 { issue = nil } })) {
-            Button("OK") { issue = nil }
-        } message: { Text(issue ?? "") }
+        .padding(18).frame(width: 1000, height: 640).errorAlert("Review simulation", message: $issue)
     }
 
     private func preview(_ sim: StockSimulation) -> some View {
@@ -513,11 +466,6 @@ private struct StockSimulationPanel: View {
 
     private func save(_ frame: StockSimulationFrame) {
         playing = false
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "Stock removal.png"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try frame.png().write(to:url,options:.atomic) }
-        catch { issue = error.localizedDescription }
+        issue = StudySheet.saveFile(name: "Stock removal.png", types: [.png]) { try frame.png().write(to: $0, options: .atomic) }
     }
 }

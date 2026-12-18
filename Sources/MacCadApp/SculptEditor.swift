@@ -21,6 +21,25 @@ struct SculptEditor: View {
     }
 }
 
+private final class SculptMeshCache {
+    private var key: (design: SculptDesign, sourceID: UUID?)?
+    private var resolvedResult: Result<SculptDesign.Cage, Error>?
+    private var controlsCache: SculptDesign.Cage?
+
+    func evaluate(_ design: SculptDesign, source: DisplayMesh?) -> (resolved: Result<SculptDesign.Cage, Error>, controls: SculptDesign.Cage?) {
+        let sourceID = source?.id
+        if let key, let resolvedResult, key.design == design, key.sourceID == sourceID {
+            return (resolvedResult, controlsCache)
+        }
+        let resolved = Result { try design.resolved(source: source) }
+        let controls = try? design.controls()
+        key = (design, sourceID)
+        resolvedResult = resolved
+        controlsCache = controls
+        return (resolved, controls)
+    }
+}
+
 private struct SculptWorkbench: View {
     @ObservedObject var document:SceneDocument
     @State private var draft:SculptDraft
@@ -50,8 +69,9 @@ private struct SculptWorkbench: View {
     @State private var showHandles=true
     @State private var validatedMesh:SculptDesign.Cage?
     @State private var previewTask:Task<Void,Never>?
+    @State private var meshCache = SculptMeshCache()
     private var sourceMesh:DisplayMesh? {draft.source.flatMap{document.part.versions[$0]?.scene.mesh}}
-    private var cage:SculptDesign.Cage? {try? draft.design.controls()}
+    private var cage:SculptDesign.Cage? {meshCache.evaluate(draft.design, source: sourceMesh).controls}
     private var selected:[[Int]] {
         guard let cage else {return []}
         switch element {
@@ -97,14 +117,10 @@ private struct SculptWorkbench: View {
                 }.frame(width:323)
             }.disabled(busy)
             Divider()
-            HStack {
-                if busy { ProgressView().controlSize(.small) }
-                Text(message).font(.callout).lineLimit(3).foregroundStyle(.secondary)
-                Spacer()
-                Button("Cancel"){previewTask?.cancel();document.sculptEditor=nil}.keyboardShortcut(.cancelAction)
-                Button("Check solid"){submit(true)}.disabled(busy)
-                Button("Apply"){submit(false)}.keyboardShortcut(.defaultAction).disabled(busy)
-            }.padding(14)
+            EditorStatusFooter(busy: busy, status: message, previewTitle: "Check solid",
+                               onCancel: { previewTask?.cancel(); document.sculptEditor = nil },
+                               onPreview: { submit(true) }, onConfirm: { submit(false) })
+                .padding(14)
         }
         .frame(minWidth:800,idealWidth:975,maxWidth:1220,minHeight:480,idealHeight:635,maxHeight:900)
         .onChange(of:draft.design){_,_ in validatedMesh=nil;message=""}
@@ -158,154 +174,132 @@ private struct SculptWorkbench: View {
             Text("Creates a linked, faceted copy. Hide the original to compare. Up to 4,096 triangles.").font(.caption).foregroundStyle(.secondary)
         } else {
             if draft.design.seed != .custom {
-                vector("Size · mm",value:Binding(get:{draft.design.size ?? [100,60,30]},set:{draft.design.size=$0}))
-                vector("Center · mm",value:Binding(get:{draft.design.center ?? .zero},set:{draft.design.center=$0}))
+                vector("Size · mm", value: .optional($draft.design.size, default: [100, 60, 30]))
+                vector("Center · mm", value: .optional($draft.design.center, default: .zero))
             }
-            let sharp=Binding(get:{draft.design.sharpness ?? 0},set:{draft.design.sharpness=$0})
-            HStack { Text("Sharpness");Slider(value:sharp,in:0...1);Text(sharp.wrappedValue,format:.percent.precision(.fractionLength(0))).monospacedDigit() }
+            let sharp = Binding.optional($draft.design.sharpness, default: 0)
+            HStack { Text("Sharpness"); Slider(value: sharp, in: 0...1); Text(sharp.wrappedValue, format: .percent.precision(.fractionLength(0))).monospacedDigit() }
         }
-        let levels=Binding(get:{draft.design.divisions ?? (draft.design.seed == .body ? 1 : 2)},set:{draft.design.divisions=$0})
-        Stepper("Subdivisions   \(levels.wrappedValue)",value:levels,in:0...3)
+        let levels = Binding.optional($draft.design.divisions, default: draft.design.seed == .body ? 1 : 2)
+        Stepper("Subdivisions   \(levels.wrappedValue)", value: levels, in: 0...3)
     }
 
-    private func vector(_ title:String,value:Binding<SIMD3<Double>>) -> some View {
-        VStack(alignment:.leading,spacing:4) {
+    private func vector(_ title: String, value: Binding<SIMD3<Double>>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption).foregroundStyle(.secondary)
             HStack {
-                ForEach(SculptDesign.Axis.allCases,id:\.self) { ax in
-                    let binding=Binding(get:{value.wrappedValue[ax.index]},set:{value.wrappedValue[ax.index]=$0})
-                    TextField(ax.rawValue.uppercased(),value:binding,format:.number.precision(.fractionLength(0...4)))
+                ForEach(SculptDesign.Axis.allCases, id: \.self) { ax in
+                    NumField(ax.rawValue.uppercased(), value: .map(value, get: { $0[ax.index] }, set: { $0[ax.index] = $1 }), decimals: 4)
                 }
             }
         }
     }
 
-    private func mutate(_ operation:(SculptDesign.Cage)throws->SculptDesign.Cage) {
-        do {
-            let result=try operation(draft.design.controls())
-            snapshots.append(draft)
-            draft.use(result)
-        } catch {message=error.localizedDescription}
+    private func mutate(_ operation: (SculptDesign.Cage) throws -> SculptDesign.Cage) {
+        do { let result = try operation(draft.design.controls()); snapshots.append(draft); draft.use(result) }
+        catch { message = error.localizedDescription }
     }
 
-    private func move(_ distance:Double,from base:SculptDraft) throws {
-        let elements=selected
-        guard elements.indices.contains(selection) else {return}
-        var displacement=SIMD3<Double>.zero
-        displacement[axis.index]=distance
-        let moved=try base.design.controls().moving(elements[selection],by:displacement,radius:proportional,mirror:symmetric ? mirror : nil)
-        draft.use(moved)
+    private func move(_ distance: Double, from base: SculptDraft) throws {
+        let elements = selected
+        guard elements.indices.contains(selection) else { return }
+        var displacement = SIMD3<Double>.zero; displacement[axis.index] = distance
+        draft.use(try base.design.controls().moving(elements[selection], by: displacement, radius: proportional, mirror: symmetric ? mirror : nil))
     }
 
-    @ViewBuilder private func edit(_ cage:SculptDesign.Cage) -> some View {
-        Toggle("Control cage",isOn:$showHandles)
-        Picker("Select",selection:$element){
-            ForEach(Element.allCases,id:\.self){e in Text(e.rawValue.capitalized).tag(e)}
-        }.pickerStyle(.segmented).labelsHidden().onChange(of:element){_,_ in selection=0}
-        let count=selected.count
-        Stepper("Selected   \(selection+1) / \(count)",value:$selection,in:0...max(0,count-1))
-        Picker("Move",selection:$axis){axisTags}.pickerStyle(.segmented)
+    @ViewBuilder private func edit(_ cage: SculptDesign.Cage) -> some View {
+        Toggle("Control cage", isOn: $showHandles)
+        CasePicker("Select", selection: $element) { $0.rawValue.capitalized }
+            .pickerStyle(.segmented).labelsHidden().onChange(of: element) { _, _ in selection = 0 }
+        let count = selected.count
+        Stepper("Selected   \(selection + 1) / \(count)", value: $selection, in: 0...max(0, count - 1))
+        CasePicker("Move", selection: $axis) { $0.rawValue.uppercased() }.pickerStyle(.segmented)
         HStack {
-            TextField("mm",value:$amount,format:.number)
+            TextField("mm", value: $amount, format: .number)
             Button("Move") {
-                let base=draft
-                do {try move(amount,from:base);snapshots.append(base)} catch {message=error.localizedDescription}
+                let base = draft
+                do { try move(amount, from: base); snapshots.append(base) } catch { message = error.localizedDescription }
             }
         }
         HStack {
-            Toggle("Mirror",isOn:$symmetric)
-            Picker("Axis",selection:$mirror){axisTags}.labelsHidden().disabled(!symmetric)
+            Toggle("Mirror", isOn: $symmetric)
+            CasePicker("Axis", selection: $mirror) { $0.rawValue.uppercased() }.labelsHidden().disabled(!symmetric)
         }
-        TextField("Falloff · mm",value:$proportional,format:.number)
+        TextField("Falloff · mm", value: $proportional, format: .number)
         if element == .edge, selected.indices.contains(selection) {
-            let edge=selected[selection]
-            let active=cage.creases?.contains(where:{Set($0)==Set(edge)}) == true
+            let edge = selected[selection], active = cage.creases?.contains(where: { Set($0) == Set(edge) }) == true
             HStack {
-                Button("Insert loop") { mutate{try $0.loop(edge[0],edge[1])};selection=0 }
+                Button("Insert loop") { mutate { try $0.loop(edge[0], edge[1]) }; selection = 0 }
                 Button(active ? "Soften" : "Crease") {
-                    mutate {c in
-                        var next=c
-                        var hard=c.creases ?? []
-                        if active {hard.removeAll{Set($0)==Set(edge)}} else {hard.append(edge)}
-                        next.creases=hard
-                        return next
+                    mutate { c in
+                        var next = c, hard = c.creases ?? []
+                        if active { hard.removeAll { Set($0) == Set(edge) } } else { hard.append(edge) }
+                        next.creases = hard; return next
                     }
                 }
             }
         }
         Button("Subdivide cage") {
-            mutate { try $0.refined(sharpness:draft.design.sharpness ?? 0) }
-            draft.design.divisions=max(0,(draft.design.divisions ?? 2)-1)
-            selection=0
+            mutate { try $0.refined(sharpness: draft.design.sharpness ?? 0) }
+            draft.design.divisions = max(0, (draft.design.divisions ?? 2) - 1); selection = 0
         }
-    }
-
-    private var axisTags:some View {
-        ForEach(SculptDesign.Axis.allCases,id:\.self){a in Text(a.rawValue.uppercased()).tag(a)}
     }
 
     @ViewBuilder private var modifiers: some View {
         Text("Deformations").font(.headline)
         HStack {
-            Picker("Type",selection:$modifierKind){
-                ForEach(SculptDesign.Operation.Kind.allCases,id:\.self){m in Text(m.rawValue.capitalized).tag(m)}
-            }.labelsHidden()
+            CasePicker("Type", selection: $modifierKind) { $0.rawValue.capitalized }.labelsHidden()
             Button("Add") {
-                var op=SculptDesign.Operation(kind:modifierKind)
+                var op = SculptDesign.Operation(kind: modifierKind)
                 switch modifierKind {
-                case .bend,.twist:op.amount=30
-                case .taper,.stretch,.bulge:op.amount=0.2
-                case .lattice:op.offsets=Array(repeating:.zero,count:27)
-                case .path:op.path=[[-50,0,0],[0,5,0],[50,20,0]]
+                case .bend, .twist: op.amount = 30
+                case .taper, .stretch, .bulge: op.amount = 0.2
+                case .lattice: op.offsets = Array(repeating: .zero, count: 27)
+                case .path: op.path = [[-50, 0, 0], [0, 5, 0], [50, 20, 0]]
                 }
-                draft.design.operations=(draft.design.operations ?? [])+[op]
-            }.disabled((draft.design.operations?.count ?? 0)>=12)
+                draft.design.operations = (draft.design.operations ?? []) + [op]
+            }.disabled((draft.design.operations?.count ?? 0) >= 12)
         }
-        ForEach(Array((draft.design.operations ?? []).indices),id:\.self) { i in
-            let fallback=draft.design.operations![i]
-            let op=Binding<SculptDesign.Operation>(get:{
-                guard let stack=draft.design.operations, stack.indices.contains(i) else{return fallback}
-                return stack[i]
-            },set:{if draft.design.operations?.indices.contains(i)==true {draft.design.operations?[i]=$0}})
-            modifier(op,i:i)
+        ForEach(Array((draft.design.operations ?? []).indices), id: \.self) { i in
+            let fallback = draft.design.operations![i]
+            modifier(.map($draft.design.operations, get: { $0?.indices.contains(i) == true ? $0![i] : fallback },
+                          set: { if $0?.indices.contains(i) == true { $0?[i] = $1 } }), i: i)
         }
     }
 
-    @ViewBuilder private func modifier(_ op:Binding<SculptDesign.Operation>,i:Int)->some View {
+    @ViewBuilder private func modifier(_ op: Binding<SculptDesign.Operation>, i: Int) -> some View {
         GroupBox {
-            VStack(alignment:.leading,spacing:8) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text(op.wrappedValue.kind.rawValue.capitalized).bold()
                     Spacer()
-                    Button {draft.design.operations?.remove(at:i)} label:{Image(systemName:"minus.circle")}.buttonStyle(.plain)
+                    Button { draft.design.operations?.remove(at: i) } label: { Image(systemName: "minus.circle") }.buttonStyle(.plain)
                 }
-                Picker("Axis",selection:op.axis){axisTags}.pickerStyle(.segmented)
+                CasePicker("Axis", selection: op.axis) { $0.rawValue.uppercased() }.pickerStyle(.segmented)
                 switch op.wrappedValue.kind {
-                case .lattice,.path:
-                    let field=op.wrappedValue.kind == .path ? op.path : op.offsets
-                    let path=op.wrappedValue.kind == .path
+                case .lattice, .path:
+                    let path = op.wrappedValue.kind == .path
+                    let field = path ? op.path : op.offsets
                     DisclosureGroup(path ? "Path stations" : "Lattice · X fastest") {
-                        ForEach(Array((field.wrappedValue ?? []).indices),id:\.self) { j in
-                            vector("\(j+1) · mm",value:Binding(get:{
-                                guard let values=field.wrappedValue, values.indices.contains(j) else{return .zero}
-                                return values[j]
-                            },set:{ if field.wrappedValue?.indices.contains(j)==true {field.wrappedValue?[j]=$0} }))
+                        ForEach(Array((field.wrappedValue ?? []).indices), id: \.self) { j in
+                            vector("\(j + 1) · mm", value: .map(field, get: { $0?.indices.contains(j) == true ? $0![j] : .zero },
+                                                                set: { if $0?.indices.contains(j) == true { $0?[j] = $1 } }))
                         }
                         if path {
                             HStack {
-                                Button("Add station") {field.wrappedValue?.append((field.wrappedValue?.last ?? .zero)+[20,0,0])}
-                                Button("Remove last") {_=field.wrappedValue?.popLast()}.disabled((field.wrappedValue?.count ?? 0)<=2)
+                                Button("Add station") { field.wrappedValue?.append((field.wrappedValue?.last ?? .zero) + [20, 0, 0]) }
+                                Button("Remove last") { _ = field.wrappedValue?.popLast() }.disabled((field.wrappedValue?.count ?? 0) <= 2)
                             }
                         }
                     }
                 default:
-                    let angle=op.wrappedValue.kind == .bend || op.wrappedValue.kind == .twist
-                    TextField(angle ? "Angle · °" : "Gain · 0.1 = 10%",value:op.amount,format:.number)
-                    Slider(value:op.amount,in:angle ? -180...180 : -0.9...2)
+                    let angle = op.wrappedValue.kind == .bend || op.wrappedValue.kind == .twist
+                    TextField(angle ? "Angle · °" : "Gain · 0.1 = 10%", value: op.amount, format: .number)
+                    Slider(value: op.amount, in: angle ? -180...180 : -0.9...2)
                 }
                 HStack {
-                    TextField("From",value:Binding(get:{op.start.wrappedValue ?? 0},set:{op.start.wrappedValue=$0}),format:.number)
-                    TextField("To",value:Binding(get:{op.end.wrappedValue ?? 1},set:{op.end.wrappedValue=$0}),format:.number)
+                    TextField("From", value: .optional(op.start, default: 0), format: .number)
+                    TextField("To", value: .optional(op.end, default: 1), format: .number)
                 }
                 Text("Protect stations outside this 0–1 range.").foregroundStyle(.secondary).font(.caption)
             }.padding(4)
@@ -313,9 +307,10 @@ private struct SculptWorkbench: View {
     }
 
     private var stage:some View {
-        let mesh = Result {try draft.design.resolved(source:sourceMesh)}
+        let cached = meshCache.evaluate(draft.design, source: sourceMesh)
+        let mesh = cached.resolved
         let resolved = validatedMesh ?? (try? mesh.get())
-        let controls = showHandles ? cage : nil
+        let controls = showHandles ? cached.controls : nil
         let groups = controls == nil ? [] : selected
         return GeometryReader { geometry in
             let view = SculptProjection(mesh:resolved,controls:controls,groups:groups,

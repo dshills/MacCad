@@ -4,56 +4,42 @@ import simd
 
 public struct ComponentAlignmentReference: Hashable, Sendable {
     public enum Kind: String, Hashable, Sendable { case face, edge, point }
-
-    public let version: BodyVersion
-    public let key: String
-    public let kind: Kind
-
-    public init(version: BodyVersion, key: String, kind: Kind) {
-        self.version = version
-        self.key = key
-        self.kind = kind
-    }
+    public let version: BodyVersion; public let key: String; public let kind: Kind
+    public init(version: BodyVersion, key: String, kind: Kind) { self.version = version; self.key = key; self.kind = kind }
 }
 
 @MainActor
 public final class PartHistory {
     public struct DownstreamProblem: Identifiable, Sendable {
-        public let id: CADID, name: String, state: FeatureState
-        fileprivate let reviewDetail: String?
+        public let id: CADID, name: String, state: FeatureState; fileprivate let reviewDetail: String?
         public var isFailure: Bool { state.message != nil }
         public var message: String { state.message ?? reviewDetail ?? "Depends on the selected feature." }
     }
 
     public struct Candidate: Sendable {
-        fileprivate let generation: UUID
-        public let result: PartEvaluation
+        fileprivate let generation: UUID; public let result: PartEvaluation
         public let downstreamProblems: [DownstreamProblem]
         /// The existing consumer redirected to the newly inserted body version.
-        public let insertionContinuation: CADID?
-        public fileprivate(set) var bodyGroupMoveCount = 0
+        public let insertionContinuation: CADID?; public fileprivate(set) var bodyGroupMoveCount = 0
+        fileprivate static func clean(_ generation: UUID, _ result: PartEvaluation) -> Self {
+            .init(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil)
+        }
     }
 
     public let sessionId = CADID()
     public private(set) var current: PartEvaluation
-    private var past: [PartEvaluation] = []
+    private var past: [PartEvaluation] = [], future: [PartEvaluation] = []
     public var previousEvaluation: PartEvaluation? { past.last }
-    private var future: [PartEvaluation] = []
-    private let evaluator: PartEvaluator
-    private let retainsUndoHistory: Bool
-    private var generation = UUID()
-    private var configurationComparisonRequest: UUID?
+    private let evaluator: PartEvaluator; private let retainsUndoHistory: Bool
+    private var generation = UUID(); private var configurationComparisonRequest: UUID?
 
     public init(evaluator: PartEvaluator) {
-        self.evaluator = evaluator
-        retainsUndoHistory = true
+        self.evaluator = evaluator; retainsUndoHistory = true
         current = PartEvaluation(package: PartPackage(manifest: PartManifest(occt: evaluator.geometry.version)))
     }
 
     private init(evaluator: PartEvaluator, planSource: PartEvaluation) {
-        self.evaluator = evaluator
-        current = planSource
-        retainsUndoHistory = false
+        self.evaluator = evaluator; current = planSource; retainsUndoHistory = false
     }
 
     /// Evaluates a sequence against an isolated history and returns one candidate for this history.
@@ -64,13 +50,12 @@ public final class PartHistory {
         }
         let working = PartHistory(evaluator: evaluator, planSource: base)
         let value = try await execute(working)
-        try Task.checkCancellation()
-        guard generation == evaluating else { throw SketchError.invalid("The model changed during the modeling plan.") }
+        try checkGeneration(evaluating, message: "The model changed during the modeling plan.")
         let result = working.current
         guard result.package.manifest != base.package.manifest || result.package.geometry != base.package.geometry else {
             throw SketchError.invalid("The plan made no document changes.")
         }
-        return (Candidate(generation: evaluating, result: result, downstreamProblems: [], insertionContinuation: nil), value)
+        return (.clean(evaluating, result), value)
     }
 
     /// Checks each intermediate result before a later plan step can overwrite it.
@@ -198,16 +183,13 @@ public final class PartHistory {
         default:
             throw SketchError.invalid("Start the part on a datum plane or a current planar face.")
         }
-        try Task.checkCancellation()
-        guard generation == preparing else { throw SketchError.invalid("The document changed. Start the named part again.") }
-
+        try checkGeneration(preparing, message: "The document changed. Start the named part again.")
         let parameters = SketchParameters(frame: frame, draft: SketchDraft(), usesPlacedFaceSupport: usesPlacedFaceSupport)
         let sketch = Feature(.sketch(parameters), inputs: [support], name: "Sketch 1", componentID: componentID)
         package.manifest.features.append(sketch)
         try Self.checkSaveSize(package.manifest, overLimit: "The named part would exceed the 32 MiB native manifest limit.")
         let candidate = try await prepare(package, editing: sketch.id)
-        try Task.checkCancellation()
-        guard generation == preparing else { throw SketchError.invalid("The document changed. Start the named part again.") }
+        try checkGeneration(preparing, message: "The document changed. Start the named part again.")
         let result = candidate.result
         guard result.states[sketch.id] == .valid, result.sketches[sketch.id]?.solution.sketch.entities.isEmpty == true,
               result.package.manifest.componentOwner(ofFeature: sketch.id) == componentID,
@@ -245,9 +227,8 @@ public final class PartHistory {
     private func prepareComponentMetadata(_ manifest: PartManifest) throws -> Candidate {
         try manifest.validate()
         try Self.checkSaveSize(manifest, overLimit: "The components would exceed the 32 MiB native manifest limit.")
-        var result = current
-        result.setComponents(manifest.components)
-        return Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil)
+        var result = current; result.setComponents(manifest.components)
+        return .clean(generation, result)
     }
 
     public func componentPlacementIssue(_ id: CADID?) -> String? {
@@ -311,8 +292,7 @@ public final class PartHistory {
         let geometry = evaluator.geometry
         let movingWorld = try await alignmentGeometry(moving, role: "moving", in: before, using: geometry)
         let fixedWorld = try await alignmentGeometry(fixed, role: "destination", in: before, using: geometry)
-        try Task.checkCancellation()
-        guard generation == preparing else { throw SketchError.invalid("The document changed. Choose both alignment references again.") }
+        try checkGeneration(preparing, message: "The document changed. Choose both alignment references again.")
 
         let movingLocal = try movingWorld.placed(by: before.componentPlacement(for: moving.version).inverse)
         let placement = try alignmentPlacement(from: base, moving: movingLocal, fixed: fixedWorld,
@@ -320,8 +300,7 @@ public final class PartHistory {
         let candidate = try await prepareComponentPlacement(id, placement: placement)
         let verifiedMoving = try await alignmentGeometry(moving, role: "moving", in: candidate.result, using: geometry)
         let verifiedFixed = try await alignmentGeometry(fixed, role: "destination", in: candidate.result, using: geometry)
-        try Task.checkCancellation()
-        guard generation == preparing else { throw SketchError.invalid("The document changed. Choose both alignment references again.") }
+        try checkGeneration(preparing, message: "The document changed. Choose both alignment references again.")
         guard verifiedMoving.matches(verifiedFixed, kind: moving.kind, gap: gap, flip: flip) else {
             throw SketchError.invalid("The selected geometry changed during the rebuild and could not keep the alignment.")
         }
@@ -418,7 +397,7 @@ public final class PartHistory {
                 throw SketchError.invalid("A selected body is driven by or supports an assembly placement. Edit its placement relationship.")
             }
             let component = before.package.manifest.componentPlacement(forBody: target.bodyId).rigidPose
-            let local = component.inverse.composed(with: pose).composed(with: component)
+            let local = Self.componentLocalPose(pose, component: component)
             let move = Feature(.transform(component.isIdentity ? transform : local.editableTransform),
                                inputs: [.target(target)], name: "Move Body with Group")
             let result = BodyVersion(target.bodyId, move.id)
@@ -486,9 +465,8 @@ public final class PartHistory {
             if package.manifest.configurations != current.package.manifest.configurations {
                 try Self.checkSaveSize(package.manifest, overLimit: "These configurations would exceed the 32 MiB native manifest limit.")
             }
-            var result = current
-            result.setParameterMetadata(package.manifest)
-            return Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil)
+            var result = current; result.setParameterMetadata(package.manifest)
+            return .clean(generation, result)
         }
         return try await prepare(package, editing: nil, deletingOrSuppressing: nil, review: .edit, validatingParameterSketches: true)
     }
@@ -616,11 +594,14 @@ public final class PartHistory {
     public func prepareIndependentInstance(_ instance: CADID) async throws -> Candidate {
         let preparing = generation
         let result = try await IndependentInstance(instance, in: current).replay(using: evaluator)
-        try Task.checkCancellation()
-        guard generation == preparing else {
-            throw SketchError.invalid("The document changed while preparing the independent body.")
-        }
-        return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
+        try checkGeneration(preparing, message: "The document changed while preparing the independent body.")
+        return .clean(preparing, result)
+    }
+
+    private func emptyLibraryDestination(like source: PartEvaluation) -> PartEvaluation {
+        var manifest = PartManifest(occt: evaluator.geometry.version)
+        manifest.displayLengthUnit = source.package.manifest.displayLengthUnit
+        return PartEvaluation(package: PartPackage(manifest: manifest))
     }
 
     /// Copy one committed, self-contained body into a fresh editable document.
@@ -635,14 +616,10 @@ public final class PartHistory {
         guard !bodyIDs.isEmpty, selected.count == bodyIDs.count else {
             throw SketchError.invalid("Choose active solids to save to the part library.")
         }
-        var manifest = PartManifest(occt: evaluator.geometry.version)
-        manifest.displayLengthUnit = source.package.manifest.displayLengthUnit
-        let empty = PartEvaluation(package: PartPackage(manifest: manifest))
         let selection: NativePartInsertion.Selection = selected.count == 1 ? .body(selected[0].id) : .bodies(bodyIDs)
-        let insertion = try NativePartInsertion(source: source, selection: selection, destination: empty)
+        let insertion = try NativePartInsertion(source: source, selection: selection, destination: emptyLibraryDestination(like: source))
         var captured = try await insertion.replay(using: evaluator)
-        try Task.checkCancellation()
-        guard generation == preparing else { throw SketchError.invalid("The document changed while capturing the library part.") }
+        try checkGeneration(preparing, message: "The document changed while capturing the library part.")
         let copies = Set(bodyIDs.compactMap(insertion.copiedBodyID))
         guard copies.count == bodyIDs.count, copies.isDisjoint(with: bodyIDs), copies == Set(captured.active.keys),
               captured.package.manifest.features.allSatisfy({ captured.states[$0.id] == .valid }) else {
@@ -662,13 +639,9 @@ public final class PartHistory {
     /// Copy a complete component into a self-contained editable library package.
     public func captureLibraryComponent(_ componentID: CADID) async throws -> (part: PartEvaluation, componentID: CADID) {
         let source = current, preparing = generation
-        var manifest = PartManifest(occt: evaluator.geometry.version)
-        manifest.displayLengthUnit = source.package.manifest.displayLengthUnit
-        let empty = PartEvaluation(package: PartPackage(manifest: manifest))
-        let insertion = try NativePartInsertion(source: source, selection: .component(componentID), destination: empty)
+        let insertion = try NativePartInsertion(source: source, selection: .component(componentID), destination: emptyLibraryDestination(like: source))
         let captured = try await insertion.replay(using: evaluator)
-        try Task.checkCancellation()
-        guard generation == preparing else { throw SketchError.invalid("The document changed while capturing the library component.") }
+        try checkGeneration(preparing, message: "The document changed while capturing the library component.")
         let result = captured.package.manifest
         guard let copy = insertion.copiedComponentID(componentID),
               NativePartInsertion.reusableComponents(in: result).map(\.id) == [copy],
@@ -685,14 +658,14 @@ public final class PartHistory {
     /// Without an origin the source keeps its saved position.
     public func prepareNativeInsertion(_ source: PartEvaluation, selection: NativePartInsertion.Selection,
                                        libraryOrigin: SIMD3<Double>? = nil, componentID: CADID? = nil) async throws -> Candidate {
-        let preparing = generation, destination = current
-        let insertion = try NativePartInsertion(source: source, selection: selection, destination: destination,
+        let preparing = generation
+        let insertion = try NativePartInsertion(source: source, selection: selection, destination: current,
                                                 libraryOrigin: libraryOrigin, componentID: componentID)
         let result = try await insertion.replay(using: evaluator)
         try Task.checkCancellation()
         try Self.checkSaveSize(result.package.manifest, overLimit: "Inserting this model would exceed the 32 MiB native manifest limit.")
-        guard generation == preparing else { throw SketchError.invalid("The document changed while preparing the reusable part.") }
-        return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
+        try checkGeneration(preparing, message: "The document changed while preparing the reusable part.")
+        return .clean(preparing, result)
     }
 
     public func prepareManufacturingCorrection(in report: ManufacturingChecks.Report,
@@ -753,8 +726,7 @@ public final class PartHistory {
               let target = before.active[joint.child.bodyID], let posed = before.assembledBody(target) else {
             throw SketchError.invalid("Repair the joint before detaching at its current pose, or remove it to restore the authored position.")
         }
-        let component = before.package.manifest.componentPlacement(forBody: target.bodyId).rigidPose
-        let local = component.inverse.composed(with: placement).composed(with: component)
+        let local = Self.componentLocalPose(placement, component: before.package.manifest.componentPlacement(forBody: target.bodyId).rigidPose)
         let move = Feature(.transform(local.editableTransform), inputs: [.target(target)], name: "Detached Assembly Placement",
                            componentID: before.package.manifest.componentOwner(ofBody: target.bodyId))
         var package = before.package
@@ -786,8 +758,7 @@ public final class PartHistory {
                   let authored = before.versions[version], let posed = before.assembly.bodies[bodyID] else {
                 throw SketchError.invalid(message)
             }
-            let component = before.package.manifest.componentPlacement(forBody: bodyID).rigidPose
-            let local = component.inverse.composed(with: placement).composed(with: component)
+            let local = Self.componentLocalPose(placement, component: before.package.manifest.componentPlacement(forBody: bodyID).rigidPose)
             let move = Feature(.transform(local.editableTransform), inputs: [.target(version)], name: "Detached Screw Drive Placement",
                                componentID: before.package.manifest.componentOwner(ofBody: bodyID))
             return (placement: local, authored: authored, posed: posed, move: move)
@@ -835,12 +806,10 @@ public final class PartHistory {
     }
 
     private func assemblyCandidate(_ result: PartEvaluation, before: PartEvaluation, preparing: UUID) throws -> Candidate {
-        try Task.checkCancellation()
-        guard generation == preparing else { throw SketchError.invalid("The assembly changed while preparing this preview.") }
+        try checkGeneration(preparing, message: "The assembly changed while preparing this preview.")
         for joint in result.package.manifest.assemblyJoints {
             guard let diagnostic = result.assembly.diagnostics[joint.id] else { continue }
-            let existing = before.package.manifest.assemblyJoints.contains(joint)
-            if !existing || before.assembly.diagnostics[joint.id] != diagnostic {
+            if !before.package.manifest.assemblyJoints.contains(joint) || before.assembly.diagnostics[joint.id] != diagnostic {
                 throw SketchError.invalid(diagnostic)
             }
         }
@@ -853,7 +822,7 @@ public final class PartHistory {
                 throw SketchError.invalid(diagnostic)
             }
         }
-        return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
+        return .clean(preparing, result)
     }
 
     public func prepareMove(_ featureID: CADID, to index: Int) async throws -> Candidate {
@@ -920,13 +889,12 @@ public final class PartHistory {
         case .extrude(let p) where p.mode != .newBody: break
         case .revolve(let p) where p.mode != .newBody: break
         case .sweep(let p) where p.mode != .newBody: break
-        case .loftOnBody: break
         case .pathPattern(let p) where p.result == .joinSource: break
         case .pointPattern(let p) where p.result == .joinSource: break
         case .bodyPattern(let p) where p.result == .joinSource: break
         case .bodyMirror(let p) where p.result == .joinSource: break
         case .bodySplit(let p) where p.result != .keepPositive: break
-        case .hole, .thread, .shell, .draft, .localFace, .boolean, .transform, .bodyScale, .fillet, .variableFillet, .chamfer,
+        case .loftOnBody, .hole, .thread, .shell, .draft, .localFace, .boolean, .transform, .bodyScale, .fillet, .variableFillet, .chamfer,
              .twoDistanceChamfer, .distanceAngleChamfer: break
         default: return []
         }
@@ -1162,6 +1130,23 @@ public final class PartHistory {
         advance(to: candidate.result)
     }
 
+    private func checkGeneration(_ expected: UUID, message: String) throws {
+        try Task.checkCancellation()
+        guard generation == expected else { throw SketchError.invalid(message) }
+    }
+
+    private static func componentLocalPose(_ pose: AssemblyRigidPose, component: AssemblyRigidPose) -> AssemblyRigidPose {
+        component.inverse.composed(with: pose).composed(with: component)
+    }
+
+    @discardableResult
+    private func commitMetadata(_ mutate: (inout PartEvaluation) throws -> Bool) throws -> Bool {
+        var result = current
+        guard try mutate(&result) else { return false }
+        try commit(.clean(generation, result))
+        return true
+    }
+
     public func saveAssemblyDrawing(_ layout: AssemblyDrawingSettings?) throws -> Bool {
         try layout?.validate()
         if let view = layout?.auxiliary {
@@ -1177,23 +1162,19 @@ public final class PartHistory {
                 throw SketchError.invalid("Show the component for Detail \(section.detailID) or choose another body.")
             }
         }
-        guard current.package.manifest.assemblyDrawing != layout else { return false }
-        var result = current
-        result.setAssemblyDrawing(layout)
-        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
-        return true
+        return try commitMetadata {
+            guard $0.package.manifest.assemblyDrawing != layout else { return false }
+            $0.setAssemblyDrawing(layout); return true
+        }
     }
 
     public func saveShopDrawing(_ settings: ShopDrawingSettings) throws -> Bool {
-        guard current.active[settings.bodyID] != nil else {
-            throw SketchError.invalid("This drawing's body is unavailable.")
-        }
+        guard current.active[settings.bodyID] != nil else { throw SketchError.invalid("This drawing's body is unavailable.") }
         guard !current.package.manifest.shopDrawings.contains(settings) else { return false }
-        var result = current
-        try result.setShopDrawing(settings)
-        guard result.package.manifest != current.package.manifest else { return false }
-        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
-        return true
+        return try commitMetadata {
+            try $0.setShopDrawing(settings)
+            return $0.package.manifest != current.package.manifest
+        }
     }
 
     @discardableResult
@@ -1227,45 +1208,38 @@ public final class PartHistory {
 
     @discardableResult
     private func commitSavedCameraViews(_ views: [SavedCameraView]) throws -> Bool {
-        guard current.package.manifest.savedCameraViews != views else { return false }
-        var result = current
-        result.setSavedCameraViews(views)
-        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
-        return true
+        try commitMetadata {
+            guard $0.package.manifest.savedCameraViews != views else { return false }
+            $0.setSavedCameraViews(views); return true
+        }
     }
 
     public func saveDesignChecks(_ checks: SavedDesignChecks?) throws -> Bool {
-        guard current.package.manifest.designRequirements != checks else { return false }
-        var result = current
-        result.setDesignChecks(checks)
-        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
-        return true
+        try commitMetadata {
+            guard $0.package.manifest.designRequirements != checks else { return false }
+            $0.setDesignChecks(checks); return true
+        }
     }
 
     public func saveMotorDrive(_ drive: MotorDrive?) throws -> Bool {
-        guard current.package.manifest.motorDrive != drive else { return false }
-        _ = try drive?.resolve(in: current)
-        var result = current
-        result.setMotorDrive(drive)
-        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
-        return true
+        try commitMetadata {
+            guard $0.package.manifest.motorDrive != drive else { return false }
+            _ = try drive?.resolve(in: $0)
+            $0.setMotorDrive(drive); return true
+        }
     }
 
     /// Explosion layout edits reuse the assembled geometry and form one undo entry.
     public func saveExplodedView(_ layout: ExplodedViewLayout?) throws -> Bool {
-        var result = current
-        result.setExplodedView(layout)
-        guard result.package.manifest.explodedView != current.package.manifest.explodedView else { return false }
-        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
-        return true
+        try commitMetadata {
+            $0.setExplodedView(layout)
+            return $0.package.manifest.explodedView != current.package.manifest.explodedView
+        }
     }
 
     /// Visibility edits reuse evaluated solids and form one undo entry for the entire selection.
     public func setBodyVisibility(_ shown: Bool, for ids: Set<CADID>) throws -> Bool {
-        var result = current
-        guard result.setBodyVisibility(shown, for: ids) else { return false }
-        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
-        return true
+        try commitMetadata { $0.setBodyVisibility(shown, for: ids) }
     }
 
     public func setBodyAppearance(_ appearance: BodyAppearancePreset, for id: CADID) throws -> Bool {
@@ -1273,18 +1247,12 @@ public final class PartHistory {
     }
 
     public func setBodyAppearance(_ appearance: BodyAppearancePreset, for ids: Set<CADID>) throws -> Bool {
-        var result = current
-        guard result.setBodyAppearance(appearance, for: ids) else { return false }
-        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
-        return true
+        try commitMetadata { $0.setBodyAppearance(appearance, for: ids) }
     }
 
     /// Assign or clear a physical density without rebuilding solid geometry.
     public func setBodyDensity(_ densityKgM3: Double?, for ids: Set<CADID>) throws -> Bool {
-        var result = current
-        guard try result.setBodyDensity(densityKgM3, for: ids) else { return false }
-        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
-        return true
+        try commitMetadata { try $0.setBodyDensity(densityKgM3, for: ids) }
     }
 
     public func undo() {
@@ -1305,20 +1273,15 @@ public final class PartHistory {
 }
 
 private struct ComponentAlignmentGeometry {
-    let point: SIMD3<Double>
-    let direction: SIMD3<Double>?
+    let point: SIMD3<Double>; let direction: SIMD3<Double>?
 
     init(point: SIMD3<Double>, direction: SIMD3<Double>? = nil) throws {
-        guard (0..<3).allSatisfy({ point[$0].isFinite }) else {
-            throw SketchError.invalid("The alignment reference has no finite location.")
-        }
+        guard (0..<3).allSatisfy({ point[$0].isFinite }) else { throw SketchError.invalid("The alignment reference has no finite location.") }
         if let direction {
             let length = simd_length(direction)
             guard length.isFinite, length > 1e-12 else { throw SketchError.invalid("The alignment reference has no usable direction.") }
             self.direction = direction / length
-        } else {
-            self.direction = nil
-        }
+        } else { self.direction = nil }
         self.point = point
     }
 
@@ -1331,9 +1294,7 @@ private struct ComponentAlignmentGeometry {
         if let direction, let fixedDirection = fixed.direction {
             let desired = (kind == .face ? !flip : flip) ? -fixedDirection : fixedDirection
             guard simd_distance(direction, desired) <= SketchSolver.angularTolerance else { return false }
-            if kind == .face {
-                return abs(simd_dot(displacement, fixedDirection) - gap) <= SketchSolver.linearTolerance
-            }
+            if kind == .face { return abs(simd_dot(displacement, fixedDirection) - gap) <= SketchSolver.linearTolerance }
         }
         return simd_length(displacement) <= SketchSolver.linearTolerance
     }
@@ -1343,8 +1304,7 @@ private struct ComponentAlignmentGeometry {
         if sine > 1e-12 { return simd_quatd(angle: atan2(sine, cosine), axis: cross / sine) }
         if cosine >= 0 { return AssemblyRigidPose.identity.rotation }
         let basis = abs(from.x) < 0.9 ? SIMD3<Double>(1, 0, 0) : SIMD3<Double>(0, 1, 0)
-        let axis = simd_normalize(basis - simd_dot(basis, from) * from)
-        return simd_quatd(angle: .pi, axis: axis)
+        return simd_quatd(angle: .pi, axis: simd_normalize(basis - simd_dot(basis, from) * from))
     }
 }
 

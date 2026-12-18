@@ -7,12 +7,9 @@ import simd
 /// Both interfaces use the same face support, outline, history transaction and
 /// volume check. The sketch and its cut retain their identities across edits.
 struct Engraving {
-    let version: BodyVersion
-    let face: String
-    var label = EngravingLabel(text: "MC-01")
-    var depth = 0.25
-    var sketchID: CADID?
-    var cutID: CADID?
+    let version: BodyVersion; let face: String
+    var label = EngravingLabel(text: "MC-01"), depth = 0.25
+    var sketchID, cutID: CADID?
 
     static func existing(_ id: CADID, in part: PartEvaluation) -> Self? {
         let features = part.package.manifest.features
@@ -159,15 +156,11 @@ extension SceneDocument {
 
     func beginEngraving(edit: Bool = false) {
         guard canStartFeature else { return }
-        if !edit, let pick = planarSupport {
-            engravingEditor = Engraving(version: pick.version, face: pick.key)
-        } else { engravingEditor = selectedEngraving }
+        engravingEditor = !edit ? planarSupport.map { Engraving(version: $0.version, face: $0.key) } ?? selectedEngraving : selectedEngraving
     }
 }
 
-extension Engraving: Identifiable {
-    var id: CADID { sketchID ?? version.featureId }
-}
+extension Engraving: Identifiable { var id: CADID { sketchID ?? version.featureId } }
 
 struct EngravingSheet: View {
     @ObservedObject var document: SceneDocument
@@ -220,8 +213,7 @@ struct EngravingSheet: View {
             defer { operation = nil }
             do {
                 let (_, _, volume) = try await item.run(in: document, revision: revision, preview: preview)
-                if preview { status = String(format: "Fits · %.4g mm³ removed", volume) }
-                else { dismiss() }
+                if preview { status = String(format: "Fits · %.4g mm³ removed", volume) } else { dismiss() }
             } catch { status = error.localizedDescription }
         }
     }

@@ -6,14 +6,8 @@ extension MotorDrive {
     /// External straight-slot Geneva. Persist identities, never a baked angle
     /// table. Resolve from the current placed B-rep edges after every edit.
     public struct IndexContact: Codable, Equatable, Sendable {
-        public var roller: CADID
-        public var wheel: CADID
-        public var slots: Int
-        public init(roller: CADID, wheel: CADID, slots: Int) {
-            self.roller = roller
-            self.wheel = wheel
-            self.slots = slots
-        }
+        public var roller, wheel: CADID; public var slots: Int
+        public init(roller: CADID, wheel: CADID, slots: Int) { self.roller = roller; self.wheel = wheel; self.slots = slots }
 
         func resolve(bodies: [CADID: EvaluatedBody], crank: Resolved.Step, pivot: SIMD3<Double>,
                      axis: Axis, direction: Double) throws -> IndexGeometry {
@@ -86,9 +80,7 @@ extension MotorDrive {
     }
 
     public struct IndexGeometry: Sendable, Equatable, Codable {
-        public let slots: Int
-        public let centersMM, rollerRadiusMM, slotWidthMM: Double
-        public let reverse: Bool
+        public let slots: Int; public let centersMM, rollerRadiusMM, slotWidthMM: Double; public let reverse: Bool
         public var clearanceMM: Double { max(0, slotWidthMM * 0.5 - rollerRadiusMM) }
         public var halfPitch: Double { .pi / Double(slots) }
         public var throwMM: Double { centersMM * sin(halfPitch) }
@@ -101,11 +93,8 @@ extension MotorDrive {
                   slotWidthMM / 2 < centersMM * (1 - sin(.pi / Double(slots))) * sin(.pi / Double(slots)) else {
                 throw SketchError.invalid("Use 3–32 distinct slots with enough width for the roller and room between adjacent roots.")
             }
-            self.slots = slots
-            self.centersMM = centersMM
-            self.rollerRadiusMM = rollerRadiusMM
-            self.slotWidthMM = slotWidthMM
-            self.reverse = reverse
+            self.slots = slots; self.centersMM = centersMM; self.rollerRadiusMM = rollerRadiusMM
+            self.slotWidthMM = slotWidthMM; self.reverse = reverse
         }
 
         /// The pin takes up the side clearance, then its outside is tangent

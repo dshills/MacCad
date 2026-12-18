@@ -3,12 +3,8 @@ import SwiftUI
 
 extension View {
     func inputFeedback(_ message: String?, tint: Color) -> some View {
-        overlay {
-            if message != nil {
-                RoundedRectangle(cornerRadius: 4).strokeBorder(tint, lineWidth: 1.5).allowsHitTesting(false)
-            }
-        }
-        .accessibilityHint(message ?? "")
+        overlay { if message != nil { RoundedRectangle(cornerRadius: 4).strokeBorder(tint, lineWidth: 1.5).allowsHitTesting(false) } }
+            .accessibilityHint(message ?? "")
     }
 }
 
@@ -21,10 +17,8 @@ struct ModelDimensionField: NSViewRepresentable {
 
     let label: String
     @Binding var value: String
-    let submit: () -> Void, cancel: () -> Void
-    let scrub: Scrub?
-    var autofocus = false, textColor: Color? = nil, focusRequest: UUID? = nil
-    var restoredValueOnEscape: String? = nil
+    let submit: () -> Void, cancel: () -> Void, scrub: Scrub?
+    var autofocus = false, textColor: Color? = nil, focusRequest: UUID? = nil, restoredValueOnEscape: String? = nil
 
     func makeNSView(context: Context) -> NSTextField {
         let field = Entry(string: value)
@@ -37,13 +31,9 @@ struct ModelDimensionField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.control = self
-        if let entry = field as? Entry {
-            entry.scrub = scrub
-            entry.requestFocus(focusRequest)
-        }
-        let entryHelp = "Enter a value or an expression such as (8 + 4) / 2."
+        if let entry = field as? Entry { entry.scrub = scrub; entry.requestFocus(focusRequest) }
         let dragHelp = scrub.map { DimensionDrag.scrubHelp(integral: $0.integral) }
-        field.toolTip = [entryHelp, dragHelp].compactMap { $0 }.joined(separator: " ")
+        field.toolTip = ["Enter a value or an expression such as (8 + 4) / 2.", dragHelp].compactMap { $0 }.joined(separator: " ")
         field.textColor = textColor.map { NSColor($0) } ?? .controlTextColor
         field.setAccessibilityLabel(label)
         if let editor = field.currentEditor(), editor.string != value { editor.string = value }
@@ -51,15 +41,11 @@ struct ModelDimensionField: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    static func dismantleNSView(_ field: NSTextField, coordinator: Coordinator) {
-        if let field = field as? Entry { PointerRouter.shared.detach(field) }
-    }
+    static func dismantleNSView(_ field: NSTextField, coordinator: Coordinator) { if let field = field as? Entry { PointerRouter.shared.detach(field) } }
     static func cancelFocusedValue(in window: NSWindow) -> Bool { PointerRouter.shared.cancelFocusedValue(in: window) }
     static func hasFocusedCommittedValue(in window: NSWindow) -> Bool { PointerRouter.shared.hasFocusedCommittedValue(in: window) }
 
-    @MainActor
-    final class Coordinator: NSObject, NSTextFieldDelegate {
+    @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
         var control: ModelDimensionField
         init(_ control: ModelDimensionField) { self.control = control }
 
@@ -86,9 +72,7 @@ struct ModelDimensionField: NSViewRepresentable {
         var scrub: Scrub?, autofocus = false
         private var focusRequest: UUID?
 
-        override func viewWillMove(toWindow newWindow: NSWindow?) {
-            PointerRouter.shared.detach(self); super.viewWillMove(toWindow: newWindow)
-        }
+        override func viewWillMove(toWindow newWindow: NSWindow?) { PointerRouter.shared.detach(self); super.viewWillMove(toWindow: newWindow) }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -116,8 +100,7 @@ struct ModelDimensionField: NSViewRepresentable {
         }
     }
 
-    @MainActor
-    private final class PointerRouter: NSObject {
+    @MainActor private final class PointerRouter: NSObject {
         private struct PointerTracking {
             weak var field: Entry?
             let down: NSEvent
@@ -133,9 +116,7 @@ struct ModelDimensionField: NSViewRepresentable {
             guard monitor == nil else { return }
             // Intercept the press before AppKit's shared text editor can consume later drag events.
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .keyDown]) {
-                [weak self] event in
-                guard let self else { return event }
-                return self.handlePointer(event)
+                [weak self] event in self?.handlePointer(event) ?? event
             }
             for name in [NSWindow.didResignKeyNotification, NSWindow.willBeginSheetNotification] {
                 NotificationCenter.default.addObserver(self, selector: #selector(windowInterruptedPointer(_:)), name: name, object: nil)

@@ -39,16 +39,15 @@ public struct ModelConfiguration: Codable, Equatable, Identifiable, Sendable {
                 throw SketchError.invalid("A configuration expression has missing or unexpected parameter bindings.")
             }
             for symbol in bindings.keys { try DocumentParameter.validateName(symbol) }
-            self.parameterID = parameterID
-            self.parameterName = parameterName
-            self.formula = formula.withoutParameterBindings
-            self.bindings = bindings
+            self.parameterID = parameterID; self.parameterName = parameterName
+            self.formula = formula.withoutParameterBindings; self.bindings = bindings
         }
 
+        private static let allowedKeys: Set<String> = ["parameterId", "parameterName", "formula", "bindings"]
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["parameterId", "parameterName", "formula", "bindings"])
-            try self.init(parameterID: object.get("parameterId"), parameterName: object.get("parameterName"),
-                          formula: object.get("formula"), bindings: object.get("bindings"))
+            let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+            try self.init(parameterID: o.get("parameterId"), parameterName: o.get("parameterName"),
+                          formula: o.get("formula"), bindings: o.get("bindings"))
         }
 
         /// Presents the expression using current names for the original bound parameters.
@@ -80,14 +79,13 @@ public struct ModelConfiguration: Codable, Equatable, Identifiable, Sendable {
               Set(overrides.map(\.parameterID)).count == overrides.count else {
             throw SketchError.invalid("A configuration needs 1 to \(Self.maximumOverrides) distinct parameter expressions.")
         }
-        self.id = id
-        self.name = name
-        self.overrides = overrides
+        self.id = id; self.name = name; self.overrides = overrides
     }
 
+    private static let allowedKeys: Set<String> = ["id", "name", "overrides"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["id", "name", "overrides"])
-        try self.init(id: object.get("id"), name: object.get("name"), overrides: object.get("overrides"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(id: o.get("id"), name: o.get("name"), overrides: o.get("overrides"))
     }
 
     static func isValidName(_ name: String) -> Bool {
@@ -125,14 +123,13 @@ public struct ConfigurationRule: Codable, Equatable, Sendable {
 
     public init(left: CADID, relation: Relation, right: CADID) throws {
         guard left != right else { throw SketchError.invalid("Choose two different parameters for each rule.") }
-        self.left = left
-        self.relation = relation
-        self.right = right
+        self.left = left; self.relation = relation; self.right = right
     }
 
+    private static let allowedKeys: Set<String> = ["left", "relation", "right"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["left", "relation", "right"])
-        try self.init(left: object.get("left"), relation: object.get("relation"), right: object.get("right"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(left: o.get("left"), relation: o.get("relation"), right: o.get("right"))
     }
 
     func validate(in manifest: PartManifest, values: [String: ParameterValue]? = nil) throws {

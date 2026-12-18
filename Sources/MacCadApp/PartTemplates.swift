@@ -42,14 +42,10 @@ enum PartTemplate: String, CaseIterable, Decodable {
                                 name: isPlate ? "Plate Extrude" : "Box Extrude",
                                 expressions: [try Self.binding(.amount, depth)])
         var parameterDefaults = [(width, "80 mm"), (height, "50 mm"), (depth, isPlate ? "5 mm" : "20 mm")]
-        if isPlate {
-            parameterDefaults += [("hole_diameter", "3.2 mm"), ("hole_offset_x", "10 mm"), ("hole_offset_y", "10 mm")]
-        }
+        if isPlate { parameterDefaults += [("hole_diameter", "3.2 mm"), ("hole_offset_x", "10 mm"), ("hole_offset_y", "10 mm")] }
         var manifest = PartManifest(occt: geometry.version)
         manifest.features = [base, extrusion]
-        manifest.setParameters(try parameterDefaults.map { name, source in
-            DocumentParameter(name: name, kind: .length, formula: try Self.formula(source))
-        })
+        manifest.setParameters(try Self.lengthParams(parameterDefaults))
 
         // Get the kernel's profile provenance and reserve its native body identity before referencing it from Hole.
         let stock = try await PartEvaluator(geometry: geometry).evaluate(PartPackage(manifest: manifest))
@@ -97,6 +93,44 @@ enum PartTemplate: String, CaseIterable, Decodable {
     private static func formula(_ source: String) throws -> ParameterFormula {
         try ParameterFormula(source, unit: .mm, locale: formulaLocale)
     }
+
+    private static func eval(_ source: String, as kind: ParameterKind = .length, values: [String: ParameterValue]) throws -> Double {
+        try formula(source).evaluate(as: kind, parameters: values, namesByID: [:])
+    }
+
+    private static func lengthParams(_ pairs: [(String, String)]) throws -> [DocumentParameter] {
+        try pairs.map { DocumentParameter(name: $0.0, kind: .length, formula: try formula($0.1)) }
+    }
+
+    private static func circleSketch(_ name: String, on plane: DatumPlane, x: String, y: String, radius: String,
+                                     offset: String? = nil, fixedOffset: Double = 0,
+                                     values: [String: ParameterValue]) throws -> Feature {
+        let point = try Point2(eval(x, values: values), eval(y, values: values))
+        let r = try eval(radius, values: values)
+        let entity = SketchEntity(.circle(center: point, radius: r))
+        let fixed = SketchConstraint(.fixPoint, [SketchRef(entity.id, .center)], .point(point))
+        let size = SketchConstraint(.radius, [SketchRef(entity.id, .entity)], .scalar(r))
+        let draft = SketchDraft(entities: [entity], constraints: [fixed, size])
+        var expressions = [
+            try binding(.sketchDimension(.coordinate(fixed.id, 0)), x),
+            try binding(.sketchDimension(.coordinate(fixed.id, 1)), y),
+            try binding(.sketchDimension(.scalar(size.id)), radius)
+        ]
+        let planeOffset: Double
+        if let offset {
+            planeOffset = try eval(offset, values: values)
+            expressions.insert(try binding(.planeOffset, offset), at: 0)
+        } else { planeOffset = fixedOffset }
+        return Feature(.sketch(.init(frame: SketchFrame(plane), draft: draft, planeOffset: planeOffset)),
+                       inputs: [.datum(plane)], name: name, expressions: expressions)
+    }
+
+    private func namedBodies(_ bodies: [EvaluatedBody], manifest: PartManifest,
+                             finishes: [CADID: BodyAppearancePreset]) -> [BodyRecord] {
+        let names = Dictionary(uniqueKeysWithValues: manifest.features.map { ($0.id, $0.name) })
+        return bodies.map { BodyRecord(id: $0.id, name: names[$0.version.featureId] ?? rawValue,
+                                       appearance: finishes[$0.version.featureId] ?? .default) }
+    }
 }
 
 private extension PartTemplate {
@@ -106,13 +140,8 @@ private extension PartTemplate {
             ("input_angle", .angle, "0 deg"), ("gear_module", .length, "2 mm"), ("face_width", .length, "10 mm"),
             ("input_teeth", .number, "20"), ("idler_teeth", .number, "30"), ("output_teeth", .number, "40")
         ]
-        manifest.setParameters(try parameters.map { name, kind, text in
-            DocumentParameter(name: name, kind: kind, formula: try Self.formula(text))
-        })
+        manifest.setParameters(try parameters.map { DocumentParameter(name: $0.0, kind: $0.1, formula: try Self.formula($0.2)) })
         let values = try manifest.parameterValues()
-        func value(_ source: String, _ kind: ParameterKind = .length) throws -> Double {
-            try Self.formula(source).evaluate(as: kind, parameters: values, namesByID: [:])
-        }
         // Centers are spaced by the sum of neighboring pitch radii. At zero
         // input the idler presents a space to the left, then the output wheel
         // compensates for the idler's (possibly odd) tooth count to its right.
@@ -130,41 +159,27 @@ private extension PartTemplate {
 
         // Every gear, shaft and clock mark starts with an editable native feature.
         var finishes: [CADID: BodyAppearancePreset] = [:]
-        func circle(_ name: String, x: String, y: String, radius: String, offset: String) throws -> Feature {
-            let point = try Point2(value(x), value(y))
-            let entity = SketchEntity(.circle(center: point, radius: try value(radius)))
-            let fixed = SketchConstraint(.fixPoint, [SketchRef(entity.id, .center)], .point(point))
-            let size = SketchConstraint(.radius, [SketchRef(entity.id, .entity)], .scalar(try value(radius)))
-            let draft = SketchDraft(entities: [entity], constraints: [fixed, size])
-            let section = try SketchParameters(frame: SketchFrame(.xy), draft: draft, planeOffset: value(offset))
-            return Feature(.sketch(section), inputs: [.datum(.xy)], name: name, expressions: [
-                try Self.binding(.planeOffset, offset),
-                try Self.binding(.sketchDimension(.coordinate(fixed.id, 0)), x),
-                try Self.binding(.sketchDimension(.coordinate(fixed.id, 1)), y),
-                try Self.binding(.sketchDimension(.scalar(size.id)), radius)
-            ])
-        }
         func disc(_ name: String, _ finish: BodyAppearancePreset, x: String, y: String, radius: String,
                   offset: String, thickness: String) throws {
-            let profile = try circle(name + " section", x: x, y: y, radius: radius, offset: offset)
-            let body = Feature(.extrude(.init(distance: try value(thickness))), inputs: [.profile(profile.id)],
+            let profile = try Self.circleSketch(name + " section", on: .xy, x: x, y: y, radius: radius, offset: offset, values: values)
+            let body = Feature(.extrude(.init(distance: try Self.eval(thickness, values: values))), inputs: [.profile(profile.id)],
                                name: name, expressions: [try Self.binding(.amount, thickness)])
-            manifest.features += [profile, body]
-            finishes[body.id] = finish
+            manifest.features += [profile, body]; finishes[body.id] = finish
         }
         var wheels: [CADID] = []
         for station in stations {
-            let gear = try SpurGearParameters(teeth: Int(value(station.teeth, .number)), module: value("gear_module"),
-                                             faceWidth: value("face_width"), boreDiameter: value("gear_module * 5.6"),
-                                             toothThinning: value("gear_module * 0.05"), phase: value(station.phase, .angle))
+            let gear = try SpurGearParameters(teeth: Int(Self.eval(station.teeth, as: .number, values: values)),
+                                             module: Self.eval("gear_module", values: values),
+                                             faceWidth: Self.eval("face_width", values: values),
+                                             boreDiameter: Self.eval("gear_module * 5.6", values: values),
+                                             toothThinning: Self.eval("gear_module * 0.05", values: values),
+                                             phase: Self.eval(station.phase, as: .angle, values: values))
             let wheel = Feature(.spurGear(gear), inputs: [], name: station.label + " gear", expressions: [
                 try Self.binding(.gearTeeth, station.teeth), try Self.binding(.gearModule, "gear_module"),
                 try Self.binding(.amount, "face_width"), try Self.binding(.gearBore, "gear_module * 5.6"),
                 try Self.binding(.gearThinning, "gear_module * 0.05"), try Self.binding(.gearPhase, station.phase)
             ])
-            manifest.features.append(wheel)
-            finishes[wheel.id] = station.finish
-            wheels.append(wheel.id)
+            manifest.features.append(wheel); finishes[wheel.id] = station.finish; wheels.append(wheel.id)
             try disc(station.label + " shaft", .anodizedBlack, x: station.x, y: "0 mm", radius: "2.75 * gear_module",
                      offset: "-3 mm", thickness: "face_width + 3.2 mm")
             try disc(station.label + " cap", .polishedSteel, x: station.x, y: "0 mm", radius: "3.5 * gear_module",
@@ -179,26 +194,22 @@ private extension PartTemplate {
         let result = try await PartEvaluator(geometry: geometry).evaluate(PartPackage(manifest: manifest))
         guard result.bodies.count == finishes.count else { throw SketchError.invalid("Could not create the change gear blanks.") }
         manifest = result.package.manifest
-        let names = Dictionary(uniqueKeysWithValues: manifest.features.map { ($0.id, $0.name) })
-        manifest.bodies = result.bodies.map { body in
-            let id = body.version.featureId
-            return BodyRecord(id: body.id, name: names[id] ?? rawValue, appearance: finishes[id] ?? .default)
-        }
+        manifest.bodies = namedBodies(result.bodies, manifest: manifest, finishes: finishes)
         let holes = try CircularCutPattern(count: 6, center: .zero, sweep: 2 * .pi)
         for (station, wheel) in zip(stations, wheels) {
             guard let seed = result.bodies.first(where: { $0.version.featureId == wheel }) else {
                 throw SketchError.invalid("A change gear is missing.")
             }
             let size = "\(station.teeth) * gear_module"
-            let web = try circle(station.label + " web", x: size + " * 0.32", y: "0 mm",
-                                 radius: size + " * 0.08", offset: "-1 mm")
-            let cut = Feature(.extrude(.init(distance: try value("face_width + 2 mm"), mode: .cut, pattern: .circular(holes))),
+            let web = try Self.circleSketch(station.label + " web", on: .xy, x: size + " * 0.32", y: "0 mm",
+                                            radius: size + " * 0.08", offset: "-1 mm", values: values)
+            let cut = Feature(.extrude(.init(distance: try Self.eval("face_width + 2 mm", values: values), mode: .cut, pattern: .circular(holes))),
                               inputs: [.profile(web.id), .target(seed.version)], name: station.label + " web holes",
                               expressions: [try Self.binding(.amount, "face_width + 2 mm")])
             // Rotate the machined wheel as one piece. Input changes can reuse
             // the generated involutes and the cuts in each wheel's local frame.
-            let placement = try RigidTransform(rotation: SIMD3(0, 0, value(station.rotation, .angle)),
-                                               translation: SIMD3(value(station.x), 0, 0))
+            let placement = try RigidTransform(rotation: SIMD3(0, 0, Self.eval(station.rotation, as: .angle, values: values)),
+                                               translation: SIMD3(Self.eval(station.x, values: values), 0, 0))
             let place = Feature(.transform(placement), inputs: [.target(BodyVersion(seed.id, cut.id))],
                                 name: station.label + " rotation", expressions: [
                 try Self.binding(.rotation(2), station.rotation), try Self.binding(.translation(0), station.x)
@@ -207,9 +218,7 @@ private extension PartTemplate {
         }
         return PartPackage(manifest: manifest)
     }
-}
 
-private extension PartTemplate {
     // All three templates use the same shaft, with the journal shoulder at X = 0.
     func shaftPackage(using geometry: GeometryService) async throws -> PartPackage {
         var manifest = PartManifest(occt: geometry.version)
@@ -218,15 +227,12 @@ private extension PartTemplate {
             ("taper_length", "16 mm"), ("relief_depth", "1 mm"), ("drive_length", "40 mm")
         ]
         if self == .bearingCartridge {
-            dimensions += [("seat_clearance", "0.04 mm"), ("roller_diameter", "8 mm"),
-                           ("running_gap", "0.06 mm")]
+            dimensions += [("seat_clearance", "0.04 mm"), ("roller_diameter", "8 mm"), ("running_gap", "0.06 mm")]
         } else if self == .shaftHardware {
             dimensions += [("seal_clearance", "0.08 mm"), ("ring_clearance", "0.06 mm"),
                            ("nut_clearance", "0.10 mm"), ("slot_width", "6 mm")]
         }
-        var parameters = try dimensions.map { name, value in
-            DocumentParameter(name: name, kind: .length, formula: try Self.formula(value))
-        }
+        var parameters = try Self.lengthParams(dimensions)
         if self == .bearingCartridge {
             parameters.append(.init(name: "coverage", kind: .angle, formula: try Self.formula("240 deg")))
         } else if self == .shaftHardware {
@@ -234,21 +240,17 @@ private extension PartTemplate {
         }
         manifest.setParameters(parameters)
         let values = try manifest.parameterValues()
-        func length(_ source: String) throws -> Double {
-            try Self.formula(source).evaluate(as: .length, parameters: values, namesByID: [:])
-        }
 
         // Resolve each axial station and radius from its actual driving formula.
         // Pin each corner just once, joining the incoming edge to the outgoing one.
         var finishes: [CADID: BodyAppearancePreset] = [:]
         func turn(_ name: String, _ finish: BodyAppearancePreset, _ stations: [(String, String)], sweep: String? = nil) throws {
             let sketch = try Self.profile(name + " profile", on: .xz, stations, values: values)
-            let angle = try sweep.map { try Self.formula($0).evaluate(as: .angle, parameters: values, namesByID: [:]) } ?? 2 * .pi
+            let angle = try sweep.map { try Self.eval($0, as: .angle, values: values) } ?? 2 * .pi
             let angularDrive = try sweep.map { [try Self.binding(.amount, $0)] } ?? []
             let revolve = Feature(.revolve(.init(angle: angle, axis: .sketchX)), inputs: [.profile(sketch.id)],
                                   name: name, expressions: angularDrive)
-            manifest.features += [sketch, revolve]
-            finishes[revolve.id] = finish
+            manifest.features += [sketch, revolve]; finishes[revolve.id] = finish
         }
 
         let r = "journal_diameter / 2", end = "journal_length + drive_length"
@@ -295,23 +297,11 @@ private extension PartTemplate {
             // halfway between two rollers on the 16-position circular pattern.
             func cylinder(_ name: String, _ finish: BodyAppearancePreset, angle: Double, radius: String,
                           start: Double, span: String) throws {
-                let y = "(\(pitch)) * \(cos(angle))", z = "(\(pitch)) * \(sin(angle))"
-                let center = try Point2(length(y), length(z))
-                let circle = SketchEntity(.circle(center: center, radius: try length(radius)))
-                let fixed = SketchConstraint(.fixPoint, [SketchRef(circle.id, .center)], .point(center))
-                let size = SketchConstraint(.radius, [SketchRef(circle.id, .entity)], .scalar(try length(radius)))
-                let draft = SketchDraft(entities: [circle], constraints: [fixed, size])
-                let sketch = Feature(.sketch(.init(frame: SketchFrame(.yz), draft: draft, planeOffset: start)),
-                                     inputs: [.datum(.yz)], name: name + " section", expressions: [
-                    try Self.binding(.sketchDimension(.coordinate(fixed.id, 0)), y),
-                    try Self.binding(.sketchDimension(.coordinate(fixed.id, 1)), z),
-                    try Self.binding(.sketchDimension(.scalar(size.id)), radius)
-                ])
-                let body = Feature(.extrude(.init(distance: try length(span))), inputs: [.profile(sketch.id)],
+                let sketch = try Self.circleSketch(name + " section", on: .yz, x: "(\(pitch)) * \(cos(angle))",
+                                                   y: "(\(pitch)) * \(sin(angle))", radius: radius, fixedOffset: start, values: values)
+                let body = Feature(.extrude(.init(distance: try Self.eval(span, values: values))), inputs: [.profile(sketch.id)],
                                    name: name, expressions: [try Self.binding(.amount, span)])
-                manifest.features += [sketch, body]
-                finishes[body.id] = finish
-                arraySeeds.append(body.id)
+                manifest.features += [sketch, body]; finishes[body.id] = finish; arraySeeds.append(body.id)
             }
             try cylinder("Roller", .polishedSteel, angle: 0, radius: "roller_diameter / 2", start: 5.2, span: far + " - 10.4 mm")
             try cylinder("Cage pin", .satinBronze, angle: .pi / 16, radius: "1 mm", start: 5, span: far + " - 10 mm")
@@ -338,7 +328,7 @@ private extension PartTemplate {
             ])
             // A circular wire envelope keeps the spring seat visible in section.
             let x = seat + " + 6 mm", y = drive + " + 3.3 mm"
-            let center = try Point2(length(x), length(y))
+            let center = try Point2(Self.eval(x, values: values), Self.eval(y, values: values))
             let wire = SketchEntity(.circle(center: center, radius: 0.8))
             let fixed = SketchConstraint(.fixPoint, [SketchRef(wire.id, .center)], .point(center))
             let springProfile = Feature(.sketch(.init(frame: SketchFrame(.xz),
@@ -349,8 +339,7 @@ private extension PartTemplate {
             ])
             let spring = Feature(.revolve(.init(angle: 2 * .pi, axis: .sketchX)), inputs: [.profile(springProfile.id)],
                                  name: "Garter spring envelope")
-            manifest.features += [springProfile, spring]
-            finishes[spring.id] = .polishedSteel
+            manifest.features += [springProfile, spring]; finishes[spring.id] = .polishedSteel
 
             let root = drive + " - relief_depth + ring_clearance", ring = drive + " + 3.5 mm"
             try turn("Retaining ring", .anodizedRed, [
@@ -372,10 +361,7 @@ private extension PartTemplate {
         guard result.bodies.count == finishes.count else { throw SketchError.invalid("A turned profile failed to form one solid.") }
         manifest = result.package.manifest
         let names = Dictionary(uniqueKeysWithValues: manifest.features.map { ($0.id, $0.name) })
-        manifest.bodies = result.bodies.map { body in
-            let id = body.version.featureId
-            return BodyRecord(id: body.id, name: names[id] ?? rawValue, appearance: finishes[id] ?? .default)
-        }
+        manifest.bodies = namedBodies(result.bodies, manifest: manifest, finishes: finishes)
         if self == .bearingCartridge {
             let pattern = try CircularCutPattern(count: 16, center: .zero, sweep: 2 * .pi)
             var arrayNames: [CADID: String] = [:]
@@ -383,17 +369,14 @@ private extension PartTemplate {
                 let params = try BodyPatternParameters(plane: .yz, pattern: .circular(pattern))
                 let name = names[seed.version.featureId] ?? "Bearing"
                 let array = Feature(.bodyPattern(params), inputs: [.target(seed.version)], name: name + " array")
-                manifest.features.append(array)
-                arrayNames[array.id] = name
+                manifest.features.append(array); arrayNames[array.id] = name
             }
             // Let the kernel reserve stable pattern output IDs before naming copies.
             manifest = try await evaluator.evaluate(PartPackage(manifest: manifest)).package.manifest
             var labels: [CADID: String] = [:]
             for feature in manifest.features {
                 guard let name = arrayNames[feature.id] else { continue }
-                for (index, output) in feature.outputs.enumerated() {
-                    labels[output.bodyId] = "\(name) \(index + 2)"
-                }
+                for (index, output) in feature.outputs.enumerated() { labels[output.bodyId] = "\(name) \(index + 2)" }
             }
             for index in manifest.bodies.indices {
                 if let label = labels[manifest.bodies[index].id] { manifest.bodies[index].name = label }
@@ -402,9 +385,9 @@ private extension PartTemplate {
             guard let blank = result.bodies.last else { throw SketchError.invalid("The locknut blank is missing.") }
             let station = end + " - 7 mm", offset = drive + " + 8 mm"
             var slot = SketchDraft()
-            let dims = try slot.positionedRectangle(anchor: Point2(length(offset), 0), placement: .center,
-                                                    width: 6, height: length("slot_width"))
-            let layout = Feature(.sketch(.init(frame: SketchFrame(.yz), draft: slot, planeOffset: try length(station))),
+            let dims = try slot.positionedRectangle(anchor: Point2(Self.eval(offset, values: values), 0), placement: .center,
+                                                    width: 6, height: Self.eval("slot_width", values: values))
+            let layout = Feature(.sketch(.init(frame: SketchFrame(.yz), draft: slot, planeOffset: try Self.eval(station, values: values))),
                                  inputs: [.datum(.yz)], name: "Spanner slot", expressions: [
                 try Self.binding(.planeOffset, station),
                 try Self.binding(.sketchDimension(.coordinate(dims.anchor, 0)), offset),
@@ -417,16 +400,11 @@ private extension PartTemplate {
         }
         return PartPackage(manifest: manifest)
     }
-}
 
-private extension PartTemplate {
     /// Keep each polygon closed and parameter-driven, including the seed of a cut or array.
     static func profile(_ name: String, on plane: DatumPlane, _ stations: [(String, String)],
                         offset: String? = nil, values: [String: ParameterValue]) throws -> Feature {
-        func value(_ source: String) throws -> Double {
-            try formula(source).evaluate(as: .length, parameters: values, namesByID: [:])
-        }
-        let points = try stations.map { try Point2(value($0.0), value($0.1)) }
+        let points = try stations.map { try Point2(eval($0.0, values: values), eval($0.1, values: values)) }
         var draft = SketchDraft()
         for index in points.indices {
             draft.entities.append(SketchEntity(.line(points[index], points[(index + 1) % points.count])))
@@ -445,7 +423,8 @@ private extension PartTemplate {
             }
         }
         if let offset { expressions.append(try binding(.planeOffset, offset)) }
-        let section = try SketchParameters(frame: SketchFrame(plane), draft: draft, planeOffset: offset.map(value) ?? 0)
+        let section = try SketchParameters(frame: SketchFrame(plane), draft: draft,
+                                           planeOffset: try offset.map { try eval($0, values: values) } ?? 0)
         return Feature(.sketch(section), inputs: [.datum(plane)], name: name, expressions: expressions)
     }
 
@@ -459,16 +438,13 @@ private extension PartTemplate {
             guard let id = manifest.parameterIdentity(named: ratio.name) else { throw SketchError.invalid("Missing taper ratio.") }
             try manifest.editConfiguration(preset.id, name: preset.name, overriding: [id: Self.formula(source)])
         }
-        let lengths = [
+        manifest.setParameters([ratio] + (try Self.lengthParams([
             ("taper_length", "40 mm"), ("taper_diameter", "46 mm"), ("bore_diameter", "16 mm"),
             ("seat_diameter", "40 mm"), ("seat_length", "24 mm"), ("seat_relief", "0.8 mm"),
             ("groove_width", "2.2 mm"), ("groove_depth", "1.6 mm"), ("ring_clearance", "0.1 mm"),
             ("thread_diameter", "32 mm"), ("thread_length", "22 mm"), ("thread_pitch", "2 mm"),
             ("runout_width", "3 mm"), ("runout_depth", "1.5 mm")
-        ]
-        manifest.setParameters([ratio] + (try lengths.map {
-            DocumentParameter(name: $0.0, kind: .length, formula: try Self.formula($0.1))
-        }))
+        ])))
         let values = try manifest.parameterValues()
         let nose = "-16 mm - taper_length", large = "taper_diameter / 2", bore = "bore_diameter / 2"
         let seat = "seat_diameter / 2", root = seat + " - groove_depth", far = "seat_length + groove_width"
@@ -501,7 +477,7 @@ private extension PartTemplate {
         // Resolve the exposed drive-end cylinder and rim once. Their native provenance
         // follows profile edits, including changes to the thread diameter and relief.
         let body = result.bodies[0], mesh = body.scene.mesh
-        let diameter = try Self.formula("thread_diameter").evaluate(as: .length, parameters: values, namesByID: [:])
+        let diameter = try Self.eval("thread_diameter", values: values)
         for key in mesh.cylindricalFaceKeys {
             guard let wall = mesh.faceReferences[key] else { continue }
             let size = try await geometry.diameter(of: body.scene.solid, key: wall, source: .face)
@@ -522,24 +498,16 @@ private extension PartTemplate {
         }
         throw SketchError.invalid("Could not locate the drive-end rim.")
     }
-}
 
-private extension PartTemplate {
     func knurlPackage(using geometry: GeometryService) async throws -> PartPackage {
         let straight = self == .straightKnurl
         var manifest = PartManifest(occt: geometry.version)
-        let dimensions = [
+        var parameters = try Self.lengthParams([
             ("root_diameter", "30 mm"), ("bore_diameter", "12 mm"), ("grip_length", "20 mm"),
             ("knurl_height", straight ? "1 mm" : "2.4 mm")
-        ]
-        var parameters = try dimensions.map {
-            DocumentParameter(name: $0.0, kind: .length, formula: try Self.formula($0.1))
-        }
-        if straight {
-            parameters.append(.init(name: "flutes", kind: .number, formula: try Self.formula("48")))
-        } else {
-            parameters.append(.init(name: "flank_draft", kind: .angle, formula: try Self.formula("29 deg")))
-        }
+        ])
+        parameters.append(straight ? .init(name: "flutes", kind: .number, formula: try Self.formula("48"))
+            : .init(name: "flank_draft", kind: .angle, formula: try Self.formula("29 deg")))
         manifest.setParameters(parameters)
         let values = try manifest.parameterValues()
         let root = "root_diameter / 2", peak = root + " + knurl_height", grip = straight ? peak : root

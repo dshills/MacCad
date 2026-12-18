@@ -5,32 +5,15 @@ import SwiftUI
 import simd
 
 struct DesignComparison: Sendable {
-    struct Summary: Encodable, Sendable {
-        let revision: UInt64
-        let bodyCount: Int
-        let featureCount: Int
-        let volumeMM3: Double
-    }
-
+    struct Summary: Encodable, Sendable { let revision: UInt64; let bodyCount, featureCount: Int; let volumeMM3: Double }
     struct Change: Encodable, Identifiable, Sendable {
-        let id: CADID
-        let name: String
-        let kind: String
-        let reasons: [String]
-        let volumeChangeMM3: Double
-        let translationMM: SIMD3<Double>?
+        let id: CADID; let name, kind: String; let reasons: [String]
+        let volumeChangeMM3: Double; let translationMM: SIMD3<Double>?
     }
-
     struct Report: Encodable, Sendable {
-        let snapshot: Summary
-        let current: Summary
-        let changes: [Change]
-        let sections: [String]
-        let diagnostics: [String]
+        let snapshot, current: Summary; let changes: [Change]; let sections, diagnostics: [String]
     }
-
-    let report: Report
-    let frames: [ViewportPNG.Snapshot]
+    let report: Report; let frames: [ViewportPNG.Snapshot]
 
     @MainActor static func compare(_ package: PartPackage, with part: PartEvaluation, using geometry: GeometryService,
                                    includeImages: Bool) async throws -> Self {
@@ -184,12 +167,10 @@ extension MacCadMCP {
         let store = application.designHistory
         let doc = window.sceneDocument, part = doc.part
         let id = part.package.manifest.documentId, revision = part.package.manifest.revision
-        func entry(_ value: DesignHistoryStore.Entry) -> Object {
-            var row: Object = ["snapshotID": value.id.description, "name": value.name, "revision": value.revision,
-             "created": value.date.ISO8601Format()]
-            row["hasReplay"] = value.hasReplay
-            row["parentID"] = value.parent?.description
-            row["rationale"] = value.rationale
+        func entry(_ v: DesignHistoryStore.Entry) -> Object {
+            var row: Object = ["snapshotID": v.id.description, "name": v.name, "revision": v.revision,
+                               "created": v.date.ISO8601Format(), "hasReplay": v.hasReplay]
+            row["parentID"] = v.parent?.description; row["rationale"] = v.rationale
             return row
         }
         if command == "maccad_list_snapshots" {
@@ -337,32 +318,16 @@ struct MatchedImages: View {
 struct DesignHistorySheet: View {
     typealias Entry = DesignHistoryStore.Entry
     @ObservedObject var document: SceneDocument
-    let store: DesignHistoryStore
-    let close: (PartPackage?) -> Void
-    @State private var entries = [Entry]()
-    @State private var selection: CADID?
-    @State private var title = ""
-    @State private var note = ""
-    @State private var branch = false
-    @State private var dimensions: [BranchDimension] = []
-    @State private var picked = Set<CADID>()
-    @State private var evaluated: UUID?
-    @State private var busy = false
-    @State private var deleting = false
-    @State private var error: String?
-    @State private var report: DesignComparison.Report?
-    @State private var images = [CGImage]()
-    @State private var split = 0.5
-    @State private var wipe = false
-    @State private var loading = false
-    @State private var verdict: String?
-    @State private var passed = false
+    let store: DesignHistoryStore; let close: (PartPackage?) -> Void
+    @State private var entries = [Entry](); @State private var selection: CADID?
+    @State private var title = ""; @State private var note = ""; @State private var branch = false
+    @State private var dimensions: [BranchDimension] = []; @State private var picked = Set<CADID>()
+    @State private var evaluated: UUID?; @State private var busy = false; @State private var deleting = false
+    @State private var error: String?; @State private var report: DesignComparison.Report?
+    @State private var images = [CGImage](); @State private var split = 0.5; @State private var wipe = false
+    @State private var loading = false; @State private var verdict: String?; @State private var passed = false
 
-    private struct ReviewKey: Equatable {
-        let snapshot: CADID?
-        let evaluation: UUID
-        let revision: UInt64
-    }
+    private struct ReviewKey: Equatable { let snapshot: CADID?; let evaluation: UUID; let revision: UInt64 }
 
     private var selected: Entry? { entries.first { $0.id == selection } }
     private var documentID: CADID { document.part.package.manifest.documentId }
@@ -410,8 +375,7 @@ struct DesignHistorySheet: View {
                 }.buttonStyle(.borderedProminent).disabled(selected == nil || !document.canReviewDesign)
             }.padding(14).disabled(busy)
         }
-        .frame(minWidth: 680, minHeight: 480)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(minWidth: 680, minHeight: 480).background(Color(nsColor: .windowBackgroundColor))
         .task(id: documentID) { await refresh() }
         .task(id: ReviewKey(snapshot: selection, evaluation: document.part.evaluationID,
                             revision: document.part.package.manifest.revision)) { await compare() }
@@ -419,14 +383,14 @@ struct DesignHistorySheet: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TextField("Snapshot name", text: $title).textFieldStyle(.roundedBorder).onSubmit(capture)
-                .padding(.horizontal, 12)
-            TextField("Design decision", text:$note).textFieldStyle(.roundedBorder).padding(.horizontal,12)
-            Toggle("Branch from selection",isOn:$branch).disabled(selected == nil).padding(.horizontal,12)
-            Button(action: capture) {
-                Label(branch && selected != nil ? "Save Branch" : "Save Snapshot", systemImage: "plus").frame(maxWidth: .infinity)
-            }.disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !document.canReviewDesign)
-                .padding(.horizontal, 12)
+            VStack(alignment: .leading, spacing: 10) {
+                TextField("Snapshot name", text: $title).textFieldStyle(.roundedBorder).onSubmit(capture)
+                TextField("Design decision", text: $note).textFieldStyle(.roundedBorder)
+                Toggle("Branch from selection", isOn: $branch).disabled(selected == nil)
+                Button(action: capture) {
+                    Label(branch && selected != nil ? "Save Branch" : "Save Snapshot", systemImage: "plus").frame(maxWidth: .infinity)
+                }.disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !document.canReviewDesign)
+            }.padding(.horizontal, 12)
             Divider()
             List(entries, selection: $selection) { item in
                 VStack(alignment: .leading, spacing: 4) {
@@ -541,35 +505,24 @@ struct DesignHistorySheet: View {
         do {
             let rows = try await store.list(documentID)
             try Task.checkCancellation()
-            entries = rows
-            selection = id ?? rows.first?.id
+            entries = rows; selection = id ?? rows.first?.id
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 
     private func merge(_ branchID: CADID? = nil) {
         guard evaluated == document.part.evaluationID, let app = NSApp.delegate as? Application else { return }
         do {
-            let steps: [MacCadMCP.Object]
-            if let branchID {
-                steps = [["command": "maccad_merge_snapshot", "arguments": ["snapshotID": branchID.description]]]
-            } else {
-                steps = dimensions.filter { picked.contains($0.id) }.map(\.step)
-            }
+            let steps: [MacCadMCP.Object] = branchID.map { [["command": "maccad_merge_snapshot", "arguments": ["snapshotID": $0.description]]] }
+                ?? dimensions.filter { picked.contains($0.id) }.map(\.step)
             let plan = try MacCadModelingPlan(label: branchID == nil ? "Merge dimensions" : "Merge design branch", objects: steps)
-            try MacCadMCP(application:app).beginPlan(plan,in:document,revision:document.part.package.manifest.revision)
+            try MacCadMCP(application: app).beginPlan(plan, in: document, revision: document.part.package.manifest.revision)
             close(nil)
         } catch { self.error = error.localizedDescription }
     }
 
     private func compare() async {
-        dimensions = []
-        verdict = nil
-        picked = []
-        evaluated = nil
-        report = nil
-        images = []
-        split = 0.5
-        error = nil
+        dimensions = []; verdict = nil; picked = []; evaluated = nil
+        report = nil; images = []; split = 0.5; error = nil
         guard let selection else { loading = false; return }
         loading = true
         defer { if !Task.isCancelled { loading = false } }
@@ -581,7 +534,7 @@ struct DesignHistorySheet: View {
             let review = try await DesignComparison.build(snapshot, part, true)
             try Task.checkCancellation()
             report = review.report
-            dimensions = BranchDimension.changes(from:package.manifest,into:part.package.manifest)
+            dimensions = BranchDimension.changes(from: package.manifest, into: part.package.manifest)
             evaluated = part.evaluationID
             let pair = try await review.images()
             try Task.checkCancellation()
@@ -597,41 +550,26 @@ struct DesignHistorySheet: View {
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 
+    private func runBusy(_ work: @escaping () async throws -> Void) {
+        busy = true
+        Task {
+            defer { busy = false }
+            do { try await work() } catch { self.error = error.localizedDescription }
+        }
+    }
+
     private func capture() {
         guard !busy, document.canReviewDesign, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        busy = true
         let package = document.part.package, name = title
-        Task {
-            defer { busy = false }
-            do {
-                let saved = try await store.capture(package, name:name, parent:branch ? selection : nil, rationale:note)
-                title = ""
-                note = ""
-                branch = false
-                await refresh(select: saved.id)
-            } catch { self.error = error.localizedDescription }
+        runBusy {
+            let saved = try await store.capture(package, name: name, parent: branch ? selection : nil, rationale: note)
+            title = ""; note = ""; branch = false
+            await refresh(select: saved.id)
         }
     }
 
-    private func remove(_ item: Entry) {
-        busy = true
-        Task {
-            defer { busy = false }
-            do {
-                try await store.remove(item.id, in: documentID)
-                await refresh()
-            } catch { self.error = error.localizedDescription }
-        }
-    }
-
-    private func restore(_ item: Entry) {
-        busy = true
-        Task {
-            defer { busy = false }
-            do { close(try await store.load(item.id, in: documentID)) }
-            catch { self.error = error.localizedDescription }
-        }
-    }
+    private func remove(_ item: Entry) { runBusy { try await store.remove(item.id, in: documentID); await refresh() } }
+    private func restore(_ item: Entry) { runBusy { close(try await store.load(item.id, in: documentID)) } }
 }
 
 extension MacCadMCP {
@@ -682,9 +620,7 @@ extension MacCadMCP {
         if let study, let index {
             guard let job = doc.designStudy, job.id == study else { throw MCPFailure("Unknown study.") }
             part = try await job.inspectedPart(index, corner: corner, in: doc)
-            details["studyID"] = study.uuidString
-            details["index"] = index
-            details["cornerIndex"] = corner
+            details["studyID"] = study.uuidString; details["index"] = index; details["cornerIndex"] = corner
         }
         let source = InspectionSource(part: part, details: details) {
             try Task.checkCancellation()
@@ -728,8 +664,7 @@ extension MacCadMCP {
         try source.validate()
         if study != nil {
             var details = source.details
-            details["configurationID"] = id.description
-            details["configurationName"] = size.name
+            details["configurationID"] = id.description; details["configurationName"] = size.name
             return (original, InspectionSource(part: source.part, details: details, validate: source.validate))
         }
         let proposed = try await Self.inspecting(size, from: source, geometry: doc.geometry)
@@ -763,20 +698,15 @@ extension MacCadMCP {
         try source.validate()
         let report = review.report
         var info = source.details
-        info["before"] = try json(report.snapshot)
-        info["proposed"] = try json(report.current)
-        info["changes"] = try json(report.changes)
-        info["sections"] = report.sections
-        info["diagnostics"] = report.diagnostics
+        info["before"] = try json(report.snapshot); info["proposed"] = try json(report.current)
+        info["changes"] = try json(report.changes); info["sections"] = report.sections; info["diagnostics"] = report.diagnostics
         if let allowed: [CADID] = try args.optional("allowedBodyIDs") {
             let extra = try Self.unexpected(review, allowed: allowed, before: before, after: source.part)
-            info["unexpectedBodyIDs"] = extra.map { $0.id.description }
-            info["withinBodyScope"] = extra.isEmpty
+            info["unexpectedBodyIDs"] = extra.map { $0.id.description }; info["withinBodyScope"] = extra.isEmpty
         }
         if let limits = try MaterialLimits(args) {
             let material = try await limits.verify(from: before, to: source, geometry: doc.geometry, requirePass: false)
-            info["materialChecks"] = material.rows
-            info["withinMaterialLimits"] = material.problems.isEmpty
+            info["materialChecks"] = material.rows; info["withinMaterialLimits"] = material.problems.isEmpty
         }
         let pngs = try await review.pngs()
         try source.validate()

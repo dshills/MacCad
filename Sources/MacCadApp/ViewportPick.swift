@@ -5,18 +5,11 @@ import simd
 
 struct ViewportSketchPath {
     struct Reference: Hashable { let profile: CADID; let entity: CADID; let isAxis: Bool }
-    let reference: Reference
-    let spans: [[SIMD3<Double>]]
-    let hasCulledSpans: Bool
-    let pointCenter: SIMD3<Double>?
+    let reference: Reference, spans: [[SIMD3<Double>]], hasCulledSpans: Bool, pointCenter: SIMD3<Double>?
     var isPoint: Bool { pointCenter != nil }
     init(reference: Reference, points: [SIMD3<Double>]) { self.init(reference: reference, spans: [points]) }
-    init(reference: Reference, spans: [[SIMD3<Double>]], hasCulledSpans: Bool = false,
-         pointCenter: SIMD3<Double>? = nil) {
-        self.reference = reference
-        self.spans = spans
-        self.hasCulledSpans = hasCulledSpans
-        self.pointCenter = pointCenter
+    init(reference: Reference, spans: [[SIMD3<Double>]], hasCulledSpans: Bool = false, pointCenter: SIMD3<Double>? = nil) {
+        self.reference = reference; self.spans = spans; self.hasCulledSpans = hasCulledSpans; self.pointCenter = pointCenter
     }
 }
 
@@ -26,29 +19,21 @@ struct BodyPatternGuide {
 }
 
 struct PathPatternGuide: Equatable, Sendable {
-    let parameters: BodyPathPatternParameters
-    let sketch: SketchDraft
-    let frame: SketchFrame
-
-    func points() throws -> [SIMD3<Double>] {
-        try parameters.stationPoints(in: sketch).map { frame.world($0) }
-    }
+    let parameters: BodyPathPatternParameters, sketch: SketchDraft, frame: SketchFrame
+    func points() throws -> [SIMD3<Double>] { try parameters.stationPoints(in: sketch).map { frame.world($0) } }
 }
 
 struct SketchPatternLayout: Equatable {
     let profile: CADID; let frame: SketchFrame; let entities: [SketchEntity]; let pattern: CutPattern
-    var snapPoints: [Point2] = []
-    var maximumVertices: Int? = nil
+    var snapPoints: [Point2] = [], maximumVertices: Int? = nil
 
     func outlines(in projection: ViewportSketchProjection) -> [ViewportSketchPath] {
         let frames: [SketchFrame] = switch pattern {
         case .rectangular(let grid):
-            (0..<grid.rows).flatMap { row in
-                (0..<grid.columns).map { column in
-                    let offset = grid.offset(row: row, column: column)
-                    return SketchFrame(origin: frame.world(offset), xDirection: frame.xDirection, yDirection: frame.yDirection)
-                }
-            }
+            (0..<grid.rows).flatMap { row in (0..<grid.columns).map { column in
+                SketchFrame(origin: frame.world(grid.offset(row: row, column: column)),
+                            xDirection: frame.xDirection, yDirection: frame.yDirection)
+            } }
         case .circular(let pattern):
             (0..<pattern.count).map { index in
                 if index == 0 { return frame }
@@ -58,8 +43,7 @@ struct SketchPatternLayout: Equatable {
                 return SketchFrame(origin: pivot - pattern.center.x * x - pattern.center.y * y, xDirection: x, yDirection: y)
             }
         }
-        var paths: [ViewportSketchPath] = []
-        var vertexCount = 0
+        var paths: [ViewportSketchPath] = [], vertexCount = 0
         for placement in frames {
             for entity in entities {
                 let path = ViewportSketch(reference: .init(profile: profile, entity: entity.id, isAxis: entity.construction),
@@ -72,8 +56,7 @@ struct SketchPatternLayout: Equatable {
             }
         }
         if case .circular(let pattern) = pattern, let seed = entities.first {
-            let halfWidth = Double(projection.camera.radius * projection.camera.scale) * 12
-                / max(1, min(projection.size.width, projection.size.height))
+            let halfWidth = Double(projection.camera.radius * projection.camera.scale) * 12 / max(1, min(projection.size.width, projection.size.height))
             let pivot = frame.world(pattern.center), x = halfWidth * frame.xDirection, y = halfWidth * frame.yDirection
             let ref = ViewportSketchPath.Reference(profile: profile, entity: seed.id, isAxis: false)
             paths.append(.init(reference: ref, spans: [[pivot - x, pivot + x], [pivot - y, pivot + y]]))
@@ -88,11 +71,9 @@ struct SketchPatternLayout: Equatable {
 
 struct ViewportSketch: Equatable {
     private struct SpanBuilder {
-        var spans: [[SIMD3<Double>]] = []
-        var hasCulledSpans = false
+        var spans: [[SIMD3<Double>]] = [], hasCulledSpans = false
         mutating func append(from a: SIMD3<Double>, to b: SIMD3<Double>) {
-            if let index = spans.indices.last, spans[index].last == a { spans[index].append(b) }
-            else { spans.append([a, b]) }
+            if let index = spans.indices.last, spans[index].last == a { spans[index].append(b) } else { spans.append([a, b]) }
         }
     }
 
@@ -111,10 +92,9 @@ struct ViewportSketch: Equatable {
     func extentPoints(in section: ViewportSection?) -> [SIMD3<Double>] {
         if case .spline = curve {
             let directions = (0..<3).map { Point2(frame.xDirection[$0], frame.yDirection[$0]) }
-            let halfPlane = section.map { section in
-                let equation = section.equation(relativeTo: frame.origin)
-                let normal = SIMD3(equation.x, equation.y, equation.z)
-                return (normal: Point2(simd_dot(normal, frame.xDirection), simd_dot(normal, frame.yDirection)), offset: -equation.w)
+            let halfPlane = section.map { section -> (normal: Point2, offset: Double) in
+                let eq = section.equation(relativeTo: frame.origin), n = SIMD3(eq.x, eq.y, eq.z)
+                return (Point2(simd_dot(n, frame.xDirection), simd_dot(n, frame.yDirection)), -eq.w)
             }
             return curve.splineExtrema(along: directions, retainedBy: halfPlane)?.map(frame.world) ?? []
         }
@@ -127,9 +107,7 @@ struct ViewportSketch: Equatable {
         func contains(_ angle: Double) -> Bool {
             Curve.positiveAngle(arc.sweep > 0 ? angle - arc.start : arc.start - angle) <= abs(arc.sweep)
         }
-        func world(_ angle: Double) -> SIMD3<Double> {
-            frame.world(arc.center + arc.radius * Point2(cos(angle), sin(angle)))
-        }
+        func world(_ angle: Double) -> SIMD3<Double> { frame.world(arc.center + arc.radius * Point2(cos(angle), sin(angle))) }
         var angles = [arc.start, arc.start + arc.sweep]
         for axis in 0..<3 {
             let maxAngle = atan2(frame.yDirection[axis], frame.xDirection[axis])
@@ -150,16 +128,12 @@ struct ViewportSketch: Equatable {
     func tessellated(in projection: ViewportSketchProjection) -> ViewportSketchPath {
         if case .point(let point) = curve {
             let center = frame.world(point)
-            let marker = projection.pointMarker(at: center)
-            return .init(reference: reference, spans: marker.map { [$0] } ?? [], pointCenter: center)
+            return .init(reference: reference, spans: projection.pointMarker(at: center).map { [$0] } ?? [], pointCenter: center)
         }
         var builder = SpanBuilder()
         if case .spline(let start, let control1, let control2, let end) = curve {
             func subdivide(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>, _ d: SIMD3<Double>, depth: Int) {
-                guard let error = projection.chordError(from: a, to: d, control1: b, control2: c) else {
-                    builder.hasCulledSpans = true
-                    return
-                }
+                guard let error = projection.chordError(from: a, to: d, control1: b, control2: c) else { builder.hasCulledSpans = true; return }
                 if error <= 0.25 || depth >= 18 { builder.append(from: a, to: d); return }
                 let ab = (a + b) / 2, bc = (b + c) / 2, cd = (c + d) / 2
                 let abc = (ab + bc) / 2, bcd = (bc + cd) / 2, mid = (abc + bcd) / 2
@@ -175,31 +149,23 @@ struct ViewportSketch: Equatable {
         }
         func appendArc(_ start: Double, _ end: Double, from a: SIMD3<Double>, to b: SIMD3<Double>, depth: Int) {
             let middle = (start + end) / 2
-            let control = world(middle, radius: arc.radius / cos((end - start) / 2))
-            guard let error = projection.chordError(from: a, to: b, control1: control) else {
-                builder.hasCulledSpans = true
-                return
+            guard let error = projection.chordError(from: a, to: b, control1: world(middle, radius: arc.radius / cos((end - start) / 2))) else {
+                builder.hasCulledSpans = true; return
             }
             if error <= 0.25 || depth >= 18 || middle == start || middle == end { builder.append(from: a, to: b); return }
             let m = world(middle, radius: arc.radius)
-            appendArc(start, middle, from: a, to: m, depth: depth + 1)
-            appendArc(middle, end, from: m, to: b, depth: depth + 1)
+            appendArc(start, middle, from: a, to: m, depth: depth + 1); appendArc(middle, end, from: m, to: b, depth: depth + 1)
         }
         let intervals = max(1, Int(ceil(abs(arc.sweep) / (.pi / 2))))
         let angles = (0...intervals).map { arc.start + arc.sweep * Double($0) / Double(intervals) }
-        for (a, b) in zip(angles, angles.dropFirst()) {
-            appendArc(a, b, from: world(a, radius: arc.radius), to: world(b, radius: arc.radius), depth: 0)
-        }
+        for (a, b) in zip(angles, angles.dropFirst()) { appendArc(a, b, from: world(a, radius: arc.radius), to: world(b, radius: arc.radius), depth: 0) }
         return .init(reference: reference, spans: builder.spans, hasCulledSpans: builder.hasCulledSpans)
     }
 }
 
 struct ViewportSketchProjection {
     let camera: Camera; let size: CGSize; let aspect: Float; let comparesBlueprint: Bool
-    private let lenses: [simd_double4x4]
-    private let markerTransform: simd_double4x4
-    private let halfSize: SIMD2<Double>
-    private let orthographicScale: Double?
+    private let lenses: [simd_double4x4], markerTransform: simd_double4x4, halfSize: SIMD2<Double>, orthographicScale: Double?
 
     init(camera: Camera, size: CGSize, aspect: Float, comparesBlueprint: Bool, reusingOrthographicPaths: Bool = false) {
         self.camera = camera; self.size = size; self.aspect = aspect; self.comparesBlueprint = comparesBlueprint
@@ -211,18 +177,15 @@ struct ViewportSketchProjection {
             matrices.append(camera.matrix(aspect: aspect, projection: .orthographic, relativeTo: camera.center))
         }
         let lenses = matrices.map(ViewportClip.preciseTransform)
-        self.lenses = lenses
-        markerTransform = lenses[0].inverse
+        self.lenses = lenses; markerTransform = lenses[0].inverse
     }
 
     func pointMarker(at point: SIMD3<Double>) -> [SIMD3<Double>]? {
         let clip = lenses[0] * SIMD4(point - camera.center, 1)
         guard halfSize.x > 0, halfSize.y > 0, clip.w > 0, clip.z >= 0, clip.z <= clip.w else { return nil }
-        let center = SIMD3(clip.x, clip.y, clip.z) / clip.w
-        let radius = 4.0
-        let corners = [SIMD2(-radius, 0), SIMD2(0, radius), SIMD2(radius, 0), SIMD2(0, -radius)]
-        var marker = corners.map { displacement in
-            let delta = displacement / halfSize
+        let center = SIMD3(clip.x, clip.y, clip.z) / clip.w, r = 4.0
+        var marker = [SIMD2(-r, 0), SIMD2(0, r), SIMD2(r, 0), SIMD2(0, -r)].map { d -> SIMD3<Double> in
+            let delta = d / halfSize
             let world = markerTransform * SIMD4(center.x + delta.x, center.y + delta.y, center.z, 1)
             return camera.center + SIMD3(world.x, world.y, world.z) / world.w
         }
@@ -237,8 +200,7 @@ struct ViewportSketchProjection {
         var maximum: Double?
         for lens in lenses {
             let p0 = lens * SIMD4(a - camera.center, 1), p1 = lens * SIMD4(b - camera.center, 1)
-            let c1 = lens * SIMD4(control1 - camera.center, 1)
-            let c2 = control2.map { lens * SIMD4($0 - camera.center, 1) } ?? c1
+            let c1 = lens * SIMD4(control1 - camera.center, 1), c2 = control2.map { lens * SIMD4($0 - camera.center, 1) } ?? c1
             func all(_ p: (SIMD4<Double>) -> Bool) -> Bool { p(p0) && p(p1) && p(c1) && p(c2) }
             guard !all({ $0.z < 0 }), !all({ $0.z > $0.w }),
                   !all({ $0.x < -margin.x * $0.w }), !all({ $0.x > margin.x * $0.w }),
@@ -246,24 +208,18 @@ struct ViewportSketchProjection {
             guard all({ $0.w > 0 }) else { return .infinity }
             if let orthographicScale {
                 // The projected control hull is never farther from its chord than this world-space bound.
-                let chord = b - a, lengthSquared = simd_length_squared(chord)
-                func distance(_ control: SIMD3<Double>) -> Double {
-                    let offset = control - a
-                    let t = lengthSquared > 0 ? min(1, max(0, simd_dot(offset, chord) / lengthSquared)) : 0
-                    return simd_length(offset - t * chord)
+                let chord = b - a, len2 = simd_length_squared(chord)
+                func dist(_ c: SIMD3<Double>) -> Double {
+                    let o = c - a; return simd_length(o - (len2 > 0 ? min(1, max(0, simd_dot(o, chord) / len2)) : 0) * chord)
                 }
-                return orthographicScale * max(distance(control1), control2.map(distance) ?? 0)
+                return orthographicScale * max(dist(control1), control2.map(dist) ?? 0)
             }
             func screen(_ p: SIMD4<Double>) -> SIMD2<Double> { SIMD2(p.x, p.y) / p.w * halfSize }
             let origin = screen(p0), dir = screen(p1) - origin, len2 = simd_length_squared(dir)
             func err(_ c: SIMD4<Double>) -> Double {
-                let offset = screen(c) - origin
-                let t = len2 > 0 ? min(1, max(0, simd_dot(offset, dir) / len2)) : 0
-                return simd_length(offset - t * dir)
+                let o = screen(c) - origin; return simd_length(o - (len2 > 0 ? min(1, max(0, simd_dot(o, dir) / len2)) : 0) * dir)
             }
-            var error = err(c1)
-            if control2 != nil { error = max(error, err(c2)) }
-            maximum = max(maximum ?? 0, error)
+            maximum = max(maximum ?? 0, control2 == nil ? err(c1) : max(err(c1), err(c2)))
         }
         return maximum
     }
@@ -276,17 +232,13 @@ struct ViewportDatum: Equatable {
         return [-x - y, x - y, x + y, -x + y]
     }
     var tint: SIMD3<Float> {
-        switch plane {
-        case .xy: SIMD3(0.22, 0.65, 1)
-        case .xz: SIMD3(0.27, 0.75, 0.48)
-        case .yz: SIMD3(0.98, 0.60, 0.28)
-        }
+        switch plane { case .xy: SIMD3(0.22, 0.65, 1); case .xz: SIMD3(0.27, 0.75, 0.48); case .yz: SIMD3(0.98, 0.60, 0.28) }
     }
 }
 
 struct ViewportPlaneGuide: Equatable {
     let frame: SketchFrame; let halfWidth: Double
-    var showsThroughBodies = false; var marksPositiveX = false
+    var showsThroughBodies = false, marksPositiveX = false
     var cornerOffsets: [SIMD3<Double>] {
         let x = frame.xDirection * halfWidth, y = frame.yDirection * halfWidth
         return [-x - y, x - y, x + y, -x + y]
@@ -294,16 +246,9 @@ struct ViewportPlaneGuide: Equatable {
 }
 
 struct ViewportReferenceRepairOverlay: Equatable, Sendable {
-    var original: [[SIMD3<Double>]] = []
-    var replacement: [[SIMD3<Double>]] = []
-
-    static func originalColor(light: Bool) -> SIMD3<Float> {
-        light ? SIMD3(0.67, 0.10, 0.53) : SIMD3(0.99, 0.40, 0.83)
-    }
-
-    static func replacementColor(light: Bool) -> SIMD3<Float> {
-        light ? SIMD3(0.00, 0.43, 0.57) : SIMD3(0.20, 0.89, 0.99)
-    }
+    var original: [[SIMD3<Double>]] = [], replacement: [[SIMD3<Double>]] = []
+    static func originalColor(light: Bool) -> SIMD3<Float> { light ? SIMD3(0.67, 0.10, 0.53) : SIMD3(0.99, 0.40, 0.83) }
+    static func replacementColor(light: Bool) -> SIMD3<Float> { light ? SIMD3(0.00, 0.43, 0.57) : SIMD3(0.20, 0.89, 0.99) }
 }
 
 enum ViewportPick {
@@ -311,11 +256,7 @@ enum ViewportPick {
         case straightEdge, circularEdge, planarFace, diameterFace, wallThicknessFace
 
         func accepts(_ edge: DisplayMesh.Edge) -> Bool {
-            switch self {
-            case .straightEdge: edge.isStraight
-            case .circularEdge: edge.isCircular
-            default: true
-            }
+            switch self { case .straightEdge: edge.isStraight; case .circularEdge: edge.isCircular; default: true }
         }
 
         func accepts(face ordinal: UInt32, in mesh: DisplayMesh) -> Bool {
@@ -333,31 +274,16 @@ enum ViewportPick {
     private struct Hit {
         let selection: Selection; let ordinal: Int; let distance: Double; let depth: Double; let location: SIMD2<Double>
         var entity: Entity {
-            switch selection {
-            case .solid(let p): .solid(p.version, p.kind, ordinal)
-            case .sketch(let i): .sketch(i)
-            case .datum(let d): .datum(d)
-            }
+            switch selection { case .solid(let p): .solid(p.version, p.kind, ordinal); case .sketch(let i): .sketch(i); case .datum(let d): .datum(d) }
         }
         var priority: Int {
             switch selection {
-            case .solid(let p):
-                switch p.kind {
-                case .vertex: 0
-                case .edge: 2
-                case .face: 3
-                case .body: 5
-                }
-            case .sketch: 1
-            case .datum: 4
+            case .solid(let p): switch p.kind { case .vertex: 0; case .edge: 2; case .face: 3; case .body: 5 }
+            case .sketch: 1; case .datum: 4
             }
         }
         var isSurface: Bool {
-            switch selection {
-            case .solid(let p): p.kind == .face || p.kind == .body
-            case .datum: true
-            case .sketch: false
-            }
+            switch selection { case .solid(let p): p.kind == .face || p.kind == .body; case .datum: true; case .sketch: false }
         }
     }
 
@@ -411,11 +337,8 @@ enum ViewportPick {
             if let depth = depth(at: point) { return SIMD3(point, depth) }
             let ab = SIMD2(b.x - a.x, b.y - a.y), ac = SIMD2(c.x - a.x, c.y - a.y)
             guard abs(ab.x * ac.y - ab.y * ac.x) > 1e-6 else { return nil }
-            let p0 = closestPoint(on: a, b, to: point), p1 = closestPoint(on: b, c, to: point), p2 = closestPoint(on: c, a, to: point)
-            let d0 = simd_distance_squared(SIMD2(p0.x, p0.y), point)
-            let d1 = simd_distance_squared(SIMD2(p1.x, p1.y), point)
-            let d2 = simd_distance_squared(SIMD2(p2.x, p2.y), point)
-            return d0 <= d1 ? (d0 <= d2 ? p0 : p2) : (d1 <= d2 ? p1 : p2)
+            return [(a, b), (b, c), (c, a)].map { closestPoint(on: $0.0, $0.1, to: point) }
+                .min { simd_distance_squared(SIMD2($0.x, $0.y), point) < simd_distance_squared(SIMD2($1.x, $1.y), point) }
         }
     }
 
@@ -519,31 +442,25 @@ enum ViewportPick {
                      kind: SceneDocument.Pick.Kind?, target: BodyVersion?, split: Double? = nil,
                      section: ViewportSection? = nil, sectionSurfaces: [ViewportSectionGeometry.Slice] = [],
                      planarFacesOnly: Bool = false, persistentEdgesOnly: Bool = false) -> SceneDocument.Pick? {
-        guard case .solid(let pick)? = findSelection(point: point, size: size, camera: camera, bodies: bodies,
-                                                     kind: kind, target: target, split: split, section: section,
-                                                     sectionSurfaces: sectionSurfaces, planarFacesOnly: planarFacesOnly,
-                                                     persistentEdgesOnly: persistentEdgesOnly) else { return nil }
-        return pick
+        if case .solid(let pick)? = findSelection(point: point, size: size, camera: camera, bodies: bodies,
+                                                  kind: kind, target: target, split: split, section: section,
+                                                  sectionSurfaces: sectionSurfaces, planarFacesOnly: planarFacesOnly,
+                                                  persistentEdgesOnly: persistentEdgesOnly) { return pick }
+        return nil
     }
 
     static func findComponentAlignmentReference(point: SIMD2<Float>, size: CGSize, camera: Camera, bodies: [EvaluatedBody],
                                                 kind: ComponentAlignmentReference.Kind, selectableBodies: Set<BodyVersion>,
                                                 showsTangentEdges: Bool, drawableSize: CGSize) -> SceneDocument.Pick? {
         guard !selectableBodies.isEmpty else { return nil }
-        let pickKind: SceneDocument.Pick.Kind = switch kind {
-        case .face: .face
-        case .edge: .edge
-        case .point: .vertex
-        }
-        guard case .solid(let pick)? = findSelection(
+        let pickKind: SceneDocument.Pick.Kind = switch kind { case .face: .face; case .edge: .edge; case .point: .vertex }
+        if case .solid(let pick)? = findSelection(
             point: point, size: size, camera: camera, bodies: bodies, kind: pickKind, selectableBodies: selectableBodies,
-            planarFacesOnly: kind == .face, persistentEdgesOnly: kind == .edge,
-            persistentVerticesOnly: kind == .point, persistentFacesOnly: kind == .face, provenanceOnly: true,
-            analyticFilter: kind == .edge ? .straightEdge : nil,
+            planarFacesOnly: kind == .face, persistentEdgesOnly: kind == .edge, persistentVerticesOnly: kind == .point,
+            persistentFacesOnly: kind == .face, provenanceOnly: true, analyticFilter: kind == .edge ? .straightEdge : nil,
             showsTangentEdges: showsTangentEdges, drawableSize: drawableSize, radius: kind == .face ? 0 : 8,
-            featureEdgesOnly: kind == .edge && !showsTangentEdges
-        ) else { return nil }
-        return pick
+            featureEdgesOnly: kind == .edge && !showsTangentEdges) { return pick }
+        return nil
     }
 
     static func findSelection(point cursor: SIMD2<Float>, size: CGSize, camera: Camera, bodies: [EvaluatedBody],

@@ -3,10 +3,7 @@ import SwiftUI
 
 struct ManufacturingChecksEditor: View {
     private struct Thresholds: Equatable {
-        var wall: String
-        var clearance: String
-        var tool: String
-        var overhang: String
+        var wall, clearance, tool, overhang: String
 
         init(_ settings: ManufacturingChecks.Settings, unit: LengthUnit) {
             wall = Dimensions.format(settings.minimumWall, unit: unit)
@@ -84,22 +81,18 @@ struct ManufacturingChecksEditor: View {
         }
         .padding(14)
         .onChange(of: process) { _, process in
-            thresholds = Thresholds(.defaults(for: process), unit: document.unit)
-            resetResults()
+            thresholds = Thresholds(.defaults(for: process), unit: document.unit); resetResults()
         }
         .onChange(of: thresholds) { _, _ in resetResults() }
         .onChange(of: document.unit) { _, unit in
-            let settings = document.manufacturingChecksReport?.settings ?? .defaults(for: process)
-            thresholds = Thresholds(settings, unit: unit)
+            thresholds = Thresholds(document.manufacturingChecksReport?.settings ?? .defaults(for: process), unit: unit)
             resetResults()
         }
     }
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Process", selection: $process) {
-                ForEach(ManufacturingChecks.Process.allCases, id: \.self) { Text($0.title).tag($0) }
-            }.pickerStyle(.segmented)
+            CasePicker("Process", selection: $process, label: \.title).pickerStyle(.segmented)
             Grid(horizontalSpacing: 8, verticalSpacing: 6) {
                 threshold("Minimum Wall", text: $thresholds.wall, unit: document.unit.rawValue)
                 threshold("Minimum Clearance", text: $thresholds.clearance, unit: document.unit.rawValue)
@@ -225,15 +218,9 @@ struct ManufacturingChecksEditor: View {
         guard !isBusy else { return }
         do {
             let settings = try thresholds.parsed(for: process, unit: document.unit, preserving: document.initialManufacturingSettings)
-            inputError = nil
-            document.runManufacturingChecks(settings)
-        } catch {
-            inputError = error.localizedDescription
-        }
+            inputError = nil; document.runManufacturingChecks(settings)
+        } catch { inputError = error.localizedDescription }
     }
 
-    private func resetResults() {
-        inputError = nil
-        document.invalidateManufacturingChecks()
-    }
+    private func resetResults() { inputError = nil; document.invalidateManufacturingChecks() }
 }

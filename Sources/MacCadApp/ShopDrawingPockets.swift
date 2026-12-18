@@ -5,21 +5,12 @@ import simd
 
 struct ShopDrawingPocketCandidate: Identifiable, Sendable {
     struct ID: Hashable, Sendable {
-        let cutID: CADID
-        let edgeID: CADID?
-        let kind: ShopDrawingPocketDimension.Kind
-        let view: ShopDrawingDimension.View
+        let cutID: CADID; let edgeID: CADID?; let kind: ShopDrawingPocketDimension.Kind; let view: ShopDrawingDimension.View
     }
-
-    let cutID: CADID
-    let edgeID: CADID?
-    let kind: ShopDrawingPocketDimension.Kind
-    let view: ShopDrawingDimension.View
-    let title: String
-    let value: Double
+    let cutID: CADID; let edgeID: CADID?; let kind: ShopDrawingPocketDimension.Kind; let view: ShopDrawingDimension.View
+    let title: String; let value: Double
     /// Projected model coordinates in millimeters, relative to the sheet origin.
-    let start: SIMD2<Double>
-    let end: SIMD2<Double>
+    let start, end: SIMD2<Double>
 
     var id: ID { ID(cutID: cutID, edgeID: edgeID, kind: kind, view: view) }
 
@@ -34,20 +25,12 @@ enum ShopDrawingPocket {
     private static let maximumWitnessChecks = 512
 
     private struct ProfileSide {
-        let id: CADID
-        let start: Point2
-        let end: Point2
-
+        let id: CADID; let start, end: Point2
         var reversed: Self { Self(id: id, start: end, end: start) }
     }
-
     private struct Source {
-        let cut: Feature
-        let stock: Solid
-        let sides: [ProfileSide]
-        let entry: [SIMD3<Double>]
-        let floor: [SIMD3<Double>]
-        let outward: SIMD3<Double>
+        let cut: Feature; let stock: Solid; let sides: [ProfileSide]
+        let entry, floor: [SIMD3<Double>]; let outward: SIMD3<Double>
     }
 
     private struct RetainedPocket {

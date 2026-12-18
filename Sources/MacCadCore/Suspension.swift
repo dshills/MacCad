@@ -12,12 +12,8 @@ public struct SuspensionStudy: Codable, Sendable, Equatable {
         case lower, upper, upright, tieRod, tieRodOuter, pushrod, rocker, damperCylinder, damperPiston, rack
     }
     public struct Binding: Codable, Sendable, Equatable {
-        public var side: Int
-        public var member: Member
-        public var bodies: [CADID]
-        public init(side:Int, member:Member, bodies:[CADID]) {
-            self.side=side; self.member=member; self.bodies=bodies
-        }
+        public var side: Int; public var member: Member; public var bodies: [CADID]
+        public init(side: Int, member: Member, bodies: [CADID]) { self.side = side; self.member = member; self.bodies = bodies }
     }
     public struct Hardpoints: Codable, Sendable, Equatable {
         public var lowerFront = P(215,-240,220), lowerRear = P(215,240,220), lowerBall = P(680,0,210)
@@ -237,17 +233,8 @@ public struct SuspensionStudy: Codable, Sendable, Equatable {
 
         private static func arc(_ start: P, around center: P, axis: P, end: P, len2: Double, label: String) throws -> Double {
             let v = start - center, r = v - axis * simd_dot(axis, v)
-            let d = end - (start - r)
-            let a = simd_dot(d, r), b = simd_dot(d, simd_cross(axis, r))
-            let magnitude = hypot(a, b)
-            let k = (simd_length_squared(d) + simd_length_squared(r) - len2) / 2
-            guard magnitude > 1e-8, abs(k) < magnitude * (1 - 1e-12) else {
-                throw SketchError.invalid("The \(label) reaches a toggle or cannot close. Reduce the stroke or change its pivots.")
-            }
-            let middle = atan2(b, a), spread = acos(k / magnitude)
-            let first = (middle - spread).remainder(dividingBy: 2 * .pi)
-            let second = (middle + spread).remainder(dividingBy: 2 * .pi)
-            return abs(first) <= abs(second) ? first : second
+            return try arcPrecomputed(r: r, origin: start - r, cross: simd_cross(axis, r),
+                                      r2: simd_length_squared(r), end: end, len2: len2, label: label)
         }
 
         func armBase(lower angle: Double) throws -> ArmBase {

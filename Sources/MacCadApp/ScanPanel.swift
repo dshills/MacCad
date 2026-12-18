@@ -37,70 +37,50 @@ struct ScanPanel: View {
     }
 
     @ViewBuilder private var controls: some View {
-        Picker("Reconstruct",selection:$request.action) {
-            ForEach(ScanModeling.Action.allCases,id:\.self) { action in
-                Text(action.rawValue.capitalized).tag(action)
-            }
-        }
-        .pickerStyle(.segmented).labelsHidden()
-        .onChange(of:request.action) { reset() }
+        CasePicker("Reconstruct", selection: $request.action) { $0.rawValue.capitalized }
+            .pickerStyle(.segmented).labelsHidden().onChange(of: request.action) { reset() }
         HStack {
             if request.action != .recognize {
-                Picker(request.action == .section ? "Normal" : "View from +",selection:$request.axis) {
-                    ForEach(ScanModeling.Axis.allCases,id:\.self) { Text($0.rawValue.uppercased()).tag($0) }
-                }.frame(width:147).onChange(of:request.axis) { center() }
+                CasePicker(request.action == .section ? "Normal" : "View from +", selection: $request.axis) { $0.rawValue.uppercased() }
+                    .frame(width: 147).onChange(of: request.axis) { center() }
             }
             switch request.action {
             case .section:
-                if range.upperBound > range.lowerBound {
-                    Slider(value:$request.offset,in:range).accessibilityLabel("Section plane")
-                }
-                TextField("Cut",value:$request.offset,format:.number).frame(width:74)
-                Text("mm")
+                if range.upperBound > range.lowerBound { Slider(value: $request.offset, in: range).accessibilityLabel("Section plane") }
+                TextField("Cut", value: $request.offset, format: .number).frame(width: 74); Text("mm")
             case .patch:
-                Text("Wall")
-                TextField("Depth",value:$request.depth,format:.number).frame(width:74)
-                Text("mm")
+                Text("Wall"); TextField("Depth", value: $request.depth, format: .number).frame(width: 74); Text("mm")
             case .compare:
-                Picker("Surface",selection:$compare) {
+                Picker("Surface", selection: $compare) {
                     Text("Select…").tag(Optional<CADID>.none)
-                    ForEach(candidates) { f in Text(f.name).tag(Optional(f.id)) }
-                }.onChange(of:compare) { reset() }
+                    ForEach(candidates) { Text($0.name).tag(Optional($0.id)) }
+                }.onChange(of: compare) { reset() }
             case .recognize:
-                Toggle("Isolate a region",isOn:$isolate)
-                if isolate {
-                    Button("Full bounds") { fullBounds() }
-                } else {
-                    Text("Whole scan · check errors before using a dimension.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
+                Toggle("Isolate a region", isOn: $isolate)
+                if isolate { Button("Full bounds", action: fullBounds) }
+                else { Text("Whole scan · check errors before using a dimension.").font(.callout).foregroundStyle(.secondary) }
             }
             Spacer()
-            Button("Analyze") { analyze() }.buttonStyle(.borderedProminent)
+            Button("Analyze", action: analyze).buttonStyle(.borderedProminent)
                 .disabled(request.action == .compare && compare == nil)
         }
         if request.action == .recognize && isolate {
             HStack {
-                ForEach(ScanModeling.Axis.allCases,id:\.self) { axis in
-                    let key = axis.rawValue.uppercased()
-                    let i = axis.index
+                ForEach(ScanModeling.Axis.allCases, id: \.self) { axis in
+                    let key = axis.rawValue.uppercased(), i = axis.index
                     Text(key).bold()
-                    TextField("Min",value:$region.minimum[i],format:.number)
-                        .accessibilityLabel("Minimum \(key)")
+                    TextField("Min", value: $region.minimum[i], format: .number).accessibilityLabel("Minimum \(key)")
                     Text("to").foregroundStyle(.secondary)
-                    TextField("Max",value:$region.maximum[i],format:.number)
-                        .accessibilityLabel("Maximum \(key)")
+                    TextField("Max", value: $region.maximum[i], format: .number).accessibilityLabel("Maximum \(key)")
                 }
                 Text("mm")
             }.monospacedDigit()
         }
         if request.action == .section {
             HStack {
-                Stepper("Contour \(request.contour)",value:$request.contour,in:1...100_000)
-                Spacer()
-                Stepper("\(request.stations) stations",value:$request.stations,in:3...64)
-                Spacer()
-                Toggle("Smooth spline",isOn:$request.smooth)
+                Stepper("Contour \(request.contour)", value: $request.contour, in: 1...100_000); Spacer()
+                Stepper("\(request.stations) stations", value: $request.stations, in: 3...64); Spacer()
+                Toggle("Smooth spline", isOn: $request.smooth)
             }.monospacedDigit()
         }
     }

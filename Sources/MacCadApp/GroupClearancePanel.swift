@@ -51,12 +51,7 @@ struct GroupClearanceButton: View {
             }
     }
 
-    private func resetReport() {
-        request = nil
-        error = nil
-        report = nil
-        issuesOnly = false
-    }
+    private func resetReport() { request = nil; error = nil; report = nil; issuesOnly = false }
 
     private func runCheck() async {
         guard let request else { return }
@@ -124,7 +119,7 @@ struct GroupClearanceButton: View {
                 HStack {
                     Text(label).lineLimit(1).help(label)
                     Spacer()
-                    Picker(label, selection: Binding(get: { groups.membership[id] }, set: { groups.assign([id], to: $0) })) {
+                    Picker(label, selection: .map($groups, get: { $0.membership[id] }, set: { $0.assign([id], to: $1) })) {
                         Text("–").tag(nil as ClearanceGroups.Group?)
                         Text("A").tag(Optional(ClearanceGroups.Group.a))
                         Text("B").tag(Optional(ClearanceGroups.Group.b))
@@ -185,11 +180,7 @@ struct GroupClearanceButton: View {
     }
 
     private func status(_ status: ClearanceReport.Status) -> Text {
-        switch status {
-        case .overlap: Text("Overlap")
-        case .contact: Text("Contact")
-        case .belowMinimum: Text("Below minimum")
-        case .clear: Text("Clear")
-        }
+        let label = switch status { case .overlap: "Overlap"; case .contact: "Contact"; case .belowMinimum: "Below minimum"; case .clear: "Clear" }
+        return Text(label)
     }
 }

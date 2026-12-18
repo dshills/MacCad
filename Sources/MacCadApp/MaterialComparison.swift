@@ -50,11 +50,7 @@ extension MacCadMCP {
         }
     }
 
-    struct MaterialDelta {
-        let old, new: EvaluatedBody
-        let removed, added: MaterialDifference
-        let report: Object
-    }
+    struct MaterialDelta { let old, new: EvaluatedBody; let removed, added: MaterialDifference; let report: Object }
 
     static func compareMaterial(_ id: CADID, from before: PartEvaluation, to source: InspectionSource,
                                 geometry: GeometryService, image: Bool) async throws -> MaterialDelta {
@@ -79,21 +75,12 @@ extension MacCadMCP {
         }
 
         func vector(_ value: SIMD3<Double>) -> [Double] { [value.x, value.y, value.z] }
-        var result = Object()
-        result["body"] = id.description
-        result["beforeMM3"] = v1
-        result["afterMM3"] = v2
-        result["netChangeMM3"] = v2 - v1
-        result["retainedMM3"] = retained
+        var result: Object = ["body": id.description, "beforeMM3": v1, "afterMM3": v2,
+                              "netChangeMM3": v2 - v1, "retainedMM3": retained]
         for (key, change) in [("removed", removed), ("added", added)] {
-            result[key + "MM3"] = change.volume
-            result[key + "SolidCount"] = change.properties?.solidCount ?? 0
-            result[key + "Regions"] = change.regions.map {
-                ["minimumMM": vector($0.minimum), "maximumMM": vector($0.maximum)]
-            }
-            if let p = change.properties {
-                result[key + "BoundsMM"] = ["minimum": vector(p.minimum), "maximum": vector(p.maximum)]
-            }
+            result[key + "MM3"] = change.volume; result[key + "SolidCount"] = change.properties?.solidCount ?? 0
+            result[key + "Regions"] = change.regions.map { ["minimumMM": vector($0.minimum), "maximumMM": vector($0.maximum)] }
+            if let p = change.properties { result[key + "BoundsMM"] = ["minimum": vector(p.minimum), "maximum": vector(p.maximum)] }
         }
         return MaterialDelta(old: old, new: new, removed: removed, added: added, report: result)
     }
@@ -180,11 +167,8 @@ extension MacCadMCP {
             let issues = rule.problems(delta)
             if requirePass, let issue = issues.first { throw MCPFailure("\(name) — \(issue)") }
             var row = delta.report
-            row["name"] = name
-            row["passed"] = issues.isEmpty
-            row["problems"] = issues
-            rows.append(row)
-            problems += issues.map { "\(name) — \($0)" }
+            row["name"] = name; row["passed"] = issues.isEmpty; row["problems"] = issues
+            rows.append(row); problems += issues.map { "\(name) — \($0)" }
         }
         return (rows, problems)
     }

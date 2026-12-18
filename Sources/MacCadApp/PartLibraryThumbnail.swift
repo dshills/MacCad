@@ -11,24 +11,15 @@ enum PartLibraryThumbnail {
     private typealias Input = (mesh: DisplayMesh, color: SIMD3<Double>)
     private typealias Projection = (input: Input, points: [SIMD3<Double>])
 
-    private struct Frame {
-        let scale: Double
-        let offset: SIMD2<Double>
-    }
+    private struct Frame { let scale: Double; let offset: SIMD2<Double> }
 
     private struct Projector {
-        let origin: SIMD3<Double>
-        let eye: SIMD3<Double>
-        let right: SIMD3<Double>
-        let up: SIMD3<Double>
-        private var minimum = SIMD2<Double>(repeating: .infinity)
-        private var maximum = SIMD2<Double>(repeating: -.infinity)
+        let origin, eye, right, up: SIMD3<Double>
+        private var minimum = SIMD2<Double>(repeating: .infinity), maximum = SIMD2<Double>(repeating: -.infinity)
 
         init(origin: SIMD3<Double>, pitch: Double) {
-            self.origin = origin
-            eye = simd_normalize(SIMD3(1, -1, pitch))
-            right = simd_normalize(simd_cross(SIMD3(0, 0, 1), eye))
-            up = simd_cross(eye, right)
+            self.origin = origin; eye = simd_normalize(SIMD3(1, -1, pitch))
+            right = simd_normalize(simd_cross(SIMD3(0, 0, 1), eye)); up = simd_cross(eye, right)
         }
 
         var light: SIMD3<Double> { simd_normalize(eye * 0.8 - right * 0.55 + up * 0.85) }
@@ -64,15 +55,17 @@ enum PartLibraryThumbnail {
         var errorDescription: String? { "This history frame could not be rendered within the preview limits." }
     }
 
-    static func render(_ bodies: [EvaluatedBody], presets: [CADID: BodyAppearancePreset]) async throws -> Data? {
-        let work = Task.detached(priority: .utility) {
-            try rasterize(bodies.map { ($0.scene.mesh, color($0, preset: presets[$0.id] ?? .default)) })
-        }
+    private static func runDetached<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
+        let work = Task.detached(priority: .utility, operation: body)
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
+    static func render(_ bodies: [EvaluatedBody], presets: [CADID: BodyAppearancePreset]) async throws -> Data? {
+        try await runDetached { try rasterize(bodies.map { ($0.scene.mesh, color($0, preset: presets[$0.id] ?? .default)) }) }
+    }
+
     static func renderStory(before: [DisplayMesh], after: [(mesh: DisplayMesh, affected: Bool)]) async throws -> (before: Data?, after: Data?) {
-        let work = Task.detached(priority: .utility) { () throws -> (Data?, Data?) in
+        try await runDetached {
             try Task.checkCancellation()
             guard let origin = before.first?.origin ?? after.first?.mesh.origin else { return (nil, nil) }
             let neutral = SIMD3<Double>(0.69, 0.73, 0.77), cyan = SIMD3<Double>(0.28, 0.85, 0.94)
@@ -90,7 +83,6 @@ enum PartLibraryThumbnail {
             }
             return (try draw(left), try draw(right))
         }
-        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
     private static func rasterize(_ inputs: [Input]) throws -> Data? {
@@ -179,15 +171,11 @@ enum PartLibraryThumbnail {
 
     private static func color(_ body: EvaluatedBody, preset: BodyAppearancePreset) -> SIMD3<Double> {
         switch preset {
-        case .plastic: SIMD3(0.32, 0.61, 0.94)
-        case .steel: SIMD3(0.55, 0.65, 0.76)
-        case .aluminum: SIMD3(0.85, 0.89, 0.92)
+        case .plastic: SIMD3(0.32, 0.61, 0.94); case .steel: SIMD3(0.55, 0.65, 0.76); case .aluminum: SIMD3(0.85, 0.89, 0.92)
         case .default:
-            if let color = body.rgba, color.count >= 3 {
-                SIMD3(color[0], color[1], color[2]).clamped(lowerBound: .zero, upperBound: SIMD3(repeating: 1))
-            } else { SIMD3(0.51, 0.73, 0.96) }
-        default:
-            SIMD3<Double>(preset.surface?.color ?? SIMD3(repeating: 0.5))
+            if let c = body.rgba, c.count >= 3 { SIMD3(c[0], c[1], c[2]).clamped(lowerBound: .zero, upperBound: SIMD3(repeating: 1)) }
+            else { SIMD3(0.51, 0.73, 0.96) }
+        default: SIMD3<Double>(preset.surface?.color ?? SIMD3(repeating: 0.5))
         }
     }
 }

@@ -2,45 +2,29 @@ import Foundation
 import MacCadSketch
 
 public struct ConfigurationBody: Identifiable, Sendable {
-    public let id: CADID
-    public let name: String
-    public let solidCount: Int
-    public let volume: Double
-    public let minimum: SIMD3<Double>
-    public let maximum: SIMD3<Double>
+    public let id: CADID; public let name: String; public let solidCount: Int
+    public let volume: Double; public let minimum, maximum: SIMD3<Double>
     public var size: SIMD3<Double> { maximum - minimum }
 
     init(body: EvaluatedBody, name: String) {
         let properties = body.scene.properties
-        id = body.id
-        self.name = name
-        solidCount = properties.solidCount
-        volume = properties.volume
-        minimum = properties.minimum
-        maximum = properties.maximum
+        id = body.id; self.name = name; solidCount = properties.solidCount
+        volume = properties.volume; minimum = properties.minimum; maximum = properties.maximum
     }
 }
 
 /// A comparison issued by the current history. Each successful row retains
 /// its verified candidate, including identities allocated during that rebuild.
 public struct ConfigurationComparison: Sendable {
-    public static let maximumVariants = 8
-    public static let maximumTriangles = 250_000
-    public static let maximumMeshBytes = 64 * 1024 * 1024
+    public static let maximumVariants = 8, maximumTriangles = 250_000, maximumMeshBytes = 64 * 1024 * 1024
 
     public struct Row: Identifiable, Sendable {
-        public let id: CADID
-        public let name: String
-        public let bodies: [ConfigurationBody]
-        public let error: String?
-        let candidate: PartHistory.Candidate?
-
+        public let id: CADID; public let name: String; public let bodies: [ConfigurationBody]
+        public let error: String?; let candidate: PartHistory.Candidate?
         public var result: PartEvaluation? { candidate?.result }
     }
 
-    let request: UUID
-    let generation: UUID
-    public let rows: [Row]
+    let request, generation: UUID; public let rows: [Row]
     public var id: UUID { request }
     public var canExportSTLArchive: Bool {
         (1...Self.maximumVariants).contains(rows.count) && rows.allSatisfy { $0.candidate != nil && !$0.bodies.isEmpty }
@@ -48,16 +32,9 @@ public struct ConfigurationComparison: Sendable {
 }
 
 public struct ConfigurationMeshBudget {
-    private var meshIDs: Set<UUID>
-    private var bufferIDs: Set<UUID>
-    private(set) var triangles = 0
-    private(set) var bytes = 0
-
+    private var meshIDs, bufferIDs: Set<UUID>; private(set) var triangles = 0, bytes = 0
     /// For independent display samples that can outlive the original model.
-    public init() {
-        meshIDs = []
-        bufferIDs = []
-    }
+    public init() { meshIDs = []; bufferIDs = [] }
 
     init(live: PartEvaluation) {
         // A comparison expires when its live history changes. Only additional

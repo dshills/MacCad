@@ -8,10 +8,7 @@ extension SceneDocument {
 
 struct SolidRecoverySheet: View {
     enum Kind { case turning, plate }
-    enum Analysis {
-        case turning(MacCadMCP.InspectedTurning)
-        case plate(MacCadMCP.VerifiedPlate)
-    }
+    enum Analysis { case turning(MacCadMCP.InspectedTurning), plate(MacCadMCP.VerifiedPlate) }
     let kind: Kind
     @ObservedObject var document: SceneDocument
     let client: MacCadMCP
@@ -101,27 +98,21 @@ struct SolidRecoverySheet: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .task(id: request) {
             let key = request
-            inspected = nil
-            issue = nil
+            inspected = nil; issue = nil
             guard let selection else { issue = "No current solid."; return }
             var args: MacCadMCP.Object = ["revision": document.part.package.manifest.revision, "body": selection.description]
             do {
                 let result: Analysis
                 switch kind {
-                case .turning:
-                    result = .turning(try await client.inspectTurning(.init(values: args), in: document))
+                case .turning: result = .turning(try await client.inspectTurning(.init(values: args), in: document))
                 case .plate:
-                    args["linkMargins"] = linked
-                    args["inferCircles"] = inferCircles
+                    args["linkMargins"] = linked; args["inferCircles"] = inferCircles
                     result = .plate(try await client.verifiedPlate(.init(values: args), in: document))
                 }
                 try Task.checkCancellation()
                 guard key == request else { return }
-                inspected = result
-                completed = key
-            } catch {
-                if !Task.isCancelled, key == request { issue = error.localizedDescription }
-            }
+                inspected = result; completed = key
+            } catch { if !Task.isCancelled, key == request { issue = error.localizedDescription } }
         }
     }
 }
@@ -135,9 +126,7 @@ struct TurningPlot {
         let length = profile.points.map(\.x).max() ?? 0, radius = profile.points.map(\.y).max() ?? 0
         let k = length > 0 && radius > 0 ? max(0, min((size.width - 32) / length, (size.height - 32) / (radius * 2))) : 0
         let start = (size.width - length * k) / 2
-        scale = k
-        x0 = start
-        cy = size.height / 2
+        scale = k; x0 = start; cy = size.height / 2
         vertices = profile.points.map { CGPoint(x: start + $0.x * k, y: $0.y * k) }
     }
 
@@ -246,25 +235,16 @@ private struct TurningSection: View {
         }
     }
 
-    private func mm(_ x: Double) -> String {
-        x.formatted(.number.precision(.fractionLength(0...6)))
-    }
+    private func mm(_ x: Double) -> String { x.formatted(.number.precision(.fractionLength(0...6))) }
 
     private func diagram(_ focus: TurningProfile.Dimension, plot: TurningPlot) -> some View {
         Canvas { context, size in
             let width = size.width, height = size.height
             guard plot.scale > 0 else { return }
             let cy = plot.cy
-            func line(_ a: CGPoint, _ b: CGPoint) -> Path {
-                var p = Path()
-                p.move(to: a)
-                p.addLine(to: b)
-                return p
-            }
+            func line(_ a: CGPoint, _ b: CGPoint) -> Path { Path { $0.move(to: a); $0.addLine(to: b) } }
             var grid = Path()
-            for x in stride(from: 0.0, to: width, by: 20.0) {
-                grid.addPath(line(CGPoint(x: x, y: 0), CGPoint(x: x, y: height)))
-            }
+            for x in stride(from: 0.0, to: width, by: 20.0) { grid.addPath(line(CGPoint(x: x, y: 0), CGPoint(x: x, y: height))) }
             for y in stride(from: cy.truncatingRemainder(dividingBy: 20), to: height, by: 20.0) {
                 grid.addPath(line(CGPoint(x: 0, y: y), CGPoint(x: width, y: y)))
             }
@@ -274,12 +254,9 @@ private struct TurningSection: View {
             let selected = Set(focus.indices)
             for side in [-1.0, 1.0] {
                 let vertices = plot.vertices.map { CGPoint(x: $0.x, y: cy + $0.y * side) }
-                var section = Path()
-                section.addLines(vertices)
-                section.closeSubpath()
+                let section = Path { $0.addLines(vertices); $0.closeSubpath() }
                 context.fill(section, with: .color(Self.ice.opacity(0.15)))
-                var clipped = context
-                clipped.clip(to: section)
+                var clipped = context; clipped.clip(to: section)
                 var hatch = Path()
                 for x in stride(from: -height, to: width, by: 8.0) {
                     hatch.addPath(line(CGPoint(x: x, y: height), CGPoint(x: x + height, y: 0)))
@@ -288,9 +265,7 @@ private struct TurningSection: View {
                 context.stroke(section, with: .color(Self.ice), lineWidth: 1.55)
                 for i in selected {
                     let next = (i + 1) % vertices.count, p = vertices[i]
-                    if selected.contains(next) {
-                        context.stroke(line(p, vertices[next]), with: .color(Self.gold), lineWidth: 4)
-                    }
+                    if selected.contains(next) { context.stroke(line(p, vertices[next]), with: .color(Self.gold), lineWidth: 4) }
                     context.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(Self.gold))
                 }
             }
@@ -317,21 +292,15 @@ struct TurningSetupSheet: View {
     @State private var readings: [TurningSetup.Reading] = []
 
     init(profile: TurningProfile, volume: Double) {
-        self.profile = profile
-        self.volume = volume
-        let sample = TurningSetup.sample(profile)
-        _tooling = State(initialValue:sample)
-        _progress = State(initialValue:Double((try? TurningSetup.plan(profile,volume:volume,tooling:sample))?.operations.count ?? 0))
-        let key = profile.diameters.keys.sorted().first ?? ""
-        _dimension = State(initialValue:key)
-        _actual = State(initialValue:profile.diameters[key] ?? 0)
+        self.profile = profile; self.volume = volume
+        let sample = TurningSetup.sample(profile), key = profile.diameters.keys.sorted().first ?? ""
+        _tooling = State(initialValue: sample)
+        _progress = State(initialValue: Double((try? TurningSetup.plan(profile, volume: volume, tooling: sample))?.operations.count ?? 0))
+        _dimension = State(initialValue: key); _actual = State(initialValue: profile.diameters[key] ?? 0)
     }
 
     private func field(_ name: String, _ binding: Binding<Double>) -> some View {
-        LabeledContent(name) {
-            TextField(name,value:binding,format:.number.precision(.fractionLength(0...5)))
-                .labelsHidden().textFieldStyle(.roundedBorder).frame(width:85)
-        }
+        LabeledContent(name) { NumField(name, value: binding, decimals: 5, width: 85).labelsHidden() }
     }
 
     var body: some View {
@@ -410,27 +379,19 @@ struct TurningSetupSheet: View {
                                         return CGPoint(x:x+station*scale,y:cy+side*d*scale/2)
                                     }
                                     for side in [-1.0,1.0] {
-                                        let a = point(from,side), b = point(to,side), edge = outer ? cy+side*radius : cy
-                                        var waste = Path()
-                                        waste.addLines([a,b,CGPoint(x:b.x,y:edge),CGPoint(x:a.x,y:edge)])
-                                        waste.closeSubpath()
-                                        layer.fill(waste,with:.color(.black))
+                                        let a = point(from, side), b = point(to, side), edge = outer ? cy + side * radius : cy
+                                        layer.fill(Path { $0.addLines([a, b, CGPoint(x: b.x, y: edge), CGPoint(x: a.x, y: edge)]); $0.closeSubpath() }, with: .color(.black))
                                     }
                                 }
                             }
-                            for side in [-1.0,1.0] {
-                                let vertices = profile.points.map { CGPoint(x:x+$0.x*scale,y:cy+side*$0.y*scale) }
-                                var part = Path()
-                                part.addLines(vertices)
-                                part.closeSubpath()
+                            for side in [-1.0, 1.0] {
+                                let vertices = profile.points.map { CGPoint(x: x + $0.x * scale, y: cy + side * $0.y * scale) }
                                 // Overlay the finished section for comparison at every operation.
-                                context.stroke(part,with:.color(.primary),lineWidth:1)
-                                let selected = report.operations.indices.contains(Int(ceil(progress))-1)
-                                    ? report.operations[Int(ceil(progress))-1].id : 0
+                                context.stroke(Path { $0.addLines(vertices); $0.closeSubpath() }, with: .color(.primary), lineWidth: 1)
+                                let selected = report.operations.indices.contains(Int(ceil(progress)) - 1)
+                                    ? report.operations[Int(ceil(progress)) - 1].id : 0
                                 if selected > 0 && selected <= vertices.count {
-                                    var edge = Path()
-                                    edge.addLines([vertices[selected-1],vertices[selected%vertices.count]])
-                                    context.stroke(edge,with:.color(.orange),lineWidth:4)
+                                    context.stroke(Path { $0.addLines([vertices[selected - 1], vertices[selected % vertices.count]]) }, with: .color(.orange), lineWidth: 4)
                                 }
                             }
                         }.frame(height:148)

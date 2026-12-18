@@ -7,30 +7,17 @@ struct BlueprintDimensions {
     enum Axis: String {
         case x = "X", y = "Y", z = "Z"
 
-        fileprivate var index: Int {
-            switch self {
-            case .x: 0
-            case .y: 1
-            case .z: 2
-            }
-        }
-
-        fileprivate var direction: SIMD3<Float> {
-            var vector = SIMD3<Float>.zero; vector[index] = 1; return vector
-        }
+        fileprivate var index: Int { switch self { case .x: 0; case .y: 1; case .z: 2 } }
+        fileprivate var direction: SIMD3<Float> { var v = SIMD3<Float>.zero; v[index] = 1; return v }
     }
 
     struct Witness: Equatable {
-        let axis: Axis
-        let start: CGPoint, end: CGPoint
-        let startWitness: CGPoint, endWitness: CGPoint
-        let label: CGPoint
+        let axis: Axis, start: CGPoint, end: CGPoint, startWitness: CGPoint, endWitness: CGPoint, label: CGPoint
     }
 
     struct Layout: Equatable { let horizontal: Witness; let vertical: Witness }
 
-    let minimum: SIMD3<Double>
-    let maximum: SIMD3<Double>
+    let minimum: SIMD3<Double>, maximum: SIMD3<Double>
 
     init?(bounds: [SolidProperties]) {
         guard let first = bounds.first else { return nil }
@@ -152,11 +139,7 @@ struct BlueprintDimensionsOverlay: View {
 
     private func reporting(_ annotation: Annotation, _ content: some View) -> some View {
         content
-            .onGeometryChange(for: CGRect.self) {
-                $0.frame(in: .named("Solid viewport"))
-            } action: {
-                reportFrame(annotation, $0)
-            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { reportFrame(annotation, $0) }
             .onDisappear { reportFrame(annotation, nil) }
     }
 
@@ -166,8 +149,7 @@ struct BlueprintDimensionsOverlay: View {
             .fixedSize().padding(.horizontal, 3).padding(.vertical, 1)
             .background(style.paper.opacity(0.94), in: RoundedRectangle(cornerRadius: 3)))
             .rotationEffect(.degrees(annotation == .vertical ? -90 : 0))
-            .position(witness.label)
-            .accessibilityHidden(true)
+            .position(witness.label).accessibilityHidden(true)
     }
 
     private func value(for axis: BlueprintDimensions.Axis) -> String {
@@ -186,14 +168,11 @@ struct BlueprintDimensionsOverlay: View {
                     Text(axis.rawValue).foregroundStyle(style.linear)
                     Spacer(minLength: 0)
                     Text(value(for: axis)).foregroundStyle(style.ink).lineLimit(1).minimumScaleFactor(0.5)
-                }
-                .font(.system(.caption, design: .monospaced))
+                }.font(.system(.caption, design: .monospaced))
             }
         }
-        .padding(.horizontal, width < 80 ? 4 : 9).padding(.vertical, 6)
-        .frame(width: width, alignment: .leading)
-        .background(style.paper.opacity(0.96), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(style.linear.opacity(0.25), lineWidth: 1))
+        .padding(.horizontal, width < 80 ? 4 : 9).padding(.vertical, 6).frame(width: width, alignment: .leading)
+        .cardBox(radius: 6, fill: style.paper.opacity(0.96), stroke: style.linear.opacity(0.25))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Overall dimensions, \(scope)")).accessibilityValue(Text(summary))
     }
@@ -222,10 +201,7 @@ struct HoleCutPositions {
         case cut = "Cuts", omitted = "Omitted", missed = "Misses stock", coincident = "Coincides with seed"
     }
 
-    let count: Int
-    let omitted: Set<Int>
-    let missed: Set<Int>
-    let coincident: Set<Int>
+    let count: Int, omitted: Set<Int>, missed: Set<Int>, coincident: Set<Int>
 
     init(hole: HoleParameters, diagnostics: CutPatternDiagnostics?) {
         let positions = hole.pattern?.holePositions ?? []
@@ -244,10 +220,7 @@ struct HoleCutPositions {
 
     func outcome(at position: Int) -> Outcome? {
         guard (1...count).contains(position) else { return nil }
-        if omitted.contains(position) { return .omitted }
-        if missed.contains(position) { return .missed }
-        if coincident.contains(position) { return .coincident }
-        return .cut
+        return omitted.contains(position) ? .omitted : missed.contains(position) ? .missed : coincident.contains(position) ? .coincident : .cut
     }
 
     func centers(in guide: HolePlacementGuide) -> [Point2] {
@@ -257,18 +230,14 @@ struct HoleCutPositions {
 }
 
 struct BlueprintHoleAnnotation {
-    let hole: HoleParameters; let unit: LengthUnit; let diagnostics: CutPatternDiagnostics?
-    let lengthScale: Double; let angularSense: Double
-    let retainedCount: Int?
-    let verifiedPreset: HolePreset?
-    let includesExistingSeed: Bool
+    let hole: HoleParameters, unit: LengthUnit, diagnostics: CutPatternDiagnostics?
+    let lengthScale: Double, angularSense: Double, retainedCount: Int?, verifiedPreset: HolePreset?, includesExistingSeed: Bool
 
     init(hole: HoleParameters, unit: LengthUnit, diagnostics: CutPatternDiagnostics?, lengthScale: Double = 1, angularSense: Double = 1,
          retainedCount: Int? = nil, verifiedPreset: HolePreset? = nil, includesExistingSeed: Bool = false) {
-        self.hole = hole; self.unit = unit; self.diagnostics = diagnostics
-        self.lengthScale = lengthScale; self.angularSense = angularSense
-        self.retainedCount = retainedCount; self.verifiedPreset = verifiedPreset
-        self.includesExistingSeed = includesExistingSeed
+        self.hole = hole; self.unit = unit; self.diagnostics = diagnostics; self.lengthScale = lengthScale
+        self.angularSense = angularSense; self.retainedCount = retainedCount
+        self.verifiedPreset = verifiedPreset; self.includesExistingSeed = includesExistingSeed
     }
 
     var lines: [String] {

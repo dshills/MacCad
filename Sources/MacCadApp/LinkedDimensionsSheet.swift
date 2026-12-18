@@ -46,15 +46,21 @@ struct LinkedDimensionsSheet: View {
         value.map { $0.formatted(.number.precision(.fractionLength(0...6))) + unit } ?? "—"
     }
 
+    private func isLinked(_ p: DocumentParameter) -> Bool {
+        manifest.parameterIdentity(named: p.name).flatMap { manifest.dimensionLink(for: $0) } != nil
+    }
+    private func isFree(_ p: DocumentParameter) -> Bool {
+        !manifest.isParameterLocked(p.name) && (try? p.formula.references().isEmpty) == true
+    }
+
     private func choose(_ name: String) {
-        target = name
-        error = nil
+        target = name; error = nil
         let saved = link
         let matching = peers.filter { $0.sceneDocument.part.package.manifest.documentId == saved?.sourceDocumentID }
         handle = saved == nil ? (peers.first?.automationID ?? "") : matching.count == 1 ? matching[0].automationID : ""
         driver = saved.flatMap { reference?.parameterName(for: $0.sourceParameterID) } ?? ""
-        factor = (saved?.factor ?? 1).formatted(.number.grouping(.never).precision(.significantDigits(1...15)))
-        offset = (saved?.offset ?? 0).formatted(.number.grouping(.never).precision(.significantDigits(1...15)))
+        let fmt = FloatingPointFormatStyle<Double>.number.grouping(.never).precision(.significantDigits(1...15))
+        factor = (saved?.factor ?? 1).formatted(fmt); offset = (saved?.offset ?? 0).formatted(fmt)
     }
 
     var body: some View {
@@ -72,10 +78,7 @@ struct LinkedDimensionsSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
                     ForEach([true, false], id: \.self) { linked in
-                        let rows = (manifest.parameters ?? []).filter { p in
-                            let connected = manifest.parameterIdentity(named: p.name).flatMap { manifest.dimensionLink(for: $0) } != nil
-                            return connected == linked && (linked || (!manifest.isParameterLocked(p.name) && (try? p.formula.references().isEmpty) == true))
-                        }
+                        let rows = (manifest.parameters ?? []).filter { isLinked($0) == linked && (linked || isFree($0)) }
                         if !rows.isEmpty {
                             Text(linked ? "Linked" : "Available dimensions").font(.callout.weight(.medium))
                                 .foregroundStyle(.secondary).padding(.leading, 8).padding(.top, 10)
@@ -120,8 +123,7 @@ struct LinkedDimensionsSheet: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
             usage = (try? manifest.parameterUsage()) ?? [:]
-            if let name = manifest.parameters?.first(where: { p in manifest.parameterIdentity(named: p.name).flatMap { manifest.dimensionLink(for: $0) } != nil })?.name { choose(name) }
-            else if let p = manifest.parameters?.first(where: { !manifest.isParameterLocked($0.name) && (try? $0.formula.references().isEmpty) == true }) { choose(p.name) }
+            if let p = manifest.parameters?.first(where: isLinked) ?? manifest.parameters?.first(where: isFree) { choose(p.name) }
         }
     }
 

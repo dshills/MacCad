@@ -8,16 +8,10 @@ final class WorkspaceSettingsController: NSWindowController {
     init(modelWindow: @escaping () -> NSWindow?) {
         options = WorkspaceWindowOptions(modelWindow: modelWindow)
         let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "Settings"
-        window.tabbingMode = .disallowed
-        window.isReleasedWhenClosed = false
+        window.title = "Settings"; window.tabbingMode = .disallowed; window.isReleasedWhenClosed = false
         super.init(window: window)
-        let content = NSHostingController(rootView: WorkspaceSettingsView(options: options) { [weak window] in
-            window?.performClose(nil)
-        })
-        window.contentViewController = content
-        window.setContentSize(content.view.fittingSize)
-        window.center()
+        let content = NSHostingController(rootView: WorkspaceSettingsView(options: options) { [weak window] in window?.performClose(nil) })
+        window.contentViewController = content; window.setContentSize(content.view.fittingSize); window.center()
     }
 
     required init?(coder: NSCoder) { nil }
@@ -31,28 +25,17 @@ final class WorkspaceWindowOptions: ObservableObject {
     private let mergeItem = NSMenuItem(title: "Merge All Windows", action: #selector(NSWindow.mergeAllWindows(_:)),
                                        keyEquivalent: "")
 
-    init(modelWindow: @escaping () -> NSWindow?) {
-        self.modelWindow = modelWindow
-        refresh()
-    }
+    init(modelWindow: @escaping () -> NSWindow?) { self.modelWindow = modelWindow; refresh() }
 
     // Ask the model window to validate the same action used by the Window menu.
     // The key window here is usually Settings, which cannot itself become a tab.
     private var mergeTarget: NSWindow? {
-        guard let window = modelWindow(), window.attachedSheet == nil,
-              window.validateUserInterfaceItem(mergeItem) else { return nil }
+        guard let window = modelWindow(), window.attachedSheet == nil, window.validateUserInterfaceItem(mergeItem) else { return nil }
         return window
     }
 
-    func refresh() {
-        systemPreference = NSWindow.userTabbingPreference
-        canMerge = mergeTarget != nil
-    }
-
-    func merge() {
-        mergeTarget?.mergeAllWindows(nil)
-        refresh()
-    }
+    func refresh() { systemPreference = NSWindow.userTabbingPreference; canMerge = mergeTarget != nil }
+    func merge() { mergeTarget?.mergeAllWindows(nil); refresh() }
 }
 
 private struct WorkspaceSettingsView: View {
@@ -73,18 +56,12 @@ private struct WorkspaceSettingsView: View {
                 HStack(alignment: .top, spacing: 24) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("When creating or opening a model").font(.headline)
-                        Picker("When creating or opening a model", selection: $openingMode) {
-                            ForEach(DocumentOpeningMode.allCases) { mode in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(mode.title)
-                                    Text(mode.explanation(for: options.systemPreference))
-                                        .font(.callout).foregroundStyle(style.secondary)
-                                }
-                                .padding(.vertical, 2)
-                                .tag(mode)
-                            }
-                        }
-                        .pickerStyle(.radioGroup).labelsHidden()
+                        CasePicker("When creating or opening a model", selection: $openingMode) { mode in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(mode.title)
+                                Text(mode.explanation(for: options.systemPreference)).font(.callout).foregroundStyle(style.secondary)
+                            }.padding(.vertical, 2)
+                        }.pickerStyle(.radioGroup).labelsHidden()
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Divider()
@@ -116,13 +93,9 @@ private struct WorkspaceSettingsView: View {
                             .fontWeight(option == theme ? .semibold : .regular)
                             .padding(.horizontal, 12).padding(.vertical, 6)
                             .foregroundStyle(option == theme ? style.linear : style.ink)
-                            .background(option == theme ? style.linear.opacity(0.12) : style.ledger,
-                                        in: RoundedRectangle(cornerRadius: 7))
-                            .overlay(RoundedRectangle(cornerRadius: 7)
-                                .strokeBorder(option == theme ? style.linear : style.secondary.opacity(0.35)))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(option == theme ? .isSelected : [])
+                            .cardBox(radius: 7, fill: option == theme ? style.linear.opacity(0.12) : style.ledger,
+                                     stroke: option == theme ? style.linear : style.secondary.opacity(0.35))
+                    }.buttonStyle(.plain).accessibilityAddTraits(option == theme ? .isSelected : [])
                 }
             }
             Grid(horizontalSpacing: 12, verticalSpacing: 14) {
@@ -138,33 +111,18 @@ private struct WorkspaceSettingsView: View {
                 .font(.callout).foregroundStyle(style.secondary)
             Divider()
             HStack {
-                Button("Restore Defaults") {
-                    openingMode = .system
-                    select(.system)
-                }
-                .disabled(theme == .system && openingMode == .system)
+                Button("Restore Defaults") { openingMode = .system; select(.system) }
+                    .disabled(theme == .system && openingMode == .system)
                 Spacer()
                 Button("Done", action: close).keyboardShortcut(.defaultAction)
             }
         }
-        .frame(width: 718)
-        .padding(22)
-        .foregroundStyle(style.ink)
-        .background(style.window)
-        .tint(style.linear)
+        .frame(width: 718).padding(22).foregroundStyle(style.ink).background(style.window).tint(style.linear)
     }
 
-    private func select(_ choice: WorkspaceTheme) {
-        theme = choice
-        choice.applyAppearance()
-    }
-
+    private func select(_ choice: WorkspaceTheme) { theme = choice; choice.applyAppearance() }
     private func symbol(_ choice: WorkspaceTheme) -> String {
-        switch choice {
-        case .light: "sun.max"
-        case .dark: "moon"
-        default: "circle.lefthalf.filled"
-        }
+        switch choice { case .light: "sun.max"; case .dark: "moon"; default: "circle.lefthalf.filled" }
     }
 }
 

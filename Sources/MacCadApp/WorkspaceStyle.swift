@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// An application preference. Model colors, drawing sheets and Studio materials
 /// belong to the document and deliberately don't use these palettes.
@@ -145,5 +146,309 @@ struct WorkspaceStyle: Equatable, Sendable {
                             linear: 0xFFED00, count: 0x5FFFFF, valid: 0x73FF98, invalid: 0xFF9CB0)
             }
         }
+    }
+}
+
+@MainActor enum MacCadSavePanel {
+    private static func make(name: String, types: [UTType], title: String?, prompt: String? = nil,
+                             message: String? = nil, allowsOther: Bool? = nil, accessory: NSView? = nil) -> NSSavePanel {
+        let panel = NSSavePanel()
+        if let title { panel.title = title }
+        if let prompt { panel.prompt = prompt }
+        if let message { panel.message = message }
+        panel.allowedContentTypes = types
+        if let allowsOther { panel.allowsOtherFileTypes = allowsOther }
+        if let accessory { panel.accessoryView = accessory }
+        panel.nameFieldStringValue = name.replacingOccurrences(of: "/", with: "-")
+        return panel
+    }
+
+    static func choose(name: String, types: [UTType], title: String? = nil, allowsOther: Bool? = nil) -> URL? {
+        let panel = make(name: name, types: types, title: title, allowsOther: allowsOther)
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    static func choose(name: String, extension ext: String, conformingTo base: UTType = .data,
+                       title: String? = nil, allowsOther: Bool? = nil) -> URL? {
+        let type = UTType(filenameExtension: ext, conformingTo: base) ?? base
+        return choose(name: name, types: [type], title: title, allowsOther: allowsOther)
+    }
+
+    static func beginSheet(for window: NSWindow, name: String, types: [UTType], title: String? = nil,
+                           prompt: String? = nil, message: String? = nil, allowsOther: Bool? = nil,
+                           accessory: NSView? = nil, completion: @escaping (URL) -> Void) {
+        let panel = make(name: name, types: types, title: title, prompt: prompt, message: message,
+                         allowsOther: allowsOther, accessory: accessory)
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK, let url = panel.url else { return }
+            completion(url)
+        }
+    }
+
+    static func save(name: String, types: [UTType], title: String? = nil, write: (URL) throws -> Void) -> Result<URL, Error>? {
+        guard let url = choose(name: name, types: types, title: title) else { return nil }
+        return Result { try write(url); return url }
+    }
+}
+
+@MainActor enum MacCadOpenPanel {
+    private static func make(types: [UTType], title: String? = nil, prompt: String? = nil,
+                             message: String? = nil, directories: Bool = false, multiple: Bool = false) -> NSOpenPanel {
+        let panel = NSOpenPanel()
+        if let title { panel.title = title }
+        if let prompt { panel.prompt = prompt }
+        if let message { panel.message = message }
+        panel.allowedContentTypes = types
+        panel.canChooseFiles = !directories
+        panel.canChooseDirectories = directories
+        panel.allowsMultipleSelection = multiple
+        return panel
+    }
+
+    static func choose(types: [UTType], title: String? = nil, prompt: String? = nil,
+                       message: String? = nil, directories: Bool = false) -> URL? {
+        let panel = make(types: types, title: title, prompt: prompt, message: message, directories: directories)
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    static func beginSheet(for window: NSWindow, types: [UTType], title: String? = nil,
+                           prompt: String? = nil, message: String? = nil,
+                           completion: @escaping (URL) -> Void) {
+        let panel = make(types: types, title: title, prompt: prompt, message: message)
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK, let url = panel.url else { return }
+            completion(url)
+        }
+    }
+}
+
+struct ValidationBanner: View {
+    let message: String?
+    var body: some View {
+        if let message, !message.isEmpty {
+            Label(message, systemImage: "exclamationmark.triangle")
+                .font(.caption).foregroundStyle(.red)
+        }
+    }
+}
+
+struct ModalActionFooter: View {
+    let cancelTitle: String
+    let confirmTitle: String
+    let confirmDisabled: Bool
+    let prominent: Bool
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    init(cancelTitle: String = "Cancel", confirmTitle: String = "Apply",
+         confirmDisabled: Bool = false, prominent: Bool = true,
+         onCancel: @escaping () -> Void, onConfirm: @escaping () -> Void) {
+        self.cancelTitle = cancelTitle
+        self.confirmTitle = confirmTitle
+        self.confirmDisabled = confirmDisabled
+        self.prominent = prominent
+        self.onCancel = onCancel
+        self.onConfirm = onConfirm
+    }
+
+    var body: some View {
+        HStack {
+            Spacer()
+            Button(cancelTitle, action: onCancel).keyboardShortcut(.cancelAction)
+            if prominent {
+                Button(confirmTitle, action: onConfirm)
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(confirmDisabled)
+            } else {
+                Button(confirmTitle, action: onConfirm)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(confirmDisabled)
+            }
+        }
+    }
+}
+
+extension Binding where Value == Bool {
+    static func isPresent<T>(_ optional: Binding<T?>) -> Binding<Bool> {
+        Binding(get: { optional.wrappedValue != nil }, set: { if !$0 { optional.wrappedValue = nil } })
+    }
+
+    static func toggle<T>(_ optional: Binding<T?>, default value: @escaping @autoclosure () -> T) -> Binding<Bool> {
+        Binding(get: { optional.wrappedValue != nil }, set: { optional.wrappedValue = $0 ? value() : nil })
+    }
+
+    static func contains<T: Hashable>(_ element: T, in set: Binding<Set<T>>) -> Binding<Bool> {
+        Binding(get: { set.wrappedValue.contains(element) }, set: {
+            if $0 { set.wrappedValue.insert(element) } else { set.wrappedValue.remove(element) }
+        })
+    }
+}
+
+extension Binding {
+    static func optional(_ source: Binding<Value?>, default fallback: @escaping @autoclosure () -> Value) -> Binding<Value> {
+        Binding(get: { source.wrappedValue ?? fallback() }, set: { source.wrappedValue = $0 })
+    }
+
+    static func map<Source>(_ source: Binding<Source>, get: @escaping (Source) -> Value,
+                            set: @escaping (inout Source, Value) -> Void) -> Binding<Value> {
+        Binding(get: { get(source.wrappedValue) }, set: { set(&source.wrappedValue, $0) })
+    }
+}
+
+extension Binding where Value == Double {
+    static func scaled(_ source: Binding<Double>, by factor: Double) -> Binding<Double> {
+        Binding(get: { source.wrappedValue / factor }, set: { source.wrappedValue = $0 * factor })
+    }
+}
+
+struct CasePicker<Selection: CaseIterable & Hashable, Label: View>: View {
+    let title: String
+    @Binding var selection: Selection
+    let itemLabel: (Selection) -> Label
+
+    init(_ title: String, selection: Binding<Selection>, @ViewBuilder label: @escaping (Selection) -> Label) {
+        self.title = title; _selection = selection; self.itemLabel = label
+    }
+
+    var body: some View {
+        Picker(title, selection: $selection) {
+            ForEach(Array(Selection.allCases), id: \.self) { item in itemLabel(item).tag(item) }
+        }
+    }
+}
+
+extension CasePicker where Label == Text {
+    init(_ title: String, selection: Binding<Selection>, label: @escaping (Selection) -> String) {
+        self.init(title, selection: selection) { Text(label($0)) }
+    }
+}
+
+struct NumField: View {
+    let title: String
+    @Binding var value: Double
+    let decimals: Int
+    let width: CGFloat?
+
+    init(_ title: String = "", value: Binding<Double>, decimals: Int = 2, width: CGFloat? = nil) {
+        self.title = title; _value = value; self.decimals = decimals; self.width = width
+    }
+
+    var body: some View {
+        TextField(title, value: $value, format: .number.precision(.fractionLength(0...decimals)))
+            .textFieldStyle(.roundedBorder)
+            .frame(width: width)
+    }
+}
+
+struct EditorStatusFooter: View {
+    let busy: Bool
+    let status: String
+    let confirmTitle: String
+    let confirmDisabled: Bool
+    let previewTitle: String?
+    let previewDisabled: Bool
+    let onCancel: () -> Void
+    let onPreview: (() -> Void)?
+    let onConfirm: () -> Void
+
+    init(busy: Bool, status: String = "", confirmTitle: String = "Apply", confirmDisabled: Bool = false,
+         previewTitle: String? = "Preview", previewDisabled: Bool = false,
+         onCancel: @escaping () -> Void, onPreview: (() -> Void)? = nil, onConfirm: @escaping () -> Void) {
+        self.busy = busy; self.status = status; self.confirmTitle = confirmTitle
+        self.confirmDisabled = confirmDisabled; self.previewTitle = previewTitle
+        self.previewDisabled = previewDisabled; self.onCancel = onCancel
+        self.onPreview = onPreview; self.onConfirm = onConfirm
+    }
+
+    var body: some View {
+        HStack {
+            if busy { ProgressView().controlSize(.small) }
+            if !status.isEmpty { Text(status).font(.callout).lineLimit(3).foregroundStyle(.secondary) }
+            Spacer()
+            Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction)
+            if let previewTitle, let onPreview {
+                Button(previewTitle, action: onPreview).disabled(busy || previewDisabled)
+            }
+            Button(confirmTitle, action: onConfirm).keyboardShortcut(.defaultAction).disabled(busy || confirmDisabled)
+        }
+    }
+}
+
+struct LabeledNumRow: View {
+    let label: String
+    @Binding var value: Double
+    let unit: String?
+    let decimals: Int
+    let width: CGFloat?
+
+    init(_ label: String, value: Binding<Double>, unit: String? = nil, decimals: Int = 2, width: CGFloat? = 76) {
+        self.label = label; _value = value; self.unit = unit; self.decimals = decimals; self.width = width
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            NumField(value: $value, decimals: decimals, width: width)
+            if let unit { Text(unit).font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+}
+
+struct OrbitProjection {
+    var yaw: Double
+    var pitch: Double
+    var center: SIMD3<Double>
+    var scale: Double
+
+    func rotate(_ point: SIMD3<Double>) -> SIMD3<Double> {
+        let p = point - center
+        let cy = cos(yaw), sy = sin(yaw), cp = cos(pitch), sp = sin(pitch)
+        let x1 = p.x * cy - p.z * sy
+        let z1 = p.x * sy + p.z * cy
+        return SIMD3(x1, p.y * cp - z1 * sp, p.y * sp + z1 * cp)
+    }
+
+    func project(_ point: SIMD3<Double>, in size: CGSize) -> CGPoint {
+        let r = rotate(point)
+        return CGPoint(x: size.width * 0.5 + r.x * scale, y: size.height * 0.5 - r.y * scale)
+    }
+}
+
+extension View {
+    func drawingWindowBackground(_ style: WorkspaceStyle) -> some View {
+        self.background(style.window).tint(style.controlTint)
+    }
+
+    func cardBox<F: ShapeStyle, S: ShapeStyle>(radius: CGFloat = 8, fill: F, stroke: S, lineWidth: CGFloat = 1) -> some View {
+        background(RoundedRectangle(cornerRadius: radius).fill(fill))
+            .overlay(RoundedRectangle(cornerRadius: radius).stroke(stroke, lineWidth: lineWidth))
+    }
+
+    @MainActor func renderPNG(width: CGFloat, height: CGFloat, scale: CGFloat = 2, error: String) throws -> Data {
+        let renderer = ImageRenderer(content: self.frame(width: width, height: height))
+        renderer.scale = scale
+        guard let cg = renderer.cgImage,
+              let data = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else {
+            throw MCPFailure(error)
+        }
+        return data
+    }
+}
+
+@MainActor extension NSWindow {
+    func presentModalPanel<Content: View>(title: String, size: NSSize, minSize: NSSize? = nil,
+                                          @ViewBuilder content: @escaping (@escaping () -> Void) -> Content) {
+        guard attachedSheet == nil else { return }
+        let panel = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        panel.title = title
+        panel.contentView = NSHostingView(rootView: content { [weak panel] in
+            guard let panel else { return }
+            panel.sheetParent?.endSheet(panel)
+        })
+        panel.setContentSize(size)
+        if let minSize { panel.contentMinSize = minSize }
+        beginSheet(panel) { _ in panel.contentView = nil }
     }
 }

@@ -16,13 +16,12 @@ public struct FittedPartPlacement: Codable, Equatable, Sendable {
         AssemblyRigidPose(rotation: simd_quatd(vector: quaternion), translation: translation)
     }
 
+    private static let allowedKeys: Set<String> = ["quaternion", "translation"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["quaternion", "translation"])
-        let rotation: [Double] = try object.get("quaternion")
-        let offset: [Double] = try object.get("translation")
-        guard rotation.count == 4, offset.count == 3 else { throw Self.invalid }
-        quaternion = SIMD4(rotation[0], rotation[1], rotation[2], rotation[3])
-        translation = SIMD3(offset[0], offset[1], offset[2])
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        let r: [Double] = try o.get("quaternion"), t: [Double] = try o.get("translation")
+        guard r.count == 4, t.count == 3 else { throw Self.invalid }
+        quaternion = SIMD4(r[0], r[1], r[2], r[3]); translation = SIMD3(t[0], t[1], t[2])
         try validate()
     }
 

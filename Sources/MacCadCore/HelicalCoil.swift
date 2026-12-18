@@ -3,27 +3,19 @@ import Foundation
 /// Wire, tube or rectangular stock following a helix about +Z. The first
 /// section is centered at z = 0. Both ends are normal to the centerline.
 public struct HelicalCoilParameters: Codable, Equatable, Sendable {
-    public static let meanDiameterRange = 2.0...500.0
-    public static let wireDiameterRange = 0.2...50.0
-    public static let pitchRange = 0.25...500.0
-    public static let turnsRange = 0.25...40.0
-    public static let maximumRise = 10_000.0
-    public static let phaseRange = (-2 * Double.pi)...(2 * Double.pi)
+    public static let meanDiameterRange = 2.0...500.0, wireDiameterRange = 0.2...50.0
+    public static let pitchRange = 0.25...500.0, turnsRange = 0.25...40.0
+    public static let maximumRise = 10_000.0, phaseRange = (-2 * Double.pi)...(2 * Double.pi)
 
     public let meanDiameter: Double
     /// With an explicit end, the mean diameter varies linearly with turn count.
-    /// Equal diameters keep the second control available for later edits.
     public let endMeanDiameter: Double?
     /// Outside diameter for round sections, radial width for a strip.
-    public let wireDiameter: Double
-    public let pitch: Double
+    public let wireDiameter, pitch: Double
     /// Final axial advance per turn. Pitch varies linearly with turn count.
-    public let endPitch: Double?
-    public let turns: Double
-    public let hand: LeadScrewHand
+    public let endPitch: Double?; public let turns: Double; public let hand: LeadScrewHand
     /// Start azimuth in radians measured counterclockwise from +X.
-    public let phase: Double
-    public let wallThickness: Double?
+    public let phase: Double; public let wallThickness: Double?
     /// A solid rectangle in the normal plane, with its width along the radius.
     public let stripThickness: Double?
 
@@ -164,12 +156,15 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
         return hypot(2 * radius * sin(high / 2), k * high) >= wireDiameter + 0.001
     }
 
+    private static let allowedKeys: Set<String> = [
+        "meanDiameter", "wireDiameter", "pitch", "turns", "hand",
+        "phase", "wallThickness", "endMeanDiameter", "endPitch", "stripThickness"
+    ]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["meanDiameter", "wireDiameter", "pitch", "turns", "hand",
-                                                           "phase", "wallThickness", "endMeanDiameter", "endPitch", "stripThickness"])
-        try self.init(meanDiameter: object.get("meanDiameter"), wireDiameter: object.get("wireDiameter"),
-                      pitch: object.get("pitch"), turns: object.get("turns"), hand: object.get("hand"), phase: object.get("phase"),
-                      wallThickness: object.getPresent("wallThickness"), endMeanDiameter: object.getPresent("endMeanDiameter"),
-                      endPitch: object.getPresent("endPitch"), stripThickness: object.getPresent("stripThickness"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(meanDiameter: o.get("meanDiameter"), wireDiameter: o.get("wireDiameter"),
+                      pitch: o.get("pitch"), turns: o.get("turns"), hand: o.get("hand"), phase: o.get("phase"),
+                      wallThickness: o.getPresent("wallThickness"), endMeanDiameter: o.getPresent("endMeanDiameter"),
+                      endPitch: o.getPresent("endPitch"), stripThickness: o.getPresent("stripThickness"))
     }
 }

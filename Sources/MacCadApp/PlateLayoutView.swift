@@ -151,47 +151,30 @@ struct PlateLayoutView: View {
         return Canvas { context, size in
             guard plot.scale > 0 else { return }
             let stock = plot.stock
-            var grid = Path()
-            for x in stride(from: 0.0, to: size.width, by: 20.0) {
-                grid.move(to: CGPoint(x: x, y: 0))
-                grid.addLine(to: CGPoint(x: x, y: size.height))
-            }
-            for y in stride(from: 0.0, to: size.height, by: 20.0) {
-                grid.move(to: CGPoint(x: 0, y: y))
-                grid.addLine(to: CGPoint(x: size.width, y: y))
-            }
-            context.stroke(grid, with: .color(.white.opacity(0.06)), lineWidth: 0.7)
+            context.drawGrid(in: size, step: 20, color: .white.opacity(0.06))
             context.fill(Path(stock), with: .color(Self.ice.opacity(0.13)))
             context.stroke(Path(stock), with: .color(Self.steel), lineWidth: 1.4)
-            func circle(_ p: CGPoint, _ r: CGFloat) -> Path {
-                Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
-            }
-            var axes = Path()
-            axes.move(to: CGPoint(x: stock.minX - 8, y: stock.midY))
-            axes.addLine(to: CGPoint(x: stock.maxX + 8, y: stock.midY))
-            axes.move(to: CGPoint(x: stock.midX, y: stock.minY - 8))
-            axes.addLine(to: CGPoint(x: stock.midX, y: stock.maxY + 8))
-            context.stroke(axes, with: .color(Self.ice.opacity(0.44)), style: .init(lineWidth: 0.9, dash: [12, 4, 3, 4]))
+            context.strokeLine(.init(x: stock.minX - 8, y: stock.midY), .init(x: stock.maxX + 8, y: stock.midY),
+                               color: Self.ice.opacity(0.44), width: 0.9, dash: [12, 4, 3, 4])
+            context.strokeLine(.init(x: stock.midX, y: stock.minY - 8), .init(x: stock.midX, y: stock.maxY + 8),
+                               color: Self.ice.opacity(0.44), width: 0.9, dash: [12, 4, 3, 4])
             if let focus, let id = plate.holeGroups[focus].cuts.first?.ring {
                 let pitch = plate.rings[id - 1].diameter * plot.scale / 2
-                context.stroke(circle(CGPoint(x: stock.midX, y: stock.midY), pitch), with: .color(Self.gold),
-                               style: .init(lineWidth: 1.1, dash: [6, 4]))
+                context.stroke(.circle(center: .init(x: stock.midX, y: stock.midY), radius: pitch),
+                               with: .color(Self.gold), style: .init(lineWidth: 1.1, dash: [6, 4]))
             }
             for (i, group) in plate.holeGroups.enumerated() {
-                let lit = focus == i
-                let color = lit ? Self.gold : group.drill.top ? Self.steel : Self.ice
+                let lit = focus == i, color = lit ? Self.gold : group.drill.top ? Self.steel : Self.ice
                 let outline = StrokeStyle(lineWidth: lit ? 2.1 : 1.2, dash: group.drill.top ? [] : [4, 3])
                 for cut in group.cuts {
                     let p = plot.point(cut.center)
-                    let outer = circle(p, max(1, cut.radius * plot.scale))
+                    let outer = Path.circle(center: p, radius: max(1, cut.radius * plot.scale))
+                    let inner = Path.circle(center: p, radius: max(1, group.drill.diameter * plot.scale / 2))
                     context.fill(outer, with: .color(color.opacity(lit ? 0.42 : 0.17)))
-                    let inner = circle(p, max(1, group.drill.diameter * plot.scale / 2))
                     context.fill(inner, with: .color(.black.opacity(0.65)))
-                    if group.drill.recess != nil {
-                        context.stroke(inner, with: .color(color.opacity(0.8)), lineWidth: 0.9)
-                    }
+                    if group.drill.recess != nil { context.stroke(inner, with: .color(color.opacity(0.8)), lineWidth: 0.9) }
                     context.stroke(outer, with: .color(color), style: outline)
-                    if lit { context.fill(circle(p, 1.7), with: .color(Self.gold)) }
+                    if lit { context.fill(.circle(center: p, radius: 1.7), with: .color(Self.gold)) }
                 }
             }
         }

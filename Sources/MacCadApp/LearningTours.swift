@@ -7,25 +7,13 @@ final class LearningTours: ObservableObject {
     private let defaults: UserDefaults
 
     struct Session {
-        let tour: LearningTour
-        let steps: [LearningTourStep]
-        var index: Int
-        var paused = false
-        var hidden = false
-        var returnIndex: Int?
-        var step: LearningTourStep { steps[index] }
-        var isLast: Bool { index == steps.count - 1 }
+        let tour: LearningTour; let steps: [LearningTourStep]; var index: Int
+        var paused = false, hidden = false; var returnIndex: Int?
+        var step: LearningTourStep { steps[index] }; var isLast: Bool { index == steps.count - 1 }
     }
 
-    enum Content {
-        case tour(Session)
-        case exercise(id: Int, title: String, instruction: String)
-    }
-
-    private struct Entry {
-        weak var document: SceneDocument?
-        let content: Content
-    }
+    enum Content { case tour(Session), exercise(id: Int, title: String, instruction: String) }
+    private struct Entry { weak var document: SceneDocument?; let content: Content }
 
     @Published private var entries: [ObjectIdentifier: Entry] = [:]
 
@@ -50,13 +38,10 @@ final class LearningTours: ObservableObject {
         return true
     }
 
-    func canResume(_ tour: LearningTour, in document: SceneDocument) -> Bool {
-        sessionTour(in: document) == tour
-    }
+    func canResume(_ tour: LearningTour, in document: SceneDocument) -> Bool { sessionTour(in: document) == tour }
 
     func sessionTour(in document: SceneDocument) -> LearningTour? {
-        guard case .tour(let session) = content(in: document) else { return nil }
-        return session.tour
+        if case .tour(let session) = content(in: document) { session.tour } else { nil }
     }
 
     func target(in document: SceneDocument) -> String? {
@@ -70,8 +55,7 @@ final class LearningTours: ObservableObject {
     }
 
     func start(_ tour: LearningTour, in document: SceneDocument, resume: Bool = false) {
-        let index = resume ? savedStep(for: tour) ?? 0 : 0
-        save(Session(tour: tour, steps: tour.steps, index: index), in: document)
+        save(Session(tour: tour, steps: tour.steps, index: resume ? savedStep(for: tour) ?? 0 : 0), in: document)
     }
 
     func exercise(_ example: LearningExample, in document: SceneDocument) {
@@ -88,8 +72,7 @@ final class LearningTours: ObservableObject {
         switch content(in: document) {
         case .tour(var session):
             guard !session.hidden else { return false }
-            session.paused = true
-            session.hidden = true
+            session.paused = true; session.hidden = true
             save(session, in: document)
         case .exercise: remove(in: document)
         case nil: return false
@@ -167,15 +150,10 @@ final class LearningTours: ObservableObject {
                 "title": step.title, "instruction": step.instruction, "target": step.target
             ]
             if !session.paused { result["actionTitle"] = step.offer(in: document)?.title }
-            result["prompt"] = step.prompt
-            result["returnStep"] = session.returnIndex.map { $0 + 1 }
-            let guidance = LearningGuidance.evaluate(session.tour, step: session.index, in: document)
-            result["complete"] = guidance.complete
-            result["hint"] = guidance.hint
-            result["exploring"] = guidance.exploring
-            result["articleID"] = guidance.articleID
-            result["suggestedStep"] = guidance.suggestedStep.map { $0 + 1 }
-            result["suggestedIndex"] = guidance.suggestedStep
+            result["prompt"] = step.prompt; result["returnStep"] = session.returnIndex.map { $0 + 1 }
+            let g = LearningGuidance.evaluate(session.tour, step: session.index, in: document)
+            result["complete"] = g.complete; result["hint"] = g.hint; result["exploring"] = g.exploring
+            result["articleID"] = g.articleID; result["suggestedStep"] = g.suggestedStep.map { $0 + 1 }; result["suggestedIndex"] = g.suggestedStep
             return result
         }
     }

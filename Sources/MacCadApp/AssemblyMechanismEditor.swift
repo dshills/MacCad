@@ -240,48 +240,40 @@ struct AssemblyMechanismEditor: View {
     @ViewBuilder private func constraints(_ solution:Model.Solution?) -> some View {
         if draft.groups.isEmpty { Text("Create a rigid group first.").foregroundStyle(.secondary) }
         HStack {
-            Picker("New constraint",selection:$next) {
-                ForEach(Model.Kind.allCases,id:\.self) { k in Text(k.rawValue.capitalized).tag(k) }
-            }.labelsHidden()
+            CasePicker("New constraint", selection: $next) { $0.rawValue.capitalized }.labelsHidden()
             Button("Add") { add() }.disabled(draft.groups.isEmpty || draft.constraints.count >= 128)
         }
         if draft.constraints.indices.contains(row) {
             let i = row, c = draft.constraints[i]
-            VStack(alignment:.leading,spacing:7) {
+            VStack(alignment: .leading, spacing: 7) {
                 HStack {
-                    Text("#\(i+1)  \(c.kind.rawValue.capitalized)").font(.headline)
+                    Text("#\(i + 1)  \(c.kind.rawValue.capitalized)").font(.headline)
                     Spacer()
-                    Button(role:.destructive) {
-                        draft.constraints.remove(at:i); row = max(0,i-1)
-                    } label:{ Image(systemName:"trash") }
+                    Button(role: .destructive) { draft.constraints.remove(at: i); row = max(0, i - 1) } label: { Image(systemName: "trash") }
                 }
                 if c.kind.usesValue {
                     LabeledContent("Value · mm") {
-                        TextField("mm",value:Binding(get:{ c.value ?? 0 },set:{ v in
-                            if draft.constraints.indices.contains(i) { draft.constraints[i].value = v }
-                        }),format:.number)
+                        TextField("mm", value: .map($draft.constraints, get: { $0.indices.contains(i) ? $0[i].value ?? 0 : 0 },
+                                                    set: { if $0.indices.contains(i) { $0[i].value = $1 } }), format: .number)
                     }
                 }
-                endpoint(i,c.a,true,c.kind.usesAxis)
-                endpoint(i,c.b,false,c.kind.usesAxis && ![.slider,.offset].contains(c.kind))
+                endpoint(i, c.a, true, c.kind.usesAxis)
+                endpoint(i, c.b, false, c.kind.usesAxis && ![.slider, .offset].contains(c.kind))
                 Text("Points are authored world XYZ in mm. Axes are directions.").font(.caption)
-            }.padding(10).background(.quaternary,in:RoundedRectangle(cornerRadius:10))
+            }.padding(10).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
         }
-        ForEach(draft.constraints.indices,id:\.self) { i in
+        ForEach(draft.constraints.indices, id: \.self) { i in
             let c = draft.constraints[i]
             Button {
                 row = i
-                if let id = c.b.body ?? c.a.body, let n = draft.groups.firstIndex(where:{$0.bodies.contains(id)}) { group = n }
-            } label:{
+                if let id = c.b.body ?? c.a.body, let n = draft.groups.firstIndex(where: { $0.bodies.contains(id) }) { group = n }
+            } label: {
                 HStack {
-                    Text("#\(i+1)  \(c.kind.rawValue.capitalized)")
+                    Text("#\(i + 1)  \(c.kind.rawValue.capitalized)")
                     Spacer()
-                    if solution?.redundant.contains(i+1) == true {
-                        Text("Redundant").foregroundStyle(.orange)
-                    } else {
-                        Text("\(index(c.a.body)) → \(index(c.b.body))").foregroundStyle(.secondary)
-                    }
-                }.padding(6).background(row == i ? Color.accentColor.opacity(0.2):Color.clear,in:RoundedRectangle(cornerRadius:6))
+                    if solution?.redundant.contains(i + 1) == true { Text("Redundant").foregroundStyle(.orange) }
+                    else { Text("\(index(c.a.body)) → \(index(c.b.body))").foregroundStyle(.secondary) }
+                }.padding(6).background(row == i ? Color.accentColor.opacity(0.2) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
             }.buttonStyle(.plain)
         }
     }
@@ -337,21 +329,12 @@ private struct MechanismDiagram: View {
     @Binding var group: Int
     @Binding var row: Int
     @Binding var issue: String
-    struct Handle {
-        let point:Point
-        let body:CADID?
-        let group:Int?
-        let rule:Int?
-        let world:Point
-    }
+    struct Handle { let point: Point; let body: CADID?; let group, rule: Int?; let world: Point }
     struct Projection {
-        let u,v:Int
-        let size:CGSize
-        let center:Point
-        let scale:Double
-        func project(_ point:Point)->CGPoint {
-            let delta = (point-center)*scale
-            return CGPoint(x:size.width/2+delta[u],y:size.height/2-delta[v])
+        let u, v: Int; let size: CGSize; let center: Point; let scale: Double
+        func project(_ point: Point) -> CGPoint {
+            let d = (point - center) * scale
+            return CGPoint(x: size.width / 2 + d[u], y: size.height / 2 - d[v])
         }
     }
     @State private var drag:(Handle, Projection)?

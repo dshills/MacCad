@@ -8,27 +8,14 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
     public enum Profile: String, CaseIterable, Codable, Sendable { case circle, pipe, ellipse, rectangle, polygon, sketch, sections }
     public var profile: Profile
     public struct Control: Equatable, Codable, Sendable {
-        public var fraction, scale, twistDegrees: Double
-        public var heightScale: Double?
-        public var offset: SIMD2<Double>?
-        public init(fraction: Double, scale: Double, twistDegrees: Double = 0,
-                    heightScale: Double? = nil, offset: SIMD2<Double>? = nil) {
-            self.heightScale = heightScale
-            self.offset = offset
-            self.fraction = fraction
-            self.scale = scale
-            self.twistDegrees = twistDegrees
+        public var fraction, scale, twistDegrees: Double; public var heightScale: Double?; public var offset: SIMD2<Double>?
+        public init(fraction: Double, scale: Double, twistDegrees: Double = 0, heightScale: Double? = nil, offset: SIMD2<Double>? = nil) {
+            self.heightScale = heightScale; self.offset = offset; self.fraction = fraction; self.scale = scale; self.twistDegrees = twistDegrees
         }
     }
 
-    public var controls: [Control]?
-    public var endHeightScale: Double?
-    public var endOffset: SIMD2<Double>?
-    public var ease: Bool?
-    public var fixedUp: Bool?
-    public var matchCorners: Bool?
-    public var cubic: Bool?
-    public var startNormal, endNormal: Double?
+    public var controls: [Control]?; public var endHeightScale: Double?; public var endOffset: SIMD2<Double>?
+    public var ease, fixedUp, matchCorners, cubic: Bool?; public var startNormal, endNormal: Double?
 
     private var keys: [Control] {
         [Control(fraction:0, scale:1)] + (controls ?? []) + [Control(fraction:1, scale:endScale, twistDegrees:twist, heightScale:endHeightScale, offset:endOffset)]
@@ -73,15 +60,8 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
         guard rotation <= 1440 else { throw SketchError.invalid("Reduce the cumulative twist below four revolutions.") }
     }
 
-    public var width: Double
-    public var height: Double
-    public var endScale: Double
-    public var twist: Double
-    public var up: Point?
-    public var polygon: [SIMD2<Double>]?
-    public var wall: Double
-    public var ruled: Bool
-    public var railCount: Int
+    public var width, height, endScale, twist: Double; public var up: Point?
+    public var polygon: [SIMD2<Double>]?; public var wall: Double; public var ruled: Bool; public var railCount: Int
 
     public init(profile: Profile = .circle, width: Double = 8, height: Double = 4, endScale: Double = 1,
                 twist: Double = 0, up: Point? = nil, polygon: [SIMD2<Double>]? = nil,

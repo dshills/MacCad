@@ -6,13 +6,7 @@ import simd
 struct ViewportSection: Equatable {
     enum Axis: Int, CaseIterable {
         case x, y, z
-        var label: String {
-            switch self {
-            case .x: "YZ"
-            case .y: "XZ"
-            case .z: "XY"
-            }
-        }
+        var label: String { switch self { case .x: "YZ"; case .y: "XZ"; case .z: "XY" } }
         var normal: SIMD3<Double> { var d = SIMD3<Double>.zero; d[rawValue] = 1; return d }
         func extent(of bodies: [SolidProperties]) -> ClosedRange<Double>? {
             guard let low = bodies.map({ $0.minimum[rawValue] }).min(),
@@ -22,33 +16,16 @@ struct ViewportSection: Equatable {
     }
 
     enum Plane: Equatable {
-        case axis(Axis)
-        case face(origin: SIMD3<Double>, inward: SIMD3<Double>)
-        var reference: SIMD3<Double> {
-            switch self {
-            case .axis: .zero
-            case .face(let origin, _): origin
-            }
-        }
-        var normal: SIMD3<Double> {
-            switch self {
-            case .axis(let axis): axis.normal
-            case .face(_, let inward): inward
-            }
-        }
+        case axis(Axis), face(origin: SIMD3<Double>, inward: SIMD3<Double>)
+        var reference: SIMD3<Double> { if case .face(let origin, _) = self { return origin }; return .zero }
+        var normal: SIMD3<Double> { switch self { case .axis(let axis): axis.normal; case .face(_, let inward): inward } }
     }
 
     let plane: Plane
-    var offset: Double
-    var keepPositive = true
+    var offset: Double, keepPositive = true
 
-    init(axis: Axis = .y, offset: Double, keepPositive: Bool = true) {
-        self.init(plane: .axis(axis), offset: offset, keepPositive: keepPositive)
-    }
-
-    init(plane: Plane, offset: Double, keepPositive: Bool = true) {
-        self.plane = plane; self.offset = offset; self.keepPositive = keepPositive
-    }
+    init(axis: Axis = .y, offset: Double, keepPositive: Bool = true) { self.init(plane: .axis(axis), offset: offset, keepPositive: keepPositive) }
+    init(plane: Plane, offset: Double, keepPositive: Bool = true) { self.plane = plane; self.offset = offset; self.keepPositive = keepPositive }
 
     static func aligned(to face: (origin: SIMD3<Double>, normal: SIMD3<Double>), on bounds: SolidProperties,
                         offset: Double = 0, keepPositive: Bool = true) -> Self {
@@ -229,34 +206,26 @@ struct SectionTotals {
 
 struct ViewportSectionGeometry {
     struct Slice {
-        let body: BodyVersion
-        let surface: SectionSurface
+        let body: BodyVersion, surface: SectionSurface
         var mesh: DisplayMesh { surface.mesh }
         var area: Double { surface.area }
     }
+    struct PrincipalMarker: Sendable { let center: SIMD3<Double>; let axes: SectionMoments.PrincipalAxes }
     let id = UUID()
     let surfaces: [Slice]
 
-    func principalMarker(focusing body: CADID?) -> PrincipalMarker? {
-        var totals = SectionTotals()
+    private func totals(focusing body: CADID?) -> SectionTotals {
         if let body, let selected = surfaces.first(where: { $0.body.bodyId == body }) {
-            totals.include(selected.surface)
-        } else {
-            for item in surfaces { totals.include(item.surface) }
+            var t = SectionTotals(); t.include(selected.surface); return t
         }
-        guard let axes = totals.moments?.principalAxes, let center = totals.centroid else { return nil }
+        return surfaces.reduce(into: SectionTotals()) { $0.include($1.surface) }
+    }
+
+    func principalMarker(focusing body: CADID?) -> PrincipalMarker? {
+        let t = totals(focusing: body)
+        guard let axes = t.moments?.principalAxes, let center = t.centroid else { return nil }
         return PrincipalMarker(center: center, axes: axes)
     }
 
-    struct PrincipalMarker: Sendable {
-        let center: SIMD3<Double>
-        let axes: SectionMoments.PrincipalAxes
-    }
-
-    func centroid(focusing body: CADID?) -> SIMD3<Double>? {
-        if let body, let selected = surfaces.first(where: { $0.body.bodyId == body }) {
-            return selected.surface.centroid
-        }
-        return surfaces.reduce(into: SectionTotals()) { $0.include($1.surface) }.centroid
-    }
+    func centroid(focusing body: CADID?) -> SIMD3<Double>? { totals(focusing: body).centroid }
 }

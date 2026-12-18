@@ -7,15 +7,9 @@ import simd
 public enum ShapeStudy {
     public enum Goal: String, Codable, CaseIterable, Sendable { case fairness, area, mass, volume }
     public struct Options: Sendable, Equatable {
-        public var count = 5
-        public var travelMM = 4.0
-        public var densityKgM3 = 650.0
-        public var minVolumeMM3 = 0.0
-        public var maxExtentChangeMM = 0.0
-        public var maximumBendPerMM = 0.0
-        public var goal = Goal.fairness
-        public var axis = 2
-        public var fixedPoles = [Int]()
+        public var count = 5; public var travelMM = 4.0, densityKgM3 = 650.0, minVolumeMM3 = 0.0
+        public var maxExtentChangeMM = 0.0, maximumBendPerMM = 0.0
+        public var goal = Goal.fairness; public var axis = 2; public var fixedPoles = [Int]()
         public init() {}
         public func validate(for design: SurfaceDesign) throws {
             try design.validate()
@@ -36,25 +30,11 @@ public enum ShapeStudy {
         public let areaMM2, volumeMM3, massGrams, maximumBendPerMM, curvatureVariationPerMM: Double
         public let extentMM: SIMD3<Double>
         public func score(_ goal: Goal) -> Double {
-            switch goal {
-            case .fairness: curvatureVariationPerMM
-            case .area: areaMM2
-            case .mass: massGrams
-            case .volume: -volumeMM3
-            }
+            switch goal { case .fairness: curvatureVariationPerMM; case .area: areaMM2; case .mass: massGrams; case .volume: -volumeMM3 }
         }
     }
-    public struct Trial: Encodable, Sendable {
-        public let index: Int
-        public let metrics: Metrics?
-        public let rejection: String?
-        public let maxMoveMM: Double
-    }
-    public struct Report: Encodable, Sendable {
-        public let baseline: Metrics
-        public let trials: [Trial]
-        public let rankedIndices: [Int]
-    }
+    public struct Trial: Encodable, Sendable { public let index: Int; public let metrics: Metrics?; public let rejection: String?; public let maxMoveMM: Double }
+    public struct Report: Encodable, Sendable { public let baseline: Metrics; public let trials: [Trial]; public let rankedIndices: [Int] }
 
     /// Jacobi fairing and a symmetric crown function. Mirror pairs in a
     /// symmetric net receive equal offsets. Boundary positions remain exact.

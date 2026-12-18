@@ -36,14 +36,10 @@ struct AssemblyMotionEditor: View {
     private enum TextInput: Hashable { case name, minimum, maximum, position, lead, offset, axis(AssemblyJoint.Axis, String), follower(String) }
 
     private struct AnchorDraft: Equatable {
-        var bodyID: CADID?
-        var faceKey: String?
-        var original: AssemblyJoint.Anchor?
+        var bodyID: CADID?, faceKey: String?, original: AssemblyJoint.Anchor?
 
         init(_ anchor: AssemblyJoint.Anchor? = nil, body: CADID? = nil) {
-            bodyID = anchor?.bodyID ?? body
-            faceKey = anchor?.faceKey
-            original = anchor
+            bodyID = anchor?.bodyID ?? body; faceKey = anchor?.faceKey; original = anchor
         }
 
         func anchor(for side: Side) throws -> AssemblyJoint.Anchor {
@@ -59,37 +55,29 @@ struct AssemblyMotionEditor: View {
 
     private struct NumberDraft: Equatable {
         var text: String
-        private let initialText: String
-        private let initialValue: Double
+        private let initialText: String, initialValue: Double
 
         init(_ value: Double, kind: AssemblyJoint.Kind, unit: LengthUnit) {
             let formatted = kind.isAngular ? Dimensions.formatAngle(value) : Dimensions.format(value, unit: unit)
-            text = formatted
-            initialText = formatted
-            initialValue = value
+            text = formatted; initialText = formatted; initialValue = value
         }
 
         func value(kind: AssemblyJoint.Kind, unit: LengthUnit) throws -> Double {
             if text == initialText { return initialValue }
-            if kind.isAngular { return try Dimensions.angle(text) }
-            return try Dimensions.length(text, unit: unit)
+            return kind.isAngular ? try Dimensions.angle(text) : try Dimensions.length(text, unit: unit)
         }
     }
 
     private struct CoordinateDraft: Equatable, Identifiable {
-        let id: AssemblyJoint.Axis
-        let format: AssemblyJoint.Kind
-        var position: NumberDraft
-        var minimum: NumberDraft
-        var maximum: NumberDraft
+        let id: AssemblyJoint.Axis, format: AssemblyJoint.Kind
+        var position, minimum, maximum: NumberDraft
 
         init(_ axis: AssemblyJoint.Axis, saved: AssemblyJoint.Coordinate? = nil, unit: LengthUnit) {
-            id = axis
-            format = axis.isAngular ? .hinge : .slider
-            let value = saved ?? axis.initial
-            position = NumberDraft(value.position, kind: format, unit: unit)
-            minimum = NumberDraft(value.minimum, kind: format, unit: unit)
-            maximum = NumberDraft(value.maximum, kind: format, unit: unit)
+            id = axis; format = axis.isAngular ? .hinge : .slider
+            let v = saved ?? axis.initial
+            position = NumberDraft(v.position, kind: format, unit: unit)
+            minimum = NumberDraft(v.minimum, kind: format, unit: unit)
+            maximum = NumberDraft(v.maximum, kind: format, unit: unit)
         }
 
         func coordinate(unit: LengthUnit) throws -> AssemblyJoint.Coordinate {
@@ -101,21 +89,11 @@ struct AssemblyMotionEditor: View {
 
     private struct FollowerDraft: Equatable {
         var cam = false, spring = false
-        var rise = "120", dwell = "60", fall = "120", rate = "5", neutral = "0"
-        var angle = "0", load = "0"
+        var rise = "120", dwell = "60", fall = "120", rate = "5", neutral = "0", angle = "0", load = "0"
 
         init(_ saved: AssemblyJoint? = nil) {
-            if let profile = saved?.cam {
-                cam = true
-                rise = String(profile.riseDegrees)
-                dwell = String(profile.highDwellDegrees)
-                fall = String(profile.returnDegrees)
-            }
-            if let value = saved?.spring {
-                spring = true
-                rate = String(value.rateNPerMM)
-                neutral = String(value.neutralMM)
-            }
+            if let p = saved?.cam { cam = true; rise = String(p.riseDegrees); dwell = String(p.highDwellDegrees); fall = String(p.returnDegrees) }
+            if let v = saved?.spring { spring = true; rate = String(v.rateNPerMM); neutral = String(v.neutralMM) }
         }
 
         func number(_ text: String) throws -> Double {
@@ -134,27 +112,17 @@ struct AssemblyMotionEditor: View {
 
     private struct JointDraft: Identifiable, Equatable {
         let id: CADID
-        var name: String
-        var kind: AssemblyJoint.Kind
-        var parent: AnchorDraft
-        var child: AnchorDraft
-        var position: NumberDraft
-        var minimum: NumberDraft
-        var maximum: NumberDraft
-        var lead: NumberDraft
-        var offset: NumberDraft
+        var name: String, kind: AssemblyJoint.Kind
+        var parent, child: AnchorDraft
+        var position, minimum, maximum, lead, offset: NumberDraft
         var suggestKind = false
         var coordinates: [CoordinateDraft]
         var follower = FollowerDraft()
 
         init(_ joint: AssemblyJoint, unit: LengthUnit) {
-            id = joint.id
-            name = joint.name
-            kind = joint.kind
-            follower = FollowerDraft(joint)
+            id = joint.id; name = joint.name; kind = joint.kind; follower = FollowerDraft(joint)
             coordinates = joint.kind.secondaryAxes.map { CoordinateDraft($0, saved: joint.axes?[$0.rawValue], unit: unit) }
-            parent = AnchorDraft(joint.parent)
-            child = AnchorDraft(joint.child)
+            parent = AnchorDraft(joint.parent); child = AnchorDraft(joint.child)
             position = NumberDraft(joint.position, kind: kind, unit: unit)
             minimum = NumberDraft(joint.minimum, kind: kind, unit: unit)
             maximum = NumberDraft(joint.maximum, kind: kind, unit: unit)
@@ -163,29 +131,20 @@ struct AssemblyMotionEditor: View {
         }
 
         init(name: String, kind: AssemblyJoint.Kind, fixed: CADID?, moving: CADID?, unit: LengthUnit) {
-            id = CADID()
-            self.name = name
-            self.kind = kind
+            id = CADID(); self.name = name; self.kind = kind
             coordinates = kind.secondaryAxes.map { CoordinateDraft($0, unit: unit) }
-            parent = AnchorDraft(body: fixed)
-            child = AnchorDraft(body: moving)
-            offset = NumberDraft(0, kind: .slider, unit: unit)
-            lead = NumberDraft(1, kind: .slider, unit: unit)
-            let range = kind.defaultTravelRange
+            parent = AnchorDraft(body: fixed); child = AnchorDraft(body: moving)
+            offset = NumberDraft(0, kind: .slider, unit: unit); lead = NumberDraft(1, kind: .slider, unit: unit)
             position = NumberDraft(0, kind: kind, unit: unit)
-            minimum = NumberDraft(range.lowerBound, kind: kind, unit: unit)
-            maximum = NumberDraft(range.upperBound, kind: kind, unit: unit)
+            minimum = NumberDraft(kind.defaultTravelRange.lowerBound, kind: kind, unit: unit)
+            maximum = NumberDraft(kind.defaultTravelRange.upperBound, kind: kind, unit: unit)
         }
 
         mutating func setKind(_ kind: AssemblyJoint.Kind, unit: LengthUnit) {
             guard self.kind != kind else { return }
-            follower = FollowerDraft()
-            self.kind = kind
+            follower = FollowerDraft(); self.kind = kind
             coordinates = kind.secondaryAxes.map { CoordinateDraft($0, unit: unit) }
-            if kind.usesPlanes || kind == .gearMesh {
-                parent.original = nil
-                child.original = nil
-            }
+            if kind.usesPlanes || kind == .gearMesh { parent.original = nil; child.original = nil }
             let range = kind.defaultTravelRange
             position = NumberDraft(0, kind: kind, unit: unit)
             minimum = NumberDraft(range.lowerBound, kind: kind, unit: unit)
@@ -194,10 +153,7 @@ struct AssemblyMotionEditor: View {
 
         func anchor(for side: Side) -> AnchorDraft { side == .parent ? parent : child }
         mutating func setAnchor(_ anchor: AnchorDraft, for side: Side) {
-            if parent.original?.rim != nil {
-                parent.original = nil
-                child.original = nil
-            }
+            if parent.original?.rim != nil { parent.original = nil; child.original = nil }
             if side == .parent { parent = anchor } else { child = anchor }
         }
 
@@ -213,9 +169,8 @@ struct AssemblyMotionEditor: View {
                                      parent: parent, child: child, position: position.value(kind: kind, unit: unit),
                                      minimum: minimum.value(kind: kind, unit: unit), maximum: maximum.value(kind: kind, unit: unit),
                                      leadMMPerTurn: kind == .helical ? lead.value(kind: .slider, unit: unit) : nil,
-                                     axes: Dictionary(uniqueKeysWithValues: coordinates.map {
-                                         ($0.id.rawValue, try $0.coordinate(unit: unit))
-                                     }), cam: follower.profile(), spring: follower.restoringSpring())
+                                     axes: Dictionary(uniqueKeysWithValues: coordinates.map { ($0.id.rawValue, try $0.coordinate(unit: unit)) }),
+                                     cam: follower.profile(), spring: follower.restoringSpring())
         }
 
         func sliderRange(unit: LengthUnit) -> ClosedRange<Double>? {
@@ -229,23 +184,16 @@ struct AssemblyMotionEditor: View {
     private struct DriveDraft: Identifiable, Equatable {
         let id: CADID
         var name: String
-        var shaft: ScrewDrive.Endpoint?
-        var nut: ScrewDrive.Endpoint?
+        var shaft, nut: ScrewDrive.Endpoint?
         var angle: NumberDraft
 
         init(_ drive: ScrewDrive, unit: LengthUnit) {
-            id = drive.id
-            name = drive.name
-            shaft = drive.shaft
-            nut = drive.nut
+            id = drive.id; name = drive.name; shaft = drive.shaft; nut = drive.nut
             angle = NumberDraft(drive.angle, kind: .hinge, unit: unit)
         }
 
         init(name: String, pair: ScrewDrive.Pair?, unit: LengthUnit) {
-            id = CADID()
-            self.name = name
-            shaft = pair?.shaft
-            nut = pair?.nut
+            id = CADID(); self.name = name; shaft = pair?.shaft; nut = pair?.nut
             angle = NumberDraft(0, kind: .hinge, unit: unit)
         }
 
@@ -371,13 +319,10 @@ struct AssemblyMotionEditor: View {
             if let error = document.error {
                 ErrorBanner(message: error).font(.caption)
             } else if case .failure(let error) = validation {
-                let missingFaces = drafts.first { !$0.parent.isComplete || !$0.child.isComplete }
-                if let missingFaces {
-                    Text("Choose the fixed and moving faces for \(jointTitle(missingFaces)).")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let missingFaces = drafts.first(where: { !$0.parent.isComplete || !$0.child.isComplete }) {
+                    note("Choose the fixed and moving faces for \(jointTitle(missingFaces)).")
                 } else if driveDrafts.contains(where: { !$0.hasPair }) {
-                    Text("Choose a matching nut for the screw drive.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    note("Choose a matching nut for the screw drive.")
                 } else {
                     ErrorBanner(message: error.localizedDescription).font(.caption)
                 }
@@ -389,19 +334,13 @@ struct AssemblyMotionEditor: View {
                 if document.isWorking {
                     ProgressView().controlSize(.small).accessibilityLabel("Evaluating assembly motion")
                 }
-                Button("Preview") {
-                    if let layout {
-                        travelRequest = nil
-                        document.previewAssemblyMotion(layout)
-                    }
-                }
-                .disabled(layout == nil || document.isWorking || isPickingFace)
+                Button("Preview") { if let layout { travelRequest = nil; document.previewAssemblyMotion(layout) } }
+                    .disabled(layout == nil || document.isWorking || isPickingFace)
                 Button("Apply", action: document.applyAssemblyMotion)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(editingText == nil ? .defaultAction : nil)
                     .disabled(!canApply || document.isWorking || isPickingFace)
-            }
-            .controlSize(.small)
+            }.controlSize(.small)
         }
         .padding(14)
         .onChange(of: document.assemblyMotionConfiguration) { _, configuration in
@@ -412,8 +351,7 @@ struct AssemblyMotionEditor: View {
         }
         .onChange(of: document.assemblyMotionFaceSelection) { _, selection in
             guard let selection else { return }
-            let side: Side = selection.role == .parent ? .parent : .child
-            adoptPickedFace(selection.faceKey, body: selection.bodyID, side: side, joint: selection.jointID)
+            adoptPickedFace(selection.faceKey, body: selection.bodyID, side: selection.role == .parent ? .parent : .child, joint: selection.jointID)
         }
     }
 
@@ -421,16 +359,8 @@ struct AssemblyMotionEditor: View {
         HStack(spacing: 8) {
             Picker("Joint", selection: $selectedID) {
                 if jointIDs.isEmpty { Text("No joints").tag(nil as CADID?) }
-                ForEach(drafts) { draft in
-                    let title = jointTitle(draft)
-                    Text(document.assemblyMotionDiagnostics[draft.id] == nil ? title : "Unavailable · " + title)
-                        .tag(Optional(draft.id))
-                }
-                ForEach(driveDrafts) { draft in
-                    let title = draft.name.isEmpty ? "Screw Drive" : draft.name
-                    Text(document.assemblyMotionDiagnostics[draft.id] == nil ? title : "Unavailable · " + title)
-                        .tag(Optional(draft.id))
-                }
+                ForEach(drafts) { d in pickerTag(d.id, title: jointTitle(d)) }
+                ForEach(driveDrafts) { d in pickerTag(d.id, title: d.name.isEmpty ? "Screw Drive" : d.name) }
             }
             Menu {
                 Button("Smart Joint", systemImage: "sparkles") { addJoint(.fixed, smart: true) }.disabled(!canAddPlanarJoint)
@@ -438,31 +368,44 @@ struct AssemblyMotionEditor: View {
                 ForEach(AssemblyJoint.Kind.allCases, id: \.self) { kind in
                     Button(kindTitle(kind)) { addJoint(kind) }.disabled(!canAddPlanarJoint)
                 }
-                Button("Screw Drive") { addDrive() }
+                Button("Screw Drive", action: addDrive)
                     .disabled(availableDrivePairs().isEmpty)
                     .help("Connect an original lead screw and its matching nut")
-            } label: {
-                Label("Add Joint", systemImage: "plus")
-            }
+            } label: { Label("Add Joint", systemImage: "plus") }
             .fixedSize()
             .disabled(!hasJointCapacity || !canAddPlanarJoint && availableDrivePairs().isEmpty)
+        }.disabled(isPickingFace)
+    }
+
+    private func pickerTag(_ id: CADID, title: String) -> some View {
+        Text(document.assemblyMotionDiagnostics[id] == nil ? title : "Unavailable · " + title).tag(Optional(id))
+    }
+
+    private func textFieldRow(_ label: String, placeholder: String? = nil, text: Binding<String>,
+                              focus: TextInput, width: CGFloat = 120, accessibility: String? = nil) -> some View {
+        LabeledContent(label) {
+            TextField(placeholder ?? label, text: text)
+                .labelsHidden().accessibilityLabel(accessibility ?? placeholder ?? label)
+                .focused($editingText, equals: focus).frame(maxWidth: width)
         }
-        .disabled(isPickingFace)
+    }
+
+    private func travelSlider(_ value: Double, in range: ClosedRange<Double>, label: String,
+                              accessibilityValue: String, onChange: @escaping (Double) -> Void) -> some View {
+        let clamped = min(range.upperBound, max(range.lowerBound, value))
+        return Slider(value: Binding(get: { clamped }, set: onChange), in: range)
+            .accessibilityLabel(label).accessibilityValue(accessibilityValue)
     }
 
     private func jointFields(_ draft: JointDraft) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            LabeledContent("Name") {
-                TextField("Joint name", text: draftBinding(draft, \.name))
-                    .labelsHidden().accessibilityLabel("Joint name").focused($editingText, equals: .name)
-                    .frame(maxWidth: 180)
-            }
+            textFieldRow("Name", placeholder: "Joint name", text: draftBinding(draft, \.name), focus: .name, width: 180)
             Picker("Type", selection: Binding<AssemblyJoint.Kind?>(get: { draft.suggestKind ? nil : draft.kind }, set: { kind in
                 guard let kind else { return }
                 update(draft.id) { $0.suggestKind = false; $0.setKind(kind, unit: unit) }
             })) {
                 if draft.suggestKind { Text("Automatic").tag(nil as AssemblyJoint.Kind?) }
-                ForEach(AssemblyJoint.Kind.allCases, id: \.self) { kind in Text(kindTitle(kind)).tag(Optional(kind)) }
+                ForEach(AssemblyJoint.Kind.allCases, id: \.self) { Text(kindTitle($0)).tag(Optional($0)) }
             }
             anchorFields(draft, side: .parent)
             anchorFields(draft, side: .child)
@@ -470,61 +413,39 @@ struct AssemblyMotionEditor: View {
                 let otherJoints = drafts.filter { $0.id != draft.id }.compactMap { try? $0.joint(unit: unit) }
                 let layout = AssemblyConfiguration(joints: otherJoints, drives: driveDrafts.compactMap { try? $0.drive(unit: unit) })
                 JointSuggestions(part: document.part, geometry: document.geometry, parent: parent, child: child,
-                                 layout: layout, unit: unit, filter: draft.suggestKind ? nil : draft.kind, hasFaces: draft.parent.isComplete && draft.child.isComplete) { fit in
+                                 layout: layout, unit: unit, filter: draft.suggestKind ? nil : draft.kind,
+                                 hasFaces: draft.parent.isComplete && draft.child.isComplete) { fit in
                     update(draft.id, livePreview: true) { joint in
                         if joint.suggestKind {
-                            joint.suggestKind = false
-                            joint.setKind(fit.kind, unit: unit)
+                            joint.suggestKind = false; joint.setKind(fit.kind, unit: unit)
                             if joint.name.hasPrefix("Smart Joint") {
                                 joint.name = Self.availableName(fit.kind == .hinge ? "Concentric hinge" : kindTitle(fit.kind),
-                                    used: drafts.map(\.name) + driveDrafts.map(\.name))
+                                                                used: drafts.map(\.name) + driveDrafts.map(\.name))
                             }
                         }
-                        joint.parent = AnchorDraft(fit.parent)
-                        joint.child = AnchorDraft(fit.child)
+                        joint.parent = AnchorDraft(fit.parent); joint.child = AnchorDraft(fit.child)
                         joint.offset = NumberDraft(fit.parent.rim?.offsetMM ?? 0, kind: .slider, unit: unit)
                     }
-                }
-                .id("\(draft.id)-\(parent)-\(child)")
-                .disabled(isPickingFace || document.isWorking)
-            } else {
-                Text("Choose two bodies to see suggested joints. You can also pick faces in the viewport.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            if !draft.suggestKind {
-                JointFreedomIndicator(kind: draft.kind)
-            }
+                }.id("\(draft.id)-\(parent)-\(child)").disabled(isPickingFace || document.isWorking)
+            } else { note("Choose two bodies to see suggested joints. You can also pick faces in the viewport.") }
+            if !draft.suggestKind { JointFreedomIndicator(kind: draft.kind) }
             if draft.parent.original?.rim != nil && !draft.kind.isConstraint {
-                LabeledContent("Axial offset (\(unit.rawValue))") {
-                    TextField("Offset", text: draftBinding(draft, \.offset.text))
-                        .labelsHidden().focused($editingText, equals: .offset).frame(maxWidth: 110)
-                }
-                Text("Concentric · Negative offsets insert the shaft. Review the preview for interference.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                textFieldRow("Axial offset (\(unit.rawValue))", placeholder: "Offset", text: draftBinding(draft, \.offset.text), focus: .offset, width: 110)
+                note("Concentric · Negative offsets insert the shaft. Review the preview for interference.")
             }
             if draft.suggestKind {
-                Text("Choose a suggestion to preview a hinge or fixed joint. Manual face pairs default to Fixed.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                note("Choose a suggestion to preview a hinge or fixed joint. Manual face pairs default to Fixed.")
             } else if draft.kind == .distance {
-                LabeledContent("Separation (\(unit.rawValue))") {
-                    TextField("Separation", text: draftBinding(draft, \.position.text))
-                        .labelsHidden().focused($editingText, equals: .position).frame(maxWidth: 110)
-                }
-                Text("Measured along the fixed face normal. A negative value reverses the side.")
-                    .font(.caption).foregroundStyle(.secondary)
+                textFieldRow("Separation (\(unit.rawValue))", placeholder: "Separation", text: draftBinding(draft, \.position.text), focus: .position, width: 110)
+                note("Measured along the fixed face normal. A negative value reverses the side.")
             } else if draft.kind == .gearMesh {
-                Text("Pitch diameters set the centers. Tooth alignment is recalculated at the middle of the gear faces.")
-                    .font(.caption).foregroundStyle(.secondary)
+                note("Pitch diameters set the centers. Tooth alignment is recalculated at the middle of the gear faces.")
             } else if draft.kind == .fixed {
-                Text(draft.parent.original?.rim == nil ? "The joint aligns the face centers with opposing normals." : "Fixed · No relative motion.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                note(draft.parent.original?.rim == nil ? "The joint aligns the face centers with opposing normals." : "Fixed · No relative motion.")
             } else if draft.kind.hasTravel {
                 motionFields(draft).disabled(isPickingFace)
             }
-            if let message = document.assemblyMotionDiagnostics[draft.id] {
-                Label(message, systemImage: "exclamationmark.link")
-                    .font(.caption).foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
-            }
+            diagnosticBanner(for: draft.id)
         }
     }
 
@@ -548,49 +469,34 @@ struct AssemblyMotionEditor: View {
                 if let bodyID = anchor.bodyID, !bodies.contains(where: { $0.id == bodyID }) {
                     Text("Unavailable · " + bodyNames.label(for: bodyID)).tag(Optional(bodyID)).disabled(true)
                 }
-                ForEach(bodies) { body in
-                    Text(bodyNames.label(for: body.id, includingVisibility: true)).tag(Optional(body.id))
-                }
-            }
-            .disabled(isPickingFace)
+                ForEach(bodies) { Text(bodyNames.label(for: $0.id, includingVisibility: true)).tag(Optional($0.id)) }
+            }.disabled(isPickingFace)
             HStack(spacing: 6) {
                 Picker(side.faceTitle, selection: Binding(get: { faceKey }, set: { key in
                     guard faceKey != key else { return }
-                    var next = anchor
-                    next.faceKey = key
-                    next.original = nil
+                    var next = anchor; next.faceKey = key; next.original = nil
                     update(draft.id) { $0.setAnchor(next, for: side) }
                 })) {
                     Text("Choose a planar face").tag(nil as String?)
                     if let faceKey, !choices.contains(where: { $0.key == faceKey }) {
                         Text("Unavailable face").tag(Optional(faceKey)).disabled(true)
                     }
-                    ForEach(choices) { face in Text("Face \(face.ordinal)").tag(Optional(face.key)) }
-                }
-                .disabled(choices.isEmpty || isPickingFace)
+                    ForEach(choices) { Text("Face \($0.ordinal)").tag(Optional($0.key)) }
+                }.disabled(choices.isEmpty || isPickingFace)
                 let label = active ? "Cancel \(side.faceTitle) Pick" : "Pick \(side.faceTitle) in Viewport"
-                Button {
-                    document.pickAssemblyMotionFace(side.viewportRole, jointID: draft.id, excluding: other)
-                } label: {
+                Button { document.pickAssemblyMotionFace(side.viewportRole, jointID: draft.id, excluding: other) } label: {
                     Image(systemName: active ? "xmark" : "cursorarrow")
-                        .frame(minWidth: 16)
-                        .foregroundStyle(active ? style.linear : Color.primary)
+                        .frame(minWidth: 16).foregroundStyle(active ? style.linear : Color.primary)
                 }
-                .accessibilityLabel(label)
-                .help(label)
-                .accessibilityAddTraits(active ? .isSelected : [])
+                .accessibilityLabel(label).help(label).accessibilityAddTraits(active ? .isSelected : [])
                 .keyboardShortcut(active ? .cancelAction : nil)
                 .disabled(!active && (document.isWorking || !bodies.contains(where: { visible.contains($0.id) })))
             }
-            if active {
-                Text("Click the \(side.faceTitle.lowercased()) in the viewport.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+            if active { note("Click the \(side.faceTitle.lowercased()) in the viewport.") }
             if let rim = anchor.original?.rim {
-                Label(rim.inner ? "Bore center" : "Shaft center", systemImage: "scope")
-                    .font(.caption).foregroundStyle(style.linear)
+                Label(rim.inner ? "Bore center" : "Shaft center", systemImage: "scope").font(.caption).foregroundStyle(style.linear)
             } else if !draft.kind.isConstraint, let bodyID = anchor.bodyID, let version = document.part.active[bodyID],
-               let body = document.part.versions[version], let faceKey, choices.contains(where: { $0.key == faceKey }) {
+                      let body = document.part.versions[version], let faceKey, choices.contains(where: { $0.key == faceKey }) {
                 JointEdgePicker(title: side.rawValue + " Edge", stock: body, faceKey: faceKey,
                                 geometry: document.geometry, selected: anchor.original?.clockingEdgeKey) { edge in
                     do {
@@ -606,20 +512,17 @@ struct AssemblyMotionEditor: View {
             if document.assemblyMotionDiagnostics[draft.id] != nil,
                let faceKey, choices.contains(where: { $0.key == faceKey }), anchor.original?.clockingEdgeKey != nil {
                 Button("Reattach \(side.faceTitle)", systemImage: "link") {
-                    var replacement = anchor
-                    replacement.original = nil
+                    var replacement = anchor; replacement.original = nil
                     update(draft.id) { $0.setAnchor(replacement, for: side) }
                 }
-                .controlSize(.small)
-                .disabled(isPickingFace)
+                .controlSize(.small).disabled(isPickingFace)
                 .help("Choose a current boundary edge for this face on the next preview")
             }
         }
     }
 
     private func coordinateFields(_ coordinate: CoordinateDraft, for draft: JointDraft) -> some View {
-        let axis = coordinate.id
-        let symbol = axis.isAngular ? "°" : unit.rawValue
+        let axis = coordinate.id, symbol = axis.isAngular ? "°" : unit.rawValue
         let title = axis == .v ? "V travel" : axis.rawValue.capitalized
         func change(_ value: NumberDraft, at path: WritableKeyPath<CoordinateDraft, NumberDraft>, live: Bool) {
             update(draft.id, livePreview: live) { joint in
@@ -628,42 +531,34 @@ struct AssemblyMotionEditor: View {
             }
         }
         func field(_ label: String, _ path: WritableKeyPath<CoordinateDraft, NumberDraft>) -> some View {
-            let binding = Binding<String>(get: { coordinate[keyPath: path].text }, set: { text in
-                var value = coordinate[keyPath: path]
-                value.text = text
+            TextField(label, text: Binding(get: { coordinate[keyPath: path].text }, set: { text in
+                var value = coordinate[keyPath: path]; value.text = text
                 change(value, at: path, live: false)
-            })
-            return TextField(label, text: binding)
-                .focused($editingText, equals: .axis(axis, label))
-                .accessibilityLabel(title + " " + label)
+            }))
+            .focused($editingText, equals: .axis(axis, label))
+            .accessibilityLabel(title + " " + label)
         }
         return VStack(alignment: .leading, spacing: 5) {
-            LabeledContent("\(title) (\(symbol))") {
-                field("Position", \.position).frame(maxWidth: 120)
-            }
+            LabeledContent("\(title) (\(symbol))") { field("Position", \.position).frame(maxWidth: 120) }
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
                 GridRow { Text("Minimum"); Text("Maximum") }.font(.caption).foregroundStyle(.secondary)
                 GridRow { field("Minimum", \.minimum); field("Maximum", \.maximum) }
             }
             if let current = try? coordinate.coordinate(unit: unit), current.minimum < current.maximum,
                coordinate.format.positionRange.contains(current.minimum), coordinate.format.positionRange.contains(current.maximum) {
-                Slider(value: Binding(get: { min(current.maximum, max(current.minimum, current.position)) }, set: { value in
-                    change(NumberDraft(value, kind: coordinate.format, unit: unit), at: \.position, live: true)
-                }), in: current.minimum...current.maximum)
-                .accessibilityLabel(title)
-                .accessibilityValue(amount(current.position, kind: coordinate.format))
+                travelSlider(current.position, in: current.minimum...current.maximum, label: title,
+                             accessibilityValue: amount(current.position, kind: coordinate.format)) {
+                    change(NumberDraft($0, kind: coordinate.format, unit: unit), at: \.position, live: true)
+                }
             }
         }
     }
 
     private func followerFields(_ draft: JointDraft) -> some View {
-        let fields = draft.follower
-        let limits = draft.sliderRange(unit: unit)
+        let fields = draft.follower, limits = draft.sliderRange(unit: unit)
         func field(_ title: String, _ path: WritableKeyPath<FollowerDraft, String>) -> some View {
-            LabeledContent(title) {
-                TextField(title, text: draftBinding(draft, (\JointDraft.follower).appending(path: path)))
-                    .labelsHidden().frame(maxWidth: 90).focused($editingText, equals: .follower(title))
-            }
+            textFieldRow(title, text: draftBinding(draft, (\JointDraft.follower).appending(path: path)),
+                         focus: .follower(title), width: 90)
         }
         func preview(_ value: Double) {
             update(draft.id, livePreview: true) { $0.position = NumberDraft(value, kind: draft.kind, unit: unit) }
@@ -673,22 +568,18 @@ struct AssemblyMotionEditor: View {
             if fields.cam {
                 Text("One revolution lifts the follower between both stops. Unused degrees hold it at the lower stop.")
                     .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
-                field("Rise (°)", \.rise)
-                field("High dwell (°)", \.dwell)
-                field("Return (°)", \.fall)
+                field("Rise (°)", \.rise); field("High dwell (°)", \.dwell); field("Return (°)", \.fall)
                 if let cam = try? fields.profile(), let limits {
                     field("Cam angle (°)", \.angle)
                     let angle = try? fields.number(fields.angle)
-                    Button("Set from angle") {
-                        if let angle { preview(cam.position(atDegrees: angle, limits: limits)) }
-                    }.disabled(angle == nil)
+                    Button("Set from angle") { if let angle { preview(cam.position(atDegrees: angle, limits: limits)) } }
+                        .disabled(angle == nil)
                     Text("Apply and use Move Joint → Cycle to play the profile.").foregroundStyle(.secondary)
                 }
             }
             Toggle("Return spring", isOn: draftBinding(draft, \.follower.spring))
             if fields.spring {
-                field("Rate (N/mm)", \.rate)
-                field("Neutral (mm)", \.neutral)
+                field("Rate (N/mm)", \.rate); field("Neutral (mm)", \.neutral)
                 if let spring = try? fields.restoringSpring(), let limits {
                     field("External load (N)", \.load)
                     if let balance = try? spring.equilibrium(loadN: fields.number(fields.load), limits: limits) {
@@ -696,9 +587,7 @@ struct AssemblyMotionEditor: View {
                         LabeledContent("Stop reaction", value: Dimensions.formatMeasurement(balance.reactionN, fractionDigits: 4) + " N")
                         Button("Set from load") { preview(balance.position) }
                         Text("This static check releases the cam and ignores friction.").foregroundStyle(.secondary)
-                    } else {
-                        Text("Enter a load within ±10¹² N.").foregroundStyle(.orange)
-                    }
+                    } else { Text("Enter a load within ±10¹² N.").foregroundStyle(.orange) }
                 }
             }
         }.font(.callout)
@@ -715,45 +604,29 @@ struct AssemblyMotionEditor: View {
         let value = try? draft.position.value(kind: draft.kind, unit: unit)
         return VStack(alignment: .leading, spacing: 7) {
             if draft.kind == .helical {
-                LabeledContent("Lead (\(unit.rawValue)/turn)") {
-                    TextField("Lead", text: draftBinding(draft, \.lead.text))
-                        .labelsHidden().accessibilityLabel("Helical lead in \(unit.rawValue) per turn")
-                        .focused($editingText, equals: .lead).frame(maxWidth: 120)
-                }
-                Text("A positive turn advances along the fixed face normal. Use a negative lead to reverse travel.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                textFieldRow("Lead (\(unit.rawValue)/turn)", placeholder: "Lead", text: draftBinding(draft, \.lead.text),
+                             focus: .lead, accessibility: "Helical lead in \(unit.rawValue) per turn")
+                note("A positive turn advances along the fixed face normal. Use a negative lead to reverse travel.")
             }
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 5) {
+                GridRow { Text("Minimum (\(symbol))"); Text("Maximum (\(symbol))") }.font(.caption).foregroundStyle(.secondary)
                 GridRow {
-                    Text("Minimum (\(symbol))")
-                    Text("Maximum (\(symbol))")
-                }.font(.caption).foregroundStyle(.secondary)
-                GridRow {
-                    TextField("Minimum", text: draftBinding(draft, \.minimum.text)).accessibilityLabel("Minimum joint travel")
-                        .focused($editingText, equals: .minimum)
-                    TextField("Maximum", text: draftBinding(draft, \.maximum.text)).accessibilityLabel("Maximum joint travel")
-                        .focused($editingText, equals: .maximum)
+                    TextField("Minimum", text: draftBinding(draft, \.minimum.text))
+                        .accessibilityLabel("Minimum joint travel").focused($editingText, equals: .minimum)
+                    TextField("Maximum", text: draftBinding(draft, \.maximum.text))
+                        .accessibilityLabel("Maximum joint travel").focused($editingText, equals: .maximum)
                 }
             }
-            LabeledContent("\(title) (\(symbol))") {
-                TextField(title, text: draftBinding(draft, \.position.text))
-                    .labelsHidden().accessibilityLabel("Joint " + title.lowercased()).focused($editingText, equals: .position)
-                    .frame(maxWidth: 120)
-            }
+            textFieldRow("\(title) (\(symbol))", placeholder: title, text: draftBinding(draft, \.position.text),
+                         focus: .position, accessibility: "Joint " + title.lowercased())
             if let range = draft.sliderRange(unit: unit) {
                 let sliderValue = min(range.upperBound, max(range.lowerBound, value ?? 0))
-                Slider(value: Binding(get: { sliderValue }, set: { position in
-                    update(draft.id, livePreview: true) { joint in
-                        joint.position = NumberDraft(position, kind: joint.kind, unit: unit)
-                    }
-                }), in: range)
-                .accessibilityLabel("Joint " + title.lowercased())
-                .accessibilityValue(amount(sliderValue, kind: draft.kind))
+                travelSlider(sliderValue, in: range, label: "Joint " + title.lowercased(),
+                             accessibilityValue: amount(sliderValue, kind: draft.kind)) { position in
+                    update(draft.id, livePreview: true) { $0.position = NumberDraft(position, kind: $0.kind, unit: unit) }
+                }
             }
-            ForEach(draft.coordinates) { coordinate in
-                Divider()
-                coordinateFields(coordinate, for: draft)
-            }
+            ForEach(draft.coordinates) { Divider(); coordinateFields($0, for: draft) }
             if !draft.coordinates.isEmpty {
                 let hint = switch draft.kind {
                 case .pinSlot: "U follows the fixed edge. Set limits to the pin center’s usable stroke."
@@ -761,31 +634,24 @@ struct AssemblyMotionEditor: View {
                 case .ball: "Turn around the fixed normal, then tilt about local V and roll about local U."
                 default: "Slide along the normal and spin independently around it."
                 }
-                Text(hint + " Check one axis at a time with the other settings held at their proposed values.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                note(hint + " Check one axis at a time with the other settings held at their proposed values.")
             }
             if draft.kind == .helical, let joint = try? draft.joint(unit: unit) {
-                LabeledContent("Axial offset", value: amount(joint.axialOffset(at: joint.position), kind: .slider))
-                    .monospacedDigit()
+                LabeledContent("Axial offset", value: amount(joint.axialOffset(at: joint.position), kind: .slider)).monospacedDigit()
             }
-            if draft.kind.acceptsFollower {
-                Divider()
-                followerFields(draft)
-            }
+            if draft.kind.acceptsFollower { Divider(); followerFields(draft) }
             if let axis = axisText(for: draft.id) {
-                LabeledContent("Axis X, Y, Z", value: axis)
-                    .font(.caption).monospacedDigit()
+                LabeledContent("Axis X, Y, Z", value: axis).font(.caption).monospacedDigit()
             } else {
-                Text(draft.kind.slidesInPlane ? "The fixed edge sets the positive axis." : "The fixed face’s outward normal sets the positive axis.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                note(draft.kind.slidesInPlane ? "The fixed edge sets the positive axis." : "The fixed face’s outward normal sets the positive axis.")
             }
         }
     }
 
     private func jointActions(_ draft: JointDraft, layout: AssemblyConfiguration?, hasChanges: Bool) -> some View {
         let travel = layout.flatMap { configuration -> (start: Double, end: Double)? in
-            guard let current = configuration.joints.first(where: { $0.id == draft.id }) else { return nil }
-            guard let value = try? current.coordinate(checkedAxis) else { return nil }
+            guard let current = configuration.joints.first(where: { $0.id == draft.id }),
+                  let value = try? current.coordinate(checkedAxis) else { return nil }
             let saved = document.assemblyMotionJoints.first { $0.id == draft.id && $0.kind == draft.kind }
             let origin = (try? saved?.coordinate(checkedAxis).position) ?? 0
             return (min(value.maximum, max(value.minimum, origin)), value.position)
@@ -794,14 +660,9 @@ struct AssemblyMotionEditor: View {
         return VStack(alignment: .leading, spacing: 7) {
             if draft.kind.hasTravel {
                 if !draft.kind.secondaryAxes.isEmpty {
-                    Picker("Check axis", selection: Binding(get: { checkedAxis }, set: {
-                        travelAxis = $0
-                        travelRequest = nil
-                    })) {
+                    Picker("Check axis", selection: Binding(get: { checkedAxis }, set: { travelAxis = $0; travelRequest = nil })) {
                         Text(draft.kind.axisLabel(nil)).tag(nil as AssemblyJoint.Axis?)
-                        ForEach(draft.kind.secondaryAxes, id: \.self) { axis in
-                            Text(draft.kind.axisLabel(axis)).tag(Optional(axis))
-                        }
+                        ForEach(draft.kind.secondaryAxes, id: \.self) { Text(draft.kind.axisLabel($0)).tag(Optional($0)) }
                     }.pickerStyle(.segmented).disabled(document.isWorking)
                 }
                 travelControls(draft.id, layout: layout, enabled: hasTravel)
@@ -812,20 +673,14 @@ struct AssemblyMotionEditor: View {
                 }
             }
             connectionActions(draft.id, isDrive: false, hasChanges: hasChanges)
-        }
-        .controlSize(.small)
-        .disabled(isPickingFace)
+        }.controlSize(.small).disabled(isPickingFace)
     }
 
     private func driveFields(_ draft: DriveDraft) -> some View {
         let pairs = availableDrivePairs(excluding: draft.id)
         let currentPair = pairs.first { $0.nut == draft.nut && $0.shaft == draft.shaft }
         return VStack(alignment: .leading, spacing: 8) {
-            LabeledContent("Name") {
-                TextField("Screw drive name", text: driveBinding(draft, \.name))
-                    .labelsHidden().accessibilityLabel("Screw drive name").focused($editingText, equals: .name)
-                    .frame(maxWidth: 180)
-            }
+            textFieldRow("Name", placeholder: "Screw drive name", text: driveBinding(draft, \.name), focus: .name, width: 180)
             LabeledContent("Type", value: "Screw Drive")
             Picker("Matching Nut", selection: Binding(get: { draft.nut }, set: { endpoint in
                 guard let endpoint, let pair = pairs.first(where: { $0.nut == endpoint }) else { return }
@@ -835,30 +690,22 @@ struct AssemblyMotionEditor: View {
                 if let nut = draft.nut, currentPair == nil {
                     Text("Unavailable · " + bodyNames.label(for: nut.bodyID)).tag(Optional(nut)).disabled(true)
                 }
-                ForEach(pairs, id: \.nut) { pair in
-                    Text(bodyNames.label(for: pair.nut.bodyID, includingVisibility: true)).tag(Optional(pair.nut))
-                }
-            }
-            .disabled(pairs.isEmpty || isPickingFace)
+                ForEach(pairs, id: \.nut) { Text(bodyNames.label(for: $0.nut.bodyID, includingVisibility: true)).tag(Optional($0.nut)) }
+            }.disabled(pairs.isEmpty || isPickingFace)
             if let shaft = draft.shaft {
                 LabeledContent("Lead Screw", value: bodyNames.label(for: shaft.bodyID, includingVisibility: true))
             }
             if let pair = currentPair {
                 screwDriveMotion(draft, pair: pair)
             } else if draft.hasPair {
-                Text("Choose an available matching nut to repair this drive. You can also remove the joint to restore the authored positions.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                note("Choose an available matching nut to repair this drive. You can also remove the joint to restore the authored positions.")
             }
-            if let message = document.assemblyMotionDiagnostics[draft.id] {
-                Label(message, systemImage: "exclamationmark.link")
-                    .font(.caption).foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
-            }
+            diagnosticBanner(for: draft.id)
         }
     }
 
     private func screwDriveMotion(_ draft: DriveDraft, pair: ScrewDrive.Pair) -> some View {
-        let travel = pair.travel
-        let range = travel.minimumAngle...travel.maximumAngle
+        let travel = pair.travel, range = travel.minimumAngle...travel.maximumAngle
         let angle = try? draft.angle.value(kind: .hinge, unit: unit)
         let nutPosition = angle.flatMap { try? travel.nutPosition(for: $0) }
         let screw = document.leadScrewParameters(for: pair.shaft.version)
@@ -871,24 +718,19 @@ struct AssemblyMotionEditor: View {
             LabeledContent("Lead per Turn", value: unit.formatEditableLength(travel.lead)).font(.caption).monospacedDigit()
             LabeledContent("Angle Limits", value: "\(signedAngle(range.lowerBound)) to \(signedAngle(range.upperBound))")
                 .font(.caption).monospacedDigit()
-            LabeledContent("Screw Angle (°)") {
-                TextField("Screw Angle", text: driveBinding(draft, \.angle.text))
-                    .labelsHidden().accessibilityLabel("Screw angle").focused($editingText, equals: .position)
-                    .frame(maxWidth: 120)
-            }
+            textFieldRow("Screw Angle (°)", placeholder: "Screw Angle", text: driveBinding(draft, \.angle.text),
+                         focus: .position, accessibility: "Screw angle")
             if range.lowerBound < range.upperBound {
                 let sliderValue = min(range.upperBound, max(range.lowerBound, angle ?? 0))
-                Slider(value: Binding(get: { sliderValue }, set: { value in
+                travelSlider(sliderValue, in: range, label: "Screw angle", accessibilityValue: signedAngle(sliderValue)) { value in
                     updateDrive(draft.id, livePreview: true) { $0.angle = NumberDraft(value, kind: .hinge, unit: unit) }
-                }), in: range)
-                .accessibilityLabel("Screw angle").accessibilityValue(signedAngle(sliderValue))
+                }
             }
             if let nutPosition {
                 LabeledContent("Nut Position", value: unit.formatEditableLength(nutPosition))
                     .font(.caption).monospacedDigit().help("Distance from the start of the lead screw")
             } else if angle != nil {
-                Text("The angle must keep the nut on the threaded shaft.")
-                    .font(.caption).foregroundStyle(style.invalid)
+                Text("The angle must keep the nut on the threaded shaft.").font(.caption).foregroundStyle(style.invalid)
                 Button("Reset Angle to 0°") {
                     updateDrive(draft.id) { $0.angle = NumberDraft(0, kind: .hinge, unit: unit) }
                 }.controlSize(.small)
@@ -897,10 +739,8 @@ struct AssemblyMotionEditor: View {
                 LabeledContent("Axis X, Y, Z", value: axis).font(.caption).monospacedDigit()
             }
             let direction = travel.hand == .right ? "toward" : "away from"
-            Text("A positive angle turns the screw about its positive axis and moves the nut \(direction) the shaft start.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        .disabled(isPickingFace)
+            note("A positive angle turns the screw about its positive axis and moves the nut \(direction) the shaft start.")
+        }.disabled(isPickingFace)
     }
 
     private func driveActions(_ draft: DriveDraft, layout: AssemblyConfiguration?, hasChanges: Bool) -> some View {
@@ -985,52 +825,52 @@ struct AssemblyMotionEditor: View {
         }
     }
 
+    private func resultBox<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 5, content: content)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+            .background(style.window, in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    @ViewBuilder private func issueDisclosure(_ title: String, _ issues: [AssemblyInterference.Issue]) -> some View {
+        if !issues.isEmpty {
+            DisclosureGroup(title) {
+                ForEach(Array(issues.enumerated()), id: \.offset) { _, issue in
+                    Text(issueText(issue)).fixedSize(horizontal: false, vertical: true)
+                }
+            }.font(.caption)
+        }
+    }
+
     private func overlapSummary(_ report: AssemblyInterference.Report) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        resultBox {
             Label(overlapTitle(report), systemImage: overlapIcon(report))
                 .font(.caption.weight(.medium)).foregroundStyle(overlapColor(report))
             ForEach(Array(report.overlaps.enumerated()), id: \.offset) { _, overlap in
-                let first = bodyNames.label(for: overlap.firstBodyID)
-                let second = bodyNames.label(for: overlap.secondBodyID)
-                LabeledContent("\(first) and \(second)", value: volume(overlap.volume))
-                    .font(.caption).fixedSize(horizontal: false, vertical: true)
+                LabeledContent("\(bodyNames.label(for: overlap.firstBodyID)) and \(bodyNames.label(for: overlap.secondBodyID))",
+                               value: volume(overlap.volume)).font(.caption).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(report.shortfalls.enumerated()), id: \.offset) { _, gap in
-                let first = bodyNames.label(for: gap.firstBodyID)
-                let second = bodyNames.label(for: gap.secondBodyID)
-                LabeledContent("\(first) and \(second)", value: gap.distance == 0 ? "Contact" : amount(gap.distance, kind: .slider))
-                    .accessibilityLabel("\(first) and \(second)")
-                    .font(.caption).fixedSize(horizontal: false, vertical: true)
+                let pair = "\(bodyNames.label(for: gap.firstBodyID)) and \(bodyNames.label(for: gap.secondBodyID))"
+                LabeledContent(pair, value: gap.distance == 0 ? "Contact" : amount(gap.distance, kind: .slider))
+                    .accessibilityLabel(pair).font(.caption).fixedSize(horizontal: false, vertical: true)
             }
             if !report.isComplete && report.hasViolation {
                 Text("Check incomplete.").font(.caption).foregroundStyle(style.count)
             }
-            if !report.issues.isEmpty {
-                DisclosureGroup("Unverified Checks") {
-                    ForEach(Array(report.issues.enumerated()), id: \.offset) { _, issue in
-                        Text(issueText(issue)).font(.caption).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .font(.caption)
-            }
+            issueDisclosure("Unverified Checks", report.issues)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(8)
-        .background(style.window, in: RoundedRectangle(cornerRadius: 6))
     }
 
     @ViewBuilder private func travelResults(kind: AssemblyJoint.Kind, signed: Bool = false) -> some View {
         let samples = document.assemblyMotionTravel
         if !samples.isEmpty {
-            VStack(alignment: .leading, spacing: 5) {
+            resultBox {
                 Text("Travel Check").font(.caption.weight(.semibold))
                 let coverage = AssemblyInterference.travelCoverage(samples)
                 if coverage == nil {
-                    Text("\(samples.count) positions sampled. Gaps and overlaps between samples are unverified.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    note("\(samples.count) positions sampled. Gaps and overlaps between samples are unverified.")
                 } else {
-                    let cleared = samples.filter { $0.toNext == .clear }.count
-                    Text("\(cleared) of \(samples.count - 1) intervals verified clear.")
+                    Text("\(samples.filter { $0.toNext == .clear }.count) of \(samples.count - 1) intervals verified clear.")
                         .font(.caption).foregroundStyle(.secondary)
                     if samples.contains(where: { $0.toNext == .unresolved }) {
                         Label("Unresolved intervals may contain smaller gaps or overlaps. Try a shorter range.", systemImage: "questionmark.diamond")
@@ -1044,9 +884,8 @@ struct AssemblyMotionEditor: View {
                         .font(.caption.weight(.medium)).foregroundStyle(style.invalid)
                     overlapSummary(first.report)
                     if first.report.overlaps.isEmpty, let collision = samples.first(where: { !$0.report.overlaps.isEmpty }) {
-                        let at = travelPosition(collision.value, kind: kind, signed: signed)
-                        Label("Also observed overlap at \(at)", systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption).foregroundStyle(style.invalid)
+                        Label("Also observed overlap at \(travelPosition(collision.value, kind: kind, signed: signed))",
+                              systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(style.invalid)
                     }
                     Button("Preview This Position", systemImage: "eye") {
                         if let draft = selectedDrive {
@@ -1071,8 +910,7 @@ struct AssemblyMotionEditor: View {
                         .font(.caption).foregroundStyle(style.valid)
                 }
                 if samples.count > AssemblyInterference.travelSampleCount {
-                    DisclosureGroup("Sampled Positions") { travelRows(samples, kind: kind, signed: signed) }
-                        .font(.caption)
+                    DisclosureGroup("Sampled Positions") { travelRows(samples, kind: kind, signed: signed) }.font(.caption)
                 } else {
                     travelRows(samples, kind: kind, signed: signed)
                 }
@@ -1080,9 +918,6 @@ struct AssemblyMotionEditor: View {
                     Text("Travel check incomplete.").font(.caption).foregroundStyle(style.count)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(8)
-            .background(style.window, in: RoundedRectangle(cornerRadius: 6))
         } else if document.isWorking {
             ProgressView("Checking travel…").controlSize(.small)
         }
@@ -1101,21 +936,13 @@ struct AssemblyMotionEditor: View {
             LabeledContent(position) {
                 Label(overlapTitle(sample.report), systemImage: overlapIcon(sample.report))
                     .foregroundStyle(overlapColor(sample.report))
-            }
-            .font(.caption).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-            if !sample.report.issues.isEmpty {
-                DisclosureGroup("Unverified at \(position)") {
-                    ForEach(Array(sample.report.issues.enumerated()), id: \.offset) { _, issue in
-                        Text(issueText(issue)).fixedSize(horizontal: false, vertical: true)
-                    }
-                }.font(.caption)
-            }
+            }.font(.caption).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            issueDisclosure("Unverified at \(position)", sample.report.issues)
             if sample.report.hasViolation {
                 DisclosureGroup("Body pairs") { overlapSummary(sample.report) }.font(.caption)
             }
             if sample.toNext == .unresolved, index + 1 < samples.count {
-                let end = samples[index + 1].value
-                let next = travelPosition(end, kind: kind, signed: signed)
+                let next = travelPosition(samples[index + 1].value, kind: kind, signed: signed)
                 Text("Unresolved from \(position) to \(next)").font(.caption).foregroundStyle(style.count)
             }
         }
@@ -1178,6 +1005,19 @@ struct AssemblyMotionEditor: View {
         return mesh.planarFaceKeys.sorted().compactMap { ordinal in
             guard let key = mesh.faceReferences[ordinal], key.isProvenanceKey, keys.insert(key).inserted else { return nil }
             return FaceChoice(ordinal: ordinal, key: key)
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func diagnosticBanner(for id: CADID) -> some View {
+        Group {
+            if let message = document.assemblyMotionDiagnostics[id] {
+                Label(message, systemImage: "exclamationmark.link")
+                    .font(.caption).foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -1258,22 +1098,22 @@ struct AssemblyMotionEditor: View {
         invalidatePreview()
     }
 
-    private func update(_ id: CADID, livePreview: Bool = false, change: (inout JointDraft) -> Void) {
-        guard let index = drafts.firstIndex(where: { $0.id == id }) else { return }
-        var draft = drafts[index]
-        change(&draft)
-        guard draft != drafts[index] else { return }
-        drafts[index] = draft
+    private func update<Item: Identifiable & Equatable>(_ id: CADID, in list: inout [Item], livePreview: Bool = false,
+                                                        change: (inout Item) -> Void) where Item.ID == CADID {
+        guard let index = list.firstIndex(where: { $0.id == id }) else { return }
+        var item = list[index]
+        change(&item)
+        guard item != list[index] else { return }
+        list[index] = item
         updatePreview(livePreview: livePreview)
     }
 
+    private func update(_ id: CADID, livePreview: Bool = false, change: (inout JointDraft) -> Void) {
+        update(id, in: &drafts, livePreview: livePreview, change: change)
+    }
+
     private func updateDrive(_ id: CADID, livePreview: Bool = false, change: (inout DriveDraft) -> Void) {
-        guard let index = driveDrafts.firstIndex(where: { $0.id == id }) else { return }
-        var draft = driveDrafts[index]
-        change(&draft)
-        guard draft != driveDrafts[index] else { return }
-        driveDrafts[index] = draft
-        updatePreview(livePreview: livePreview)
+        update(id, in: &driveDrafts, livePreview: livePreview, change: change)
     }
 
     private func updatePreview(livePreview: Bool) {

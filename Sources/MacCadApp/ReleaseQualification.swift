@@ -6,10 +6,7 @@ import SwiftUI
 import simd
 import zlib
 
-struct ExchangeProgressStatus: Equatable {
-    let importing: Bool
-    let export: SceneDocument.ExportProgress?
-}
+struct ExchangeProgressStatus: Equatable { let importing: Bool; let export: SceneDocument.ExportProgress? }
 
 /// Attached to the exchange progress overlay only by the hosted native test.
 struct ExchangeProgressRedrawProbe: NSViewRepresentable {
@@ -20,16 +17,12 @@ struct ExchangeProgressRedrawProbe: NSViewRepresentable {
 
     func updateNSView(_ view: ProbeView, context: Context) {
         view.observe = observe
-        if view.status != status {
-            view.status = status
-            view.needsDisplay = true
-        }
+        if view.status != status { view.status = status; view.needsDisplay = true }
     }
 
     final class ProbeView: NSView {
         var status: ExchangeProgressStatus?
         var observe: ((ExchangeProgressStatus, TimeInterval) -> Void)?
-
         override func draw(_ dirtyRect: NSRect) {
             guard window?.isVisible == true, let status else { return }
             observe?(status, CACurrentMediaTime())
@@ -39,20 +32,14 @@ struct ExchangeProgressRedrawProbe: NSViewRepresentable {
 
 /// Only used when the executable is launched by the local qualification runner.
 struct QualificationOptions {
-    let fixtures: URL
-    let report: URL
-    let launchedAt: Double
+    let fixtures, report: URL; let launchedAt: Double
     static let background = CommandLine.arguments.dropFirst().first == "--background-timings"
 
     /// A fully occluded Metal layer may never present. Leave a small
     /// corner visible without activating the app or intercepting clicks.
     @MainActor static func showInCorner(_ window: NSWindow) {
-        window.ignoresMouseEvents = true
-        window.hasShadow = false
-        window.alphaValue = 0.04
-        window.level = .floating
-        if let screen = window.screen ?? NSScreen.main {
-            let edge = screen.visibleFrame
+        window.ignoresMouseEvents = true; window.hasShadow = false; window.alphaValue = 0.04; window.level = .floating
+        if let edge = (window.screen ?? NSScreen.main)?.visibleFrame {
             window.setFrameOrigin(NSPoint(x: edge.maxX - min(370, window.frame.width * 0.45),
                                           y: edge.minY + 175 - window.frame.height))
         }
@@ -184,15 +171,11 @@ enum QualificationFailure: String, Error {
 
 struct QualificationResult: Codable {
     var frameTiming = QualificationOptions.background ? "commandCompletion" : "presentation"
-    let launchMilliseconds: Double
-    let plateMilliseconds: Double
-    let assemblyMilliseconds: Double
-    let cancelMilliseconds: Double
+    let launchMilliseconds, plateMilliseconds, assemblyMilliseconds, cancelMilliseconds: Double
     let workerActiveAtCancel: Bool
     let frameP95Milliseconds: Double
     let frameIntervals: [Double]
-    let viewportWidth: Int
-    let viewportHeight: Int
+    let viewportWidth, viewportHeight: Int
     let builtInDisplay: Bool
 }
 
@@ -285,15 +268,10 @@ enum ReleaseQualification {
         let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false, screen: screen)
         window.isReleasedWhenClosed = false
         let viewport = try DrawableViewport(document: document)
-        window.contentView = viewport
-        window.setFrame(frame, display: true)
+        window.contentView = viewport; window.setFrame(frame, display: true)
         try viewport.startOrbit(fixture, presentations: presentations)
-        if QualificationOptions.background { QualificationOptions.showInCorner(window) }
-        else { window.orderFrontRegardless() }
-        defer {
-            viewport.isPaused = true
-            window.close()
-        }
+        if QualificationOptions.background { QualificationOptions.showInCorner(window) } else { window.orderFrontRegardless() }
+        defer { viewport.isPaused = true; window.close() }
         // Leave time for the first fitted frame and the last present callback.
         try await Task.sleep(for: .seconds(11))
         return (presentations.orbitIntervals(), viewport.bounds.size, isBuiltIn(screen))

@@ -4,22 +4,14 @@ import simd
 
 extension SurfaceDesign {
     public struct RimMatch: Codable, Equatable, Sendable {
-        public var featureID: CADID
-        public var edge, sourceEdge: Edge
-        public var continuity: Continuity
-        public var reverse: Bool?
+        public var featureID: CADID; public var edge, sourceEdge: Edge
+        public var continuity: Continuity; public var reverse: Bool?
         public init(featureID: CADID, edge: Edge, sourceEdge: Edge, continuity: Continuity, reverse: Bool = false) {
-            self.featureID = featureID
-            self.edge = edge
-            self.sourceEdge = sourceEdge
-            self.continuity = continuity
-            self.reverse = reverse
+            self.featureID = featureID; self.edge = edge; self.sourceEdge = sourceEdge
+            self.continuity = continuity; self.reverse = reverse
         }
     }
-    public var surfaceSources: [CADID] {
-        if let sew { return sew }
-        return [match?.featureID, trimSource].compactMap { $0 }
-    }
+    public var surfaceSources: [CADID] { sew ?? [match?.featureID, trimSource].compactMap { $0 } }
 }
 
 extension SurfaceDesign {

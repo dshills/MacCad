@@ -64,33 +64,25 @@ struct SheetMetalDraft: Equatable {
         }
 
         init(_ source: SheetMetalParameters.Punch, unit: LengthUnit) {
-            self.source = source
-            run = source.run
-            alongFrom = source.alongReference
-            acrossFrom = source.acrossReference
-            along = Dimensions.format(source.along, unit: unit)
-            across = Dimensions.format(source.across, unit: unit)
-            diameter = Dimensions.format(source.diameter, unit: unit)
-            kind = source.kind
-            skipped = Set(source.skippedPositions)
-            circular = source.ring != nil
-            rotateCopies = source.ring?.rotateCopies == true
-            rotation = Dimensions.formatAngle(source.rotation)
-            instances = source.ring?.count ?? 4
+            func fmt(_ v: Double) -> String { Dimensions.format(v, unit: unit) }
+            self.source = source; run = source.run; alongFrom = source.alongReference; acrossFrom = source.acrossReference
+            along = fmt(source.along); across = fmt(source.across); diameter = fmt(source.diameter)
+            kind = source.kind; skipped = Set(source.skippedPositions)
+            circular = source.ring != nil; rotateCopies = source.ring?.rotateCopies == true
+            rotation = Dimensions.formatAngle(source.rotation); instances = source.ring?.count ?? 4
             sweep = Dimensions.formatAngle((source.ring?.sweep ?? 360) * .pi / 180)
-            centerAlong = source.ring.map { Dimensions.format($0.centerAlong, unit: unit) } ?? ""
-            centerAcross = source.ring.map { Dimensions.format($0.centerAcross, unit: unit) } ?? ""
-            columns = source.grid?.columns ?? 1
-            rows = source.grid?.rows ?? 1
+            centerAlong = source.ring.map { fmt($0.centerAlong) } ?? ""
+            centerAcross = source.ring.map { fmt($0.centerAcross) } ?? ""
+            columns = source.grid?.columns ?? 1; rows = source.grid?.rows ?? 1
             gridAngle = Dimensions.formatAngle((source.grid?.angle ?? 0) * .pi / 180)
-            rowOffset = source.grid?.rowOffset.map { Dimensions.format($0, unit: unit) } ?? ""
+            rowOffset = source.grid?.rowOffset.map(fmt) ?? ""
             let spacing = source.diameter == 0 ? 1 : source.diameter
-            alongPitch = Dimensions.format(source.grid?.alongPitch ?? 2 * (source.halfSpan.x + spacing), unit: unit)
-            acrossPitch = Dimensions.format(source.grid?.acrossPitch ?? 2 * (source.halfSpan.y + spacing), unit: unit)
-            windowLength = Dimensions.format(source.windowLength ?? source.diameter * 3, unit: unit)
-            windowWidth = Dimensions.format(source.windowWidth ?? source.diameter * 2, unit: unit)
-            alternateWidth = Dimensions.format(source.kind == .keyhole ? source.diameter * 2 : source.diameter / 2, unit: unit)
-            span = Dimensions.format(source.centerDistance ?? source.diameter, unit: unit)
+            alongPitch = fmt(source.grid?.alongPitch ?? 2 * (source.halfSpan.x + spacing))
+            acrossPitch = fmt(source.grid?.acrossPitch ?? 2 * (source.halfSpan.y + spacing))
+            windowLength = fmt(source.windowLength ?? source.diameter * 3)
+            windowWidth = fmt(source.windowWidth ?? source.diameter * 2)
+            alternateWidth = fmt(source.kind == .keyhole ? source.diameter * 2 : source.diameter / 2)
+            span = fmt(source.centerDistance ?? source.diameter)
         }
     }
 
@@ -141,41 +133,28 @@ struct SheetMetalDraft: Equatable {
     typealias Field = ModelInputError.Field
 
     mutating func restore(_ expressions: [FeatureExpression]) {
+        func setPunch(_ id: CADID, _ key: WritableKeyPath<Punch, String>, _ text: String) {
+            if let i = punches.firstIndex(where: { $0.id == id }) { punches[i][keyPath: key] = text }
+        }
         for expression in expressions {
             let text = expression.formula.localized()
             switch expression.field {
-            case .punchAlongPitch(let id):
-                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].alongPitch = text }
-            case .punchRotation(let id):
-                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].rotation = text }
-            case .punchSweep(let id):
-                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].sweep = text }
-            case .punchCenterAlong(let id):
-                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].centerAlong = text }
-            case .punchCenterAcross(let id):
-                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].centerAcross = text }
-            case .punchGridAngle(let id):
-                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].gridAngle = text }
-            case .punchRowOffset(let id):
-                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].rowOffset = text }
-            case .punchAcrossPitch(let id):
-                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].acrossPitch = text }
-            case .punchAlong(let id):
-                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].along = text }
-            case .punchAcross(let id):
-                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].across = text }
-            case .punchLength(let id):
-                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].windowLength = text }
-            case .punchWidth(let id):
-                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].windowWidth = text }
-            case .punchSpan(let id):
-                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].span = text }
-            case .punchDiameter(let id):
-                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].diameter = text }
-            case .sheetWidth: width = text
-            case .sheetRadius: radius = text
-            case .sheetKFactor: kFactor = text
-            case .sheetRun(0): firstRun = text
+            case .punchAlongPitch(let id): setPunch(id, \.alongPitch, text)
+            case .punchRotation(let id): setPunch(id, \.rotation, text)
+            case .punchSweep(let id): setPunch(id, \.sweep, text)
+            case .punchCenterAlong(let id): setPunch(id, \.centerAlong, text)
+            case .punchCenterAcross(let id): setPunch(id, \.centerAcross, text)
+            case .punchGridAngle(let id): setPunch(id, \.gridAngle, text)
+            case .punchRowOffset(let id): setPunch(id, \.rowOffset, text)
+            case .punchAcrossPitch(let id): setPunch(id, \.acrossPitch, text)
+            case .punchAlong(let id): setPunch(id, \.along, text)
+            case .punchAcross(let id): setPunch(id, \.across, text)
+            case .punchLength(let id): setPunch(id, \.windowLength, text)
+            case .punchWidth(let id): setPunch(id, \.windowWidth, text)
+            case .punchSpan(let id): setPunch(id, \.span, text)
+            case .punchDiameter(let id): setPunch(id, \.diameter, text)
+            case .sheetWidth: width = text; case .sheetRadius: radius = text
+            case .sheetKFactor: kFactor = text; case .sheetRun(0): firstRun = text
             case .sheetRun(let i) where i > 0 && i <= bends.count: bends[i - 1].run = text
             case .sheetBendKFactor(let i) where bends.indices.contains(i): bends[i].kFactor = text
             case .sheetBendDeduction(let i) where bends.indices.contains(i): bends[i].deduction = text
@@ -218,41 +197,25 @@ struct SheetMetalDraft: Equatable {
         let w = try read(width, .sheetWidth, .length, original?.width ?? 60)
         let r = try read(radius, .sheetRadius, .length, original?.insideRadius ?? 2)
         let k = try read(kFactor, .sheetKFactor, .number, original?.kFactor ?? 0.42)
+        func optionalBend(_ active: Bool, _ text: String, _ field: (Int) -> Field, _ kind: ParameterKind,
+                          savedIndex: Int?, saved: [Double?]?, fallback: Double, at i: Int) throws -> Double? {
+            guard active, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            let prior = savedIndex.flatMap { saved?[$0] } ?? fallback
+            return try read(text, field(i), kind, prior, originalField: savedIndex.map(field))
+        }
         var runs = [try read(firstRun, .sheetRun(0), .length, original?.runDimensions.first ?? 20)]
         var angles = [Double](), radii = [Double?](), factors = [Double?](), allowances = [Double?](), deductions = [Double?]()
         for (i, bend) in (tray ? [] : bends).enumerated() {
-            if bend.radius.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                radii.append(nil)
-            } else {
-                let saved = bend.savedIndex.flatMap { original?.bendRadii[$0] } ?? r
-                radii.append(try read(bend.radius, .sheetBendRadius(i), .length, saved,
-                                      originalField: bend.savedIndex.map { .sheetBendRadius($0) }))
-            }
-            if bend.method != .factor || bend.kFactor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                factors.append(nil)
-            } else {
-                let saved = bend.savedIndex.flatMap { original?.bendKFactors[$0] } ?? k
-                factors.append(try read(bend.kFactor, .sheetBendKFactor(i), .number, saved,
-                                        originalField: bend.savedIndex.map { .sheetBendKFactor($0) }))
-            }
-            if bend.method != .allowance || bend.allowance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                allowances.append(nil)
-            } else {
-                let saved = bend.savedIndex.flatMap { original?.bendAllowances[$0] } ?? 0
-                allowances.append(try read(bend.allowance, .sheetBendAllowance(i), .length, saved,
-                                           originalField: bend.savedIndex.map { .sheetBendAllowance($0) }))
-            }
-            if bend.method != .deduction || bend.deduction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                deductions.append(nil)
-            } else {
-                let saved = bend.savedIndex.flatMap { original?.bendDeductions[$0] } ?? 0
-                deductions.append(try read(bend.deduction, .sheetBendDeduction(i), .length, saved,
-                                           originalField: bend.savedIndex.map { .sheetBendDeduction($0) }))
-            }
-            angles.append(try read(bend.angle, .sheetBend(i), .angle, bend.degrees,
-                                   originalField: bend.savedIndex.map { .sheetBend($0) }))
-            runs.append(try read(bend.run, .sheetRun(i + 1), .length, bend.length,
-                                 originalField: bend.savedIndex.map { .sheetRun($0 + 1) }))
+            radii.append(try optionalBend(true, bend.radius, Field.sheetBendRadius, .length,
+                                          savedIndex: bend.savedIndex, saved: original?.bendRadii, fallback: r, at: i))
+            factors.append(try optionalBend(bend.method == .factor, bend.kFactor, Field.sheetBendKFactor, .number,
+                                            savedIndex: bend.savedIndex, saved: original?.bendKFactors, fallback: k, at: i))
+            allowances.append(try optionalBend(bend.method == .allowance, bend.allowance, Field.sheetBendAllowance, .length,
+                                               savedIndex: bend.savedIndex, saved: original?.bendAllowances, fallback: 0, at: i))
+            deductions.append(try optionalBend(bend.method == .deduction, bend.deduction, Field.sheetBendDeduction, .length,
+                                               savedIndex: bend.savedIndex, saved: original?.bendDeductions, fallback: 0, at: i))
+            angles.append(try read(bend.angle, .sheetBend(i), .angle, bend.degrees, originalField: bend.savedIndex.map { .sheetBend($0) }))
+            runs.append(try read(bend.run, .sheetRun(i + 1), .length, bend.length, originalField: bend.savedIndex.map { .sheetRun($0 + 1) }))
         }
         let cuts = try punches.map { p in
             let ring: SheetMetalParameters.Punch.Ring? = !p.circular ? nil : try .init(
@@ -333,10 +296,7 @@ private struct PunchOmissions: View {
                         LazyVGrid(columns: Array(repeating: GridItem(.fixed(34)), count: width)) {
                             ForEach(1...punch.count, id: \.self) { position in
                                 let omitted = punch.skipped.contains(position)
-                                Toggle(isOn: Binding(get: { omitted }, set: { value in
-                                    if value { punch.skipped.insert(position) }
-                                    else { punch.skipped.remove(position) }
-                                })) {
+                                Toggle(isOn: .contains(position, in: $punch.skipped)) {
                                     Text("\(position)").monospacedDigit().strikethrough(omitted).frame(width: 24)
                                 }
                                 .toggleStyle(.button).disabled(position == 1)
@@ -377,17 +337,32 @@ struct SheetMetalEditor: View {
     @State private var showsNest = false
     @State private var nestOptions = SheetNestOptions()
 
+    private static let punchKinds: [(SheetMetalParameters.Punch.Kind, String)] = [
+        (.slotAlong, "Slot along"), (.slotAcross, "Slot across"), (.keyhole, "Keyhole"), (.window, "Window"),
+        (.hexagon, "Hexagon"), (.notch, "Edge notch"), (.vNotch, "V-notch"), (.endNotch, "End notch"),
+        (.endVNotch, "End V-notch"), (.cornerClip, "Corner clip")
+    ]
+
+    private func caption(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func placeholderCell(_ text: String = "—") -> some View {
+        Text(text).frame(maxWidth: .infinity).foregroundStyle(.secondary)
+    }
+
+    private func sheetEntry(_ title: String, _ text: Binding<String>, help: String) -> some View {
+        TextField(title, text: text, prompt: Text("Sheet"))
+            .labelsHidden().multilineTextAlignment(.trailing).frame(maxWidth: 130).help(help)
+    }
+
     var body: some View {
-        Picker("Stock", selection: $draft.tray) {
-            Text("Strip").tag(false)
-            Text("Edge Flanges").tag(true)
-        }.pickerStyle(.segmented)
+        Picker("Stock", selection: $draft.tray) { Text("Strip").tag(false); Text("Edge Flanges").tag(true) }
+            .pickerStyle(.segmented)
             .disabled(!draft.tray && draft.punches.contains { $0.run != 1 || $0.kind != .round })
             .help("Edge Flanges accepts round base punches on the first run.")
-        Picker("Form", selection: $draft.flat) {
-            Text("Folded").tag(false)
-            Text("Flat").tag(true)
-        }.pickerStyle(.segmented)
+        Picker("Form", selection: $draft.flat) { Text("Folded").tag(false); Text("Flat").tag(true) }
+            .pickerStyle(.segmented)
         HStack {
             if draft.tray {
                 Button("Edges (\(draft.flanges.count))…", systemImage: "square.dashed") { showsFlanges = true }
@@ -407,11 +382,9 @@ struct SheetMetalEditor: View {
             .popover(isPresented: $showsLayout, arrowEdge: .leading) {
                 if let sheet {
                     SheetBlankLayout(sheet: sheet, unit: unit) { includeBends in
-                        showsLayout = false
-                        save("Sheet Metal", extension: "svg") { sheet.flatSVG(includeBends: includeBends) }
+                        showsLayout = false; save("Sheet Metal", extension: "svg") { sheet.flatSVG(includeBends: includeBends) }
                     } exportPunches: {
-                        showsLayout = false
-                        save("Sheet Metal Punches", extension: "csv") { sheet.punchCSV() }
+                        showsLayout = false; save("Sheet Metal Punches", extension: "csv") { sheet.punchCSV() }
                     }
                 }
             }
@@ -420,8 +393,7 @@ struct SheetMetalEditor: View {
             .popover(isPresented: $showsNest, arrowEdge: .leading) {
                 if let sheet {
                     SheetNestView(sheet: sheet, options: $nestOptions) { nest, bends in
-                        showsNest = false
-                        save("Nested Blanks", extension: "dxf") { try nest.dxf(includeBends: bends) }
+                        showsNest = false; save("Nested Blanks", extension: "dxf") { try nest.dxf(includeBends: bends) }
                     }
                 }
             }
@@ -430,22 +402,16 @@ struct SheetMetalEditor: View {
         LabeledContent("K-factor") { entry("K-factor", $draft.kFactor) }
         if draft.tray {
             LabeledContent("Base length") { entry("Base length", $draft.firstRun) }
-            Text("Measure the base between tangencies. Use Edges for the walls and their holes. Punches cut the base.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            caption("Measure the base between tangencies. Use Edges for the walls and their holes. Punches cut the base.")
             if let sheet {
-                Button("Export Bend CSV…") {
-                    save("Sheet Metal Bends", extension: "csv") { sheet.bendCSV() }
-                }
+                Button("Export Bend CSV…") { save("Sheet Metal Bends", extension: "csv") { sheet.bendCSV() } }
             }
-        } else {
-            stripEditor
-        }
+        } else { stripEditor }
         if let sheet {
-            let blank = "\(unit.formatEditableLength(sheet.flatLength)) × \(unit.formatEditableLength(sheet.blankWidth))"
-            LabeledContent("Flat blank", value: blank).monospacedDigit()
+            LabeledContent("Flat blank", value: "\(unit.formatEditableLength(sheet.flatLength)) × \(unit.formatEditableLength(sheet.blankWidth))").monospacedDigit()
             let centers = sheet.bendCenters.map { unit.formatEditableLength($0) }
             if !centers.isEmpty, centers.count <= 3 {
-                Text("Bend centers from start · " + centers.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                caption("Bend centers from start · " + centers.joined(separator: ", "))
             }
             Menu("Export Flat DXF…") {
                 Button("Outline Only…") { export(sheet, bends: false) }
@@ -459,23 +425,17 @@ struct SheetMetalEditor: View {
         Picker("Measure runs", selection: $draft.runBasis) {
             Text("Tangent").tag(SheetMetalParameters.RunBasis.tangent)
             Text("Outside").tag(SheetMetalParameters.RunBasis.outside)
-        }.pickerStyle(.segmented)
-            .help("Switching changes how entered lengths and formulas are interpreted.")
-        Text(draft.runBasis == .outside
-             ? "Measure legs to the outside corners. Choose punch references in Punches…"
-             : "Measure straight runs between bend tangencies.")
-            .font(.caption).foregroundStyle(.secondary)
-        Text("Use ±180° for an open hem or turn farther, up to ±359°, for a curl. Keep the return leg short enough to clear the sheet. Outside legs reach the nose of the bend.")
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        Text("Choose K, bend allowance (BA) or bend deduction (BD). A blank value uses the sheet K-factor.")
-            .font(.caption).foregroundStyle(.secondary)
+        }.pickerStyle(.segmented).help("Switching changes how entered lengths and formulas are interpreted.")
+        caption(draft.runBasis == .outside
+                ? "Measure legs to the outside corners. Choose punch references in Punches…"
+                : "Measure straight runs between bend tangencies.")
+        caption("Use ±180° for an open hem or turn farther, up to ±359°, for a curl. Keep the return leg short enough to clear the sheet. Outside legs reach the nose of the bend.")
+        caption("Choose K, bend allowance (BA) or bend deduction (BD). A blank value uses the sheet K-factor.")
         LabeledContent(draft.runBasis == .outside ? "First leg" : "First run") { entry("First run", $draft.firstRun) }
         if !draft.bends.isEmpty {
             HStack(spacing: 4) {
-                Text("Bend (°)").frame(maxWidth: .infinity)
-                Text("Radius").frame(maxWidth: .infinity)
-                Text("Use").frame(width: 58)
-                Text("Value").frame(maxWidth: .infinity)
+                Text("Bend (°)").frame(maxWidth: .infinity); Text("Radius").frame(maxWidth: .infinity)
+                Text("Use").frame(width: 58); Text("Value").frame(maxWidth: .infinity)
                 Text(draft.runBasis == .outside ? "Next leg" : "Next run").frame(maxWidth: .infinity)
                 Spacer().frame(width: 24)
             }.font(.caption)
@@ -483,38 +443,23 @@ struct SheetMetalEditor: View {
         ForEach($draft.bends) { $bend in
             HStack(spacing: 4) {
                 entry("Bend angle", $bend.angle)
-                TextField("Bend radius", text: $bend.radius, prompt: Text("Sheet"))
-                    .labelsHidden().multilineTextAlignment(.trailing).frame(maxWidth: 130)
-                    .help(bend.radius.isEmpty ? "Use the sheet radius or enter a radius for this bend." : "Inside radius: \(bend.radius)")
-                Picker("Bend calculation", selection: $bend.method) {
-                    ForEach(SheetMetalDraft.Bend.Method.allCases, id: \.self) { method in
-                        Text(method.rawValue).tag(method)
-                    }
-                }.labelsHidden().controlSize(.small).frame(width: 58)
-                Group {
-                    switch bend.method {
-                    case .factor:
-                        TextField("Bend K-factor", text: $bend.kFactor, prompt: Text("Sheet"))
-                            .help("Override the sheet K-factor with a number from 0 to 1.")
-                    case .allowance:
-                        TextField("Bend allowance", text: $bend.allowance, prompt: Text("Sheet"))
-                            .help("Enter the developed length between bend tangencies.")
-                    case .deduction:
-                        TextField("Bend deduction", text: $bend.deduction, prompt: Text("Sheet"))
-                            .help("Enter the sum of the two outside leg lengths minus the flat length.")
-                    }
-                }.labelsHidden().multilineTextAlignment(.trailing).frame(maxWidth: 130)
+                sheetEntry("Bend radius", $bend.radius,
+                           help: bend.radius.isEmpty ? "Use the sheet radius or enter a radius for this bend." : "Inside radius: \(bend.radius)")
+                CasePicker("Bend calculation", selection: $bend.method, label: \.rawValue)
+                    .labelsHidden().controlSize(.small).frame(width: 58)
+                switch bend.method {
+                case .factor: sheetEntry("Bend K-factor", $bend.kFactor, help: "Override the sheet K-factor with a number from 0 to 1.")
+                case .allowance: sheetEntry("Bend allowance", $bend.allowance, help: "Enter the developed length between bend tangencies.")
+                case .deduction: sheetEntry("Bend deduction", $bend.deduction, help: "Enter the sum of the two outside leg lengths minus the flat length.")
+                }
                 entry("Next straight run", $bend.run)
-                Button("Remove bend", systemImage: "minus.circle") {
-                    draft.removeBend(bend.id)
-                }.labelStyle(.iconOnly).buttonStyle(.borderless)
-                    .disabled(!draft.canRemoveBend(bend.id))
+                Button("Remove bend", systemImage: "minus.circle") { draft.removeBend(bend.id) }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).disabled(!draft.canRemoveBend(bend.id))
                     .help(draft.canRemoveBend(bend.id) ? "Remove bend and next run" : "Move or remove punches on the next run first.")
             }
         }
-        Button("Add Bend", systemImage: "plus") {
-            draft.bends.append(.init(degrees: 90, length: 20, unit: unit))
-        }.disabled(draft.bends.count >= SheetMetalParameters.maxBends)
+        Button("Add Bend", systemImage: "plus") { draft.bends.append(.init(degrees: 90, length: 20, unit: unit)) }
+            .disabled(draft.bends.count >= SheetMetalParameters.maxBends)
     }
 
     private var punchHelp: String {
@@ -573,16 +518,7 @@ struct SheetMetalEditor: View {
                                     Picker("Shape", selection: $punch.kind) {
                                         Text("Round").tag(SheetMetalParameters.Punch.Kind.round)
                                         if !draft.tray {
-                                            Text("Slot along").tag(SheetMetalParameters.Punch.Kind.slotAlong)
-                                            Text("Slot across").tag(SheetMetalParameters.Punch.Kind.slotAcross)
-                                            Text("Keyhole").tag(SheetMetalParameters.Punch.Kind.keyhole)
-                                            Text("Window").tag(SheetMetalParameters.Punch.Kind.window)
-                                            Text("Hexagon").tag(SheetMetalParameters.Punch.Kind.hexagon)
-                                            Text("Edge notch").tag(SheetMetalParameters.Punch.Kind.notch)
-                                            Text("V-notch").tag(SheetMetalParameters.Punch.Kind.vNotch)
-                                            Text("End notch").tag(SheetMetalParameters.Punch.Kind.endNotch)
-                                            Text("End V-notch").tag(SheetMetalParameters.Punch.Kind.endVNotch)
-                                            Text("Corner clip").tag(SheetMetalParameters.Punch.Kind.cornerClip)
+                                            ForEach(Self.punchKinds, id: \.0) { kind, label in Text(label).tag(kind) }
                                         }
                                     }.labelsHidden().frame(width: 125)
                                     PunchReferences(punch: $punch)
@@ -592,18 +528,11 @@ struct SheetMetalEditor: View {
                                         entry(punch.kind == .keyhole ? "Head center along run" : "Along run", $punch.along)
                                     }
                                     if punch.kind.isNotch {
-                                        if punch.kind.isEndNotch && punch.kind != .cornerClip {
-                                            entry("Across sheet", $punch.across)
-                                        } else {
-                                            Text(punch.acrossFrom == .near ? "Near edge" : "Far edge")
-                                        }
-                                        if punch.kind == .cornerClip {
-                                            Text("Diagonal").frame(maxWidth: .infinity).foregroundStyle(.secondary)
-                                        } else if punch.kind.isVNotch {
-                                            Text("Sharp tip").frame(maxWidth: .infinity).foregroundStyle(.secondary)
-                                        } else {
-                                            entry("Notch corner diameter", $punch.diameter)
-                                        }
+                                        if punch.kind.isEndNotch && punch.kind != .cornerClip { entry("Across sheet", $punch.across) }
+                                        else { Text(punch.acrossFrom == .near ? "Near edge" : "Far edge") }
+                                        if punch.kind == .cornerClip { placeholderCell("Diagonal") }
+                                        else if punch.kind.isVNotch { placeholderCell("Sharp tip") }
+                                        else { entry("Notch corner diameter", $punch.diameter) }
                                     } else if punch.kind == .keyhole {
                                         entry("Head center across sheet", $punch.across)
                                         entry("Head diameter", $punch.diameter).help("Diameter of the round opening for the fastener head.")
@@ -618,18 +547,12 @@ struct SheetMetalEditor: View {
                                         entry(punch.kind == .cornerClip ? "Across setback" : punch.kind.isNotch ? "Notch length" : "Window length", $punch.windowLength)
                                         entry(punch.kind == .cornerClip ? "Along setback" : punch.kind.isNotch ? "Notch depth" : "Window width", $punch.windowWidth)
                                     } else {
-                                        if punch.kind == .round || punch.kind == .hexagon {
-                                            Text("—").frame(maxWidth: .infinity).foregroundStyle(.secondary)
-                                        } else {
-                                            entry("Distance between slot centers", $punch.span)
-                                        }
-                                        Text("—").frame(maxWidth: .infinity).foregroundStyle(.secondary)
+                                        if punch.kind == .round || punch.kind == .hexagon { placeholderCell() }
+                                        else { entry("Distance between slot centers", $punch.span) }
+                                        placeholderCell()
                                     }
-                                    if punch.kind == .round || punch.kind.isNotch {
-                                        Text("—").frame(maxWidth: .infinity).foregroundStyle(.secondary)
-                                    } else {
-                                        entry("Punch rotation", $punch.rotation)
-                                    }
+                                    if punch.kind == .round || punch.kind.isNotch { placeholderCell() }
+                                    else { entry("Punch rotation", $punch.rotation) }
                                     Button(punch.patternLabel) {
                                         patternID = patternID == punch.id ? nil : punch.id
                                     }.frame(width: 74).accessibilityLabel("Punch \(number) pattern")
@@ -688,28 +611,19 @@ struct SheetMetalEditor: View {
                         updated.circular = circular
                         punch.wrappedValue = updated
                     })) {
-                        Text("Grid").tag(false)
-                        Text("Ring").tag(true)
+                        Text("Grid").tag(false); Text("Ring").tag(true)
                     }
-                    .labelsHidden().pickerStyle(.segmented).frame(width: 180)
-                    .disabled(p.kind.isNotch && !p.circular)
+                    .labelsHidden().pickerStyle(.segmented).frame(width: 180).disabled(p.kind.isNotch && !p.circular)
                     Spacer()
-                    if (2...SheetMetalParameters.maxPunches).contains(p.count) {
-                        PunchOmissions(punch: punch)
-                    }
+                    if (2...SheetMetalParameters.maxPunches).contains(p.count) { PunchOmissions(punch: punch) }
                     Button("Single") {
-                        var single = p
-                        single.skipped.removeAll()
-                        single.circular = false
-                        single.columns = 1
-                        single.rows = 1
+                        var single = p; single.skipped.removeAll(); single.circular = false; single.columns = 1; single.rows = 1
                         punch.wrappedValue = single
                     }.disabled(p.count == 1)
                 }
                 if p.circular {
                     HStack {
-                        Text("The first punch sets the start and radius.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        caption("The first punch sets the start and radius.")
                         Spacer()
                         if p.kind != .round {
                             Toggle("Rotate copies", isOn: punch.rotateCopies)
@@ -719,20 +633,15 @@ struct SheetMetalEditor: View {
                     HStack {
                         Stepper("Positions  \(p.instances)", value: punch.instances, in: 2...SheetMetalParameters.maxPunches)
                         Spacer()
-                        Text("Center along")
-                        entry("Center along", punch.centerAlong)
-                        Text("Center across")
-                        entry("Center across", punch.centerAcross)
+                        Text("Center along"); entry("Center along", punch.centerAlong)
+                        Text("Center across"); entry("Center across", punch.centerAcross)
                     }
                     HStack {
-                        Text("Sweep (°)")
-                        entry("Punch sweep", punch.sweep).frame(width: 104)
-                        Text("Use 360° for a ring. Shorter arcs include both ends. Negative angles run clockwise.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text("Sweep (°)"); entry("Punch sweep", punch.sweep).frame(width: 104)
+                        caption("Use 360° for a ring. Shorter arcs include both ends. Negative angles run clockwise.")
                     }
                 } else {
-                    Text("Counts include the first opening. Use a signed center spacing in \(unit.rawValue) or a length parameter.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    caption("Counts include the first opening. Use a signed center spacing in \(unit.rawValue) or a length parameter.")
                     HStack {
                         Stepper("Columns along run  \(p.columns)", value: punch.columns, in: 1...SheetMetalParameters.maxPunches)
                             .disabled(p.kind.isEndNotch && p.columns == 1)
@@ -744,20 +653,18 @@ struct SheetMetalEditor: View {
                         entry("Across pitch", punch.acrossPitch).disabled(p.rows == 1)
                             .help("Negative pitch places rows toward the Y = 0 edge.")
                     }
-                    Text("A negative pitch reverses columns toward the run start or rows toward Y = 0.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    caption("A negative pitch reverses columns toward the run start or rows toward Y = 0.")
                     HStack {
-                        Text("Grid angle (°)")
-                        entry("Grid angle", punch.gridAngle).frame(width: 104)
-                        Text(p.kind == .cornerClip ? "Choose a single corner under From." : p.kind.isEndNotch ? "End notches use one column at zero degrees without an offset." : p.kind.isNotch ? "Edge notches use one row at zero degrees." : "Turn the grid around the first center. Set the punch angle separately.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text("Grid angle (°)"); entry("Grid angle", punch.gridAngle).frame(width: 104)
+                        caption(p.kind == .cornerClip ? "Choose a single corner under From."
+                                : p.kind.isEndNotch ? "End notches use one column at zero degrees without an offset."
+                                : p.kind.isNotch ? "Edge notches use one row at zero degrees."
+                                : "Turn the grid around the first center. Set the punch angle separately.")
                     }
                     if p.rows > 1 {
                         HStack {
-                            Text("Row offset")
-                            entry("Row offset", punch.rowOffset).frame(width: 104)
-                            Text("Shift rows 2, 4, … along the run. Use a negative value to go back or leave blank to align.")
-                                .font(.caption).foregroundStyle(.secondary)
+                            Text("Row offset"); entry("Row offset", punch.rowOffset).frame(width: 104)
+                            caption("Shift rows 2, 4, … along the run. Use a negative value to go back or leave blank to align.")
                         }
                     }
                 }
@@ -785,34 +692,22 @@ struct SheetMetalEditor: View {
             ScrollView([.horizontal, .vertical]) {
                 Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 7) {
                     GridRow {
-                        Text("#")
-                        Text("Turn").gridColumnAlignment(.leading)
-                        Text("Angle")
-                        Text("Radius")
-                        Text("K")
-                        Text("Start")
-                        Text("Center")
-                        Text("End")
-                        Text("Allowance")
-                        Text("Setback")
-                        Text("Deduction")
+                        Text("#"); Text("Turn").gridColumnAlignment(.leading); Text("Angle"); Text("Radius"); Text("K")
+                        Text("Start"); Text("Center"); Text("End"); Text("Allowance"); Text("Setback"); Text("Deduction")
                     }.fontWeight(.semibold)
                     Divider().gridCellUnsizedAxes(.horizontal)
                     ForEach(stations, id: \.number) { bend in
+                        let fmt = { Dimensions.format($0, unit: unit) }
                         GridRow {
                             Text("\(bend.number)").foregroundStyle(.secondary)
                             Label(bend.direction, systemImage: bend.degrees > 0 ? "arrow.up" : "arrow.down")
                                 .help(bend.openHemGap.map { "Open hem gap " + unit.formatEditableLength($0) } ?? bend.direction)
                             Text(Dimensions.formatAngle(bend.degrees * .pi / 180) + "°")
-                            Text(Dimensions.format(bend.insideRadius, unit: unit))
-                            Text(Dimensions.format(bend.kFactor, unit: .mm))
-                            Text(Dimensions.format(bend.start, unit: unit))
-                            Text(Dimensions.format(bend.center, unit: unit)).fontWeight(.semibold)
+                            Text(fmt(bend.insideRadius)); Text(Dimensions.format(bend.kFactor, unit: .mm))
+                            Text(fmt(bend.start))
+                            Text(fmt(bend.center)).fontWeight(.semibold)
                                 .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 3).inset(by: -2))
-                            Text(Dimensions.format(bend.end, unit: unit))
-                            Text(Dimensions.format(bend.allowance, unit: unit))
-                            Text(Dimensions.format(bend.outsideSetback, unit: unit))
-                            Text(Dimensions.format(bend.deduction, unit: unit))
+                            Text(fmt(bend.end)); Text(fmt(bend.allowance)); Text(fmt(bend.outsideSetback)); Text(fmt(bend.deduction))
                         }.accessibilityElement(children: .combine)
                     }
                 }.monospacedDigit().textSelection(.enabled).padding(.bottom, 8)
@@ -839,14 +734,9 @@ struct SheetMetalEditor: View {
 
     private func save(_ name: String, extension ext: String, data: @escaping () throws -> Data) {
         exportError = nil
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = name + "." + ext
-        if let type = UTType(filenameExtension: ext) { panel.allowedContentTypes = [type] }
-        panel.begin { response in
-            guard response == .OK, let url = panel.url else { return }
-            do { try data().write(to: url, options: .atomic) }
-            catch { exportError = error.localizedDescription }
-        }
+        guard let url = MacCadSavePanel.choose(name: "\(name).\(ext)", extension: ext) else { return }
+        do { try data().write(to: url, options: .atomic) }
+        catch { exportError = error.localizedDescription }
     }
 }
 
@@ -962,21 +852,14 @@ private struct FlangeEditor: View {
     }
 
     private func coordinate(_ side: Binding<Flange>, _ i: Int, _ key: WritableKeyPath<Flange.Hole, Double>) -> Binding<Double> {
-        Binding {
-            guard let holes = side.wrappedValue.holes, holes.indices.contains(i) else { return 0 }
-            return holes[i][keyPath: key]
-        } set: { value in
-            guard side.wrappedValue.holes?.indices.contains(i) == true else { return }
-            side.wrappedValue.holes?[i][keyPath: key] = value
-        }
+        .map(side, get: { $0.holes?.indices.contains(i) == true ? $0.holes?[i][keyPath: key] ?? 0 : 0 },
+             set: { if $0.holes?.indices.contains(i) == true { $0.holes?[i][keyPath: key] = $1 } })
     }
 
     private func field(_ label: String, _ value: Binding<Double>) -> some View {
-        let display = Binding(get: { value.wrappedValue / unit.multiplier },
-                              set: { value.wrappedValue = $0 * unit.multiplier })
-        return HStack(spacing: 4) {
+        HStack(spacing: 4) {
             Text(label).font(.caption)
-            TextField(label, value: display, format: .number.precision(.fractionLength(0...6)))
+            TextField(label, value: .scaled(value, by: unit.multiplier), format: .number.precision(.fractionLength(0...6)))
                 .labelsHidden().multilineTextAlignment(.trailing).frame(width: 66)
         }
     }

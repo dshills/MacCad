@@ -4,42 +4,22 @@ import MacCadCore
 enum LearningTour: String, CaseIterable, Codable, Sendable {
     case firstPart, leonardo, denebola, ascari, regent, lesmo, maranello, imperial, spindle
 
-    var title: String {
+    private var info: (title: String, example: Int?, minutes: Int) {
         switch self {
-        case .firstPart: "Make your first part"
-        case .leonardo: "Leonardo · Spread the wings"
-        case .denebola: "Denebola · Change a gear"
-        case .ascari: "Ascari · Tune the suspension"
-        case .regent: "Regent · Run a machining cycle"
-        case .lesmo: "Lesmo · Trim a wing"
-        case .maranello: "Maranello · Test a wing spar"
-        case .imperial: "Imperial · Motion and Photo Studio"
-        case .spindle: "Spindle · Work with MCP"
+        case .firstPart: ("Make your first part", nil, 5)
+        case .leonardo: ("Leonardo · Spread the wings", 276, 5)
+        case .denebola: ("Denebola · Change a gear", 213, 3)
+        case .ascari: ("Ascari · Tune the suspension", 270, 4)
+        case .regent: ("Regent · Run a machining cycle", 247, 2)
+        case .lesmo: ("Lesmo · Trim a wing", 274, 3)
+        case .maranello: ("Maranello · Test a wing spar", 273, 4)
+        case .imperial: ("Imperial · Motion and Photo Studio", 245, 4)
+        case .spindle: ("Spindle · Work with MCP", 16, 5)
         }
     }
-
-    var exampleNumber: Int? {
-        switch self {
-        case .firstPart: nil
-        case .leonardo: 276
-        case .denebola: 213
-        case .ascari: 270
-        case .regent: 247
-        case .lesmo: 274
-        case .maranello: 273
-        case .imperial: 245
-        case .spindle: 16
-        }
-    }
-
-    var minutes: Int {
-        switch self {
-        case .firstPart, .leonardo, .spindle: 5
-        case .regent: 2
-        case .denebola, .lesmo: 3
-        case .ascari, .maranello, .imperial: 4
-        }
-    }
+    var title: String { info.title }
+    var exampleNumber: Int? { info.example }
+    var minutes: Int { info.minutes }
 
     var steps: [LearningTourStep] {
         switch self {
@@ -113,16 +93,10 @@ enum LearningTour: String, CaseIterable, Codable, Sendable {
 }
 
 struct LearningTourStep {
-    let title: String
-    let instruction: String
-    let action: Action
-    let prompt: String?
+    let title, instruction: String; let action: Action; let prompt: String?
 
     init(_ title: String, _ instruction: String, _ action: Action, prompt: String? = nil) {
-        self.title = title
-        self.instruction = instruction
-        self.action = action
-        self.prompt = prompt
+        self.title = title; self.instruction = instruction; self.action = action; self.prompt = prompt
     }
 
     enum Action {
@@ -150,10 +124,7 @@ struct LearningTourStep {
 }
 
 extension LearningTourStep {
-    struct Offer {
-        let title: String
-        let perform: @MainActor () throws -> Void
-    }
+    struct Offer { let title: String; let perform: @MainActor () throws -> Void }
 
     /// A fresh practice document may lack earlier geometry. Offer the prerequisite
     /// explicitly, one command at a time. Never replay edits while opening a file.
@@ -165,8 +136,10 @@ extension LearningTourStep {
         let manifest = document.part.package.manifest
         func model() {
             if document.showsStudio { document.toggleStudio() }
-            document.showBlueprint(false)
-            document.showSection(false)
+            document.showBlueprint(false); document.showSection(false)
+        }
+        func controller() -> DocumentWindow? {
+            NSApp.windows.compactMap { $0.windowController as? DocumentWindow }.first { $0.sceneDocument === document }
         }
         switch action {
         case .plate(let step):
@@ -279,34 +252,23 @@ extension LearningTourStep {
             return Offer(title: "Show Section") { document.showSection(true) }
         case .studio, .metallic, .cinema:
             guard document.playbackDrive != nil || document.canSwitchStudio || document.showsStudio else { return nil }
-            let title: String
-            switch action {
-            case .studio: title = "Gallery Lighting"
-            case .metallic: title = "Try Metallic"
-            default: title = "Cinema Lighting"
-            }
+            let title = switch action { case .studio: "Gallery Lighting"; case .metallic: "Try Metallic"; default: "Cinema Lighting" }
             return Offer(title: title) {
                 if document.playbackDrive != nil { document.closeMotor() }
                 if !document.showsStudio { document.toggleStudio() }
                 guard document.effectiveStudioSettings != nil else { throw MCPFailure("Finish editing before opening Studio.") }
                 switch action {
-                case .metallic:
-                    document.studioSettings.finish = .metallic
-                    document.studioSettings.lightRotation = 45
+                case .metallic: document.studioSettings.finish = .metallic; document.studioSettings.lightRotation = 45
                 case .studio: document.studioSettings = document.studioSettings.applying(.gallery)
                 default: document.studioSettings = document.studioSettings.applying(.cinema)
                 }
             }
         case .render:
-            guard document.canExportImage(.studio),
-                  let controller = NSApp.windows.compactMap({ $0.windowController as? DocumentWindow })
-                    .first(where: { $0.sceneDocument === document }) else { return nil }
+            guard document.canExportImage(.studio), let controller = controller() else { return nil }
             return Offer(title: "Export Studio PNG…") { controller.chooseImageExport(.studio) }
         case .drawing:
-            guard document.canShowShopDrawing,
-                  let housing = manifest.bodies.first(where: { $0.name == "Aluminum Bearing Housing" }),
-                  let controller = NSApp.windows.compactMap({ $0.windowController as? DocumentWindow })
-                    .first(where: { $0.sceneDocument === document }) else { return nil }
+            guard document.canShowShopDrawing, let housing = manifest.bodies.first(where: { $0.name == "Aluminum Bearing Housing" }),
+                  let controller = controller() else { return nil }
             return Offer(title: "Shop Drawing") { controller.showShopDrawing(body: housing.id) }
         }
     }

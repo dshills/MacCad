@@ -10,9 +10,7 @@ struct SaveOrExportPanel: View {
     @CurrentWorkspaceStyle private var style
 
     init(request: SceneDocument.SaveOrExportRequest, choose: @escaping (SceneDocument.FileOutput?) -> Void) {
-        self.request = request
-        self.choose = choose
-        _imageSource = State(initialValue: request.preferredImage)
+        self.request = request; self.choose = choose; _imageSource = State(initialValue: request.preferredImage)
     }
 
     var body: some View {
@@ -24,36 +22,29 @@ struct SaveOrExportPanel: View {
             Divider()
             outputRow("Editable MacCad Document", icon: "doc.badge.gearshape",
                       detail: "Keep sketches, dimensions, and feature history.") {
-                if request.hasSavedLocation {
-                    Button("Save a Copy…") { choose(.saveCopy) }
-                }
-                Button(request.hasSavedLocation ? "Save" : "Save…") { choose(.save) }
-                    .accessibilityIdentifier("file-output-save")
+                if request.hasSavedLocation { Button("Save a Copy…") { choose(.saveCopy) } }
+                Button(request.hasSavedLocation ? "Save" : "Save…") { choose(.save) }.accessibilityIdentifier("file-output-save")
             }
             Divider()
             outputRow("Other CAD", icon: "cube.transparent",
                       detail: request.exchangeUnavailable ?? "Choose bodies and verify exact STEP geometry.") {
-                Button("STEP…") { choose(.step) }
-                    .disabled(!request.allows(.step)).accessibilityIdentifier("file-output-step")
+                Button("STEP…") { choose(.step) }.disabled(!request.allows(.step)).accessibilityIdentifier("file-output-step")
             }
             Divider()
             outputRow("3D Printing", icon: "printer",
                       detail: request.exchangeUnavailable ?? "Choose mesh quality and how to group STL files.") {
-                Button("STL…") { choose(.stl) }
-                    .disabled(!request.allows(.stl)).accessibilityIdentifier("file-output-stl")
+                Button("STL…") { choose(.stl) }.disabled(!request.allows(.stl)).accessibilityIdentifier("file-output-stl")
             }
             if request.includesRebuildIssues {
                 Label("STEP and STL options list the bodies available to export and any rebuild issues.",
-                      systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.secondary)
+                      systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
             }
             Divider()
             outputRow("Image", icon: "photo.on.rectangle.angled",
                       detail: request.imageOptions.first { $0.id == imageSource }?.detail ?? "") {
                 Picker("Image Source", selection: $imageSource) {
-                    ForEach(request.imageOptions) { option in Text(option.title).tag(option.id) }
-                }
-                .labelsHidden().fixedSize().accessibilityIdentifier("file-output-image-source")
+                    ForEach(request.imageOptions) { Text($0.title).tag($0.id) }
+                }.labelsHidden().fixedSize().accessibilityIdentifier("file-output-image-source")
                 Button("PNG…") { choose(.image(imageSource)) }
                     .disabled(!request.allows(.image(imageSource))).accessibilityIdentifier("file-output-png")
             }
@@ -63,24 +54,15 @@ struct SaveOrExportPanel: View {
                 Button("Open Library") { choose(.library) }.accessibilityIdentifier("file-output-library")
             }
             Divider()
-            HStack {
-                Spacer()
-                Button("Cancel") { choose(nil) }.keyboardShortcut(.cancelAction)
-            }
-        }
-        .padding(22)
-        .frame(width: 570)
-        .background(style.window)
+            HStack { Spacer(); Button("Cancel") { choose(nil) }.keyboardShortcut(.cancelAction) }
+        }.padding(22).frame(width: 570).background(style.window)
     }
 
     private func outputRow<Actions: View>(_ name: String, icon: String, detail: String,
                                            @ViewBuilder actions: () -> Actions) -> some View {
-        return HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(style.linear)
-                .frame(width: 33, height: 33)
-                .background(style.linear.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: 16, weight: .medium)).foregroundStyle(style.linear)
+                .frame(width: 33, height: 33).background(style.linear.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(name).font(.headline)
@@ -98,10 +80,7 @@ struct ExportBodyChecklist {
     var selectedOnly = false
     private(set) var selected: Set<CADID>
 
-    init(scope: SceneDocument.ExportScope) {
-        self.scope = scope
-        selected = scope.initialSelection
-    }
+    init(scope: SceneDocument.ExportScope) { self.scope = scope; selected = scope.initialSelection }
 
     var matching: [SceneDocument.ExportScope.Body] {
         let filter = NavigatorFilter(query)
@@ -115,14 +94,8 @@ struct ExportBodyChecklist {
     }
 
     var chosen: [SceneDocument.ExportScope.Body] { scope.selectedBodies(selected) }
-
     func selectedCountOutside(_ shown: Set<CADID>) -> Int { selected.subtracting(shown).count }
-
-    mutating func reviewSelection() {
-        query = ""
-        selectedOnly = true
-    }
-
+    mutating func reviewSelection() { query = ""; selectedOnly = true }
     mutating func setSelection(_ ids: Set<CADID>, included: Bool) {
         if included { selected.formUnion(ids) } else { selected.subtract(ids) }
     }
@@ -136,21 +109,13 @@ struct ExportOptionsView: View {
     let request: SceneDocument.ExportRequest
     let inspect: ([CADID]) async throws -> SceneDocument.STLShellReview
     let verifySTEP: ([CADID], Bool) async throws -> SceneDocument.STEPPreparation
-    let chooseFile: (SceneDocument.ExchangeSaveJob) -> Void
-    let cancel: () -> Void
+    let chooseFile: (SceneDocument.ExchangeSaveJob) -> Void; let cancel: () -> Void
     @CurrentWorkspaceStyle private var style
-    @State private var mode: Mode
-    @State private var checklist: ExportBodyChecklist
-    @State private var stlMode: PrintingSTLExport.Mode = .perBody
-    @State private var stlQuality: STLQuality = .standard
-    @State private var review: SceneDocument.STLShellReview?
-    @State private var reviewError: String?
-    @State private var acknowledged = false
-    @State private var attempt = 0
-    @State private var prefersSTEPSet = false
-    @State private var pendingSTEP: STEPCheck?
-    @State private var verifiedSTEP: SceneDocument.STEPPreparation?
-    @State private var stepError: String?
+    @State private var mode: Mode; @State private var checklist: ExportBodyChecklist
+    @State private var stlMode: PrintingSTLExport.Mode = .perBody; @State private var stlQuality: STLQuality = .standard
+    @State private var review: SceneDocument.STLShellReview?; @State private var reviewError: String?
+    @State private var acknowledged = false; @State private var attempt = 0; @State private var prefersSTEPSet = false
+    @State private var pendingSTEP: STEPCheck?; @State private var verifiedSTEP: SceneDocument.STEPPreparation?; @State private var stepError: String?
     @FocusState private var filtering: Bool
 
     init(request: SceneDocument.ExportRequest, inspect: @escaping ([CADID]) async throws -> SceneDocument.STLShellReview,
@@ -166,11 +131,7 @@ struct ExportOptionsView: View {
 
     var body: some View {
         let scope = request.scope, visible = scope.visibleBodies, isolated = scope.isolatedBodies
-        let items = switch mode {
-        case .visible: visible
-        case .isolated: isolated
-        case .chosen: checklist.chosen
-        }
+        let items = switch mode { case .visible: visible; case .isolated: isolated; case .chosen: checklist.chosen }
         let ids = items.map(\.id)
         let needsZIP = items.count > GeometryService.maximumVerifiedSTEPExchangeBodies
         let stepZIP = request.format == .step && (needsZIP || prefersSTEPSet)
@@ -257,20 +218,15 @@ struct ExportOptionsView: View {
             } catch is CancellationError {
             } catch { if !Task.isCancelled { reviewError = error.localizedDescription } }
         }
-        .onChange(of: stepZIP) {
-            pendingSTEP = nil; verifiedSTEP = nil; stepError = nil
-        }
-        .onChange(of: ids) {
-            pendingSTEP = nil; verifiedSTEP = nil; stepError = nil
-        }
+        .onChange(of: stepZIP) { resetSTEP() }
+        .onChange(of: ids) { resetSTEP() }
         .task(id: pendingSTEP) {
             guard let check = pendingSTEP else { return }
             do {
                 let result = try await verifySTEP(check.bodyIDs, check.asZIP)
                 try Task.checkCancellation()
                 guard pendingSTEP == check else { return }
-                verifiedSTEP = result
-                pendingSTEP = nil
+                verifiedSTEP = result; pendingSTEP = nil
             } catch {
                 guard pendingSTEP == check, !Task.isCancelled else { return }
                 if !(error is CancellationError) { stepError = error.localizedDescription }
@@ -278,6 +234,8 @@ struct ExportOptionsView: View {
             }
         }
     }
+
+    private func resetSTEP() { pendingSTEP = nil; verifiedSTEP = nil; stepError = nil }
 
     private var saveTitle: String {
         if !request.scope.problems.isEmpty { return "Export Valid Bodies…" }
@@ -301,21 +259,13 @@ struct ExportOptionsView: View {
     }
 
     private var meshQuality: some View {
-        let linear = stlQuality.linearDeflectionMM.formatted()
-        let angular = stlQuality.angularDeflectionRadians.formatted()
-        let detail = switch stlQuality {
-        case .standard: "Fewer triangles for smaller files and everyday prints."
-        case .fine: "Smoother curves with more triangles and larger files."
-        }
-        return VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 5) {
             Picker("Mesh Quality", selection: $stlQuality) {
-                Text("Standard").tag(STLQuality.standard)
-                Text("Fine").tag(STLQuality.fine)
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("stl-mesh-quality")
-            Text(detail).font(.callout)
-            Text("Target deflection  ·  \(linear) mm linear  ·  \(angular) rad angular")
+                Text("Standard").tag(STLQuality.standard); Text("Fine").tag(STLQuality.fine)
+            }.pickerStyle(.segmented).accessibilityIdentifier("stl-mesh-quality")
+            Text(stlQuality == .standard ? "Fewer triangles for smaller files and everyday prints."
+                 : "Smoother curves with more triangles and larger files.").font(.callout)
+            Text("Target deflection  ·  \(stlQuality.linearDeflectionMM.formatted()) mm linear  ·  \(stlQuality.angularDeflectionRadians.formatted()) rad angular")
                 .font(.caption).monospacedDigit().foregroundStyle(.secondary)
         }
     }

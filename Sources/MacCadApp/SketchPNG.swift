@@ -128,12 +128,8 @@ enum SketchPNG {
             context.addPath(mark.path.cgPath)
             context.strokePath()
         }
-        let font = CTFontCreateWithName("Menlo-Regular" as CFString, 13, nil)
-        for mark in drawing.marks {
-            try Task.checkCancellation()
-            drawLabel(mark, font: font, in: context)
-        }
-        if let legend = drawing.legend { drawLegend(legend, font: font, in: context) }
+        for mark in drawing.marks { try Task.checkCancellation(); drawLabel(mark, in: context) }
+        if let legend = drawing.legend { drawLegend(legend, in: context) }
 
         guard let image = context.makeImage() else { throw Failure.encoding }
         let data = try encode(image)
@@ -238,7 +234,7 @@ enum SketchPNG {
         return Paper(size: size, center: bounds.minimum + span / 2, zoom: scale / baseScale)
     }
 
-    private static func drawLabel(_ mark: SketchDimensionMark, font: CTFont, in context: CGContext) {
+    private static func drawLabel(_ mark: SketchDimensionMark, in context: CGContext) {
         let frame = mark.labelFrame, center = mark.labelPosition, ink = Palette.annotation(angular: mark.angular)
         context.setFillColor(Palette.paper)
         context.addPath(CGPath(roundedRect: frame, cornerWidth: 3, cornerHeight: 3, transform: nil))
@@ -250,44 +246,37 @@ enum SketchPNG {
             context.fill(CGRect(x: center.x - 4.5, y: center.y - 1, width: 9, height: 6.5))
             return
         }
-        drawText(mark.label, at: center, width: frame.width - 4, centered: true, ink: ink, font: font, in: context)
+        drawText(mark.label, at: center, width: frame.width - 4, centered: true, ink: ink, fontName: "Menlo-Regular", in: context)
     }
 
-    private static func drawLegend(_ legend: Legend, font: CTFont, in context: CGContext) {
+    private static func drawLegend(_ legend: Legend, in context: CGContext) {
         let x = Legend.sideInset
-        context.setStrokeColor(Palette.construction)
-        context.setLineWidth(0.75)
-        context.move(to: CGPoint(x: x, y: legend.top + 3))
-        context.addLine(to: CGPoint(x: x + legend.columnWidth * CGFloat(legend.columns), y: legend.top + 3))
-        context.strokePath()
-        let heading = CTFontCreateWithName("Menlo-Bold" as CFString, 13, nil)
+        DrawingPDFPainter.strokeLines([CGPoint(x: x, y: legend.top + 3),
+                                       CGPoint(x: x + legend.columnWidth * CGFloat(legend.columns), y: legend.top + 3)],
+                                      in: context, color: Palette.construction, width: 0.75)
         drawText("Additional dimensions", at: CGPoint(x: x, y: legend.top + 16), width: 250,
-                 centered: false, ink: Palette.ink, font: heading, in: context)
+                 centered: false, ink: Palette.ink, fontName: "Menlo-Bold", in: context)
         for (index, dimension) in legend.dimensions.enumerated() {
             let column = index % legend.columns, row = index / legend.columns
             let position = CGPoint(x: x + CGFloat(column) * legend.columnWidth,
                                    y: legend.top + Legend.headerHeight + CGFloat(row) * Legend.rowHeight)
             drawText("\(dimension.kind.title) · \(dimension.label)", at: position, width: legend.columnWidth - 10,
-                     centered: false, ink: Palette.annotation(angular: dimension.kind == .angle), font: font, in: context)
+                     centered: false, ink: Palette.annotation(angular: dimension.kind == .angle), fontName: "Menlo-Regular", in: context)
         }
     }
 
     private static func drawText(_ text: String, at center: CGPoint, width: CGFloat, centered: Bool,
-                                 ink: CGColor, font: CTFont, in context: CGContext) {
-        let attributes: [NSAttributedString.Key: Any] = [
-            .init(kCTFontAttributeName as String): font,
-            .init(kCTForegroundColorAttributeName as String): ink
-        ]
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+                                 ink: CGColor, fontName: String, in context: CGContext) {
+        let run = DrawingPDFPainter.textRun(text, font: fontName, size: 13, color: ink)
         var ascent: CGFloat = 0, descent: CGFloat = 0
-        let measured = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+        let measured = CTLineGetTypographicBounds(run.line, &ascent, &descent, nil)
         let compression = measured > 0 ? min(1, width / measured) : 1
         context.saveGState()
         context.translateBy(x: center.x, y: center.y)
         context.scaleBy(x: compression, y: -1)
         context.textMatrix = .identity
         context.textPosition = CGPoint(x: centered ? -measured / 2 : 0, y: (descent - ascent) / 2)
-        CTLineDraw(line, context)
+        CTLineDraw(run.line, context)
         context.restoreGState()
     }
 

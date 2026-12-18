@@ -116,8 +116,11 @@ struct CommandSearch: View {
 
         private var spec: Spec {
             let needSolid: @MainActor (SceneDocument) -> String? = { $0.part.bodies.isEmpty ? "Create or import a solid" : nil }
+            let needActive: @MainActor (SceneDocument) -> String? = { $0.part.active.isEmpty ? "Create or import a body" : nil }
             let needTool: @MainActor (SceneDocument) -> String? = { $0.canChooseSketchTool ? nil : "Finish the current sketch interaction" }
             let needPattern: @MainActor (SceneDocument) -> String? = { $0.canBeginSketchPattern ? nil : "Select whole source curves in Sketch Select" }
+            let needNoSplit: @MainActor (SceneDocument) -> String? = { $0.viewportSection != nil || $0.blueprintSplit != nil ? "Close Section and Blueprint" : nil }
+            let needStudio: @MainActor (SceneDocument) -> String? = { $0.canSwitchStudio ? nil : "Show a solid in the viewport" }
             return switch self {
             case .modeling(let kind): Self.modelingSpec(kind)
             case .sketchTool(let tool): Spec(tool.rawValue, Self.toolKeywords[tool]!, needTool) { $0.sketchTools.choose(tool) }
@@ -143,78 +146,34 @@ struct CommandSearch: View {
             case .measureVertexFaceDistance: Spec("Measure Vertex to Face", "minimum gap from vertex point corner to surface face clearance closest points", needSolid) { $0.measureVertexFaceDistance() }
             case .measureVertexEdgeDistance: Spec("Measure Vertex to Edge", "minimum gap from vertex point corner to finite edge line arc clearance closest points", needSolid) { $0.measureVertexEdgeDistance() }
             case .measureCenterDistance: Spec("Measure Center Distance", "hole spacing pitch chord between centers centre to centre rim arc", needSolid) { $0.measureCenterDistance() }
-            case .measureSketchPointDistance: Spec("Measure Sketch Points", "world distance between two points coordinate delta", {
-                $0.canMeasureSketchPoints ? nil : "Show a solved sketch with points"
-            }) { $0.measureSketchPointDistance() }
+            case .measureSketchPointDistance: Spec("Measure Sketch Points", "world distance between two points coordinate delta", { $0.canMeasureSketchPoints ? nil : "Show a solved sketch with points" }) { $0.measureSketchPointDistance() }
             case .measurePitchCircle: Spec("Measure Pitch Circle", "bolt circle diameter PCD fit hole pattern center circle rim inspect", needSolid) { $0.measurePitchCircle() }
             case .measureWallThickness: Spec("Measure Wall Thickness", "shell enclosure bore floor material thickness inspect", needSolid) { $0.measureWallThickness() }
             case .massProperties: Spec("Mass Properties", "measure assembly visible bodies combined total mass center centre centroid gravity balance weight density saved material inertia surface area volume", needSolid) { $0.measureMassProperties() }
             case .clearance: Spec("Check Interference", "overlap collision clash clearance minimum gap", { $0.part.bodies.count >= 2 ? nil : "Create or import two bodies" }) { $0.measure(); $0.setMeasurementMode(.clearance) }
             case .fit: Spec("Fit All", "zoom view all") { $0.fit() }
-            case .explodedView: Spec("Exploded View", "assembly separate bodies presentation grouping", {
-                $0.part.bodies.isEmpty ? "Create or import a solid first" : nil
-            }) { $0.beginExplodedView() }
-            case .moveJoint: Spec("Move Joint", "interactive motion cycle drag hinge slider screw crank", {
-                guard $0.hasMovableJoint else { return "Save a movable joint or screw drive in Assembly Motion" }
-                return $0.viewportSection != nil || $0.blueprintSplit != nil ? "Close Section and Blueprint" : nil
-            }) { $0.beginMovingJoint() }
-            case .playDrive: Spec("Play Drive", "motion animate animation motor run start playback", {
-                guard $0.part.package.manifest.motorDrive != nil else { return "Set up and save a Motor Drive first" }
-                return $0.viewportSection != nil || $0.blueprintSplit != nil ? "Close Section and Blueprint" : nil
-            }) { $0.playSavedDrive() }
-            case .playExplosion: Spec("Play Exploded View", "motion animate animation explosion playback", {
-                $0.part.package.manifest.explodedView == nil ? "Save an exploded layout first" : nil
-            }) { $0.playSavedExplosion() }
-            case .exportAnimation: Spec("Export Animation", "video mp4 movie turntable motion", {
-                $0.canExportMovie ? nil : "Show a solid without Section or Blueprint"
-            }) { document in Task { @MainActor in document.chooseMovie() } }
-            case .motorDrive: Spec("Motor Drive", "motion animate animation rpm gear mate pulley belt rack pinion playback", {
-                guard !$0.part.bodies.isEmpty else { return "Create or import a solid first" }
-                return $0.viewportSection != nil || $0.blueprintSplit != nil ? "Close Section and Blueprint" : nil
-            }) { $0.beginMotor() }
+            case .explodedView: Spec("Exploded View", "assembly separate bodies presentation grouping", { $0.part.bodies.isEmpty ? "Create or import a solid first" : nil }) { $0.beginExplodedView() }
+            case .moveJoint: Spec("Move Joint", "interactive motion cycle drag hinge slider screw crank", { $0.hasMovableJoint ? needNoSplit($0) : "Save a movable joint or screw drive in Assembly Motion" }) { $0.beginMovingJoint() }
+            case .playDrive: Spec("Play Drive", "motion animate animation motor run start playback", { $0.part.package.manifest.motorDrive != nil ? needNoSplit($0) : "Set up and save a Motor Drive first" }) { $0.playSavedDrive() }
+            case .playExplosion: Spec("Play Exploded View", "motion animate animation explosion playback", { $0.part.package.manifest.explodedView == nil ? "Save an exploded layout first" : nil }) { $0.playSavedExplosion() }
+            case .exportAnimation: Spec("Export Animation", "video mp4 movie turntable motion", { $0.canExportMovie ? nil : "Show a solid without Section or Blueprint" }) { d in Task { @MainActor in d.chooseMovie() } }
+            case .motorDrive: Spec("Motor Drive", "motion animate animation rpm gear mate pulley belt rack pinion playback", { $0.part.bodies.isEmpty ? "Create or import a solid first" : needNoSplit($0) }) { $0.beginMotor() }
             case .frameDesigner: Spec("Frame Designer", "skeleton truss miter beam member cut list") { $0.startFrameDesigner() }
             case .flexibleComponents: Spec("Flexible Components", "spring belt pulley cable membrane linen") { $0.flexibleOpen = true }
-            case .linkageStudy: Spec("Linkage Study", "leonardo crank torque reactions dynamics sweep cam lift follower", {
-                $0.canRunLinkage ? nil : "Define assembly constraints and close other edits"
-            }) { $0.linkageOpen = true }
+            case .linkageStudy: Spec("Linkage Study", "leonardo crank torque reactions dynamics sweep cam lift follower", { $0.canRunLinkage ? nil : "Define assembly constraints and close other edits" }) { $0.linkageOpen = true }
             case .synthesis: Spec("Synthesize Linkage", "inverse rocker stroke design crank") { $0.synthesisOpen = true }
-            case .mechanism: Spec("Assembly Constraints", "closed loop linkage solver degree freedom spherical universal", {
-                $0.part.active.isEmpty ? "Create or import a body" : nil
-            }) { $0.mechanismOpen = true }
-            case .rightAngleDrive: Spec("Right-Angle Drive", "bevel pair differential worm set spiral", {
-                $0.part.package.manifest.features.isEmpty ? nil : "Open a blank part first"
-            }) { $0.studyAfterCommandSearch = #selector(Application.rightAngleDrive) }
-            case .driveEngineering: Spec("Drive Engineering", "torque power backlash bearing shaft preload loss optimization") {
-                $0.studyAfterCommandSearch = #selector(Application.driveEngineering)
-            }
-            case .precisionInspection: Spec("Precision Inspection", "GD&T datum position tolerance cutter tool access setup", {
-                $0.part.active.isEmpty ? "Create or import a body" : nil
-            }) { $0.studyAfterCommandSearch = #selector(Application.precisionInspection) }
-            case .compoundMotion: Spec("Compound Motion", "nautilus steer propeller pitch", {
-                $0.canOpenCompound ? nil : "Open a rigged assembly in Model"
-            }) { $0.showCompound(.init()) }
-            case .structural: Spec("Structural Study", "stress strain displacement safety factor yield FEA force", {
-                $0.part.active.isEmpty ? "Create or import a body" : nil
-            }) { $0.openStructuralStudy() }
-            case .loadOptimization: Spec("Optimize Under Load", "structural mass weight deflection Pareto design study", {
-                $0.canOptimizeLoads ? nil : "Create a body and a length parameter"
-            }) { $0.openLoadOptimization() }
-            case .suspension: Spec("Suspension Study", "steering wishbone toe camber caster bump steer damper rocker", { _ in nil }) {
-                $0.openSuspension()
-            }
-            case .assemblyMotion: Spec("Assembly Motion", "joint mate fixed hinge slider helical cylindrical pin-slot planar ball lead drive travel interference", {
-                $0.part.active.count >= 2 || !$0.assemblyMotionJoints.isEmpty || !$0.assemblyMotionScrewDrives.isEmpty
-                    ? nil : "Create or import two bodies"
-            }) { $0.beginAssemblyMotion() }
-            case .screwDrive: Spec("Screw Drive", "create edit lead screw match nut threaded joint assemble axial travel", {
-                $0.canStartScrewDriveSearch ? nil : "Choose an available lead screw and matching nut"
-            }) { $0.beginScrewDrive() }
-            case .productConfigurations: Spec("Product Configurations", "parameter overrides save current capture recapture compare variant alternatives family table", {
-                $0.documentParameters.isEmpty && $0.productConfigurations.isEmpty ? "Add document parameters" : nil
-            }) { $0.beginProductConfigurations() }
-            case .manufacturingChecks: Spec("Manufacturing Checks", "fabrication fdm 3d printing cnc machining laser sheet cutting overhang tool fit clearance minimum wall", {
-                $0.part.active.isEmpty ? "Create or import a solid" : nil
-            }) { $0.beginManufacturingChecks() }
+            case .mechanism: Spec("Assembly Constraints", "closed loop linkage solver degree freedom spherical universal", needActive) { $0.mechanismOpen = true }
+            case .rightAngleDrive: Spec("Right-Angle Drive", "bevel pair differential worm set spiral", { $0.part.package.manifest.features.isEmpty ? nil : "Open a blank part first" }) { $0.studyAfterCommandSearch = #selector(Application.rightAngleDrive) }
+            case .driveEngineering: Spec("Drive Engineering", "torque power backlash bearing shaft preload loss optimization") { $0.studyAfterCommandSearch = #selector(Application.driveEngineering) }
+            case .precisionInspection: Spec("Precision Inspection", "GD&T datum position tolerance cutter tool access setup", needActive) { $0.studyAfterCommandSearch = #selector(Application.precisionInspection) }
+            case .compoundMotion: Spec("Compound Motion", "nautilus steer propeller pitch", { $0.canOpenCompound ? nil : "Open a rigged assembly in Model" }) { $0.showCompound(.init()) }
+            case .structural: Spec("Structural Study", "stress strain displacement safety factor yield FEA force", needActive) { $0.openStructuralStudy() }
+            case .loadOptimization: Spec("Optimize Under Load", "structural mass weight deflection Pareto design study", { $0.canOptimizeLoads ? nil : "Create a body and a length parameter" }) { $0.openLoadOptimization() }
+            case .suspension: Spec("Suspension Study", "steering wishbone toe camber caster bump steer damper rocker") { $0.openSuspension() }
+            case .assemblyMotion: Spec("Assembly Motion", "joint mate fixed hinge slider helical cylindrical pin-slot planar ball lead drive travel interference", { $0.part.active.count >= 2 || !$0.assemblyMotionJoints.isEmpty || !$0.assemblyMotionScrewDrives.isEmpty ? nil : "Create or import two bodies" }) { $0.beginAssemblyMotion() }
+            case .screwDrive: Spec("Screw Drive", "create edit lead screw match nut threaded joint assemble axial travel", { $0.canStartScrewDriveSearch ? nil : "Choose an available lead screw and matching nut" }) { $0.beginScrewDrive() }
+            case .productConfigurations: Spec("Product Configurations", "parameter overrides save current capture recapture compare variant alternatives family table", { $0.documentParameters.isEmpty && $0.productConfigurations.isEmpty ? "Add document parameters" : nil }) { $0.beginProductConfigurations() }
+            case .manufacturingChecks: Spec("Manufacturing Checks", "fabrication fdm 3d printing cnc machining laser sheet cutting overhang tool fit clearance minimum wall", { $0.part.active.isEmpty ? "Create or import a solid" : nil }) { $0.beginManufacturingChecks() }
             case .fitSelection: Spec("Fit Selection", "zoom selected detail focus", { $0.canFitSelection ? nil : "Select a visible sketch, body, or subshape" }) { $0.fitSelection() }
             case .tangentEdges: Spec("Toggle Tangent Edges", "show hide smooth joins viewport") { $0.toggleTangentEdges() }
             case .projectEdge: Spec("Project Edge", "linked profile construction reference solid spline", { $0.canProjectSketchEdge ? nil : "Finish the current interaction and choose an earlier solid with a projectable edge" }) { $0.beginSketchProjection() }
@@ -230,17 +189,11 @@ struct CommandSearch: View {
             case .sketchChamfer: Spec("Sketch Chamfer", "bevel straight corner setbacks equal two distances sketch profile", { $0.canBeginSketchChamfer ? nil : "Finish the current interaction and draw two connected profile lines" }) { $0.beginSketchChamfer() }
             case .dimensionedRectangle: Spec("Dimensioned Rectangle", "axis aligned centered rectangle centre box anchor width height precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedRectangle) }
             case .angledRectangle: Spec("Angled Rectangle", "dimensioned rotated inclined bearing oriented angle center centre anchor box width height precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.angledRectangle) }
-            case .resizeRectangle: Spec("Resize Rectangle", "refine change existing rectangle width height dimensions box sketch",
-                                        { $0.canBeginSketchRectangleResize ? nil : "Open a sketch with an editable rectangle" }) { $0.beginSketchRectangleResize() }
+            case .resizeRectangle: Spec("Resize Rectangle", "refine change existing rectangle width height dimensions box sketch", { $0.canBeginSketchRectangleResize ? nil : "Open a sketch with an editable rectangle" }) { $0.beginSketchRectangleResize() }
             case .sketchLocalRequest(.resize(let width, let height)):
-                Spec("Preview Rectangle Resize", "", { $0.canBeginSketchRectangleResize ? nil : "Open a sketch with an editable rectangle" }) {
-                    $0.beginSketchRectangleResize()
-                    $0.updateSketchRectangleResize(width: width, height: height)
-                }
+                Spec("Preview Rectangle Resize", "", { $0.canBeginSketchRectangleResize ? nil : "Open a sketch with an editable rectangle" }) { $0.beginSketchRectangleResize(); $0.updateSketchRectangleResize(width: width, height: height) }
             case .sketchLocalRequest(.align(let kind)):
-                Spec("Preview \(kind.title) Relation", "", {
-                    $0.sketchRelationChoices.contains(kind) ? nil : "Select editable lines that can accept this relation"
-                }) { $0.beginSketchRelation(kind) }
+                Spec("Preview \(kind.title) Relation", "", { $0.sketchRelationChoices.contains(kind) ? nil : "Select editable lines that can accept this relation" }) { $0.beginSketchRelation(kind) }
             case .dimensionedSlot: Spec("Dimensioned Slot", "slotted hole obround capsule angle anchor center distance sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedSlot) }
             case .dimensionedKeyhole: Spec("Dimensioned Keyhole", "key hole mounting slot hanger screw head diameter neck width center distance precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedKeyhole) }
             case .dimensionedBelt: Spec("Dimensioned Belt Path", "belt drive pulley pulleys tangent wrap length center distance precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedBelt) }
@@ -257,91 +210,43 @@ struct CommandSearch: View {
             case .angledRoundedRectangle: Spec("Angled Rounded Rectangle", "rotated inclined oriented dimensioned angle bearing box corner radius center anchor width height precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.angledRoundedRectangle) }
             case .dogbonePocket: Spec("Dogbone Pocket", "dog bone rectangle corner relief cutter diameter end mill router mortise tab CNC precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dogbonePocket) }
             case .tBonePocket: Spec("T-Bone Pocket", "tbone t bone rectangle side corner relief cutter diameter end mill router mortise tab CNC precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.tBonePocket) }
-            case .featureMove: Spec("Move Feature in History", "reorder timeline earlier later dependency", {
-                guard $0.selectedRecord != nil else { return "Select a feature" }
-                return $0.canMoveSelectedFeature ? nil : "The selected feature has no other positions allowed by its references"
-            }) { $0.beginFeatureMove() }
-            case .featureInsert: Spec("Insert Before…", "add feature earlier in history timeline rollback marker", {
-                guard $0.selectedRecord != nil else { return "Select a feature" }
-                return $0.canInsertBeforeSelectedFeature ? nil : "Choose where to insert a feature in history"
-            }) { $0.beginFeatureInsertion() }
-            case .makeInstanceIndependent: Spec("Make Independent", "detach linked body occurrence instance editable local history", {
-                $0.canMakeInstanceIndependent ? nil : "Select a valid linked instance or its body"
-            }) { $0.beginMakeInstanceIndependent() }
-            case .insertReusablePart: Spec("Insert Reusable Part", "import native maccad file editable body package copy component", {
-                $0.canInsertReusablePart ? nil : "Finish the active operation before inserting a part"
-            }) { $0.requestNativeInsertionPicker() }
+            case .featureMove: Spec("Move Feature in History", "reorder timeline earlier later dependency", { $0.selectedRecord == nil ? "Select a feature" : $0.canMoveSelectedFeature ? nil : "The selected feature has no other positions allowed by its references" }) { $0.beginFeatureMove() }
+            case .featureInsert: Spec("Insert Before…", "add feature earlier in history timeline rollback marker", { $0.selectedRecord == nil ? "Select a feature" : $0.canInsertBeforeSelectedFeature ? nil : "Choose where to insert a feature in history" }) { $0.beginFeatureInsertion() }
+            case .makeInstanceIndependent: Spec("Make Independent", "detach linked body occurrence instance editable local history", { $0.canMakeInstanceIndependent ? nil : "Select a valid linked instance or its body" }) { $0.beginMakeInstanceIndependent() }
+            case .insertReusablePart: Spec("Insert Reusable Part", "import native maccad file editable body package copy component", { $0.canInsertReusablePart ? nil : "Finish the active operation before inserting a part" }) { $0.requestNativeInsertionPicker() }
             case .partLibrary: Spec("Part Library", "browse saved reusable components insert import export backup") { $0.requestPartLibrary(.browse) }
             case .modelingWorkflows: Spec("Modeling Workflows", "automation record macro adjustable repeat replay command plan") { $0.requestModelingWorkflows() }
-            case .dependencyInspector: Spec("Dependency Inspector", "trace references upstream downstream inputs affected outputs",
-                                            { $0.dependencySelection == nil ? "Finish a sketch or create a feature or parameter" : nil }) {
-                $0.requestDependencyInspector()
-            }
-            case .saveBodyToLibrary: Spec("Save to Part Library", "save body to library capture reusable editable solid group component copy", {
-                $0.canCaptureLibraryPart ? nil : "Create or import a solid body"
-            }) { $0.requestPartLibrary(.captureBodies) }
-            case .saveComponentToLibrary: Spec("Save Component to Part Library", "capture active named component reusable history sketches", {
-                $0.libraryComponentCaptureChoice == nil ? "Activate a component with editable geometry" : nil
-            }) { $0.requestPartLibrary(.captureComponent) }
-            case .partsList: Spec("Parts List", "bill of materials BOM quantity linked occurrences hidden bodies unit mass subtotal weight densities CSV", {
-                $0.canShowPartsList ? nil : "Create or import a solid body"
-            }) { $0.requestPartsList() }
-            case .savedViews: Spec("Saved Views", "camera bookmark named position orbit zoom restore recall", {
-                $0.canManageSavedCameraViews ? nil : "Finish the active command"
-            }) { $0.requestSavedCameraViews() }
-            case .blueprint: Spec("Blueprint", "views compare drawing lines toggle", {
-                $0.canInspectViewport ? nil : "Return to the solid workspace"
-            }) { $0.showBlueprint($0.effectiveStudioSettings != nil || $0.blueprintSplit == nil) }
-            case .section: Spec("Section", "views cross section slice inspect cutaway toggle", {
-                $0.canInspectViewport && ($0.viewportSection != nil || !$0.visibleGeometry.isEmpty) ? nil : "Show a solid in the viewport"
-            }) { $0.showSection($0.viewportSection == nil) }
-            case .focusMode: Spec("Focus Mode", "views hide show sidebar inspector fullscreen", {
-                $0.canFocusViewport ? nil : "Finish editing and show a solid"
-            }) { $0.focusMode.toggle() }
-            case .studio: Spec("Photo Studio", "render lighting background finish exposure move to model", {
-                $0.canSwitchStudio || $0.showsStudio ? nil : "Show a solid in the viewport"
-            }) { $0.toggleStudio() }
-            case .zebraStripes: Spec("Zebra Stripes", "photo studio inspect surface continuity seams reflections bands tangent curvature", {
-                $0.canSwitchStudio ? nil : "Show a solid in the viewport"
-            }) { $0.toggleStudioInspection(.zebra) }
-            case .draftAnalysis: Spec("Draft Analysis", "photo studio inspect surface angle mold mould pull direction taper positive negative", {
-                $0.canSwitchStudio ? nil : "Show a solid in the viewport"
-            }) { $0.toggleStudioInspection(.draft) }
-            case .saveOrExport: Spec("Save or Export", "editable file copy step stl png printing image library backup", {
-                $0.canRequestSaveOrExport ? nil : "Finish the current operation"
-            }) { $0.requestSaveOrExport() }
+            case .dependencyInspector: Spec("Dependency Inspector", "trace references upstream downstream inputs affected outputs", { $0.dependencySelection == nil ? "Finish a sketch or create a feature or parameter" : nil }) { $0.requestDependencyInspector() }
+            case .saveBodyToLibrary: Spec("Save to Part Library", "save body to library capture reusable editable solid group component copy", { $0.canCaptureLibraryPart ? nil : "Create or import a solid body" }) { $0.requestPartLibrary(.captureBodies) }
+            case .saveComponentToLibrary: Spec("Save Component to Part Library", "capture active named component reusable history sketches", { $0.libraryComponentCaptureChoice == nil ? "Activate a component with editable geometry" : nil }) { $0.requestPartLibrary(.captureComponent) }
+            case .partsList: Spec("Parts List", "bill of materials BOM quantity linked occurrences hidden bodies unit mass subtotal weight densities CSV", { $0.canShowPartsList ? nil : "Create or import a solid body" }) { $0.requestPartsList() }
+            case .savedViews: Spec("Saved Views", "camera bookmark named position orbit zoom restore recall", { $0.canManageSavedCameraViews ? nil : "Finish the active command" }) { $0.requestSavedCameraViews() }
+            case .blueprint: Spec("Blueprint", "views compare drawing lines toggle", { $0.canInspectViewport ? nil : "Return to the solid workspace" }) { $0.showBlueprint($0.effectiveStudioSettings != nil || $0.blueprintSplit == nil) }
+            case .section: Spec("Section", "views cross section slice inspect cutaway toggle", { $0.canInspectViewport && ($0.viewportSection != nil || !$0.visibleGeometry.isEmpty) ? nil : "Show a solid in the viewport" }) { $0.showSection($0.viewportSection == nil) }
+            case .focusMode: Spec("Focus Mode", "views hide show sidebar inspector fullscreen", { $0.canFocusViewport ? nil : "Finish editing and show a solid" }) { $0.focusMode.toggle() }
+            case .studio: Spec("Photo Studio", "render lighting background finish exposure move to model", { $0.canSwitchStudio || $0.showsStudio ? nil : "Show a solid in the viewport" }) { $0.toggleStudio() }
+            case .zebraStripes: Spec("Zebra Stripes", "photo studio inspect surface continuity seams reflections bands tangent curvature", needStudio) { $0.toggleStudioInspection(.zebra) }
+            case .draftAnalysis: Spec("Draft Analysis", "photo studio inspect surface angle mold mould pull direction taper positive negative", needStudio) { $0.toggleStudioInspection(.draft) }
+            case .saveOrExport: Spec("Save or Export", "editable file copy step stl png printing image library backup", { $0.canRequestSaveOrExport ? nil : "Finish the current operation" }) { $0.requestSaveOrExport() }
             case .imageExport(let subject): Spec(subject.menuTitle, "image picture screenshot presentation render", {
                 guard !$0.canExportImage(subject) else { return nil }
-                switch subject {
-                case .viewport: return "Show a solid in the viewport"
-                case .selectedPart: return "Select one solid"
-                case .sketch: return "Choose a solved sketch"
-                case .studio: return "Open Photo Studio"
+                return switch subject {
+                case .viewport: "Show a solid in the viewport"
+                case .selectedPart: "Select one solid"
+                case .sketch: "Choose a solved sketch"
+                case .studio: "Open Photo Studio"
                 }
             }) { $0.requestImageExport(subject) }
             case .alignFaces: Spec("Align Faces", "position move rotate mating planar faces contact gap centroids", { $0.canBeginAlignment(.faces) ? nil : "Create two active bodies with planar faces" }) { $0.beginAlignment(.faces) }
             case .alignCircularEdges: Spec("Align Circular Edges", "position move rotate coaxial axis shaft bore hole rim concentric center offset twist", { $0.canBeginAlignment(.circularEdges) ? nil : "Create two active bodies with circular edges" }) { $0.beginAlignment(.circularEdges) }
-            case .moveBodies: Spec("Move Bodies", "translate rotate rigid group solids shared pivot placement",
-                                   { $0.canBeginBodyGroupMove ? nil : "Finish the active edit and show at least two independently movable bodies" }) {
-                $0.requestBodyGroupMove()
-            }
-            case .addComponent: Spec("Add Component", "create new part component assembly group",
-                                     { $0.canManageComponents ? nil : "Finish the active edit" }) {
-                $0.requestComponentCreation()
-            }
-            case .startNamedPart: Spec("Start Named Part", "new part draw first shape sketch plane component",
-                                      { $0.canStartNamedPart ? nil : "Finish the current operation or free a component slot" }) {
-                $0.requestNamedPartCreation()
-            }
-            case .moveComponent: Spec("Move Component", "place position rotate translate world axes component placement", {
-                $0.canBeginComponentPlacement($0.activeComponentID) ? nil : "Activate a component with a movable solid in Solid view"
-            }) { $0.requestComponentPlacement() }
+            case .moveBodies: Spec("Move Bodies", "translate rotate rigid group solids shared pivot placement", { $0.canBeginBodyGroupMove ? nil : "Finish the active edit and show at least two independently movable bodies" }) { $0.requestBodyGroupMove() }
+            case .addComponent: Spec("Add Component", "create new part component assembly group", { $0.canManageComponents ? nil : "Finish the active edit" }) { $0.requestComponentCreation() }
+            case .startNamedPart: Spec("Start Named Part", "new part draw first shape sketch plane component", { $0.canStartNamedPart ? nil : "Finish the current operation or free a component slot" }) { $0.requestNamedPartCreation() }
+            case .moveComponent: Spec("Move Component", "place position rotate translate world axes component placement", { $0.canBeginComponentPlacement($0.activeComponentID) ? nil : "Activate a component with a movable solid in Solid view" }) { $0.requestComponentPlacement() }
             case .thinExtrude: Spec("Thin Extrude", "thin wall rib open path sketch profile thickness extrusion one sided inside outside left right", { $0.canBegin(.extrude) ? nil : "Finish a sketch to use as the wall path" }) { $0.beginThinExtrude() }
             case .thinRevolve: Spec("Thin Revolve", "thin wall open closed path circle sketch thickness turn spin lathe axis hollow revolution one sided inside outside left right", { $0.canBegin(.revolve) ? nil : "Finish a sketch to use as the wall path" }) { $0.beginThinRevolve() }
-            case .symmetricRevolve: Spec("Symmetric Revolve", "centered centred both sides directions total angle half turn axis spin sweep",
-                                         { $0.canBegin(.revolve) ? nil : "Finish a profile sketch" }) { $0.beginSymmetricRevolve() }
-            case .twoSidedRevolve: Spec("Two Sides Revolve", "two sided asymmetric unequal independent forward reverse angles both directions axis lathe sweep",
-                                        { $0.canBegin(.revolve) ? nil : "Finish a profile sketch" }) { $0.beginTwoSidedRevolve() }
+            case .symmetricRevolve: Spec("Symmetric Revolve", "centered centred both sides directions total angle half turn axis spin sweep", { $0.canBegin(.revolve) ? nil : "Finish a profile sketch" }) { $0.beginSymmetricRevolve() }
+            case .twoSidedRevolve: Spec("Two Sides Revolve", "two sided asymmetric unequal independent forward reverse angles both directions axis lathe sweep", { $0.canBegin(.revolve) ? nil : "Finish a profile sketch" }) { $0.beginTwoSidedRevolve() }
             }
         }
 
@@ -380,15 +285,12 @@ struct CommandSearch: View {
             case .linkageStudy: "waveform.path.ecg"
             case .synthesis: "compass.drawing"
             case .mechanism: "point.3.connected.trianglepath.dotted"
-            case .rightAngleDrive: "gearshape.2"
-            case .driveEngineering: "chart.xyaxis.line"
+            case .rightAngleDrive, .assemblyMotion: "gearshape.2"
+            case .driveEngineering, .suspension: "chart.xyaxis.line"
             case .precisionInspection: "scope"
-            case .compoundMotion: "play.circle"
             case .structural: "arrow.down.to.line.compact"
             case .loadOptimization: "chart.dots.scatter"
-            case .suspension: "chart.xyaxis.line"
-            case .assemblyMotion: "gearshape.2"
-            case .motorDrive, .playDrive, .playExplosion: "play.circle"
+            case .compoundMotion, .motorDrive, .playDrive, .playExplosion: "play.circle"
             case .exportAnimation: "film"
             case .productConfigurations: "slider.horizontal.3"
             case .fit, .fitSelection: "viewfinder"
@@ -422,13 +324,8 @@ struct CommandSearch: View {
         }
 
         struct SearchResults {
-            struct Row {
-                let command: Command
-                let prerequisite: String?
-            }
-
-            let rows: [Row]
-            let defaultCommand: Command?
+            struct Row { let command: Command; let prerequisite: String? }
+            let rows: [Row]; let defaultCommand: Command?
             var enabled: [Command] { rows.compactMap { $0.prerequisite == nil ? $0.command : nil } }
         }
 
@@ -511,18 +408,13 @@ struct CommandSearch: View {
             let spec = self.spec
             guard spec.prerequisite(document) == nil else { return }
             // Never retain free-form dimension entry or a one-off sketch instruction.
-            switch self {
-            case .sketchLocalRequest: break
-            default:
+            if case .sketchLocalRequest = self {} else {
                 document.recentCommands = [self] + document.recentCommands.filter { $0 != self }.prefix(4)
             }
-            if self == .saveOrExport || self == .addComponent || self == .startNamedPart || self == .moveComponent {
-                spec.run(document)
-                document.commandSearch = false
-                return
+            if [.saveOrExport, .addComponent, .startNamedPart, .moveComponent].contains(self) {
+                spec.run(document); document.commandSearch = false; return
             }
-            document.commandSearch = false
-            spec.run(document)
+            document.commandSearch = false; spec.run(document)
         }
     }
 
@@ -584,8 +476,7 @@ struct CommandSearch: View {
             }
         }
         .frame(width: 520, height: 390)
-        .background(style.window)
-        .tint(style.controlTint)
+        .drawingWindowBackground(style)
         .defaultFocus($searchFocused, true)
         .onChange(of: query) { _, _ in selection = nil }
     }

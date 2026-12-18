@@ -7,38 +7,28 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     /// A straight, through keyseat. Depth is measured outward from the
     /// bore radius, angle from local +X, independent of the tooth phase.
     public struct Keyway: Codable, Equatable, Sendable {
-        public let width: Double
-        public let depth: Double
-        public let angle: Double
-
+        public let width, depth, angle: Double
         public init(width: Double, depth: Double, angle: Double = 0) {
-            self.width = width
-            self.depth = depth
-            self.angle = angle
+            self.width = width; self.depth = depth; self.angle = angle
         }
-
+        private static let allowedKeys: Set<String> = ["width", "depth", "angle"]
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["width", "depth", "angle"])
-            try self.init(width: object.get("width"), depth: object.get("depth"), angle: object.get("angle"))
+            let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+            try self.init(width: o.get("width"), depth: o.get("depth"), angle: o.get("angle"))
         }
     }
 
     public let keyway: Keyway?
     /// Integral cylindrical stock beyond the start (−Z) and end (+Z) faces.
     public struct Hub: Codable, Equatable, Sendable {
-        public let diameter: Double
-        public let start: Double
-        public let end: Double
-
+        public let diameter, start, end: Double
         public init(diameter: Double, start: Double = 0, end: Double = 0) {
-            self.diameter = diameter
-            self.start = start
-            self.end = end
+            self.diameter = diameter; self.start = start; self.end = end
         }
-
+        private static let allowedKeys: Set<String> = ["diameter", "start", "end"]
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["diameter", "start", "end"])
-            try self.init(diameter: object.get("diameter"), start: object.get("start"), end: object.get("end"))
+            let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+            try self.init(diameter: o.get("diameter"), start: o.get("start"), end: o.get("end"))
         }
     }
 
@@ -58,12 +48,8 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
 
         public init(count: Int, width: Double, innerDiameter: Double, outerDiameter: Double,
                     cornerRadius: Double, angle: Double = 0) throws {
-            self.count = count
-            self.width = width
-            self.innerDiameter = innerDiameter
-            self.outerDiameter = outerDiameter
-            self.cornerRadius = cornerRadius
-            self.angle = angle
+            self.count = count; self.width = width; self.innerDiameter = innerDiameter
+            self.outerDiameter = outerDiameter; self.cornerRadius = cornerRadius; self.angle = angle
             guard Self.countRange.contains(count) else {
                 throw ModelInputError("Choose 3 to 16 spokes.", fields: .gearSpokeCount)
             }
@@ -86,10 +72,11 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
             }
         }
 
+        private static let allowedKeys: Set<String> = ["count", "width", "innerDiameter", "outerDiameter", "cornerRadius", "angle"]
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["count", "width", "innerDiameter", "outerDiameter", "cornerRadius", "angle"])
-            try self.init(count: object.get("count"), width: object.get("width"), innerDiameter: object.get("innerDiameter"),
-                          outerDiameter: object.get("outerDiameter"), cornerRadius: object.get("cornerRadius"), angle: object.get("angle"))
+            let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+            try self.init(count: o.get("count"), width: o.get("width"), innerDiameter: o.get("innerDiameter"),
+                          outerDiameter: o.get("outerDiameter"), cornerRadius: o.get("cornerRadius"), angle: o.get("angle"))
         }
 
         func windows(id: CADID) -> SketchDraft {
@@ -122,17 +109,12 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         }
     }
     public var overallWidth: Double { faceWidth + (hub?.start ?? 0) + (hub?.end ?? 0) }
-    public static let teethRange = 12...60
-    public static let profileShiftRange = -0.5...0.5
-    /// The internal tooth tips must lie above the involute base circle.
-    public static let internalTeethRange = 34...60
-    public static let rimThicknessRange = 0.1...1000.0
-    public static let moduleRange = 0.5...5.0
-    public static let faceWidthRange = 0.1...1000.0
+    public static let teethRange = 12...60, internalTeethRange = 34...60
+    public static let profileShiftRange = -0.5...0.5, rimThicknessRange = 0.1...1000.0
+    public static let moduleRange = 0.5...5.0, faceWidthRange = 0.1...1000.0
     public static let pressureAngle: Double = 20 * .pi / 180
     public static let pressureAngleRange = (14.5 * Double.pi / 180)...(25 * Double.pi / 180)
-    public static let phaseRange = (-2 * Double.pi)...(2 * Double.pi)
-    public static let helixAngleRange = (-Double.pi / 4)...(Double.pi / 4)
+    public static let phaseRange = (-2 * Double.pi)...(2 * Double.pi), helixAngleRange = (-Double.pi / 4)...(Double.pi / 4)
 
     public static func maximumHelixAngle(pitchDiameter: Double, faceWidth: Double, herringbone: Bool = false,
                                          apexDistance: Double? = nil) -> Double {
@@ -147,14 +129,11 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     }
 
     public static func toothThinningRange(module: Double) -> ClosedRange<Double> {
-        guard module.isFinite, module > 0 else { return 0...0 }
-        return 0...(module / 4)
+        module.isFinite && module > 0 ? 0...(module / 4) : 0...0
     }
 
     public let teeth: Int
-    public let module: Double
-    public let faceWidth: Double
-    public let boreDiameter: Double
+    public let module, faceWidth, boreDiameter: Double
     /// Total pitch-circle arc length removed per tooth, shared equally by the two flanks.
     public let toothThinning: Double
     /// Signed rotation of the first tooth from sketch +X, in radians.
@@ -165,7 +144,6 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     /// Signed, dimensionless rack displacement in modules. Positive shifts move the cutter outward.
     public let profileShift: Double
     /// Signed tooth inclination at the pitch cylinder, relative to the gear axis.
-    /// An internal ring and its external pinion use the same sign on parallel axes.
     public let helixAngle: Double
     /// Reverse tooth inclination at mid-width with no intervening groove.
     public let herringbone: Bool
@@ -211,11 +189,8 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
                 pressureAngleRadians: Double = Self.pressureAngle, profileShift: Double = 0,
                 helixAngle: Double = 0, herringbone: Bool = false, keyway: Keyway? = nil, hub: Hub? = nil,
                 spokes: Spokes? = nil, bevelMateTeeth: Int? = nil, wormStarts: Int? = nil) throws {
-        self.bevelMateTeeth = bevelMateTeeth
-        self.wormStarts = wormStarts
-        self.keyway = keyway
-        self.hub = hub
-        self.spokes = spokes
+        self.bevelMateTeeth = bevelMateTeeth; self.wormStarts = wormStarts
+        self.keyway = keyway; self.hub = hub; self.spokes = spokes
         let range = rimThickness == nil ? Self.teethRange : Self.internalTeethRange
         guard range.contains(teeth) else {
             throw ModelInputError("Choose \(range.lowerBound) to \(range.upperBound) teeth.", fields: .gearTeeth)
@@ -358,39 +333,37 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         }
     }
 
+    private static let allowedKeys: Set<String> = [
+        "teeth", "module", "faceWidth", "boreDiameter", "toothThinning", "phase", "rimThickness",
+        "pressureAngleRadians", "profileShift", "helixAngle", "herringbone", "keyway", "hub", "spokes",
+        "bevelMateTeeth", "wormStarts"
+    ]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["teeth", "module", "faceWidth", "boreDiameter",
-                                                           "toothThinning", "phase", "rimThickness", "pressureAngleRadians", "profileShift",
-                                                           "helixAngle", "herringbone", "keyway", "hub", "spokes", "bevelMateTeeth", "wormStarts"])
-        try self.init(teeth: object.get("teeth"), module: object.get("module"),
-                      faceWidth: object.get("faceWidth"), boreDiameter: object.get("boreDiameter"),
-                      toothThinning: object.getPresent("toothThinning") ?? 0, phase: object.getPresent("phase") ?? 0,
-                      rimThickness: object.getPresent("rimThickness"),
-                      pressureAngleRadians: object.getPresent("pressureAngleRadians") ?? Self.pressureAngle,
-                      profileShift: object.getPresent("profileShift") ?? 0, helixAngle: object.getPresent("helixAngle") ?? 0,
-                      herringbone: object.getPresent("herringbone") ?? false, keyway: object.getPresent("keyway"),
-                      hub: object.getPresent("hub"), spokes: object.getPresent("spokes"),
-                      bevelMateTeeth: object.getPresent("bevelMateTeeth"), wormStarts: object.getPresent("wormStarts"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(teeth: o.get("teeth"), module: o.get("module"), faceWidth: o.get("faceWidth"),
+                      boreDiameter: o.get("boreDiameter"), toothThinning: o.get("toothThinning", default: 0),
+                      phase: o.get("phase", default: 0), rimThickness: o.getPresent("rimThickness"),
+                      pressureAngleRadians: o.get("pressureAngleRadians", default: Self.pressureAngle),
+                      profileShift: o.get("profileShift", default: 0), helixAngle: o.get("helixAngle", default: 0),
+                      herringbone: o.get("herringbone", default: false), keyway: o.getPresent("keyway"),
+                      hub: o.getPresent("hub"), spokes: o.getPresent("spokes"),
+                      bevelMateTeeth: o.getPresent("bevelMateTeeth"), wormStarts: o.getPresent("wormStarts"))
     }
 
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(teeth, forKey: "teeth")
-        try object.encode(module, forKey: "module")
-        try object.encode(faceWidth, forKey: "faceWidth")
-        try object.encode(boreDiameter, forKey: "boreDiameter")
-        try object.encodeIfPresent(keyway, forKey: "keyway")
-        try object.encodeIfPresent(hub, forKey: "hub")
-        try object.encodeIfPresent(bevelMateTeeth, forKey: "bevelMateTeeth")
-        try object.encodeIfPresent(wormStarts, forKey: "wormStarts")
-        try object.encodeIfPresent(spokes, forKey: "spokes")
-        if toothThinning != 0 { try object.encode(toothThinning, forKey: "toothThinning") }
-        if phase != 0 { try object.encode(phase, forKey: "phase") }
-        try object.encodeIfPresent(rimThickness, forKey: "rimThickness")
-        if pressureAngleRadians != Self.pressureAngle { try object.encode(pressureAngleRadians, forKey: "pressureAngleRadians") }
-        if profileShift != 0 { try object.encode(profileShift, forKey: "profileShift") }
-        if helixAngle != 0 { try object.encode(helixAngle, forKey: "helixAngle") }
-        if herringbone { try object.encode(true, forKey: "herringbone") }
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encode(teeth, forKey: "teeth"); try o.encode(module, forKey: "module")
+        try o.encode(faceWidth, forKey: "faceWidth"); try o.encode(boreDiameter, forKey: "boreDiameter")
+        try o.encodeIfPresent(keyway, forKey: "keyway"); try o.encodeIfPresent(hub, forKey: "hub")
+        try o.encodeIfPresent(bevelMateTeeth, forKey: "bevelMateTeeth"); try o.encodeIfPresent(wormStarts, forKey: "wormStarts")
+        try o.encodeIfPresent(spokes, forKey: "spokes")
+        try o.encodeIfNotDefault(toothThinning, default: 0, forKey: "toothThinning")
+        try o.encodeIfNotDefault(phase, default: 0, forKey: "phase")
+        try o.encodeIfPresent(rimThickness, forKey: "rimThickness")
+        try o.encodeIfNotDefault(pressureAngleRadians, default: Self.pressureAngle, forKey: "pressureAngleRadians")
+        try o.encodeIfNotDefault(profileShift, default: 0, forKey: "profileShift")
+        try o.encodeIfNotDefault(helixAngle, default: 0, forKey: "helixAngle")
+        try o.encodeIfTrue(herringbone, forKey: "herringbone")
     }
 
     private func validateInvolute(minimum: Double) throws {

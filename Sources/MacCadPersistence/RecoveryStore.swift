@@ -7,45 +7,25 @@ public enum RecoveryStore {
     private static let discardMarkerPrefix = "discarded-"
     private static let discardMarkerLimit = 1024 * 1024
 
-    fileprivate struct DiscardKey: Codable, Hashable, Sendable {
-        let session: CADID
-        let item: UUID
-    }
-
-    public struct QuitDiscard: Sendable {
-        fileprivate let entry: Entry
-        fileprivate let directory: URL
-        fileprivate let lease: Lease
-    }
+    fileprivate struct DiscardKey: Codable, Hashable, Sendable { let session: CADID; let item: UUID }
+    public struct QuitDiscard: Sendable { fileprivate let entry: Entry; fileprivate let directory: URL; fileprivate let lease: Lease }
 
     public struct Entry: Codable, Sendable, Identifiable {
-        public let id: CADID
-        public let documentId: CADID
-        public let revision: UInt64
-        public let date: Date
-        public let source: URL?
-        public let generation: NativePackage.Generation?
+        public let id: CADID; public let documentId: CADID; public let revision: UInt64
+        public let date: Date; public let source: URL?; public let generation: NativePackage.Generation?
         fileprivate let item: UUID
-
         public var title: String { source?.deletingPathExtension().lastPathComponent ?? "Untitled" }
         fileprivate var discardKey: DiscardKey { DiscardKey(session: id, item: item) }
     }
 
     public struct Offer: Sendable, Identifiable {
-        public let entry: Entry
-        public let divergent: Bool
-        public var id: CADID { entry.id }
+        public let entry: Entry; public let divergent: Bool; public var id: CADID { entry.id }
     }
 
     public final class Claim: Sendable {
-        public let entry: Entry
-        fileprivate let directory: URL
-        private let lease: Lease
-
+        public let entry: Entry; fileprivate let directory: URL; private let lease: Lease
         fileprivate init(entry: Entry, directory: URL, lease: Lease) {
-            self.entry = entry
-            self.directory = directory
-            self.lease = lease
+            self.entry = entry; self.directory = directory; self.lease = lease
         }
 
         public func load() async throws -> PartPackage {
@@ -64,23 +44,15 @@ public enum RecoveryStore {
     }
 
     public actor Session {
-        private let root: URL
-        private let id: CADID
-        private var lease: Lease?
+        private let root: URL; private let id: CADID; private var lease: Lease?
         private let beforePublication: (@Sendable (Entry) throws -> Void)?
-        private var entry: Entry?
-        private var entryEpoch: UInt64 = 0
-        private var epoch: UInt64 = 0
-        private var clearedThrough: UInt64 = 0
+        private var entry: Entry?; private var entryEpoch: UInt64 = 0, epoch: UInt64 = 0, clearedThrough: UInt64 = 0
 
         public init(root: URL = RecoveryStore.defaultRoot, id: CADID = CADID()) {
             self.init(root: root, id: id, beforePublication: nil)
         }
-
         init(root: URL, id: CADID = CADID(), beforePublication: (@Sendable (Entry) throws -> Void)?) {
-            self.root = root
-            self.id = id
-            self.beforePublication = beforePublication
+            self.root = root; self.id = id; self.beforePublication = beforePublication
         }
 
         public var currentSnapshot: Entry? { entry }

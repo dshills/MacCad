@@ -5,79 +5,47 @@ import MacCadSketch
 import simd
 
 public enum AssemblyInterference {
-    public struct Overlap: Equatable, Sendable {
-        public let firstBodyID: CADID
-        public let secondBodyID: CADID
-        /// Shared solid volume in cubic millimeters.
-        public let volume: Double
-    }
-
-    public struct Shortfall: Equatable, Sendable {
-        public let firstBodyID: CADID
-        public let secondBodyID: CADID
-        /// Measured gap in mm. Shared volumes are reported separately as overlaps.
-        public let distance: Double
-    }
+    /// Shared solid volume in cubic millimeters.
+    public struct Overlap: Equatable, Sendable { public let firstBodyID, secondBodyID: CADID; public let volume: Double }
+    /// Measured gap in mm. Shared volumes are reported separately as overlaps.
+    public struct Shortfall: Equatable, Sendable { public let firstBodyID, secondBodyID: CADID; public let distance: Double }
 
     public enum Issue: Equatable, Sendable {
-        case unavailableBody(CADID)
-        case pairUnverified(first: CADID, second: CADID, reason: String)
-        case probeLimit
-        case poseUnavailable(String)
+        case unavailableBody(CADID), pairUnverified(first: CADID, second: CADID, reason: String), probeLimit, poseUnavailable(String)
     }
 
     public struct Report: Equatable, Sendable {
-        public let overlaps: [Overlap]
-        public let shortfalls: [Shortfall]
+        public let overlaps: [Overlap]; public let shortfalls: [Shortfall]
         public var hasViolation: Bool { !overlaps.isEmpty || !shortfalls.isEmpty }
         public let issues: [Issue]
-
         public init(overlaps: [Overlap] = [], shortfalls: [Shortfall] = [], issues: [Issue] = []) {
-            self.shortfalls = shortfalls
-            self.overlaps = overlaps
-            self.issues = issues
+            self.shortfalls = shortfalls; self.overlaps = overlaps; self.issues = issues
         }
-
         public var isComplete: Bool { issues.isEmpty }
-        public var collidingBodyIDs: Set<CADID> {
-            Set(overlaps.flatMap { [$0.firstBodyID, $0.secondBodyID] })
-        }
+        public var collidingBodyIDs: Set<CADID> { Set(overlaps.flatMap { [$0.firstBodyID, $0.secondBodyID] }) }
     }
 
     public struct Sample: Equatable, Sendable {
-        public let value: Double
-        public let report: Report
+        public let value: Double; public let report: Report
         /// Nil for quick checks and for the final pose.
         public fileprivate(set) var toNext: Coverage?
     }
 
-    public enum Coverage: String, Sendable {
-        case clear, observedOverlap, belowMinimum, unresolved
-    }
+    public enum Coverage: String, Sendable { case clear, observedOverlap, belowMinimum, unresolved }
 
-    /// The nonrotating branch of a screw drive has a different motion from the
-    /// shaft. All other descendants follow their branch as one rigid group.
+    /// The nonrotating branch of a screw drive has a different motion from the shaft.
     struct TravelPose: Sendable {
-        let axis: AssemblyAxis
-        let placements: [CADID: AssemblyRigidPose]
-        let translating: Set<CADID>
-        let axialPosition: Double
+        let axis: AssemblyAxis; let placements: [CADID: AssemblyRigidPose]
+        let translating: Set<CADID>; let axialPosition: Double
     }
 
-    public static let maximumPairProbes = 256
-    public static let travelSampleCount = 5
+    public static let maximumPairProbes = 256, travelSampleCount = 5
     private static let windowBudget = 24
 
-    /// A selected body narrows the distance requirement only. Every moving pair
-    /// still goes through overlap detection and interval certification.
+    /// A selected body narrows the distance requirement only.
     struct GapRule: Sendable {
-        let minimum: Double
-        let bodyID: CADID?
-
-        func threshold(_ a: CADID, _ b: CADID) -> Double {
-            if let bodyID, bodyID != a && bodyID != b { return 0 }
-            return minimum
-        }
+        let minimum: Double; let bodyID: CADID?
+        func threshold(_ a: CADID, _ b: CADID) -> Double { bodyID.map { ($0 == a || $0 == b) ? minimum : 0 } ?? minimum }
     }
 
     /// Supply all native bodies at the pose, including hidden bodies. Check each pair with at least one moving body.
@@ -93,22 +61,11 @@ public enum AssemblyInterference {
         try await check(solids: bodies.map(ProbeBody.init), moving: moving, gapRule: gapRule, using: geometry)
     }
 
-    /// Collision checks need the exact solid and its bounds. Motor poses
-    /// have no display or picking work to do.
+    /// Collision checks need the exact solid and its bounds. Motor poses have no display or picking work to do.
     struct ProbeBody: Sendable {
-        let id: CADID
-        let solid: Solid
-        let properties: SolidProperties
-
-        init(_ body: EvaluatedBody) {
-            self.init(id: body.id, solid: body.scene.solid, properties: body.scene.properties)
-        }
-
-        init(id: CADID, solid: Solid, properties: SolidProperties) {
-            self.id = id
-            self.solid = solid
-            self.properties = properties
-        }
+        let id: CADID; let solid: Solid; let properties: SolidProperties
+        init(_ body: EvaluatedBody) { self.init(id: body.id, solid: body.scene.solid, properties: body.scene.properties) }
+        init(id: CADID, solid: Solid, properties: SolidProperties) { self.id = id; self.solid = solid; self.properties = properties }
     }
 
     static func check(solids bodies: [ProbeBody], moving: Set<CADID>, gapRule: GapRule,
@@ -117,14 +74,9 @@ public enum AssemblyInterference {
                        limit: maximumPairProbes, using: geometry).report
     }
 
-    /// A single assembled pose has a separate budget from the repeated
-    /// checks used for playback. Hidden parts participate in both.
+    /// A single assembled pose has a separate budget from the repeated checks used for playback. Hidden parts participate in both.
     public static let assemblyProbeLimit = 4096
-
-    public struct Survey: Sendable {
-        public let report: Report
-        public let probes: Int
-    }
+    public struct Survey: Sendable { public let report: Report; public let probes: Int }
 
     public static func survey(in part: PartEvaluation, involving ids: Set<CADID>, motorFraction: Double? = nil,
                               using geometry: GeometryService) async throws -> Survey {
@@ -878,16 +830,10 @@ public enum AssemblyInterference {
     // One 32-bit word per block of neighbors. A nil mask means the CPU
     // must examine every pair. Both paths visit the same indices in order.
     struct CandidateRow {
-        private let mask: [UInt32]?
-        private let row: Int, count: Int
-        private var cursor: Int
-        private var bits: UInt32 = 0
+        private let mask: [UInt32]?; private let row, count: Int; private var cursor: Int; private var bits: UInt32 = 0
 
         init(start: Int, count: Int, index: Int, mask: [UInt32]?) {
-            self.mask = mask
-            self.count = count
-            row = index * ((count + 31) / 32)
-            cursor = start
+            self.mask = mask; self.count = count; row = index * ((count + 31) / 32); cursor = start
             if let mask, start < count {
                 bits = mask[row + start / 32] & (UInt32.max << (start % 32))
                 cursor = (start / 32 + 1) * 32
@@ -895,38 +841,25 @@ public enum AssemblyInterference {
         }
 
         mutating func next() -> Int? {
-            guard let mask else {
-                guard cursor < count else { return nil }
-                defer { cursor += 1 }
-                return cursor
-            }
-            while bits == 0 {
-                guard cursor < count else { return nil }
-                bits = mask[row + cursor / 32]
-                cursor += 32
-            }
-            let index = cursor - 32 + bits.trailingZeroBitCount
-            bits &= bits - 1
+            guard let mask else { guard cursor < count else { return nil }; defer { cursor += 1 }; return cursor }
+            while bits == 0 { guard cursor < count else { return nil }; bits = mask[row + cursor / 32]; cursor += 32 }
+            let index = cursor - 32 + bits.trailingZeroBitCount; bits &= bits - 1
             return index < count ? index : nil
         }
     }
 
-    // The app ships the kernel. Headless core clients without the app's
-    // Metal library transparently retain the exact CPU implementation.
+    // The app ships the kernel. Headless core clients without the app's Metal library retain the exact CPU path.
     private final class Screening: Sendable {
         static let shared = Screening()
-        let pipeline: MTLComputePipelineState
-        let queue: MTLCommandQueue
+        let pipeline: MTLComputePipelineState; let queue: MTLCommandQueue
 
         private init?() {
             guard let device = MTLCreateSystemDefaultDevice(),
                   let library = try? device.makeDefaultLibrary(bundle: .main),
                   let kernel = library.makeFunction(name: "assemblyBroadPhase"),
                   let pipeline = try? device.makeComputePipelineState(function: kernel),
-                  pipeline.threadExecutionWidth == 32,
-                  let queue = device.makeCommandQueue() else { return nil }
-            self.pipeline = pipeline
-            self.queue = queue
+                  pipeline.threadExecutionWidth == 32, let queue = device.makeCommandQueue() else { return nil }
+            self.pipeline = pipeline; self.queue = queue
         }
     }
 

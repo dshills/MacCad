@@ -378,7 +378,7 @@ struct ShopDrawingThread: Sendable {
         return issue.map(Retention.changed) ?? .retained(placement)
     }
 
-    static func visibleEntries(of threads: [Self], in view: ShopDrawingSheet.View,
+    nonisolated static func visibleEntries(of threads: [Self], in view: ShopDrawingSheet.View,
                                arcs: [GeometryService.DrawingCircularArc]) -> [Int: SIMD3<Double>] {
         let tolerance = SketchSolver.linearTolerance
         let angularTolerance = sin(SketchSolver.angularTolerance)
@@ -749,7 +749,7 @@ enum ShopDrawingHoles {
     }
 
     /// Match the visible arc to the authored entry in world space so a rim at another depth cannot stand in for it.
-    static func visibleEntries(of holes: [ShopDrawingHole], in view: ShopDrawingSheet.View,
+    nonisolated static func visibleEntries(of holes: [ShopDrawingHole], in view: ShopDrawingSheet.View,
                                arcs: [GeometryService.DrawingCircularArc]) -> [ShopDrawingHoleCenter: SIMD3<Double>] {
         let linearTolerance = SketchSolver.linearTolerance
         let angularTolerance = sin(SketchSolver.angularTolerance)

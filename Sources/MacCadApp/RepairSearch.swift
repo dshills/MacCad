@@ -5,18 +5,10 @@ import MacCadCore
 /// Only the best prefixes need to be retained. Every later extension has
 /// nonnegative cost and a prefix can always be extended with zero changes.
 @MainActor struct RepairSearch {
-    struct Driver: Decodable {
-        let name: String
-        let step: Double
-        let decrease: Int?
-        let increase: Int?
-    }
+    struct Driver: Decodable { let name: String; let step: Double; let decrease, increase: Int? }
 
     struct Candidate {
-        var offsets = [Int]()
-        var values = [Double]()
-        var steps = 0
-        var changes = 0
+        var offsets = [Int](), values = [Double](), steps = 0, changes = 0
 
         static func precedes(_ lhs: Self, _ rhs: Self) -> Bool {
             if lhs.steps != rhs.steps { return lhs.steps < rhs.steps }
@@ -28,10 +20,7 @@ import MacCadCore
         }
     }
 
-    let candidates: [Candidate]
-    let solutionLimit: Int
-    let space: Int
-    let drivers: [Driver]
+    let candidates: [Candidate]; let solutionLimit, space: Int; let drivers: [Driver]
 
     init(_ args: MacCadMCP.Arguments, in manifest: PartManifest, checks: DesignRequirements, materialBodies: Int = 0) throws {
         drivers = try args.required("drivers")

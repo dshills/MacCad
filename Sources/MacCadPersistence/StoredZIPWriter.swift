@@ -18,35 +18,19 @@ final class StoredZIPWriter {
         }
     }
 
-    private struct Entry {
-        let name: Data
-        let checksum: UInt32
-        let size: UInt32
-        let offset: UInt32
-    }
+    private struct Entry { let name: Data; let checksum, size, offset: UInt32 }
+    private struct PathNode { var children: [String: Int] = [:]; var isFile = false }
 
-    private struct PathNode {
-        var children: [String: Int] = [:]
-        var isFile = false
-    }
-
-    private static let localHeaderSize: UInt64 = 30
-    private static let directoryHeaderSize: UInt64 = 46
-    private static let endSize: UInt64 = 22
+    private static let localHeaderSize: UInt64 = 30, directoryHeaderSize: UInt64 = 46, endSize: UInt64 = 22
     // All-ones sizes, offsets, and counts are reserved for ZIP64.
-    private static let zip32Limit = UInt64(UInt32.max) - 1
-    private static let maximumEntries = Int(UInt16.max) - 1
+    private static let zip32Limit = UInt64(UInt32.max) - 1, maximumEntries = Int(UInt16.max) - 1
     private static let chunkSize = 1024 * 1024
-    private static let version: UInt16 = 20
-    private static let utf8Flag: UInt16 = 1 << 11
-    private static let dosDate: UInt16 = 0x0021 // January 1, 1980
+    private static let version: UInt16 = 20, utf8Flag: UInt16 = 1 << 11, dosDate: UInt16 = 0x0021 // January 1, 1980
 
     private let maximumBytes: UInt64
     private var handle: FileHandle?
-    private var entries: [Entry] = []
-    private var paths = [PathNode()]
-    private var writtenBytes: UInt64 = 0
-    private var directoryBytes: UInt64 = 0
+    private var entries: [Entry] = [], paths = [PathNode()]
+    private var writtenBytes: UInt64 = 0, directoryBytes: UInt64 = 0
 
     init(url: URL, maximumBytes: Int) throws {
         try Task.checkCancellation()
@@ -64,11 +48,11 @@ final class StoredZIPWriter {
         handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     }
 
-    static func asciiFilenameComponent(_ name: String) -> String {
-        let folded = name.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+    static func asciiFilenameComponent(_ name: String, fallback: String = "unnamed") -> String {
+        let folded = name.folding(options: .diacriticInsensitive, locale: pathLocale)
         let normalized = folded.replacingOccurrences(of: #"[^A-Za-z0-9_-]+"#, with: "-", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
-        return normalized.isEmpty ? "unnamed" : String(normalized.prefix(48))
+        return normalized.isEmpty ? fallback : String(normalized.prefix(48))
     }
 
     func append(path: String, data: Data, align64: Bool = false) throws {
@@ -225,28 +209,19 @@ final class StoredZIPWriter {
     }
 
     private static func appendEntryFields(for entry: Entry, to header: inout Data, padding: Int = 0) {
-        header.appendLittleEndian(version)
-        header.appendLittleEndian(utf8Flag)
-        header.appendLittleEndian(UInt16(0)) // Stored, with no compression.
-        header.appendLittleEndian(UInt16(0)) // DOS time.
-        header.appendLittleEndian(dosDate)
-        header.appendLittleEndian(entry.checksum)
-        header.appendLittleEndian(entry.size)
-        header.appendLittleEndian(entry.size)
-        header.appendLittleEndian(UInt16(entry.name.count))
-        header.appendLittleEndian(UInt16(padding))
+        header.appendLittleEndian(version); header.appendLittleEndian(utf8Flag)
+        header.appendLittleEndian(UInt16(0)); header.appendLittleEndian(UInt16(0)); header.appendLittleEndian(dosDate)
+        header.appendLittleEndian(entry.checksum); header.appendLittleEndian(entry.size); header.appendLittleEndian(entry.size)
+        header.appendLittleEndian(UInt16(entry.name.count)); header.appendLittleEndian(UInt16(padding))
     }
 
     private func endRecord() -> Data {
         var record = Data(capacity: Int(Self.endSize))
         record.appendLittleEndian(UInt32(0x06054b50))
-        record.appendLittleEndian(UInt16(0)) // This disk.
-        record.appendLittleEndian(UInt16(0)) // Central directory disk.
-        record.appendLittleEndian(UInt16(entries.count))
-        record.appendLittleEndian(UInt16(entries.count))
-        record.appendLittleEndian(UInt32(directoryBytes))
-        record.appendLittleEndian(UInt32(writtenBytes))
-        record.appendLittleEndian(UInt16(0)) // No archive comment.
+        record.appendLittleEndian(UInt16(0)); record.appendLittleEndian(UInt16(0))
+        record.appendLittleEndian(UInt16(entries.count)); record.appendLittleEndian(UInt16(entries.count))
+        record.appendLittleEndian(UInt32(directoryBytes)); record.appendLittleEndian(UInt32(writtenBytes))
+        record.appendLittleEndian(UInt16(0))
         return record
     }
 }

@@ -25,9 +25,7 @@ enum ViewportDetailLevel: Int, CaseIterable, Comparable, Sendable {
 
     var tolerances: (linear: Double, angular: Double) {
         switch self {
-        case .medium: (0.025, 0.14)
-        case .fine: (0.00625, 0.075)
-        case .extraFine: (0.0015625, 0.04)
+        case .medium: (0.025, 0.14); case .fine: (0.00625, 0.075); case .extraFine: (0.0015625, 0.04)
         // Keep chord error below a pixel at high magnification. The cache
         // falls back to the previous level if the body hits its triangle cap.
         case .closeUp: (0.000390625, 0.02)
@@ -36,21 +34,15 @@ enum ViewportDetailLevel: Int, CaseIterable, Comparable, Sendable {
 }
 
 struct ViewportDetailCache: Sendable {
-    struct Request: Equatable, Sendable {
-        let sources: [UUID]
-        let active: Bool
-        let level: ViewportDetailLevel?
-    }
+    struct Request: Equatable, Sendable { let sources: [UUID]; let active: Bool; let level: ViewportDetailLevel? }
 
     private struct Entry: Sendable {
         var attemptedBudgets: [ViewportDetailLevel: Int] = [:]
         var result: (level: ViewportDetailLevel, mesh: DisplayMesh)?
     }
 
-    private static let maximumBodies = 8
-    private static let maximumSourceTriangles = 40_000
-    private static let maximumTrianglesPerBody = 160_000
-    private static let maximumTriangles = 320_000
+    private static let maximumBodies = 8, maximumSourceTriangles = 40_000
+    private static let maximumTrianglesPerBody = 160_000, maximumTriangles = 320_000
     private var entries: [UUID: Entry] = [:]
 
     static func request(for bodies: [EvaluatedBody], enabled: Bool, canRefine: Bool,
@@ -61,11 +53,7 @@ struct ViewportDetailCache: Sendable {
     }
 
     var meshes: [UUID: DisplayMesh] { entries.compactMapValues { $0.result?.mesh } }
-
-    mutating func retain(sources: [UUID]) {
-        let active = Set(sources)
-        entries = entries.filter { active.contains($0.key) }
-    }
+    mutating func retain(sources: [UUID]) { let active = Set(sources); entries = entries.filter { active.contains($0.key) } }
 
     func refining(_ bodies: [EvaluatedBody], to level: ViewportDetailLevel, using service: GeometryService) async throws -> Self? {
         var refined = self, changed = false
@@ -81,8 +69,7 @@ struct ViewportDetailCache: Sendable {
             let limit = min(Self.maximumTrianglesPerBody, replacementBudget)
             guard limit > source.indices.count / 3 else { continue }
             let candidates = ViewportDetailLevel.allCases.reversed().filter { candidate in
-                candidate <= level && (entry.result.map { candidate > $0.level } ?? true)
-                    && limit > entry.attemptedBudgets[candidate, default: 0]
+                candidate <= level && (entry.result.map { candidate > $0.level } ?? true) && limit > entry.attemptedBudgets[candidate, default: 0]
             }
             guard !candidates.isEmpty else { continue }
             for candidate in candidates {
@@ -92,15 +79,13 @@ struct ViewportDetailCache: Sendable {
                     if let mesh = try await service.refinedDisplayMesh(for: body.scene.solid, linear: tolerance.linear,
                                                                        angular: tolerance.angular, maximumTriangleCount: limit) {
                         remainingTriangles = replacementBudget - mesh.indices.count / 3
-                        entry.result = (candidate, mesh)
-                        break
+                        entry.result = (candidate, mesh); break
                     }
                 } catch is CancellationError { throw CancellationError() }
                 catch { continue }
             }
             try Task.checkCancellation()
-            refined.entries[source.id] = entry
-            changed = true
+            refined.entries[source.id] = entry; changed = true
         }
         return changed ? refined : nil
     }
@@ -108,31 +93,26 @@ struct ViewportDetailCache: Sendable {
 
 extension EvaluatedBody {
     func usingDisplayMesh(in refinements: [UUID: DisplayMesh]) -> Self {
-        guard let mesh = refinements[scene.mesh.id] else { return self }
-        return Self(version: version, scene: scene.replacingDisplayMesh(with: mesh), rgba: rgba)
+        refinements[scene.mesh.id].map { Self(version: version, scene: scene.replacingDisplayMesh(with: $0), rgba: rgba) } ?? self
     }
 }
 
 /// An optional camera-motion mesh is never installed in the model or pick index.
 /// Spend the budget first on buffers that account for the most drawn triangles.
 struct NavigationMesh: Sendable {
-    let sourceOrigin: SIMD3<Double>
-    let mesh: DisplayMesh
+    let sourceOrigin: SIMD3<Double>, mesh: DisplayMesh
 
     static func prepare(_ bodies: [EvaluatedBody], using geometry: GeometryService) async throws -> [UUID: Self] {
-        let groups = Dictionary(grouping: bodies, by: \.scene.mesh.bufferID)
-        let candidates = groups.values.compactMap { group -> (body: EvaluatedBody, cost: Int)? in
+        let candidates = Dictionary(grouping: bodies, by: \.scene.mesh.bufferID).values.compactMap { group -> (body: EvaluatedBody, cost: Int)? in
             guard let body = group.first else { return nil }
-            let source = body.scene.mesh
-            let cost = group.count * source.faceKeys.count
+            let source = body.scene.mesh, cost = group.count * source.faceKeys.count
             guard cost >= 1_000, source.faceKeys.count <= 100_000,
                   !source.cylindricalFaceKeys.isEmpty || !source.toroidalFaceKeys.isEmpty ||
                   !source.sphericalFaceKeys.isEmpty || !source.conicalFaceKeys.isEmpty ||
                   !source.freeformFaceKeys.isEmpty else { return nil }
             return (body, cost)
         }.sorted { $0.cost == $1.cost ? $0.body.id < $1.body.id : $0.cost > $1.cost }
-        var result: [UUID: Self] = [:]
-        var remaining = 64_000
+        var result: [UUID: Self] = [:], remaining = 64_000
         for (body, _) in candidates.prefix(16) {
             try Task.checkCancellation()
             let original = body.scene.mesh
@@ -155,20 +135,15 @@ struct NavigationMesh: Sendable {
 }
 
 struct ComponentViewportHandle: Equatable {
-    let axis: BodyPlacementHandles.Axis
-    let rotating: Bool
+    let axis: BodyPlacementHandles.Axis, rotating: Bool
 }
 
 struct MetalViewport: NSViewRepresentable {
     @ObservedObject var document: SceneDocument
     @ObservedObject var viewportCamera: ViewportCamera
-    var blueprintSplit: Double? = nil
-    var section: ViewportSection? = nil
-    var sectionGeometry: ViewportSectionGeometry? = nil
-    var focusedSectionBody: BodyVersion? = nil
-    var refinements: [UUID: DisplayMesh] = [:]
-    var changeSplit: ((Double?) -> Void)? = nil
-    var toggleFeatureTrail: (() -> Void)? = nil
+    var blueprintSplit: Double? = nil, section: ViewportSection? = nil, sectionGeometry: ViewportSectionGeometry? = nil
+    var focusedSectionBody: BodyVersion? = nil, refinements: [UUID: DisplayMesh] = [:]
+    var changeSplit: ((Double?) -> Void)? = nil, toggleFeatureTrail: (() -> Void)? = nil
     var dropLibraryPart: ((UUID, SIMD3<Double>) -> Bool)? = nil
     var selectComponentHandle: ((ComponentViewportHandle?) -> Void)? = nil
     @Environment(\.colorSchemeContrast) private var contrast
@@ -178,18 +153,15 @@ struct MetalViewport: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         do { return try DrawableViewport(document: document) } catch {
             let label = NSTextField(wrappingLabelWithString: error.localizedDescription)
-            label.alignment = .center
-            return label
+            label.alignment = .center; return label
         }
     }
 
     func updateNSView(_ view: NSView, context: Context) {
         _ = viewportCamera.value
         guard let viewport = view as? DrawableViewport else { return }
-        viewport.changeSplit = changeSplit
-        viewport.toggleFeatureTrail = toggleFeatureTrail
-        viewport.dropLibraryPart = dropLibraryPart
-        viewport.selectComponentHandle = selectComponentHandle
+        viewport.changeSplit = changeSplit; viewport.toggleFeatureTrail = toggleFeatureTrail
+        viewport.dropLibraryPart = dropLibraryPart; viewport.selectComponentHandle = selectComponentHandle
         let systemLight = theme == .system ? colorScheme == .light : WorkspaceTheme.systemIsLight
         let systemContrast = theme == .system ? contrast == .increased : NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         viewport.update(increasedContrast: systemContrast, light: systemLight, theme: theme,
@@ -201,69 +173,43 @@ struct MetalViewport: NSViewRepresentable {
 final class DrawableViewport: MTKView, MTKViewDelegate {
     private struct MeshSource: Equatable { let id: UUID; let color: SIMD3<Float>? }
     private struct PendingPlacement {
-        let command: ModelCommand
-        let bodyID: CADID
-        let meshID: UUID
-        let offset: SIMD3<Double>
-        let rotation: ViewportRenderer.BodyRotation?
+        let command: ModelCommand, bodyID: CADID, meshID: UUID
+        let offset: SIMD3<Double>, rotation: ViewportRenderer.BodyRotation?
     }
     private enum PlacementDrag {
-        case translation(BodyPlacementHandles.Drag)
-        case rotation(BodyRotationHandles.Drag)
-        case componentTranslation(BodyPlacementHandles.Drag)
-        case componentRotation(BodyRotationHandles.Drag)
+        case translation(BodyPlacementHandles.Drag), rotation(BodyRotationHandles.Drag)
+        case componentTranslation(BodyPlacementHandles.Drag), componentRotation(BodyRotationHandles.Drag)
         case extrusion(UUID, ExtrusionDepthHandles.Drag)
 
         var movesComponent: Bool {
-            switch self {
-            case .componentTranslation, .componentRotation: true
-            default: false
-            }
+            switch self { case .componentTranslation, .componentRotation: true; default: false }
         }
     }
-    private struct AuxiliaryGesture {
-        let button: Int, start: NSPoint
-        var location: NSPoint
-        var dragged = false
-    }
-    private struct CanvasPartMenuCommand {
-        let action: SceneDocument.CanvasPartAction
-        let target: SceneDocument.CanvasPartTarget
-    }
+    private struct AuxiliaryGesture { let button: Int, start: NSPoint; var location: NSPoint, dragged = false }
+    private struct CanvasPartMenuCommand { let action: SceneDocument.CanvasPartAction, target: SceneDocument.CanvasPartTarget }
 
-    var changeSplit: ((Double?) -> Void)?
-    var toggleFeatureTrail: (() -> Void)?
+    var changeSplit: ((Double?) -> Void)?, toggleFeatureTrail: (() -> Void)?
     var dropLibraryPart: ((UUID, SIMD3<Double>) -> Bool)?
     var selectComponentHandle: ((ComponentViewportHandle?) -> Void)?
     var presentCanvasPartMenu: ((NSMenu, NSPoint) -> Void)?
     private weak var document: SceneDocument?
     private let renderer: ViewportRenderer
-    private var meshSources: [MeshSource] = []
-    private var displayedBodies: [EvaluatedBody] = []
-    private var firstClickFace: SceneDocument.Pick?
-    private var faceDrag: DirectFaceDrag?
-    private var faceDraftID: UUID?
-    private var facePreviewTask: Task<Void, Never>?
-    private var displayedRefinements: [UUID: UUID] = [:]
-    private var displayedExplodedView = false
-    private var displayedBodyOffsets: [CADID: SIMD3<Double>] = [:]
-    private var displayedBodyTranslations: [SIMD3<Double>] = []
+    private var meshSources: [MeshSource] = [], displayedBodies: [EvaluatedBody] = []
+    private var firstClickFace: SceneDocument.Pick?, faceDrag: DirectFaceDrag?, faceDraftID: UUID?, facePreviewTask: Task<Void, Never>?
+    private var displayedRefinements: [UUID: UUID] = [:], displayedExplodedView = false
+    private var displayedBodyOffsets: [CADID: SIMD3<Double>] = [:], displayedBodyTranslations: [SIMD3<Double>] = []
     private(set) var meshUploadCount = 0
     var highlightedBodyIndices: IndexSet { renderer.bodyAppearance.selectedBodies }
     var displayedFinishes: [Int: BodyAppearancePreset] { renderer.bodyAppearance.presets }
-    private var committedFinishes: [Int: BodyAppearancePreset] = [:]
-    private var previewedBody: CADID?
-    private var displayedHoleSelectionGuide = false
-    private var displayedGeneration: UUID?, displayedInterference: UUID?
+    private var committedFinishes: [Int: BodyAppearancePreset] = [:], previewedBody: CADID?
+    private var displayedHoleSelectionGuide = false, displayedGeneration: UUID?, displayedInterference: UUID?
     private var displayedPicks: [SceneDocument.Pick] = [], displayedInspectedEdge: SceneDocument.Pick?
     private var displayedMeasurementSubshapes = false, increasedContrast = false, light = false, renderingFailed = false
-    private var outputLight = false
-    private var displayedTheme = WorkspaceTheme.system
+    private var outputLight = false, displayedTheme = WorkspaceTheme.system
     private var displayedHole: ModelCommand?, displayedHoleGuide: HolePlacementGuide?
     private var displayedDatums: [ViewportDatum] = [], displayedPathPlane: ViewportPlaneGuide?
     private var displayedReferenceRepairOverlay: ViewportReferenceRepairOverlay?
-    private var sketches: [ViewportSketch] = []
-    private var spatialRoutes: [SceneDocument.SpatialRoute] = []
+    private var sketches: [ViewportSketch] = [], spatialRoutes: [SceneDocument.SpatialRoute] = []
     private(set) var sketchPaths: [ViewportSketchPath] = []
     private(set) var sketchPathUploadCount = 0
     private var sketchPatternLayout: SketchPatternLayout?, extrusionGuides: [ViewportSketch] = []
@@ -274,26 +220,53 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         guard fittingSection != nil, displayedGeneration == document?.viewportGeneration else { return [] }
         return sectionGeometry?.surfaces ?? []
     }
-    private var mouseDownPoint: NSPoint?, previousDragLocation: NSPoint?
-    private var placementDrag: PlacementDrag?
-    private var jointDrag: JointPointerDrag?
-    private var crankDragPoint: CGPoint?
+    private var mouseDownPoint: NSPoint?, previousDragLocation: NSPoint?, placementDrag: PlacementDrag?
+    private var jointDrag: JointPointerDrag?, crankDragPoint: CGPoint?, wheelDrag: SuspensionWheelDrag?
     private var keyboardComponentHandle: (draft: UUID, handle: ComponentViewportHandle)?
     private var keyboardDepth: (command: CADID, field: ModelInputError.Field)?
-    private var wheelDrag: SuspensionWheelDrag?
-    private var pendingPlacement: PendingPlacement?
-    private var auxiliaryDrag: AuxiliaryGesture?
-    private var didDrag = false, orbitOnly = false
-    private var scrollMode: ViewportScrollMode?, scrollDivider: Double?
+    private var pendingPlacement: PendingPlacement?, auxiliaryDrag: AuxiliaryGesture?
+    private var didDrag = false, orbitOnly = false, scrollMode: ViewportScrollMode?, scrollDivider: Double?
     private var orbit: (camera: Camera, started: TimeInterval?, presentations: ViewportPresentations)?
-    private var navigationPreparation: Task<Void, Never>?
-    private var navigationCamera: Camera?
-    private var navigationSettle: Task<Void, Never>?
+    private var navigationPreparation: Task<Void, Never>?, navigationCamera: Camera?, navigationSettle: Task<Void, Never>?
     private(set) var usingNavigationMeshes = false
     var navigationTriangleCount: Int { renderer.navigationTriangleCount }
-    private var studioOcclusionCamera: Camera?
-    private var pendingStudioOcclusion: Task<Void, Never>?
+    private var studioOcclusionCamera: Camera?, pendingStudioOcclusion: Task<Void, Never>?
     private static let signposts = OSSignposter(subsystem: "org.maccad.app", category: "performance")
+
+    private var drawableAspect: Float? {
+        drawableSize.width > 0 && drawableSize.height > 0 ? Float(drawableSize.width / drawableSize.height) : nil
+    }
+    private func cursor(for event: NSEvent) -> CGPoint { viewportPoint(convert(event.locationInWindow, from: nil)) }
+    private func pickPoint(_ cursor: CGPoint) -> SIMD2<Float> { SIMD2(Float(cursor.x), Float(bounds.height - cursor.y)) }
+    private static func hasNoModifiers(_ event: NSEvent) -> Bool {
+        event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty
+    }
+    private static func arrowDirection(_ event: NSEvent) -> Int {
+        switch Int(event.keyCode) { case kVK_UpArrow, kVK_RightArrow: 1; case kVK_DownArrow, kVK_LeftArrow: -1; default: 0 }
+    }
+    private func clearMouseTracking() { mouseDownPoint = nil; previousDragLocation = nil }
+
+    private func projectionContext(atX x: CGFloat, camera: Camera)
+        -> (divider: ViewportDivider?, isBlueprint: Bool, matrix: simd_float4x4, cut: ViewportSection?)? {
+        guard let aspect = drawableAspect else { return nil }
+        let divider = ViewportDivider(blueprintSplit, drawableWidth: Int(drawableSize.width))
+        let isBlueprint = divider?.isBlueprint(atX: Double(x), width: Double(bounds.width)) == true
+        let matrix = camera.matrix(aspect: aspect, projection: isBlueprint ? .orthographic : nil, relativeTo: camera.center)
+        return (divider, isBlueprint, matrix, divider == nil || isBlueprint ? section : nil)
+    }
+
+    private func findSolidPick(at cursor: CGPoint, kind: SceneDocument.Pick.Kind, split: Double?, section: ViewportSection?,
+                               surfaces: [ViewportSectionGeometry.Slice], persistentEdgesOnly: Bool = false,
+                               featureEdgesOnly: Bool = false, radius: Double = 8,
+                               motions: [CADID: MotorDrive.Motion] = [:]) -> SceneDocument.Pick? {
+        guard let document,
+              case .solid(let pick)? = ViewportPick.findSelection(
+                point: pickPoint(cursor), size: bounds.size, camera: document.camera, bodies: displayedBodies,
+                kind: kind, split: split, section: section, sectionSurfaces: surfaces,
+                persistentEdgesOnly: persistentEdgesOnly, drawableSize: drawableSize, radius: radius,
+                featureEdgesOnly: featureEdgesOnly, motions: motions) else { return nil }
+        return pick
+    }
 
     init(document: SceneDocument) throws {
         let renderer = try ViewportRenderer()
@@ -309,12 +282,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         document.solidViewport = self
     }
 
-    deinit {
-        navigationPreparation?.cancel()
-        navigationSettle?.cancel()
-        pendingStudioOcclusion?.cancel()
-    }
-
+    deinit { navigationPreparation?.cancel(); navigationSettle?.cancel(); pendingStudioOcclusion?.cancel() }
     required init(coder: NSCoder) { fatalError("Create the viewport with a document.") }
 
     func pngSnapshot(selected body: EvaluatedBody? = nil) throws -> ViewportPNG.Snapshot {
@@ -370,9 +338,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         } else if let guide = document.directBodyPlacementGuide {
             center = guide.origin + document.directBodyPlacementDelta
         } else { return nil }
-        let aspect = drawableSize.width > 0 && drawableSize.height > 0
-            ? Float(drawableSize.width / drawableSize.height) : nil
-        return BodyPlacementHandles(camera: camera, center: center, size: size, aspect: aspect)
+        return BodyPlacementHandles(camera: camera, center: center, size: size, aspect: drawableAspect)
     }
 
     func rotationHandles(camera: Camera, size: CGSize) -> BodyRotationHandles? {
@@ -380,33 +346,23 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let pivot: SIMD3<Double>, axes: [SIMD3<Double>], translationTips: [CGPoint]
         if let guide = document.componentPlacementHandleGuide {
             guard showsDirectPlacement else { return nil }
-            pivot = guide.pivot
-            axes = guide.rotationAxes
+            pivot = guide.pivot; axes = guide.rotationAxes
             translationTips = placementHandles(camera: camera, size: size)?.handles.map(\.tip) ?? []
         } else if let guide = document.directBodyPlacementGuide, let point = guide.rotationPivot {
-            pivot = point + document.directBodyPlacementDelta
-            axes = guide.rotationAxes
-            translationTips = []
+            pivot = point + document.directBodyPlacementDelta; axes = guide.rotationAxes; translationTips = []
         } else { return nil }
-        let aspect = drawableSize.width > 0 && drawableSize.height > 0
-            ? Float(drawableSize.width / drawableSize.height) : nil
-        return BodyRotationHandles(camera: camera, viewportSize: size, pivot: pivot, axes: axes, aspect: aspect,
-                                   avoiding: translationTips)
+        return BodyRotationHandles(camera: camera, viewportSize: size, pivot: pivot, axes: axes,
+                                   aspect: drawableAspect, avoiding: translationTips)
     }
 
     func extrusionDepthHandles(camera: Camera, size: CGSize) -> ExtrusionDepthHandles? {
-        guard let document else { return nil }
-        let guides = document.extrusionDepthGuides
-        guard !guides.isEmpty else { return nil }
-        let aspect = drawableSize.width > 0 && drawableSize.height > 0
-            ? Float(drawableSize.width / drawableSize.height) : nil
-        let projected = ExtrusionDepthHandles(camera: camera, guides: guides, size: size, aspect: aspect)
+        guard let document, !document.extrusionDepthGuides.isEmpty else { return nil }
+        let projected = ExtrusionDepthHandles(camera: camera, guides: document.extrusionDepthGuides, size: size, aspect: drawableAspect)
         return projected.handles.isEmpty ? nil : projected
     }
 
     private var showsDirectPlacement: Bool {
-        blueprintSplit == nil && section == nil && document?.effectiveStudioSettings == nil
-            && document?.isShowingExplodedView == false
+        blueprintSplit == nil && section == nil && document?.effectiveStudioSettings == nil && document?.isShowingExplodedView == false
     }
 
     private var activePlacementRotation: ViewportRenderer.BodyRotation? {
@@ -417,32 +373,26 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         if let source = (sender.draggingSource as? SolidOperationDragButton)?.operationSource {
-            let cursor = viewportPoint(convert(sender.draggingLocation, from: nil))
-            return updateSolidOperationDrop(source, at: cursor) ? .copy : []
+            return updateSolidOperationDrop(source, at: viewportPoint(convert(sender.draggingLocation, from: nil))) ? .copy : []
         }
         return libraryDrop(sender) == nil ? [] : .copy
     }
 
-    override func draggingExited(_ sender: NSDraggingInfo?) {
-        document?.solidOperationDropIndicator.clear()
-    }
+    override func draggingExited(_ sender: NSDraggingInfo?) { document?.solidOperationDropIndicator.clear() }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         if let source = (sender.draggingSource as? SolidOperationDragButton)?.operationSource {
             return performSolidOperationDrop(source, at: viewportPoint(convert(sender.draggingLocation, from: nil)))
         }
-        guard let drop = libraryDrop(sender) else { return false }
-        return dropLibraryPart?(drop.id, drop.point) == true
+        return libraryDrop(sender).map { dropLibraryPart?($0.id, $0.point) == true } ?? false
     }
 
     @discardableResult
     func updateSolidOperationDrop(_ source: SolidOperationDrop.Source, at cursor: CGPoint) -> Bool {
         guard let document, let hit = solidOperationDropHit(source, at: cursor) else {
-            document?.solidOperationDropIndicator.clear()
-            return false
+            document?.solidOperationDropIndicator.clear(); return false
         }
-        document.solidOperationDropIndicator.update(tool: source.tool, hit: hit)
-        return true
+        document.solidOperationDropIndicator.update(tool: source.tool, hit: hit); return true
     }
 
     @discardableResult
@@ -456,71 +406,48 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private func solidOperationDropHit(_ source: SolidOperationDrop.Source, at cursor: CGPoint) -> SolidOperationDrop.Hit? {
         guard let document, document.acceptsSolidOperationSource(source), displayedGeneration == source.generation,
               !renderingFailed, orbit == nil, window?.attachedSheet == nil, bounds.contains(cursor),
-              drawableSize.width > 0, drawableSize.height > 0, sectionAllowsPicking(atX: cursor.x) else { return nil }
-        let camera = document.camera
-        let point = SIMD2(Float(cursor.x), Float(bounds.height - cursor.y))
-        let divider = ViewportDivider(blueprintSplit, drawableWidth: Int(drawableSize.width))
-        let isBlueprint = divider?.isBlueprint(atX: Double(cursor.x), width: Double(bounds.width)) == true
-        let matrix = camera.matrix(aspect: Float(drawableSize.width / drawableSize.height),
-                                   projection: isBlueprint ? .orthographic : nil, relativeTo: camera.center)
+              sectionAllowsPicking(atX: cursor.x),
+              let proj = projectionContext(atX: cursor.x, camera: document.camera) else { return nil }
+        let camera = document.camera, surfaces = sectionGeometry?.surfaces ?? []
         if source.tool != .extrude {
-            guard case .solid(let pick)? = ViewportPick.findSelection(
-                point: point, size: bounds.size, camera: camera, bodies: displayedBodies, kind: .edge,
-                split: blueprintSplit, section: section, sectionSurfaces: sectionGeometry?.surfaces ?? [],
-                persistentEdgesOnly: true, drawableSize: drawableSize, featureEdgesOnly: true),
-                document.canDropSolidOperation(on: pick.version.bodyId) else { return nil }
-            let marker = pick.location.flatMap { camera.screenPoint($0, matrix: matrix, size: bounds.size) } ?? cursor
+            guard let pick = findSolidPick(at: cursor, kind: .edge, split: blueprintSplit, section: section,
+                                           surfaces: surfaces, persistentEdgesOnly: true, featureEdgesOnly: true),
+                  document.canDropSolidOperation(on: pick.version.bodyId) else { return nil }
+            let marker = pick.location.flatMap { camera.screenPoint($0, matrix: proj.matrix, size: bounds.size) } ?? cursor
             return .init(target: .edge(body: pick.version, key: pick.key),
                          description: document.bodyDisplayNames.label(for: pick.version.bodyId), point: marker)
         }
-
         let profiles = document.solidOperationProfiles
         guard !profiles.isEmpty else { return nil }
-        let cut = divider == nil || isBlueprint ? section : nil
-        let transform = ViewportClip.preciseTransform(matrix)
-        func depth(at world: SIMD3<Double>) -> Double {
-            let clip = transform * SIMD4(world - camera.center, 1)
-            return clip.z / clip.w
-        }
-        let obstruction: Double?
-        if case .solid(let body)? = ViewportPick.findSelection(
-            point: point, size: bounds.size, camera: camera, bodies: displayedBodies, kind: .body,
-            split: blueprintSplit, section: section, sectionSurfaces: sectionGeometry?.surfaces ?? [],
-            drawableSize: drawableSize, radius: 0), let location = body.location {
-            obstruction = depth(at: location)
-        } else { obstruction = nil }
-        var nearest: (profile: SolidOperationDrop.Profile, region: SketchRegion, depth: Double)?
-        var overlapsNearest = false
+        let transform = ViewportClip.preciseTransform(proj.matrix)
+        func depth(at world: SIMD3<Double>) -> Double { let c = transform * SIMD4(world - camera.center, 1); return c.z / c.w }
+        let obstruction = findSolidPick(at: cursor, kind: .body, split: blueprintSplit, section: section,
+                                        surfaces: surfaces, radius: 0)?.location.map(depth)
+        var nearest: (profile: SolidOperationDrop.Profile, region: SketchRegion, depth: Double)?, overlapsNearest = false
         for profile in profiles {
             let frame = profile.frame
             guard let world = camera.point(onPlaneAt: frame.origin, normal: frame.normal, under: cursor,
-                                           size: bounds.size, matrix: matrix),
-                  cut?.retains(world, relativeTo: .zero) != false else { continue }
+                                           size: bounds.size, matrix: proj.matrix),
+                  proj.cut?.retains(world, relativeTo: .zero) != false else { continue }
             let distance = depth(at: world)
             guard obstruction.map({ distance <= $0 + 1e-6 }) ?? true,
                   nearest.map({ distance <= $0.depth + 1e-8 }) ?? true else { continue }
             let offset = world - frame.origin
             let coordinate = Point2(simd_dot(offset, frame.xDirection), simd_dot(offset, frame.yDirection))
             if let region = profile.regions.first(where: { $0.contains(coordinate) }) {
-                if let nearest, abs(distance - nearest.depth) <= 1e-8 {
-                    overlapsNearest = true
-                } else {
-                    nearest = (profile, region, distance)
-                    overlapsNearest = false
-                }
+                if let nearest, abs(distance - nearest.depth) <= 1e-8 { overlapsNearest = true }
+                else { nearest = (profile, region, distance); overlapsNearest = false }
             }
         }
         guard let nearest, !overlapsNearest else { return nil }
         let profile = nearest.profile, region = nearest.region
         var hit = SolidOperationDrop.Hit(target: .region(sketch: profile.sketch, boundary: region.reference),
                                          description: profile.name, point: cursor)
-        if displayedBodies.isEmpty, divider == nil {
+        if displayedBodies.isEmpty, proj.divider == nil {
             let frame = profile.frame
-            hit.outline = region.boundaries.map { boundary in
-                boundary.compactMap { point in
-                    let world = frame.origin + frame.xDirection * point.x + frame.yDirection * point.y
-                    return camera.screenPoint(world, matrix: matrix, size: bounds.size)
-                }
+            hit.outline = region.boundaries.map {
+                $0.compactMap { camera.screenPoint(frame.origin + frame.xDirection * $0.x + frame.yDirection * $0.y,
+                                                   matrix: proj.matrix, size: bounds.size) }
             }
         }
         return hit
@@ -528,14 +455,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     private func libraryDrop(_ sender: NSDraggingInfo) -> (id: UUID, point: SIMD3<Double>)? {
         guard let document, document.canInsertReusablePart, !document.showsSketchCanvas,
-              document.effectiveStudioSettings == nil,
-              sender.draggingSource != nil, dropLibraryPart != nil,
+              document.effectiveStudioSettings == nil, sender.draggingSource != nil, dropLibraryPart != nil,
               let id = PartLibraryWindow.draggedEntryID(sender.draggingPasteboard.data(forType: PartLibraryWindow.entryDragType)) else { return nil }
-        let point = convert(sender.draggingLocation, from: nil)
-        let cursor = CGPoint(x: point.x, y: isFlipped ? point.y : bounds.height - point.y)
-        guard let origin = Self.libraryGroundPoint(under: cursor, size: bounds.size, drawableSize: drawableSize,
-                                                   split: blueprintSplit, camera: document.camera) else { return nil }
-        return (id, origin)
+        let cursor = viewportPoint(convert(sender.draggingLocation, from: nil))
+        return Self.libraryGroundPoint(under: cursor, size: bounds.size, drawableSize: drawableSize,
+                                       split: blueprintSplit, camera: document.camera).map { (id, $0) }
     }
 
     static func libraryGroundPoint(under point: CGPoint, size: CGSize, drawableSize: CGSize,
@@ -577,16 +501,10 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         // the interactive model uses workspace colors, including in Section and Exploded.
         outputLight = systemLight
         let modelTheme: WorkspaceTheme = self.blueprintSplit == nil && document.effectiveStudioSettings == nil ? theme : .system
-        let style = WorkspaceStyle(theme: modelTheme, light: systemLight)
-        let light = style.light
-        let lightChanged = light != self.light
-        let refinements = exploded ? [:] : refinements
-        let refinementIDs = refinements.mapValues(\.id)
+        let style = WorkspaceStyle(theme: modelTheme, light: systemLight), light = style.light, lightChanged = light != self.light
+        let refinements = exploded ? [:] : refinements, refinementIDs = refinements.mapValues(\.id)
         let explodedChanged = displayedExplodedView != exploded
-        if explodedChanged {
-            scrollMode = nil; scrollDivider = nil
-            displayedExplodedView = exploded
-        }
+        if explodedChanged { scrollMode = nil; scrollDivider = nil; displayedExplodedView = exploded }
         let holeSelectionGuide = document.showsHoleSelectionGuide
         let rebuild = displayedGeneration != document.viewportGeneration || increasedContrast != self.increasedContrast
             || displayedHoleSelectionGuide != holeSelectionGuide || displayedTheme != modelTheme
@@ -601,8 +519,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             let span = Self.signposts.beginInterval("Viewport buffers")
             defer { Self.signposts.endInterval("Viewport buffers", span) }
             self.increasedContrast = increasedContrast; self.light = light
-            displayedTheme = modelTheme
-            displayedMeasurementSubshapes = measureSubshapes
+            displayedTheme = modelTheme; displayedMeasurementSubshapes = measureSubshapes
             displayedHoleSelectionGuide = holeSelectionGuide
             let interactionColors: ViewportRenderer.InteractionColors?
             switch modelTheme {
@@ -628,8 +545,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 if sources != meshSources {
                     try renderer.setMeshes(meshes, colors: colors, light: light,
                                            isolationBudget: document.showsBodyIsolation ? ViewportRenderer.isolationBufferBudget : 0)
-                    navigationPreparation?.cancel()
-                    navigationPreparation = nil
+                    navigationPreparation?.cancel(); navigationPreparation = nil
                     meshSources = sources; meshUploadCount += 1
                 }
                 return meshes
@@ -637,16 +553,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             do {
                 let meshes: [DisplayMesh]
                 do { meshes = try upload(parts) }
-                catch where !refinements.isEmpty {
-                    parts = baseParts
-                    meshes = try upload(parts)
-                }
+                catch where !refinements.isEmpty { parts = baseParts; meshes = try upload(parts) }
                 func indices(_ match: (EvaluatedBody) -> Bool) -> IndexSet { IndexSet(parts.indices.filter { match(parts[$0]) }) }
-                func focusedIndices() -> IndexSet {
-                    // An import can select every output. Resolve the group once per update.
-                    let focused = Set(document.focusedBodies.map(\.id))
-                    return focused.isEmpty ? IndexSet() : indices { focused.contains($0.id) }
-                }
                 let checkingInterference = !exploded && document.measurementMode == .clearance
                 let showingRoles = checkingInterference || (!exploded && document.showsModelInputs
                     && (document.command?.accepts(.target) == true || document.command?.isScopedProfileOperation == true
@@ -659,19 +567,18 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                     else if holeSelectionGuide || measureSubshapes || document.confirmation != nil || document.showsUncommittedGeometry
                                 || document.isChoosingSketchPlane || document.pathPlane != nil || document.midplane != nil
                                 || document.angledPlane != nil || document.vertexPlane != nil || document.assemblyMotionEditorID != nil
-                                || document.manufacturingChecksEditorID != nil { IndexSet() }
-                    else if document.showsComponentSelection {
-                        indices { document.componentOwner(ofBody: $0.id) == document.activeComponentID }
-                    } else if document.editingGear != nil || document.motorEditorID != nil { IndexSet() }
-                    else { focusedIndices() }
+                                || document.manufacturingChecksEditorID != nil || document.editingGear != nil || document.motorEditorID != nil { IndexSet() }
+                    else if document.showsComponentSelection { indices { document.componentOwner(ofBody: $0.id) == document.activeComponentID } }
+                    else {
+                        indices { Set(document.focusedBodies.map(\.id)).contains($0.id) }
+                    }
                 let tools: IndexSet = if checkingInterference { indices { $0.id == document.clearanceBodies.second } }
                     else if showingRoles { indices { modelOperands.contains($0.version) } }
                     else { IndexSet() }
                 let presets = document.viewportAppearancePresets
-                let visiblePresets = presets.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: parts.enumerated().compactMap { index, body in
+                committedFinishes = presets.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: parts.enumerated().compactMap { index, body in
                     highlighted.contains(body.id) ? nil : presets[body.id].map { (index, $0) }
                 })
-                committedFinishes = visiblePresets
                 // The comparison picker already distinguishes the edited gear.
                 // Keep its finish, but retain warning colors for downstream review.
                 let keepGearFinish = document.editingGear != nil && document.confirmation == nil
@@ -679,16 +586,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                     highlighted.contains($0.id) || (keepGearFinish && $0.version.featureId == document.command?.id)
                 })
                 renderer.bodyAppearance = .init(selectedBodies: selection, tools: tools, showingRoles: showingRoles,
-                                                checkingInterference: checkingInterference,
-                                                changedBodies: changed,
-                                                increasedContrast: increasedContrast, light: light, presets: visiblePresets,
-                                                sources: parts.map { ($0.id, $0.scene.mesh) },
-                                                interactionColors: interactionColors)
+                                                checkingInterference: checkingInterference, changedBodies: changed,
+                                                increasedContrast: increasedContrast, light: light, presets: committedFinishes,
+                                                sources: parts.map { ($0.id, $0.scene.mesh) }, interactionColors: interactionColors)
                 spatialRoutes = exploded ? [] : document.viewportSpatialRoutes
                 sketches = exploded ? [] : document.viewportSketches; sketchProjection = nil
                 try updateSketchPaths(for: document)
-                displayedBodies = parts
-                renderingFailed = false
+                displayedBodies = parts; renderingFailed = false
                 setAccessibilityValue(!meshes.isEmpty ? (exploded ? "Exploded view displayed" : "Solid displayed")
                                       : sketches.isEmpty && spatialRoutes.isEmpty ? "Empty" : "Sketch displayed")
             } catch {
@@ -696,8 +600,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 sketches = []; spatialRoutes = []; sketchPaths = []; meshSources = []; displayedBodies = []; renderingFailed = true
                 setAccessibilityValue(error.localizedDescription)
             }
-            displayedGeneration = document.viewportGeneration
-            displayedRefinements = refinementIDs
+            displayedGeneration = document.viewportGeneration; displayedRefinements = refinementIDs
         }
         renderer.setDirectComparison(document.inlineComparisonMeshes(in: displayedBodies))
         // Slider edits only affect shading. Avoid rebuilding geometry or the sketch paths.
@@ -708,51 +611,38 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             }
             previewedBody = draft.body
         } else if previewedBody != nil {
-            renderer.bodyAppearance.presets = committedFinishes
-            previewedBody = nil
+            renderer.bodyAppearance.presets = committedFinishes; previewedBody = nil
         }
         var bodyOffsets = exploded ? document.studioOffsets(document.effectiveStudioSettings) : [:]
         var rotation: ViewportRenderer.BodyRotation?, rotatedBodies: Set<CADID> = []
         if showsDirectPlacement, let visual = document.componentPlacementVisual {
-            if visual.translation != .zero {
-                for id in visual.bodyIDs { bodyOffsets[id] = visual.translation }
-            }
+            if visual.translation != .zero { for id in visual.bodyIDs { bodyOffsets[id] = visual.translation } }
             if let pose = visual.rotation, pose.angle != 0 {
-                rotation = .init(pivot: pose.pivot, axis: pose.axis, angle: pose.angle)
-                rotatedBodies = visual.bodyIDs
+                rotation = .init(pivot: pose.pivot, axis: pose.axis, angle: pose.angle); rotatedBodies = visual.bodyIDs
             }
         } else if showsDirectPlacement, document.isDirectBodyPlacementActive, let guide = document.directBodyPlacementGuide {
             bodyOffsets[guide.bodyID] = document.directBodyPlacementDelta
-            rotation = activePlacementRotation
-            rotatedBodies = [guide.bodyID]
+            rotation = activePlacementRotation; rotatedBodies = [guide.bodyID]
         } else if let pendingPlacement {
             if showsDirectPlacement, document.command == pendingPlacement.command, !document.canApplyPreview, document.error == nil,
                displayedBodies.contains(where: { $0.id == pendingPlacement.bodyID && $0.scene.mesh.id == pendingPlacement.meshID }) {
                 bodyOffsets[pendingPlacement.bodyID] = pendingPlacement.offset
-                rotation = pendingPlacement.rotation
-                rotatedBodies = [pendingPlacement.bodyID]
-            } else {
-                self.pendingPlacement = nil
-            }
+                rotation = pendingPlacement.rotation; rotatedBodies = [pendingPlacement.bodyID]
+            } else { self.pendingPlacement = nil }
         }
         let motionByBody = document.viewportMotion
-        for (id, motion) in motionByBody where motion.translation != .zero {
-            bodyOffsets[id, default: .zero] += motion.translation
-        }
+        for (id, motion) in motionByBody where motion.translation != .zero { bodyOffsets[id, default: .zero] += motion.translation }
         if rebuild || bodyOffsets != displayedBodyOffsets {
             displayedBodyTranslations = bodyOffsets.isEmpty ? [] : displayedBodies.map { bodyOffsets[$0.id] ?? .zero }
             displayedBodyOffsets = bodyOffsets
         }
-        let bodyRotations: [Int: ViewportRenderer.BodyRotation] = if !motionByBody.isEmpty {
-            Dictionary(uniqueKeysWithValues: displayedBodies.enumerated().compactMap { index, body in
+        let bodyRotations: [Int: ViewportRenderer.BodyRotation] = Dictionary(uniqueKeysWithValues: displayedBodies.enumerated().compactMap { index, body in
+            if !motionByBody.isEmpty {
                 guard let pose = motionByBody[body.id], pose.angle != 0 else { return nil }
-                return (index, ViewportRenderer.BodyRotation(pivot: pose.pivot, axis: pose.axis, angle: pose.angle))
-            })
-        } else if let rotation {
-            Dictionary(uniqueKeysWithValues: displayedBodies.enumerated().compactMap { index, body in
-                rotatedBodies.contains(body.id) ? (index, rotation) : nil
-            })
-        } else { [:] }
+                return (index, .init(pivot: pose.pivot, axis: pose.axis, angle: pose.angle))
+            }
+            return rotation.flatMap { rotatedBodies.contains(body.id) ? (index, $0) : nil }
+        })
         renderer.flexibleScene = FlexibleScene(document.part)
         renderer.setBodyTransforms(offsets: displayedBodyTranslations, rotations: bodyRotations)
         renderer.bodyAppearance.showsTangentEdges = document.viewportShowsTangentEdges
@@ -788,15 +678,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let referenceRepair = exploded || renderingFailed || document.effectiveStudioSettings != nil
             ? nil : document.viewportReferenceRepairOverlay
         if referenceRepair != displayedReferenceRepairOverlay || lightChanged {
-            renderer.setReferenceRepairOverlay(referenceRepair, light: light)
-            displayedReferenceRepairOverlay = referenceRepair
+            renderer.setReferenceRepairOverlay(referenceRepair, light: light); displayedReferenceRepairOverlay = referenceRepair
         }
         let interference = exploded || renderingFailed ? nil : document.viewportClearance?.overlapMesh
         if interference?.id != displayedInterference || lightChanged {
             renderer.setInterference(interference, light: light); displayedInterference = interference?.id
         }
-        updateNavigationDetail(document)
-        needsDisplay = true
+        updateNavigationDetail(document); needsDisplay = true
     }
 
     private func updateNavigationDetail(_ document: SceneDocument) {
@@ -806,29 +694,21 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
               !document.editing, !document.showsSketchCanvas, !document.showsStudio,
               blueprintSplit == nil, section == nil, document.measurementMode == nil else {
             if !document.adaptiveDetail {
-                navigationPreparation?.cancel()
-                navigationPreparation = nil
-                renderer.clearNavigationMeshes()
+                navigationPreparation?.cancel(); navigationPreparation = nil; renderer.clearNavigationMeshes()
             }
-            stopNavigationDetail()
-            return
+            stopNavigationDetail(); return
         }
         if navigationPreparation == nil {
-            let bodies = displayedBodies
-            let refined = !displayedRefinements.isEmpty
-            let originals = refined ? document.visibleGeometry : []
-            let service = document.geometry
+            let bodies = displayedBodies, refined = !displayedRefinements.isEmpty
+            let originals = refined ? document.visibleGeometry : [], service = document.geometry
             navigationPreparation = Task(priority: .utility) { [weak self] in
                 let replacements: [UUID: NavigationMesh]
                 if refined {
-                    var existing: [UUID: NavigationMesh] = [:]
-                    for (body, base) in zip(bodies, originals) where body.id == base.id {
+                    replacements = Dictionary(uniqueKeysWithValues: zip(bodies, originals).compactMap { body, base in
                         let source = body.scene.mesh
-                        if base.scene.mesh.indices.count < source.indices.count {
-                            existing[source.bufferID] = NavigationMesh(sourceOrigin: source.origin, mesh: base.scene.mesh)
-                        }
-                    }
-                    replacements = existing
+                        guard body.id == base.id, base.scene.mesh.indices.count < source.indices.count else { return nil }
+                        return (source.bufferID, NavigationMesh(sourceOrigin: source.origin, mesh: base.scene.mesh))
+                    })
                 } else {
                     guard bodies.reduce(0, { $0 + $1.scene.mesh.faceKeys.count }) >= 24_000 else { return }
                     do {
@@ -840,49 +720,28 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 await self.renderer.prepareNavigationMeshes(replacements)
             }
         }
-        guard renderer.hasNavigationMeshes, drawableSize.width > 0, drawableSize.height > 0,
-              displayedPicks.isEmpty, displayedInspectedEdge == nil else {
-            stopNavigationDetail()
-            return
-        }
-        let density = camera.orthographicPointsPerMillimeter(in: drawableSize, aspect: Float(drawableSize.width / drawableSize.height))
+        guard renderer.hasNavigationMeshes, let aspect = drawableAspect,
+              displayedPicks.isEmpty, displayedInspectedEdge == nil else { stopNavigationDetail(); return }
+        let density = camera.orthographicPointsPerMillimeter(in: drawableSize, aspect: aspect)
         // At assembly scale the additional chord error stays around two pixels.
         // A close-up can always fall back from its refinement to the normal CAD mesh.
-        guard density <= 8 || !displayedRefinements.isEmpty else {
-            stopNavigationDetail()
-            return
-        }
+        guard density <= 8 || !displayedRefinements.isEmpty else { stopNavigationDetail(); return }
         guard let previous = navigationCamera, previous != camera else { return }
         navigationSettle?.cancel()
         usingNavigationMeshes = true
         navigationSettle = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(140)) }
-            catch { return }
-            self?.usingNavigationMeshes = false
-            self?.navigationSettle = nil
-            self?.needsDisplay = true
+            guard (try? await Task.sleep(for: .milliseconds(140))) != nil else { return }
+            self?.usingNavigationMeshes = false; self?.navigationSettle = nil; self?.needsDisplay = true
         }
     }
 
-    private func stopNavigationDetail() {
-        navigationSettle?.cancel()
-        navigationSettle = nil
-        usingNavigationMeshes = false
-    }
+    private func stopNavigationDetail() { navigationSettle?.cancel(); navigationSettle = nil; usingNavigationMeshes = false }
 
-    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
-        cancelViewportPlacementDrag()
-        needsDisplay = true
-    }
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { cancelViewportPlacementDrag(); needsDisplay = true }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if let window {
-            NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window)
-        }
-        if newWindow !== window {
-            cancelViewportPlacementDrag()
-            clearComponentHandleFocus()
-        }
+        if let window { NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window) }
+        if newWindow !== window { cancelViewportPlacementDrag(); clearComponentHandleFocus() }
         super.viewWillMove(toWindow: newWindow)
         if let newWindow {
             NotificationCenter.default.addObserver(self, selector: #selector(placementWindowDidResignKey(_:)),
@@ -893,16 +752,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
         // Focusing the inline value field during a face drag is expected.
-        if resigned && faceDraftID == nil {
-            cancelViewportPlacementDrag()
-            clearComponentHandleFocus()
-        }
+        if resigned && faceDraftID == nil { cancelViewportPlacementDrag(); clearComponentHandleFocus() }
         return resigned
     }
 
     @objc private func placementWindowDidResignKey(_ notification: Notification) {
-        cancelViewportPlacementDrag()
-        clearComponentHandleFocus()
+        cancelViewportPlacementDrag(); clearComponentHandleFocus()
     }
 
     @discardableResult
@@ -914,23 +769,16 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         }
         if let drag = jointDrag {
             jointDrag = nil
-            if drag.matches(document?.jointPlayback) {
-                document?.scrubJoint(to: drag.startValue, finish: true)
-            }
+            if drag.matches(document?.jointPlayback) { document?.scrubJoint(to: drag.startValue, finish: true) }
             return true
         }
         if faceDrag != nil {
-            facePreviewTask?.cancel()
-            faceDrag = nil
+            facePreviewTask?.cancel(); faceDrag = nil
             if let id = faceDraftID, document?.inlineSolidDimensionDraft?.id == id { document?.cancelEditing() }
-            faceDraftID = nil
-            mouseDownPoint = nil; previousDragLocation = nil
-            return true
+            faceDraftID = nil; clearMouseTracking(); return true
         }
         if placementDrag?.movesComponent == true {
-            placementDrag = nil
-            _ = document?.cancelComponentPlacementHandle()
-            return true
+            placementDrag = nil; _ = document?.cancelComponentPlacementHandle(); return true
         }
         return cancelViewportExtrusionDepthDrag()
     }
@@ -938,9 +786,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     @discardableResult
     private func cancelViewportExtrusionDepthDrag() -> Bool {
         guard case .extrusion(let token, _) = placementDrag else { return false }
-        placementDrag = nil
-        document?.cancelExtrusionDepthDrag(token)
-        return true
+        placementDrag = nil; document?.cancelExtrusionDepthDrag(token); return true
     }
 
     func requestQualificationFrame() {
@@ -960,9 +806,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     private func updateSketchPaths(for document: SceneDocument) throws {
-        guard bounds.width > 0, bounds.height > 0, drawableSize.width > 0, drawableSize.height > 0 else { return }
-        let camera = document.camera, size = bounds.size
-        let aspect = Float(drawableSize.width / drawableSize.height), comparesBlueprint = blueprintSplit != nil
+        guard bounds.width > 0, bounds.height > 0, let aspect = drawableAspect else { return }
+        let camera = document.camera, size = bounds.size, comparesBlueprint = blueprintSplit != nil
         let hasLayout = sketchPatternLayout != nil || !extrusionGuides.isEmpty || !spatialRoutes.isEmpty
         if let previous = sketchProjection {
             let sameViewport = size == previous.size && aspect == previous.aspect && comparesBlueprint == previous.comparesBlueprint
@@ -997,21 +842,16 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             ? Set(document.sketchPointMeasurementSelection) : []
         try renderer.setSketchPaths(paths, profile: document.viewportHighlightedProfile,
                                     axis: document.viewportRevolveAxis, invalid: diagnostic.curves, invalidSketch: diagnostic.sketch,
-                                    sweepPath: selectedPath,
-                                    selectedContours: document.viewportSelectedProfileContours, pickableContours: pickableCurves,
-                                    measuredPoints: measuredPoints,
-                                    loftSectionOutline: document.viewportLoftSectionOutline,
-                                    layout: layout, light: light)
-        sketchPaths = paths
-        sketchCurvesCulled = paths.contains(where: \.hasCulledSpans)
-        sketchProjection = projection
-        sketchPathUploadCount += 1
+                                    sweepPath: selectedPath, selectedContours: document.viewportSelectedProfileContours,
+                                    pickableContours: pickableCurves, measuredPoints: measuredPoints,
+                                    loftSectionOutline: document.viewportLoftSectionOutline, layout: layout, light: light)
+        sketchPaths = paths; sketchCurvesCulled = paths.contains(where: \.hasCulledSpans)
+        sketchProjection = projection; sketchPathUploadCount += 1
     }
 
     func draw(in view: MTKView) {
         guard let document, let pass = currentRenderPassDescriptor, let drawable = currentDrawable,
-              let command = renderer.queue.makeCommandBuffer(),
-              drawableSize.width > 0, drawableSize.height > 0 else { return }
+              let command = renderer.queue.makeCommandBuffer(), let aspect = drawableAspect else { return }
         if !renderingFailed && orbit == nil {
             do { try updateSketchPaths(for: document) } catch {
                 try? renderer.setSketchPaths([]); sketchPaths = []; renderingFailed = true
@@ -1024,7 +864,6 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         else if studio != nil {
             pass.colorAttachments[0].clearColor = StudioSettings.clearColor(studio, light: light, increasedContrast: increasedContrast)
         }
-        let aspect = Float(drawableSize.width / drawableSize.height)
         var camera = document.camera
         if var playback = orbit {
             let now = CACurrentMediaTime(), started = playback.started ?? now
@@ -1034,19 +873,16 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         } else if !renderingFailed, let tracker = document.qualificationPresentations, let generation = displayedGeneration {
             tracker.track(drawable, command: command, generation: generation)
         }
-        let settled = studioSettled(studio, camera: camera)
-        let preview = settled ? studio : studio?.movingPreview
+        let settled = studioSettled(studio, camera: camera), preview = settled ? studio : studio?.movingPreview
         guard renderer.encode(on: command, pass: pass, camera: camera, aspect: aspect,
-                              blueprintSplit: orbit == nil ? blueprintSplit : nil,
-                              section: orbit == nil ? section : nil, light: light,
-                              contourWidth: Int(view.convertToBacking(NSSize(width: 1, height: 1)).width.rounded()), studio: preview,
-                              allowsStudioAmbientOcclusion: settled,
+                              blueprintSplit: orbit == nil ? blueprintSplit : nil, section: orbit == nil ? section : nil,
+                              light: light, contourWidth: Int(view.convertToBacking(NSSize(width: 1, height: 1)).width.rounded()),
+                              studio: preview, allowsStudioAmbientOcclusion: settled,
                               navigating: orbit == nil && usingNavigationMeshes) else {
             if studio?.rayTracing == true, studio?.inspectingSurface != true {
                 Task { @MainActor [weak document] in
                     guard let document, document.effectiveStudioSettings == studio else { return }
-                    document.studioSettings.rayTracing = false
-                    document.report(ViewportRenderer.Failure.rayTracing)
+                    document.studioSettings.rayTracing = false; document.report(ViewportRenderer.Failure.rayTracing)
                 }
             }
             return
@@ -1056,18 +892,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     private func studioSettled(_ studio: StudioSettings?, camera: Camera) -> Bool {
         guard studio?.showsAmbientOcclusion == true || studio?.rayTracing == true, studio?.inspectingSurface != true else {
-            pendingStudioOcclusion?.cancel()
-            pendingStudioOcclusion = nil
-            studioOcclusionCamera = nil
-            return false
+            pendingStudioOcclusion?.cancel(); pendingStudioOcclusion = nil; studioOcclusionCamera = nil; return false
         }
         if let previous = studioOcclusionCamera, previous != camera {
             pendingStudioOcclusion?.cancel()
             pendingStudioOcclusion = Task { [weak self] in
-                do { try await Task.sleep(for: .milliseconds(120)) }
-                catch { return }
-                self?.pendingStudioOcclusion = nil
-                self?.needsDisplay = true
+                guard (try? await Task.sleep(for: .milliseconds(120))) != nil else { return }
+                self?.pendingStudioOcclusion = nil; self?.needsDisplay = true
             }
         }
         studioOcclusionCamera = camera
@@ -1081,135 +912,101 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         if event.clickCount != 2 { firstClickFace = nil }
         cancelViewportPlacementDrag()
         window?.makeFirstResponder(self); document?.stopCameraTurn()
-        let point = convert(event.locationInWindow, from: nil)
-        let cursor = viewportPoint(point)
-        crankDragPoint = nil
-        if let document, document.suspensionOpen, !document.suspensionControls.staged,
-           !ViewportNavigation.spaceHeld, !renderingFailed,
-           event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
-           let face = faceAtCursor(cursor), let hit = face.location,
-           let side = document.part.package.manifest.suspension?.bindings.first(where: {
-               $0.member == .upright && $0.bodies.contains(face.version.bodyId)
-           })?.side,
-           let drag = SuspensionWheelDrag(controls: document.suspensionControls, side: side, origin: hit,
-                                          cursor: cursor, camera: document.camera, size: bounds.size) {
-            wheelDrag = drag
-            document.suspensionControls.playing = false
-            mouseDownPoint = nil
-            previousDragLocation = nil
-            return
-        }
-        if let document, let state = document.jointPlayback, !ViewportNavigation.spaceHeld, !renderingFailed,
-           event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
-           let drag = JointPointerDrag(state: state, cursor: cursor, camera: document.camera, size: bounds.size,
-                                       picked: { self.faceAtCursor(cursor)?.version.bodyId }) {
-            jointDrag = drag
-            if state.playing { document.scrubJoint(to: state.position) }
-            mouseDownPoint = nil
-            previousDragLocation = nil
-            return
-        }
-        if let document, let crank = document.handCrank, !ViewportNavigation.spaceHeld,
-           event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
-           crank.hitTest(cursor, camera: document.camera, size: bounds.size) {
-            crankDragPoint = cursor
-            mouseDownPoint = nil
-            previousDragLocation = nil
-            return
-        }
-        if let document, !ViewportNavigation.spaceHeld, !renderingFailed,
-           event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
-           showsDirectPlacement, document.componentAlignmentPicking == nil, displayedGeneration == document.viewportGeneration {
-            if let handles = extrusionDepthHandles(camera: document.camera, size: bounds.size),
-               let handle = handles.hitTest(cursor), let command = document.command {
-                keyboardDepth = (command.id, handle.guide.field)
-                if let drag = handles.beginDrag(on: handle.guide.field, at: cursor),
-                   let token = document.beginExtrusionDepthDrag(handle.guide.field) {
-                    placementDrag = .extrusion(token, drag)
+        let point = convert(event.locationInWindow, from: nil), cursor = viewportPoint(point)
+        crankDragPoint = nil; faceDrag = nil
+        let plainPointer = !ViewportNavigation.spaceHeld && Self.hasNoModifiers(event)
+        if let document, plainPointer {
+            if !renderingFailed, document.suspensionOpen, !document.suspensionControls.staged,
+               let face = faceAtCursor(cursor), let hit = face.location,
+               let side = document.part.package.manifest.suspension?.bindings.first(where: {
+                   $0.member == .upright && $0.bodies.contains(face.version.bodyId)
+               })?.side,
+               let drag = SuspensionWheelDrag(controls: document.suspensionControls, side: side, origin: hit,
+                                              cursor: cursor, camera: document.camera, size: bounds.size) {
+                wheelDrag = drag; document.suspensionControls.playing = false; clearMouseTracking(); return
+            }
+            if !renderingFailed, let state = document.jointPlayback,
+               let drag = JointPointerDrag(state: state, cursor: cursor, camera: document.camera, size: bounds.size,
+                                           picked: { self.faceAtCursor(cursor)?.version.bodyId }) {
+                jointDrag = drag
+                if state.playing { document.scrubJoint(to: state.position) }
+                clearMouseTracking(); return
+            }
+            if let crank = document.handCrank, crank.hitTest(cursor, camera: document.camera, size: bounds.size) {
+                crankDragPoint = cursor; clearMouseTracking(); return
+            }
+            if !renderingFailed, showsDirectPlacement, document.componentAlignmentPicking == nil,
+               displayedGeneration == document.viewportGeneration {
+                if let handles = extrusionDepthHandles(camera: document.camera, size: bounds.size),
+                   let handle = handles.hitTest(cursor), let command = document.command {
+                    keyboardDepth = (command.id, handle.guide.field)
+                    if let drag = handles.beginDrag(on: handle.guide.field, at: cursor),
+                       let token = document.beginExtrusionDepthDrag(handle.guide.field) {
+                        placementDrag = .extrusion(token, drag)
+                    }
+                    clearMouseTracking(); return
                 }
-                mouseDownPoint = nil; previousDragLocation = nil
-                return
+                let component = document.componentPlacementHandleGuide != nil
+                if let handles = placementHandles(camera: document.camera, size: bounds.size), let axis = handles.axis(at: cursor),
+                   let drag = handles.beginDrag(on: axis, at: cursor),
+                   component ? document.beginComponentPlacementHandle(axis: axis.rawValue, rotating: false)
+                       : document.beginDirectBodyPlacement(axis: axis.rawValue) {
+                    placementDrag = component ? .componentTranslation(drag) : .translation(drag)
+                    if component { focusComponentHandle(axis, rotating: false, in: document) }
+                } else if let handles = rotationHandles(camera: document.camera, size: bounds.size), let axis = handles.hitTest(cursor),
+                          let drag = handles.beginDrag(on: axis, at: cursor),
+                          component ? document.beginComponentPlacementHandle(axis: axis.rawValue, rotating: true)
+                              : document.beginDirectBodyRotation(axis: axis.rawValue) {
+                    placementDrag = component ? .componentRotation(drag) : .rotation(drag)
+                    if component { focusComponentHandle(axis, rotating: true, in: document) }
+                }
+                if placementDrag != nil { clearMouseTracking(); return }
             }
-            let component = document.componentPlacementHandleGuide != nil
-            if let handles = placementHandles(camera: document.camera, size: bounds.size), let axis = handles.axis(at: cursor),
-               let drag = handles.beginDrag(on: axis, at: cursor),
-               component ? document.beginComponentPlacementHandle(axis: axis.rawValue, rotating: false)
-                   : document.beginDirectBodyPlacement(axis: axis.rawValue) {
-                placementDrag = component ? .componentTranslation(drag) : .translation(drag)
-                if component { focusComponentHandle(axis, rotating: false, in: document) }
-            } else if let handles = rotationHandles(camera: document.camera, size: bounds.size), let axis = handles.hitTest(cursor),
-                      let drag = handles.beginDrag(on: axis, at: cursor),
-                      component ? document.beginComponentPlacementHandle(axis: axis.rawValue, rotating: true)
-                          : document.beginDirectBodyRotation(axis: axis.rawValue) {
-                placementDrag = component ? .componentRotation(drag) : .rotation(drag)
-                if component { focusComponentHandle(axis, rotating: true, in: document) }
-            }
-            if placementDrag != nil {
-                mouseDownPoint = nil; previousDragLocation = nil
-                return
+            if !renderingFailed, let edit = document.selectedFaceEdit, edit.axis != nil, faceAtCursor(cursor) == edit.pick {
+                faceDrag = DirectFaceDrag(edit: edit, camera: document.camera, start: cursor, size: bounds.size)
             }
         }
-        faceDrag = nil
-        if let document, !ViewportNavigation.spaceHeld, !renderingFailed,
-           event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
-           let edit = document.selectedFaceEdit, edit.axis != nil,
-           faceAtCursor(cursor) == edit.pick {
-            faceDrag = DirectFaceDrag(edit: edit, camera: document.camera, start: cursor, size: bounds.size)
-        }
-        mouseDownPoint = point
-        previousDragLocation = event.locationInWindow
+        mouseDownPoint = point; previousDragLocation = event.locationInWindow
         didDrag = false; orbitOnly = ViewportNavigation.spaceHeld
     }
 
     private func updateWheelDrag(_ event: NSEvent, finishing: Bool) {
         guard let drag = wheelDrag, let document, document.suspensionOpen,
               !document.suspensionControls.staged else { wheelDrag = nil; return }
-        let point = viewportPoint(convert(event.locationInWindow, from: nil))
         if finishing { wheelDrag = nil }
-        document.suspensionControls = drag.update(at: point)
+        document.suspensionControls = drag.update(at: cursor(for: event))
     }
 
     private func updateJointDrag(_ event: NSEvent, finishing: Bool) {
         guard var drag = jointDrag else { return }
         guard let document, drag.matches(document.jointPlayback) else { jointDrag = nil; return }
-        let point = viewportPoint(convert(event.locationInWindow, from: nil))
-        let value = drag.update(at: point)
+        let value = drag.update(at: cursor(for: event))
         jointDrag = finishing ? nil : drag
         document.scrubJoint(to: value, finish: finishing)
     }
 
     private func updateCrank(_ event: NSEvent) {
-        let cursor = viewportPoint(convert(event.locationInWindow, from: nil))
-        defer { crankDragPoint = cursor }
-        guard let previous = crankDragPoint, let document, let motion = document.playbackDrive,
-              let crank = document.handCrank,
-              let delta = crank.angle(from: previous, to: cursor, camera: document.camera, size: bounds.size) else { return }
+        let point = cursor(for: event)
+        defer { crankDragPoint = point }
+        guard let previous = crankDragPoint, let document, let motion = document.playbackDrive, let crank = document.handCrank,
+              let delta = crank.angle(from: previous, to: point, camera: document.camera, size: bounds.size) else { return }
         document.turnMotor(motion, radians: delta)
     }
 
     private func faceAtCursor(_ cursor: CGPoint) -> SceneDocument.Pick? {
-        guard let document, displayedGeneration == document.viewportGeneration, section == nil, blueprintSplit == nil,
-              case .solid(let face)? = ViewportPick.findSelection(
-                point: SIMD2(Float(cursor.x), Float(bounds.height - cursor.y)), size: bounds.size,
-                camera: document.camera, bodies: displayedBodies, kind: .face, split: nil, section: nil,
-                sectionSurfaces: [], drawableSize: drawableSize, radius: 0, motions: document.suspensionPose
-              ) else { return nil }
-        return face
+        guard let document, displayedGeneration == document.viewportGeneration, section == nil, blueprintSplit == nil else { return nil }
+        return findSolidPick(at: cursor, kind: .face, split: nil, section: nil, surfaces: [], radius: 0, motions: document.suspensionPose)
     }
 
     private func updateFaceDrag(_ event: NSEvent, finishing: Bool) {
-        guard let drag = faceDrag, let document else { return }
-        let point = viewportPoint(convert(event.locationInWindow, from: nil))
-        guard let depth = drag.depth(at: point) else { return }
+        guard let drag = faceDrag, let document, let depth = drag.depth(at: cursor(for: event)) else { return }
         if faceDraftID == nil {
             guard abs(depth - drag.edit.dimension.value) * drag.pixelsPerUnit >= 3,
                   document.beginInlineSolidDimension(drag.edit.dimension) else { return }
-            faceDraftID = document.inlineSolidDimensionDraft?.id
-            didDrag = true
+            faceDraftID = document.inlineSolidDimensionDraft?.id; didDrag = true
         }
         guard let id = faceDraftID, document.inlineSolidDimensionDraft?.id == id else { return }
-        let mm = max(0.001, (depth * 100).rounded() / 100)
-        document.setInlineDimensionText(document.unit.formatEditableLength(mm))
+        document.setInlineDimensionText(document.unit.formatEditableLength(max(0.001, (depth * 100).rounded() / 100)))
         facePreviewTask?.cancel()
         if finishing {
             if !document.canApplyInlineSolidDimension { document.previewInlineSolidDimension() }
@@ -1227,10 +1024,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         if jointDrag != nil { updateJointDrag(event, finishing: false); return }
         if faceDrag != nil { updateFaceDrag(event, finishing: false); return }
         if crankDragPoint != nil { updateCrank(event); return }
-        if placementDrag != nil {
-            updatePlacementDrag(at: viewportPoint(convert(event.locationInWindow, from: nil)))
-            return
-        }
+        if placementDrag != nil { updatePlacementDrag(at: cursor(for: event)); return }
         guard let previousDragLocation else { return }
         didDrag = true
         let delta = ViewportNavigation.dragDelta(for: event, from: previousDragLocation)
@@ -1246,31 +1040,22 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             if faceDraftID != nil { updateFaceDrag(event, finishing: true) }
             faceDrag = nil; faceDraftID = nil
         }
-        if crankDragPoint != nil {
-            updateCrank(event)
-            crankDragPoint = nil
-            return
-        }
-        defer { mouseDownPoint = nil; previousDragLocation = nil; orbitOnly = false; placementDrag = nil }
+        if crankDragPoint != nil { updateCrank(event); crankDragPoint = nil; return }
+        defer { clearMouseTracking(); orbitOnly = false; placementDrag = nil }
         if case .extrusion(let token, _) = placementDrag {
-            if updatePlacementDrag(at: viewportPoint(convert(event.locationInWindow, from: nil))) {
-                document?.finishExtrusionDepthDrag(token)
-            } else { cancelViewportExtrusionDepthDrag() }
+            if updatePlacementDrag(at: cursor(for: event)) { document?.finishExtrusionDepthDrag(token) }
+            else { cancelViewportExtrusionDepthDrag() }
             return
         }
         if placementDrag?.movesComponent == true {
-            if updatePlacementDrag(at: viewportPoint(convert(event.locationInWindow, from: nil))) {
-                placementDrag = nil
-                document?.finishComponentPlacementHandle()
-            } else { cancelViewportPlacementDrag() }
+            if updatePlacementDrag(at: cursor(for: event)) { placementDrag = nil; document?.finishComponentPlacementHandle() }
+            else { cancelViewportPlacementDrag() }
             return
         }
         if let placementDrag {
-            if let document, updatePlacementDrag(at: viewportPoint(convert(event.locationInWindow, from: nil))) {
-                let guide = document.directBodyPlacementGuide
-                let delta = document.directBodyPlacementDelta
-                let rotation = activePlacementRotation
-                let before = document.command
+            if let document, updatePlacementDrag(at: cursor(for: event)) {
+                let guide = document.directBodyPlacementGuide, delta = document.directBodyPlacementDelta
+                let rotation = activePlacementRotation, before = document.command
                 switch placementDrag {
                 case .translation: document.finishDirectBodyPlacement()
                 case .rotation: document.finishDirectBodyRotation()
@@ -1282,9 +1067,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                     pendingPlacement = PendingPlacement(command: command, bodyID: body.id, meshID: body.scene.mesh.id,
                                                         offset: delta, rotation: rotation)
                 }
-            } else {
-                document?.cancelDirectBodyPlacement()
-            }
+            } else { document?.cancelDirectBodyPlacement() }
             return
         }
         guard let point = mouseDownPoint, !didDrag, !orbitOnly, !renderingFailed, let document,
@@ -1295,51 +1078,36 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         if let picking = document.componentAlignmentPicking {
             if showsDirectPlacement, document.componentPlacementVisual == nil,
                let pick = ViewportPick.findComponentAlignmentReference(
-                point: SIMD2(Float(cursor.x), Float(bounds.height - cursor.y)), size: bounds.size, camera: document.camera,
-                bodies: displayedBodies, kind: picking.kind, selectableBodies: picking.selectableBodies,
+                point: pickPoint(cursor), size: bounds.size, camera: document.camera, bodies: displayedBodies,
+                kind: picking.kind, selectableBodies: picking.selectableBodies,
                 showsTangentEdges: document.viewportShowsTangentEdges, drawableSize: drawableSize
-               ) {
-                document.pickComponentAlignment(pick)
-            }
+               ) { document.pickComponentAlignment(pick) }
             return
         }
         guard document.canPickInViewport else { return }
         if let frame = document.pickedProfileRegionFrame {
-            guard drawableSize.width > 0, drawableSize.height > 0, sectionAllowsPicking(atX: point.x) else { return }
-            let divider = ViewportDivider(blueprintSplit, drawableWidth: Int(drawableSize.width))
-            let blueprint = divider?.isBlueprint(atX: Double(cursor.x), width: Double(bounds.width)) == true
-            let matrix = document.camera.matrix(aspect: Float(drawableSize.width / drawableSize.height),
-                                                projection: blueprint ? .orthographic : nil, relativeTo: document.camera.center)
-            let cut = divider == nil || blueprint ? section : nil
+            guard sectionAllowsPicking(atX: point.x), let proj = projectionContext(atX: cursor.x, camera: document.camera) else { return }
             if let picked = document.camera.point(onPlaneAt: frame.origin, normal: frame.normal, under: cursor,
-                                                  size: bounds.size, matrix: matrix),
-               cut?.retains(picked, relativeTo: .zero) != false {
+                                                  size: bounds.size, matrix: proj.matrix),
+               proj.cut?.retains(picked, relativeTo: .zero) != false {
                 document.selectProfileRegion(at: picked, generation: generation)
             }
             return
         }
         if document.isPickingPatternCenter || document.isPickingHoleOmissions {
-            guard drawableSize.width > 0, drawableSize.height > 0 else { return }
-            let divider = ViewportDivider(blueprintSplit, drawableWidth: Int(drawableSize.width))
-            let blueprint = divider?.isBlueprint(atX: Double(cursor.x), width: Double(bounds.width)) == true
+            guard let proj = projectionContext(atX: cursor.x, camera: document.camera) else { return }
             let viewport = CGRect(origin: .zero, size: bounds.size)
-            let pane = divider?.pane(in: viewport, blueprint: blueprint) ?? viewport
-            let matrix = document.camera.matrix(aspect: Float(drawableSize.width / drawableSize.height),
-                                                projection: blueprint ? .orthographic : nil, relativeTo: document.camera.center)
-            let cut = divider == nil || blueprint ? section : nil
-            if document.isPickingHoleOmissions { pickHoleOmission(at: cursor, matrix: matrix, pane: pane, section: cut, in: document) }
-            else { document.pickPatternCenter(at: cursor, size: bounds.size, matrix: matrix, pane: pane, section: cut, generation: generation) }
+            let pane = proj.divider?.pane(in: viewport, blueprint: proj.isBlueprint) ?? viewport
+            if document.isPickingHoleOmissions { pickHoleOmission(at: cursor, matrix: proj.matrix, pane: pane, section: proj.cut, in: document) }
+            else { document.pickPatternCenter(at: cursor, size: bounds.size, matrix: proj.matrix, pane: pane, section: proj.cut, generation: generation) }
             return
         }
         guard sectionAllowsPicking(atX: point.x) else { return }
-        if !document.measuresSketchPoints, event.clickCount == 2,
-           event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty {
+        if !document.measuresSketchPoints, event.clickCount == 2, Self.hasNoModifiers(event) {
             // Opening the inspector after the first click can resize the viewport.
-            if let firstClickFace, document.picks == [firstClickFace],
-               let selected = document.selectedCanvasPartTarget {
-                if selected.face != nil {
-                    if document.runCanvasPartAction(.editBaseFeature, on: selected) { return }
-                } else if document.resolveFaceEdit(open: true) != nil { return }
+            if let firstClickFace, document.picks == [firstClickFace], let selected = document.selectedCanvasPartTarget {
+                if selected.face != nil { if document.runCanvasPartAction(.editBaseFeature, on: selected) { return } }
+                else if document.resolveFaceEdit(open: true) != nil { return }
             }
             if let target = canvasPartTarget(at: point) {
                 if target.face == nil, let pick = faceAtCursor(cursor) {
@@ -1351,8 +1119,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         }
         do { try updateSketchPaths(for: document) } catch { needsDisplay = true; return }
         performPick(at: cursor, event: event, document: document, generation: generation)
-        firstClickFace = event.clickCount == 1 && document.picks.count == 1 && document.picks.first?.kind == .face
-            ? document.picks.first : nil
+        firstClickFace = event.clickCount == 1 && document.picks.count == 1 && document.picks.first?.kind == .face ? document.picks.first : nil
     }
 
     @discardableResult
@@ -1386,13 +1153,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     private func performPick(at cursor: CGPoint, event: NSEvent, document: SceneDocument, generation: UUID) {
+        let point = pickPoint(cursor)
         if document.measuresSketchPoints {
             let available = Set(document.sketchPointMeasurementOptions.map(\.reference))
             let points = sketchPaths.filter { $0.isPoint && available.contains($0.reference) }
             guard !points.isEmpty,
                   case .sketch(let reference)? = ViewportPick.findSelection(
-                    point: SIMD2(Float(cursor.x), Float(bounds.height - cursor.y)),
-                    size: bounds.size, camera: document.camera, bodies: displayedBodies, sketches: points, sketchesOnly: true,
+                    point: point, size: bounds.size, camera: document.camera, bodies: displayedBodies, sketches: points, sketchesOnly: true,
                     split: blueprintSplit, section: section, sectionSurfaces: sectionGeometry?.surfaces ?? [], drawableSize: drawableSize
                   ) else { return }
             document.selectSketchPointForMeasurement(reference, additive: event.modifierFlags.contains(.shift), generation: generation)
@@ -1404,9 +1171,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let circularEdges = document.circularAlignmentPickEdges, revolveEdges = document.revolveAxisPickEdges
         let threadReference = document.threadReferencePick
         let threadRims = threadReference == .rim ? Set(document.threadRimChoices.map(\.key)) : nil
-        let holeEntry = document.viewportHolePlacementFace
-        let draftWalls = document.isPickingDraftWalls, repair = document.faceRepair != nil
-        let finishFace = document.finishFaceEdgeScope != nil
+        let holeEntry = document.viewportHolePlacementFace, draftWalls = document.isPickingDraftWalls
+        let repair = document.faceRepair != nil, finishFace = document.finishFaceEdgeScope != nil
         let projectFace = document.sketchEdgeProjection?.faceBoundary == true
         let projectEdge = document.sketchEdgeProjection?.faceBoundary == false
         let assemblyFace = document.assemblyMotionFaceRole != nil
@@ -1425,16 +1191,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 command?.kind == .shell || command?.kind == .draft || command?.kind == .chamfer
                     || document.isPickingAlignmentReference(.moving) ? command?.target : nil
             } else { document.faceRepair?.body?.version ?? holeEntry?.version ?? (kind == .edge || kind == .face ? command?.target : nil) }
-        let allowedFaces: Set<String>? = if threadReference == .wall, let target {
-            Set(document.threadWallChoices(on: target).map(\.key))
-        } else if let holeEntry {
-            [holeEntry.key]
-        } else if modelPlane, command?.kind == .shell, let target {
-            Set(document.shellOpeningChoices(for: target).map(\.key))
-        } else if modelPlane, command?.kind == .chamfer { Set(document.chamferReferenceFaces.map(\.key)) }
-        else if draftWalls, let command { Set(command.draftWallChoices) } else { nil }
-        let choosingProfile = kind == nil && command?.kind.usesProfile == true
-        let choosingContours = document.isPickingProfileContour
+        let allowedFaces: Set<String>? = if threadReference == .wall, let target { Set(document.threadWallChoices(on: target).map(\.key)) }
+            else if let holeEntry { [holeEntry.key] }
+            else if modelPlane, command?.kind == .shell, let target { Set(document.shellOpeningChoices(for: target).map(\.key)) }
+            else if modelPlane, command?.kind == .chamfer { Set(document.chamferReferenceFaces.map(\.key)) }
+            else if draftWalls, let command { Set(command.draftWallChoices) } else { nil }
+        let choosingProfile = kind == nil && command?.kind.usesProfile == true, choosingContours = document.isPickingProfileContour
 
         func pathSegments(in profileIDs: some Sequence<CADID>, pattern: ModelCommand.Kind? = nil) -> [ViewportSketchPath] {
             let refs = Set(profileIDs.flatMap { id in
@@ -1447,28 +1209,23 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             })
             return sketchPaths.filter { refs.contains($0.reference) }
         }
-        let selectableSketches: [ViewportSketchPath]
-        if choosingContours {
-            let refs = document.viewportPickableProfileContours
-            selectableSketches = sketchPaths.filter { refs.contains($0.reference) }
+        let selectableSketches: [ViewportSketchPath] = if choosingContours {
+            sketchPaths.filter { document.viewportPickableProfileContours.contains($0.reference) }
         } else if let refs = document.viewportSweepPathReplacements {
-            selectableSketches = sketchPaths.filter { refs.contains($0.reference) }
+            sketchPaths.filter { refs.contains($0.reference) }
         } else if let pathPlane {
-            selectableSketches = pathSegments(in: document.pathPlaneOptions(before: pathPlane.sketchToReplace).map(\.id))
+            pathSegments(in: document.pathPlaneOptions(before: pathPlane.sketchToReplace).map(\.id))
         } else if choosingProfile, let command {
-            let profiles = Set(sketchPaths.map(\.reference.profile)).filter { document.profileAvailableInViewport($0, for: command) }
-            selectableSketches = command.kind.patternsBodies || (command.kind == .sweep && command.sweep.picking == .path)
-                ? pathSegments(in: profiles, pattern: command.kind)
-                : sketchPaths.filter { !$0.isPoint && profiles.contains($0.reference.profile) && $0.reference.entity != command.id }
-        } else if document.editing || document.measurementMode != nil {
-            selectableSketches = []
-        } else if let diagnosticSketch = document.viewportProfileDiagnostic.sketch,
-                  !document.authoringPart.sketchVisible(diagnosticSketch) {
-            selectableSketches = sketchPaths.filter { $0.reference.profile != diagnosticSketch }
-        } else { selectableSketches = sketchPaths }
+            (command.kind.patternsBodies || (command.kind == .sweep && command.sweep.picking == .path))
+                ? pathSegments(in: Set(sketchPaths.map(\.reference.profile)).filter { document.profileAvailableInViewport($0, for: command) }, pattern: command.kind)
+                : sketchPaths.filter { !$0.isPoint && document.profileAvailableInViewport($0.reference.profile, for: command) && $0.reference.entity != command.id }
+        } else if document.editing || document.measurementMode != nil { [] }
+        else if let diagnosticSketch = document.viewportProfileDiagnostic.sketch, !document.authoringPart.sketchVisible(diagnosticSketch) {
+            sketchPaths.filter { $0.reference.profile != diagnosticSketch }
+        } else { sketchPaths }
 
         let hit = ViewportPick.findSelection(
-            point: SIMD2(Float(cursor.x), Float(bounds.height - cursor.y)), size: bounds.size, camera: document.camera,
+            point: point, size: bounds.size, camera: document.camera,
             bodies: choosingContours ? [] : displayedBodies, sketches: selectableSketches,
             sketchesOnly: choosingProfile || pathPlane != nil, datums: displayedDatums,
             kind: kind, additionalKind: document.additionalMeasurementViewportPickKind,
@@ -1477,14 +1234,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             planarFacesOnly: assemblyFace || sketchPlane || midplane || angled != nil || repair
                 || (modelPlane && circularEdges == nil && command?.offsetShell != true) || finishFace || projectFace || (kind == .face && command?.hole != nil),
             persistentEdgesOnly: projectEdge || command?.kind.usesEdges == true || circularEdges != nil || revolveEdges != nil || threadRims != nil,
-            projectableEdgesOnly: projectEdge,
-            circularEdgesOnly: circularEdges != nil || threadRims != nil,
+            projectableEdgesOnly: projectEdge, circularEdgesOnly: circularEdges != nil || threadRims != nil,
             persistentVerticesOnly: vertexPlane,
             persistentFacesOnly: assemblyFace || document.startingPartName != nil || midplane || angled != nil || draftWalls || finishFace || projectFace || threadReference == .wall
-                || document.alignmentReferencePick != nil
-                || (modelPlane && (command?.kind == .draft || command?.kind == .shell || command?.isToFace == true)),
-            analyticFilter: document.measurementAnalyticFilter,
-            allowedFaceKeys: allowedFaces,
+                || document.alignmentReferencePick != nil || (modelPlane && (command?.kind == .draft || command?.kind == .shell || command?.isToFace == true)),
+            analyticFilter: document.measurementAnalyticFilter, allowedFaceKeys: allowedFaces,
             allowedEdgeKeys: threadRims ?? (angled == nil ? document.variableFilletEdgeKeys : document.angledPlaneEdgeKeys),
             allowedEdges: circularEdges ?? revolveEdges,
             excludingBody: assemblyFace ? document.assemblyMotionExcludedBody.flatMap { document.part.active[$0] }
@@ -1515,21 +1269,16 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     private func canvasPartTarget(at point: NSPoint) -> SceneDocument.CanvasPartTarget? {
-        guard bounds.contains(point) else { return nil }
-        return canvasPartTarget(atViewportPoint: viewportPoint(point))
+        bounds.contains(point) ? canvasPartTarget(atViewportPoint: viewportPoint(point)) : nil
     }
 
     private func canvasPartTarget(atViewportPoint cursor: CGPoint) -> SceneDocument.CanvasPartTarget? {
         guard let document, !renderingFailed, !displayedBodies.isEmpty, window?.attachedSheet == nil,
               let generation = displayedGeneration, generation == document.viewportGeneration,
               sectionAllowsPicking(atX: cursor.x) else { return nil }
-        let point = SIMD2(Float(cursor.x), Float(bounds.height - cursor.y)), surfaces = sectionGeometry?.surfaces ?? []
+        let surfaces = sectionGeometry?.surfaces ?? []
         func hit(_ kind: SceneDocument.Pick.Kind) -> SceneDocument.Pick? {
-            guard case .solid(let pick)? = ViewportPick.findSelection(
-                point: point, size: bounds.size, camera: document.camera, bodies: displayedBodies,
-                kind: kind, split: blueprintSplit, section: section, sectionSurfaces: surfaces, drawableSize: drawableSize, radius: 0
-            ) else { return nil }
-            return pick
+            findSolidPick(at: cursor, kind: kind, split: blueprintSplit, section: section, surfaces: surfaces, radius: 0)
         }
         guard let body = hit(.body) else { return nil }
         // Use a separate frontmost face query so a section cap cannot become a sketch reference.
@@ -1539,14 +1288,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     private func showCanvasPartMenu(for target: SceneDocument.CanvasPartTarget, at point: NSPoint) {
         let menu = NSMenu(); menu.autoenablesItems = false
-        let heading = NSMenuItem(title: target.bodyName, action: nil, keyEquivalent: "")
-        heading.isEnabled = false
+        let heading = NSMenuItem(title: target.bodyName, action: nil, keyEquivalent: ""); heading.isEnabled = false
         menu.addItem(heading); menu.addItem(.separator())
         for action in target.actions {
             if action == .deleteBaseFeature { menu.addItem(.separator()) }
             let item = NSMenuItem(title: action.title, action: #selector(invokeCanvasPartMenuItem(_:)), keyEquivalent: "")
-            item.target = self
-            item.image = NSImage(systemSymbolName: action.icon, accessibilityDescription: nil)
+            item.target = self; item.image = NSImage(systemSymbolName: action.icon, accessibilityDescription: nil)
             item.representedObject = CanvasPartMenuCommand(action: action, target: target)
             menu.addItem(item)
         }
@@ -1563,8 +1310,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let alert = NSAlert()
         alert.messageText = "Delete \(name)?"
         alert.informativeText = "This removes the \(target.createdBodyCount) \(target.createdBodyCount == 1 ? "body" : "bodies") created by this feature. The source sketch stays in the timeline. Downstream features may need reference repair."
-        let cancel = alert.addButton(withTitle: "Cancel")
-        cancel.keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: "Delete Base Feature").hasDestructiveAction = true
         alert.beginSheetModal(for: window) { [weak document] response in
             if response == .alertSecondButtonReturn { document?.runCanvasPartAction(action, on: target, confirmingDeletion: true) }
@@ -1586,12 +1332,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         guard let (position, world, center, distance) = nearby.first,
               nearby.count == 1 || nearby[1].3 - distance > 1 else { return }
         // Test occlusion at the center itself and include section caps.
-        let target = SIMD2(Float(center.x), Float(bounds.height - center.y))
-        if case .solid(let obstruction)? = ViewportPick.findSelection(
-            point: target, size: bounds.size, camera: camera, bodies: displayedBodies,
-            kind: .body, split: blueprintSplit, section: self.section,
-            sectionSurfaces: sectionGeometry?.surfaces ?? [], drawableSize: drawableSize, radius: 0),
-           let location = obstruction.location {
+        if let location = findSolidPick(at: center, kind: .body, split: blueprintSplit, section: self.section,
+                                        surfaces: sectionGeometry?.surfaces ?? [], radius: 0)?.location {
             let transform = ViewportClip.preciseTransform(matrix)
             let front = transform * SIMD4(location - camera.center, 1), marker = transform * SIMD4(world - camera.center, 1)
             if front.w > 0, marker.w > 0, front.z / front.w < marker.z / marker.w - 1e-6 { return }
@@ -1617,33 +1359,28 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     override func otherMouseDown(with event: NSEvent) {
         if event.buttonNumber == 2 { beginAuxiliaryPan(with: event) } else { super.otherMouseDown(with: event) }
     }
-
     override func otherMouseDragged(with event: NSEvent) {
         if event.buttonNumber == 2 { updateAuxiliaryPan(with: event) } else { super.otherMouseDragged(with: event) }
     }
-
     override func otherMouseUp(with event: NSEvent) {
         if event.buttonNumber == 2 { endAuxiliaryPan(with: event) } else { super.otherMouseUp(with: event) }
     }
 
     private func beginAuxiliaryPan(with event: NSEvent) {
-        let location = event.locationInWindow
-        auxiliaryDrag = AuxiliaryGesture(button: event.buttonNumber, start: location, location: location)
+        auxiliaryDrag = AuxiliaryGesture(button: event.buttonNumber, start: event.locationInWindow, location: event.locationInWindow)
     }
 
     private func updateAuxiliaryPan(with event: NSEvent) {
         guard let drag = auxiliaryDrag, drag.button == event.buttonNumber else { return }
         let delta = ViewportNavigation.dragDelta(for: event, from: drag.location)
-        auxiliaryDrag?.dragged = true
-        auxiliaryDrag?.location = event.locationInWindow
+        auxiliaryDrag?.dragged = true; auxiliaryDrag?.location = event.locationInWindow
         pan(horizontal: delta.x, vertical: delta.y)
     }
 
     @discardableResult
     private func endAuxiliaryPan(with event: NSEvent) -> AuxiliaryGesture? {
         guard let gesture = auxiliaryDrag, gesture.button == event.buttonNumber else { return nil }
-        auxiliaryDrag = nil
-        return gesture
+        auxiliaryDrag = nil; return gesture
     }
 
     private func pan(horizontal: CGFloat, vertical: CGFloat) {
@@ -1657,17 +1394,10 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         if event.keyCode == kVK_Escape, modifiers.isEmpty, cancelViewportPlacementDrag() { return }
         if handleComponentPlacementKey(event, modifiers: modifiers) { return }
         if !renderingFailed, window?.attachedSheet == nil, modifiers.isEmpty || modifiers == .shift,
-           let document, let command = document.command {
-            let direction: Double = switch Int(event.keyCode) {
-            case kVK_UpArrow, kVK_RightArrow: 1
-            case kVK_DownArrow, kVK_LeftArrow: -1
-            default: 0
-            }
-            if direction != 0 {
-                let field = keyboardDepth.flatMap { $0.command == command.id ? $0.field : nil }
-                    ?? document.extrusionDepthGuides.first { !$0.isLinked }?.field
-                if let field, document.nudgeExtrusionDepth(field, by: direction * (modifiers == .shift ? 10 : 1)) { return }
-            }
+           let document, let command = document.command, case let direction = Double(Self.arrowDirection(event)), direction != 0 {
+            let field = keyboardDepth.flatMap { $0.command == command.id ? $0.field : nil }
+                ?? document.extrusionDepthGuides.first { !$0.isLinked }?.field
+            if let field, document.nudgeExtrusionDepth(field, by: direction * (modifiers == .shift ? 10 : 1)) { return }
         }
         if event.keyCode == kVK_F10, modifiers == .shift, !event.isARepeat,
            let document, !renderingFailed, window?.attachedSheet == nil,
@@ -1687,16 +1417,10 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         if let key = event.charactersIgnoringModifiers?.uppercased(),
            let axis = BodyPlacementHandles.Axis.allCases.first(where: { $0.label == key }),
            document.componentPlacementHandleGuide != nil {
-            focusComponentHandle(axis, rotating: modifiers == .shift, in: document)
-            return true
+            focusComponentHandle(axis, rotating: modifiers == .shift, in: document); return true
         }
-        guard let selected = keyboardComponentHandle, selected.draft == draft.id else { return false }
-        let direction: Int = switch Int(event.keyCode) {
-        case kVK_UpArrow, kVK_RightArrow: 1
-        case kVK_DownArrow, kVK_LeftArrow: -1
-        default: 0
-        }
-        guard direction != 0 else { return false }
+        guard let selected = keyboardComponentHandle, selected.draft == draft.id,
+              case let direction = Self.arrowDirection(event), direction != 0 else { return false }
         _ = document.stepComponentPlacementHandle(axis: selected.handle.axis.rawValue, rotating: selected.handle.rotating,
                                                   direction: direction, coarse: modifiers == .shift)
         return true
@@ -1705,14 +1429,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private func focusComponentHandle(_ axis: BodyPlacementHandles.Axis, rotating: Bool, in document: SceneDocument) {
         guard let draft = document.componentPlacementDraft else { return }
         let handle = ComponentViewportHandle(axis: axis, rotating: rotating)
-        keyboardComponentHandle = (draft.id, handle)
-        selectComponentHandle?(handle)
+        keyboardComponentHandle = (draft.id, handle); selectComponentHandle?(handle)
     }
 
     private func clearComponentHandleFocus() {
         guard keyboardComponentHandle != nil else { return }
-        keyboardComponentHandle = nil
-        selectComponentHandle?(nil)
+        keyboardComponentHandle = nil; selectComponentHandle?(nil)
     }
 
     override func scrollWheel(with event: NSEvent) {

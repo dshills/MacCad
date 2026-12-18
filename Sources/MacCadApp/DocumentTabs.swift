@@ -36,22 +36,20 @@ enum DocumentOpeningMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .tabs: "Open in a new tab"
-        case .windows: "Open in a separate window"
-        case .system: "Follow macOS preferences"
+        case .tabs: "Open in a new tab"; case .windows: "Open in a separate window"; case .system: "Follow macOS preferences"
         }
     }
 
     func explanation(for preference: NSWindow.UserTabbingPreference) -> String {
         switch self {
-        case .tabs: return "Keep models together in one window."
-        case .windows: return "Give each model its own window."
+        case .tabs: "Keep models together in one window."
+        case .windows: "Give each model its own window."
         case .system:
             switch preference {
-            case .always: return "Your Mac prefers tabs whenever possible."
-            case .inFullScreen: return "Your Mac prefers tabs only in full screen."
-            case .manual: return "Your Mac opens separate windows by default."
-            @unknown default: return "Use the tab preference in System Settings."
+            case .always: "Your Mac prefers tabs whenever possible."
+            case .inFullScreen: "Your Mac prefers tabs only in full screen."
+            case .manual: "Your Mac opens separate windows by default."
+            @unknown default: "Use the tab preference in System Settings."
             }
         }
     }
@@ -67,15 +65,9 @@ extension DocumentWindow {
         guard let window else { return }
         window.tabbingIdentifier = identifier
         switch mode {
-        case .system:
-            window.tabbingMode = .automatic
-        case .tabs:
-            if let anchor, anchor.attachedSheet == nil, !anchor.isMiniaturized {
-                anchor.addTabbedWindow(window, ordered: .above)
-            }
-        case .windows:
-            // Override even an "Always" system preference for this opening only.
-            window.tabbingMode = .disallowed
+        case .system: window.tabbingMode = .automatic
+        case .tabs: if let anchor, anchor.attachedSheet == nil, !anchor.isMiniaturized { anchor.addTabbedWindow(window, ordered: .above) }
+        case .windows: window.tabbingMode = .disallowed // Override even an "Always" system preference for this opening only.
         }
         showWindow(nil)
         focusDocument()

@@ -404,9 +404,30 @@ final class SceneDocument: ObservableObject {
     @Published var studioSettings = StudioSettings.Preset.showcase.settings
     @Published private(set) var explodedEditorID: UUID?
     @Published private(set) var isShowingExplodedView = false
-    @Published private(set) var explodedFraction = 1.0
+    private(set) var explodedFraction = 1.0 {
+        didSet {
+            guard oldValue != explodedFraction else { return }
+            notifyPlaybackTick(playing: explosionPlaying, immediate: !explosionPlaying || explodedFraction == 0 || explodedFraction == 1)
+        }
+    }
     @Published private(set) var explosionPlaying = false
     private var explosionTask: Task<Void, Never>?
+    private var lastPlaybackPublishUptime = 0.0
+
+    /// Keeps 60 Hz viewport rendering smooth via `viewportCamera` while throttling full SwiftUI document redraws during playback.
+    private func notifyPlaybackTick(playing: Bool, immediate: Bool = false) {
+        viewportCamera.objectWillChange.send()
+        if !playing || immediate {
+            lastPlaybackPublishUptime = ProcessInfo.processInfo.systemUptime
+            objectWillChange.send()
+            return
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastPlaybackPublishUptime >= (1.0 / 15.0) {
+            lastPlaybackPublishUptime = now
+            objectWillChange.send()
+        }
+    }
     @Published private(set) var explodedDraftLayout: ExplodedViewLayout?
     private(set) var explodedAutomationPreview: UUID?
     @Published private(set) var driveReviewIssue: String?
@@ -437,8 +458,15 @@ final class SceneDocument: ObservableObject {
     @Published var playbackRate = 1.0
     @Published var playbackLoops = false
     var automatedMotor = false
-    @Published var motorPose: [CADID: MotorDrive.Motion] = [:]
-    @Published var motorFraction = 0.0
+    var motorPose: [CADID: MotorDrive.Motion] = [:] {
+        didSet { viewportCamera.objectWillChange.send() }
+    }
+    var motorFraction = 0.0 {
+        didSet {
+            guard oldValue != motorFraction else { return }
+            notifyPlaybackTick(playing: motorPlaying, immediate: !motorPlaying || motorFraction == 0 || motorFraction == 1)
+        }
+    }
     @Published var motorPlaying = false
     var motorTask: Task<Void, Never>?
     @Published var movieProgress: Double?
@@ -457,11 +485,30 @@ final class SceneDocument: ObservableObject {
     @Published var suspensionOpen = false
     @Published var suspensionShowsTrails = true
     @Published var suspensionSweep: [SuspensionStudy.Sample] = []
-    @Published var suspensionMarkers: SuspensionStudy.Pose?
-    @Published var suspensionPose: [CADID: MotorDrive.Motion] = [:]
+    var suspensionMarkers: SuspensionStudy.Pose? {
+        didSet { viewportCamera.objectWillChange.send() }
+    }
+    var suspensionPose: [CADID: MotorDrive.Motion] = [:] {
+        didSet { viewportCamera.objectWillChange.send() }
+    }
     @Published var suspensionControls = SuspensionControls()
     @Published private(set) var assemblyMotionEditorID: UUID?
-    @Published private(set) var jointPlayback: JointPlayback?
+    private(set) var jointPlayback: JointPlayback? {
+        didSet {
+            let structural: Bool
+            if let old = oldValue, let current = jointPlayback {
+                structural = old.motion.id != current.motion.id || old.motion.coordinate != current.motion.coordinate
+                    || old.playing != current.playing || old.speed != current.speed
+                    || old.stopAtContact != current.stopAtContact
+                    || (old.contact == nil) != (current.contact == nil)
+                    || (old.pendingContact == nil) != (current.pendingContact == nil)
+            } else {
+                structural = (oldValue == nil) != (jointPlayback == nil)
+            }
+            let playing = jointPlayback?.playing == true
+            notifyPlaybackTick(playing: playing, immediate: structural || !playing)
+        }
+    }
     private(set) var automatedJointSession: UUID?
     private var jointCycleTask: Task<Void, Never>?
     @Published private var assemblyMotionCandidate: PartHistory.Candidate?
@@ -1282,16 +1329,22 @@ final class SceneDocument: ObservableObject {
         canManageComponents && workspace == .solid && !showsStudio && history.componentPlacementIssue(id) == nil
     }
 
-    func requestComponentPlacement() {
-        guard canBeginComponentPlacement(activeComponentID) else { return }
-        if commandSearch { pendingComponentPlacement = true }
-        else { componentPlacementRequest = UUID() }
+    private func takePending(_ flag: inout Bool, when allowed: Bool = true) -> Bool {
+        defer { flag = false }
+        return flag && allowed
     }
 
-    func takeComponentPlacementRequest() -> Bool {
-        defer { pendingComponentPlacement = false }
-        return pendingComponentPlacement && canBeginComponentPlacement(activeComponentID)
+    private func takePending<T>(_ value: inout T?, when allowed: (T) -> Bool = { _ in true }) -> T? {
+        defer { value = nil }
+        guard let current = value, allowed(current) else { return nil }
+        return current
     }
+
+    func requestComponentPlacement() {
+        guard canBeginComponentPlacement(activeComponentID) else { return }
+        if commandSearch { pendingComponentPlacement = true } else { componentPlacementRequest = UUID() }
+    }
+    func takeComponentPlacementRequest() -> Bool { takePending(&pendingComponentPlacement, when: canBeginComponentPlacement(activeComponentID)) }
 
     func beginComponentPlacement(_ id: CADID?) {
         guard canBeginComponentPlacement(id), !commandSearch, let row = componentRows.first(where: { $0.id == id }) else { return }
@@ -1496,15 +1549,23 @@ final class SceneDocument: ObservableObject {
         picks = []; selectedFeature = nil; selectedBody = nil
     }
 
+    private func fitBounds(of bodies: [EvaluatedBody], stopAnimations: Bool = true) {
+        var bounds = ViewBounds()
+        for body in bodies { bounds.include(body.scene.properties) }
+        guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
+        if stopAnimations { stopCameraAnimations() }
+        camera.fit(minimum: minimum, maximum: maximum)
+    }
+
+    private func canFit(picks: [Pick]) -> Bool {
+        guard !picks.isEmpty else { return false }
+        guard let section = solidViewport?.fittingSection else { return true }
+        return hasSelectionBounds(in: section, picks: picks)
+    }
+
     func zoomToActiveComponent() {
         guard showsComponentSelection else { return }
-        var bounds = ViewBounds()
-        for body in visibleGeometry where componentOwner(ofBody: body.id) == activeComponentID {
-            bounds.include(body.scene.properties)
-        }
-        guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
-        stopCameraAnimations()
-        camera.fit(minimum: minimum, maximum: maximum)
+        fitBounds(of: visibleGeometry.filter { componentOwner(ofBody: $0.id) == activeComponentID })
     }
 
     func activateComponent(_ id: CADID?) {
@@ -1593,25 +1654,15 @@ final class SceneDocument: ObservableObject {
 
     func requestComponentCreation() {
         guard canManageComponents else { return }
-        if commandSearch { pendingComponentCreation = true }
-        else { componentCreationRequest = UUID() }
+        if commandSearch { pendingComponentCreation = true } else { componentCreationRequest = UUID() }
     }
-
-    func takeComponentCreationRequest() -> Bool {
-        defer { pendingComponentCreation = false }
-        return pendingComponentCreation && canManageComponents
-    }
+    func takeComponentCreationRequest() -> Bool { takePending(&pendingComponentCreation, when: canManageComponents) }
 
     func requestNamedPartCreation() {
         guard canStartNamedPart else { return }
-        if commandSearch { pendingNamedPartCreation = true }
-        else { namedPartCreationRequest = UUID() }
+        if commandSearch { pendingNamedPartCreation = true } else { namedPartCreationRequest = UUID() }
     }
-
-    func takeNamedPartCreationRequest() -> Bool {
-        defer { pendingNamedPartCreation = false }
-        return pendingNamedPartCreation && canStartNamedPart
-    }
+    func takeNamedPartCreationRequest() -> Bool { takePending(&pendingNamedPartCreation, when: canStartNamedPart) }
 
     @discardableResult
     func createComponent(named name: String) -> Task<Void, Never>? {
@@ -1950,10 +2001,7 @@ final class SceneDocument: ObservableObject {
 
     func fitManufacturingFinding() {
         let ids = manufacturingHighlightedBodyIDs
-        var bounds = ViewBounds()
-        for body in visibleGeometry where ids.contains(body.id) { bounds.include(body.scene.properties) }
-        guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
-        stopCameraAnimations(); camera.fit(minimum: minimum, maximum: maximum)
+        fitBounds(of: visibleGeometry.filter { ids.contains($0.id) })
     }
 
     func openManufacturingFindingFeature() {
@@ -3711,11 +3759,7 @@ final class SceneDocument: ObservableObject {
     var canShowSaveOrExport: Bool { canRequestSaveOrExport && !commandSearch }
 
     func requestSaveOrExport() { if canRequestSaveOrExport { pendingSaveOrExport = true } }
-
-    func takeSaveOrExportRequest() -> Bool {
-        defer { pendingSaveOrExport = false }
-        return pendingSaveOrExport && canShowSaveOrExport
-    }
+    func takeSaveOrExportRequest() -> Bool { takePending(&pendingSaveOrExport, when: canShowSaveOrExport) }
 
     func showSaveOrExport() {
         guard canShowSaveOrExport else { return }
@@ -3794,39 +3838,35 @@ final class SceneDocument: ObservableObject {
     }
 
     func requestPartLibrary(_ request: PartLibraryRequest) { pendingPartLibrary = request }
-
-    func takePartLibraryRequest() -> PartLibraryRequest? {
-        defer { pendingPartLibrary = nil }
-        return pendingPartLibrary
-    }
+    func takePartLibraryRequest() -> PartLibraryRequest? { takePending(&pendingPartLibrary) }
 
     func requestPartsList() { if canShowPartsList { pendingPartsList = true } }
-
-    func takePartsListRequest() -> Bool {
-        defer { pendingPartsList = false }
-        return pendingPartsList && canShowPartsList
-    }
+    func takePartsListRequest() -> Bool { takePending(&pendingPartsList, when: canShowPartsList) }
 
     func requestModelingWorkflows() { pendingModelingWorkflows = true }
-
-    func takeModelingWorkflowsRequest() -> Bool {
-        defer { pendingModelingWorkflows = false }
-        return pendingModelingWorkflows
-    }
+    func takeModelingWorkflowsRequest() -> Bool { takePending(&pendingModelingWorkflows) }
 
     func requestSavedCameraViews() { pendingCameraViews = true }
-
-    func takeSavedCameraViewsRequest() -> Bool {
-        defer { pendingCameraViews = false }
-        return pendingCameraViews && canManageSavedCameraViews
-    }
+    func takeSavedCameraViewsRequest() -> Bool { takePending(&pendingCameraViews, when: canManageSavedCameraViews) }
 
     func requestImageExport(_ subject: ImageExportSubject) { pendingImageExport = subject }
+    func takeImageExportRequest() -> ImageExportSubject? { takePending(&pendingImageExport) { canExportImage($0) } }
 
-    func takeImageExportRequest() -> ImageExportSubject? {
-        defer { pendingImageExport = nil }
-        guard let pendingImageExport, canExportImage(pendingImageExport) else { return nil }
-        return pendingImageExport
+    private func finalizeLibraryCapture(
+        saved: PartEvaluation, componentID: CADID? = nil, requireBodies: Bool,
+        source: UUID, revision: UInt64, document: CADID,
+        stillValid: () -> Bool, staleMessage: String
+    ) async throws -> PartLibraryWindow.Capture {
+        let bodies = saved.assembledBodies
+        if requireBodies, bodies.isEmpty { throw SketchError.invalid("The library copy has no active solid.") }
+        let presets = Dictionary(uniqueKeysWithValues: saved.package.manifest.bodies.map { ($0.id, $0.appearance) })
+        let thumbnail = bodies.isEmpty ? nil : try await PartLibraryThumbnail.render(bodies, presets: presets)
+        try Task.checkCancellation()
+        guard part.evaluationID == source, part.package.manifest.revision == revision,
+              part.package.manifest.documentId == document, stillValid() else {
+            throw SketchError.invalid(staleMessage)
+        }
+        return .init(package: saved.package, thumbnail: thumbnail, componentID: componentID)
     }
 
     func captureLibraryPart(bodyID: CADID) async throws -> PartLibraryWindow.Capture {
@@ -3838,20 +3878,12 @@ final class SceneDocument: ObservableObject {
               bodyIDs.allSatisfy({ part.active[$0] != nil }) else {
             throw SketchError.invalid("Choose active solids after finishing the current edit.")
         }
-        let source = part.evaluationID, revision = part.package.manifest.revision, document = part.package.manifest.documentId
+        let source = part.evaluationID, manifest = part.package.manifest
         let saved = try await history.captureLibraryPart(bodyIDs: bodyIDs)
-        let bodies = saved.assembledBodies
-        guard !bodies.isEmpty else {
-            throw SketchError.invalid("The library copy has no active solid.")
-        }
-        let presets = Dictionary(uniqueKeysWithValues: saved.package.manifest.bodies.map { ($0.id, $0.appearance) })
-        let thumbnail = try await PartLibraryThumbnail.render(bodies, presets: presets)
-        try Task.checkCancellation()
-        guard part.evaluationID == source, part.package.manifest.revision == revision,
-              part.package.manifest.documentId == document, canCaptureLibraryPart else {
-            throw SketchError.invalid("The source document changed. Choose the bodies again to save their current version.")
-        }
-        return .init(package: saved.package, thumbnail: thumbnail)
+        return try await finalizeLibraryCapture(
+            saved: saved, requireBodies: true, source: source, revision: manifest.revision, document: manifest.documentId,
+            stillValid: { self.canCaptureLibraryPart },
+            staleMessage: "The source document changed. Choose the bodies again to save their current version.")
     }
 
     func captureLibraryComponent(_ componentID: CADID, requireActive: Bool = true) async throws -> PartLibraryWindow.Capture {
@@ -3863,25 +3895,15 @@ final class SceneDocument: ObservableObject {
         }
         let source = part.evaluationID, manifest = part.package.manifest
         let saved = try await history.captureLibraryComponent(componentID)
-        let bodies = saved.part.assembledBodies
-        let presets = Dictionary(uniqueKeysWithValues: saved.part.package.manifest.bodies.map { ($0.id, $0.appearance) })
-        let thumbnail = bodies.isEmpty ? nil : try await PartLibraryThumbnail.render(bodies, presets: presets)
-        try Task.checkCancellation()
-        guard part.evaluationID == source, part.package.manifest.revision == manifest.revision,
-              part.package.manifest.documentId == manifest.documentId, canCapture() else {
-            throw SketchError.invalid("The source component changed. Choose its current version before saving.")
-        }
-        return .init(package: saved.part.package, thumbnail: thumbnail, componentID: saved.componentID)
+        return try await finalizeLibraryCapture(
+            saved: saved.part, componentID: saved.componentID, requireBodies: false,
+            source: source, revision: manifest.revision, document: manifest.documentId,
+            stillValid: canCapture,
+            staleMessage: "The source component changed. Choose its current version before saving.")
     }
 
-    func requestNativeInsertionPicker() {
-        if canInsertReusablePart { pendingNativeInsertionPicker = true }
-    }
-
-    func takeNativeInsertionPickerRequest() -> Bool {
-        defer { pendingNativeInsertionPicker = false }
-        return pendingNativeInsertionPicker && canInsertReusablePart
-    }
+    func requestNativeInsertionPicker() { if canInsertReusablePart { pendingNativeInsertionPicker = true } }
+    func takeNativeInsertionPickerRequest() -> Bool { takePending(&pendingNativeInsertionPicker, when: canInsertReusablePart) }
 
     private var bodyGroupMoveVisibleIDs: Set<CADID> {
         let visible = visibleBodyIDs.subtracting(temporarilyHiddenBodyIDs)
@@ -3907,14 +3929,8 @@ final class SceneDocument: ObservableObject {
         return part.bodyGroupMoveRestrictedIDs.contains(body) ? "This body participates in an assembly placement." : nil
     }
 
-    func requestBodyGroupMove() {
-        if canBeginBodyGroupMove { pendingBodyGroupMove = true }
-    }
-
-    func takeBodyGroupMoveRequest() -> Bool {
-        defer { pendingBodyGroupMove = false }
-        return pendingBodyGroupMove && canBeginBodyGroupMove
-    }
+    func requestBodyGroupMove() { if canBeginBodyGroupMove { pendingBodyGroupMove = true } }
+    func takeBodyGroupMoveRequest() -> Bool { takePending(&pendingBodyGroupMove, when: canBeginBodyGroupMove) }
 
     @discardableResult
     func previewBodyGroupMove(_ targets: [BodyVersion], transform: RigidTransform,
@@ -3937,19 +3953,19 @@ final class SceneDocument: ObservableObject {
         return operation
     }
 
+    private func startNativeInsertionDraft(_ draft: NativeInsertionDraft) {
+        finishMeasurement(); saveViewForEditing()
+        nativeInsertion = draft; picks = []; viewportGeneration = UUID()
+    }
+
     @discardableResult
     func beginNativeInsertion(from url: URL) -> Task<Void, Never>? {
         guard canInsertReusablePart, !commandSearch else { return nil }
         guard url.isFileURL, url.pathExtension.lowercased() == "maccad" else {
-            report(SketchError.invalid("Choose a local MacCad package."))
-            return nil
+            report(SketchError.invalid("Choose a local MacCad package.")); return nil
         }
-        finishMeasurement()
-        saveViewForEditing()
         let draft = NativeInsertionDraft(sourceName: url.lastPathComponent)
-        nativeInsertion = draft
-        picks = []
-        viewportGeneration = UUID()
+        startNativeInsertionDraft(draft)
         return run { document in
             let package = try await NativePackage.open(url)
             try Task.checkCancellation()
@@ -3971,13 +3987,9 @@ final class SceneDocument: ObservableObject {
     @discardableResult
     func beginLibraryInsertion(_ entry: ComponentLibraryStore.Entry, at origin: SIMD3<Double> = .zero) -> Task<Void, Never>? {
         guard canInsertReusablePart, !commandSearch, !isShowingExplodedView else { return nil }
-        finishMeasurement()
-        saveViewForEditing()
         let selection = entry.componentID.map(NativePartInsertion.Selection.component) ?? .all
         let draft = NativeInsertionDraft(sourceName: entry.name, libraryOrigin: origin, selection: selection)
-        nativeInsertion = draft
-        picks = []
-        viewportGeneration = UUID()
+        startNativeInsertionDraft(draft)
         return run(previewing: true) { document in
             let source = try await document.history.prepareOpen(entry.package)
             try Task.checkCancellation()
@@ -4588,47 +4600,46 @@ final class SceneDocument: ObservableObject {
         if canManageSavedCameraViews { showsSavedCameraViews = true }
     }
 
+    private func editSavedCameraView(action: String, stopCamera: Bool = false, _ edit: () throws -> Bool) throws {
+        guard canManageSavedCameraViews else { throw SketchError.invalid("Finish the current command before \(action) a view.") }
+        if stopCamera { stopCameraAnimations() }
+        if try edit() { refresh(retainingVisiblePicks: true) }
+    }
+
     func saveCameraView(named name: String) throws {
-        guard canManageSavedCameraViews else { throw SketchError.invalid("Finish the current command before saving a view.") }
-        stopCameraAnimations()
-        _ = try history.addSavedCameraView(name: name, pose: camera.savedPose(studio: effectiveStudioSettings))
-        refresh(retainingVisiblePicks: true)
+        try editSavedCameraView(action: "saving", stopCamera: true) {
+            _ = try history.addSavedCameraView(name: name, pose: camera.savedPose(studio: effectiveStudioSettings)); return true
+        }
     }
 
     func recallPlaybackCamera(_ id: CADID) {
         guard playbackDrive != nil || jointPlayback != nil, let view = part.package.manifest.savedCameraViews.first(where: { $0.id == id }) else { return }
-        stopCameraAnimations()
-        fittedAssemblyCamera = nil
-        camera = Camera(savedPose: view.pose)
+        stopCameraAnimations(); fittedAssemblyCamera = nil; camera = Camera(savedPose: view.pose)
     }
 
     func recallCameraView(_ id: CADID) {
         guard canManageSavedCameraViews, let view = part.package.manifest.savedCameraViews.first(where: { $0.id == id }) else { return }
-        stopCameraAnimations()
-        fittedAssemblyCamera = nil
+        stopCameraAnimations(); fittedAssemblyCamera = nil
         if let saved = view.pose.studio, canSwitchStudio {
             if !showsStudio { toggleStudio() }
             studioSettings = StudioSettings(saved: saved)
             if !StudioSettings.rayTracingSupported { studioSettings.rayTracing = false }
         }
-        camera = Camera(savedPose: view.pose)
-        showsSavedCameraViews = false
+        camera = Camera(savedPose: view.pose); showsSavedCameraViews = false
     }
 
     func renameCameraView(_ id: CADID, name: String) throws {
-        guard canManageSavedCameraViews else { throw SketchError.invalid("Finish the current command before renaming a view.") }
-        if try history.renameSavedCameraView(id, name: name) { refresh(retainingVisiblePicks: true) }
+        try editSavedCameraView(action: "renaming") { try history.renameSavedCameraView(id, name: name) }
     }
 
     func updateCameraView(_ id: CADID) throws {
-        guard canManageSavedCameraViews else { throw SketchError.invalid("Finish the current command before updating a view.") }
-        stopCameraAnimations()
-        if try history.updateSavedCameraView(id, pose: camera.savedPose(studio: effectiveStudioSettings)) { refresh(retainingVisiblePicks: true) }
+        try editSavedCameraView(action: "updating", stopCamera: true) {
+            try history.updateSavedCameraView(id, pose: camera.savedPose(studio: effectiveStudioSettings))
+        }
     }
 
     func removeCameraView(_ id: CADID) throws {
-        guard canManageSavedCameraViews else { throw SketchError.invalid("Finish the current command before removing a view.") }
-        if try history.removeSavedCameraView(id) { refresh(retainingVisiblePicks: true) }
+        try editSavedCameraView(action: "removing") { try history.removeSavedCameraView(id) }
     }
 
     func lookAtPatternPlane(animated: Bool = true) {
@@ -7290,12 +7301,14 @@ final class SceneDocument: ObservableObject {
         return point
     }
 
+    private func formatSketchCoordinate(_ value: Double) -> String {
+        (value / unit.multiplier).formatted(FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...11)).grouping(.never))
+    }
+
     func setSketchTransformPivot(_ point: Point2) {
         guard !isWorking, var move = sketchMove, move.mode.usesPivot, move.pickingPivot,
               sketch?.draft.coordinateSpace.contains(point) == true else { return }
-        let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...11)).grouping(.never)
-        move.x = (point.x / unit.multiplier).formatted(number)
-        move.y = (point.y / unit.multiplier).formatted(number)
+        move.x = formatSketchCoordinate(point.x); move.y = formatSketchCoordinate(point.y)
         move.pickingPivot = false; move.previewIsCurrent = false; sketchMove = move; error = nil
     }
 
@@ -7576,9 +7589,7 @@ final class SceneDocument: ObservableObject {
     func setSketchPatternCenter(_ point: Point2) {
         guard canChangeAutomaticSketchPreviewInputs, var pattern = sketchPattern, pattern.pickingCenter,
               sketch?.draft.coordinateSpace.contains(point) == true else { return }
-        let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...11)).grouping(.never)
-        pattern.fields[.centerX] = (point.x / unit.multiplier).formatted(number)
-        pattern.fields[.centerY] = (point.y / unit.multiplier).formatted(number)
+        pattern.fields[.centerX] = formatSketchCoordinate(point.x); pattern.fields[.centerY] = formatSketchCoordinate(point.y)
         pattern.pickingCenter = false; pattern.previewIsCurrent = false; sketchPattern = pattern; error = nil
         scheduleAutomaticSketchPreview()
     }
@@ -8573,17 +8584,8 @@ final class SceneDocument: ObservableObject {
         (revolveAxisPickEdges ?? []).map { Pick(kind: .edge, version: $0.body, key: $0.key) }
     }
 
-    var canFitRevolveAxisChoices: Bool {
-        let choices = revolveAxisChoicePicks
-        guard !choices.isEmpty else { return false }
-        guard let section = solidViewport?.fittingSection else { return true }
-        return hasSelectionBounds(in: section, picks: choices)
-    }
-
-    func fitRevolveAxisChoices() {
-        let choices = revolveAxisChoicePicks
-        if !choices.isEmpty { fitSelection(choices) }
-    }
+    var canFitRevolveAxisChoices: Bool { canFit(picks: revolveAxisChoicePicks) }
+    func fitRevolveAxisChoices() { if !revolveAxisChoicePicks.isEmpty { fitSelection(revolveAxisChoicePicks) } }
 
     func setRevolveAxisSource(_ source: ModelCommand.RevolveAxisSource) {
         guard command?.kind == .revolve, command?.revolveAxisSource != source, confirmation == nil, !isWorking || isPreviewing else { return }
@@ -8859,6 +8861,10 @@ final class SceneDocument: ObservableObject {
         return true
     }
 
+    private func openCommandDraft(_ draft: ModelCommand) {
+        command = draft; error = nil; viewportGeneration = UUID()
+    }
+
     func beginCommand(_ kind: ModelCommand.Kind) {
         guard canBegin(kind) else { return }
         finishMeasurement()
@@ -8867,7 +8873,7 @@ final class SceneDocument: ObservableObject {
         if kind == .sheetMetal {
             var draft = ModelCommand(kind: kind, amount: Dimensions.format(1.5, unit: unit), storedAmount: 1.5).usingParameters(parameterValues)
             draft.sheet = SheetMetalDraft(unit: unit)
-            command = draft; error = nil; viewportGeneration = UUID(); return
+            openCommandDraft(draft); return
         }
         if kind == .fastenerBlank || kind.usesGearDimensions || kind == .helicalCoil {
             var draft = ModelCommand(kind: kind, amount: "").usingParameters(parameterValues)
@@ -8882,7 +8888,7 @@ final class SceneDocument: ObservableObject {
                     draft.alignmentFixedReference = .edge(pick.version, key)
                 }
             }
-            command = draft; error = nil; viewportGeneration = UUID(); return
+            openCommandDraft(draft); return
         }
         if kind == .leadScrew || kind == .matchingNut {
             let screws = kind == .matchingNut ? matchingNutSources() : []
@@ -8891,18 +8897,16 @@ final class SceneDocument: ObservableObject {
                 ?? (screws.count == 1 ? screws.first?.version : nil)
             var draft = ModelCommand(kind: kind, target: target, amount: "").usingParameters(parameterValues)
             if kind == .leadScrew { draft.loadLeadScrew(nil, unit: unit) }
-            if let target, let screw = leadScrewParameters(for: target) {
-                draft.suggestMatchingNutDimensions(for: screw, unit: unit)
-            }
-            command = draft; error = nil; viewportGeneration = UUID(); return
+            if let target, let screw = leadScrewParameters(for: target) { draft.suggestMatchingNutDimensions(for: screw, unit: unit) }
+            openCommandDraft(draft); return
         }
         let profiles = authoringPart.package.manifest.features.filter {
             kind == .pointPattern ? hasPointPatternLayout($0.id) : hasComponentProfile($0.id)
         }
+        let focused = componentFocusedBodies
+        let singleVisibleTarget = focused.count > 1 ? nil : focused.first?.version ?? componentVisibleBodies.first?.version
         if kind == .sweep {
-            let focused = componentFocusedBodies
-            let target = focused.count > 1 ? nil : focused.first?.version ?? componentVisibleBodies.first?.version
-            var draft = ModelCommand(kind: .sweep, target: target, amount: Dimensions.format(1, unit: unit)).usingParameters(parameterValues)
+            var draft = ModelCommand(kind: .sweep, target: singleVisibleTarget, amount: Dimensions.format(1, unit: unit)).usingParameters(parameterValues)
             draft.profile = profiles.last { $0.id == selectedFeature && sweepSectionCenter(for: $0.id) != nil }?.id
                 ?? profiles.last { sweepSectionCenter(for: $0.id) != nil }?.id
             let paths = profiles.filter { $0.id != draft.profile && !sweepPathSegments(in: $0.id).isEmpty }
@@ -8913,18 +8917,16 @@ final class SceneDocument: ObservableObject {
                 draft.sweep.pathSketch = paths.first { $0.id == selectedFeature }?.id ?? (paths.count == 1 ? paths.first?.id : nil)
                 updateSweepRoute(&draft, startingAt: suggestedSweepStart(for: draft))
             }
-            command = draft; error = nil; viewportGeneration = UUID(); return
+            openCommandDraft(draft); return
         }
         if kind == .loft {
-            let focused = componentFocusedBodies
-            let target = focused.count > 1 ? nil : focused.first?.version ?? componentVisibleBodies.first?.version
-            var draft = ModelCommand(kind: .loft, target: target, amount: "").usingParameters(parameterValues)
+            var draft = ModelCommand(kind: .loft, target: singleVisibleTarget, amount: "").usingParameters(parameterValues)
             let sections = profiles.filter { !isLoftRail($0.id) }
             let profiles = sections.count >= 2 ? sections : profiles
             draft.loftProfiles = profiles.suffix(2).map { Optional($0.id) }
             if let selectedFeature, profiles.contains(where: { $0.id == selectedFeature }),
                !draft.loftProfiles.contains(selectedFeature), let last = profiles.last { draft.loftProfiles = [selectedFeature, last.id] }
-            command = draft; error = nil; viewportGeneration = UUID(); return
+            openCommandDraft(draft); return
         }
         let eligible = kind == .pathPattern ? profiles.filter { !pathPatternCurves(in: $0.id).isEmpty } : profiles
         let profile = eligible.first { $0.id == selectedFeature } ?? eligible.last { kind != .revolve || !axes(in: $0.id).isEmpty } ?? eligible.last
@@ -8932,7 +8934,6 @@ final class SceneDocument: ObservableObject {
                                        kind.usesProfile, belongsToActiveComponent(body: version.bodyId) {
             authoringPart.active[version.bodyId]
         } else { nil }
-        let focused = componentFocusedBodies
         let suggested = focused.first?.version ?? support ?? componentVisibleBodies.first {
             kind != .thread || !threadWallChoices(on: $0.version).isEmpty
         }?.version
@@ -8974,12 +8975,9 @@ final class SceneDocument: ObservableObject {
                let ordinal = mesh.faceOrdinal(for: picked.key),
                mesh.isRoundWall(ordinal) || mesh.requiresThickenFace(ordinal),
                let reference = mesh.faceReferences[ordinal] {
-                draft.offsetShell = true
-                draft.thickenFace = mesh.requiresThickenFace(ordinal)
-                draft.shellOpening = reference
+                draft.offsetShell = true; draft.thickenFace = mesh.requiresThickenFace(ordinal); draft.shellOpening = reference
             } else if requiresSealedShell(target) {
-                draft.offsetShell = true
-                draft.sealedShell = true
+                draft.offsetShell = true; draft.sealedShell = true
             }
         }
         if kind == .bodyPattern {
@@ -8996,7 +8994,7 @@ final class SceneDocument: ObservableObject {
             if kind == .cut && support == target { draft.direction = .reverse }
             if kind.usesEdges { draft.edges = picks.filter { $0.version == target && $0.kind == .edge && !$0.key.isEmpty }.map(\.key) }
         }
-        command = draft; error = nil; viewportGeneration = UUID()
+        openCommandDraft(draft)
         if kind == .draft, let face = planarSupport, face.version == target { setDraftNeutral(face.key) }
     }
 
@@ -11279,17 +11277,8 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    var canFitSweepEndFaceBodies: Bool {
-        let picks = sweepEndFaceBodyPicks
-        guard !picks.isEmpty else { return false }
-        guard let section = solidViewport?.fittingSection else { return true }
-        return hasSelectionBounds(in: section, picks: picks)
-    }
-
-    func fitSweepEndFaceBodies() {
-        let picks = sweepEndFaceBodyPicks
-        if !picks.isEmpty { fitSelection(picks) }
-    }
+    var canFitSweepEndFaceBodies: Bool { canFit(picks: sweepEndFaceBodyPicks) }
+    func fitSweepEndFaceBodies() { if !sweepEndFaceBodyPicks.isEmpty { fitSelection(sweepEndFaceBodyPicks) } }
 
     func toggleModelPlaneFacePicking() {
         if command?.kind == .fastenerBlank { toggleAlignmentReferencePicking(.fixed); return }
@@ -11640,17 +11629,8 @@ final class SceneDocument: ObservableObject {
         return viewportAlignmentChoices(for: role, command: command).map { Pick(kind: .body, version: $0.version, key: "") }
     }
 
-    var canFitAlignmentChoices: Bool {
-        let picks = alignmentChoicePicks
-        guard !picks.isEmpty else { return false }
-        guard let section = solidViewport?.fittingSection else { return true }
-        return hasSelectionBounds(in: section, picks: picks)
-    }
-
-    func fitAlignmentChoices() {
-        let picks = alignmentChoicePicks
-        if !picks.isEmpty { fitSelection(picks) }
-    }
+    var canFitAlignmentChoices: Bool { canFit(picks: alignmentChoicePicks) }
+    func fitAlignmentChoices() { if !alignmentChoicePicks.isEmpty { fitSelection(alignmentChoicePicks) } }
 
     func isPickingAlignmentReference(_ role: ModelCommand.AlignmentRole) -> Bool { alignmentReferencePick == role }
 
@@ -13533,21 +13513,25 @@ final class SceneDocument: ObservableObject {
         capture.deadline.cancel()
     }
 
-    func setProfileCutScope(_ multiple: Bool) {
-        guard let command, command.isProfileCut, command.isScopedProfileCut != multiple,
-              !multiple || command.supportsMultipleProfileCutTargets else { return }
+    func setProfileCutScope(_ multiple: Bool) { setProfileOperationScope(multiple, join: false) }
+    func setProfileJoinScope(_ multiple: Bool) { setProfileOperationScope(multiple, join: true) }
+
+    private func setProfileOperationScope(_ multiple: Bool, join: Bool) {
+        guard let command, join ? command.isProfileJoin : command.isProfileCut,
+              (join ? command.isScopedProfileJoin : command.isScopedProfileCut) != multiple,
+              !multiple || (join ? command.supportsMultipleProfileJoinTargets : command.supportsMultipleProfileCutTargets) else { return }
         let available = Set(commandBodies(for: command).map(\.version))
-        let initialTargets = ([command.target].compactMap { $0 } + focusedBodies.map(\.version)).filter(available.contains)
+        let seed = [command.target].compactMap { $0 } + (join ? command.profileJoinTargets : []) + focusedBodies.map(\.version)
+        let initial = seed.filter(available.contains)
         changeCommand { draft in
-            draft.usesMultipleCutTargets = multiple
+            if join { draft.usesMultipleJoinTargets = multiple } else { draft.usesMultipleCutTargets = multiple }
             if multiple {
                 var seen = Set<CADID>()
-                draft.profileCutTargets = Array(initialTargets.filter { seen.insert($0.bodyId).inserted }
-                    .prefix(Feature.profileCutTargetCount.upperBound))
-                draft.target = draft.profileCutTargets.first
+                let targets = Array(initial.filter { seen.insert($0.bodyId).inserted }.prefix(Feature.profileCutTargetCount.upperBound))
+                (join ? StockScope.join : .cut).setTargets(targets, in: &draft)
             } else {
-                draft.target = draft.profileCutTargets.first
-                draft.profileCutTargets = []
+                draft.target = (join ? draft.profileJoinTargets : draft.profileCutTargets).first
+                if !join { draft.profileCutTargets = [] }
             }
         }
     }
@@ -13555,19 +13539,18 @@ final class SceneDocument: ObservableObject {
     func profileCutTargetChoices(in command: ModelCommand, replacing index: Int? = nil) -> [EvaluatedBody] {
         scopedStockChoices(in: command, for: .cut, replacing: index)
     }
-
     func profileJoinTargetChoices(in command: ModelCommand, replacing index: Int? = nil) -> [EvaluatedBody] {
         scopedStockChoices(in: command, for: .join, replacing: index)
     }
-
     func holeStockChoices(in command: ModelCommand, replacing index: Int? = nil) -> [EvaluatedBody] {
         scopedStockChoices(in: command, for: .hole, replacing: index)
     }
+    func sketchHoleStockChoices(in command: ModelCommand, replacing index: Int? = nil) -> [EvaluatedBody] {
+        scopedStockChoices(in: command, for: .sketchHole, replacing: index)
+    }
 
     private func scopedStockChoices(in command: ModelCommand, for scope: StockScope, replacing index: Int?) -> [EvaluatedBody] {
-        var assigned = Set(scope.targets(in: command).enumerated().compactMap {
-            $0.offset == index ? nil : $0.element.bodyId
-        })
+        var assigned = Set(scope.targets(in: command).enumerated().compactMap { $0.offset == index ? nil : $0.element.bodyId })
         if scope == .hole, let owner = command.target?.bodyId { assigned.insert(owner) }
         return commandBodies(for: command).filter { !assigned.contains($0.id) }
     }
@@ -13578,147 +13561,63 @@ final class SceneDocument: ObservableObject {
     }
 
     func setHoleStock(_ version: BodyVersion?, at index: Int? = nil) {
-        guard let command, command.isScopedHole, confirmation == nil, !fileFinalizing, !isWorking || isPreviewing else { return }
-        var stock = command.additionalHoleTargets
-        if let index {
-            guard stock.indices.contains(index) else { return }
-        } else {
-            guard version != nil, stock.count < HoleParameters.targetCount.upperBound - 1 else { return }
-        }
-        if let version, !holeStockChoices(in: command, replacing: index).contains(where: { $0.version == version }) {
-            reportInputIssue("Choose an available body other than the entry body or stock already selected.", field: .target)
-            return
-        }
-        if let index {
-            if let version { stock[index] = version } else { stock.remove(at: index) }
-        } else if let version {
-            stock.append(version)
-        }
-        changeCommand { $0.additionalHoleTargets = stock }
-    }
-
-    func toggleHoleStockPicking() {
-        toggleStockPicking(for: .hole)
-    }
-
-    func sketchHoleStockChoices(in command: ModelCommand, replacing index: Int? = nil) -> [EvaluatedBody] {
-        scopedStockChoices(in: command, for: .sketchHole, replacing: index)
+        setScopedStockTarget(for: .hole, version: version, at: index, limit: HoleParameters.targetCount.upperBound - 1,
+                             invalidMessage: "Choose an available body other than the entry body or stock already selected.")
     }
 
     func setSketchHoleStock(_ version: BodyVersion?, at index: Int? = nil) {
-        guard let command, command.isSketchPlaneHole, confirmation == nil, !fileFinalizing,
-              !isWorking || isPreviewing else { return }
-        var stock = command.sketchHoleTargets
-        if let index {
-            guard stock.indices.contains(index) else { return }
-        } else {
-            guard version != nil, stock.count < HoleParameters.sketchTargetCount.upperBound else { return }
-        }
-        if let version, !sketchHoleStockChoices(in: command, replacing: index).contains(where: { $0.version == version }) {
-            reportInputIssue("Choose a distinct body from the current stock.", field: .target)
-            return
-        }
-        if let index {
-            if let version { stock[index] = version } else { stock.remove(at: index) }
-        } else if let version {
-            stock.append(version)
-        }
-        changeCommand { StockScope.sketchHole.setTargets(stock, in: &$0) }
-    }
-
-    func toggleSketchHoleStockPicking() {
-        toggleStockPicking(for: .sketchHole)
+        setScopedStockTarget(for: .sketchHole, version: version, at: index, limit: HoleParameters.sketchTargetCount.upperBound,
+                             invalidMessage: "Choose a distinct body from the current stock.")
     }
 
     func setProfileCutTarget(_ version: BodyVersion?, at index: Int? = nil) {
-        guard let command, command.isScopedProfileCut, confirmation == nil, !fileFinalizing,
-              !isWorking || isPreviewing else { return }
-        if let index {
-            guard command.profileCutTargets.indices.contains(index) else { return }
-        } else {
-            guard version != nil, command.profileCutTargets.count < Feature.profileCutTargetCount.upperBound else { return }
-        }
-        if let version, !profileCutTargetChoices(in: command, replacing: index).contains(where: { $0.version == version }) {
-            reportInputIssue("Choose an available body that is outside the cut scope.", field: .target)
-            return
-        }
-        changeCommand { draft in
-            if let index {
-                if let version { draft.profileCutTargets[index] = version }
-                else { draft.profileCutTargets.remove(at: index) }
-            } else if let version {
-                draft.profileCutTargets.append(version)
-            }
-            draft.target = draft.profileCutTargets.first
-        }
-    }
-
-    func toggleProfileCutTargetPicking() {
-        toggleStockPicking(for: .cut)
-    }
-
-    func toggleProfileJoinTargetPicking() {
-        toggleStockPicking(for: .join)
-    }
-
-    private func toggleStockPicking(for scope: StockScope) {
-        if case .stockTargets(let current, _, let previous) = modelPlacement, current == scope {
-            finishSelectionPlacement(reusing: previous)
-            return
-        }
-        guard let command, scope.isActive(in: command), confirmation == nil, !fileFinalizing,
-              !isWorking || isPreviewing else { return }
-        let visible = authoringVisibleBodyIDs
-        let targets = scope.targets(in: command)
-        let selected = Set(targets)
-        guard commandBodies(for: command).contains(where: {
-            (scope != .hole || $0.id != command.target?.bodyId) && (visible.contains($0.id) || selected.contains($0.version))
-        }) else { return }
-        beginModelPlacement(.stockTargets(scope, targets, previewCommand: canApplyPreview ? command : nil),
-                            includingAutomatic: true)
-    }
-
-    func setProfileJoinScope(_ multiple: Bool) {
-        guard let command, command.isProfileJoin, command.isScopedProfileJoin != multiple,
-              !multiple || command.supportsMultipleProfileJoinTargets else { return }
-        let available = Set(commandBodies(for: command).map(\.version))
-        let initial = ([command.target].compactMap { $0 } + command.profileJoinTargets + focusedBodies.map(\.version))
-            .filter(available.contains)
-        changeCommand { draft in
-            draft.usesMultipleJoinTargets = multiple
-            if multiple {
-                var seen = Set<CADID>()
-                let targets = Array(initial.filter { seen.insert($0.bodyId).inserted }
-                    .prefix(Feature.profileCutTargetCount.upperBound))
-                StockScope.join.setTargets(targets, in: &draft)
-            } else {
-                draft.target = draft.profileJoinTargets.first
-            }
-        }
+        setScopedStockTarget(for: .cut, version: version, at: index, limit: Feature.profileCutTargetCount.upperBound,
+                             invalidMessage: "Choose an available body that is outside the cut scope.")
     }
 
     func setProfileJoinTarget(_ version: BodyVersion?, at index: Int? = nil) {
-        guard let command, command.isScopedProfileJoin, confirmation == nil, !fileFinalizing,
+        setScopedStockTarget(for: .join, version: version, at: index, limit: Feature.profileCutTargetCount.upperBound,
+                             invalidMessage: "Choose an available body that is outside the join scope.")
+    }
+
+    private func setScopedStockTarget(for scope: StockScope, version: BodyVersion?, at index: Int?,
+                                      limit: Int, invalidMessage: String) {
+        guard let command, scope.isActive(in: command), confirmation == nil, !fileFinalizing,
               !isWorking || isPreviewing else { return }
-        var targets = command.profileJoinTargets
+        var targets = scope.targets(in: command)
         if let index {
             guard targets.indices.contains(index) else { return }
-            if index == 0, targets.count > 1, version == nil {
-                reportInputIssue("Choose the new primary body before removing this body.", field: .target)
-                return
+            if scope == .join, index == 0, targets.count > 1, version == nil {
+                reportInputIssue("Choose the new primary body before removing this body.", field: .target); return
             }
         } else {
-            guard version != nil, targets.count < Feature.profileCutTargetCount.upperBound else { return }
+            guard version != nil, targets.count < limit else { return }
         }
-        if let version, !profileJoinTargetChoices(in: command, replacing: index).contains(where: { $0.version == version }) {
-            reportInputIssue("Choose an available body that is outside the join scope.", field: .target)
-            return
+        if let version, !scopedStockChoices(in: command, for: scope, replacing: index).contains(where: { $0.version == version }) {
+            reportInputIssue(invalidMessage, field: .target); return
         }
         if let index {
-            if let version { targets[index] = version }
-            else { targets.remove(at: index) }
+            if let version { targets[index] = version } else { targets.remove(at: index) }
         } else if let version { targets.append(version) }
-        changeCommand { StockScope.join.setTargets(targets, in: &$0) }
+        changeCommand { scope.setTargets(targets, in: &$0) }
+    }
+
+    func toggleHoleStockPicking() { toggleStockPicking(for: .hole) }
+    func toggleSketchHoleStockPicking() { toggleStockPicking(for: .sketchHole) }
+    func toggleProfileCutTargetPicking() { toggleStockPicking(for: .cut) }
+    func toggleProfileJoinTargetPicking() { toggleStockPicking(for: .join) }
+
+    private func toggleStockPicking(for scope: StockScope) {
+        if case .stockTargets(let current, _, let previous) = modelPlacement, current == scope {
+            finishSelectionPlacement(reusing: previous); return
+        }
+        guard let command, scope.isActive(in: command), confirmation == nil, !fileFinalizing,
+              !isWorking || isPreviewing else { return }
+        let visible = authoringVisibleBodyIDs, targets = scope.targets(in: command), selected = Set(targets)
+        guard commandBodies(for: command).contains(where: {
+            (scope != .hole || $0.id != command.target?.bodyId) && (visible.contains($0.id) || selected.contains($0.version))
+        }) else { return }
+        beginModelPlacement(.stockTargets(scope, targets, previewCommand: canApplyPreview ? command : nil), includingAutomatic: true)
     }
 
     func makeProfileJoinPrimary(_ version: BodyVersion) {
@@ -14532,21 +14431,16 @@ final class SceneDocument: ObservableObject {
         return picks.allSatisfy { visible.contains($0.version) } ? result : nil
     }
 
-    func setDiameterSource(_ source: GeometryService.DiameterSource) {
-        guard measurementMode == .diameter, source != diameterSource else { return }
-        diameterSource = source; viewportGeneration = UUID(); picks = compatibleMeasurementPicks(); queueMeasurement()
+    private func setMeasurementSource<T: Equatable>(_ mode: MeasurementMode, _ keyPath: ReferenceWritableKeyPath<SceneDocument, T>,
+                                                    to source: T, clearSketchPoints: Bool = false) {
+        guard measurementMode == mode, source != self[keyPath: keyPath] else { return }
+        if clearSketchPoints { sketchPointMeasurementEndpoints = [nil, nil] }
+        self[keyPath: keyPath] = source; viewportGeneration = UUID(); picks = compatibleMeasurementPicks(); queueMeasurement()
     }
 
-    func setDistanceSource(_ source: DistanceMeasurementSource) {
-        guard measurementMode == .distance, source != distanceSource else { return }
-        sketchPointMeasurementEndpoints = [nil, nil]
-        distanceSource = source; viewportGeneration = UUID(); picks = compatibleMeasurementPicks(); queueMeasurement()
-    }
-
-    func setAngleSource(_ source: AngleMeasurementSource) {
-        guard measurementMode == .angle, source != angleSource else { return }
-        angleSource = source; viewportGeneration = UUID(); picks = compatibleMeasurementPicks(); queueMeasurement()
-    }
+    func setDiameterSource(_ source: GeometryService.DiameterSource) { setMeasurementSource(.diameter, \.diameterSource, to: source) }
+    func setDistanceSource(_ source: DistanceMeasurementSource) { setMeasurementSource(.distance, \.distanceSource, to: source, clearSketchPoints: true) }
+    func setAngleSource(_ source: AngleMeasurementSource) { setMeasurementSource(.angle, \.angleSource, to: source) }
 
     func clearMeasurementSelection() {
         if !sketchPointMeasurementSelection.isEmpty {

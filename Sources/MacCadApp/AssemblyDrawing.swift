@@ -136,31 +136,41 @@ struct AssemblyDrawing: Sendable {
             let normal = placement.rotation.act(frame.normal)
             let right = placement.rotation.act(frame.xDirection)
             let centroid = placement.point(plane.centroid)
-            var curves: [Curve] = []
-            for ordinal in try await geometry.projectionBoundaryEdges(ofFace: key, on: solid) {
-                try Task.checkCancellation()
+            let edgeOrdinals = try await geometry.projectionBoundaryEdges(ofFace: key, on: solid)
+            let edgeRefs: [(Int, UInt32, String)] = try edgeOrdinals.enumerated().map { idx, ordinal in
                 guard let reference = mesh.edgeReferences[ordinal] else {
                     throw ShopDrawingError.message("Choose a face with identifiable boundary edges.")
                 }
-                let edge = try await geometry.projectionGeometry(ofEdge: reference, on: solid, meshOrdinal: ordinal)
-                curves.append(try SketchProjection.curve(edge, in: frame, coordinateSpace: .planarFace))
+                return (idx, ordinal, reference)
+            }
+            let curves: [Curve] = try await withThrowingTaskGroup(of: (Int, Curve).self) { group in
+                for (idx, ordinal, reference) in edgeRefs {
+                    group.addTask {
+                        try Task.checkCancellation()
+                        let edge = try await geometry.projectionGeometry(ofEdge: reference, on: solid, meshOrdinal: ordinal)
+                        return (idx, try SketchProjection.curve(edge, in: frame, coordinateSpace: .planarFace))
+                    }
+                }
+                var ordered = Array<Curve?>(repeating: nil, count: edgeRefs.count)
+                for try await (idx, curve) in group { ordered[idx] = curve }
+                return ordered.compactMap { $0 }
             }
             let bounds = extent(curves)
             guard !bounds.isEmpty, bounds.width.isFinite, bounds.height.isFinite else {
                 throw ShopDrawingError.message("Choose a face with a measurable boundary.")
             }
-            let context = try await geometry.assemblyDrawingProjection(
-                of: part.visibleAssembledBodies.map { ($0.scene.solid, .zero) },
-                origin: centroid, right: right, towardViewer: normal)
-            guard !context.lines.isEmpty else { throw ShopDrawingError.message("Could not project the assembly.") }
             guard let placed = part.assembledBody(body.version) else {
                 throw ShopDrawingError.message("Restore the assembled component.")
             }
             let up = simd_cross(normal, right)
             let rolled = cos(roll) * right + sin(roll) * up
             let tilted = cos(tilt) * normal + sin(tilt) * simd_cross(normal, rolled)
-            let locator = try await geometry.assemblyDrawingProjection(of: [(placed.scene.solid, .zero)],
-                origin: centroid, right: rolled, towardViewer: tilted)
+            let assemblySolids = part.visibleAssembledBodies.map { ($0.scene.solid, SIMD3<Double>.zero) }
+            async let contextTask = geometry.assemblyDrawingProjection(of: assemblySolids, origin: centroid, right: right, towardViewer: normal)
+            async let locatorTask = geometry.assemblyDrawingProjection(of: [(placed.scene.solid, .zero)], origin: centroid, right: rolled, towardViewer: tilted)
+            let context = try await contextTask
+            guard !context.lines.isEmpty else { throw ShopDrawingError.message("Could not project the assembly.") }
+            let locator = try await locatorTask
             guard !locator.lines.isEmpty else { throw ShopDrawingError.message("Could not project the component.") }
             let name = BodyDisplayNames(part.package.manifest.bodies).label(for: body.id)
             return Self(name: name, normal: normal, centroid: centroid, outline: curves, bounds: bounds, context: context.lines, locator: locator.lines)
@@ -176,6 +186,23 @@ struct AssemblyDrawing: Sendable {
     let cuts: [Cut]
     let views: [View: [[SIMD2<Double>]]]
     var items: [Item] { cuts[0].items }
+
+    private struct CacheKey: Hashable, Sendable {
+        let evaluationID: UUID
+        let visibleIDs: [CADID]
+    }
+    private struct CacheEntry: Sendable {
+        var views: [View: [[SIMD2<Double>]]] = [:]
+        var cuts: [PlaneKey: Cut] = [:]
+        var auxiliaries: [Settings.Auxiliary: Auxiliary] = [:]
+    }
+    private struct PlaneKey: Hashable, Sendable {
+        let axis: ShopDrawingSettings.SectionAxis
+        let fraction: Double
+        let stationMM: Double?
+        init(_ p: Plane) { axis = p.axis; fraction = p.fraction; stationMM = p.stationMM }
+    }
+    private static let cache = BoundedCache<CacheKey, CacheEntry>(capacity: 6)
 
     static func prepare(for part: PartEvaluation, geometry: GeometryService, settings: Settings,
                         reusing previous: Self? = nil) async throws -> Self {
@@ -196,17 +223,22 @@ struct AssemblyDrawing: Sendable {
             high = simd_max(high, body.scene.properties.maximum)
         }
         let size = high - low, origin = low + size / 2
-        let reusable = previous.flatMap { prior in
-            prior.evaluationID == part.evaluationID && prior.revision == manifest.revision &&
-                prior.items.map(\.id) == bodies.map(\.id) ? prior : nil
+        let visibleIDs = bodies.map(\.id)
+        let cacheKey = CacheKey(evaluationID: part.evaluationID, visibleIDs: visibleIDs)
+        var entry = cache.get(cacheKey) ?? CacheEntry()
+        if let prior = previous, prior.evaluationID == part.evaluationID, prior.revision == manifest.revision,
+           prior.items.map(\.id) == visibleIDs {
+            for (v, lines) in prior.views where entry.views[v] == nil { entry.views[v] = lines }
+            for cut in prior.cuts where entry.cuts[PlaneKey(cut.plane)] == nil { entry.cuts[PlaneKey(cut.plane)] = cut }
+            if let auxInput = prior.auxiliaryInput, let aux = prior.auxiliary { entry.auxiliaries[auxInput] = aux }
         }
-        var cuts = [Cut]()
-        for plane in settings.sections.map(Plane.init) {
-            try Task.checkCancellation()
-            if let existing = cuts.first(where: { $0.plane == plane }) ?? reusable?.cuts.first(where: { $0.plane == plane }) {
-                cuts.append(existing)
-                continue
-            }
+
+        let requestedPlanes = settings.sections.map(Plane.init)
+        var uncachedPlanes: [(Plane, SIMD3<Double>)] = []
+        var seenMissing = Set<PlaneKey>()
+        for plane in requestedPlanes {
+            let key = PlaneKey(plane)
+            guard entry.cuts[key] == nil, seenMissing.insert(key).inserted else { continue }
             let normal = plane.view.towardViewer
             let index = plane.axis.index
             var point = origin + simd_abs(normal) * size * (plane.fraction - 0.5)
@@ -216,46 +248,73 @@ struct AssemblyDrawing: Sendable {
                 }
                 point[index] = station
             }
-            var items = [Item]()
-            for body in bodies {
-                try Task.checkCancellation()
-                let properties = body.scene.properties
-                let intersects = simd_dot(simd_abs(normal), properties.minimum - point) <= 0 &&
-                                 simd_dot(simd_abs(normal), properties.maximum - point) >= 0
-                let surface = intersects ? try await geometry.section(of: body.scene.solid, origin: point, normal: normal) : nil
-                items.append(Item(id: body.id, name: names.label(for: body.id),
-                                  center: (properties.minimum + properties.maximum) / 2 - origin,
-                                  size: properties.maximum - properties.minimum, cut: surface?.mesh))
-            }
-            cuts.append(Cut(plane: plane, position: point[plane.axis.index], items: items))
+            uncachedPlanes.append((plane, point))
         }
-        var views = reusable?.views ?? [:]
-        let missing = (View.orthographic + [.isometric]).filter { views[$0] == nil }
-        let projections = try await geometry.assemblyDrawingProjections(of: bodies.map { ($0.scene.solid, .zero) },
-                                                                        origin: origin, views: missing.map { ($0.right, $0.towardViewer) })
-        for (view, result) in zip(missing, projections) {
-            guard !result.lines.isEmpty else { throw ShopDrawingError.message("Could not project the \(view.title) view.") }
-            views[view] = result.lines
-        }
-        var auxiliary: Auxiliary?
-        var issue: String?
-        if let input = settings.auxiliary {
-            if let reusable, reusable.auxiliaryInput == input, let prior = reusable.auxiliary {
-                auxiliary = prior
-            } else {
-                do {
-                    auxiliary = try await Auxiliary.prepare(input, part: part, geometry: geometry)
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    try Task.checkCancellation()
-                    issue = "Auxiliary view needs attention. \(error.localizedDescription)"
+
+        let missingViews = (View.orthographic + [.isometric]).filter { entry.views[$0] == nil }
+        let solids = bodies.map { ($0.scene.solid, SIMD3<Double>.zero) }
+        let cachedAux = settings.auxiliary.flatMap { entry.auxiliaries[$0] }
+        let bodyInfos = bodies.map { (id: $0.id, name: names.label(for: $0.id), props: $0.scene.properties, solid: $0.scene.solid) }
+
+        async let viewsTask: [GeometryService.AssemblyDrawingProjection] = missingViews.isEmpty ? []
+            : try await geometry.assemblyDrawingProjections(of: solids, origin: origin, views: missingViews.map { ($0.right, $0.towardViewer) })
+
+        async let cutsTask: [PlaneKey: Cut] = withThrowingTaskGroup(of: (Int, Int, DisplayMesh?).self) { group in
+            for (pIdx, (plane, point)) in uncachedPlanes.enumerated() {
+                let normal = plane.view.towardViewer
+                for (bIdx, info) in bodyInfos.enumerated() {
+                    let intersects = simd_dot(simd_abs(normal), info.props.minimum - point) <= 0 &&
+                                     simd_dot(simd_abs(normal), info.props.maximum - point) >= 0
+                    if intersects {
+                        group.addTask {
+                            try Task.checkCancellation()
+                            let surface = try await geometry.section(of: info.solid, origin: point, normal: normal)
+                            return (pIdx, bIdx, surface?.mesh)
+                        }
+                    }
                 }
             }
+            var meshes = Array(repeating: Array<DisplayMesh?>(repeating: nil, count: bodyInfos.count), count: uncachedPlanes.count)
+            for try await (pIdx, bIdx, mesh) in group { meshes[pIdx][bIdx] = mesh }
+            var built: [PlaneKey: Cut] = [:]
+            for (pIdx, (plane, point)) in uncachedPlanes.enumerated() {
+                let items = bodyInfos.enumerated().map { bIdx, info in
+                    Item(id: info.id, name: info.name,
+                         center: (info.props.minimum + info.props.maximum) / 2 - origin,
+                         size: info.props.maximum - info.props.minimum, cut: meshes[pIdx][bIdx])
+                }
+                built[PlaneKey(plane)] = Cut(plane: plane, position: point[plane.axis.index], items: items)
+            }
+            return built
         }
+
+        async let auxTask: (Auxiliary?, String?) = {
+            guard let input = settings.auxiliary else { return (nil, nil) }
+            if let cachedAux { return (cachedAux, nil) }
+            do {
+                return (try await Auxiliary.prepare(input, part: part, geometry: geometry), nil)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+                return (nil, "Auxiliary view needs attention. \(error.localizedDescription)")
+            }
+        }()
+
+        let newCuts = try await cutsTask
+        for (k, v) in newCuts { entry.cuts[k] = v }
+        let projections = try await viewsTask
+        for (view, result) in zip(missingViews, projections) {
+            guard !result.lines.isEmpty else { throw ShopDrawingError.message("Could not project the \(view.title) view.") }
+            entry.views[view] = result.lines
+        }
+        let (auxiliary, issue) = try await auxTask
+        if let input = settings.auxiliary, let auxiliary { entry.auxiliaries[input] = auxiliary }
+        cache.set(cacheKey, value: entry)
+        let cuts = requestedPlanes.compactMap { entry.cuts[PlaneKey($0)] }
         return Self(evaluationID: part.evaluationID, origin: origin, size: size,
                     auxiliaryInput: settings.auxiliary, auxiliary: auxiliary, auxiliaryIssue: issue,
-                    revision: manifest.revision, unit: manifest.displayLengthUnit, cuts: cuts, views: views)
+                    revision: manifest.revision, unit: manifest.displayLengthUnit, cuts: cuts, views: entry.views)
     }
 
     func render(_ layout: Settings, title: String, preview: Bool = false) throws -> ShopDrawingPDF {
@@ -266,27 +325,20 @@ struct AssemblyDrawing: Sendable {
         guard layout.sections.map(Plane.init) == cuts.map(\.plane) else {
             throw ShopDrawingError.message("Regenerate the sections after moving a plane.")
         }
-        var page = CGRect(x: 0, y: 0, width: 420 * Paper.mm, height: 297 * Paper.mm)
         let drawingTitle = layout.title.isEmpty ? title : layout.title
-        let data = NSMutableData()
-        guard let consumer = CGDataConsumer(data: data),
-              let context = CGContext(consumer: consumer, mediaBox: &page, [kCGPDFContextTitle: drawingTitle] as CFDictionary) else {
-            throw ShopDrawingError.message("Unable to create the assembly PDF.")
-        }
-        let issues: [String]
-        do {
-            defer { context.closePDF() }
-            let paper = Paper(c: context, model: self, layout: layout, title: drawingTitle)
-            issues = try paper.draw()
+        let (data, issues) = try DrawingPDFPainter.makePDF(
+            size: DrawingPDFPainter.a3Size, title: drawingTitle, errorMessage: "Unable to create the assembly PDF."
+        ) { context, _ in
+            try Paper(c: context, model: self, layout: layout, title: drawingTitle).draw()
         }
         if !preview, let first = issues.first { throw ShopDrawingError.message(first) }
-        return ShopDrawingPDF(data: data as Data, issues: issues)
+        return ShopDrawingPDF(data: data, issues: issues)
     }
 }
 
 private extension AssemblyDrawing {
     struct Paper {
-        static let mm = 72.0 / 25.4
+        static let mm = DrawingPDFPainter.mm
         let c: CGContext
         let model: AssemblyDrawing
         let layout: Settings
@@ -295,43 +347,19 @@ private extension AssemblyDrawing {
         let blue = CGColor(red: 0.01, green: 0.34, blue: 0.48, alpha: 1)
         let light = CGColor(gray: 0.78, alpha: 1)
         let pale = CGColor(red: 0.93, green: 0.96, blue: 0.97, alpha: 1)
-        let white = CGColor(gray: 1, alpha: 1)
+        let white = DrawingPDFPainter.white
 
         func text(_ value: String, _ x: Double, _ y: Double, _ size: Double = 11, _ width: Double = 1050,
                   bold: Bool = false, color: CGColor? = nil, centered: Bool = false, dimensionSpan: Double? = nil) {
-            let font = CTFontCreateWithName((bold ? "HelveticaNeue-Bold" : "HelveticaNeue") as CFString, size, nil)
-            let attributes: [NSAttributedString.Key: Any] = [.init(kCTFontAttributeName as String): font,
-                                                             .init(kCTForegroundColorAttributeName as String): color ?? ink]
-            let line = CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: attributes))
-            let length = CTLineGetTypographicBounds(line, nil, nil, nil)
-            let scale = min(1, width / max(length, 1))
-            c.saveGState()
-            // At small drawing scales the label can be longer than the measured span.
-            // Move it past the far extension line in the dimension's local frame.
-            var start = centered ? x - length * scale / 2 : x
-            if let span = dimensionSpan, length * scale + 6 > span {
-                start = x + span / 2 + 5
-            }
-            c.translateBy(x: start, y: y)
-            c.scaleBy(x: scale, y: scale)
-            c.textMatrix = .identity
-            c.textPosition = .zero
-            CTLineDraw(line, c)
-            c.restoreGState()
+            DrawingPDFPainter.drawText(value, x: x, y: y, in: c, size: size, bold: bold, color: color ?? ink,
+                                       maxWidth: width, centered: centered, uniformScale: true, dimensionSpan: dimensionSpan)
         }
 
         func line(_ x: Double, _ y: Double, _ u: Double, _ v: Double, _ color: CGColor, _ weight: Double = 0.7) {
-            c.setStrokeColor(color)
-            c.setLineWidth(weight)
-            c.move(to: CGPoint(x: x, y: y))
-            c.addLine(to: CGPoint(x: u, y: v))
-            c.strokePath()
+            DrawingPDFPainter.strokeLines([CGPoint(x: x, y: y), CGPoint(x: u, y: v)], in: c, color: color, width: weight)
         }
 
-        func box(_ rect: CGRect, _ color: CGColor) {
-            c.setFillColor(color)
-            c.fill(rect)
-        }
+        func box(_ rect: CGRect, _ color: CGColor) { DrawingPDFPainter.fill(rect, in: c, color: color) }
 
         func number(_ mm: Double) -> String {
             let value = mm / model.unit.multiplier
@@ -368,12 +396,11 @@ private extension AssemblyDrawing {
             let total = 1 + sections.count + sections.compactMap(\.detailBodyID).count + partsPages + logPages + (layout.auxiliary == nil ? 0 : 1)
             var index = 0
             func sheet(_ name: String, _ subtitle: String, _ scale: String, draw: () throws -> Void) throws {
-                try Task.checkCancellation()
-                index += 1
-                c.beginPDFPage(nil)
-                defer { c.endPDFPage() }
-                frame(name, subtitle, scale, index, total)
-                try draw()
+                try DrawingPDFPainter.page(c) {
+                    index += 1
+                    frame(name, subtitle, scale, index, total)
+                    try draw()
+                }
             }
             let scale = fit(SIMD2(max(model.size.x, model.size.y), max(model.size.y, model.size.z)), 416, 240)
             try sheet("General arrangement", "THIRD ANGLE    /    \(model.items.count) VISIBLE COMPONENTS", ratio(scale)) {
@@ -529,24 +556,14 @@ private extension AssemblyDrawing {
                 c.restoreGState()
             }
             func position(_ lines: [[SIMD2<Double>]], label: String, top: Double, oblique: Bool) throws {
-                var low = SIMD2<Double>(repeating: .infinity), high = -low
-                for path in lines {
-                    for p in path {
-                        low = simd_min(low, p)
-                        high = simd_max(high, p)
-                    }
-                }
-                let fitted = fit(high - low, 440, 182)
+                let box = DrawingPDFPainter.spanBounds(lines)
+                let fitted = fit(SIMD2(box.width, box.height), 440, 182)
                 let s = oblique ? fitted : min(Self.mm, fitted)
-                let center = SIMD2(294.0, top - 124) - (low + high) * (s / 2)
+                let center = SIMD2(294.0, top - 124) - SIMD2(box.midX, box.midY) * s
                 text("\(label)    /    \(ratio(s))", 52, top, 11, 436, bold: true, color: blue)
-                c.setStrokeColor(ink)
-                c.setLineWidth(0.85)
-                for (i, path) in lines.enumerated() {
-                    if i % 512 == 0 { try Task.checkCancellation(); c.strokePath() }
-                    c.addLines(between: path.map { CGPoint(x: center.x + s * $0.x, y: center.y + s * $0.y) })
+                try DrawingPDFPainter.strokeOutlines(lines, in: c, color: ink, width: 0.85) {
+                    CGPoint(x: center.x + s * $0.x, y: center.y + s * $0.y)
                 }
-                c.strokePath()
                 trace(x: center.x, y: center.y, factor: s, color: blue, weight: 2.1, oblique: oblique)
             }
             c.setLineCap(.round)
@@ -585,28 +602,15 @@ private extension AssemblyDrawing {
                 var s = scale
                 var center = SIMD2<Double>.zero
                 if view == .isometric {
-                    var low = SIMD2<Double>(repeating: .infinity), high = -low
-                    for path in model.views[view] ?? [] {
-                        for p in path {
-                            low = simd_min(low, p)
-                            high = simd_max(high, p)
-                        }
-                    }
-                    let span = high - low
-                    center = (high + low) / 2
-                    s = min(450 / span.x, 269 / span.y)
+                    let b = DrawingPDFPainter.spanBounds(model.views[view] ?? [])
+                    center = SIMD2(b.midX, b.midY)
+                    s = min(450 / b.width, 269 / b.height)
                 }
                 let w = bounds.x * s / 2, h = bounds.y * s / 2
                 text(view.title.uppercased(), left ? 46 : 615, upper ? 740 : 410, 11, bold: true, color: blue)
-                c.setLineJoin(.round)
-                c.setLineCap(.round)
-                c.setLineWidth(0.95)
-                c.setStrokeColor(ink)
-                for (index, path) in (model.views[view] ?? []).enumerated() {
-                    if index % 512 == 0 { try Task.checkCancellation(); c.strokePath() }
-                    c.addLines(between: path.map { CGPoint(x: x + s * ($0.x - center.x), y: y + s * ($0.y - center.y)) })
+                try DrawingPDFPainter.strokeOutlines(model.views[view] ?? [], in: c, color: ink, width: 0.95) {
+                    CGPoint(x: x + s * ($0.x - center.x), y: y + s * ($0.y - center.y))
                 }
-                c.strokePath()
                 if view == .front {
                     dimension(.width, length: bounds.x, scale: s, x: x, y: y - h)
                     dimension(.height, length: bounds.y, scale: s, x: x + w, y: y, vertical: true)

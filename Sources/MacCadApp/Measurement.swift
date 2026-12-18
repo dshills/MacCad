@@ -38,11 +38,8 @@ enum MeasurementMode: String, CaseIterable {
 
     var pickKind: SceneDocument.Pick.Kind? {
         switch self {
-        case .automatic, .diameter, .angle: nil
-        case .length, .pitchCircle: .edge
-        case .area, .wallThickness: .face
-        case .volume, .massProperties, .clearance: .body
-        case .distance: .vertex
+        case .automatic, .diameter, .angle: nil; case .length, .pitchCircle: .edge
+        case .area, .wallThickness: .face; case .volume, .massProperties, .clearance: .body; case .distance: .vertex
         }
     }
 
@@ -70,55 +67,38 @@ enum DistanceMeasurementSource: String, CaseIterable {
 
     var pickKind: SceneDocument.Pick.Kind? {
         switch self {
-        case .vertices, .vertexEdge, .vertexFace: .vertex
-        case .edges, .edgeFace, .circleCenters: .edge
-        case .faces: .face
-        case .sketchPoints: nil
+        case .vertices, .vertexEdge, .vertexFace: .vertex; case .edges, .edgeFace, .circleCenters: .edge
+        case .faces: .face; case .sketchPoints: nil
         }
     }
 
     var resultTitle: String? {
         switch self {
-        case .vertices: nil
-        case .edges: "Minimum Edge Distance"
-        case .faces: "Minimum Face Distance"
-        case .vertexEdge: "Minimum Vertex-to-Edge Distance"
-        case .vertexFace: "Minimum Vertex-to-Face Distance"
-        case .edgeFace: "Minimum Edge-to-Face Distance"
-        case .circleCenters: "Center-to-Center Distance"
+        case .vertices: nil; case .edges: "Minimum Edge Distance"; case .faces: "Minimum Face Distance"
+        case .vertexEdge: "Minimum Vertex-to-Edge Distance"; case .vertexFace: "Minimum Vertex-to-Face Distance"
+        case .edgeFace: "Minimum Edge-to-Face Distance"; case .circleCenters: "Center-to-Center Distance"
         case .sketchPoints: "Sketch Point Distance"
         }
     }
 
     var requiredSelection: String {
         switch self {
-        case .vertices: "Select two vertices."
-        case .edges: "Select two different edges."
-        case .faces: "Select two different faces."
-        case .vertexEdge: "Select one vertex and one edge."
-        case .vertexFace: "Select one vertex and one face."
-        case .edgeFace: "Select one edge and one face."
-        case .circleCenters: "Select two different circular edges."
-        case .sketchPoints: "Select two different sketch points."
+        case .vertices: "Select two vertices."; case .edges: "Select two different edges."
+        case .faces: "Select two different faces."; case .vertexEdge: "Select one vertex and one edge."
+        case .vertexFace: "Select one vertex and one face."; case .edgeFace: "Select one edge and one face."
+        case .circleCenters: "Select two different circular edges."; case .sketchPoints: "Select two different sketch points."
         }
     }
 
     var partner: SceneDocument.Pick.Kind? {
-        switch self {
-        case .vertexEdge: .edge
-        case .vertexFace, .edgeFace: .face
-        default: nil
-        }
+        switch self { case .vertexEdge: .edge; case .vertexFace, .edgeFace: .face; default: nil }
     }
 
-    func supports(_ kind: SceneDocument.Pick.Kind) -> Bool {
-        kind == pickKind || kind == partner
-    }
+    func supports(_ kind: SceneDocument.Pick.Kind) -> Bool { kind == pickKind || kind == partner }
 
     func hint(after first: SceneDocument.Pick.Kind?) -> String {
         if let partner {
-            let subject = self == .edgeFace ? "an edge" : "a vertex"
-            let target = partner == .edge ? "an edge" : "a face"
+            let subject = self == .edgeFace ? "an edge" : "a vertex", target = partner == .edge ? "an edge" : "a face"
             if first == pickKind { return "Shift-click \(target) to measure the gap." }
             if first == partner { return "Shift-click \(subject) to measure the gap." }
             return "Select \(subject), then Shift-click \(target)."
@@ -133,8 +113,7 @@ enum DistanceMeasurementSource: String, CaseIterable {
         }
         if first != nil { return "Shift-click another \(element)." }
         if self == .circleCenters { return "Select a hole rim or circular arc, then Shift-click another." }
-        let article = self == .edges ? "an" : "a"
-        return "Select \(article) \(element), then Shift-click another."
+        return "Select \(self == .edges ? "an" : "a") \(element), then Shift-click another."
     }
 }
 
@@ -512,34 +491,33 @@ private func strokeCrosshair(in context: GraphicsContext, at point: CGPoint, hal
 
 private func drawMarker(in context: GraphicsContext, at point: CGPoint, radius: CGFloat, fill: Color, stroke: Color) {
     let dot = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius))
-    context.fill(dot, with: .color(fill))
-    context.stroke(dot, with: .color(stroke), lineWidth: 1.5)
+    context.fill(dot, with: .color(fill)); context.stroke(dot, with: .color(stroke), lineWidth: 1.5)
+}
+
+private func strokeDashedGuide(_ path: Path, in context: GraphicsContext, accent: Color, paper: Color) {
+    context.stroke(path, with: .color(paper), lineWidth: 3)
+    context.stroke(path, with: .color(accent), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+}
+
+private func drawLabelBadge(_ text: GraphicsContext.ResolvedText, in context: GraphicsContext, box: CGRect, fill: Color) {
+    context.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(fill))
+    context.draw(text, at: CGPoint(x: box.midX, y: box.midY))
 }
 
 struct MeasurementSpanOverlay: View {
-    let span: MeasurementReading.Span
-    let annotation: String
-    let camera: Camera
-    let split: Double?
-    let section: ViewportSection?
-    let style: WorkspaceStyle
-    var marksCenters = false
-    var tint: Color? = nil
+    let span: MeasurementReading.Span, annotation: String, camera: Camera
+    let split: Double?, section: ViewportSection?, style: WorkspaceStyle
+    var marksCenters = false, tint: Color? = nil
 
     var body: some View {
-        ViewportGuideCanvas(camera: camera, split: split, section: section) { context, size, matrix, pane, section in
-            draw(context, size: size, matrix: matrix, in: pane, section: section)
-        }
+        ViewportGuideCanvas(camera: camera, split: split, section: section) { draw($0, size: $1, matrix: $2, in: $3, section: $4) }
     }
 
     private func draw(_ canvas: GraphicsContext, size: CGSize, matrix: simd_float4x4, in pane: CGRect, section: ViewportSection?) {
         guard let projection = span.projected(camera: camera, matrix: matrix, size: size, section: section) else { return }
         let first = projection.start, second = projection.end, accent = tint ?? style.count
-        var context = canvas
-        context.clip(to: Path(pane))
-        let line = Path { $0.move(to: first); $0.addLine(to: second) }
-        context.stroke(line, with: .color(style.paper.opacity(0.9)), lineWidth: 3)
-        context.stroke(line, with: .color(accent), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+        var context = canvas; context.clip(to: Path(pane))
+        strokeDashedGuide(Path { $0.move(to: first); $0.addLine(to: second) }, in: context, accent: accent, paper: style.paper.opacity(0.9))
         for point in projection.visibleVertices {
             drawMarker(in: context, at: point, radius: 4, fill: style.paper, stroke: accent)
             if marksCenters { strokeCrosshair(in: context, at: point, halfSize: 6, color: accent) }
@@ -548,23 +526,17 @@ struct MeasurementSpanOverlay: View {
         guard !projection.isSectionClipped, pane.contains(center),
               CGRect(origin: .zero, size: size).insetBy(dx: 48, dy: 32).contains(center) else { return }
         let text = context.resolve(Text(annotation).font(.system(.caption, design: .monospaced).weight(.semibold)).foregroundStyle(accent))
-        let labelSize = text.measure(in: size)
-        let labelWidth = labelSize.width + 10, margin: CGFloat = 4
+        let labelSize = text.measure(in: size), labelWidth = labelSize.width + 10, margin: CGFloat = 4
         guard pane.width >= labelWidth + 2 * margin else { return }
         let labelX = min(pane.maxX - labelWidth - margin, max(pane.minX + margin, center.x - labelWidth / 2))
-        let label = CGRect(x: labelX, y: center.y - labelSize.height - 17, width: labelWidth, height: labelSize.height + 6)
-        context.fill(Path(roundedRect: label, cornerRadius: 4), with: .color(style.paper.opacity(0.96)))
-        context.draw(text, at: CGPoint(x: label.midX, y: label.midY))
+        let box = CGRect(x: labelX, y: center.y - labelSize.height - 17, width: labelWidth, height: labelSize.height + 6)
+        drawLabelBadge(text, in: context, box: box, fill: style.paper.opacity(0.96))
     }
 }
 
 struct PitchCircleOverlay: View {
-    let measurement: PitchCircleMeasurement
-    let unit: LengthUnit
-    let camera: Camera
-    let split: Double?
-    let section: ViewportSection?
-    let style: WorkspaceStyle
+    let measurement: PitchCircleMeasurement, unit: LengthUnit, camera: Camera
+    let split: Double?, section: ViewportSection?, style: WorkspaceStyle
 
     var body: some View {
         let offset = measurement.centers[0] - measurement.center
@@ -574,41 +546,22 @@ struct PitchCircleOverlay: View {
             let angle = 2 * Double.pi * Double(index) / 96
             return measurement.center + measurement.radius * (cos(angle) * radial + sin(angle) * tangent)
         }
-        return ViewportGuideCanvas(camera: camera, split: split, section: section) { context, size, matrix, pane, section in
-            draw(rim, in: context, size: size, matrix: matrix, pane: pane, section: section)
+        return ViewportGuideCanvas(camera: camera, split: split, section: section) {
+            draw(rim, in: $0, size: $1, matrix: $2, pane: $3, section: $4)
         }
     }
 
     private func draw(_ rim: [SIMD3<Double>], in canvas: GraphicsContext, size: CGSize, matrix: simd_float4x4,
                       pane: CGRect, section: ViewportSection?) {
-        let transform = ViewportClip.preciseTransform(matrix)
-        func projectSegment(from first: SIMD3<Double>, to second: SIMD3<Double>) -> (CGPoint, CGPoint)? {
-            var a = first, b = second
-            if let section {
-                let r1 = section.retains(first, relativeTo: .zero), r2 = section.retains(second, relativeTo: .zero)
-                guard r1 || r2 else { return nil }
-                if r1 != r2 {
-                    guard let crossing = section.intersection(from: first, to: second) else { return nil }
-                    if r1 { b = crossing } else { a = crossing }
-                }
-            }
-            guard let (start, end) = ViewportClip.segment(transform * SIMD4(a - camera.center, 1),
-                                                         transform * SIMD4(b - camera.center, 1),
-                                                         against: ViewportClip.frustum),
-                  start.w > 0, end.w > 0 else { return nil }
-            return (screenPoint(start, size: size), screenPoint(end, size: size))
-        }
-        var context = canvas
-        context.clip(to: Path(pane))
+        var context = canvas; context.clip(to: Path(pane))
         var ring = Path(), tail: CGPoint?
         for index in rim.indices {
-            guard let (first, last) = projectSegment(from: rim[index], to: rim[(index + 1) % rim.count]) else { tail = nil; continue }
-            if tail != first { ring.move(to: first) }
-            ring.addLine(to: last); tail = last
+            let span = MeasurementReading.Span(first: rim[index], second: rim[(index + 1) % rim.count])
+            guard let proj = span.projected(camera: camera, matrix: matrix, size: size, section: section) else { tail = nil; continue }
+            if tail != proj.start { ring.move(to: proj.start) }
+            ring.addLine(to: proj.end); tail = proj.end
         }
-        context.stroke(ring, with: .color(style.paper), lineWidth: 3)
-        context.stroke(ring, with: .color(style.count), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
-
+        strokeDashedGuide(ring, in: context, accent: style.count, paper: style.paper)
         func marker(at world: SIMD3<Double>, radius: CGFloat) -> CGPoint? {
             guard section?.retains(world, relativeTo: .zero) != false,
                   let point = camera.screenPoint(world, matrix: matrix, size: size), pane.contains(point) else { return nil }
@@ -619,21 +572,17 @@ struct PitchCircleOverlay: View {
         guard let center = marker(at: measurement.center, radius: 6) else { return }
         strokeCrosshair(in: context, at: center, halfSize: 9, color: style.count)
         let label = context.resolve(Text("PCD \(unit.formatLength(measurement.diameter, grouped: false))").font(.caption.monospaced().bold()).foregroundStyle(style.count))
-        let labelSize = label.measure(in: size)
-        let width = labelSize.width + 12, height = labelSize.height + 6
+        let labelSize = label.measure(in: size), width = labelSize.width + 12, height = labelSize.height + 6
         let box = CGRect(x: center.x + 14 + width < pane.maxX ? center.x + 14 : center.x - 14 - width,
                          y: center.y - height / 2, width: width, height: height)
         guard pane.contains(box) else { return }
-        context.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(style.paper))
-        context.draw(label, at: CGPoint(x: box.midX, y: box.midY))
+        drawLabelBadge(label, in: context, box: box, fill: style.paper)
     }
 }
 
 /// Projects guides through the same shaded and Blueprint lenses as the viewport.
 struct ViewportGuideCanvas: View {
-    let camera: Camera
-    let split: Double?
-    let section: ViewportSection?
+    let camera: Camera, split: Double?, section: ViewportSection?
     let draw: (GraphicsContext, CGSize, simd_float4x4, CGRect, ViewportSection?) -> Void
     @Environment(\.displayScale) private var displayScale
 
@@ -641,16 +590,13 @@ struct ViewportGuideCanvas: View {
         Canvas { context, size in
             let pixelWidth = Int((size.width * displayScale).rounded()), pixelHeight = Int((size.height * displayScale).rounded())
             guard pixelWidth > 0, pixelHeight > 0 else { return }
-            let aspect = Float(pixelWidth) / Float(pixelHeight)
+            let aspect = Float(pixelWidth) / Float(pixelHeight), viewport = CGRect(origin: .zero, size: size)
             let matrix = camera.matrix(aspect: aspect, relativeTo: camera.center)
-            let viewport = CGRect(origin: .zero, size: size)
             if let divider = ViewportDivider(split, drawableWidth: pixelWidth) {
                 let (shaded, blueprint) = viewport.divided(atDistance: divider.fraction * size.width, from: .minXEdge)
                 draw(context, size, matrix, shaded, nil)
                 draw(context, size, camera.matrix(aspect: aspect, projection: .orthographic, relativeTo: camera.center), blueprint, section)
-            } else {
-                draw(context, size, matrix, viewport, section)
-            }
+            } else { draw(context, size, matrix, viewport, section) }
         }
         .clipped().allowsHitTesting(false).accessibilityHidden(true)
     }
@@ -665,9 +611,7 @@ extension SceneDocument {
             case .edges: try await geometry.lineDirection(ofEdge: pick.key, on: solid, meshOrdinal: pick.meshOrdinal)
             }
         }
-        let a = try await direction(first, on: from)
-        let b = try await direction(second, on: to)
-        return source.angle(between: a, and: b)
+        return source.angle(between: try await direction(first, on: from), and: try await direction(second, on: to))
     }
 
     static func measuredDistance(_ source: DistanceMeasurementSource, first: Pick, from: Solid, second: Pick, to: Solid,
@@ -675,40 +619,33 @@ extension SceneDocument {
         let a: SIMD3<Double>, b: SIMD3<Double>
         switch source {
         case .sketchPoints: throw SketchError.invalid(source.requiredSelection)
-        case .faces:
-            let result = try await geometry.faceDistance(from, key: first.key, meshOrdinal: first.meshOrdinal,
-                                                         to: to, targetKey: second.key, targetMeshOrdinal: second.meshOrdinal,
-                                                         distinctOccurrences: first.version.bodyId != second.version.bodyId)
-            return MeasurementReading(mode: .distance, magnitude: result.distance,
-                                      span: .init(first: result.firstPoint, second: result.secondPoint))
-        case .edges:
-            let result = try await geometry.edgeDistance(from, key: first.key, meshOrdinal: first.meshOrdinal,
-                                                         to: to, targetKey: second.key, targetMeshOrdinal: second.meshOrdinal,
-                                                         distinctOccurrences: first.version.bodyId != second.version.bodyId)
+        case .faces, .edges:
+            let distinct = first.version.bodyId != second.version.bodyId
+            let result = source == .faces
+                ? try await geometry.faceDistance(from, key: first.key, meshOrdinal: first.meshOrdinal, to: to,
+                                                  targetKey: second.key, targetMeshOrdinal: second.meshOrdinal, distinctOccurrences: distinct)
+                : try await geometry.edgeDistance(from, key: first.key, meshOrdinal: first.meshOrdinal, to: to,
+                                                  targetKey: second.key, targetMeshOrdinal: second.meshOrdinal, distinctOccurrences: distinct)
             return MeasurementReading(mode: .distance, magnitude: result.distance,
                                       span: .init(first: result.firstPoint, second: result.secondPoint))
         case .vertexEdge, .vertexFace, .edgeFace:
             let partnerIsFirst = first.kind == source.partner
             let (subject, partner) = partnerIsFirst ? (second, first) : (first, second)
             let (subjectSolid, partnerSolid) = partnerIsFirst ? (to, from) : (from, to)
-            let (distance, subjectPoint, partnerPoint): (Double, SIMD3<Double>, SIMD3<Double>)
-            switch source {
+            let (distance, subjectPoint, partnerPoint) = switch source {
             case .edgeFace:
-                (distance, subjectPoint, partnerPoint) = try await geometry.edgeFaceDistance(
-                    subjectSolid, edgeKey: subject.key, edgeMeshOrdinal: subject.meshOrdinal,
-                    to: partnerSolid, faceKey: partner.key, faceMeshOrdinal: partner.meshOrdinal)
+                try await geometry.edgeFaceDistance(subjectSolid, edgeKey: subject.key, edgeMeshOrdinal: subject.meshOrdinal,
+                                                    to: partnerSolid, faceKey: partner.key, faceMeshOrdinal: partner.meshOrdinal)
             case .vertexFace:
-                (distance, subjectPoint, partnerPoint) = try await geometry.vertexFaceDistance(
-                    subjectSolid, vertexKey: subject.key, vertexMeshOrdinal: subject.meshOrdinal,
-                    to: partnerSolid, faceKey: partner.key, faceMeshOrdinal: partner.meshOrdinal)
+                try await geometry.vertexFaceDistance(subjectSolid, vertexKey: subject.key, vertexMeshOrdinal: subject.meshOrdinal,
+                                                      to: partnerSolid, faceKey: partner.key, faceMeshOrdinal: partner.meshOrdinal)
             default:
-                (distance, subjectPoint, partnerPoint) = try await geometry.vertexEdgeDistance(
-                    subjectSolid, vertexKey: subject.key, vertexMeshOrdinal: subject.meshOrdinal,
-                    to: partnerSolid, edgeKey: partner.key, edgeMeshOrdinal: partner.meshOrdinal)
+                try await geometry.vertexEdgeDistance(subjectSolid, vertexKey: subject.key, vertexMeshOrdinal: subject.meshOrdinal,
+                                                      to: partnerSolid, edgeKey: partner.key, edgeMeshOrdinal: partner.meshOrdinal)
             }
-            let span = partnerIsFirst ? MeasurementReading.Span(first: partnerPoint, second: subjectPoint)
-                : MeasurementReading.Span(first: subjectPoint, second: partnerPoint)
-            return MeasurementReading(mode: .distance, magnitude: distance, span: span)
+            return MeasurementReading(mode: .distance, magnitude: distance,
+                                      span: partnerIsFirst ? .init(first: partnerPoint, second: subjectPoint)
+                                          : .init(first: subjectPoint, second: partnerPoint))
         case .vertices:
             (_, a) = try await geometry.measure(from, key: first.key, kind: .vertex, meshOrdinal: first.meshOrdinal)
             (_, b) = try await geometry.measure(to, key: second.key, kind: .vertex, meshOrdinal: second.meshOrdinal)

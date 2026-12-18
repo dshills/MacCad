@@ -4,18 +4,12 @@ import MacCadSketch
 /// Read the current model on every visit, including after undo, redo and manual
 /// edits. A suggestion only changes the lesson when the user chooses Follow.
 struct LearningGuidance {
-    var complete = false
-    var hint: String?
-    var suggestedStep: Int?
-    var articleID: String?
-    var exploring = false
+    var complete = false; var hint: String?; var suggestedStep: Int?; var articleID: String?; var exploring = false
 
     @MainActor static func evaluate(_ tour: LearningTour, step index: Int, in d: SceneDocument) -> Self {
         let steps = tour.steps
         guard steps.indices.contains(index) else { return Self() }
-        let action = steps[index].action
-        let topic = LearningHelp.context(d)
-        let manifest = d.part.package.manifest
+        let action = steps[index].action, topic = LearningHelp.context(d), manifest = d.part.package.manifest
         let parameter: (name: String, target: Double, label: String) = switch tour {
         case .denebola: ("arms", 8, "spokes")
         case .leonardo: ("wing_span", 1440, "mm wingspan")
@@ -23,32 +17,29 @@ struct LearningGuidance {
         }
         func matches(_ action: LearningTourStep.Action) -> Bool {
             switch action {
-            case .plate(let step): return step.isComplete(in: d)
-            case .view(let name):
-                guard let view = manifest.savedCameraViews.first(where: { $0.name == name }) else { return false }
-                return d.camera == Camera(savedPose: view.pose)
-            case .feature(let name): return manifest.features.contains { $0.id == d.selectedFeature && $0.name == name }
-            case .body(let name): return manifest.bodies.contains { $0.id == d.selectedBody && $0.name == name }
-            case .parameters: return d.parameterValues[parameter.name]?.value == parameter.target
-            case .runLinkage: return d.linkageState?.playing == true
-            case .pauseLinkage: return d.linkageState?.playing == false
-            case .closeLinkage: return d.linkageState == nil && d.linkageTask == nil
-            case .editLinkage: return d.linkageOpen
-            case .editBlade: return d.surfaceEditor != nil
-            case .cycle: return d.suspensionOpen && d.suspensionControls.playing
+            case .plate(let step): step.isComplete(in: d)
+            case .view(let name): manifest.savedCameraViews.first { $0.name == name }.map { d.camera == Camera(savedPose: $0.pose) } ?? false
+            case .feature(let name): manifest.features.contains { $0.id == d.selectedFeature && $0.name == name }
+            case .body(let name): manifest.bodies.contains { $0.id == d.selectedBody && $0.name == name }
+            case .parameters: d.parameterValues[parameter.name]?.value == parameter.target
+            case .runLinkage: d.linkageState?.playing == true
+            case .pauseLinkage: d.linkageState?.playing == false
+            case .closeLinkage: d.linkageState == nil && d.linkageTask == nil
+            case .editLinkage: d.linkageOpen
+            case .editBlade: d.surfaceEditor != nil
+            case .cycle: d.suspensionOpen && d.suspensionControls.playing
             case .bump:
-                let c = d.suspensionControls
-                return d.suspensionOpen && !c.playing && abs(c.positive - 25) < 0.01
-                    && abs(c.negative - 25) < 0.01 && abs(c.rack) < 0.01
-            case .play: return d.playbackDrive != nil && d.motorPlaying
-            case .pose(let fraction): return d.playbackDrive != nil && !d.motorPlaying && abs(d.motorFraction - fraction) < 0.01
-            case .motor: return d.motorEditorID != nil || d.simulationDrive != nil
-            case .section: return d.viewportSection != nil
-            case .studio: return d.showsStudio && d.studioSettings.lightRig == .gallery && d.studioSettings.environment == .off
-            case .metallic: return d.showsStudio && d.studioSettings.finish == .metallic
-            case .cinema: return d.showsStudio && d.studioSettings.environment == .atelier
-            case .render: return d.isExporting
-            case .drawing, .study: return false // External review steps are user-confirmed.
+                d.suspensionOpen && !d.suspensionControls.playing && abs(d.suspensionControls.positive - 25) < 0.01
+                    && abs(d.suspensionControls.negative - 25) < 0.01 && abs(d.suspensionControls.rack) < 0.01
+            case .play: d.playbackDrive != nil && d.motorPlaying
+            case .pose(let f): d.playbackDrive != nil && !d.motorPlaying && abs(d.motorFraction - f) < 0.01
+            case .motor: d.motorEditorID != nil || d.simulationDrive != nil
+            case .section: d.viewportSection != nil
+            case .studio: d.showsStudio && d.studioSettings.lightRig == .gallery && d.studioSettings.environment == .off
+            case .metallic: d.showsStudio && d.studioSettings.finish == .metallic
+            case .cinema: d.showsStudio && d.studioSettings.environment == .atelier
+            case .render: d.isExporting
+            case .drawing, .study: false // External review steps are user-confirmed.
             }
         }
         let done = matches(action)

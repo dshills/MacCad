@@ -18,10 +18,7 @@ final class DependencyInspectorBrowser: ObservableObject {
 
     init(root: DependencyNode.ID, part: PartEvaluation) {
         let manifest = part.package.manifest
-        self.root = root
-        documentID = manifest.documentId
-        revision = manifest.revision
-        graph = DependencyGraph(part)
+        self.root = root; documentID = manifest.documentId; revision = manifest.revision; graph = DependencyGraph(part)
         refreshTrace()
     }
 
@@ -33,46 +30,25 @@ final class DependencyInspectorBrowser: ObservableObject {
     func update(from part: PartEvaluation) {
         let manifest = part.package.manifest
         guard manifest.documentId != documentID || manifest.revision != revision else { return }
-        if manifest.documentId != documentID {
-            previous.removeAll()
-            next.removeAll()
-        }
-        documentID = manifest.documentId
-        revision = manifest.revision
-        graph = DependencyGraph(part)
+        if manifest.documentId != documentID { previous.removeAll(); next.removeAll() }
+        documentID = manifest.documentId; revision = manifest.revision; graph = DependencyGraph(part)
         refreshTrace()
     }
 
     func select(_ id: DependencyNode.ID, allowingMissing: Bool = false) {
         guard id != root, let node = graph.node(id), allowingMissing || node.status != .missing else { return }
-        previous.append(root)
-        next.removeAll()
-        changeRoot(to: id)
+        previous.append(root); next.removeAll(); changeRoot(to: id)
     }
 
-    func goBack() {
-        guard let id = previous.popLast() else { return }
-        next.append(root)
-        changeRoot(to: id)
-    }
-
-    func goForward() {
-        guard let id = next.popLast() else { return }
-        previous.append(root)
-        changeRoot(to: id)
-    }
+    func goBack() { guard let id = previous.popLast() else { return }; next.append(root); changeRoot(to: id) }
+    func goForward() { guard let id = next.popLast() else { return }; previous.append(root); changeRoot(to: id) }
 
     func setDirection(_ direction: DependencyTrace.Direction) {
         guard self.direction != direction else { return }
-        self.direction = direction
-        page = 0
-        refreshTrace()
+        self.direction = direction; page = 0; refreshTrace()
     }
 
-    func setPage(_ index: Int) {
-        guard let trace, (0..<trace.pageCount).contains(index) else { return }
-        page = index
-    }
+    func setPage(_ index: Int) { if let trace, (0..<trace.pageCount).contains(index) { page = index } }
 
     func path(to entry: DependencyTrace.Entry) -> String? {
         guard entry.distance > 1 else { return nil }
@@ -90,21 +66,13 @@ final class DependencyInspectorBrowser: ObservableObject {
         return ordered.joined(separator: " → ")
     }
 
-    private func changeRoot(to id: DependencyNode.ID) {
-        root = id
-        page = 0
-        refreshTrace()
-    }
+    private func changeRoot(to id: DependencyNode.ID) { root = id; page = 0; refreshTrace() }
 
     private func refreshTrace() {
-        guard graph.node(root) != nil else {
-            trace = nil; predecessor = [:]; page = 0
-            return
-        }
+        guard graph.node(root) != nil else { trace = nil; predecessor = [:]; page = 0; return }
         let updated = graph.trace(from: root, in: direction)
         predecessor = Dictionary(uniqueKeysWithValues: updated.entries.map { ($0.node.id, $0.via) })
-        trace = updated
-        page = min(page, max(0, updated.pageCount - 1))
+        trace = updated; page = min(page, max(0, updated.pageCount - 1))
     }
 }
 
@@ -138,16 +106,10 @@ struct DependencyInspector: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(17)
-        .background(style.window)
-        .tint(style.controlTint)
+        .padding(17).drawingWindowBackground(style)
     }
 
-    private struct ScrollPosition: Hashable {
-        let root: DependencyNode.ID
-        let direction: DependencyTrace.Direction
-        let page: Int
-    }
+    private struct ScrollPosition: Hashable { let root: DependencyNode.ID; let direction: DependencyTrace.Direction; let page: Int }
 
     private var header: some View {
         HStack(alignment: .top, spacing: 11) {
@@ -244,17 +206,13 @@ struct DependencyInspector: View {
 
     private func status(_ value: DependencyNode.Status) -> String? {
         switch value {
-        case .available: nil
-        case .suppressed: "Suppressed"
-        case .missing: "Missing"
-        case .malformedExpression: "Invalid expression"
-        case .consumed: "Consumed"
+        case .available: nil; case .suppressed: "Suppressed"; case .missing: "Missing"
+        case .malformedExpression: "Invalid expression"; case .consumed: "Consumed"
         }
     }
 
     private func evaluationStatus(_ node: DependencyNode) -> String? {
-        guard case .feature(let id) = node.id,
-              let state = document.part.states[id], state != .valid, state != .suppressed else { return nil }
+        guard case .feature(let id) = node.id, let state = document.part.states[id], state != .valid, state != .suppressed else { return nil }
         return state.title
     }
 
@@ -267,13 +225,9 @@ struct DependencyInspector: View {
 
     private func icon(for kind: DependencyNode.Kind) -> String {
         switch kind {
-        case .parameter: "function"
-        case .sketch, .sketchEntity: "pencil.and.outline"
-        case .feature: "square.stack.3d.up"
-        case .body: "cube"
-        case .drawing: "doc.richtext"
-        case .joint, .screwDrive: "link"
-        case .configuration: "slider.horizontal.3"
+        case .parameter: "function"; case .sketch, .sketchEntity: "pencil.and.outline"
+        case .feature: "square.stack.3d.up"; case .body: "cube"; case .drawing: "doc.richtext"
+        case .joint, .screwDrive: "link"; case .configuration: "slider.horizontal.3"
         }
     }
 }

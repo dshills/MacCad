@@ -7,9 +7,7 @@ extension MotorDrive {
     public struct Load: Codable, Sendable, Equatable {
         public var torqueNm, resistanceNm, inertiaKgM2: Double
         public init(torqueNm: Double = 1, resistanceNm: Double = 0.1, inertiaKgM2: Double = 0.015) {
-            self.torqueNm = torqueNm
-            self.resistanceNm = resistanceNm
-            self.inertiaKgM2 = inertiaKgM2
+            self.torqueNm = torqueNm; self.resistanceNm = resistanceNm; self.inertiaKgM2 = inertiaKgM2
         }
         func validate() throws {
             guard (0...1e6).contains(torqueNm), (0...1e6).contains(resistanceNm),
@@ -101,24 +99,15 @@ extension MotorDrive {
     }
 
     public struct Finding: Codable, Sendable, Equatable {
-        public let name: String
-        public let actual, limit, fraction: Double
-        public let passed: Bool
-        public let recommendation: String
+        public let name: String, actual, limit, fraction: Double, passed: Bool, recommendation: String
     }
 
     public struct Response: Sendable {
         // Keep the small numerical results, never the bodies or a document.
         // A camera change or an edit on another shaft reuses unchanged strokes.
-        private struct Input: Equatable, Sendable {
-            let slider: Slider
-            let anchor: Track
-            let clock: Clock
-        }
+        private struct Input: Equatable, Sendable { let slider: Slider, anchor: Track, clock: Clock }
         private static let strokes = OSAllocatedUnfairLock(initialState: [(Input,Response)]())
-
-        public let track: Track
-        public let forces: [Double]
+        public let track: Track, forces: [Double]
 
         public func force(at progress: Double) -> Double {
             guard forces.count > 1 else { return 0 }

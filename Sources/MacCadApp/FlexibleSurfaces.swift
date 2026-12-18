@@ -9,14 +9,12 @@ struct FlexibleScene: Sendable {
     let placements: [CADID: AssemblyRigidPose]
 
     init(items: [FlexibleComponent], placements: [CADID: AssemblyRigidPose] = [:]) {
-        self.items = items
-        self.placements = placements
+        self.items = items; self.placements = placements
     }
 
     init?(_ part: PartEvaluation) {
         guard let saved = part.package.manifest.flexibleComponents, !saved.isEmpty else { return nil }
-        items = saved
-        placements = part.assembly.placements
+        items = saved; placements = part.assembly.placements
     }
 
     /// Compose preview poses after the solved assembly. In particular, the

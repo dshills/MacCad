@@ -7,37 +7,18 @@ public struct PartsList: Equatable, Sendable {
         /// The precise design version shared by the member occurrences.
         public let design: BodyVersion
         public var id: BodyVersion { design }
-        public let name: String
-        public let hiddenQuantity: Int
-        /// Native volume of one member in cubic millimeters.
-        public let unitVolumeMM3: Double
-        public let solidCount: Int
-        public let memberIDs: [CADID]
-        /// Shared values require the same saved density on every occurrence.
-        public let densityKgM3: Double?
-        public let unitMassKg: Double?
-        /// Includes hidden occurrences, even when their densities differ.
-        public let totalMassKg: Double?
-        public let missingDensityCount: Int
-        public let hasMixedDensities: Bool
-
+        public let name: String, hiddenQuantity: Int, unitVolumeMM3: Double, solidCount: Int, memberIDs: [CADID]
+        /// Shared values require the same saved density on every occurrence; totalMassKg includes hidden occurrences.
+        public let densityKgM3, unitMassKg, totalMassKg: Double?
+        public let missingDensityCount: Int, hasMixedDensities: Bool
         public var quantity: Int { memberIDs.count }
     }
 
     public static let maximumOccurrences = 4_096
     private static let maximumLineageSteps = 100_000
 
-    public let documentID: CADID
-    public let revision: UInt64
-    public let evaluationID: UUID
-    public let rows: [Row]
-    public let totalQuantity: Int
-    public let hiddenQuantity: Int
-    public let totalVolumeMM3: Double
-    public let totalMassKg: Double?
-    public let hasDensities: Bool
-    public let missingDensityCount: Int
-    public let incompleteReasons: [String]
+    public let documentID: CADID, revision: UInt64, evaluationID: UUID, rows: [Row], totalQuantity, hiddenQuantity: Int
+    public let totalVolumeMM3: Double, totalMassKg: Double?, hasDensities: Bool, missingDensityCount: Int, incompleteReasons: [String]
     public var isComplete: Bool { incompleteReasons.isEmpty }
 
     public static func build(from part: PartEvaluation) -> PartsList {
@@ -118,9 +99,7 @@ public struct PartsList: Equatable, Sendable {
     /// Accumulate positive contributions without treating an absent or
     /// unrepresentable mass as a zero-weight component.
     private struct MassSum {
-        private var sum = 0.0
-        private var correction = 0.0
-        private var valid = true
+        private var sum = 0.0, correction = 0.0, valid = true
         var value: Double? { valid && sum > 0 ? sum : nil }
 
         mutating func add(_ mass: Double?) {
@@ -134,15 +113,8 @@ public struct PartsList: Equatable, Sendable {
     }
 
     private struct Group {
-        let design: BodyVersion
-        let name: String
-        let properties: SolidProperties
-        var members: [CADID] = []
-        var hidden = 0
-        var density: Double?
-        var mixed = false
-        var missing = 0
-        var mass = MassSum()
+        let design: BodyVersion, name: String, properties: SolidProperties
+        var members: [CADID] = [], hidden = 0, density: Double?, mixed = false, missing = 0, mass = MassSum()
 
         private func unitMass(_ density: Double) -> Double? {
             let amount = (properties.volume / 1e9) * density

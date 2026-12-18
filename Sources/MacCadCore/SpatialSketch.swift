@@ -20,12 +20,8 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
                 switch self { case .x: [1,0,0]; case .y: [0,1,0]; case .z: [0,0,1] }
             }
         }
-        public var kind: Kind
-        public var source: Int
-        public var pivot: Int?
-        public var axis: Axis?
-        public var degrees: Double?
-        public var fraction: Double?
+        public var kind: Kind; public var source: Int; public var pivot: Int?
+        public var axis: Axis?; public var degrees, fraction: Double?
 
         public init(_ kind: Kind, source: Int, pivot: Int? = nil, axis: Axis? = nil,
                     degrees: Double? = nil, fraction: Double? = nil) {
@@ -64,34 +60,22 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
     }
 
     public struct Station: Codable, Equatable, Sendable {
-        public var link: Link?
-        public var point: Point
-        public var relation: Relation?
-        public var length: Double?
-        public var tangent: Point?
-        public var bendRadius: Double?
-        public var reference: Int?
-        public var equalLength: Bool?
-        public var angleDegrees: Double?
+        public var link: Link?; public var point: Point; public var relation: Relation?
+        public var length: Double?; public var tangent: Point?; public var bendRadius: Double?
+        public var reference: Int?; public var equalLength: Bool?; public var angleDegrees: Double?
         public init(_ p: Point, relation: Relation? = nil, length: Double? = nil, tangent: Point? = nil,
                     bendRadius: Double? = nil, reference: Int? = nil, equalLength: Bool? = nil, angleDegrees: Double? = nil,
                     link: Link? = nil) {
-            self.link = link
-            self.bendRadius = bendRadius; self.reference = reference
+            self.link = link; self.bendRadius = bendRadius; self.reference = reference
             self.equalLength = equalLength; self.angleDegrees = angleDegrees
             point = p; self.relation = relation; self.length = length; self.tangent = tangent
         }
     }
     public struct Pin: Codable, Equatable, Sendable {
-        public var source: CADID
-        public var u, v, offset: Double
-        public var station: Int?
-        public var translation: Point?
+        public var source: CADID; public var u, v, offset: Double; public var station: Int?; public var translation: Point?
 
         public init(source: CADID, station: Int, translation: Point = .zero) {
-            self.init(source:source, u:0, v:0)
-            self.station = station
-            self.translation = translation
+            self.init(source: source, u: 0, v: 0); self.station = station; self.translation = translation
         }
 
         private enum CodingKeys: CodingKey { case source, u, v, offset, station, translation }
@@ -139,14 +123,9 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
         }
         public var kind: Kind
         /// One-based station numbers. Paired segments may share an endpoint.
-        public var stations: [Int]
-        public var value: Double?
-        public var point: Point?
-        public var pin: Pin?
-
+        public var stations: [Int]; public var value: Double?; public var point: Point?; public var pin: Pin?
         public init(_ kind: Kind, stations: [Int], value: Double? = nil, point: Point? = nil, pin: Pin? = nil) {
-            self.kind = kind; self.stations = stations; self.value = value
-            self.point = point; self.pin = pin
+            self.kind = kind; self.stations = stations; self.value = value; self.point = point; self.pin = pin
         }
 
         fileprivate func validate(number:Int, count:Int) throws {

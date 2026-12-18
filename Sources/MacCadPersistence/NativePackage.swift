@@ -6,38 +6,27 @@ import MacCadCore
 import MacCadSketch
 
 struct FileVersion: Equatable {
-    let device: dev_t
-    let inode: ino_t
-    let changedSeconds: Int
-    let changedNanoseconds: Int
+    let device: dev_t, inode: ino_t, changedSeconds: Int, changedNanoseconds: Int
 
     init(_ metadata: stat) {
-        device = metadata.st_dev
-        inode = metadata.st_ino
-        changedSeconds = metadata.st_ctimespec.tv_sec
-        changedNanoseconds = metadata.st_ctimespec.tv_nsec
+        device = metadata.st_dev; inode = metadata.st_ino
+        changedSeconds = metadata.st_ctimespec.tv_sec; changedNanoseconds = metadata.st_ctimespec.tv_nsec
     }
 
     static func atPath(_ path: UnsafePointer<CChar>) throws -> FileVersion? {
         var metadata = stat()
-        guard lstat(path, &metadata) == 0 else {
-            if errno == ENOENT { return nil }
-            throw posixError()
-        }
+        guard lstat(path, &metadata) == 0 else { if errno == ENOENT { return nil }; throw posixError() }
         return FileVersion(metadata)
     }
 
     static func regular(_ name: String, in directory: Int32) -> FileVersion? {
         var metadata = stat()
-        guard fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0,
-              metadata.st_mode & S_IFMT == S_IFREG else { return nil }
+        guard fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0, metadata.st_mode & S_IFMT == S_IFREG else { return nil }
         return FileVersion(metadata)
     }
 }
 
-func posixError(_ code: Int32 = errno) -> NSError {
-    NSError(domain: NSPOSIXErrorDomain, code: Int(code))
-}
+func posixError(_ code: Int32 = errno) -> NSError { NSError(domain: NSPOSIXErrorDomain, code: Int(code)) }
 
 func coordinate<T>(_ url: URL, writing: Bool, using coordinator: NSFileCoordinator = NSFileCoordinator(),
                    body: (URL) throws -> T) throws -> T {
@@ -92,61 +81,37 @@ public enum NativePackage {
     private static let manifestLimit = PartManifest.maximumManifestBytes
 
     public struct Generation: Codable, Equatable, Sendable {
-        public let device: Int32
-        public let inode: UInt64
-        let manifestDigest: String
-        let seconds: Int
-        let nanoseconds: Int
+        public let device: Int32; public let inode: UInt64
+        let manifestDigest: String; let seconds, nanoseconds: Int
     }
 
     public struct Conflict: LocalizedError, Sendable {
         public var errorDescription: String? { "The saved document changed, moved, or was removed." }
     }
-
     struct StagedPackageChanged: LocalizedError, Sendable {
         var errorDescription: String? { "The staged document changed before it could be saved." }
     }
-
     private struct InvalidRequiredGeometry: LocalizedError, Sendable {
-        let detail: String
-        var errorDescription: String? { detail }
+        let detail: String; var errorDescription: String? { detail }
     }
-
     private struct ReplacementVersion {
-        let package: FileVersion
-        let manifest: FileVersion
-        let directories: [String: FileVersion]
-        let payloads: [String: FileVersion]
+        let package, manifest: FileVersion; let directories, payloads: [String: FileVersion]
     }
-
-    public enum Expectation: Sendable {
-        case unchecked, absent, matching(Generation)
-    }
+    public enum Expectation: Sendable { case unchecked, absent, matching(Generation) }
 
     public static func open(_ url: URL) async throws -> PartPackage { try await load(url).package }
 
     private struct ManifestSnapshot {
-        let device: dev_t
-        let inode: ino_t
-        let size: off_t
-        let mtimeSec: Int
-        let mtimeNsec: Int
-        let ctimeSec: Int
-        let ctimeNsec: Int
+        let device: dev_t, inode: ino_t, size: off_t, mtimeSec: Int, mtimeNsec: Int, ctimeSec: Int, ctimeNsec: Int
 
         init(_ info: stat) {
-            device = info.st_dev
-            inode = info.st_ino
-            size = info.st_size
-            mtimeSec = info.st_mtimespec.tv_sec
-            mtimeNsec = info.st_mtimespec.tv_nsec
-            ctimeSec = info.st_ctimespec.tv_sec
-            ctimeNsec = info.st_ctimespec.tv_nsec
+            device = info.st_dev; inode = info.st_ino; size = info.st_size
+            mtimeSec = info.st_mtimespec.tv_sec; mtimeNsec = info.st_mtimespec.tv_nsec
+            ctimeSec = info.st_ctimespec.tv_sec; ctimeNsec = info.st_ctimespec.tv_nsec
         }
 
         func matches(_ info: stat) -> Bool {
-            info.st_mode & S_IFMT == S_IFREG && info.st_dev == device && info.st_ino == inode
-                && info.st_size == size
+            info.st_mode & S_IFMT == S_IFREG && info.st_dev == device && info.st_ino == inode && info.st_size == size
                 && info.st_mtimespec.tv_sec == mtimeSec && info.st_mtimespec.tv_nsec == mtimeNsec
                 && info.st_ctimespec.tv_sec == ctimeSec && info.st_ctimespec.tv_nsec == ctimeNsec
         }
@@ -226,7 +191,7 @@ public enum NativePackage {
 
     private static let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
 
-    private static func hexDigest(_ digest: SHA256.Digest) -> String {
+    static func hexDigest(_ digest: SHA256.Digest) -> String {
         var out = [UInt8]()
         out.reserveCapacity(64)
         for byte in digest {
@@ -261,8 +226,7 @@ public enum NativePackage {
         return (PartPackage(manifest: manifest, geometry: geometry), before, ManifestSnapshot(manifestInfo))
     }
 
-    /// Validates and serializes a package in memory for archive embedding without disk round-trips.
-    static func encodeForArchive(_ snapshot: PartPackage) throws -> (manifest: Data, payloads: [(path: String, data: Data)]) {
+    private static func encodeManifest(_ snapshot: PartPackage) throws -> (data: Data, payloads: [PayloadRecord]) {
         try Task.checkCancellation()
         var manifest = snapshot.manifest
         manifest.payloads.removeAll { $0.purpose == .derivedBRep }
@@ -271,9 +235,15 @@ public enum NativePackage {
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(manifest)
         guard data.count <= manifestLimit else { throw SketchError.invalid("Manifest exceeds 32 MiB.") }
+        return (data, manifest.payloads)
+    }
+
+    /// Validates and serializes a package in memory for archive embedding without disk round-trips.
+    static func encodeForArchive(_ snapshot: PartPackage) throws -> (manifest: Data, payloads: [(path: String, data: Data)]) {
+        let (data, required) = try encodeManifest(snapshot)
         var payloads = [(path: String, data: Data)]()
-        payloads.reserveCapacity(manifest.payloads.count)
-        for payload in manifest.payloads {
+        payloads.reserveCapacity(required.count)
+        for payload in required {
             try Task.checkCancellation()
             guard let bytes = snapshot.geometry[payload.path], bytes.count == payload.lengthBytes else {
                 throw SketchError.invalid("The document is missing an imported geometry payload.")
@@ -358,15 +328,7 @@ public enum NativePackage {
 
     static func write(_ snapshot: PartPackage, to url: URL, expecting: Expectation,
                       checkpoint: (@Sendable (WriteStage) throws -> Void)? = nil) throws -> Generation {
-        try Task.checkCancellation()
-        var manifest = snapshot.manifest
-        manifest.payloads.removeAll { $0.purpose == .derivedBRep }
-        try manifest.validate()
-        let required = manifest.payloads
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(manifest)
-        guard data.count <= manifestLimit else { throw SketchError.invalid("Manifest exceeds 32 MiB.") }
+        let (data, required) = try encodeManifest(snapshot)
 
         let base = try makeStagingDirectory(beside: url)
         let files = FileManager.default

@@ -6,13 +6,10 @@ import SwiftUI
 final class LearningCenter: NSObject, ObservableObject, NSWindowDelegate {
     enum Page: String, CaseIterable {
         case welcome = "Welcome", tours = "Guided Tours", gallery = "Example Gallery", help = "Help Center"
-
         var icon: String {
             switch self {
-            case .welcome: "house"
-            case .tours: "point.topleft.down.to.point.bottomright.curvepath"
-            case .gallery: "square.grid.2x2"
-            case .help: "book"
+            case .welcome: "house"; case .tours: "point.topleft.down.to.point.bottomright.curvepath"
+            case .gallery: "square.grid.2x2"; case .help: "book"
             }
         }
     }
@@ -47,25 +44,16 @@ final class LearningCenter: NSObject, ObservableObject, NSWindowDelegate {
     init(application: Application) { self.application = application }
 
     func show(_ page: Page, query: String = "", article: String? = nil, example: Int? = nil) {
-        self.query = query
-        self.article = article
-        exampleID = example
-        self.page = page
-        message = nil
+        self.query = query; self.article = article; exampleID = example; self.page = page; message = nil
         if window == nil {
             let available = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1024, height: 768)
             let size = CGSize(width: min(980, available.width - 40), height: min(664, available.height - 60))
             let panel = LearningWindow(contentRect: NSRect(origin: .zero, size: size),
                                        styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                        backing: .buffered, defer: false)
-            panel.title = "MacCad"
-            panel.tabbingMode = .disallowed
-            panel.isReleasedWhenClosed = false
-            panel.delegate = self
-            panel.contentView = NSHostingView(rootView: LearningCenterView(center: self))
-            panel.contentMinSize = NSSize(width: 780, height: 490)
-            panel.setContentSize(size)
-            panel.center()
+            panel.title = "MacCad"; panel.tabbingMode = .disallowed; panel.isReleasedWhenClosed = false
+            panel.delegate = self; panel.contentView = NSHostingView(rootView: LearningCenterView(center: self))
+            panel.contentMinSize = NSSize(width: 780, height: 490); panel.setContentSize(size); panel.center()
             Application.prepareBackgroundWindow(panel)
             window = panel
         }
@@ -78,10 +66,8 @@ final class LearningCenter: NSObject, ObservableObject, NSWindowDelegate {
     func saveProject(_ example: LearningExample) {
         guard let window else { return }
         let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.prompt = "Save Project"
+        panel.canChooseDirectories = true; panel.canChooseFiles = false
+        panel.canCreateDirectories = true; panel.prompt = "Save Project"
         panel.beginSheetModal(for: window) { [weak self] result in
             guard result == .OK, let folder = panel.url else { return }
             do {
@@ -93,14 +79,11 @@ final class LearningCenter: NSObject, ObservableObject, NSWindowDelegate {
 
     func begin(tour: LearningTour? = nil, example: LearningExample? = nil, teach: Bool = false, resume: Bool = false) {
         guard !opening, let application else { return }
-        opening = true
-        message = nil
+        opening = true; message = nil
         Task {
             defer { opening = false }
-            do {
-                _ = try await application.openLearning(tour: tour, example: example, teach: teach, resume: resume)
-                close()
-            } catch { message = error.localizedDescription }
+            do { _ = try await application.openLearning(tour: tour, example: example, teach: teach, resume: resume); close() }
+            catch { message = error.localizedDescription }
         }
     }
 }
@@ -125,21 +108,14 @@ struct LearningCenterView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Picker("Learn", selection: $center.page) {
-                    ForEach(LearningCenter.Page.allCases, id: \.self) { page in
-                        Label(page.rawValue, systemImage: page.icon).tag(page)
-                    }
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                CasePicker("Learn", selection: $center.page) { Label($0.rawValue, systemImage: $0.icon) }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
                 Spacer()
                 if center.opening { ProgressView().controlSize(.small) }
-                Button("Done") { center.close() }
-                    .help("Close this window (Esc). Reopen it from Help.")
+                Button("Done") { center.close() }.help("Close this window (Esc). Reopen it from Help.")
             }.padding(.horizontal, 22).padding(.vertical, 14)
             Divider()
-            if let message = center.message {
-                Label(message, systemImage: "exclamationmark.triangle").padding(8)
-            }
+            if let message = center.message { Label(message, systemImage: "exclamationmark.triangle").padding(8) }
             Group {
                 switch center.page {
                 case .welcome: welcome
@@ -149,13 +125,12 @@ struct LearningCenterView: View {
                                         teach: { center.begin(example: $0, teach: true) },
                                         saveProject: center.saveProject).id(center.exampleID)
                 case .help:
-                    LearningHelpView(query: $center.query, selection: $center.article) { number in
-                        center.exampleID = number
-                        center.page = .gallery
+                    LearningHelpView(query: $center.query, selection: $center.article) {
+                        center.exampleID = $0; center.page = .gallery
                     }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity).disabled(center.opening)
-        }.background(style.window).tint(style.controlTint)
+        }.drawingWindowBackground(style)
     }
 
     private var welcome: some View {

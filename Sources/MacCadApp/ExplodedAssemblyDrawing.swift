@@ -54,12 +54,24 @@ struct ExplodedAssemblyDrawing: Sendable {
     private static let orientation = ShopDrawingSheet.View.isometric
     static let maximumLabelCount = 24
 
+    private struct CacheKey: Hashable, Sendable {
+        let evaluationID: UUID
+        let revision: UInt64
+        let visibleIDs: [CADID]
+        let title: String
+        let layout: ExplodedViewLayout
+    }
+    private static let cache = BoundedCache<CacheKey, ExplodedAssemblyDrawing>(capacity: 6)
+
     static func prepare(for part: PartEvaluation, geometry: GeometryService, title: String) async throws -> Self {
         let manifest = part.package.manifest
         guard let layout = manifest.explodedView, !layout.groups.isEmpty else {
             throw ShopDrawingError.message("Save an exploded view before creating its assembly drawing.")
         }
         let visible = part.visibleAssembledBodies
+        let cacheKey = CacheKey(evaluationID: part.evaluationID, revision: manifest.revision,
+                                visibleIDs: visible.map(\.id), title: title, layout: layout)
+        if let hit = cache.get(cacheKey) { return hit }
         let records = Dictionary(uniqueKeysWithValues: manifest.bodies.map { ($0.id, $0) })
         let active = Dictionary(uniqueKeysWithValues: part.assembledBodies.map { ($0.id, $0) })
         let offsets = layout.offsets
@@ -112,9 +124,11 @@ struct ExplodedAssemblyDrawing: Sendable {
         if groups.count > maximumLabelCount {
             issues.append("This single-page sheet fits \(maximumLabelCount) group labels. Hide groups to fit the page.")
         }
-        return Self(title: title, revision: manifest.revision, unit: manifest.displayLengthUnit, bodies: bodies,
-                    groups: groups, hiddenBodyCount: hidden.count, outlines: outlines, issues: issues,
-                    evaluationID: part.evaluationID, anchors: anchors, origin: origin)
+        let drawing = Self(title: title, revision: manifest.revision, unit: manifest.displayLengthUnit, bodies: bodies,
+                           groups: groups, hiddenBodyCount: hidden.count, outlines: outlines, issues: issues,
+                           evaluationID: part.evaluationID, anchors: anchors, origin: origin)
+        cache.set(cacheKey, value: drawing)
+        return drawing
     }
 
     @MainActor
@@ -253,104 +267,85 @@ struct ExplodedAssemblyDrawing: Sendable {
 
     func render(presentation: Presentation? = nil, partsList: PartsList? = nil, figure: Bool = false) throws -> ShopDrawingPDF {
         try Task.checkCancellation()
-        let pointsPerMillimeter = 72.0 / 25.4
-        var page = CGRect(x: 0, y: 0, width: 420 * pointsPerMillimeter, height: 297 * pointsPerMillimeter)
-        let bytes = NSMutableData()
         let subtitle = figure ? "Patent Figure" : presentation == nil ? "Exploded Assembly" : "Assembly Presentation"
-        guard let consumer = CGDataConsumer(data: bytes as CFMutableData),
-              let context = CGContext(consumer: consumer, mediaBox: &page,
-                                      [kCGPDFContextTitle: "\(title) - \(subtitle)"] as CFDictionary) else {
-            throw ShopDrawingError.message("MacCad couldn’t create the assembly drawing PDF.")
-        }
-        do {
-            defer { context.closePDF() }
+        let (data, _) = try DrawingPDFPainter.makePDF(
+            size: DrawingPDFPainter.a3Size,
+            title: "\(title) - \(subtitle)",
+            errorMessage: "MacCad couldn’t create the assembly drawing PDF."
+        ) { context, page in
             let designer = Designer(context: context, page: page)
             if let partsList {
                 let pages = try balloons(for: partsList)
                 for (index, rows) in pages.enumerated() {
-                    try Task.checkCancellation()
-                    context.beginPDFPage(nil)
-                    defer { context.endPDFPage() }
-                    try designer.draw(self, labeledGroups: [], balloons: rows, number: index + 1, count: pages.count)
+                    try DrawingPDFPainter.page(context) {
+                        try designer.draw(self, labeledGroups: [], balloons: rows, number: index + 1, count: pages.count)
+                    }
                 }
             } else {
-                context.beginPDFPage(nil)
-                defer { context.endPDFPage() }
-                if figure {
-                    try designer.figure(self)
-                } else if let presentation {
-                    try ExplodedAssemblyPresentation.draw(self, exploded: presentation.exploded, assembled: presentation.assembled,
-                                                          in: context, page: page, featureCount: presentation.featureCount)
-                } else {
-                    try designer.draw(self, labeledGroups: Array(groups.prefix(Self.maximumLabelCount)))
+                try DrawingPDFPainter.page(context) {
+                    if figure {
+                        try designer.figure(self)
+                    } else if let presentation {
+                        try ExplodedAssemblyPresentation.draw(self, exploded: presentation.exploded, assembled: presentation.assembled,
+                                                              in: context, page: page, featureCount: presentation.featureCount)
+                    } else {
+                        try designer.draw(self, labeledGroups: Array(groups.prefix(Self.maximumLabelCount)))
+                    }
                 }
             }
         }
-        return ShopDrawingPDF(data: bytes as Data, issues: issues)
+        return ShopDrawingPDF(data: data, issues: issues)
     }
 
     private struct Designer {
         let context: CGContext
         let page: CGRect
-        private let ink = CGColor(red: 0.09, green: 0.14, blue: 0.20, alpha: 1)
-        private let secondary = CGColor(red: 0.30, green: 0.38, blue: 0.46, alpha: 1)
-        private let rule = CGColor(red: 0.77, green: 0.81, blue: 0.85, alpha: 1)
-        private let accent = CGColor(red: 0.07, green: 0.30, blue: 0.50, alpha: 1)
+        private let ink = DrawingPDFPainter.ink
+        private let secondary = DrawingPDFPainter.secondary
+        private let rule = DrawingPDFPainter.rule
+        private let accent = DrawingPDFPainter.accent
 
         /// A monochrome plate with stable reference numbers and no dimensions.
         /// Only attach a leader where the projection found a visible edge.
         func figure(_ drawing: ExplodedAssemblyDrawing) throws {
-            let black = CGColor(gray:0,alpha:1)
-            context.setFillColor(CGColor(gray:1,alpha:1))
-            context.fill(page)
-            let box = bounds(of:drawing.outlines,guides:[])
-            let field = page.insetBy(dx:140,dy:86).offsetBy(dx:0,dy:19)
-            let scale = min(field.width/max(box.width,1e-9),field.height/max(box.height,1e-9))
+            let black = DrawingPDFPainter.black
+            DrawingPDFPainter.fill(page, in: context, color: DrawingPDFPainter.white)
+            let box = bounds(of: drawing.outlines, guides: [])
+            let field = page.insetBy(dx: 140, dy: 86).offsetBy(dx: 0, dy: 19)
+            let scale = min(field.width / max(box.width, 1e-9), field.height / max(box.height, 1e-9))
             func point(_ p: SIMD2<Double>) -> CGPoint {
-                CGPoint(x:field.midX+(p.x-box.midX)*scale,y:field.midY+(p.y-box.midY)*scale)
+                CGPoint(x: field.midX + (p.x - box.midX) * scale, y: field.midY + (p.y - box.midY) * scale)
             }
-            context.setLineCap(.round)
-            context.setLineJoin(.round)
-            context.setStrokeColor(black)
-            context.setLineWidth(0.72)
-            for (i,span) in drawing.outlines.enumerated() {
-                if i.isMultiple(of:512) {
-                    try Task.checkCancellation()
-                    context.strokePath()
-                }
-                context.addLines(between:span.map(point))
-            }
-            context.strokePath()
-            let leaders = drawing.groups.compactMap { group in group.leader.map { (group.number,point($0)) } }
-            let halfWidth = box.width*scale/2
-            for side in [-1.0,1.0] {
+            try DrawingPDFPainter.strokeOutlines(drawing.outlines, in: context, color: black, width: 0.72, transform: point)
+            let leaders = drawing.groups.compactMap { group in group.leader.map { (group.number, point($0)) } }
+            let halfWidth = box.width * scale / 2
+            for side in [-1.0, 1.0] {
                 let lane = leaders.filter { ($0.1.x < field.midX) == (side < 0) }.sorted {
                     $0.1.y == $1.1.y ? $0.0 < $1.0 : $0.1.y < $1.1.y
                 }
-                let x = field.midX + side*(halfWidth+58)
-                var last = field.minY-27
-                for (index,item) in lane.enumerated() {
+                let x = field.midX + side * (halfWidth + 58)
+                var last = field.minY - 27
+                for (index, item) in lane.enumerated() {
                     let (number, anchor) = item
-                    let limit = field.maxY - 27*Double(lane.count-index-1)
-                    let y = min(limit,max(last+27,anchor.y))
+                    let limit = field.maxY - 27 * Double(lane.count - index - 1)
+                    let y = min(limit, max(last + 27, anchor.y))
                     last = y
-                    let points = [anchor, CGPoint(x:x-side*23,y:y), CGPoint(x:x,y:y)]
-                    line(points,color:CGColor(gray:1,alpha:1),width:3.1)
-                    line(points,color:black,width:0.86)
+                    let points = [anchor, CGPoint(x: x - side * 23, y: y), CGPoint(x: x, y: y)]
+                    line(points, color: DrawingPDFPainter.white, width: 3.1)
+                    line(points, color: black, width: 0.86)
                     context.setFillColor(black)
-                    context.fillEllipse(in:CGRect(x:anchor.x-1.8,y:anchor.y-1.8,width:3.6,height:3.6))
-                    text(String(100+number),x:x+(side < 0 ? -36 : 7),y:y-6,size:16,color:black)
+                    context.fillEllipse(in: CGRect(x: anchor.x - 1.8, y: anchor.y - 1.8, width: 3.6, height: 3.6))
+                    text(String(100 + number), x: x + (side < 0 ? -36 : 7), y: y - 6, size: 16, color: black)
                 }
             }
-            text("FIG. 1",x:page.midX-28,y:43,size:20,color:black)
+            text("FIG. 1", x: page.midX - 28, y: 43, size: 20, color: black)
         }
 
         func draw(_ drawing: ExplodedAssemblyDrawing, labeledGroups: [Group], balloons: [Balloon] = [],
                   number: Int = 1, count pages: Int = 1) throws {
             let margin = 36.0, top = page.maxY - margin, right = page.maxX - margin
             let legendX = right - 260
-            context.setFillColor(CGColor(gray: 1, alpha: 1))
-            context.fill(page)
+            DrawingPDFPainter.fill(page, in: context, color: DrawingPDFPainter.white)
             text(balloons.isEmpty ? "EXPLODED ASSEMBLY" : "ASSEMBLY   /   PARTS LIST", x: margin, y: top - 3, size: 14, bold: true, color: accent)
             text(drawing.title, x: margin, y: top - 42, size: 30, bold: true, color: ink, width: legendX - margin - 12)
             text("MODEL REVISION \(drawing.revision)", x: legendX, y: top - 3, size: 12, bold: true, color: secondary)
@@ -375,19 +370,10 @@ struct ExplodedAssemblyDrawing: Sendable {
             if drawing.outlines.isEmpty {
                 text("No available assembly geometry", x: frame.minX, y: frame.midY, size: 18, color: secondary)
             }
-            for group in labeledGroups { arrow(from: place(group.from), to: place(group.to)) }
-            context.setStrokeColor(ink)
-            context.setLineCap(.round)
-            context.setLineJoin(.round)
-            context.setLineWidth(0.7)
-            for (index, span) in drawing.outlines.enumerated() {
-                if index.isMultiple(of: 512) {
-                    try Task.checkCancellation()
-                    context.strokePath()
-                }
-                context.addLines(between: span.map(place))
+            for group in labeledGroups {
+                DrawingPDFPainter.dashedArrow(from: place(group.from), to: place(group.to), in: context, color: accent, width: 0.75, dash: [4, 3])
             }
-            context.strokePath()
+            try DrawingPDFPainter.strokeOutlines(drawing.outlines, in: context, color: ink, width: 0.7, transform: place)
 
             if !balloons.isEmpty {
                 let gap = min(55, (top - 192) / Double(max(1, balloons.count - 1)))
@@ -400,11 +386,10 @@ struct ExplodedAssemblyDrawing: Sendable {
                         context.setFillColor(accent)
                         context.fillEllipse(in: CGRect(x: anchor.x - 2.5, y: anchor.y - 2.5, width: 5, height: 5))
                     }
-                    let disk = CGRect(x: legendX, y: y - 14, width: 28, height: 28)
                     context.setFillColor(accent)
-                    context.fillEllipse(in: disk)
+                    context.fillEllipse(in: CGRect(x: legendX, y: y - 14, width: 28, height: 28))
                     let number = String(entry.item)
-                    text(number, x: centerX - 3.1 * Double(number.count), y: y - 4, size: 11, bold: true, color: CGColor(gray: 1, alpha: 1))
+                    text(number, x: centerX - 3.1 * Double(number.count), y: y - 4, size: 11, bold: true, color: DrawingPDFPainter.white)
                     text(entry.row.name, x: legendX + 38, y: y + 1, size: 12, bold: true, color: ink, width: 220)
                     let status = entry.row.hiddenQuantity == entry.row.quantity ? " · Hidden"
                         : entry.target == nil ? " · No visible edge"
@@ -433,30 +418,7 @@ struct ExplodedAssemblyDrawing: Sendable {
         }
 
         private func bounds(of spans: [[SIMD2<Double>]], guides: [Group]) -> CGRect {
-            var low = SIMD2<Double>(repeating: .infinity), high = -low
-            func include(_ point: SIMD2<Double>) {
-                low = simd_min(low, point)
-                high = simd_max(high, point)
-            }
-            for span in spans { for point in span { include(point) } }
-            for group in guides { include(group.from); include(group.to) }
-            guard low.x.isFinite else { return CGRect(x: -0.5, y: -0.5, width: 1, height: 1) }
-            return CGRect(x: low.x, y: low.y, width: high.x - low.x, height: high.y - low.y)
-        }
-
-        private func arrow(from start: CGPoint, to end: CGPoint) {
-            let delta = SIMD2(end.x - start.x, end.y - start.y)
-            let length = simd_length(delta)
-            guard length >= 5 else { return }
-            let direction = delta / length, normal = SIMD2(-direction.y, direction.x)
-            let tail = SIMD2(end.x, end.y) - direction * min(8, length / 2)
-            context.saveGState()
-            context.setLineDash(phase: 0, lengths: [4, 3])
-            line([start, end], color: accent, width: 0.75)
-            context.restoreGState()
-            let side = normal * min(3.5, length / 4)
-            line([CGPoint(x: tail.x + side.x, y: tail.y + side.y), end,
-                  CGPoint(x: tail.x - side.x, y: tail.y - side.y)], color: accent, width: 0.75)
+            DrawingPDFPainter.spanBounds(spans, extra: guides.flatMap { [$0.from, $0.to] })
         }
 
         private func label(_ group: Group, anchor: CGPoint?, x: Double, y: Double, rowHeight: Double, unit: LengthUnit) {
@@ -464,16 +426,13 @@ struct ExplodedAssemblyDrawing: Sendable {
             if let anchor {
                 line([anchor, CGPoint(x: x - 47, y: anchor.y), CGPoint(x: x - 12, y: y), CGPoint(x: x, y: y)],
                      color: secondary, width: 0.55)
-                context.setFillColor(CGColor(gray: 1, alpha: 1))
-                context.fillEllipse(in: CGRect(x: anchor.x - 2.3, y: anchor.y - 2.3, width: 4.6, height: 4.6))
-                context.setStrokeColor(accent)
-                context.setLineWidth(0.7)
-                context.strokeEllipse(in: CGRect(x: anchor.x - 2.3, y: anchor.y - 2.3, width: 4.6, height: 4.6))
+                let dot = CGRect(x: anchor.x - 2.3, y: anchor.y - 2.3, width: 4.6, height: 4.6)
+                context.setFillColor(DrawingPDFPainter.white); context.fillEllipse(in: dot)
+                context.setStrokeColor(accent); context.setLineWidth(0.7); context.strokeEllipse(in: dot)
             }
-            context.setFillColor(accent)
-            context.fill(badge)
+            DrawingPDFPainter.fill(badge, in: context, color: accent)
             let number = String(group.number)
-            text(number, x: x + (number.count == 1 ? 8 : 5), y: y - 3.5, size: 10, bold: true, color: CGColor(gray: 1, alpha: 1))
+            text(number, x: x + (number.count == 1 ? 8 : 5), y: y - 3.5, size: 10, bold: true, color: DrawingPDFPainter.white)
             text(group.name, x: x + 32, y: y + (rowHeight >= 34 ? 2 : -4), size: 13, bold: true, color: ink, width: 226)
             if rowHeight >= 34 {
                 let count = group.bodyIDs.count
@@ -485,27 +444,12 @@ struct ExplodedAssemblyDrawing: Sendable {
 
         private func text(_ value: String, x: Double, y: Double, size: Double, bold: Bool = false,
                           color: CGColor, width: Double? = nil) {
-            let font = CTFontCreateWithName((bold ? "HelveticaNeue-Bold" : "HelveticaNeue") as CFString, size, nil)
-            let attributes: [NSAttributedString.Key: Any] = [
-                .init(kCTFontAttributeName as String): font,
-                .init(kCTForegroundColorAttributeName as String): color
-            ]
-            let line = CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: attributes))
-            let result: CTLine
-            if let width, CTLineGetTypographicBounds(line, nil, nil, nil) > width {
-                let omission = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: attributes))
-                result = CTLineCreateTruncatedLine(line, width, .end, omission) ?? omission
-            } else { result = line }
-            context.textMatrix = .identity
-            context.textPosition = CGPoint(x: x, y: y)
-            CTLineDraw(result, context)
+            DrawingPDFPainter.drawText(value, x: x, y: y, in: context, size: size, bold: bold, color: color,
+                                       maxWidth: width, truncate: true)
         }
 
         private func line(_ points: [CGPoint], color: CGColor, width: Double) {
-            context.setStrokeColor(color)
-            context.setLineWidth(width)
-            context.addLines(between: points)
-            context.strokePath()
+            DrawingPDFPainter.strokeLines(points, in: context, color: color, width: width)
         }
     }
 }
@@ -515,30 +459,13 @@ struct ExplodedAssemblyDrawingPanel: View {
     @CurrentWorkspaceStyle private var workspaceStyle
 
     private struct Source: Equatable {
-        let documentID: CADID
-        let evaluationID: UUID
-        let revision: UInt64
-        let layout: ExplodedViewLayout
-        let visibleBodyIDs: [CADID]
-        let title: String
+        let documentID: CADID, evaluationID: UUID, revision: UInt64
+        let layout: ExplodedViewLayout, visibleBodyIDs: [CADID], title: String
     }
-
-    private struct Request: Equatable {
-        let source: Source
-        let style: ExplodedAssemblyDrawing.Style
-    }
-
-    private struct Preview {
-        let request: Request
-        let pdf: ShopDrawingPDF
-        let page: PDFDocument
-    }
-
+    private struct Request: Equatable { let source: Source; let style: ExplodedAssemblyDrawing.Style }
+    private struct Preview { let request: Request; let pdf: ShopDrawingPDF; let page: PDFDocument }
     private struct Export {
-        let request: Request
-        let window: ObjectIdentifier?
-        let ticket: ShopDrawingExportTicket
-        let task: Task<Void, Never>
+        let request: Request, window: ObjectIdentifier?, ticket: ShopDrawingExportTicket, task: Task<Void, Never>
         var isStopping = false
     }
 
@@ -567,38 +494,27 @@ struct ExplodedAssemblyDrawingPanel: View {
                 Text("Exploded Assembly Drawing").font(.headline)
                 LearningHelpButton("exploded")
                 Spacer()
-                Picker("Style", selection: Binding(get: { style }, set: { @MainActor in selectStyle($0) })) {
-                    ForEach(ExplodedAssemblyDrawing.Style.allCases, id: \.self) { value in
-                        Text(value.rawValue).tag(value)
-                    }
-                }
-                .fixedSize()
-                .help("Choose Engineering, Presentation, Parts List or a monochrome Patent Figure.")
-                .disabled(request == nil)
+                CasePicker("Style", selection: Binding(get: { style }, set: { @MainActor in selectStyle($0) }), label: \.rawValue)
+                    .fixedSize().help("Choose Engineering, Presentation, Parts List or a monochrome Patent Figure.").disabled(request == nil)
                 if let export {
                     ProgressView().controlSize(.small)
-                    Button(export.isStopping ? "Canceling…" : "Cancel Export") { stopExport(.canceled) }
-                        .disabled(export.isStopping)
+                    Button(export.isStopping ? "Canceling…" : "Cancel Export") { stopExport(.canceled) }.disabled(export.isStopping)
                 }
                 Button("Export PDF…", action: exportPDF)
                     .disabled(!document.canShowExplodedDrawing || current?.pdf.issues.isEmpty != true || export != nil)
-            }
-            .padding(12)
+            }.padding(12)
             Divider()
             Group {
-                if let current {
-                    ShopDrawingPreview(document: current.page)
-                } else if let failure, failure.request == request {
-                    ContentUnavailableView("Drawing unavailable", systemImage: "doc.text.magnifyingglass",
-                                           description: Text(failure.message))
+                if let current { ShopDrawingPreview(document: current.page) }
+                else if let failure, failure.request == request {
+                    ContentUnavailableView("Drawing unavailable", systemImage: "doc.text.magnifyingglass", description: Text(failure.message))
                 } else if request == nil {
                     ContentUnavailableView("Save an Exploded View", systemImage: "square.3.layers.3d",
                                            description: Text("Save the assembly’s groups in View → Exploded View to draw them."))
                 } else {
                     ProgressView(style == .presentation ? "Preparing presentation…" : "Preparing assembly drawing…")
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
             if let current, !current.pdf.issues.isEmpty {
                 Divider()
                 ScrollView {
@@ -606,23 +522,15 @@ struct ExplodedAssemblyDrawingPanel: View {
                         ForEach(Array(current.pdf.issues.enumerated()), id: \.offset) { _, issue in
                             Label(issue, systemImage: "exclamationmark.triangle")
                         }
-                    }
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                }
-                .frame(maxHeight: 125)
-                .fixedSize(horizontal: false, vertical: true)
+                    }.font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                }.frame(maxHeight: 125).fixedSize(horizontal: false, vertical: true)
             }
             if let feedback {
                 Divider()
                 Text(feedback).font(.caption).frame(maxWidth: .infinity, alignment: .leading).padding(9)
             }
         }
-        .frame(minWidth: 700, minHeight: 510)
-        .background(workspaceStyle.window)
-        .tint(workspaceStyle.controlTint)
+        .frame(minWidth: 700, minHeight: 510).drawingWindowBackground(workspaceStyle)
         .task(id: request) { await generate(request) }
         .onChange(of: request) { _, next in
             if let export, export.request != next { stopExport(.drawingChanged) }
@@ -677,11 +585,8 @@ struct ExplodedAssemblyDrawingPanel: View {
     private func exportPDF() {
         guard export == nil, document.canShowExplodedDrawing, let current, current.pdf.issues.isEmpty else { return }
         let window = NSApp.keyWindow
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.pdf]
         let suffix = current.request.style == .presentation ? " Presentation.pdf" : " Exploded Assembly.pdf"
-        panel.nameFieldStringValue = current.request.source.title.replacingOccurrences(of: "/", with: "-") + suffix
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = MacCadSavePanel.choose(name: current.request.source.title + suffix, types: [.pdf]) else { return }
         guard window?.isVisible != false, document.canShowExplodedDrawing, request == current.request else {
             feedback = "The assembly changed. Export the refreshed drawing."
             return

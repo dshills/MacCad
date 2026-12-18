@@ -9,12 +9,9 @@ struct ExplodedViewEditor: View {
 
         var vector: SIMD3<Double>? {
             switch self {
-            case .positiveX: SIMD3(1, 0, 0)
-            case .negativeX: SIMD3(-1, 0, 0)
-            case .positiveY: SIMD3(0, 1, 0)
-            case .negativeY: SIMD3(0, -1, 0)
-            case .positiveZ: SIMD3(0, 0, 1)
-            case .negativeZ: SIMD3(0, 0, -1)
+            case .positiveX: SIMD3(1, 0, 0); case .negativeX: SIMD3(-1, 0, 0)
+            case .positiveY: SIMD3(0, 1, 0); case .negativeY: SIMD3(0, -1, 0)
+            case .positiveZ: SIMD3(0, 0, 1); case .negativeZ: SIMD3(0, 0, -1)
             case .custom: nil
             }
         }
@@ -145,16 +142,11 @@ struct ExplodedViewEditor: View {
                 ErrorBanner(message: error).font(.caption)
             }
             HStack {
-                Button("Close", action: document.closeExplodedEditor)
-                    .keyboardShortcut(.cancelAction)
+                Button("Close", action: document.closeExplodedEditor).keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Drawing…", action: openDrawing)
-                    .disabled(!isSaved || !document.canShowExplodedDrawing)
-                Button("Save Layout") {
-                    if case .success(let layout) = current { document.saveExplodedView(layout) }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!isValid || isSaved || document.saving)
+                Button("Drawing…", action: openDrawing).disabled(!isSaved || !document.canShowExplodedDrawing)
+                Button("Save Layout") { if case .success(let layout) = current { document.saveExplodedView(layout) } }
+                    .buttonStyle(.borderedProminent).disabled(!isValid || isSaved || document.saving)
             }.controlSize(.small)
         }
         .padding(14)
@@ -167,8 +159,7 @@ struct ExplodedViewEditor: View {
 
     private var viewPicker: some View {
         Picker("Presentation", selection: Binding(get: { document.isShowingExplodedView }, set: { @MainActor in document.showExplodedView($0) })) {
-            Text("Assembled").tag(false)
-            Text("Exploded").tag(true)
+            Text("Assembled").tag(false); Text("Exploded").tag(true)
         }.pickerStyle(.segmented).labelsHidden()
     }
 

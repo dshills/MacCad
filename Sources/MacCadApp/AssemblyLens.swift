@@ -1,7 +1,5 @@
 import Foundation
 import CoreGraphics
-import ImageIO
-import UniformTypeIdentifiers
 import MacCadCore
 import MacCadSketch
 import simd
@@ -173,10 +171,7 @@ extension AssemblyLens {
     /// buffer used by library thumbnails and trace the surrounding B-rep edges.
     func draw(_ bodies: [EvaluatedBody], azimuth: Double, phase: Double, size: Int = 1080) throws -> Picture {
         let space = CGColorSpaceCreateDeviceRGB()
-        guard let canvas = CGContext(data:nil,width:size,height:size,bitsPerComponent:8,bytesPerRow:4*size,
-                                     space:space,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else {
-            throw MCPFailure("Cannot allocate an assembly image.")
-        }
+        let canvas = try StudySheet.makeBitmapContext(width: size, height: size, space: space, bytesPerRow: 4 * size)
         let n = Double(size), center = CGPoint(x:n/2,y:n/2)
         let theta = azimuth * Double.pi/180
         let eye = simd_normalize(V(cos(theta),sin(theta),0.62)), right = simd_normalize(simd_cross(V(0,0,1),eye))
@@ -272,23 +267,17 @@ extension AssemblyLens {
             canvas.setFillColor(red:1,green:0.95,blue:0.6,alpha:1)
             canvas.fillEllipse(in:CGRect(x:dot.x-n/120,y:dot.y-n/120,width:n/60,height:n/60))
         }
-        let data = NSMutableData()
-        guard let image = canvas.makeImage(), let dst = CGImageDestinationCreateWithData(data,UTType.png.identifier as CFString,1,nil) else {
-            throw MCPFailure("Cannot encode the image.")
-        }
-        CGImageDestinationAddImage(dst,image,nil)
-        guard CGImageDestinationFinalize(dst) else { throw MCPFailure("Failed to finish assembly image.") }
-        return Picture(png:data as Data,links:links)
+        return Picture(png: try StudySheet.encodePNGData(canvas), links: links)
     }
 }
 
 extension MacCadMCP {
     static var assemblyLensTool: Tool {
         tool("assembly_lens", "Inspect assembled geometry including hidden parts. Modes xray and assembly need bodyIDs. stress needs one verified turned shaft, loadN (default 1000), torqueNm (default 0) and loadFraction (default 0.5). Nominal outer-fibre envelope with end supports. clearance needs exactly one reference and optional thresholdMM (1 by default). dependencies needs a parameter name. power reads saved motor stages and optional phase 0–1 for the flow marker. assembly reverses verified removal with up to three discovered obstacles. Use fixedBodyIDs to hold parts in place. Returns colored body rows and a PNG unless includeImage is false. Optional azimuthDegrees. Supports a ready plan, design study or temporary variation.",
-             ["revision":integer,"mode":choice(AssemblyLens.Mode.allCases.map(\.rawValue)),"bodyIDs":strings,"fixedBodyIDs":strings,"parameter":string,
-              "loadN":number,"torqueNm":number,"loadFraction":number,"thresholdMM":number,"phase":number,"azimuthDegrees":number,"includeImage":boolean,
-              "planId":string,"studyID":string,"index":integer,"cornerIndex":integer,"configurationID":string,"variation":variationSchema],
-             requiring:["revision","mode"],readOnly:true)
+             withInspectionContext(extra: ["mode": choice(AssemblyLens.Mode.self), "bodyIDs": strings, "fixedBodyIDs": strings,
+              "parameter": string, "loadN": number, "torqueNm": number, "loadFraction": number, "thresholdMM": number,
+              "phase": number, "azimuthDegrees": number, "includeImage": boolean]),
+             requiring: ["revision", "mode"], readOnly: true)
     }
 
     func assemblyLens(_ args: Arguments, in doc: SceneDocument) async throws -> (Object,[Data]) {
@@ -334,9 +323,7 @@ extension MacCadMCP {
         var images = [Data]()
         if try args.optional("includeImage") ?? true {
             let bodies = source.part.assembledBodies
-            let work = Task.detached(priority:.userInitiated) { try lens.draw(bodies,azimuth:angle,phase:phase) }
-            let picture = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
-            images = [picture.png]
+            images = [try await Self.runDetached { try lens.draw(bodies, azimuth: angle, phase: phase) }.png]
         }
         try source.validate()
         return (result,images)

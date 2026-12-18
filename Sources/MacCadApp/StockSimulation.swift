@@ -234,38 +234,36 @@ struct StockSimulation {
                      cycleCost:elapsed * estimate.rates.hourly/3600,costPerPart:estimate.costPerPart,batchCost:estimate.batchCost)
     }
 
+    private static func bisect(_ target: Double, _ value: (Double) -> Double) -> Double {
+        var lo = 0.0, hi = 1.0
+        for _ in 0..<34 {
+            let mid = (lo + hi) / 2
+            if value(mid) < target { lo = mid } else { hi = mid }
+        }
+        return (lo + hi) / 2
+    }
+
     /// A linear feed would change the chip rate on a taper. Invert the volume
     /// integral so that the animated front agrees with the quoted removal rate.
     static func advance(_ op: TurningSetup.Operation, blank: Double, fraction: Double) -> Double {
-        let right = op.side == "Right"
         if fraction == 0 || fraction == 1 || op.firstDiameterMM == op.lastDiameterMM { return fraction }
+        let right = op.side == "Right"
         let start = right ? op.lastDiameterMM : op.firstDiameterMM
         let end = right ? op.firstDiameterMM : op.lastDiameterMM
-        func volume(_ t:Double) -> Double {
-            let d = start+(end-start)*t
-            let inside = frustum(start,d,t)
-            return op.operation.hasPrefix("Bore") ? inside : frustum(blank,blank,t)-inside
+        func volume(_ t: Double) -> Double {
+            let inside = frustum(start, start + (end - start) * t, t)
+            return op.operation.hasPrefix("Bore") ? inside : frustum(blank, blank, t) - inside
         }
-        var low = 0.0, high = 1.0
-        let target = fraction*volume(1)
-        for _ in 0..<34 {
-            let mid = (low+high)/2
-            if volume(mid) < target { low = mid } else { high = mid }
-        }
-        return (low+high)/2
+        return bisect(fraction * volume(1), volume)
     }
 
     func depthFraction(_ op: MillSetup.Operation, in r: MillSetup.Report, fraction: Double) -> Double {
         guard op.kind == "Countersink", let pilot = r.dimensions["group_\(op.group)_diameter"] else { return fraction }
+        if fraction == 0 || fraction == 1 { return fraction }
         // The conical tool grows from the pilot diameter as it enters.
         let delta = op.diameterMM - pilot
-        func volume(_ t:Double) -> Double { t*t*(3*pilot+delta*t) }
-        var lo = 0.0, hi = 1.0
-        for _ in 0..<34 {
-            let mid = (lo+hi)/2
-            if volume(mid) < fraction * volume(1) { lo = mid } else { hi = mid }
-        }
-        return fraction == 0 || fraction == 1 ? fraction : (lo+hi)/2
+        func volume(_ t: Double) -> Double { t * t * (3 * pilot + delta * t) }
+        return Self.bisect(fraction * volume(1), volume)
     }
 
     private func pose(_ step: Step, station: Int, fraction: Double) -> Tool? {
@@ -306,11 +304,11 @@ struct StockSimulation {
 extension MacCadMCP {
     static var simulateStockTool: Tool {
         tool("simulate_stock", "Simulate nominal removal on a verified turned body or drilled plate. Use fraction 0…1 of cycle time (default 1), optional sequence of all operation IDs from recognize_turning or recognize_plate, and costing as in those tools. Lathe end facing is prepended automatically. latheMachine and millMachine use their respective machine schemas. chuckGripMM applies to lathe only. Returns the active tool, remaining stock, step times, warnings, fixture contacts and estimate. Includes plan features, reach, stock utilization and inspection checks. Use autoSequence instead of sequence to group cuts by approach and tool. stockPitchMM rounds stock up with machining allowance, replacing supplied stock dimensions. noseRadiusMM applies to lathe only. readings use recognition keys. Export PNG frame or dimensioned PDF setup and inspection sheets to an absolute path. No machine code or cutter path verification.",
-             ["revision":integer,"body":string,"process":choice(["lathe","mill"]),"fraction":range(0...1),
-              "sequence":["type":"array","items":integer],"costing":costingInput,
-              "autoSequence":boolean,"stockPitchMM":number,"noseRadiusMM":number,"readings":readingInput,
-              "chuckGripMM":number,"latheMachine":machineInput,"millMachine":millMachine,
-              "path":string,"overwrite":boolean], requiring:["revision","body","process"])
+             ["revision": integer, "body": string, "process": choice(["lathe", "mill"]), "fraction": range(0...1),
+              "sequence": array(integer), "costing": costingInput,
+              "autoSequence": boolean, "stockPitchMM": number, "noseRadiusMM": number, "readings": readingInput,
+              "chuckGripMM": number, "latheMachine": machineInput, "millMachine": millMachine,
+              "path": string, "overwrite": boolean], requiring: ["revision", "body", "process"])
     }
 
     func simulateStock(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
@@ -365,24 +363,17 @@ extension MacCadMCP {
             result["millMachine"] = try json(r.machine)
         }
         if args.values["path"] != nil {
-            let url = try args.path(extensions:["png","pdf"])
-            let overwrite = try args.optional("overwrite") ?? false
+            let url = try args.path(extensions: ["png", "pdf"]), overwrite = try args.optional("overwrite") ?? false
             let data: Data
             if url.pathExtension.lowercased() == "pdf" {
                 let manifest = source.part.package.manifest
                 let name = manifest.bodies.first { $0.id.description == body }?.name ?? body
-                let packet = SetupPacket(simulation,plan:plan,source:"\(name)   /   Rev \(manifest.revision)")
-                data = try packet.pdf()
-                result["pages"] = packet.pages.count
+                let packet = SetupPacket(simulation, plan: plan, source: "\(name)   /   Rev \(manifest.revision)")
+                data = try packet.pdf(); result["pages"] = packet.pages.count
             } else {
-                data = try StockSimulationFrame(simulation:simulation,state:state).png()
+                data = try StockSimulationFrame(simulation: simulation, state: state).png()
             }
-            try await withModelExportTicket(in:window) { ticket in
-                try source.validate()
-                try await STEPDestination.write(to:url,replacingExisting:overwrite,beforeReplacement:{ try ticket.validate() }) { staged in
-                    try data.write(to:staged)
-                }
-            }
+            try await writeExport(to: url, overwrite: overwrite, in: window, beforeWrite: { try source.validate() }) { data }
             result["path"] = url.path
         }
         return result

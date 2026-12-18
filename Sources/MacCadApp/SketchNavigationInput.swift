@@ -5,12 +5,8 @@ import SwiftUI
 extension SketchLabelPlacement.KeyMove {
     init?(keyCode: UInt16) {
         switch Int(keyCode) {
-        case kVK_LeftArrow: self = .left
-        case kVK_RightArrow: self = .right
-        case kVK_UpArrow: self = .up
-        case kVK_DownArrow: self = .down
-        case kVK_Home: self = .reset
-        default: return nil
+        case kVK_LeftArrow: self = .left; case kVK_RightArrow: self = .right; case kVK_UpArrow: self = .up
+        case kVK_DownArrow: self = .down; case kVK_Home: self = .reset; default: return nil
         }
     }
 }
@@ -48,65 +44,41 @@ struct SketchNavigationInput: NSViewRepresentable {
 
     func updateNSView(_ view: EventSurface, context: Context) {
         view.pan = pan; view.magnify = magnify; view.deleteSelection = deleteSelection
-        view.sketchContextMenu = sketchContextMenu
-        view.optionChanged = optionChanged
-        view.interactionInterrupted = interactionInterrupted
-        view.annotationPointer = annotationPointer
-        view.primitivePointer = primitivePointer
-        view.beginHeldPan = beginHeldPan
-        view.updateHeldPan = updateHeldPan
-        view.endHeldPan = endHeldPan
-        view.setPanInvalidation(panInvalidation)
-        view.moveAnnotation = moveAnnotation
-        view.clearAnnotationPointerFocus = clearAnnotationPointerFocus
-        view.cancelAnnotationPlacement = cancelAnnotationPlacement
+        view.sketchContextMenu = sketchContextMenu; view.optionChanged = optionChanged
+        view.interactionInterrupted = interactionInterrupted; view.annotationPointer = annotationPointer
+        view.primitivePointer = primitivePointer; view.beginHeldPan = beginHeldPan
+        view.updateHeldPan = updateHeldPan; view.endHeldPan = endHeldPan
+        view.setPanInvalidation(panInvalidation); view.moveAnnotation = moveAnnotation
+        view.clearAnnotationPointerFocus = clearAnnotationPointerFocus; view.cancelAnnotationPlacement = cancelAnnotationPlacement
     }
 
     static func dismantleNSView(_ view: EventSurface, coordinator: ()) { view.stopMonitoring(notify: false) }
 
     final class EventSurface: NSView {
-        private struct HeldPan {
-            let button: MouseButton
-            var location: NSPoint
-            var translation = CGSize.zero
-        }
-
+        private struct HeldPan { let button: MouseButton; var location: NSPoint, translation = CGSize.zero }
         private enum CanvasPress { case annotation, primitive }
         private enum MouseButton { case left, right, middle }
         private enum PointerPhase { case down, drag, up }
 
-        var pan: ((CGSize) -> Void)?
-        var magnify: ((Double, CGPoint) -> Void)?
-        var deleteSelection: (() -> Bool)?
-        var sketchContextMenu: (() -> NSMenu?)?
-        var optionChanged: ((Bool) -> Void)?
-        var interactionInterrupted: (() -> Void)?
+        var pan: ((CGSize) -> Void)?, magnify: ((Double, CGPoint) -> Void)?, deleteSelection: (() -> Bool)?
+        var sketchContextMenu: (() -> NSMenu?)?, optionChanged: ((Bool) -> Void)?, interactionInterrupted: (() -> Void)?
         var annotationPointer: ((NSEvent.EventType, CGPoint) -> Bool)?
         var primitivePointer: ((NSEvent.EventType, CGPoint, NSEvent.ModifierFlags) -> Bool)?
-        var beginHeldPan: (() -> Bool)?
-        var updateHeldPan: ((CGSize) -> Void)?
-        var endHeldPan: ((Bool) -> Void)?
+        var beginHeldPan: (() -> Bool)?, updateHeldPan: ((CGSize) -> Void)?, endHeldPan: ((Bool) -> Void)?
         var spaceIsHeld: () -> Bool = { ViewportNavigation.spaceHeld }
         var moveAnnotation: ((SketchLabelPlacement.KeyMove, Bool) -> Bool)?
-        var clearAnnotationPointerFocus: (() -> Void)?
-        var cancelAnnotationPlacement: (() -> Bool)?
+        var clearAnnotationPointerFocus: (() -> Void)?, cancelAnnotationPlacement: (() -> Bool)?
         var presentContextMenu: ((NSMenu, NSPoint) -> Void)?
-        private var monitor: Any?
-        private var rightPress: (location: NSPoint, didDrag: Bool, allowsMenu: Bool)?
-        private var heldPan: HeldPan?
-        private var panInvalidation: UUID?
-        private var cancelledButtons = Set<MouseButton>()
-        private var leftPressInCanvas = false
-        private var canvasPress: CanvasPress?
-        private var keyboardAnchor: NSPoint?
+        private var monitor: Any?, rightPress: (location: NSPoint, didDrag: Bool, allowsMenu: Bool)?
+        private var heldPan: HeldPan?, panInvalidation: UUID?, cancelledButtons = Set<MouseButton>()
+        private var leftPressInCanvas = false, canvasPress: CanvasPress?, keyboardAnchor: NSPoint?
 
         override var isFlipped: Bool { true }
         override var acceptsFirstResponder: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
-            stopMonitoring()
-            super.viewWillMove(toWindow: newWindow)
+            stopMonitoring(); super.viewWillMove(toWindow: newWindow)
             guard let newWindow else { return }
             NotificationCenter.default.addObserver(self, selector: #selector(windowLostKey),
                                                    name: NSWindow.didResignKeyNotification, object: newWindow)
@@ -124,8 +96,7 @@ struct SketchNavigationInput: NSViewRepresentable {
             if let monitor { NSEvent.removeMonitor(monitor) }
             NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
             if notify, canvasPress != nil { interactionInterrupted?() }
-            if notify { finishHeldPan(cancelled: true) }
-            else { heldPan = nil }
+            if notify { finishHeldPan(cancelled: true) } else { heldPan = nil }
             monitor = nil; rightPress = nil; keyboardAnchor = nil; leftPressInCanvas = false; canvasPress = nil
             cancelledButtons.removeAll()
         }
@@ -143,8 +114,7 @@ struct SketchNavigationInput: NSViewRepresentable {
         @objc private func windowLostKey(_ notification: Notification) {
             finishHeldPan(cancelled: true)
             if rightPress != nil { cancelledButtons.insert(.right) }
-            rightPress = nil
-            interruptCanvasInteraction()
+            rightPress = nil; interruptCanvasInteraction()
         }
 
         func handleNavigation(_ event: NSEvent) -> NSEvent? {
@@ -274,12 +244,8 @@ struct SketchNavigationInput: NSViewRepresentable {
 
         private static func pointer(_ event: NSEvent) -> (MouseButton, PointerPhase)? {
             switch event.type {
-            case .leftMouseDown: (.left, .down)
-            case .leftMouseDragged: (.left, .drag)
-            case .leftMouseUp: (.left, .up)
-            case .rightMouseDown: (.right, .down)
-            case .rightMouseDragged: (.right, .drag)
-            case .rightMouseUp: (.right, .up)
+            case .leftMouseDown: (.left, .down); case .leftMouseDragged: (.left, .drag); case .leftMouseUp: (.left, .up)
+            case .rightMouseDown: (.right, .down); case .rightMouseDragged: (.right, .drag); case .rightMouseUp: (.right, .up)
             case .otherMouseDown where event.buttonNumber == 2: (.middle, .down)
             case .otherMouseDragged where event.buttonNumber == 2: (.middle, .drag)
             case .otherMouseUp where event.buttonNumber == 2: (.middle, .up)
@@ -289,10 +255,7 @@ struct SketchNavigationInput: NSViewRepresentable {
 
         private func startHeldPan(_ button: MouseButton, at location: NSPoint) -> Bool {
             guard heldPan == nil, window?.attachedSheet == nil, beginHeldPan?() == true else { return false }
-            if button != .right, rightPress != nil {
-                cancelledButtons.insert(.right)
-                rightPress = nil
-            }
+            if button != .right, rightPress != nil { cancelledButtons.insert(.right); rightPress = nil }
             interruptCanvasInteraction()
             heldPan = HeldPan(button: button, location: location)
             return true
@@ -302,8 +265,7 @@ struct SketchNavigationInput: NSViewRepresentable {
             guard var pan = heldPan else { return }
             let delta = ViewportNavigation.dragDelta(for: event, from: pan.location)
             pan.location = event.locationInWindow
-            pan.translation.width += delta.x
-            pan.translation.height += delta.y
+            pan.translation.width += delta.x; pan.translation.height += delta.y
             heldPan = pan
             if delta != .zero { updateHeldPan?(pan.translation) }
         }
@@ -317,9 +279,7 @@ struct SketchNavigationInput: NSViewRepresentable {
 
         private func interruptCanvasInteraction() {
             if canvasPress != nil { cancelledButtons.insert(.left) }
-            canvasPress = nil
-            leftPressInCanvas = false
-            interactionInterrupted?()
+            canvasPress = nil; leftPressInCanvas = false; interactionInterrupted?()
         }
 
         private func releaseLostCapture(button: MouseButton, phase: PointerPhase) {
@@ -329,14 +289,11 @@ struct SketchNavigationInput: NSViewRepresentable {
             if phase == .up { cancelledButtons.remove(button) }
         }
 
-        private var canPresentContextMenu: Bool {
-            !leftPressInCanvas && window?.attachedSheet == nil && !(window?.firstResponder is NSText)
-        }
+        private var canPresentContextMenu: Bool { !leftPressInCanvas && window?.attachedSheet == nil && !(window?.firstResponder is NSText) }
 
         private func openContextMenu(at point: NSPoint) -> Bool {
             guard canPresentContextMenu, let menu = sketchContextMenu?() else { return false }
-            if let presentContextMenu { presentContextMenu(menu, point) }
-            else { menu.popUp(positioning: nil, at: point, in: self) }
+            if let presentContextMenu { presentContextMenu(menu, point) } else { menu.popUp(positioning: nil, at: point, in: self) }
             return true
         }
     }

@@ -2,6 +2,87 @@ import MacCadCore
 import MacCadSketch
 import SwiftUI
 
+struct ShopDrawingDimensionRow: View {
+    let tag: String
+    let title: String
+    let value: String?
+    let detail: String?
+    let issue: String?
+    let onEdit: () -> Void
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(tag).monospacedDigit().foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).fontWeight(.medium)
+                if let issue {
+                    Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                } else if let value {
+                    Text(value).monospacedDigit()
+                    if let detail { Text(detail).foregroundStyle(.secondary) }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            let action = issue == nil ? "Edit" : "Repair"
+            Button(action, action: onEdit).accessibilityLabel("\(action) dimension \(tag)")
+            Button("Remove", systemImage: "trash", action: onRemove)
+                .labelStyle(.iconOnly).help("Remove \(tag)").accessibilityLabel("Remove dimension \(tag)")
+        }.font(.callout)
+    }
+}
+
+struct ShopDrawingToleranceFieldsRow: View {
+    @Binding var fields: ShopDrawingToleranceInput.Fields
+    let unit: LengthUnit
+    var spacing: CGFloat = 16
+
+    var body: some View {
+        HStack(spacing: spacing) {
+            LabeledContent("Upper (+)") {
+                TextField("Optional", text: $fields.upper).labelsHidden()
+                    .accessibilityLabel("Upper tolerance in \(unit.rawValue)")
+            }
+            LabeledContent("Lower (−)") {
+                TextField("Optional", text: $fields.lower).labelsHidden()
+                    .accessibilityLabel("Lower tolerance in \(unit.rawValue)")
+            }
+            Text(unit.rawValue).foregroundStyle(.secondary)
+        }
+        .help("Enter positive tolerance magnitudes. Leave both fields blank to clear the tolerance.")
+    }
+}
+
+struct ShopDrawingOutlineCanvas: View {
+    let sheet: ShopDrawingSheet
+    let view: ShopDrawingSheet.View
+    let height: CGFloat
+    let accessibilityLabel: String
+    let draw: (GraphicsContext, ShopDrawingCenterProjection) -> Void
+    let onTap: (CGPoint, ShopDrawingCenterProjection) -> Void
+
+    var body: some View {
+        GeometryReader { geometry in
+            let projection = ShopDrawingCenterProjection(view: view, bodySize: sheet.size,
+                                                          origin: sheet.origin, canvas: geometry.size)
+            Canvas { context, _ in
+                let outlines = Path { path in
+                    for span in sheet.outlines[view, default: []] where span.count > 1 {
+                        path.addLines(span.map(projection.point))
+                    }
+                }
+                context.stroke(outlines, with: .color(.primary.opacity(0.75)), style: StrokeStyle(lineWidth: 1, lineJoin: .round))
+                draw(context, projection)
+            }
+            .contentShape(Rectangle())
+            .gesture(SpatialTapGesture().onEnded { onTap($0.location, projection) })
+            .accessibilityLabel(accessibilityLabel)
+        }
+        .frame(height: height)
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.15)).allowsHitTesting(false) }
+    }
+}
+
 struct ShopDrawingDimensionEditor: View {
     let sheet: ShopDrawingSheet
     @Binding var dimensions: [ShopDrawingDimension]
@@ -10,8 +91,7 @@ struct ShopDrawingDimensionEditor: View {
     @State private var draft: ShopDrawingDimensionDraft?
 
     init(sheet: ShopDrawingSheet, dimensions: Binding<[ShopDrawingDimension]>) {
-        self.sheet = sheet
-        _dimensions = dimensions
+        self.sheet = sheet; _dimensions = dimensions
     }
 
     private var firstAvailableView: ShopDrawingDimension.View? {
@@ -22,10 +102,7 @@ struct ShopDrawingDimensionEditor: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Hole Dimensions").font(.title2.bold())
             if let draft {
-                ShopDrawingDimensionForm(sheet: sheet, draft: draft, onCommit: saveDimension) {
-                    self.draft = nil
-                }
-                .id(draft.id)
+                ShopDrawingDimensionForm(sheet: sheet, draft: draft, onCommit: saveDimension) { self.draft = nil }.id(draft.id)
             } else {
                 dimensionList
                 HStack {
@@ -35,9 +112,7 @@ struct ShopDrawingDimensionEditor: View {
                     .disabled(firstAvailableView == nil || dimensions.count >= ShopDrawingSettings.maximumDimensionCount)
                     .help("A layout can store up to \(ShopDrawingSettings.maximumDimensionCount) hole dimensions")
                     Spacer()
-                    Button("Done") { dismiss() }
-                        .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.defaultAction)
+                    Button("Done") { dismiss() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                 }
             }
         }
@@ -50,70 +125,37 @@ struct ShopDrawingDimensionEditor: View {
             let message = firstAvailableView == nil
                 ? "No verified hole rims are visible in Top, Front, or Right."
                 : "Add a location from a part edge or a spacing between two centers."
-            Text(message)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 70, alignment: .leading)
+            Text(message).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 70, alignment: .leading)
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(dimensions.enumerated()), id: \.element.id) { index, dimension in
-                        dimensionRow(dimension, number: index + 1)
+                        let resolved = sheet.resolve(dimension)
+                        ShopDrawingDimensionRow(
+                            tag: "D\(index + 1)",
+                            title: "\(dimension.kind.editorTitle) · \(dimension.view.editorTitle)",
+                            value: resolved.value.map { sheet.dimensionLabel($0, tolerance: dimension.tolerance) },
+                            detail: resolved.points.map(\.label).joined(separator: " → "),
+                            issue: resolved.issue,
+                            onEdit: { draft = ShopDrawingDimensionDraft(editing: dimension, available: Array(sheet.centers(for: dimension.view).referenceIDs)) },
+                            onRemove: { dimensions.removeAll { $0.id == dimension.id } }
+                        )
                         if index < dimensions.count - 1 { Divider() }
                     }
-                }
-                .padding(.trailing, 2)
-            }
-            .frame(maxHeight: 300)
+                }.padding(.trailing, 2)
+            }.frame(maxHeight: 300)
         }
-    }
-
-    private func dimensionRow(_ dimension: ShopDrawingDimension, number: Int) -> some View {
-        let resolved = sheet.resolve(dimension)
-        return HStack(alignment: .top, spacing: 10) {
-            Text("D\(number)")
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("\(dimension.kind.editorTitle) · \(dimension.view.editorTitle)")
-                    .fontWeight(.medium)
-                if let issue = resolved.issue {
-                    Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
-                } else if let value = resolved.value {
-                    Text(sheet.dimensionLabel(value, tolerance: dimension.tolerance)).monospacedDigit()
-                    Text(resolved.points.map(\.label).joined(separator: " → "))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button(resolved.issue == nil ? "Edit" : "Repair") {
-                let available = sheet.centers(for: dimension.view).referenceIDs
-                draft = ShopDrawingDimensionDraft(editing: dimension, available: Array(available))
-            }
-            .accessibilityLabel(resolved.issue == nil ? "Edit dimension D\(number)" : "Repair dimension D\(number)")
-            Button("Remove", systemImage: "trash") {
-                dimensions.removeAll { $0.id == dimension.id }
-            }
-            .labelStyle(.iconOnly)
-            .help("Remove D\(number)")
-            .accessibilityLabel("Remove dimension D\(number)")
-        }
-        .font(.callout)
     }
 
     private func saveDimension(_ dimension: ShopDrawingDimension) {
-        if let index = dimensions.firstIndex(where: { $0.id == dimension.id }) {
-            dimensions[index] = dimension
-        } else {
-            dimensions.append(dimension)
-        }
+        if let index = dimensions.firstIndex(where: { $0.id == dimension.id }) { dimensions[index] = dimension }
+        else { dimensions.append(dimension) }
         draft = nil
     }
 }
 
 struct ShopDrawingDimensionDraft {
-    enum Endpoint: String, CaseIterable {
-        case first = "First", second = "Second"
-    }
+    enum Endpoint: String, CaseIterable { case first = "First", second = "Second" }
 
     let id: CADID
     let isEditing: Bool
@@ -125,20 +167,12 @@ struct ShopDrawingDimensionDraft {
     var endpoint: Endpoint = .first
 
     init(view: ShopDrawingDimension.View) {
-        id = CADID()
-        isEditing = false
-        self.view = view
-        kind = .fromLeft
+        id = CADID(); isEditing = false; self.view = view; kind = .fromLeft
     }
 
     init(editing dimension: ShopDrawingDimension, available: [ShopDrawingHoleCenter]) {
-        id = dimension.id
-        isEditing = true
-        view = dimension.view
-        kind = dimension.kind
-        first = dimension.first
-        second = dimension.second
-        tolerance = dimension.tolerance
+        id = dimension.id; isEditing = true; view = dimension.view; kind = dimension.kind
+        first = dimension.first; second = dimension.second; tolerance = dimension.tolerance
         chooseEndpoint(available: Set(available))
     }
 
@@ -150,14 +184,12 @@ struct ShopDrawingDimensionDraft {
 
     mutating func chooseView(_ view: ShopDrawingDimension.View, available: Set<ShopDrawingHoleCenter>) {
         guard self.view != view else { return }
-        self.view = view
-        chooseEndpoint(available: available)
+        self.view = view; chooseEndpoint(available: available)
     }
 
     mutating func chooseEndpoint(available: Set<ShopDrawingHoleCenter>) {
         endpoint = .first
-        if kind.requiresSecondCenter, let first, available.contains(first),
-           second.map(available.contains) != true {
+        if kind.requiresSecondCenter, let first, available.contains(first), second.map(available.contains) != true {
             endpoint = .second
         }
     }
@@ -170,10 +202,8 @@ struct ShopDrawingDimensionDraft {
 
     mutating func pick(_ center: ShopDrawingHoleCenter, aliasIDs: Set<ShopDrawingHoleCenter> = []) -> Bool {
         func represents(_ reference: ShopDrawingHoleCenter?) -> Bool {
-            guard let reference else { return false }
-            return center == reference || aliasIDs.contains(reference)
+            reference.map { center == $0 || aliasIDs.contains($0) } ?? false
         }
-
         guard kind.requiresSecondCenter else {
             if !represents(first) { first = center }
             return true
@@ -192,17 +222,11 @@ struct ShopDrawingDimensionDraft {
 
 private extension Sequence where Element == ShopDrawingCenter {
     var referenceIDs: Set<ShopDrawingHoleCenter> {
-        var references: Set<ShopDrawingHoleCenter> = []
-        for center in self {
-            references.insert(center.id)
-            references.formUnion(center.aliasIDs)
-        }
-        return references
+        reduce(into: []) { set, c in set.insert(c.id); set.formUnion(c.aliasIDs) }
     }
 
     func center(representing reference: ShopDrawingHoleCenter?) -> ShopDrawingCenter? {
-        guard let reference else { return nil }
-        return first { $0.represents(reference) }
+        reference.flatMap { ref in first { $0.represents(ref) } }
     }
 }
 
@@ -217,45 +241,28 @@ private struct ShopDrawingDimensionForm: View {
 
     init(sheet: ShopDrawingSheet, draft: ShopDrawingDimensionDraft,
          onCommit: @escaping (ShopDrawingDimension) -> Void, cancel: @escaping () -> Void) {
-        self.sheet = sheet
-        _draft = State(initialValue: draft)
+        self.sheet = sheet; _draft = State(initialValue: draft)
         _toleranceFields = State(initialValue: .init(draft.tolerance, unit: sheet.unit))
         _toleranceUnit = State(initialValue: sheet.unit)
-        self.onCommit = onCommit
-        self.cancel = cancel
+        self.onCommit = onCommit; self.cancel = cancel
     }
 
-    private var centers: [ShopDrawingCenter] {
-        sheet.centers(for: draft.view)
-    }
+    private var centers: [ShopDrawingCenter] { sheet.centers(for: draft.view) }
 
     var body: some View {
         let allCenters = centers
         let pickerLabels = sheet.centerPickerLabels(for: draft.view)
         let resolved = (try? draft.dimension()).map { sheet.resolve($0) }
         let repairViews = resolved.map { sheet.repairViews(for: $0.definition) } ?? []
-        let tolerance = Result {
-            try toleranceFields.resolved(in: toleranceUnit, original: draft.tolerance, preserving: draft.tolerance)
-        }
+        let tolerance = Result { try toleranceFields.resolved(in: toleranceUnit, original: draft.tolerance, preserving: draft.tolerance) }
         let dimensionToSave: ShopDrawingDimension? = if resolved?.value != nil, case .success(let value) = tolerance {
             try? dimension(with: value)
-        } else {
-            nil
-        }
+        } else { nil }
         VStack(alignment: .leading, spacing: 16) {
             Form {
-                Picker("View", selection: Binding(get: { draft.view }, set: { @MainActor in chooseView($0) })) {
-                    ForEach(ShopDrawingDimension.View.allCases, id: \.self) { view in
-                        Text(view.editorTitle).tag(view)
-                    }
-                }
-                Picker("Dimension", selection: $draft.kind) {
-                    ForEach(ShopDrawingDimension.Kind.allCases, id: \.self) { kind in
-                        Text(kind.editorTitle).tag(kind)
-                    }
-                }
-            }
-            .formStyle(.columns)
+                CasePicker("View", selection: Binding(get: { draft.view }, set: { @MainActor in chooseView($0) }), label: \.editorTitle)
+                CasePicker("Dimension", selection: $draft.kind, label: \.editorTitle)
+            }.formStyle(.columns)
             centerPreview(allCenters, guide: resolved?.guide(relativeTo: sheet.origin))
             Form {
                 centerPicker(draft.kind.requiresSecondCenter ? "First center" : "Hole center",
@@ -265,58 +272,31 @@ private struct ShopDrawingDimensionForm: View {
                     centerPicker("Second center", selection: $draft.second,
                                  options: allCenters.filter { $0.id != firstCenterID }, labels: pickerLabels)
                 }
-            }
-            .formStyle(.columns)
+            }.formStyle(.columns)
             if allCenters.isEmpty {
-                Text("No verified hole rims are visible in the \(draft.view.editorTitle) view.")
-                    .foregroundStyle(.secondary)
+                Text("No verified hole rims are visible in the \(draft.view.editorTitle) view.").foregroundStyle(.secondary)
             } else if draft.kind.requiresSecondCenter, allCenters.count < 2 {
-                Text("Spacing needs two verified centers in the same view.")
-                    .foregroundStyle(.secondary)
+                Text("Spacing needs two verified centers in the same view.").foregroundStyle(.secondary)
             } else if let issue = resolved?.issue {
                 Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
             } else if let value = resolved?.value {
-                LabeledContent("Measured value", value: sheet.dimensionLabel(value, tolerance: dimensionToSave?.tolerance))
-                    .monospacedDigit()
+                LabeledContent("Measured value", value: sheet.dimensionLabel(value, tolerance: dimensionToSave?.tolerance)).monospacedDigit()
             }
             ForEach(repairViews, id: \.self) { view in
                 Button("Use \(view.editorTitle) View", systemImage: "arrow.triangle.swap") { chooseView(view) }
                     .help("Keep the same hole references and measure them in the \(view.editorTitle) view.")
             }
-            HStack(spacing: 16) {
-                LabeledContent("Upper (+)") {
-                    TextField("Optional", text: $toleranceFields.upper).labelsHidden()
-                        .accessibilityLabel("Upper tolerance in \(toleranceUnit.rawValue)")
-                }
-                LabeledContent("Lower (−)") {
-                    TextField("Optional", text: $toleranceFields.lower).labelsHidden()
-                        .accessibilityLabel("Lower tolerance in \(toleranceUnit.rawValue)")
-                }
-                Text(toleranceUnit.rawValue).foregroundStyle(.secondary)
-            }
-            .help("Enter positive tolerance magnitudes. Leave both fields blank to clear the tolerance.")
+            ShopDrawingToleranceFieldsRow(fields: $toleranceFields, unit: toleranceUnit)
             if case .failure(let error) = tolerance {
                 Label(error.localizedDescription, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
             }
-            HStack {
-                Spacer()
-                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                Button(draft.isEditing ? "Update Dimension" : "Add Dimension") {
-                    if let dimensionToSave { onCommit(dimensionToSave) }
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(dimensionToSave == nil)
+            ModalActionFooter(confirmTitle: draft.isEditing ? "Update Dimension" : "Add Dimension",
+                              confirmDisabled: dimensionToSave == nil, onCancel: cancel) {
+                if let dimensionToSave { onCommit(dimensionToSave) }
             }
         }
-        .onChange(of: draft.kind) { _, _ in
-            draft.chooseEndpoint(available: centers.referenceIDs)
-            canvasNotice = nil
-        }
-        .onChange(of: allCenters.referenceIDs) { _, available in
-            draft.reconcileAvailableCenters(available)
-            canvasNotice = nil
-        }
+        .onChange(of: draft.kind) { _, _ in draft.chooseEndpoint(available: centers.referenceIDs); canvasNotice = nil }
+        .onChange(of: allCenters.referenceIDs) { _, available in draft.reconcileAvailableCenters(available); canvasNotice = nil }
         .onChange(of: draft.endpoint) { _, _ in canvasNotice = nil }
         .onChange(of: draft.first) { _, first in
             if let second = draft.second, first == second || centers.center(representing: first)?.represents(second) == true {
@@ -328,95 +308,60 @@ private struct ShopDrawingDimensionForm: View {
     }
 
     private func dimension(with tolerance: ShopDrawingSettings.DimensionTolerance?) throws -> ShopDrawingDimension? {
-        var edited = draft
-        edited.tolerance = tolerance
-        return try edited.dimension()
+        var edited = draft; edited.tolerance = tolerance; return try edited.dimension()
     }
 
     private func chooseView(_ view: ShopDrawingDimension.View) {
-        draft.chooseView(view, available: sheet.centers(for: view).referenceIDs)
-        canvasNotice = nil
+        draft.chooseView(view, available: sheet.centers(for: view).referenceIDs); canvasNotice = nil
     }
 
     private func centerPreview(_ centers: [ShopDrawingCenter], guide: ShopDrawingResolvedDimension.Guide?) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let view = ShopDrawingSheet.View(dimensionView: draft.view)
+        return VStack(alignment: .leading, spacing: 8) {
             if !centers.isEmpty {
                 HStack(spacing: 8) {
                     Text("Click a hole center").font(.callout).foregroundStyle(.secondary)
                     Spacer()
                     if draft.kind.requiresSecondCenter {
-                        Picker("Pick", selection: $draft.endpoint) {
-                            ForEach(ShopDrawingDimensionDraft.Endpoint.allCases, id: \.self) { endpoint in
-                                Text(endpoint.rawValue).tag(endpoint)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .fixedSize()
+                        CasePicker("Pick", selection: $draft.endpoint, label: \.rawValue).pickerStyle(.segmented).fixedSize()
                     }
                 }
             }
-            GeometryReader { geometry in
-                let view = ShopDrawingSheet.View(dimensionView: draft.view)
-                let projection = ShopDrawingCenterProjection(view: view, bodySize: sheet.size,
-                                                              origin: sheet.origin, canvas: geometry.size)
-                Canvas { context, _ in
-                    drawCenters(centers, in: view, using: projection, guide: guide, context: context)
+            ShopDrawingOutlineCanvas(sheet: sheet, view: view, height: 184,
+                                     accessibilityLabel: "\(view.title) hole center preview",
+                                     draw: { drawCenters(centers, using: $1, guide: guide, context: $0) },
+                                     onTap: { location, projection in
+                switch projection.hit(at: location, centers: centers) {
+                case .center(let id):
+                    guard let center = centers.first(where: { $0.id == id }) else { return }
+                    canvasNotice = draft.pick(id, aliasIDs: center.aliasIDs) ? nil : "Choose a different center for spacing."
+                case .ambiguous: canvasNotice = "These centers overlap here. Choose one by name below."
+                case nil: canvasNotice = nil
                 }
-                .contentShape(Rectangle())
-                .gesture(SpatialTapGesture().onEnded { value in
-                    switch projection.hit(at: value.location, centers: centers) {
-                    case .center(let id):
-                        guard let center = centers.first(where: { $0.id == id }) else { return }
-                        canvasNotice = draft.pick(id, aliasIDs: center.aliasIDs) ? nil : "Choose a different center for spacing."
-                    case .ambiguous:
-                        canvasNotice = "These centers overlap here. Choose one by name below."
-                    case nil:
-                        canvasNotice = nil
-                    }
-                })
-                .accessibilityLabel("\(view.title) hole center preview")
-            }
-            .frame(height: 184)
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
-            .overlay {
-                RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(Color.primary.opacity(0.15))
-                    .allowsHitTesting(false)
-            }
-            if let canvasNotice {
-                Text(canvasNotice).font(.caption).foregroundStyle(.secondary)
-            }
+            })
+            if let canvasNotice { Text(canvasNotice).font(.caption).foregroundStyle(.secondary) }
         }
     }
 
-    private func drawCenters(_ centers: [ShopDrawingCenter], in view: ShopDrawingSheet.View,
-                             using projection: ShopDrawingCenterProjection, guide: ShopDrawingResolvedDimension.Guide?, context: GraphicsContext) {
-        let outlines = Path { path in
-            for span in sheet.outlines[view, default: []] where span.count > 1 {
-                path.addLines(span.map(projection.point))
-            }
-        }
+    private func drawCenters(_ centers: [ShopDrawingCenter], using projection: ShopDrawingCenterProjection,
+                             guide: ShopDrawingResolvedDimension.Guide?, context: GraphicsContext) {
         let accent = Color.accentColor
-        context.stroke(outlines, with: .color(.primary.opacity(0.75)), style: StrokeStyle(lineWidth: 1, lineJoin: .round))
-
         let spacing = draft.kind.requiresSecondCenter
         let first = centers.center(representing: draft.first)
         let selectedSecond = spacing ? centers.center(representing: draft.second) : nil
         let second = selectedSecond?.id == first?.id ? nil : selectedSecond
         if let guide {
             let start = projection.point(guide.from), end = projection.point(guide.to)
-            let span = Path { path in path.addLines([start, end]) }
-            context.stroke(span, with: .color(accent), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            context.stroke(Path { $0.addLines([start, end]) }, with: .color(accent), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
             if let target = guide.witness {
-                let witness = Path { path in path.addLines([end, projection.point(target)]) }
-                context.stroke(witness, with: .color(.secondary), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                context.stroke(Path { $0.addLines([end, projection.point(target)]) },
+                               with: .color(.secondary), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
             }
             if guide.marksBound {
-                let marker = Path(ellipseIn: CGRect(x: end.x - 5, y: end.y - 5, width: 10, height: 10))
-                context.stroke(marker, with: .color(accent), lineWidth: 1.5)
+                context.stroke(Path(ellipseIn: CGRect(x: end.x - 5, y: end.y - 5, width: 10, height: 10)),
+                               with: .color(accent), lineWidth: 1.5)
             }
         }
-
         let marks = Path { path in
             for center in centers where center.id != first?.id && center.id != second?.id {
                 let point = projection.point(for: center)
@@ -425,13 +370,10 @@ private struct ShopDrawingDimensionForm: View {
             }
         }
         context.stroke(marks, with: .color(accent), lineWidth: 1.5)
-
         for (center, label) in [(first, spacing ? "1" : ""), (second, "2")] {
             guard let center else { continue }
-            let point = projection.point(for: center)
-            let radius: CGFloat = spacing ? 8 : 4
-            let marker = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius))
-            context.fill(marker, with: .color(accent))
+            let point = projection.point(for: center), r: CGFloat = spacing ? 8 : 4
+            context.fill(Path(ellipseIn: CGRect(x: point.x - r, y: point.y - r, width: 2 * r, height: 2 * r)), with: .color(accent))
             if !label.isEmpty { context.draw(Text(label).font(.caption2.bold()).foregroundColor(.white), at: point) }
         }
     }
@@ -449,33 +391,24 @@ private struct ShopDrawingDimensionForm: View {
             Text("Choose a center").tag(nil as ShopDrawingHoleCenter?)
             if let chosen = displayedSelection.wrappedValue, !options.contains(where: { $0.id == chosen }) {
                 if let existing = centers.center(representing: chosen) {
-                    let short = labels[existing.id] ?? existing.positionLabel
-                    Text("\(short) · Already selected")
-                        .accessibilityLabel(Text("\(existing.label) · Already selected"))
-                        .tag(Optional(chosen)).disabled(true)
+                    Text("\(labels[existing.id] ?? existing.positionLabel) · Already selected")
+                        .accessibilityLabel(Text("\(existing.label) · Already selected")).tag(Optional(chosen)).disabled(true)
                 } else {
                     let short = selectedCenter.map { "\($0.positionLabel) · Unavailable in this view" } ?? "Unavailable center"
                     let full = selectedCenter.map { "\($0.label) · Unavailable in this view" } ?? short
-                    Text(short).accessibilityLabel(Text(full))
-                        .tag(Optional(chosen)).disabled(true)
+                    Text(short).accessibilityLabel(Text(full)).tag(Optional(chosen)).disabled(true)
                 }
             }
             ForEach(options) { center in
                 Text(labels[center.id] ?? center.positionLabel)
-                    .accessibilityLabel(Text(center.label))
-                    .help(center.label)
-                    .tag(Optional(center.id))
+                    .accessibilityLabel(Text(center.label)).help(center.label).tag(Optional(center.id))
             }
-        }
-        .help(selectedCenter?.label ?? "")
+        }.help(selectedCenter?.label ?? "")
     }
 }
 
 struct ShopDrawingCenterProjection {
-    enum Hit: Equatable {
-        case center(ShopDrawingHoleCenter)
-        case ambiguous
-    }
+    enum Hit: Equatable { case center(ShopDrawingHoleCenter), ambiguous }
 
     private let view: ShopDrawingSheet.View
     private let origin: SIMD3<Double>
@@ -483,8 +416,7 @@ struct ShopDrawingCenterProjection {
     private let scale: Double
 
     init(view: ShopDrawingSheet.View, bodySize: SIMD3<Double>, origin: SIMD3<Double>, canvas: CGSize) {
-        self.view = view
-        self.origin = origin
+        self.view = view; self.origin = origin
         center = CGPoint(x: canvas.width / 2, y: canvas.height / 2)
         let extents = view.extents(of: bodySize)
         scale = min(max(1, canvas.width - 40) / extents.x, max(1, canvas.height - 40) / extents.y)
@@ -494,9 +426,7 @@ struct ShopDrawingCenterProjection {
         CGPoint(x: center.x + scale * projected.x, y: center.y - scale * projected.y)
     }
 
-    func point(for center: ShopDrawingCenter) -> CGPoint {
-        point(view.project(center.world - origin))
-    }
+    func point(for center: ShopDrawingCenter) -> CGPoint { point(view.project(center.world - origin)) }
 
     func hit(at location: CGPoint, centers: [ShopDrawingCenter]) -> Hit? {
         let nearby = centers.compactMap { center -> (id: ShopDrawingHoleCenter, distance: CGFloat)? in
@@ -505,31 +435,19 @@ struct ShopDrawingCenterProjection {
             return distance <= 12 ? (center.id, distance) : nil
         }
         guard let closest = nearby.min(by: { $0.distance < $1.distance }) else { return nil }
-        if nearby.contains(where: { $0.id != closest.id && $0.distance <= closest.distance + 1 }) { return .ambiguous }
-        return .center(closest.id)
+        return nearby.contains(where: { $0.id != closest.id && $0.distance <= closest.distance + 1 }) ? .ambiguous : .center(closest.id)
     }
 }
 
 private extension ShopDrawingDimension.View {
-    var editorTitle: String {
-        switch self {
-        case .top: "Top"
-        case .front: "Front"
-        case .right: "Right"
-        }
-    }
+    var editorTitle: String { ShopDrawingSheet.View(dimensionView: self).title }
 }
 
 private extension ShopDrawingDimension.Kind {
     var editorTitle: String {
         switch self {
-        case .fromLeft: "From Left"
-        case .fromRight: "From Right"
-        case .fromBottom: "From Bottom"
-        case .fromTop: "From Top"
-        case .centerSpacing: "Center Spacing"
-        case .horizontalSpacing: "Horizontal Spacing"
-        case .verticalSpacing: "Vertical Spacing"
+        case .fromLeft: "From Left"; case .fromRight: "From Right"; case .fromBottom: "From Bottom"; case .fromTop: "From Top"
+        case .centerSpacing: "Center Spacing"; case .horizontalSpacing: "Horizontal Spacing"; case .verticalSpacing: "Vertical Spacing"
         }
     }
 }

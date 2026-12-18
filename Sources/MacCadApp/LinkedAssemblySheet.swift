@@ -99,13 +99,8 @@ import UniformTypeIdentifiers
             HStack {
                 let parents = client.assemblyParents(of: manifest, changedOnly: true)
                 if !parents.isEmpty {
-                    Button("Preview in Open Assemblies (\(parents.count))") {
-                        do {
-                            let args: MacCadMCP.Object = ["action": "refreshParents", "revision": manifest.revision, "minimumMM": gap]
-                            _ = try client.editAssemblyLink(.init(values: args), in: document)
-                            close()
-                        } catch { self.error = error.localizedDescription }
-                    }.help("Review and apply each open assembly separately. Keep this source open.")
+                    Button("Preview in Open Assemblies (\(parents.count))") { preview("refreshParents") }
+                        .help("Review and apply each open assembly separately. Keep this source open.")
                 }
                 if entry != nil { Button("Detach…") { preview("detach") } }
                 Spacer()
@@ -142,22 +137,19 @@ import UniformTypeIdentifiers
 
     private func preview(_ action: String) {
         var args: MacCadMCP.Object = ["action": action, "revision": manifest.revision, "minimumMM": gap]
-        if let selected, action != "refresh" || !all { args["featureID"] = selected.description }
-        if action == "insert" { args["name"] = title; args["translationMM"] = xyz; args["rotationDegrees"] = angles }
-        if action != "detach", let peer {
-            args["source"] = ["document": source, "revision": peer.sceneDocument.part.package.manifest.revision] as MacCadMCP.Object
+        if action != "refreshParents" {
+            if let selected, action != "refresh" || !all { args["featureID"] = selected.description }
+            if action == "insert" { args["name"] = title; args["translationMM"] = xyz; args["rotationDegrees"] = angles }
+            if action != "detach", let peer {
+                args["source"] = ["document": source, "revision": peer.sceneDocument.part.package.manifest.revision] as MacCadMCP.Object
+            }
         }
-        do {
-            _ = try client.editAssemblyLink(.init(values: args), in: document)
-            close()
-        } catch { self.error = error.localizedDescription }
+        do { _ = try client.editAssemblyLink(.init(values: args), in: document); close() }
+        catch { self.error = error.localizedDescription }
     }
 
     private func package() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.zip]
-        panel.nameFieldStringValue = "Assembly.zip"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = MacCadSavePanel.choose(name: "Assembly.zip", types: [.zip]) else { return }
         writing = true
         Task {
             defer { writing = false }

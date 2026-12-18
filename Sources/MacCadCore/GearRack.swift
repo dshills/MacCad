@@ -73,32 +73,31 @@ public struct GearRackParameters: Codable, Equatable, Sendable {
         }
     }
 
+    private static let allowedKeys: Set<String> = [
+        "teeth", "module", "faceWidth", "baseThickness", "toothThinning",
+        "travel", "pressureAngleRadians", "leftExtension", "rightExtension", "helixAngle", "herringbone"
+    ]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["teeth", "module", "faceWidth", "baseThickness", "toothThinning",
-                                                           "travel", "pressureAngleRadians", "leftExtension", "rightExtension",
-                                                           "helixAngle", "herringbone"])
-        try self.init(teeth: object.get("teeth"), module: object.get("module"), faceWidth: object.get("faceWidth"),
-                      baseThickness: object.get("baseThickness"), toothThinning: object.getPresent("toothThinning") ?? 0,
-                      travel: object.getPresent("travel") ?? 0,
-                      pressureAngleRadians: object.getPresent("pressureAngleRadians") ?? Self.pressureAngle,
-                      leftExtension: object.getPresent("leftExtension") ?? 0,
-                      rightExtension: object.getPresent("rightExtension") ?? 0,
-                      helixAngle: object.getPresent("helixAngle") ?? 0, herringbone: object.getPresent("herringbone") ?? false)
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(teeth: o.get("teeth"), module: o.get("module"), faceWidth: o.get("faceWidth"),
+                      baseThickness: o.get("baseThickness"), toothThinning: o.get("toothThinning", default: 0),
+                      travel: o.get("travel", default: 0),
+                      pressureAngleRadians: o.get("pressureAngleRadians", default: Self.pressureAngle),
+                      leftExtension: o.get("leftExtension", default: 0), rightExtension: o.get("rightExtension", default: 0),
+                      helixAngle: o.get("helixAngle", default: 0), herringbone: o.get("herringbone", default: false))
     }
 
     public func encode(to encoder: Encoder) throws {
-        var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(teeth, forKey: "teeth")
-        try object.encode(module, forKey: "module")
-        try object.encode(faceWidth, forKey: "faceWidth")
-        try object.encode(baseThickness, forKey: "baseThickness")
-        if toothThinning != 0 { try object.encode(toothThinning, forKey: "toothThinning") }
-        if travel != 0 { try object.encode(travel, forKey: "travel") }
-        if pressureAngleRadians != Self.pressureAngle { try object.encode(pressureAngleRadians, forKey: "pressureAngleRadians") }
-        if leftExtension != 0 { try object.encode(leftExtension, forKey: "leftExtension") }
-        if rightExtension != 0 { try object.encode(rightExtension, forKey: "rightExtension") }
-        if helixAngle != 0 { try object.encode(helixAngle, forKey: "helixAngle") }
-        if herringbone { try object.encode(true, forKey: "herringbone") }
+        var o = encoder.container(keyedBy: WireKey.self)
+        try o.encode(teeth, forKey: "teeth"); try o.encode(module, forKey: "module")
+        try o.encode(faceWidth, forKey: "faceWidth"); try o.encode(baseThickness, forKey: "baseThickness")
+        try o.encodeIfNotDefault(toothThinning, default: 0, forKey: "toothThinning")
+        try o.encodeIfNotDefault(travel, default: 0, forKey: "travel")
+        try o.encodeIfNotDefault(pressureAngleRadians, default: Self.pressureAngle, forKey: "pressureAngleRadians")
+        try o.encodeIfNotDefault(leftExtension, default: 0, forKey: "leftExtension")
+        try o.encodeIfNotDefault(rightExtension, default: 0, forKey: "rightExtension")
+        try o.encodeIfNotDefault(helixAngle, default: 0, forKey: "helixAngle")
+        try o.encodeIfTrue(herringbone, forKey: "herringbone")
     }
 
     func profile(id: CADID) throws -> SketchDraft {

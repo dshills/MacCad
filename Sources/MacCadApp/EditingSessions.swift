@@ -130,6 +130,18 @@ struct NumericFieldStore: Equatable {
     mutating func setLoaded(_ value: Double, for field: ModelInputError.Field, ofAngle: Bool = false, unit: LengthUnit) {
         originals[field] = value; texts[field] = format(value, ofAngle: ofAngle, unit: unit)
     }
+    mutating func load(_ items: [(ModelInputError.Field, Double)], ofAngle: Bool = false, unit: LengthUnit) {
+        for (field, value) in items { setLoaded(value, for: field, ofAngle: ofAngle, unit: unit) }
+    }
+    mutating func loadOptional(_ value: Double?, for field: ModelInputError.Field, unit: LengthUnit) {
+        if let value { setLoaded(value, for: field, unit: unit) } else { texts[field] = "" }
+    }
+    mutating func replace(_ field: ModelInputError.Field, with value: Double, ofAngle: Bool = false, unit: LengthUnit) {
+        formulas[field] = nil; reset([field]); setLoaded(value, for: field, ofAngle: ofAngle, unit: unit)
+    }
+    mutating func clear(_ fields: [ModelInputError.Field]) {
+        for field in fields { exactValues[field] = nil; originals[field] = nil; formulas[field] = nil; texts[field] = nil }
+    }
     mutating func copy(_ source: ModelInputError.Field, to destination: ModelInputError.Field) {
         texts[destination] = texts[source]; formulas[destination] = formulas[source]
         originals[destination] = originals[source]; exactValues[destination] = exactValues[source]
@@ -1517,58 +1529,38 @@ struct ModelCommand: Equatable {
 
     var storedAmount: Double? { get { fields.originals[.amount] } set { fields.originals[.amount] = newValue } }
     mutating func loadFittedPart(_ parameters: FittedPartParameters?, unit: LengthUnit) {
-        fittedPartKind = parameters?.kind ?? .enclosure
-        fittedPartFollowsSource = parameters?.followsSource ?? true
+        fittedPartKind = parameters?.kind ?? .enclosure; fittedPartFollowsSource = parameters?.followsSource ?? true
         fittedPartFixedPlacement = parameters?.fixedPlacement
-        fields.setLoaded(parameters?.clearance ?? 1, for: .fitClearance, unit: unit)
-        fields.setLoaded(parameters?.thickness ?? 2, for: .amount, unit: unit)
+        fields.load([(.fitClearance, parameters?.clearance ?? 1), (.amount, parameters?.thickness ?? 2)], unit: unit)
     }
     mutating func loadThreadDimensions(_ values: ThreadParameters?, unit: LengthUnit) {
-        threadSize = values?.size; threadHand = values?.hand ?? .right
-        hasThreadStartOffset = values?.startOffset != nil
-        let dimensions: [(ModelInputError.Field, Double)] = [(.threadDiameter, values?.nominalDiameter ?? 10),
-                                                            (.threadPitch, values?.pitch ?? 1.5),
-                                                            (.threadLength, values?.length ?? 6),
-                                                            (.threadStartOffset, values?.startOffset ?? 0)]
-        for (field, value) in dimensions {
-            fields.setLoaded(value, for: field, unit: unit)
-        }
+        threadSize = values?.size; threadHand = values?.hand ?? .right; hasThreadStartOffset = values?.startOffset != nil
+        fields.load([(.threadDiameter, values?.nominalDiameter ?? 10), (.threadPitch, values?.pitch ?? 1.5),
+                     (.threadLength, values?.length ?? 6), (.threadStartOffset, values?.startOffset ?? 0)], unit: unit)
     }
-
     mutating func setThreadSize(_ size: HolePreset.Size?, unit: LengthUnit) {
         guard threadSize != size else { return }
         threadSize = size
         guard let size else { return }
         hasThreadStartOffset = true
-        for (field, value) in [(ModelInputError.Field.threadDiameter, size.nominalDiameter), (.threadPitch, size.pitch)] {
-            fields.formulas[field] = nil
-            fields.reset([field]); fields.setLoaded(value, for: field, unit: unit)
-        }
+        fields.replace(.threadDiameter, with: size.nominalDiameter, unit: unit)
+        fields.replace(.threadPitch, with: size.pitch, unit: unit)
     }
-
     mutating func setThreadEntryRelief(_ enabled: Bool, unit: LengthUnit) {
         guard enabled || !threadReliefRequired else { return }
         hasThreadStartOffset = enabled
-        if !enabled {
-            fields.formulas[.threadStartOffset] = nil
-            fields.reset([.threadStartOffset]); fields.setLoaded(0, for: .threadStartOffset, unit: unit)
-        }
+        if !enabled { fields.replace(.threadStartOffset, with: 0, unit: unit) }
     }
     mutating func loadLeadScrew(_ parameters: LeadScrewParameters?, unit: LengthUnit) {
-        leadScrewFamily = parameters?.family ?? .trapezoidal
-        leadScrewHand = parameters?.hand ?? .right
+        leadScrewFamily = parameters?.family ?? .trapezoidal; leadScrewHand = parameters?.hand ?? .right
         fields[.leadStarts] = String(parameters?.starts ?? 1)
-        fields.setLoaded(parameters?.nominalDiameter ?? 8, for: .threadDiameter, unit: unit)
-        fields.setLoaded(parameters?.pitch ?? 2, for: .threadPitch, unit: unit)
-        fields.setLoaded(parameters?.length ?? 18, for: .threadLength, unit: unit)
+        fields.load([(.threadDiameter, parameters?.nominalDiameter ?? 8), (.threadPitch, parameters?.pitch ?? 2),
+                     (.threadLength, parameters?.length ?? 18)], unit: unit)
     }
     mutating func loadFastenerBlank(_ parameters: SocketHeadFastenerParameters?, unit: LengthUnit, seat: FeatureInput? = nil) {
-        fastenerSize = parameters?.size ?? .m3
-        fields.setLoaded(parameters?.length ?? 12, for: .amount, unit: unit)
-        transformMode = .circularEdges
-        alignmentFixedReference = seat
+        fastenerSize = parameters?.size ?? .m3; transformMode = .circularEdges; alignmentFixedReference = seat
         alignmentNormalRelation = parameters?.seatAlignment?.normalRelation ?? .opposed
-        fields.setLoaded(parameters?.seatAlignment?.gap ?? 0, for: .alignmentGap, unit: unit)
+        fields.load([(.amount, parameters?.length ?? 12), (.alignmentGap, parameters?.seatAlignment?.gap ?? 0)], unit: unit)
         fields.setLoaded(parameters?.seatAlignment?.twist ?? 0, for: .alignmentTwist, ofAngle: true, unit: unit)
     }
 
@@ -1607,57 +1599,37 @@ struct ModelCommand: Equatable {
     }
 
     mutating func loadSpurGear(_ parameters: SpurGearParameters?, unit: LengthUnit) {
-        internalGear = parameters?.isInternal ?? false
-        bevelMateTeeth = parameters?.bevelMateTeeth
-        wormStarts = parameters?.wormStarts
-        gearKeyway = parameters?.keyway != nil
-        gearHub = parameters?.hub != nil
-        gearSpokes = parameters?.spokes != nil
+        internalGear = parameters?.isInternal ?? false; bevelMateTeeth = parameters?.bevelMateTeeth
+        wormStarts = parameters?.wormStarts; gearKeyway = parameters?.keyway != nil
+        gearHub = parameters?.hub != nil; gearSpokes = parameters?.spokes != nil
         if let spokes = parameters?.spokes { loadSpokes(spokes, unit: unit) }
-        fields.setLoaded(parameters?.hub?.diameter ?? 20, for: .gearHubDiameter, unit: unit)
-        fields.setLoaded(parameters?.hub?.start ?? 0, for: .gearHubStart, unit: unit)
-        fields.setLoaded(parameters?.hub?.end ?? 5, for: .gearHubEnd, unit: unit)
-        fields.setLoaded(parameters?.keyway?.width ?? 3, for: .gearKeyWidth, unit: unit)
-        fields.setLoaded(parameters?.keyway?.depth ?? 1.5, for: .gearKeyDepth, unit: unit)
-        fields.setLoaded(parameters?.keyway?.angle ?? 0, for: .gearKeyAngle, ofAngle: true, unit: unit)
-        herringbone = parameters?.herringbone ?? false
-        suggestedHelix = nil
-        ringSeed = nil
-        gearTeeth = String(parameters?.teeth ?? 24)
-        fields.setLoaded(parameters?.module ?? 2, for: .gearModule, unit: unit)
-        fields.setLoaded(parameters?.faceWidth ?? 8, for: .amount, unit: unit)
-        fields.setLoaded(parameters?.boreDiameter ?? 10, for: .gearBore, unit: unit)
-        fields.setLoaded(parameters?.rimThickness ?? 5, for: .gearRim, unit: unit)
-        fields.setLoaded(parameters?.toothThinning ?? 0, for: .gearThinning, unit: unit)
-        fields.setLoaded(parameters?.phase ?? 0, for: .gearPhase, ofAngle: true, unit: unit)
-        fields.setLoaded(parameters?.helixAngle ?? 0, for: .gearHelix, ofAngle: true, unit: unit)
-        fields.setLoaded(parameters?.pressureAngleRadians ?? SpurGearParameters.pressureAngle,
-                         for: .gearPressure, ofAngle: true, unit: unit)
-        gearProfileShift = Self.numberText(parameters?.profileShift ?? 0)
+        herringbone = parameters?.herringbone ?? false; suggestedHelix = nil; ringSeed = nil
+        gearTeeth = String(parameters?.teeth ?? 24); gearProfileShift = Self.numberText(parameters?.profileShift ?? 0)
+        fields.load([(.gearHubDiameter, parameters?.hub?.diameter ?? 20), (.gearHubStart, parameters?.hub?.start ?? 0),
+                     (.gearHubEnd, parameters?.hub?.end ?? 5), (.gearKeyWidth, parameters?.keyway?.width ?? 3),
+                     (.gearKeyDepth, parameters?.keyway?.depth ?? 1.5), (.gearModule, parameters?.module ?? 2),
+                     (.amount, parameters?.faceWidth ?? 8), (.gearBore, parameters?.boreDiameter ?? 10),
+                     (.gearRim, parameters?.rimThickness ?? 5), (.gearThinning, parameters?.toothThinning ?? 0)], unit: unit)
+        fields.load([(.gearKeyAngle, parameters?.keyway?.angle ?? 0), (.gearPhase, parameters?.phase ?? 0),
+                     (.gearHelix, parameters?.helixAngle ?? 0),
+                     (.gearPressure, parameters?.pressureAngleRadians ?? SpurGearParameters.pressureAngle)], ofAngle: true, unit: unit)
     }
 
     private mutating func loadSpokes(_ spokes: SpurGearParameters.Spokes, unit: LengthUnit) {
         fields[.gearSpokeCount] = String(spokes.count)
-        fields.setLoaded(spokes.width, for: .gearSpokeWidth, unit: unit)
-        fields.setLoaded(spokes.innerDiameter, for: .gearSpokeInner, unit: unit)
-        fields.setLoaded(spokes.outerDiameter, for: .gearSpokeOuter, unit: unit)
-        fields.setLoaded(spokes.cornerRadius, for: .gearSpokeRadius, unit: unit)
+        fields.load([(.gearSpokeWidth, spokes.width), (.gearSpokeInner, spokes.innerDiameter),
+                     (.gearSpokeOuter, spokes.outerDiameter), (.gearSpokeRadius, spokes.cornerRadius)], unit: unit)
         fields.setLoaded(spokes.angle, for: .gearSpokeAngle, ofAngle: true, unit: unit)
     }
 
     mutating func setGearSpokes(_ enabled: Bool, unit: LengthUnit) {
         if enabled && fields[.gearSpokeCount].isEmpty {
-            let blank = try? resolvedSpurGear(unit: unit)
-            let root = blank?.rootDiameter ?? 43
-            let bore = blank?.boreDiameter ?? 0
+            let blank = try? resolvedSpurGear(unit: unit), root = blank?.rootDiameter ?? 43, bore = blank?.boreDiameter ?? 0
             let seat = blank?.keyway.map { hypot(bore + 2 * $0.depth, $0.width) } ?? bore
-            let inner = max(root * 0.45, (blank?.hub?.diameter ?? seat) + max(0.3, root * 0.04))
-            let outer = root * 0.88
+            let inner = max(root * 0.45, (blank?.hub?.diameter ?? seat) + max(0.3, root * 0.04)), outer = root * 0.88
             fields[.gearSpokeCount] = "6"
-            fields.setLoaded(max(0.1, root * 0.08), for: .gearSpokeWidth, unit: unit)
-            fields.setLoaded(inner, for: .gearSpokeInner, unit: unit)
-            fields.setLoaded(outer, for: .gearSpokeOuter, unit: unit)
-            fields.setLoaded(max(0.1, min(root * 0.03, (outer - inner) / 8)), for: .gearSpokeRadius, unit: unit)
+            fields.load([(.gearSpokeWidth, max(0.1, root * 0.08)), (.gearSpokeInner, inner), (.gearSpokeOuter, outer),
+                         (.gearSpokeRadius, max(0.1, min(root * 0.03, (outer - inner) / 8)))], unit: unit)
             fields.setLoaded(0, for: .gearSpokeAngle, ofAngle: true, unit: unit)
         }
         gearSpokes = enabled
@@ -1743,19 +1715,13 @@ struct ModelCommand: Equatable {
     }
 
     mutating func loadGearRack(_ parameters: GearRackParameters?, unit: LengthUnit) {
-        herringbone = parameters?.herringbone ?? false
-        suggestedHelix = nil
-        gearTeeth = String(parameters?.teeth ?? 20)
-        fields.setLoaded(parameters?.module ?? 2, for: .gearModule, unit: unit)
-        fields.setLoaded(parameters?.faceWidth ?? 8, for: .amount, unit: unit)
-        fields.setLoaded(parameters?.baseThickness ?? 6, for: .rackBase, unit: unit)
-        fields.setLoaded(parameters?.toothThinning ?? 0, for: .gearThinning, unit: unit)
-        fields.setLoaded(parameters?.travel ?? 0, for: .rackTravel, unit: unit)
-        fields.setLoaded(parameters?.leftExtension ?? 0, for: .rackLeftExtension, unit: unit)
-        fields.setLoaded(parameters?.rightExtension ?? 0, for: .rackRightExtension, unit: unit)
-        fields.setLoaded(parameters?.helixAngle ?? 0, for: .gearHelix, ofAngle: true, unit: unit)
-        fields.setLoaded(parameters?.pressureAngleRadians ?? GearRackParameters.pressureAngle,
-                         for: .gearPressure, ofAngle: true, unit: unit)
+        herringbone = parameters?.herringbone ?? false; suggestedHelix = nil; gearTeeth = String(parameters?.teeth ?? 20)
+        fields.load([(.gearModule, parameters?.module ?? 2), (.amount, parameters?.faceWidth ?? 8),
+                     (.rackBase, parameters?.baseThickness ?? 6), (.gearThinning, parameters?.toothThinning ?? 0),
+                     (.rackTravel, parameters?.travel ?? 0), (.rackLeftExtension, parameters?.leftExtension ?? 0),
+                     (.rackRightExtension, parameters?.rightExtension ?? 0)], unit: unit)
+        fields.load([(.gearHelix, parameters?.helixAngle ?? 0),
+                     (.gearPressure, parameters?.pressureAngleRadians ?? GearRackParameters.pressureAngle)], ofAngle: true, unit: unit)
     }
 
     func resolvedGearRack(unit: LengthUnit) throws -> GearRackParameters {
@@ -1783,31 +1749,14 @@ struct ModelCommand: Equatable {
 
     mutating func loadHelicalCoil(_ parameters: HelicalCoilParameters?, unit: LengthUnit) {
         let diameter = parameters?.wireDiameter ?? 3
-        coilSection = parameters.map(CoilSection.init) ?? .wire
-        inactiveCoilSize = nil
-        fields.setLoaded(parameters?.meanDiameter ?? 24, for: .coilDiameter, unit: unit)
-        roundCoilTapered = parameters?.endMeanDiameter != nil
-        if let end = parameters?.endMeanDiameter {
-            fields.setLoaded(end, for: .coilEndDiameter, unit: unit)
-        } else {
-            coilEndDiameter = ""
-        }
-        fields.setLoaded(diameter, for: .coilWire, unit: unit)
-        if let thickness = parameters?.stripThickness {
-            fields.setLoaded(thickness, for: .coilStripThickness, unit: unit)
-        } else {
-            coilStripThickness = ""
-        }
-        fields.setLoaded(parameters?.wallThickness ?? min(0.5, diameter / 4), for: .coilWall, unit: unit)
-        fields.setLoaded(parameters?.pitch ?? 6, for: .coilPitch, unit: unit)
-        roundCoilVariablePitch = parameters?.endPitch != nil
-        if let end = parameters?.endPitch {
-            fields.setLoaded(end, for: .coilEndPitch, unit: unit)
-        } else {
-            coilEndPitch = ""
-        }
-        coilTurns = Self.numberText(parameters?.turns ?? 6)
-        coilHand = parameters?.hand ?? .right
+        coilSection = parameters.map(CoilSection.init) ?? .wire; inactiveCoilSize = nil
+        roundCoilTapered = parameters?.endMeanDiameter != nil; roundCoilVariablePitch = parameters?.endPitch != nil
+        fields.load([(.coilDiameter, parameters?.meanDiameter ?? 24), (.coilWire, diameter),
+                     (.coilWall, parameters?.wallThickness ?? min(0.5, diameter / 4)), (.coilPitch, parameters?.pitch ?? 6)], unit: unit)
+        fields.loadOptional(parameters?.endMeanDiameter, for: .coilEndDiameter, unit: unit)
+        fields.loadOptional(parameters?.stripThickness, for: .coilStripThickness, unit: unit)
+        fields.loadOptional(parameters?.endPitch, for: .coilEndPitch, unit: unit)
+        coilTurns = Self.numberText(parameters?.turns ?? 6); coilHand = parameters?.hand ?? .right
         fields.setLoaded(parameters?.phase ?? 0, for: .coilPhase, ofAngle: true, unit: unit)
     }
 
@@ -2014,11 +1963,7 @@ struct ModelCommand: Equatable {
     }
 
     private mutating func clearFilletStation(at index: Int) {
-        for field in [ModelInputError.Field.filletRadius(at: index), .filletPercent(at: index)] {
-            fields.reset([field])
-            fields.formulas[field] = nil
-            fields.texts[field] = nil
-        }
+        fields.clear([.filletRadius(at: index), .filletPercent(at: index)])
     }
     var otherChamferDistance: String { get { fields[.otherChamferDistance] } set { fields[.otherChamferDistance] = newValue } }
     var chamferAngle: String { get { fields[.chamferAngle] } set { fields[.chamferAngle] = newValue } }
@@ -2369,6 +2314,13 @@ struct ModelCommand: Equatable {
         return try feature(unit: unit, capturingProfileTargets: true)
     }
 
+    private func requireDistinctBodies(_ versions: [BodyVersion], initial: Set<CADID> = [], message: String) throws {
+        var seen = initial
+        for version in versions where !seen.insert(version.bodyId).inserted {
+            throw ModelInputError(message, fields: [.target], subshapeKey: version.bodyId.description)
+        }
+    }
+
     private func feature(unit: LengthUnit, capturingProfileTargets: Bool) throws -> Feature {
         var inputs: [FeatureInput] = []
         if kind == .loft {
@@ -2411,12 +2363,8 @@ struct ModelCommand: Equatable {
                 }
                 throw ModelInputError("Choose \(count.lowerBound) to \(count.upperBound) target bodies.", fields: .target)
             }
-            var bodyIDs: Set<CADID> = []
-            for target in targets where !bodyIDs.insert(target.bodyId).inserted {
-                throw ModelInputError("Each target body can appear once.", fields: [.target], subshapeKey: target.bodyId.description)
-            }
-            targetInput = nil
-            inputs += targets.map(FeatureInput.target)
+            try requireDistinctBodies(targets, message: "Each target body can appear once.")
+            targetInput = nil; inputs += targets.map(FeatureInput.target)
         } else if needsTarget {
             guard let target else { throw ModelInputError("Select a \(bodyRoleTitle(.target).lowercased()) body.", fields: .target) }
             targetInput = .target(target)
@@ -2473,10 +2421,7 @@ struct ModelCommand: Equatable {
                 guard limit.contains(sketchHoleTargets.count) else {
                     throw ModelInputError("Choose 1 to \(limit.upperBound) stock bodies.", fields: .target)
                 }
-                var distinct: Set<CADID> = []
-                for stock in sketchHoleTargets where !distinct.insert(stock.bodyId).inserted {
-                    throw ModelInputError("Choose each stock body once.", fields: [.target], subshapeKey: stock.bodyId.description)
-                }
+                try requireDistinctBodies(sketchHoleTargets, message: "Choose each stock body once.")
                 inputs = sketchHoleTargets.map(FeatureInput.target) + [.profile(layout)]
                 return .hole(try hole.parameters(unit: unit, pattern: nil, multipleTargets: sketchHoleTargets.count > 1))
             }
@@ -2489,11 +2434,8 @@ struct ModelCommand: Equatable {
                 guard limit.contains(holeTargetVersions.count) else {
                     throw ModelInputError("Choose 1 to \(limit.upperBound - 1) additional stock bodies.", fields: .target)
                 }
-                var distinct = Set([target.bodyId])
-                for stock in additionalHoleTargets where !distinct.insert(stock.bodyId).inserted {
-                    throw ModelInputError("Choose each stock body once, apart from the entry body.", fields: [.target],
-                                          subshapeKey: stock.bodyId.description)
-                }
+                try requireDistinctBodies(additionalHoleTargets, initial: [target.bodyId],
+                                          message: "Choose each stock body once, apart from the entry body.")
                 inputs += additionalHoleTargets.map(FeatureInput.target)
             }
             if isToFace {
@@ -2605,10 +2547,7 @@ struct ModelCommand: Equatable {
             guard !repeatTargets.isEmpty else {
                 throw ModelInputError("Choose a source with available target stock.", fields: .target)
             }
-            var seen: Set<CADID> = []
-            for version in repeatTargets where !seen.insert(version.bodyId).inserted {
-                throw ModelInputError("Each target body can appear once.", fields: [.target], subshapeKey: version.bodyId.description)
-            }
+            try requireDistinctBodies(repeatTargets, message: "Each target body can appear once.")
             inputs = [.featureSource(repeatSource)] + repeatTargets.map(FeatureInput.target)
             return .repeatFeature(try featureRepeatParameters(unit: unit))
         case .pathPattern:
@@ -3135,11 +3074,7 @@ struct ModelCommand: Equatable {
     mutating func setSweepHollow(_ enabled: Bool, unit: LengthUnit) {
         guard kind == .sweep, sweep.hollow != enabled else { return }
         sweep.hollow = enabled
-        if !enabled {
-            fields.formulas[.amount] = nil
-            fields.reset([.amount])
-            fields.setLoaded(1, for: .amount, unit: unit)
-        }
+        if !enabled { fields.replace(.amount, with: 1, unit: unit) }
     }
 
     mutating func setSweepExtent(_ extent: ExtrudeParameters.Extent, unit: LengthUnit) {
@@ -3190,12 +3125,19 @@ struct ModelCommand: Equatable {
                       }) {
                 amount = exactDimensionText(angles.end - angles.start, for: .amount, unit: unit)
             }
-            splitRevolveAngle = nil
-            fields.reset([.reverseAngle])
-            fields.formulas[.reverseAngle] = nil
-            fields.texts[.reverseAngle] = nil
+            splitRevolveAngle = nil; fields.clear([.reverseAngle])
         }
         revolveDirection = direction
+    }
+
+    private static func halfFormula(_ original: String, saved: ParameterFormula?, negate: Bool = false,
+                                    unit: LengthUnit) -> ParameterFormula? {
+        guard var half = try? ParameterFormula((negate ? "-" : "") + "(\(original)) / 2", unit: saved?.lengthUnit ?? unit) else { return nil }
+        if let bindings = saved?.parameterBindings {
+            guard let bound = try? half.bindingParameters(to: bindings) else { return nil }
+            half = bound
+        }
+        return half
     }
 
     private mutating func splitRevolveSweep(_ angle: Double, unit: LengthUnit) {
@@ -3204,18 +3146,10 @@ struct ModelCommand: Equatable {
             amount = exactDimensionText(angle / 2, for: .amount, unit: unit)
             reverseAngle = exactDimensionText(abs(angle) / 2, for: .reverseAngle, unit: unit)
         } else {
-            // Keep parameter identities when splitting a saved formula, including signed angles.
-            func half(negate: Bool) throws -> ParameterFormula {
-                let text = (negate ? "-" : "") + "(\(original)) / 2"
-                let formula = try ParameterFormula(text, unit: saved?.lengthUnit ?? unit)
-                if let bindings = saved?.parameterBindings { return try formula.bindingParameters(to: bindings) }
-                return formula
-            }
-            guard let forward = try? half(negate: false), let reverse = try? half(negate: angle < 0) else { return }
-            fields.formulas[.amount] = forward
-            fields.formulas[.reverseAngle] = reverse
-            amount = forward.localized()
-            reverseAngle = reverse.localized()
+            guard let forward = Self.halfFormula(original, saved: saved, unit: unit),
+                  let reverse = Self.halfFormula(original, saved: saved, negate: angle < 0, unit: unit) else { return }
+            fields.formulas[.amount] = forward; fields.formulas[.reverseAngle] = reverse
+            amount = forward.localized(); reverseAngle = reverse.localized()
         }
         splitRevolveAngle = .init(original: original, value: angle, formula: saved, forward: amount, reverse: reverseAngle)
     }
@@ -3259,12 +3193,9 @@ struct ModelCommand: Equatable {
             if shellDirection == .symmetric, let value {
                 splitSymmetricThickness(value, unit: unit)
             } else {
-                // Keep a linked dimension on its original side and start the other side independently.
                 let newField: ModelInputError.Field = shellDirection == .outward ? .amount : .outwardThickness
                 if shellDirection == .outward { fields.copy(.amount, to: .outwardThickness) }
-                fields.reset([newField])
-                fields.formulas[newField] = nil
-                fields.setLoaded(value ?? 1, for: newField, unit: unit)
+                fields.replace(newField, with: value ?? 1, unit: unit)
             }
         } else if shellDirection == .twoSided {
             if direction == .outward { fields.copy(.outwardThickness, to: .amount) }
@@ -3278,10 +3209,7 @@ struct ModelCommand: Equatable {
                     amount = exactDimensionText(inside + outside, for: .amount, unit: unit)
                 }
             }
-            splitShellFormula = nil
-            fields.reset([.outwardThickness])
-            fields.formulas[.outwardThickness] = nil
-            fields.texts[.outwardThickness] = nil
+            splitShellFormula = nil; fields.clear([.outwardThickness])
         }
         shellDirection = direction
     }
@@ -3289,16 +3217,10 @@ struct ModelCommand: Equatable {
     private mutating func splitSymmetricThickness(_ total: Double, unit: LengthUnit) {
         let original = fields.formula(for: amount, field: .amount)
         if original != nil || fields.linksParameter(amount, field: .amount, kind: .length, unit: unit) {
-            // Preserve saved parameter identities even if their names have changed.
             guard let source = original ?? (try? ParameterFormula(amount, unit: unit)),
-                  var half = try? ParameterFormula("(\(amount)) / 2", unit: source.lengthUnit) else { return }
-            if let bindings = source.parameterBindings {
-                guard let bound = try? half.bindingParameters(to: bindings) else { return }
-                half = bound
-            }
+                  let half = Self.halfFormula(amount, saved: source, unit: unit) else { return }
             splitShellFormula = SplitShellFormula(total: source, half: half)
-            fields.formulas[.amount] = half
-            amount = half.localized()
+            fields.formulas[.amount] = half; amount = half.localized()
         } else {
             amount = exactDimensionText(total / 2, for: .amount, unit: unit)
         }
@@ -3378,54 +3300,42 @@ struct ModelNumericInput {
           sweepSection: SweepWallSection? = nil, pathPitchLimit: Double? = nil) {
         if command.hole?.preset?.socketHeadEntrance != nil,
            field == .entranceDiameter || field == .entranceDepth || field == .entranceAngle { return nil }
+        func countRange(_ r: ClosedRange<Int>) -> ClosedRange<Double> { Double(r.lowerBound)...Double(r.upperBound) }
+        func valid(_ v: Double?, in r: ClosedRange<Double>) -> Double? { v.flatMap { r.contains($0) ? $0 : nil } }
         if command.kind == .helicalCoil {
             typealias Coil = HelicalCoilParameters
-            func valid(_ value: Double?, in range: ClosedRange<Double>) -> Double? {
-                value.flatMap { range.contains($0) ? $0 : nil }
-            }
             switch field {
             case .coilDiameter, .coilEndDiameter:
                 guard field == .coilDiameter || command.coilTapered else { return nil }
                 let wire = valid(try? command.dimensionValue(.coilWire, unit: unit), in: Coil.wireDiameterRange)
-                let thickness = command.coilSection == .strip
-                    ? valid(try? command.dimensionValue(.coilStripThickness, unit: unit), in: Coil.wireDiameterRange) : nil
-                let range = Coil.meanDiameterRange
-                self.init(field, .length, max(range.lowerBound, 2 * max(wire ?? 0, thickness ?? 0))...range.upperBound)
+                let thick = command.coilSection == .strip ? valid(try? command.dimensionValue(.coilStripThickness, unit: unit), in: Coil.wireDiameterRange) : nil
+                self.init(field, .length, max(Coil.meanDiameterRange.lowerBound, 2 * max(wire ?? 0, thick ?? 0))...Coil.meanDiameterRange.upperBound)
             case .coilWire, .coilStripThickness:
                 guard field == .coilWire || command.coilSection == .strip else { return nil }
                 let mean = valid(try? command.dimensionValue(.coilDiameter, unit: unit), in: Coil.meanDiameterRange)
-                let end = command.coilTapered
-                    ? valid(try? command.dimensionValue(.coilEndDiameter, unit: unit), in: Coil.meanDiameterRange) : nil
-                let range = Coil.wireDiameterRange
-                let upper = min(range.upperBound, min(mean ?? .infinity, end ?? .infinity) / 2)
-                let wall = command.coilHollow ? valid(try? command.dimensionValue(.coilWall, unit: unit),
-                                                     in: Coil.wallThicknessRange(wireDiameter: upper)) : nil
+                let end = command.coilTapered ? valid(try? command.dimensionValue(.coilEndDiameter, unit: unit), in: Coil.meanDiameterRange) : nil
+                let range = Coil.wireDiameterRange, upper = min(range.upperBound, min(mean ?? .infinity, end ?? .infinity) / 2)
+                let wall = command.coilHollow ? valid(try? command.dimensionValue(.coilWall, unit: unit), in: Coil.wallThicknessRange(wireDiameter: upper)) : nil
                 let lower = max(range.lowerBound, 2 * (wall ?? 0) + 0.02)
                 self.init(field, .length, min(lower, upper)...upper)
             case .coilWall:
                 guard command.coilHollow else { return nil }
-                let diameter = valid(try? command.dimensionValue(.coilWire, unit: unit), in: Coil.wireDiameterRange)
-                self.init(field, .length, Coil.wallThicknessRange(wireDiameter: diameter ?? Coil.wireDiameterRange.upperBound))
+                let d = valid(try? command.dimensionValue(.coilWire, unit: unit), in: Coil.wireDiameterRange)
+                self.init(field, .length, Coil.wallThicknessRange(wireDiameter: d ?? Coil.wireDiameterRange.upperBound))
             case .coilPitch, .coilEndPitch:
                 guard field == .coilPitch || command.coilVariablePitch else { return nil }
-                let turns = valid(try? command.coilTurnCount(unit: unit), in: Coil.turnsRange) ?? Coil.turnsRange.lowerBound
-                let range = Coil.pitchRange
+                let turns = valid(try? command.coilTurnCount(unit: unit), in: Coil.turnsRange) ?? Coil.turnsRange.lowerBound, range = Coil.pitchRange
                 var upper = Coil.maximumRise / turns
                 if command.coilVariablePitch {
-                    let opposite: ModelInputError.Field = field == .coilPitch ? .coilEndPitch : .coilPitch
-                    let other = valid(try? command.dimensionValue(opposite, unit: unit), in: range) ?? range.lowerBound
+                    let other = valid(try? command.dimensionValue(field == .coilPitch ? .coilEndPitch : .coilPitch, unit: unit), in: range) ?? range.lowerBound
                     upper = 2 * upper - other
                 }
                 self.init(field, .length, range.lowerBound...max(range.lowerBound, min(range.upperBound, upper)))
             case .coilTurns:
                 let pitch = valid(try? command.dimensionValue(.coilPitch, unit: unit), in: Coil.pitchRange) ?? Coil.pitchRange.lowerBound
-                let end = command.coilVariablePitch
-                    ? valid(try? command.dimensionValue(.coilEndPitch, unit: unit), in: Coil.pitchRange) : nil
-                let average = end.map { (pitch + $0) / 2 } ?? pitch
-                let range = Coil.turnsRange
-                self.init(field, .number, range.lowerBound...min(range.upperBound, Coil.maximumRise / average))
-            case .coilPhase:
-                self.init(field, .angle, Coil.phaseRange)
+                let end = command.coilVariablePitch ? valid(try? command.dimensionValue(.coilEndPitch, unit: unit), in: Coil.pitchRange) : nil
+                self.init(field, .number, Coil.turnsRange.lowerBound...min(Coil.turnsRange.upperBound, Coil.maximumRise / (end.map { (pitch + $0) / 2 } ?? pitch)))
+            case .coilPhase: self.init(field, .angle, Coil.phaseRange)
             default: return nil
             }
             return
@@ -3439,207 +3349,120 @@ struct ModelNumericInput {
         }
         let unrestricted = -Double.greatestFiniteMagnitude...Double.greatestFiniteMagnitude
         if command.usesTwoSidedRevolve, field == .amount || field == .reverseAngle {
-            let opposite: ModelInputError.Field = field == .amount ? .reverseAngle : .amount
-            let other = abs((try? command.dimensionValue(opposite, unit: unit)) ?? 0)
-            let available = max(sweep.lowerBound, sweep.upperBound - max(sweep.lowerBound, other))
-            self.init(field, .angle, sweep.lowerBound...available, keepSign: field == .amount)
+            let other = abs((try? command.dimensionValue(field == .amount ? .reverseAngle : .amount, unit: unit)) ?? 0)
+            self.init(field, .angle, sweep.lowerBound...max(sweep.lowerBound, sweep.upperBound - max(sweep.lowerBound, other)), keepSign: field == .amount)
             return
         }
-        func count(_ pairedWith: String) -> ClosedRange<Double> {
-            let other: ModelInputError.Field = field == .columns ? .rows : .columns
-            let paired = min(CutPattern.maximumInstances, max(1, (try? command.patternCount(pairedWith, field: other)) ?? 1))
+        func pairedCount(_ pairedWith: String) -> ClosedRange<Double> {
+            let paired = min(CutPattern.maximumInstances, max(1, (try? command.patternCount(pairedWith, field: field == .columns ? .rows : .columns)) ?? 1))
             return Double(paired == 1 ? 2 : 1)...Double(CutPattern.maximumInstances / paired)
         }
         if command.kind == .repeatFeature, [.columns, .rows, .instances].contains(field) {
             guard field == command.repeatCountField else { return nil }
-            let limits = FeatureRepeatParameters.instanceCount
-            self.init(field, .count, Double(limits.lowerBound)...Double(limits.upperBound))
-            return
+            self.init(field, .count, countRange(FeatureRepeatParameters.instanceCount)); return
         }
         switch field {
         case .amount:
             if command.kind == .sweep {
                 guard command.sweep.hollow else { return nil }
-                let range = SweepParameters.wallThicknessRange
-                let limit = sweepSection?.wallLimit(for: command.sweep.wallPlacement) ?? range.upperBound
-                self.init(field, .length, range.lowerBound...max(range.lowerBound, min(range.upperBound, limit)))
-                return
+                let range = SweepParameters.wallThicknessRange, limit = sweepSection?.wallLimit(for: command.sweep.wallPlacement) ?? range.upperBound
+                self.init(field, .length, range.lowerBound...max(range.lowerBound, min(range.upperBound, limit))); return
             }
-            if command.kind == .bodyScale {
-                self.init(field, .number, Double.leastNonzeroMagnitude...Double.greatestFiniteMagnitude)
-                return
-            }
+            if command.kind == .bodyScale { self.init(field, .number, Double.leastNonzeroMagnitude...Double.greatestFiniteMagnitude); return }
             let angle = command.kind == .revolve || command.kind == .draft
             let range: ClosedRange<Double> = switch command.kind {
             case .revolve: sweep; case .draft: DraftParameters.angleMagnitude
             case .bodyMirror: BodyMirrorParameters.offsetRange; case .bodySplit: BodySplitParameters.offsetRange
             case .shell: ShellParameters.thicknessRange; case .loft: Feature.loftWallThicknessRange
-            case .fittedPart: FittedPartParameters.thicknessRange
-            case .sheetMetal: 0.01...1000
+            case .fittedPart: FittedPartParameters.thicknessRange; case .sheetMetal: 0.01...1000
             case .fastenerBlank: SocketHeadFastenerParameters.lengthRange
-            case .spurGear: SpurGearParameters.faceWidthRange
-            case .gearRack: GearRackParameters.faceWidthRange
+            case .spurGear: SpurGearParameters.faceWidthRange; case .gearRack: GearRackParameters.faceWidthRange
             default: length
             }
             self.init(field, angle ? .angle : .length, range, keepSign: angle)
-        case .filletEndRadius:
-            guard command.kind == .fillet, command.variableFillet else { return nil }
-            self.init(field, .length, VariableFilletParameters.radiusRange)
+        case .filletEndRadius where command.kind == .fillet && command.variableFillet: self.init(field, .length, VariableFilletParameters.radiusRange)
         case .filletMiddleRadius, .filletMiddlePercent, .filletStationRadius, .filletStationPercent:
             guard command.kind == .fillet, command.variableFillet else { return nil }
             let indices = 0..<command.filletStationCount
-            if indices.contains(where: { field == .filletPercent(at: $0) }) {
-                self.init(field, .number, VariableFilletParameters.percentRange)
-            } else if indices.contains(where: { field == .filletRadius(at: $0) }) {
-                self.init(field, .length, VariableFilletParameters.radiusRange)
-            } else { return nil }
-        case .thinWallThickness:
-            guard command.acceptsThinWall, command.usesThinWall else { return nil }
-            self.init(field, .length, SketchDraft.thinWallThicknessRange)
-        case .startOffset:
-            guard command.acceptsSweepExtent, command.usesStartOffset else { return nil }
-            self.init(field, .length, ExtrudeParameters.startOffsetRange)
-        case .endOffset:
-            guard command.isToFace else { return nil }
-            self.init(field, .length, ExtrudeParameters.endOffsetRange)
-        case .reverseDistance:
-            guard command.usesTwoSidedDepth else { return nil }
-            self.init(field, .length, length)
-        case .extrudeDraftAngle:
-            guard command.acceptsExtrudeDraftAngle else { return nil }
-            self.init(field, .angle, ExtrudeParameters.draftAngleRange)
+            if indices.contains(where: { field == .filletPercent(at: $0) }) { self.init(field, .number, VariableFilletParameters.percentRange) }
+            else if indices.contains(where: { field == .filletRadius(at: $0) }) { self.init(field, .length, VariableFilletParameters.radiusRange) }
+            else { return nil }
+        case .thinWallThickness where command.acceptsThinWall && command.usesThinWall: self.init(field, .length, SketchDraft.thinWallThicknessRange)
+        case .startOffset where command.acceptsSweepExtent && command.usesStartOffset: self.init(field, .length, ExtrudeParameters.startOffsetRange)
+        case .endOffset where command.isToFace: self.init(field, .length, ExtrudeParameters.endOffsetRange)
+        case .reverseDistance where command.usesTwoSidedDepth: self.init(field, .length, length)
+        case .extrudeDraftAngle where command.acceptsExtrudeDraftAngle: self.init(field, .angle, ExtrudeParameters.draftAngleRange)
         case .threadDiameter, .threadPitch, .threadLength:
-            let limits: ClosedRange<Double>
-            switch (command.kind, field) {
-            case (.thread, .threadDiameter) where command.threadSize == nil: limits = ThreadParameters.diameterRange
-            case (.thread, .threadPitch) where command.threadSize == nil: limits = ThreadParameters.pitchRange
+            let limits: ClosedRange<Double>? = switch (command.kind, field) {
+            case (.thread, .threadDiameter) where command.threadSize == nil: ThreadParameters.diameterRange
+            case (.thread, .threadPitch) where command.threadSize == nil: ThreadParameters.pitchRange
             case (.thread, .threadLength):
-                let turns = command.usesThreadEntryRelief ? ThreadParameters.advancedMaximumTurns : ThreadParameters.maximumTurns
-                let pitch = command.threadSize?.pitch
-                limits = (pitch ?? ThreadParameters.pitchRange.lowerBound)...(turns * (pitch ?? ThreadParameters.pitchRange.upperBound))
-            case (.leadScrew, .threadDiameter): limits = LeadScrewParameters.diameterRange
-            case (.leadScrew, .threadPitch): limits = LeadScrewParameters.pitchRange
-            case (.leadScrew, .threadLength): limits = LeadScrewParameters.lengthRange
-            case (.matchingNut, .threadLength): limits = MatchingNutParameters.lengthRange
-            default: return nil
+                (command.threadSize?.pitch ?? ThreadParameters.pitchRange.lowerBound)...((command.usesThreadEntryRelief ? ThreadParameters.advancedMaximumTurns : ThreadParameters.maximumTurns) * (command.threadSize?.pitch ?? ThreadParameters.pitchRange.upperBound))
+            case (.leadScrew, .threadDiameter): LeadScrewParameters.diameterRange
+            case (.leadScrew, .threadPitch): LeadScrewParameters.pitchRange
+            case (.leadScrew, .threadLength): LeadScrewParameters.lengthRange
+            case (.matchingNut, .threadLength): MatchingNutParameters.lengthRange
+            default: nil
             }
+            guard let limits else { return nil }
             self.init(field, .length, limits)
-        case .threadStartOffset:
-            guard command.kind == .thread, command.usesThreadEntryRelief else { return nil }
-            self.init(field, .length, ThreadParameters.startOffsetRange)
-        case .leadStarts:
-            guard command.kind == .leadScrew else { return nil }
-            let starts = LeadScrewParameters.startsRange
-            self.init(field, .count, Double(starts.lowerBound)...Double(starts.upperBound))
-        case .gearTeeth:
-            guard command.kind.usesGearDimensions else { return nil }
-            let teeth = command.gearTeethRange
-            self.init(field, .count, Double(teeth.lowerBound)...Double(teeth.upperBound))
-        case .gearModule:
-            guard command.kind.usesGearDimensions else { return nil }
+        case .threadStartOffset where command.kind == .thread && command.usesThreadEntryRelief: self.init(field, .length, ThreadParameters.startOffsetRange)
+        case .leadStarts where command.kind == .leadScrew: self.init(field, .count, countRange(LeadScrewParameters.startsRange))
+        case .gearTeeth where command.kind.usesGearDimensions: self.init(field, .count, countRange(command.gearTeethRange))
+        case .gearModule where command.kind.usesGearDimensions:
             self.init(field, .length, command.kind == .gearRack ? GearRackParameters.moduleRange : SpurGearParameters.moduleRange)
-        case .gearBore:
-            guard command.kind == .spurGear, !command.internalGear else { return nil }
-            let blank = try? command.resolvedSpurGear(unit: unit, includeBore: false)
-            self.init(field, .length, 0...(blank?.maximumBoreDiameter ?? diameter.upperBound))
+        case .gearBore where command.kind == .spurGear && !command.internalGear:
+            self.init(field, .length, 0...((try? command.resolvedSpurGear(unit: unit, includeBore: false))?.maximumBoreDiameter ?? diameter.upperBound))
         case .gearSpokeCount, .gearSpokeWidth, .gearSpokeInner, .gearSpokeOuter, .gearSpokeRadius, .gearSpokeAngle:
             guard command.kind == .spurGear, !command.internalGear, command.gearSpokes else { return nil }
-            if field == .gearSpokeCount {
-                let counts = SpurGearParameters.Spokes.countRange
-                self.init(field, .count, Double(counts.lowerBound)...Double(counts.upperBound))
-            } else if field == .gearSpokeAngle {
-                self.init(field, .angle, SpurGearParameters.phaseRange)
-            } else {
-                self.init(field, .length, 0.1...diameter.upperBound)
-            }
+            if field == .gearSpokeCount { self.init(field, .count, countRange(SpurGearParameters.Spokes.countRange)) }
+            else if field == .gearSpokeAngle { self.init(field, .angle, SpurGearParameters.phaseRange) }
+            else { self.init(field, .length, 0.1...diameter.upperBound) }
         case .gearHubDiameter, .gearHubStart, .gearHubEnd:
             guard command.kind == .spurGear, !command.internalGear, command.gearHub else { return nil }
             self.init(field, .length, field == .gearHubDiameter ? 0.2...diameter.upperBound : 0...SpurGearParameters.faceWidthRange.upperBound)
         case .gearKeyWidth, .gearKeyDepth, .gearKeyAngle:
             guard command.kind == .spurGear, !command.internalGear, command.gearKeyway else { return nil }
-            if field == .gearKeyAngle { self.init(field, .angle, SpurGearParameters.phaseRange) }
-            else { self.init(field, .length, 0.001...diameter.upperBound) }
-        case .gearRim:
-            guard command.kind == .spurGear, command.internalGear else { return nil }
-            self.init(field, .length, SpurGearParameters.rimThicknessRange)
-        case .gearThinning:
-            guard command.kind.usesGearDimensions else { return nil }
-            let module = try? command.dimensionValue(.gearModule, unit: unit)
+            if field == .gearKeyAngle { self.init(field, .angle, SpurGearParameters.phaseRange) } else { self.init(field, .length, 0.001...diameter.upperBound) }
+        case .gearRim where command.kind == .spurGear && command.internalGear: self.init(field, .length, SpurGearParameters.rimThicknessRange)
+        case .gearThinning where command.kind.usesGearDimensions:
             let range = command.kind == .gearRack ? GearRackParameters.moduleRange : SpurGearParameters.moduleRange
-            let valid = module.flatMap { range.contains($0) ? $0 : nil } ?? range.upperBound
-            self.init(field, .length, SpurGearParameters.toothThinningRange(module: valid))
-        case .gearPhase:
-            guard command.kind == .spurGear else { return nil }
-            self.init(field, .angle, SpurGearParameters.phaseRange)
-        case .gearHelix:
-            guard command.kind.usesGearDimensions, command.wormStarts == nil else { return nil }
-            let limit = command.gearHelixLimit(unit: unit)
-            self.init(field, .angle, -limit...limit)
-        case .gearPressure:
-            guard command.kind.usesGearDimensions else { return nil }
-            self.init(field, .angle, command.gearPressureRange)
-        case .gearProfileShift:
-            guard command.kind == .spurGear, !command.internalGear, !command.crossAxisGear else { return nil }
-            self.init(field, .number, SpurGearParameters.profileShiftRange)
-        case .rackBase:
-            guard command.kind == .gearRack else { return nil }
-            self.init(field, .length, GearRackParameters.baseThicknessRange)
-        case .rackTravel:
-            guard command.kind == .gearRack else { return nil }
-            self.init(field, .length, GearRackParameters.travelRange)
+            self.init(field, .length, SpurGearParameters.toothThinningRange(module: valid(try? command.dimensionValue(.gearModule, unit: unit), in: range) ?? range.upperBound))
+        case .gearPhase where command.kind == .spurGear: self.init(field, .angle, SpurGearParameters.phaseRange)
+        case .gearHelix where command.kind.usesGearDimensions && command.wormStarts == nil:
+            let limit = command.gearHelixLimit(unit: unit); self.init(field, .angle, -limit...limit)
+        case .gearPressure where command.kind.usesGearDimensions: self.init(field, .angle, command.gearPressureRange)
+        case .gearProfileShift where command.kind == .spurGear && !command.internalGear && !command.crossAxisGear: self.init(field, .number, SpurGearParameters.profileShiftRange)
+        case .rackBase where command.kind == .gearRack: self.init(field, .length, GearRackParameters.baseThicknessRange)
+        case .rackTravel where command.kind == .gearRack: self.init(field, .length, GearRackParameters.travelRange)
         case .rackLeftExtension, .rackRightExtension:
             guard command.kind == .gearRack else { return nil }
             self.init(field, .length, GearRackParameters.extensionRange)
-        case .nutClearance:
-            guard command.kind == .matchingNut else { return nil }
-            self.init(field, .length, MatchingNutParameters.clearanceRange)
-        case .otherChamferDistance:
-            guard command.kind == .chamfer, command.chamferMethod == .twoDistances else { return nil }
-            self.init(field, .length, length)
-        case .chamferAngle:
-            guard command.kind == .chamfer, command.chamferMethod == .distanceAngle else { return nil }
-            self.init(field, .angle, DistanceAngleChamferParameters.angleRange)
-        case .floorThickness:
-            guard command.kind == .shell, command.hasIndependentShellFloor else { return nil }
-            self.init(field, .length, ShellParameters.thicknessRange)
-        case .outwardThickness:
-            guard command.kind == .shell, command.shellMethod == .thickenTwoSided else { return nil }
-            self.init(field, .length, ShellParameters.thicknessRange)
+        case .nutClearance where command.kind == .matchingNut: self.init(field, .length, MatchingNutParameters.clearanceRange)
+        case .otherChamferDistance where command.kind == .chamfer && command.chamferMethod == .twoDistances: self.init(field, .length, length)
+        case .chamferAngle where command.kind == .chamfer && command.chamferMethod == .distanceAngle: self.init(field, .angle, DistanceAngleChamferParameters.angleRange)
+        case .floorThickness where command.kind == .shell && command.hasIndependentShellFloor: self.init(field, .length, ShellParameters.thicknessRange)
+        case .outwardThickness where command.kind == .shell && command.shellMethod == .thickenTwoSided: self.init(field, .length, ShellParameters.thicknessRange)
         case .centerX, .centerY: self.init(field, .length, -faceLimit...faceLimit)
-        case .pitchDiameter:
-            guard command.usesPitchCircle else { return nil }
-            self.init(field, .length, HoleParameters.PitchCircle.diameterRange)
-        case .seedAngle:
-            guard command.usesPitchCircle else { return nil }
-            self.init(field, .angle, HoleParameters.PitchCircle.seedAngleRange)
+        case .pitchDiameter where command.usesPitchCircle: self.init(field, .length, HoleParameters.PitchCircle.diameterRange)
+        case .seedAngle where command.usesPitchCircle: self.init(field, .angle, HoleParameters.PitchCircle.seedAngleRange)
         case .diameter, .entranceDiameter: self.init(field, .length, diameter)
         case .blindDepth, .entranceDepth: self.init(field, .length, length)
-        case .drillPointAngle:
-            guard command.hole?.hasActiveDrillPoint == true else { return nil }
-            self.init(field, .angle, HoleParameters.drillPointAngleRange)
+        case .drillPointAngle where command.hole?.hasActiveDrillPoint == true: self.init(field, .angle, HoleParameters.drillPointAngleRange)
         case .entranceAngle: self.init(field, .angle, 1e-6...(.pi - 1e-6))
-        case .columns: self.init(field, .count, count(command.patternRows))
-        case .rows: self.init(field, .count, count(command.patternColumns))
+        case .columns: self.init(field, .count, pairedCount(command.patternRows))
+        case .rows: self.init(field, .count, pairedCount(command.patternColumns))
         case .columnSpacing, .rowSpacing: self.init(field, .length, RectangularCutPattern.spacingMagnitude, keepSign: true)
-        case .gridAngle:
-            guard (command.supportsPattern && command.patternKind == .rectangular)
-                    || (command.kind == .repeatFeature && command.repeatArrangement != .circular) else { return nil }
+        case .gridAngle where (command.supportsPattern && command.patternKind == .rectangular) || (command.kind == .repeatFeature && command.repeatArrangement != .circular):
             self.init(field, .angle, RectangularCutPattern.angleRange)
-        case .axialStep:
-            guard command.usesHelicalPattern else { return nil }
-            self.init(field, .length, BodyPatternParameters.axialStepMagnitude, keepSign: true)
-        case .instances:
-            let minimum = command.usesVariablePathPitch ? 3.0 : 2.0
-            self.init(field, .count, minimum...Double(CutPattern.maximumInstances))
+        case .axialStep where command.usesHelicalPattern: self.init(field, .length, BodyPatternParameters.axialStepMagnitude, keepSign: true)
+        case .instances: self.init(field, .count, (command.usesVariablePathPitch ? 3.0 : 2.0)...Double(CutPattern.maximumInstances))
         case .pathDistance, .pathEndPitch:
-            guard command.kind == .pathPattern, command.fixedPathPitch,
-                  field == .pathDistance || command.usesVariablePathPitch else { return nil }
+            guard command.kind == .pathPattern, command.fixedPathPitch, field == .pathDistance || command.usesVariablePathPitch else { return nil }
             let minimum = SketchParameters.pathDistanceRange.lowerBound
             var upper = pathPitchLimit ?? .greatestFiniteMagnitude
             if command.usesVariablePathPitch, let pathPitchLimit {
-                // The average of the two pitches must fit across all intervals.
-                let opposite: ModelInputError.Field = field == .pathDistance ? .pathEndPitch : .pathDistance
-                let other = (try? command.dimensionValue(opposite, unit: unit)) ?? minimum
+                let other = (try? command.dimensionValue(field == .pathDistance ? .pathEndPitch : .pathDistance, unit: unit)) ?? minimum
                 upper = 2 * pathPitchLimit - max(minimum, other)
             }
             self.init(field, .length, minimum...max(minimum, upper))
@@ -3647,32 +3470,25 @@ struct ModelNumericInput {
         case .sweep: self.init(field, .angle, sweep, keepSign: true)
         case .rotation: self.init(field, .angle, unrestricted)
         case .translation: self.init(field, .length, unrestricted)
-        case .pivot:
-            guard command.usesTransformPivot, command.transformPivot == .custom else { return nil }
-            self.init(field, .length, RigidTransform.pivotRange)
+        case .pivot where command.usesTransformPivot && command.transformPivot == .custom: self.init(field, .length, RigidTransform.pivotRange)
         case .alignmentGap, .alignmentTwist:
             guard command.usesAlignmentControls, command.kind != .fastenerBlank || command.alignmentFixedReference != nil else { return nil }
             if field == .alignmentGap { self.init(field, .length, RigidTransform.FaceAlignment.gapRange) }
             else { self.init(field, .angle, RigidTransform.FaceAlignment.twistRange) }
-        case .fitClearance:
-            guard command.kind == .fittedPart else { return nil }
-            self.init(field, .length, FittedPartParameters.clearanceRange)
+        case .fitClearance where command.kind == .fittedPart: self.init(field, .length, FittedPartParameters.clearanceRange)
         default: return nil
         }
     }
 
     var step: Double {
         switch field {
-        case .filletMiddlePercent, .filletStationPercent: return 1
-        case .coilTurns: return 0.25
-        case .gearPressure: return .pi / 360
-        case .coilWall, .coilStripThickness, .gearProfileShift: return 0.01
-        case .coilPitch, .coilEndPitch, .coilWire, .pathDistance, .pathEndPitch, .gearRim: return 0.1
-        default: break
+        case .filletMiddlePercent, .filletStationPercent: 1
+        case .coilTurns: 0.25
+        case .gearPressure: .pi / 360
+        case .coilWall, .coilStripThickness, .gearProfileShift, .nutClearance, .gearThinning: 0.01
+        case .coilPitch, .coilEndPitch, .coilWire, .pathDistance, .pathEndPitch, .gearRim, .threadPitch, .fitClearance, .gearModule: 0.1
+        default: switch kind { case .angle: .pi / 180; case .number: 0.05; case .length, .count: 1 }
         }
-        if field == .nutClearance || field == .gearThinning { return 0.01 }
-        if field == .threadPitch || field == .fitClearance || field == .gearModule { return 0.1 }
-        switch kind { case .angle: return .pi / 180; case .number: return 0.05; case .length, .count: return 1 }
     }
     func bounds(at value: Double) -> ClosedRange<Double> { keepSign && value < 0 ? -range.upperBound ... -range.lowerBound : range }
     func text(in command: ModelCommand) -> String? { field.isHoleDimension ? command.hole?.fields[field] : command.fields[field] }

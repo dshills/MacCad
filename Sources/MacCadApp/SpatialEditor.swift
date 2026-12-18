@@ -7,18 +7,13 @@ private extension SpatialSketch {
     /// Releasing a dimension should leave the geometry where the user saw it.
     /// Construction points store offsets, so keep those relative to their anchors.
     mutating func retainPose(_ points: [Point]) {
-        for i in stations.indices where stations[i].link == nil {
-            stations[i].point = points[i]
-        }
+        for i in stations.indices where stations[i].link == nil { stations[i].point = points[i] }
     }
 }
 
 private extension SpatialFeature {
     func isCompatible(with replacement: Self) -> Bool {
-        switch (self, replacement) {
-        case (.path, .path), (.loft, .loft): true
-        default: false
-        }
+        switch (self, replacement) { case (.path, .path), (.loft, .loft): true; default: false }
     }
 }
 
@@ -31,11 +26,7 @@ struct SpatialEdit: Identifiable {
     var expressions: [FeatureExpression] = []
 
     init(_ value: SpatialFeature, sources: [CADID] = [], editing id: CADID? = nil, name: String? = nil) {
-        self.id = id ?? CADID()
-        self.value = value
-        self.sources = sources
-        self.editing = id != nil
-        self.name = name
+        self.id = id ?? CADID(); self.value = value; self.sources = sources; self.editing = id != nil; self.name = name
     }
 
     static func existing(_ f: Feature) -> Self? {
@@ -47,20 +38,12 @@ struct SpatialEdit: Identifiable {
     }
 
     /// Master station numbers are external references, unlike constraints local to a route.
-    static func checkNumbering(_ id:CADID, firstChanged:Int, expressions:[FeatureExpression],
-                               in manifest:PartManifest) throws {
-        let driven = expressions.contains { expression in
-            if case .stationCoordinate(let n,_) = expression.field { return n >= firstChanged }
-            return false
-        }
+    static func checkNumbering(_ id: CADID, firstChanged: Int, expressions: [FeatureExpression], in manifest: PartManifest) throws {
+        let driven = expressions.contains { if case .stationCoordinate(let n, _) = $0.field { return n >= firstChanged }; return false }
         let used = manifest.features.contains { f in
             guard f.inputs.contains(.featureSource(id)) else { return false }
-            if case .spatial(.member(let m)) = f.parameters {
-                return m.references.contains { $0 >= firstChanged }
-            }
-            if case .spatial(.path(let p)) = f.parameters {
-                return p.constraints?.contains { $0.pin?.source == id && ($0.pin?.station ?? 0) >= firstChanged } == true
-            }
+            if case .spatial(.member(let m)) = f.parameters { return m.references.contains { $0 >= firstChanged } }
+            if case .spatial(.path(let p)) = f.parameters { return p.constraints?.contains { $0.pin?.source == id && ($0.pin?.station ?? 0) >= firstChanged } == true }
             return false
         }
         guard !used && !driven else {
@@ -70,8 +53,7 @@ struct SpatialEdit: Identifiable {
 
     @MainActor func apply(_ document: SceneDocument, revision: UInt64, preview: Bool) async throws -> PartEvaluation {
         guard document.canStartFeature, !document.isExporting else { throw MCPFailure("Finish the active edit first.") }
-        var package = document.part.package
-        var sources = self.sources
+        var package = document.part.package, sources = self.sources
         if case .path(let path) = value { sources = path.pinSources }
         let inputs = sources.map(FeatureInput.featureSource)
         if editing {
@@ -84,10 +66,8 @@ struct SpatialEdit: Identifiable {
             if let name { package.manifest.features[index].name = name }
         } else {
             let owner = sources.first.flatMap { source in package.manifest.features.first { $0.id == source }?.componentID }
-            var feature = Feature(.spatial(value), inputs: inputs, name: name, id: id,
-                                  componentID: sources.isEmpty ? document.activeComponentID : owner)
-            feature.expressions = expressions
-            package.manifest.features.append(feature)
+            var feature = Feature(.spatial(value), inputs: inputs, name: name, id: id, componentID: sources.isEmpty ? document.activeComponentID : owner)
+            feature.expressions = expressions; package.manifest.features.append(feature)
         }
         return try await document.evaluateMCPModel(at: revision, selection: id, preview: preview) { history in
             let candidate = try await history.prepare(package, editing: id)
@@ -267,15 +247,9 @@ extension SceneDocument {
 private extension SpatialSketch.Constraint.Kind {
     var title: String {
         switch self {
-        case .fixed: "Fix position"
-        case .fixX: "Fix X"
-        case .fixY: "Fix Y"
-        case .fixZ: "Fix Z"
-        case .deltaX: "X distance"
-        case .deltaY: "Y distance"
-        case .deltaZ: "Z distance"
-        case .equalLength: "Equal length"
-        case .pointOnLine: "Point on line"
+        case .fixed: "Fix position"; case .fixX: "Fix X"; case .fixY: "Fix Y"; case .fixZ: "Fix Z"
+        case .deltaX: "X distance"; case .deltaY: "Y distance"; case .deltaZ: "Z distance"
+        case .equalLength: "Equal length"; case .pointOnLine: "Point on line"
         default: rawValue.capitalized
         }
     }
@@ -296,10 +270,7 @@ private extension SpatialSketch.Constraint.Kind {
 }
 
 private extension SpatialSketch.Constraint {
-    var displayName:String {
-        if pin?.station != nil { return "Skeleton pin" }
-        return pin == nil ? kind.title : "Surface pin"
-    }
+    var displayName: String { pin?.station != nil ? "Skeleton pin" : (pin == nil ? kind.title : "Surface pin") }
 }
 
 private struct SpatialRules: View {
@@ -314,84 +285,75 @@ private struct SpatialRules: View {
     private var rules: [Rule] { draft.constraints ?? [] }
 
     var body: some View {
-        VStack(alignment:.leading, spacing:10) {
+        VStack(alignment: .leading, spacing: 10) {
             if let solution {
                 HStack {
-                    Image(systemName:solution.degreesOfFreedom == 0 ? "lock.fill" : "move.3d")
-                    Text(solution.degreesOfFreedom == 0 ? "Fully constrained" :
-                         solution.degreesOfFreedom == 1 ? "1 degree of freedom" : "\(solution.degreesOfFreedom) degrees of freedom")
+                    Image(systemName: solution.degreesOfFreedom == 0 ? "lock.fill" : "move.3d")
+                    Text(solution.degreesOfFreedom == 0 ? "Fully constrained"
+                         : solution.degreesOfFreedom == 1 ? "1 degree of freedom" : "\(solution.degreesOfFreedom) degrees of freedom")
                         .font(.headline.monospacedDigit())
                 }.foregroundStyle(solution.degreesOfFreedom == 0 ? Color.mint : Color.primary)
                 let mobility = solution.mobility[index]
-                Text("Station \(index+1) · " + (mobility == 0 ? "Fixed" : "\(mobility) free direction\(mobility == 1 ? "" : "s")"))
+                Text("Station \(index + 1) · " + (mobility == 0 ? "Fixed" : "\(mobility) free direction\(mobility == 1 ? "" : "s")"))
                     .font(.callout).foregroundStyle(.secondary)
                 if !solution.redundant.isEmpty {
-                    Label("Redundant " + solution.redundant.map { "#\($0)" }.joined(separator:", "),
-                          systemImage:"exclamationmark.triangle").foregroundStyle(.orange)
+                    Label("Redundant " + solution.redundant.map { "#\($0)" }.joined(separator: ", "),
+                          systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                 }
             } else {
-                Label("Check constraints",systemImage:"exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Label("Check constraints", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             }
             HStack {
-                Picker("New constraint",selection:$next) {
-                    ForEach(Kind.allCases,id:\.self) { kind in
-                        Text(kind.title).tag(kind).disabled(minimumStations(kind)>draft.stations.count)
-                    }
+                CasePicker("New constraint", selection: $next) { kind in
+                    Text(kind.title).disabled(minimumStations(kind) > draft.stations.count)
                 }.labelsHidden()
-                Button("Add") {
-                    append(next)
-                }.disabled(rules.count>=128 || minimumStations(next)>draft.stations.count)
+                Button("Add") { append(next) }
+                    .disabled(rules.count >= 128 || minimumStations(next) > draft.stations.count)
             }
             if let i = highlighted, rules.indices.contains(i) {
-                fields(i,rules[i]).padding(10).background(.quaternary,in:RoundedRectangle(cornerRadius:9))
+                fields(i, rules[i]).padding(10).background(.quaternary, in: RoundedRectangle(cornerRadius: 9))
             }
             if rules.isEmpty {
                 Text("Select a point on the model. Add a constraint, then choose the numbered stations it relates.")
                     .foregroundStyle(.secondary)
             } else {
                 Text("Constraints · \(rules.count)").font(.headline)
-                ForEach(rules.indices,id:\.self) { i in
+                ForEach(rules.indices, id: \.self) { i in
                     let rule = rules[i]
                     Button {
                         highlighted = i
-                        if let station = rule.stations.first { index = station-1 }
+                        if let station = rule.stations.first { index = station - 1 }
                     } label: {
-                        HStack(spacing:6) {
-                            Text("#\(i+1)").monospacedDigit().foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Text("#\(i + 1)").monospacedDigit().foregroundStyle(.secondary)
                             Text(rule.displayName)
                             Spacer()
-                            Text(rule.stations.map(String.init).joined(separator:" · ")).font(.caption.monospacedDigit())
-                            if solution?.redundant.contains(i+1) == true {
-                                Image(systemName:"exclamationmark.circle").foregroundStyle(.orange)
+                            Text(rule.stations.map(String.init).joined(separator: " · ")).font(.caption.monospacedDigit())
+                            if solution?.redundant.contains(i + 1) == true {
+                                Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
                             }
                         }.padding(6).contentShape(Rectangle())
-                         .background(highlighted == i ? Color.accentColor.opacity(0.2) : .clear,in:RoundedRectangle(cornerRadius:6))
+                         .background(highlighted == i ? Color.accentColor.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 6))
                     }.buttonStyle(.plain)
                 }
             }
         }.textFieldStyle(.roundedBorder)
     }
 
-    private func minimumStations(_ kind:Kind) -> Int {
-        if kind.stationCount == 4 && kind != .coplanar { return 3 }
-        return kind.stationCount
-    }
-    private func append(_ kind:Kind) {
+    private func minimumStations(_ kind: Kind) -> Int { kind.stationCount == 4 && kind != .coplanar ? 3 : kind.stationCount }
+
+    private func append(_ kind: Kind) {
         let n = draft.stations.count
-        let order = (0..<4).map { (index+$0)%n+1 }
+        let order = (0..<4).map { (index + $0) % n + 1 }
         let ids = kind.stationCount == 4 && kind != .coplanar
-            ? [order[0],order[1],order[1],order[2]] : Array(order.prefix(kind.stationCount))
+            ? [order[0], order[1], order[1], order[2]] : Array(order.prefix(kind.stationCount))
         let points = solution?.points ?? draft.stations.map(\.point)
-        let p = points[index], d = points[order[1]-1]-p
-        var rule = Rule(kind,stations:ids)
+        let p = points[index], d = points[order[1] - 1] - p
+        var rule = Rule(kind, stations: ids)
         switch kind {
         case .fixed: rule.point = p
-        case .fixX: rule.value = p.x
-        case .fixY: rule.value = p.y
-        case .fixZ: rule.value = p.z
-        case .deltaX: rule.value = d.x
-        case .deltaY: rule.value = d.y
-        case .deltaZ: rule.value = d.z
+        case .fixX: rule.value = p.x; case .fixY: rule.value = p.y; case .fixZ: rule.value = p.z
+        case .deltaX: rule.value = d.x; case .deltaY: rule.value = d.y; case .deltaZ: rule.value = d.z
         case .distance: rule.value = simd_length(d)
         case .angle: rule.value = 90
         default: break
@@ -399,42 +361,56 @@ private struct SpatialRules: View {
         highlighted = rules.count
         draft.constraints = rules + [rule]
     }
-    private func update(_ i:Int,_ change:(inout Rule)->Void) {
+
+    private func update(_ i: Int, _ change: (inout Rule) -> Void) {
         guard var all = draft.constraints, all.indices.contains(i) else { return }
         change(&all[i])
-        if let pin = all[i].pin, let source = sources.first(where:{$0.id == pin.source}),
+        if let pin = all[i].pin, let source = sources.first(where: { $0.id == pin.source }),
            case .spatial(.surface(let surface)) = source.parameters,
-           let sample = try? surface.probe(atU:pin.u,atV:pin.v) {
-            all[i].point = sample.positionMM + sample.normal*pin.offset
+           let sample = try? surface.probe(atU: pin.u, atV: pin.v) {
+            all[i].point = sample.positionMM + sample.normal * pin.offset
         }
         draft.constraints = all
     }
-    private func fields(_ i:Int,_ rule:Rule) -> some View {
-        VStack(alignment:.leading,spacing:8) {
+
+    private func tripleFields(_ i: Int, labels: [String], placeholder: String, values: [Double],
+                              caption: Bool = true, set: @escaping (inout Rule, Int, Double) -> Void) -> some View {
+        HStack {
+            ForEach(0..<3, id: \.self) { j in
+                let field = TextField(caption ? placeholder : labels[j],
+                                      value: Binding(get: { values[j] }, set: { v in update(i) { set(&$0, j, v) } }),
+                                      format: .number)
+                if caption { VStack(alignment: .leading) { Text(labels[j]).font(.caption); field } } else { field }
+            }
+        }
+    }
+
+    private func fields(_ i: Int, _ rule: Rule) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("#\(i+1)  \(rule.kind.title)").font(.headline)
+                Text("#\(i + 1)  \(rule.kind.title)").font(.headline)
                 Spacer()
-                Button(role:.destructive) {
+                Button(role: .destructive) {
                     var copy = rules
                     guard copy.indices.contains(i) else { return }
-                    copy.remove(at:i)
-                    highlighted = copy.isEmpty ? nil : min(i,copy.count-1)
+                    copy.remove(at: i)
+                    highlighted = copy.isEmpty ? nil : min(i, copy.count - 1)
                     if let solution { draft.retainPose(solution.points) }
                     draft.constraints = copy.isEmpty ? nil : copy
-                } label: { Image(systemName:"trash") }.help("Remove this constraint")
+                } label: { Image(systemName: "trash") }.help("Remove this constraint")
             }
             Text(rule.kind.guide).font(.caption)
-            Grid(alignment:.leading,horizontalSpacing:6) {
-                ForEach(0..<((rule.stations.count+1)/2),id:\.self) { row in
+            Grid(alignment: .leading, horizontalSpacing: 6) {
+                ForEach(0..<((rule.stations.count + 1) / 2), id: \.self) { row in
                     GridRow {
-                        ForEach(0..<2,id:\.self) { col in
-                            let j = row*2+col
+                        ForEach(0..<2, id: \.self) { col in
+                            let j = row * 2 + col
                             if rule.stations.indices.contains(j) {
-                                Picker(["A","B","C","D"][j],selection:Binding(get:{rule.stations[j]},set:{ number in
+                                Picker(["A", "B", "C", "D"][j], selection: Binding(get: { rule.stations[j] }, set: { number in
                                     update(i) { if $0.stations.indices.contains(j) { $0.stations[j] = number } }
-                                    index = number-1
+                                    index = number - 1
                                 })) {
-                                    ForEach(1...draft.stations.count,id:\.self) { Text("\($0)").tag($0) }
+                                    ForEach(1...draft.stations.count, id: \.self) { Text("\($0)").tag($0) }
                                 }
                             }
                         }
@@ -443,65 +419,75 @@ private struct SpatialRules: View {
             }
             if let value = rule.value {
                 LabeledContent(rule.kind == .angle ? "Degrees" : "Value · mm") {
-                    TextField("Value",value:Binding(get:{value},set:{ v in update(i) { $0.value=v } }),format:.number)
+                    TextField("Value", value: Binding(get: { value }, set: { v in update(i) { $0.value = v } }), format: .number)
                 }
             }
-            if rule.kind == .fixed { fixed(i,rule) }
+            if rule.kind == .fixed { fixed(i, rule) }
         }
     }
-    @ViewBuilder private func fixed(_ i:Int,_ rule:Rule) -> some View {
+
+    @ViewBuilder private func fixed(_ i: Int, _ rule: Rule) -> some View {
         if !sources.isEmpty {
-            Picker("Target",selection:Binding(get:{rule.pin?.source}, set:{ id in
+            Picker("Target", selection: Binding(get: { rule.pin?.source }, set: { id in
                 update(i) { item in item.pin = id.map { source in
-                    if case .spatial(.path)? = sources.first(where:{ $0.id == source })?.parameters {
-                        return SpatialSketch.Pin(source:source,station:1)
+                    if case .spatial(.path)? = sources.first(where: { $0.id == source })?.parameters {
+                        return SpatialSketch.Pin(source: source, station: 1)
                     }
-                    return SpatialSketch.Pin(source:source,u:0.5,v:0.5)
+                    return SpatialSketch.Pin(source: source, u: 0.5, v: 0.5)
                 } }
             })) {
                 Text("Coordinates").tag(CADID?.none)
-                ForEach(sources,id:\.id) { feature in
-                    Text("\(feature.name) · \(feature.id.description.prefix(6))").tag(Optional(feature.id))
-                }
+                ForEach(sources, id: \.id) { Text("\($0.name) · \($0.id.description.prefix(6))").tag(Optional($0.id)) }
             }
         }
         if let pin = rule.pin, let station = pin.station,
            case .spatial(.path(let master))? = sources.first(where: { $0.id == pin.source })?.parameters {
-            Picker("Master station",selection:Binding(get:{station},set:{ n in update(i) { $0.pin?.station = n } })) {
-                ForEach(master.stations.indices,id:\.self) { j in Text("\(j+1)").tag(j+1) }
+            Picker("Master station", selection: Binding(get: { station }, set: { n in update(i) { $0.pin?.station = n } })) {
+                ForEach(master.stations.indices, id: \.self) { j in Text("\(j + 1)").tag(j + 1) }
             }
             Text("Offset from master · mm").font(.caption)
-            HStack {
-                ForEach(0..<3,id:\.self) { j in
-                    TextField(["X","Y","Z"][j],value:Binding(get:{pin.translation?[j] ?? 0},set:{ v in
-                        update(i) { $0.pin?.translation?[j] = v }
-                    }),format:.number)
-                }
-            }
+            tripleFields(i, labels: ["X", "Y", "Z"], placeholder: "", values: (0..<3).map { pin.translation?[$0] ?? 0 },
+                         caption: false) { $0.pin?.translation?[$1] = $2 }
         } else if let pin = rule.pin {
-            HStack {
-                ForEach(0..<3,id:\.self) { j in
-                    let key = [\SpatialSketch.Pin.u,\.v,\.offset][j]
-                    VStack(alignment:.leading) {
-                        Text(["U","V","Offset mm"][j]).font(.caption)
-                        TextField("Value",value:Binding(get:{pin[keyPath:key]},set:{ v in
-                            update(i) { $0.pin?[keyPath:key]=v }
-                        }),format:.number)
-                    }
-                }
+            let keys: [WritableKeyPath<SpatialSketch.Pin, Double>] = [\.u, \.v, \.offset]
+            tripleFields(i, labels: ["U", "V", "Offset mm"], placeholder: "Value", values: keys.map { pin[keyPath: $0] }) {
+                $0.pin?[keyPath: keys[$1]] = $2
             }
         } else {
-            HStack {
-                ForEach(0..<3,id:\.self) { j in
-                    VStack(alignment:.leading) {
-                        Text(["X","Y","Z"][j]).font(.caption)
-                        TextField("mm",value:Binding(get:{rule.point?[j] ?? 0},set:{ v in
-                            update(i) { $0.point?[j]=v }
-                        }),format:.number)
-                    }
-                }
+            tripleFields(i, labels: ["X", "Y", "Z"], placeholder: "mm", values: (0..<3).map { rule.point?[$0] ?? 0 }) {
+                $0.point?[$1] = $2
             }
         }
+    }
+}
+
+private final class SpatialSolveCache {
+    struct Entry {
+        let geometry: Result<SpatialSketch, Error>
+        let check: Result<SpatialSketch.Solution, Error>
+        let samples: Result<[SIMD3<Double>], Error>
+        let schedule: SpatialSketch.BendSchedule?
+    }
+    private var key: (draft: SpatialSketch, coordinates: [SkeletonCoordinate], evaluationID: UUID)?
+    private var entry: Entry?
+
+    func evaluate(draft: SpatialSketch, coordinates: [SkeletonCoordinate],
+                  expressions: [FeatureExpression], part: PartEvaluation, owner: CADID?) -> Entry {
+        if let key, let entry, key.draft == draft, key.coordinates == coordinates, key.evaluationID == part.evaluationID {
+            return entry
+        }
+        let geometry = Result<SpatialSketch, Error> {
+            var path = draft
+            _ = try SkeletonCoordinate.resolve(coordinates, on: &path, existing: expressions, in: part.package.manifest)
+            return try path.resolvingPins(in: part, owner: owner)
+        }
+        let check = Result<SpatialSketch.Solution, Error> { try geometry.get().solve() }
+        let samples = Result<[SIMD3<Double>], Error> { try geometry.get().samples(subdivisions: 32) }
+        let schedule: SpatialSketch.BendSchedule? = draft.smooth ? nil : (try? geometry.get().schedule())
+        let built = Entry(geometry: geometry, check: check, samples: samples, schedule: schedule)
+        key = (draft, coordinates, part.evaluationID)
+        entry = built
+        return built
     }
 }
 
@@ -516,6 +502,7 @@ struct SpatialEditor: View {
     @State private var revision: UInt64
     @State private var error = ""
     @State private var working = false
+    @State private var solveCache = SpatialSolveCache()
     @Environment(\.dismiss) var dismiss
 
     init(document: SceneDocument, edit: SpatialEdit) {
@@ -556,22 +543,27 @@ struct SpatialEditor: View {
         return try path.resolvingPins(in:document.part,owner:owner)
     }
 
+    private var cachedSolve: SpatialSolveCache.Entry {
+        solveCache.evaluate(draft: draft, coordinates: coordinates, expressions: edit.expressions, part: document.part, owner: owner)
+    }
+
     var body: some View {
-        let geometry = Result { try resolved() }
-        let check = Result { try geometry.get().solve() }
-        let solution = try? check.get()
+        let solved = cachedSolve
+        let solution = try? solved.check.get()
         return VStack(alignment:.leading,spacing:16) {
             Label("3D Sketch", systemImage:"point.3.connected.trianglepath.dotted").font(.title2.bold())
             HStack(alignment:.top,spacing:18) {
                 SpatialCanvas(sketch:$draft,index:$index,error:$error,solution:solution,rule:selection,
-                              resolved:(try? geometry.get()) ?? draft)
+                              resolved:(try? solved.geometry.get()) ?? draft,
+                              cachedPath:(try? solved.samples.get()),
+                              cachedSchedule:solved.schedule)
                     .frame(minWidth:425,minHeight:360)
                 VStack(alignment:.leading) {
                     Picker("Edit",selection:$constraints) {
                         Text("Stations").tag(false)
                         Text("Constraints").tag(true)
                     }.pickerStyle(.segmented).labelsHidden()
-                    if case .failure(let issue) = check {
+                    if case .failure(let issue) = solved.check {
                         Text(issue.localizedDescription).font(.callout).foregroundStyle(.orange)
                             .lineLimit(4).help(issue.localizedDescription)
                     }
@@ -579,7 +571,7 @@ struct SpatialEditor: View {
                         if constraints {
                             SpatialRules(draft:$draft,index:$index,highlighted:$highlighted,
                                          solution:solution,sources:surfaces).padding(.trailing,6)
-                        } else { inspector.padding(.trailing,6) }
+                        } else { inspector(solved).padding(.trailing,6) }
                     }
                 }.frame(width:275)
             }
@@ -609,7 +601,7 @@ struct SpatialEditor: View {
             if open, highlighted == nil, draft.constraints?.isEmpty == false { highlighted = 0 }
         }
     }
-    private var inspector: some View {
+    private func inspector(_ solved: SpatialSolveCache.Entry) -> some View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
                 Picker("Station",selection:$index) {
@@ -622,150 +614,129 @@ struct SpatialEditor: View {
             }
             if index > 0 { construction }
             Text(draft.stations[index].link == nil ? "Position · mm" : "Offset · mm").font(.headline)
-            vector(Binding(get:{draft.stations[index].point}, set:{draft.stations[index].point=$0}))
-            SkeletonCoordinateFields(coordinates:$coordinates,number:index+1).id(index)
-            if index>0, draft.stations[index].link == nil { incoming }
+            vector($draft.stations[index].point)
+            SkeletonCoordinateFields(coordinates: $coordinates, number: index + 1).id(index)
+            if index > 0, draft.stations[index].link == nil { incoming }
             if !draft.smooth, canBend { bendControls }
             if draft.smooth {
-                Toggle("Set tangent",isOn:Binding(get:{draft.stations[index].tangent != nil},set:{draft.stations[index].tangent = $0 ? [15,0,0] : nil}))
-                if draft.stations[index].tangent != nil {
-                    vector(Binding(get:{draft.stations[index].tangent ?? .zero},set:{draft.stations[index].tangent=$0}))
-                }
+                Toggle("Set tangent", isOn: .toggle($draft.stations[index].tangent, default: [15, 0, 0]))
+                if draft.stations[index].tangent != nil { vector(.optional($draft.stations[index].tangent, default: .zero)) }
             }
-            if let p = try? resolved().solved()[index] {
-                Text(String(format:"Solved   %.2f   %.2f   %.2f",p.x,p.y,p.z)).font(.caption.monospacedDigit())
+            if let points = try? solved.check.get().points, points.indices.contains(index) {
+                let p = points[index]
+                Text(String(format: "Solved   %.2f   %.2f   %.2f", p.x, p.y, p.z)).font(.caption.monospacedDigit())
             }
-            if !draft.smooth { schedule }
-            if (try? resolved().solved()) != nil, case .failure(let issue) = Result(catching:{ try resolved().samples() }) {
+            if !draft.smooth, let route = solved.schedule { scheduleView(route) }
+            if (try? solved.check.get()) != nil, case .failure(let issue) = solved.samples {
                 Text(issue.localizedDescription).font(.callout).foregroundStyle(.orange)
             }
         }.textFieldStyle(.roundedBorder)
     }
-    private var canBend: Bool { draft.closed || (index > 0 && index+1 < draft.stations.count) }
+    private var canBend: Bool { draft.closed || (index > 0 && index + 1 < draft.stations.count) }
 
     private func changeStation(inserting: Bool) {
         do {
-            let points = (try? resolved().solved()) ?? draft.stations.map(\.point)
-            let p = points[index]
-            let next = index+1 < points.count ? points[index+1] : p + [20,20,0]
+            let points = (try? resolved().solved()) ?? draft.stations.map(\.point), p = points[index]
+            let next = index + 1 < points.count ? points[index + 1] : p + [20, 20, 0]
             let n = index + (inserting ? 2 : 1)
             if coordinates.contains(where: { $0.station >= n }) {
                 throw SketchError.invalid("Clear the affected driving expressions before renumbering stations.")
             }
-            try SpatialEdit.checkNumbering(edit.id,firstChanged:n,expressions:[],in:document.part.package.manifest)
-            try draft.changeStation(at:index + (inserting ? 1 : 0), inserting:inserting ? .init((p+next)/2) : nil)
-            index = inserting ? index+1 : max(0,index-1)
-            error = ""
+            try SpatialEdit.checkNumbering(edit.id, firstChanged: n, expressions: [], in: document.part.package.manifest)
+            try draft.changeStation(at: index + (inserting ? 1 : 0), inserting: inserting ? .init((p + next) / 2) : nil)
+            index = inserting ? index + 1 : max(0, index - 1); error = ""
         } catch { self.error = error.localizedDescription }
     }
 
     private var construction: some View {
         let link = draft.stations[index].link
-        return VStack(alignment:.leading,spacing:8) {
-            Picker("Position",selection:Binding(get:{draft.stations[index].link?.kind},set:{ place($0) })) {
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("Position", selection: Binding(get: { draft.stations[index].link?.kind }, set: place)) {
                 Text("Coordinates").tag(SpatialSketch.Link.Kind?.none)
-                ForEach(SpatialSketch.Link.Kind.allCases,id:\.self) { kind in
+                ForEach(SpatialSketch.Link.Kind.allCases, id: \.self) { kind in
                     if index > 1 || kind != .between { Text(kind.rawValue.capitalized).tag(Optional(kind)) }
                 }
             }
             if let link {
-                Picker("Source",selection:linkField(\.source,link.source)) {
-                    ForEach(1...max(index,1),id:\.self) { Text("Station \($0)").tag($0) }
+                Picker("Source", selection: linkField(\.source, link.source)) {
+                    ForEach(1...max(index, 1), id: \.self) { Text("Station \($0)").tag($0) }
                 }
                 if link.kind != .offset {
-                    Picker(link.kind == .between ? "Toward" : "Through",selection:linkField(\.pivot,link.pivot)) {
+                    Picker(link.kind == .between ? "Toward" : "Through", selection: linkField(\.pivot, link.pivot)) {
                         if link.kind != .between { Text("Origin").tag(Int?.none) }
-                        ForEach(1...max(index,1),id:\.self) { Text("Station \($0)").tag(Optional($0)) }
+                        ForEach(1...max(index, 1), id: \.self) { Text("Station \($0)").tag(Optional($0)) }
                     }
                 }
                 if let axis = link.axis {
-                    Picker(link.kind == .rotate ? "Axis" : "Plane normal",selection:linkField(\.axis,axis)) {
-                        ForEach(SpatialSketch.Link.Axis.allCases,id:\.self) { Text($0.rawValue.uppercased()).tag(Optional($0)) }
+                    Picker(link.kind == .rotate ? "Axis" : "Plane normal", selection: linkField(\.axis, axis)) {
+                        ForEach(SpatialSketch.Link.Axis.allCases, id: \.self) { Text($0.rawValue.uppercased()).tag(Optional($0)) }
                     }.pickerStyle(.segmented)
                 }
                 if link.kind == .rotate {
-                    LabeledContent("Rotation °") { TextField("Degrees",value:linkField(\.degrees,link.degrees),format:.number) }
+                    LabeledContent("Rotation °") { TextField("Degrees", value: linkField(\.degrees, link.degrees), format: .number) }
                 }
                 if link.kind == .between {
-                    LabeledContent("Fraction") { TextField("0–1",value:linkField(\.fraction,link.fraction),format:.number) }
+                    LabeledContent("Fraction") { TextField("0–1", value: linkField(\.fraction, link.fraction), format: .number) }
                 }
                 Button("Zero offset") { draft.stations[index].point = .zero }
             }
         }
     }
-    private func linkField<T>(_ key:WritableKeyPath<SpatialSketch.Link,T>,_ fallback:T) -> Binding<T> {
-        Binding(get:{draft.stations[index].link?[keyPath:key] ?? fallback},
-                set:{draft.stations[index].link?[keyPath:key] = $0})
+    private func linkField<T>(_ key: WritableKeyPath<SpatialSketch.Link, T>, _ fallback: T) -> Binding<T> {
+        .map($draft.stations[index].link, get: { $0?[keyPath: key] ?? fallback }, set: { $0?[keyPath: key] = $1 })
     }
     private func place(_ kind: SpatialSketch.Link.Kind?) {
         guard index > 0 else { return }
         var s = draft.stations[index]
         let points = (try? resolved().solved()) ?? draft.stations.map(\.point)
-        s.point = points[index]
+        s.point = kind == .none ? points[index] : (kind == .offset ? points[index] - points[index - 1] : .zero)
         s.relation = nil; s.reference = nil; s.length = nil; s.equalLength = nil; s.angleDegrees = nil
         switch kind {
         case .none: s.link = nil
-        case .offset:
-            s.link = .init(.offset,source:index)
-            s.point -= points[index-1]
-        case .between:
-            s.link = .init(.between,source:1,pivot:index,fraction:0.5)
-            s.point = .zero
-        case .rotate:
-            s.link = .init(.rotate,source:index,axis:.z,degrees:90)
-            s.point = .zero
-        case .mirror:
-            s.link = .init(.mirror,source:index,axis:.x)
-            s.point = .zero
+        case .offset: s.link = .init(.offset, source: index)
+        case .between: s.link = .init(.between, source: 1, pivot: index, fraction: 0.5)
+        case .rotate: s.link = .init(.rotate, source: index, axis: .z, degrees: 90)
+        case .mirror: s.link = .init(.mirror, source: index, axis: .x)
         }
         draft.stations[index] = s
     }
 
     private var incoming: some View {
-        let station = draft.stations[index]
-        let relation = station.relation ?? .free
-        let linked = station.equalLength == true
-        return VStack(alignment:.leading,spacing:9) {
-            Picker("Incoming", selection:Binding(get:{draft.stations[index].relation ?? .free}, set:{ r in
-                draft.stations[index].relation = r
-                draft.stations[index].angleDegrees = r == .angle ? 45 : nil
-                if ![.parallel,.perpendicular,.angle].contains(r), !linked { draft.stations[index].reference = nil }
+        let station = draft.stations[index], relation = station.relation ?? .free, linked = station.equalLength == true
+        let referenced = [.parallel, .perpendicular, .angle].contains(relation)
+        return VStack(alignment: .leading, spacing: 9) {
+            Picker("Incoming", selection: .map($draft.stations[index], get: { $0.relation ?? .free }, set: { s, r in
+                s.relation = r; s.angleDegrees = r == .angle ? 45 : nil
+                if ![.parallel, .perpendicular, .angle].contains(r), !linked { s.reference = nil }
             })) {
-                ForEach(SpatialSketch.Relation.allCases,id:\.self) { r in
-                    if index >= 2 || ![.angle,.parallel,.perpendicular].contains(r) {
-                        Text(r.rawValue.capitalized).tag(r)
-                    }
+                ForEach(SpatialSketch.Relation.allCases, id: \.self) { r in
+                    if index >= 2 || ![.angle, .parallel, .perpendicular].contains(r) { Text(r.rawValue.capitalized).tag(r) }
                 }
             }
             if relation == .angle {
-                LabeledContent("Turn °") {
-                    TextField("Degrees",value:Binding(get:{draft.stations[index].angleDegrees ?? 45},
-                        set:{draft.stations[index].angleDegrees=$0}),format:.number)
-                }
+                LabeledContent("Turn °") { TextField("Degrees", value: .optional($draft.stations[index].angleDegrees, default: 45), format: .number) }
             }
             if index >= 2 {
-                Toggle("Match reference length",isOn:Binding(get:{draft.stations[index].equalLength == true},set:{ on in
-                    draft.stations[index].equalLength = on ? true : nil
-                    if on { draft.stations[index].length = nil }
-                    else if ![.parallel,.perpendicular,.angle].contains(relation) { draft.stations[index].reference = nil }
+                Toggle("Match reference length", isOn: .map($draft.stations[index], get: { $0.equalLength == true }, set: { s, on in
+                    s.equalLength = on ? true : nil
+                    if on { s.length = nil } else if !referenced { s.reference = nil }
                 }))
-                if linked || [.parallel,.perpendicular,.angle].contains(relation) {
-                    Picker("Reference",selection:Binding(get:{draft.stations[index].reference ?? 0},
-                        set:{draft.stations[index].reference = $0 == 0 ? nil : $0})) {
+                if linked || referenced {
+                    Picker("Reference", selection: .map($draft.stations[index].reference, get: { $0 ?? 0 }, set: { $0 = $1 == 0 ? nil : $1 })) {
                         Text("Previous leg").tag(0)
-                        ForEach(2...max(2,index),id:\.self) { n in Text("Leg \(n-1) → \(n)").tag(n) }
+                        ForEach(2...max(2, index), id: \.self) { n in Text("Leg \(n - 1) → \(n)").tag(n) }
                     }
                 }
             }
             if !linked {
                 HStack {
-                    Toggle("Length",isOn:Binding(get:{draft.stations[index].length != nil},set:{ on in
-                        let p = (try? resolved().solved()) ?? draft.stations.map(\.point)
+                    Toggle("Length", isOn: Binding(get: { draft.stations[index].length != nil }, set: { on in
                         guard index > 0 else { return }
-                        draft.stations[index].length = on ? simd_distance(p[index], p[index-1]) : nil
+                        let p = (try? resolved().solved()) ?? draft.stations.map(\.point)
+                        draft.stations[index].length = on ? simd_distance(p[index], p[index - 1]) : nil
                     }))
                     if station.length != nil {
-                        TextField("mm",value:Binding(get:{draft.stations[index].length ?? 0},set:{draft.stations[index].length=$0}),format:.number)
+                        TextField("mm", value: .optional($draft.stations[index].length, default: 0), format: .number)
                     }
                 }
             }
@@ -774,90 +745,76 @@ struct SpatialEditor: View {
 
     @ViewBuilder private var bendControls: some View {
         HStack {
-            Toggle("Bend radius",isOn:Binding(get:{draft.stations[index].bendRadius != nil},
-                set:{draft.stations[index].bendRadius = $0 ? 5 : nil}))
+            Toggle("Bend radius", isOn: .toggle($draft.stations[index].bendRadius, default: 5))
             if draft.stations[index].bendRadius != nil {
-                TextField("mm",value:Binding(get:{draft.stations[index].bendRadius ?? 0},
-                    set:{draft.stations[index].bendRadius=$0}),format:.number)
+                TextField("mm", value: .optional($draft.stations[index].bendRadius, default: 0), format: .number)
             }
         }
         if let radius = draft.stations[index].bendRadius {
             Button("Use radius on all turns") {
                 guard let p = try? resolved().solved() else { return }
-                for i in p.indices where draft.closed || (i > 0 && i+1 < p.count) {
-                    let a = p[i]-p[(i+p.count-1)%p.count], b = p[(i+1)%p.count]-p[i]
-                    if simd_length(simd_cross(simd_normalize(a),simd_normalize(b))) > 1e-6 {
-                        draft.stations[i].bendRadius = radius
-                    }
+                for i in p.indices where draft.closed || (i > 0 && i + 1 < p.count) {
+                    let a = p[i] - p[(i + p.count - 1) % p.count], b = p[(i + 1) % p.count] - p[i]
+                    if simd_length(simd_cross(simd_normalize(a), simd_normalize(b))) > 1e-6 { draft.stations[i].bendRadius = radius }
                 }
             }
         }
     }
 
-    @ViewBuilder private var schedule: some View {
-        if let route = try? resolved().schedule() {
-            Divider()
-            Text(String(format:"Centerline   %.3f mm",route.lengthMM)).font(.headline.monospacedDigit())
-            if let layout = route.layout, !layout.rows.isEmpty {
-                DisclosureGroup("Tube layout") {
-                    Grid(alignment:.trailing,horizontalSpacing:9) {
-                        GridRow { Text("Point"); Text("Feed mm"); Text("Roll °"); Text("Bend °") }
-                        ForEach(layout.rows,id:\.station) { row in
-                            GridRow {
-                                Button("\(row.station)") { index = row.station-1 }.buttonStyle(.link)
-                                Text(String(format:"%.2f",row.feedMM))
-                                Text(String(format:"%.2f",row.rollDegrees))
-                                Text(String(format:"%.2f",row.turnDegrees))
-                            }
-                        }
-                    }.font(.caption.monospacedDigit())
-                    Text(String(format:"Tail %.2f mm · First bend sets zero roll.",layout.tailMM)).font(.caption)
-                    Button("Copy layout as CSV") {
-                        let board = NSPasteboard.general
-                        board.clearContents()
-                        board.setString(layout.csv,forType:.string)
-                    }
-                }
-            }
-            DisclosureGroup("Bend schedule") {
-                Grid(alignment:.trailing,horizontalSpacing:9) {
-                    GridRow { Text("Leg"); Text("Run mm"); Text("Turn °"); Text("Arc mm") }
-                    ForEach(route.legs,id:\.fromStation) { leg in
+    @ViewBuilder private func scheduleView(_ route: SpatialSketch.BendSchedule) -> some View {
+        Divider()
+        Text(String(format: "Centerline   %.3f mm", route.lengthMM)).font(.headline.monospacedDigit())
+        if let layout = route.layout, !layout.rows.isEmpty {
+            DisclosureGroup("Tube layout") {
+                Grid(alignment: .trailing, horizontalSpacing: 9) {
+                    GridRow { Text("Point"); Text("Feed mm"); Text("Roll °"); Text("Bend °") }
+                    ForEach(layout.rows, id: \.station) { row in
                         GridRow {
-                            Text("\(leg.fromStation)–\(leg.toStation)")
-                            Text(String(format:"%.2f",leg.straightMM))
-                            Text(leg.bend.map { String(format:"%.1f",$0.turnDegrees) } ?? "–")
-                            Text(leg.bend.map { String(format:"%.2f",$0.arcLengthMM) } ?? "–")
+                            Button("\(row.station)") { index = row.station - 1 }.buttonStyle(.link)
+                            Text(String(format: "%.2f", row.feedMM)); Text(String(format: "%.2f", row.rollDegrees)); Text(String(format: "%.2f", row.turnDegrees))
                         }
                     }
                 }.font(.caption.monospacedDigit())
+                Text(String(format: "Tail %.2f mm · First bend sets zero roll.", layout.tailMM)).font(.caption)
+                Button("Copy layout as CSV") {
+                    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(layout.csv, forType: .string)
+                }
             }
+        }
+        DisclosureGroup("Bend schedule") {
+            Grid(alignment: .trailing, horizontalSpacing: 9) {
+                GridRow { Text("Leg"); Text("Run mm"); Text("Turn °"); Text("Arc mm") }
+                ForEach(route.legs, id: \.fromStation) { leg in
+                    GridRow {
+                        Text("\(leg.fromStation)–\(leg.toStation)"); Text(String(format: "%.2f", leg.straightMM))
+                        Text(leg.bend.map { String(format: "%.1f", $0.turnDegrees) } ?? "–")
+                        Text(leg.bend.map { String(format: "%.2f", $0.arcLengthMM) } ?? "–")
+                    }
+                }
+            }.font(.caption.monospacedDigit())
         }
     }
 
     private func vector(_ point: Binding<SIMD3<Double>>) -> some View {
         HStack {
-            ForEach(0..<3,id:\.self) { i in
-                VStack(alignment:.leading) {
-                    Text(["X","Y","Z"][i]).foregroundStyle(.secondary).font(.caption)
-                    TextField("mm",value:Binding(get:{point.wrappedValue[i]},set:{point.wrappedValue[i]=$0}),format:.number)
+            ForEach(0..<3, id: \.self) { i in
+                VStack(alignment: .leading) {
+                    Text(["X", "Y", "Z"][i]).foregroundStyle(.secondary).font(.caption)
+                    TextField("mm", value: .map(point, get: { $0[i] }, set: { $0[i] = $1 }), format: .number)
                 }
             }
         }
     }
     private func apply() {
-        working = true
-        var candidate=edit
+        working = true; var candidate = edit
         do {
             var path = try resolved()
-            candidate.expressions = try SkeletonCoordinate.resolve(coordinates,on:&path,existing:edit.expressions,
-                                                                   in:document.part.package.manifest)
+            candidate.expressions = try SkeletonCoordinate.resolve(coordinates, on: &path, existing: edit.expressions, in: document.part.package.manifest)
             candidate.value = .path(path)
-        }
-        catch { self.error = error.localizedDescription; working=false;return }
+        } catch { self.error = error.localizedDescription; working = false; return }
         Task { @MainActor in
             defer { working = false }
-            do { _ = try await candidate.apply(document,revision:revision,preview:false);dismiss() }
+            do { _ = try await candidate.apply(document, revision: revision, preview: false); dismiss() }
             catch { self.error = error.localizedDescription }
         }
     }
@@ -866,22 +823,15 @@ struct SpatialEditor: View {
 /// A press captures the selected point in a stack. Only a click without
 /// a drag should advance the selection to the next point in that stack.
 struct SpatialStationHit: Equatable {
-    let pressed: Int
-    let clicked: Int
+    let pressed, clicked: Int
 
-    init?(_ points:[CGPoint], at location:CGPoint, selected:Int) {
-        func distance(_ a:CGPoint, _ b:CGPoint) -> CGFloat { hypot(a.x-b.x,a.y-b.y) }
-        let distances = points.map { distance($0,location) }
-        guard let nearest = points.indices.min(by:{distances[$0]<distances[$1]}),
-              distances[nearest] < 14 else { return nil }
-        let stack = points.indices.filter { distance(points[$0],points[nearest]) < 2 }
-        if let position = stack.firstIndex(of:selected) {
-            pressed = selected
-            clicked = stack[(position+1)%stack.count]
-        } else {
-            pressed = nearest
-            clicked = nearest
-        }
+    init?(_ points: [CGPoint], at location: CGPoint, selected: Int) {
+        let dist = { (a: CGPoint, b: CGPoint) in hypot(a.x - b.x, a.y - b.y) }
+        let distances = points.map { dist($0, location) }
+        guard let nearest = points.indices.min(by: { distances[$0] < distances[$1] }), distances[nearest] < 14 else { return nil }
+        let stack = points.indices.filter { dist(points[$0], points[nearest]) < 2 }
+        if let position = stack.firstIndex(of: selected) { pressed = selected; clicked = stack[(position + 1) % stack.count] }
+        else { pressed = nearest; clicked = nearest }
     }
 }
 
@@ -892,172 +842,137 @@ private struct SpatialCanvas: View {
     let solution: SpatialSketch.Solution?
     let rule: SpatialSketch.Constraint?
     let resolved: SpatialSketch
-    @State private var yaw = 0.57
-    @State private var pitch = 0.49
-    @State private var orbit: SIMD2<Double>?
-    @State private var drag: (point:SIMD3<Double>, scale:Double, center:SIMD3<Double>)?
-    @State private var nextOnClick: Int?
-    @State private var plane = 0
-    @State private var snap = false
-    @State private var pitchMM = 5.0
+    let cachedPath: [SIMD3<Double>]?
+    let cachedSchedule: SpatialSketch.BendSchedule?
+    private struct ViewState {
+        var yaw = 0.57, pitch = 0.49, pitchMM = 5.0
+        var plane = 0, snap = false
+        var orbit: SIMD2<Double>?, nextOnClick: Int?
+        var drag: (point: SIMD3<Double>, scale: Double, center: SIMD3<Double>)?
+    }
+    @State private var ui = ViewState()
     private typealias P = SIMD3<Double>
     /// Give the active station priority when the view stacks points along
     /// the line of sight. Smaller dots keep crowded neighbors selectable.
-    private func drawStations(_ ctx: inout GraphicsContext, at points:[CGPoint]) {
+    private func drawStations(_ ctx: inout GraphicsContext, at points: [CGPoint]) {
         let source = sketch.stations[index].link?.source
-        var badges = [Int](), dots = [Int]()
-        var order = [index]
-        if let source, points.indices.contains(source-1), source-1 != index { order.append(source-1) }
-        order.append(contentsOf:points.indices.filter { $0 != index && $0+1 != source })
+        var badges = [Int](), dots = [Int](), order = [index]
+        if let source, points.indices.contains(source - 1), source - 1 != index { order.append(source - 1) }
+        order.append(contentsOf: points.indices.filter { $0 != index && $0 + 1 != source })
         for i in order {
             let q = points[i]
-            if badges.contains(where:{ hypot(points[$0].x-q.x,points[$0].y-q.y) < 22 }) {
-                dots.append(i)
-            } else { badges.append(i) }
+            if badges.contains(where: { hypot(points[$0].x - q.x, points[$0].y - q.y) < 22 }) { dots.append(i) } else { badges.append(i) }
         }
         for i in dots {
             let q = points[i]
-            ctx.fill(Path(ellipseIn:CGRect(x:q.x-3,y:q.y-3,width:6,height:6)),with:.color(.white))
+            ctx.fill(Path(ellipseIn: CGRect(x: q.x - 3, y: q.y - 3, width: 6, height: 6)), with: .color(.white))
         }
         for i in badges.reversed() {
-            let q = points[i], selected = i == index
-            let marker = Path(ellipseIn:CGRect(x:q.x-10,y:q.y-10,width:20,height:20))
-            let ink = Color(red:0.045,green:0.10,blue:0.16)
-            let driven = rule?.stations.contains(i+1) == true || source == i+1
-            let locked = solution?.mobility[i] == 0
+            let q = points[i], selected = i == index, ink = Color(red: 0.045, green: 0.10, blue: 0.16)
+            let marker = Path(ellipseIn: CGRect(x: q.x - 10, y: q.y - 10, width: 20, height: 20))
+            let driven = rule?.stations.contains(i + 1) == true || source == i + 1, locked = solution?.mobility[i] == 0
             let accent: Color = selected ? .orange : driven ? .mint : locked ? .cyan : .white
-            ctx.fill(marker,with:.color(selected ? accent : ink))
-            ctx.stroke(marker,with:.color(accent),lineWidth:source == i+1 ? 2 : 1)
-            let label = Text(String(i+1)).font(.system(size:11,weight:.bold,design:.rounded))
-            ctx.draw(label.foregroundColor(selected ? ink : accent),at:q)
+            ctx.fill(marker, with: .color(selected ? accent : ink))
+            ctx.stroke(marker, with: .color(accent), lineWidth: source == i + 1 ? 2 : 1)
+            ctx.draw(Text(String(i + 1)).font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(selected ? ink : accent), at: q)
         }
     }
     var body: some View {
-        let points = solution?.points ?? sketch.stations.map(\.point)
-        let path = (try? resolved.samples(subdivisions:32)) ?? points
+        let points = solution?.points ?? sketch.stations.map(\.point), path = cachedPath ?? points
         // Include sharp construction intersections even when generous bend
         // radii move the actual path far inside those corners.
-        let extent = path + points
-        let low = extent.reduce(points[0],simd_min), high = extent.reduce(points[0],simd_max)
-        let center = drag?.center ?? (low+high)/2
-        let radius = max(10,extent.map { simd_distance($0,center) }.max() ?? 0)
-        let u = P(cos(yaw),sin(yaw),0)
-        let v = P(-sin(yaw)*sin(pitch),cos(yaw)*sin(pitch),cos(pitch))
+        let extent = path + points, low = extent.reduce(points[0], simd_min), high = extent.reduce(points[0], simd_max)
+        let center = ui.drag?.center ?? (low + high) / 2
+        let radius = max(10, extent.map { simd_distance($0, center) }.max() ?? 0)
+        let u = P(cos(ui.yaw), sin(ui.yaw), 0), v = P(-sin(ui.yaw) * sin(ui.pitch), cos(ui.yaw) * sin(ui.pitch), cos(ui.pitch))
         return GeometryReader { proxy in
             let w = proxy.size.width, h = proxy.size.height
-            let scale = drag?.scale ?? max(1,min(w-36,h-132))*0.5/radius
-            let xy: (P) -> CGPoint = { p in
-                CGPoint(x:w/2+simd_dot(p-center,u)*scale, y:h/2-9-simd_dot(p-center,v)*scale)
-            }
+            let scale = ui.drag?.scale ?? max(1, min(w - 36, h - 132)) * 0.5 / radius
+            let xy: (P) -> CGPoint = { CGPoint(x: w / 2 + simd_dot($0 - center, u) * scale, y: h / 2 - 9 - simd_dot($0 - center, v) * scale) }
             ZStack {
-                LinearGradient(colors:[Color(red:0.065,green:0.092,blue:0.14),Color(red:0.12,green:0.18,blue:0.23)],startPoint:.top,endPoint:.bottomTrailing)
-                Canvas { ctx,_ in
-                    func line(_ pts:[P],_ color:Color,_ width:CGFloat) {
-                        var curve=Path()
-                        curve.addLines(pts.map(xy))
-                        ctx.stroke(curve,with:.color(color),lineWidth:width)
+                LinearGradient(colors: [Color(red: 0.065, green: 0.092, blue: 0.14), Color(red: 0.12, green: 0.18, blue: 0.23)], startPoint: .top, endPoint: .bottomTrailing)
+                Canvas { ctx, _ in
+                    func line(_ pts: [P], _ color: Color, _ width: CGFloat) {
+                        var curve = Path(); curve.addLines(pts.map(xy)); ctx.stroke(curve, with: .color(color), lineWidth: width)
                     }
-                    let x=P(1,0,0),y=P(0,1,0),z=P(0,0,1)
-                    let a=plane==2 ? y:x, b=plane==0 ? y:z
+                    let x = P(1, 0, 0), y = P(0, 1, 0), z = P(0, 0, 1), a = ui.plane == 2 ? y : x, b = ui.plane == 0 ? y : z
                     for i in -8...8 {
-                        let delta = Double(i) * (snap ? pitchMM : radius/8)
-                        var o = points[index]
-                        if snap {
-                            for k in 0..<3 where a[k]+b[k] != 0 { o[k] = (o[k]/pitchMM).rounded()*pitchMM }
-                        }
-                        line([o+delta*a-radius*b,o+delta*a+radius*b],.white.opacity(0.1),1)
-                        line([o+delta*b-radius*a,o+delta*b+radius*a],.white.opacity(0.1),1)
+                        let delta = Double(i) * (ui.snap ? ui.pitchMM : radius / 8); var o = points[index]
+                        if ui.snap { for k in 0..<3 where a[k] + b[k] != 0 { o[k] = (o[k] / ui.pitchMM).rounded() * ui.pitchMM } }
+                        line([o + delta * a - radius * b, o + delta * a + radius * b], .white.opacity(0.1), 1)
+                        line([o + delta * b - radius * a, o + delta * b + radius * a], .white.opacity(0.1), 1)
                     }
-                    line(points,.white.opacity(0.3),1)
+                    line(points, .white.opacity(0.3), 1)
                     if let link = sketch.stations[index].link, link.source > 0, link.source <= points.count {
-                        line([points[link.source-1],points[index]],.mint,1.5)
-                        if let pivot = link.pivot, pivot > 0, pivot <= points.count {
-                            line([points[pivot-1],points[index]],.mint.opacity(0.65),1)
-                        }
+                        line([points[link.source - 1], points[index]], .mint, 1.5)
+                        if let pivot = link.pivot, pivot > 0, pivot <= points.count { line([points[pivot - 1], points[index]], .mint.opacity(0.65), 1) }
                     }
-                    line(path,.cyan,2.5)
-                    if let bend = (try? resolved.schedule())?.legs.first(where:{ $0.toStation == index+1 })?.bend {
-                        line([bend.start,bend.center,bend.end],.orange.opacity(0.85),1.5)
-                        ctx.draw(Text(String(format:"R %.2f",bend.radiusMM)).font(.caption.bold()).foregroundColor(.orange),
-                                 at:xy(bend.center),anchor:.topLeading)
+                    line(path, .cyan, 2.5)
+                    let activeLeg = cachedSchedule?.legs.first { $0.toStation == index + 1 }
+                    if let bend = activeLeg?.bend {
+                        line([bend.start, bend.center, bend.end], .orange.opacity(0.85), 1.5)
+                        ctx.draw(Text(String(format: "R %.2f", bend.radiusMM)).font(.caption.bold()).foregroundColor(.orange), at: xy(bend.center), anchor: .topLeading)
                     }
                     if let rule {
-                        let nodes = rule.stations.compactMap { i in points.indices.contains(i-1) ? xy(points[i-1]) : nil }
+                        let nodes = rule.stations.compactMap { points.indices.contains($0 - 1) ? xy(points[$0 - 1]) : nil }
                         if nodes.count >= 2 {
                             var guide = Path()
                             if nodes.count == 4 && rule.kind != .coplanar {
-                                guide.addLines(Array(nodes.prefix(2)))
-                                guide.move(to:nodes[2]);guide.addLine(to:nodes[3])
+                                guide.addLines(Array(nodes.prefix(2))); guide.move(to: nodes[2]); guide.addLine(to: nodes[3])
                             } else { guide.addLines(nodes) }
-                            ctx.stroke(guide,with:.color(.mint),style:StrokeStyle(lineWidth:2,dash:[5,3]))
+                            ctx.stroke(guide, with: .color(.mint), style: StrokeStyle(lineWidth: 2, dash: [5, 3]))
                         }
-                        let value = rule.value.map { String(format:"  %.2f%@",$0,rule.kind == .angle ? "°" : " mm") } ?? ""
-                        let name = rule.displayName
-                        let caption = Text(name+value).font(.caption.bold()).foregroundColor(.mint)
-                        ctx.draw(caption,at:CGPoint(x:w/2,y:52))
+                        let value = rule.value.map { String(format: "  %.2f%@", $0, rule.kind == .angle ? "°" : " mm") } ?? ""
+                        ctx.draw(Text(rule.displayName + value).font(.caption.bold()).foregroundColor(.mint), at: CGPoint(x: w / 2, y: 52))
                     }
-                    drawStations(&ctx,at:points.map(xy))
+                    drawStations(&ctx, at: points.map(xy))
                 }
                 .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance:0).onChanged { event in
-                    let dx=event.translation.width,dy=event.translation.height
-                    if drag==nil && orbit==nil {
-                        if let hit = SpatialStationHit(points.map(xy),at:event.startLocation,selected:index) {
-                            nextOnClick = hit.clicked
-                            index = hit.pressed
-                            drag=(points[hit.pressed],scale,center)
-                        } else { orbit=[yaw,pitch] }
+                .gesture(DragGesture(minimumDistance: 0).onChanged { event in
+                    let dx = event.translation.width, dy = event.translation.height
+                    if ui.drag == nil && ui.orbit == nil {
+                        if let hit = SpatialStationHit(points.map(xy), at: event.startLocation, selected: index) {
+                            ui.nextOnClick = hit.clicked; index = hit.pressed; ui.drag = (points[hit.pressed], scale, center)
+                        } else { ui.orbit = [ui.yaw, ui.pitch] }
                     }
-                    if let orbit {
-                        yaw=orbit.x+dx*0.009;pitch=min(1.52,max(-1.52,orbit.y+dy*0.009))
-                    } else if let drag, abs(dx)+abs(dy)>1 {
-                        nextOnClick = nil
-                        let a=plane==2 ? 1:0,b=plane==0 ? 1:2
-                        let det=u[a]*v[b]-v[a]*u[b]
-                        guard abs(det)>0.03 else { return }
-                        var point=drag.point
-                        point[a]+=(dx*v[b]+dy*u[b])/(det*drag.scale)
-                        point[b]+=(-dy*u[a]-dx*v[a])/(det*drag.scale)
-                        if snap {
-                            point[a] = (point[a]/pitchMM).rounded()*pitchMM
-                            point[b] = (point[b]/pitchMM).rounded()*pitchMM
+                    if let orbit = ui.orbit {
+                        ui.yaw = orbit.x + dx * 0.009; ui.pitch = min(1.52, max(-1.52, orbit.y + dy * 0.009))
+                    } else if let drag = ui.drag, abs(dx) + abs(dy) > 1 {
+                        ui.nextOnClick = nil
+                        let a = ui.plane == 2 ? 1 : 0, b = ui.plane == 0 ? 1 : 2, det = u[a] * v[b] - v[a] * u[b]
+                        guard abs(det) > 0.03 else { return }
+                        var point = drag.point
+                        point[a] += (dx * v[b] + dy * u[b]) / (det * drag.scale)
+                        point[b] += (-dy * u[a] - dx * v[a]) / (det * drag.scale)
+                        if ui.snap {
+                            point[a] = (point[a] / ui.pitchMM).rounded() * ui.pitchMM
+                            point[b] = (point[b] / ui.pitchMM).rounded() * ui.pitchMM
                         }
                         if sketch.constraints?.isEmpty == false {
-                            do {
-                                var moved = resolved
-                                try moved.drag(station:index+1,to:point)
-                                sketch = moved
-                                error = ""
-                            } catch { self.error = error.localizedDescription }
-                        } else if sketch.stations[index].link != nil {
-                            sketch.stations[index].point += point - points[index]
-                        } else { sketch.stations[index].point=point }
+                            do { var moved = resolved; try moved.drag(station: index + 1, to: point); sketch = moved; error = "" }
+                            catch { self.error = error.localizedDescription }
+                        } else if sketch.stations[index].link != nil { sketch.stations[index].point += point - points[index] }
+                        else { sketch.stations[index].point = point }
                     }
                 }.onEnded { _ in
-                    if let nextOnClick, sketch.stations.indices.contains(nextOnClick) { index = nextOnClick }
-                    nextOnClick=nil;drag=nil;orbit=nil
+                    if let next = ui.nextOnClick, sketch.stations.indices.contains(next) { index = next }
+                    ui.nextOnClick = nil; ui.drag = nil; ui.orbit = nil
                 })
                 VStack {
-                    Picker("Drag plane",selection:$plane) {
-                        Text("XY").tag(0);Text("XZ").tag(1);Text("YZ").tag(2)
-                    }.pickerStyle(.segmented).frame(width:235)
+                    Picker("Drag plane", selection: $ui.plane) { Text("XY").tag(0); Text("XZ").tag(1); Text("YZ").tag(2) }
+                        .pickerStyle(.segmented).frame(width: 235)
                     Spacer()
                     HStack {
-                        Toggle("Snap",isOn:$snap)
-                        Picker("Grid",selection:$pitchMM) {
-                            ForEach([0.1,0.5,1,2,5,10,25],id:\.self) { step in
-                                Text(String(format:"%g mm",step)).tag(step)
-                            }
-                        }.labelsHidden().frame(width:90).disabled(!snap)
-                        Button("Face plane") {
-                            yaw = plane == 2 ? .pi/2 : 0
-                            pitch = plane == 0 ? .pi/2 : 0
-                        }
-                        Button("Isometric") { yaw = 0.7854; pitch = 0.61548 }
+                        Toggle("Snap", isOn: $ui.snap)
+                        Picker("Grid", selection: $ui.pitchMM) {
+                            ForEach([0.1, 0.5, 1, 2, 5, 10, 25], id: \.self) { Text(String(format: "%g mm", $0)).tag($0) }
+                        }.labelsHidden().frame(width: 90).disabled(!ui.snap)
+                        Button("Face plane") { ui.yaw = ui.plane == 2 ? .pi / 2 : 0; ui.pitch = ui.plane == 0 ? .pi / 2 : 0 }
+                        Button("Isometric") { ui.yaw = 0.7854; ui.pitch = 0.61548 }
                     }.controlSize(.small)
                     Text("Drag a point on the plane or drag the background to orbit.").font(.caption)
-                }.padding(12).environment(\.colorScheme,.dark).foregroundStyle(.white)
-            }.clipShape(RoundedRectangle(cornerRadius:12))
+                }.padding(12).environment(\.colorScheme, .dark).foregroundStyle(.white)
+            }.clipShape(RoundedRectangle(cornerRadius: 12))
         }
     }
 }
@@ -1179,75 +1094,60 @@ struct SpatialLoftEditor: View {
                 ScrollView {
                     VStack(alignment:.leading,spacing:12) {
                         if options.isEmpty { Text("First draw a path with Model → 3D Sketch.") }
-                        Picker("Profile",selection:$p.profile) {
-                            ForEach(SpatialLoft.Profile.allCases,id:\.self) { item in
-                                Text(item == .sections ? "Loft sections" : item.rawValue.capitalized).tag(item)
-                            }
-                        }.onChange(of:p.profile) { _, profile in
-                            p = SpatialLoft(profile:profile)
+                        CasePicker("Profile", selection: $p.profile) {
+                            $0 == .sections ? "Loft sections" : $0.rawValue.capitalized
+                        }.onChange(of: p.profile) { _, profile in
+                            p = SpatialLoft(profile: profile)
                             if profile != .sections { ids = Array(ids.prefix(1)) }
-                            if profile == .sketch, let loop = options.first(where:{ f in
+                            if profile == .sketch, let loop = options.first(where: { f in
                                 if case .spatial(.path(let path)) = f.parameters { return path.closed && !ids.contains(f.id) }
                                 return false
                             }) { ids.append(loop.id) }
-                            if profile == .polygon { p.polygon = [[-5,-3],[5,-3],[0,4]] }
+                            if profile == .polygon { p.polygon = [[-5, -3], [5, -3], [0, 4]] }
                         }
-                        ForEach(ids.indices,id:\.self) { i in
+                        ForEach(ids.indices, id: \.self) { i in
                             HStack {
-                                Picker(sourceLabel(i),selection:Binding(
-                                    get:{ ids.indices.contains(i) ? ids[i] : edit.id },
-                                    set:{ if ids.indices.contains(i) { ids[i] = $0 } }
+                                Picker(sourceLabel(i), selection: Binding(
+                                    get: { ids.indices.contains(i) ? ids[i] : edit.id },
+                                    set: { if ids.indices.contains(i) { ids[i] = $0 } }
                                 )) {
-                                    ForEach(options,id:\.id) { f in
-                                        Text("\(f.name)  ·  \(f.id.description.prefix(6))").tag(f.id)
-                                    }
+                                    ForEach(options, id: \.id) { Text("\($0.name)  ·  \($0.id.description.prefix(6))").tag($0.id) }
                                 }
-                                if p.profile == .sections && ids.count>1 { Button("−") { if ids.indices.contains(i) { ids.remove(at:i) } } }
+                                if p.profile == .sections && ids.count > 1 { Button("−") { if ids.indices.contains(i) { ids.remove(at: i) } } }
                             }
                         }
                         if p.profile == .sections {
-                            Button("Add section or rail") { if let f=options.first(where:{ !ids.contains($0.id) }) { ids.append(f.id) } }
-                                .disabled(ids.count>=min(options.count,20))
-                            Stepper("Trailing rails   \(p.railCount)",value:$p.railCount,in:0...8)
-                                .onChange(of:p.railCount) { _, count in if count > 0 { p.ruled = false; p.matchCorners = nil; p.startNormal = nil; p.endNormal = nil } }
+                            Button("Add section or rail") { if let f = options.first(where: { !ids.contains($0.id) }) { ids.append(f.id) } }
+                                .disabled(ids.count >= min(options.count, 20))
+                            Stepper("Trailing rails   \(p.railCount)", value: $p.railCount, in: 0...8)
+                                .onChange(of: p.railCount) { _, count in if count > 0 { p.ruled = false; p.matchCorners = nil; p.startNormal = nil; p.endNormal = nil } }
                             if p.railCount == 0 {
-                                Toggle("Match corners",isOn:Binding(get:{p.matchCorners == true},set:{p.matchCorners=$0}))
+                                Toggle("Match corners", isOn: .optional($p.matchCorners, default: false))
                                 Text("Align seams and split edges when counts differ.").font(.caption)
                             }
-                            Toggle("Cubic spans",isOn:Binding(get:{p.cubic == true},set:{
-                                p.cubic = $0
-                                if $0 { p.ruled = false } else { p.startNormal = nil; p.endNormal = nil }
+                            Toggle("Cubic spans", isOn: .map($p, get: { $0.cubic == true }, set: { s, on in
+                                s.cubic = on; if on { s.ruled = false } else { s.startNormal = nil; s.endNormal = nil }
                             }))
                             if p.cubic == true {
                                 if p.railCount == 0 {
-                                    field("Start normal",Binding(get:{p.startNormal ?? 0},set:{p.startNormal=$0}))
-                                    field("End normal",Binding(get:{p.endNormal ?? 0},set:{p.endNormal=$0}))
+                                    field("Start normal", .optional($p.startNormal, default: 0))
+                                    field("End normal", .optional($p.endNormal, default: 0))
                                     Text("Use 0 for automatic handles. A weight of 1 follows the section normal for one projected span.").font(.caption)
-                                } else {
-                                    Text("Rail handles set the exact edge tangents.").font(.caption)
-                                }
+                                } else { Text("Rail handles set the exact edge tangents.").font(.caption) }
                             }
                             Text("Choose closed, straight-sided loops. Add smooth guide paths last.").font(.caption)
-                        } else {
-                            sweepFields
-                        }
-                        if p.profile != .pipe { Toggle("Ruled between stations",isOn:$p.ruled).disabled(p.railCount>0 || p.cubic == true) }
+                        } else { sweepFields }
+                        if p.profile != .pipe { Toggle("Ruled between stations", isOn: $p.ruled).disabled(p.railCount > 0 || p.cubic == true) }
                     }
-                }.frame(width:310)
+                }.frame(width: 310)
                 Group {
                     if let preview { ReferencePlot(lines: InspectionLine.outline(preview)) }
-                    else { ContentUnavailableView("Preview",systemImage:"cube.transparent",description:Text("Check the sections before applying.")) }
-                }.frame(width:350,height:340)
+                    else { ContentUnavailableView("Preview", systemImage: "cube.transparent", description: Text("Check the sections before applying.")) }
+                }.frame(width: 350, height: 340)
             }
-            Text(report).font(.callout).fixedSize(horizontal:false,vertical:true)
-            HStack {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Spacer()
-                Button("Preview") { run(true) }
-                Button("Apply") { run(false) }.keyboardShortcut(.defaultAction)
-            }
-        }.padding(20).frame(width:730,height:505).disabled(busy)
-        .onChange(of:p) { preview=nil;report="" }.onChange(of:ids) { preview=nil;report="" }
+            EditorStatusFooter(busy: busy, status: report, onCancel: { dismiss() }, onPreview: { run(true) }, onConfirm: { run(false) })
+        }.padding(20).frame(width: 730, height: 505).disabled(busy)
+        .onChange(of: p) { preview = nil; report = "" }.onChange(of: ids) { preview = nil; report = "" }
     }
 
     @ViewBuilder private var sweepFields: some View {
@@ -1265,147 +1165,114 @@ struct SpatialLoftEditor: View {
 
     @ViewBuilder private var sweepDimensions: some View {
         if p.profile == .polygon {
-            ForEach(0..<(p.polygon?.count ?? 0),id:\.self) { i in
+            ForEach(0..<(p.polygon?.count ?? 0), id: \.self) { i in
                 HStack {
-                    ForEach(0..<2,id:\.self) { j in
-                        TextField(j == 0 ? "X" : "Y",value:Binding(get:{
-                            guard let points = p.polygon, points.indices.contains(i) else { return 0.0 }
-                            return points[i][j]
-                        },set:{ if p.polygon?.indices.contains(i) == true { p.polygon?[i][j]=$0 } }),format:.number)
+                    ForEach(0..<2, id: \.self) { j in
+                        TextField(j == 0 ? "X" : "Y", value: .map($p.polygon, get: { $0?.indices.contains(i) == true ? $0![i][j] : 0 },
+                                                                  set: { if $0?.indices.contains(i) == true { $0?[i][j] = $1 } }), format: .number)
                     }
-                    Button("−") { if p.polygon?.indices.contains(i) == true { p.polygon?.remove(at:i) } }.disabled((p.polygon?.count ?? 0)<=3)
+                    Button("−") { if p.polygon?.indices.contains(i) == true { p.polygon?.remove(at: i) } }.disabled((p.polygon?.count ?? 0) <= 3)
                 }
             }
-            Button("Add vertex") { p.polygon?.append([0,0]) }.disabled((p.polygon?.count ?? 0)>=64)
+            Button("Add vertex") { p.polygon?.append([0, 0]) }.disabled((p.polygon?.count ?? 0) >= 64)
         } else if p.profile == .sketch {
             Text("Use an open path and a closed linear 3D sketch. The first profile edge sets local X. The vertex mean sits on the path.").font(.caption)
-            if ids.count == 1 {
-                Button("Add profile") { if let f = options.first(where:{!ids.contains($0.id)}) { ids.append(f.id) } }
-            }
+            if ids.count == 1 { Button("Add profile") { if let f = options.first(where: { !ids.contains($0.id) }) { ids.append(f.id) } } }
         } else {
-            field(p.profile == .circle ? "Diameter" : "Width",$p.width)
-            if p.profile != .circle { field("Height",$p.height) }
-            if p.profile != .ellipse { field("Wall (0 for solid)",$p.wall) }
+            field(p.profile == .circle ? "Diameter" : "Width", $p.width)
+            if p.profile != .circle { field("Height", $p.height) }
+            if p.profile != .ellipse { field("Wall (0 for solid)", $p.wall) }
         }
-        field("End scale",$p.endScale)
-        if p.profile != .circle { field("Twist °",$p.twist) }
-        Toggle("Ease between sections",isOn:Binding(get:{p.ease == true},set:{p.ease = $0}))
+        field("End scale", $p.endScale)
+        if p.profile != .circle { field("Twist °", $p.twist) }
+        Toggle("Ease between sections", isOn: .optional($p.ease, default: false))
         controls
         DisclosureGroup("Section height and offset") {
             Text("Offsets follow local X and Y after twisting. Height follows Scale unless overridden.").font(.caption)
-            ForEach(0..<(p.controls?.count ?? 0),id:\.self) { i in
-                Text("Section \(i+1)").font(.headline)
-                placement(i)
-            }
-            Text("End").font(.headline)
-            placement(nil)
+            ForEach(0..<(p.controls?.count ?? 0), id: \.self) { i in Text("Section \(i + 1)").font(.headline); placement(i) }
+            Text("End").font(.headline); placement(nil)
         }
-        Toggle("Set start axis",isOn:Binding(get:{p.up != nil},set:{
-            p.up = $0 ? [0,0,1]:nil
-            if !$0 { p.fixedUp = nil }
-        }))
+        Toggle("Set start axis", isOn: .map($p, get: { $0.up != nil }, set: { s, on in s.up = on ? [0, 0, 1] : nil; if !on { s.fixedUp = nil } }))
         if p.up != nil {
-            Toggle("Hold axis along path",isOn:Binding(get:{p.fixedUp == true},set:{p.fixedUp=$0}))
+            Toggle("Hold axis along path", isOn: .optional($p.fixedUp, default: false))
             HStack {
-                ForEach(0..<3,id:\.self) { i in
-                    TextField(["X","Y","Z"][i],value:Binding(get:{p.up?[i] ?? 0},set:{p.up?[i]=$0}),format:.number)
+                ForEach(0..<3, id: \.self) { i in
+                    TextField(["X", "Y", "Z"][i], value: .map($p.up, get: { $0?[i] ?? 0 }, set: { $0?[i] = $1 }), format: .number)
                 }
             }
         }
     }
-    @ViewBuilder private func placement(_ i:Int?) -> some View {
-        let height = Binding<Double?>(get:{
-            guard let i else { return p.endHeightScale }
-            return p.controls?.indices.contains(i) == true ? p.controls?[i].heightScale : nil
-        },set:{ value in
-            guard let i else { p.endHeightScale = value; return }
-            if p.controls?.indices.contains(i) == true { p.controls?[i].heightScale = value }
-        })
-        let offset = Binding<SIMD2<Double>?>(get:{
-            guard let i else { return p.endOffset }
-            return p.controls?.indices.contains(i) == true ? p.controls?[i].offset : nil
-        },set:{ value in
-            guard let i else { p.endOffset = value; return }
-            if p.controls?.indices.contains(i) == true { p.controls?[i].offset = value }
-        })
+    private func placementBinding<T>(_ i: Int?, end: WritableKeyPath<SpatialLoft, T?>,
+                                     control: WritableKeyPath<SpatialLoft.Control, T?>) -> Binding<T?> {
+        Binding(get: { i.map { p.controls?.indices.contains($0) == true ? p.controls?[$0][keyPath: control] : nil } ?? p[keyPath: end] },
+                set: { value in
+                    guard let i else { p[keyPath: end] = value; return }
+                    if p.controls?.indices.contains(i) == true { p.controls?[i][keyPath: control] = value }
+                })
+    }
+
+    @ViewBuilder private func placement(_ i: Int?) -> some View {
+        let height = placementBinding(i, end: \.endHeightScale, control: \.heightScale)
+        let offset = placementBinding(i, end: \.endOffset, control: \.offset)
         if p.profile != .circle {
             HStack {
-                Toggle("Independent height",isOn:Binding(get:{height.wrappedValue != nil},set:{ on in
-                    let scale = i.map { controlValue($0,\.scale).wrappedValue } ?? p.endScale
-                    height.wrappedValue = on ? scale : nil
-                }))
+                Toggle("Independent height", isOn: .toggle(height, default: i.map { controlValue($0, \.scale).wrappedValue } ?? p.endScale))
                 if height.wrappedValue != nil {
-                    TextField("Scale",value:Binding(get:{height.wrappedValue ?? 1},set:{ height.wrappedValue=$0 }),format:.number)
-                        .frame(width:76).accessibilityLabel("Height scale")
+                    TextField("Scale", value: .optional(height, default: 1), format: .number).frame(width: 76).accessibilityLabel("Height scale")
                 }
             }
         }
         HStack {
             Text("Offset mm")
-            ForEach(0..<2,id:\.self) { axis in
+            ForEach(0..<2, id: \.self) { axis in
                 Text(axis == 0 ? "X" : "Y").foregroundStyle(.secondary)
-                TextField("mm",value:Binding(get:{offset.wrappedValue?[axis] ?? 0},set:{ value in
-                    var v = offset.wrappedValue ?? .zero
-                    v[axis] = value
-                    offset.wrappedValue = v == .zero ? nil : v
-                }),format:.number)
+                TextField("mm", value: .map(offset, get: { $0?[axis] ?? 0 }, set: { cur, value in
+                    var v = cur ?? .zero; v[axis] = value; cur = v == .zero ? nil : v
+                }), format: .number)
             }
         }
     }
 
-    private func sourceLabel(_ i:Int) -> String {
-        if p.profile == .sketch { return i == 0 ? "Path" : "Profile" }
-        if p.profile != .sections { return "Path" }
-        return i < ids.count-p.railCount ? "Section \(i+1)" : "Rail \(i+1-ids.count+p.railCount)"
+    private func sourceLabel(_ i: Int) -> String {
+        p.profile == .sketch ? (i == 0 ? "Path" : "Profile")
+            : p.profile != .sections ? "Path"
+            : i < ids.count - p.railCount ? "Section \(i + 1)" : "Rail \(i + 1 - ids.count + p.railCount)"
     }
 
-    private func controlValue(_ index:Int, _ key:WritableKeyPath<SpatialLoft.Control,Double>) -> Binding<Double> {
-        Binding(get:{
-            guard let controls = p.controls, controls.indices.contains(index) else { return 0 }
-            return controls[index][keyPath:key]
-        },set:{ value in
-            if p.controls?.indices.contains(index) == true { p.controls?[index][keyPath:key] = value }
-        })
+    private func controlValue(_ index: Int, _ key: WritableKeyPath<SpatialLoft.Control, Double>) -> Binding<Double> {
+        .map($p.controls, get: { $0?.indices.contains(index) == true ? $0![index][keyPath: key] : 0 },
+             set: { if $0?.indices.contains(index) == true { $0?[index][keyPath: key] = $1 } })
     }
 
     @ViewBuilder private var controls: some View {
         let list = p.controls ?? []
         Divider()
         HStack {
-            Text("Intermediate sections").font(.headline)
-            Spacer()
+            Text("Intermediate sections").font(.headline); Spacer()
             Button {
                 var track = list
-                let start = SpatialLoft.Control(fraction:0,scale:1)
-                let end = SpatialLoft.Control(fraction:1,scale:p.endScale,twistDegrees:p.twist,heightScale:p.endHeightScale,offset:p.endOffset)
-                let stops = [start]+list+[end]
-                let gaps = zip(stops,stops.dropFirst()).map { $1.fraction-$0.fraction }
-                if let largest = gaps.max(), let i = gaps.firstIndex(of:largest) {
-                    let a = stops[i], b = stops[i+1]
-                    let h = ((a.heightScale ?? a.scale)+(b.heightScale ?? b.scale))/2
-                    let offset = ((a.offset ?? .zero)+(b.offset ?? .zero))/2
-                    track.insert(.init(fraction:(a.fraction+b.fraction)/2,scale:(a.scale+b.scale)/2,
-                                       twistDegrees:(a.twistDegrees+b.twistDegrees)/2,
-                                       heightScale:a.heightScale == nil && b.heightScale == nil ? nil : h,
-                                       offset:offset == .zero ? nil : offset),at:i)
+                let stops = [SpatialLoft.Control(fraction: 0, scale: 1)] + list + [.init(fraction: 1, scale: p.endScale, twistDegrees: p.twist, heightScale: p.endHeightScale, offset: p.endOffset)]
+                let gaps = zip(stops, stops.dropFirst()).map { $1.fraction - $0.fraction }
+                if let largest = gaps.max(), let i = gaps.firstIndex(of: largest) {
+                    let a = stops[i], b = stops[i + 1]
+                    let h = ((a.heightScale ?? a.scale) + (b.heightScale ?? b.scale)) / 2, off = ((a.offset ?? .zero) + (b.offset ?? .zero)) / 2
+                    track.insert(.init(fraction: (a.fraction + b.fraction) / 2, scale: (a.scale + b.scale) / 2,
+                                       twistDegrees: (a.twistDegrees + b.twistDegrees) / 2,
+                                       heightScale: a.heightScale == nil && b.heightScale == nil ? nil : h,
+                                       offset: off == .zero ? nil : off), at: i)
                     p.controls = track
                 }
-            } label:{Image(systemName:"plus")}.disabled(list.count>=12).help("Add a section in the longest interval")
+            } label: { Image(systemName: "plus") }.disabled(list.count >= 12).help("Add a section in the longest interval")
         }
         if !list.isEmpty {
-            Grid(horizontalSpacing:6) {
-                GridRow {
-                    Text("Fraction"); Text("Scale")
-                    if p.profile != .circle { Text("Twist °") }
-                }.font(.caption)
-                ForEach(list.indices,id:\.self) { i in
+            Grid(horizontalSpacing: 6) {
+                GridRow { Text("Fraction"); Text("Scale"); if p.profile != .circle { Text("Twist °") } }.font(.caption)
+                ForEach(list.indices, id: \.self) { i in
                     GridRow {
-                        TextField("Fraction",value:controlValue(i,\.fraction),format:.number)
-                        TextField("Scale",value:controlValue(i,\.scale),format:.number)
-                        if p.profile != .circle {
-                            TextField("Turn",value:controlValue(i,\.twistDegrees),format:.number)
-                        }
-                        Button("−") { if p.controls?.indices.contains(i) == true { p.controls?.remove(at:i) } }
+                        TextField("Fraction", value: controlValue(i, \.fraction), format: .number)
+                        TextField("Scale", value: controlValue(i, \.scale), format: .number)
+                        if p.profile != .circle { TextField("Turn", value: controlValue(i, \.twistDegrees), format: .number) }
+                        Button("−") { if p.controls?.indices.contains(i) == true { p.controls?.remove(at: i) } }
                     }
                 }
             }
@@ -1413,22 +1280,20 @@ struct SpatialLoftEditor: View {
         }
     }
 
-    private func field(_ label:String,_ binding:Binding<Double>) -> some View {
-        HStack { Text(label);Spacer();TextField("mm",value:binding,format:.number).frame(width:90) }
+    private func field(_ label: String, _ binding: Binding<Double>) -> some View {
+        HStack { Text(label); Spacer(); TextField("mm", value: binding, format: .number).frame(width: 90) }
     }
-    private func run(_ checking:Bool) {
-        busy=true;report="Building…"
-        var item=edit;item.value = .loft(p);item.sources=ids
+    private func run(_ checking: Bool) {
+        busy = true; report = "Building…"; var item = edit; item.value = .loft(p); item.sources = ids
         Task { @MainActor in
-            defer { busy=false }
+            defer { busy = false }
             do {
-                let result=try await item.apply(document,revision:revision,preview:checking)
-                if !checking { dismiss();return }
-                if let body=result.versions.first(where:{$0.key.featureId==item.id})?.value {
-                    preview=body.scene.mesh
-                    report=String(format:"Volume   %.2f mm³",body.scene.properties.volume)
+                let result = try await item.apply(document, revision: revision, preview: checking)
+                if !checking { dismiss(); return }
+                if let body = result.versions.first(where: { $0.key.featureId == item.id })?.value {
+                    preview = body.scene.mesh; report = String(format: "Volume   %.2f mm³", body.scene.properties.volume)
                 }
-            } catch { report=error.localizedDescription }
+            } catch { report = error.localizedDescription }
         }
     }
 }

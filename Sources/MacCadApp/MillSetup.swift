@@ -150,36 +150,28 @@ enum MillSetup {
 
 extension MacCadMCP {
     static var millMachine: Object {
-        let keys = ["travelXMM","travelYMM","travelZMM","stockXMM","stockYMM","stockZMM","cutterMM","fluteMM",
-                    "reachMM","holderMM","sinkMM","angleDegrees","jawHeightMM","jawWidthMM"]
-        return modelingObject(Dictionary(uniqueKeysWithValues: keys.map { ($0,number) }), requiring:keys)
+        uniformObject(["travelXMM", "travelYMM", "travelZMM", "stockXMM", "stockYMM", "stockZMM", "cutterMM", "fluteMM",
+                       "reachMM", "holderMM", "sinkMM", "angleDegrees", "jawHeightMM", "jawWidthMM"])
     }
     static var exportMillTool: Tool {
         tool("export_mill", "Export a printable offline mill, stock-removal and inspection sheet for a verified rectangular plate. Use machine and readings as in recognize_plate. Omitting machine uses illustrative tooling. Coordinates in mm in the top view, including bottom operations. No machine code.",
-             ["revision":integer,"body":string,"costing":costingInput,"machine":millMachine,"readings":readingInput,"path":string,"overwrite":boolean],
-             requiring:["revision","body","path"])
+             ["revision": integer, "body": string, "costing": costingInput, "machine": millMachine, "readings": readingInput, "path": string, "overwrite": boolean],
+             requiring: ["revision", "body", "path"])
     }
     func millReport(_ args: Arguments, _ verified: VerifiedPlate) throws -> MillSetup.Report {
-        try MillSetup.plan(verified.plate,volume:verified.volume,
-                           machine:args.optional("machine") ?? MillSetup.sample(verified.plate),
-                           readings:args.optional("readings") ?? []).quoted(args.optional("costing") ?? .init())
+        try MillSetup.plan(verified.plate, volume: verified.volume,
+                           machine: args.optional("machine") ?? MillSetup.sample(verified.plate),
+                           readings: args.optional("readings") ?? []).quoted(args.optional("costing") ?? .init())
     }
     func exportMill(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
-        let url = try args.path(extensions:["html"])
-        let overwrite = try args.optional("overwrite") ?? false
-        let verified = try await verifiedPlate(args,in:window.sceneDocument)
-        let report = try millReport(args,verified)
-        let part = verified.source.part
+        let url = try args.path(extensions: ["html"]), overwrite = try args.optional("overwrite") ?? false
+        let verified = try await verifiedPlate(args, in: window.sceneDocument)
+        let report = try millReport(args, verified), part = verified.source.part
         let revision = part.package.manifest.revision
         let name = part.package.manifest.bodies.first { $0.id == verified.id }?.name ?? "Fixture"
-        let data = try ShopSheet.encode(report, title:name, reference:"\(verified.id.description) · Rev \(revision)")
-        try await withModelExportTicket(in:window) { ticket in
-            try verified.source.validate()
-            try await STEPDestination.write(to:url,replacingExisting:overwrite,beforeReplacement:{ try ticket.validate() }) { staged in
-                try data.write(to:staged)
-            }
-        }
-        return ["path":url.path,"body":verified.id.description,"revision":revision,"shop":try json(report)]
+        let data = try ShopSheet.encode(report, title: name, reference: "\(verified.id.description) · Rev \(revision)")
+        try await writeExport(to: url, overwrite: overwrite, in: window, beforeWrite: { try verified.source.validate() }) { data }
+        return ["path": url.path, "body": verified.id.description, "revision": revision, "shop": try json(report)]
     }
 }
 
@@ -202,18 +194,12 @@ struct ShopSave<T: Encodable>: View {
     let title: String
     @State private var issue: String?
     var body: some View {
-        Button("Save Sheet…",systemImage:"doc.badge.arrow.up") {
-            let panel = NSSavePanel()
-            panel.allowedContentTypes = [.html]
-            panel.nameFieldStringValue = title + ".html"
-            guard panel.runModal() == .OK, let url = panel.url else { return }
-            do {
-                let bytes = try ShopSheet.encode(report,title:title,reference:"Local setup · \(Date.now.formatted())")
-                try bytes.write(to:url,options:.atomic)
-            } catch { issue = error.localizedDescription }
-        }.alert("Sheet unavailable",isPresented:Binding(get:{ issue != nil },set:{ if !$0 { issue = nil } })) {
-            Button("OK") { issue = nil }
-        } message: { Text(issue ?? "") }
+        Button("Save Sheet…", systemImage: "doc.badge.arrow.up") {
+            issue = StudySheet.saveFile(name: "\(title).html", types: [.html]) {
+                try ShopSheet.encode(report, title: title, reference: "Local setup · \(Date.now.formatted())")
+                    .write(to: $0, options: .atomic)
+            }
+        }.errorAlert("Sheet unavailable", message: $issue)
     }
 }
 
@@ -224,33 +210,31 @@ struct ShopProfiles<T: Codable>: View {
     let sample: T
     @State private var name = ""
     @AppStorage("shop.profiles.v1") private var stored = Data()
-    private var profiles: [String:Data] { (try? JSONDecoder().decode([String:Data].self,from:stored)) ?? [:] }
-    private var key: String { String(describing:T.self) + "/" + name.trimmingCharacters(in:.whitespaces) }
+    private var profiles: [String: Data] { (try? JSONDecoder().decode([String: Data].self, from: stored)) ?? [:] }
+    private var prefix: String { String(describing: T.self) + "/" }
+    private var key: String { prefix + name.trimmingCharacters(in: .whitespaces) }
+
+    private func update(_ value: Data?) {
+        var all = profiles; all[key] = value
+        if let data = try? JSONEncoder().encode(all) { stored = data }
+    }
+
     var body: some View {
         HStack {
-            TextField("Profile name",text:$name).textFieldStyle(.roundedBorder)
+            TextField("Profile name", text: $name).textFieldStyle(.roundedBorder)
             Menu("Profiles") {
                 Button("Sample") { machine = sample; name = "" }
-                let prefix = String(describing:T.self) + "/"
-                ForEach(profiles.keys.filter { $0.hasPrefix(prefix) }.sorted(),id:\.self) { title in
+                ForEach(profiles.keys.filter { $0.hasPrefix(prefix) }.sorted(), id: \.self) { title in
                     Button(String(title.dropFirst(prefix.count))) {
-                        if let data = profiles[title], let value = try? JSONDecoder().decode(T.self,from:data) {
-                            machine = value
-                            name = String(title.dropFirst(prefix.count))
+                        if let data = profiles[title], let value = try? JSONDecoder().decode(T.self, from: data) {
+                            machine = value; name = String(title.dropFirst(prefix.count))
                         }
                     }
                 }
                 Divider()
-                Button(profiles[key] == nil ? "Save profile" : "Update profile") {
-                    var all = profiles
-                    all[key] = try? JSONEncoder().encode(machine)
-                    if let data = try? JSONEncoder().encode(all) { stored = data }
-                }.disabled(name.trimmingCharacters(in:.whitespaces).isEmpty || name.utf8.count > 80)
-                Button("Remove profile") {
-                    var all = profiles
-                    all[key] = nil
-                    if let data = try? JSONEncoder().encode(all) { stored = data }
-                }.disabled(profiles[key] == nil)
+                Button(profiles[key] == nil ? "Save profile" : "Update profile") { update(try? JSONEncoder().encode(machine)) }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || name.utf8.count > 80)
+                Button("Remove profile") { update(nil) }.disabled(profiles[key] == nil)
             }.fixedSize()
         }
     }
@@ -306,39 +290,33 @@ struct MillPanel: View {
         _progress = State(initialValue: Double((try? MillSetup.plan(plate,volume:volume,machine:sample))?.operations.count ?? 0))
     }
 
+    private static let travelFields: [(String, WritableKeyPath<MillSetup.Machine, Double>)] = [
+        ("Travel X", \.travelXMM), ("Travel Y", \.travelYMM), ("Travel Z", \.travelZMM),
+        ("Stock X", \.stockXMM), ("Stock Y", \.stockYMM), ("Stock Z", \.stockZMM)
+    ]
+    private static let toolFields: [(String, WritableKeyPath<MillSetup.Machine, Double>)] = [
+        ("End mill Ø", \.cutterMM), ("Flute length", \.fluteMM), ("Reach", \.reachMM), ("Holder Ø", \.holderMM),
+        ("Countersink Ø", \.sinkMM), ("Included angle °", \.angleDegrees), ("Jaw height", \.jawHeightMM), ("Jaw width", \.jawWidthMM)
+    ]
+
     private func field(_ title: String, _ value: Binding<Double>) -> some View {
-        LabeledContent(title) {
-            TextField(title,value:value,format:.number.precision(.fractionLength(0...5)))
-                .textFieldStyle(.roundedBorder).labelsHidden().frame(width:76)
-        }
+        LabeledContent(title) { NumField(title, value: value, decimals: 5, width: 76).labelsHidden() }
     }
 
     private var setup: some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:7) {
-                ShopProfiles(machine:$machine,sample:MillSetup.sample(plate))
+            VStack(alignment: .leading, spacing: 7) {
+                ShopProfiles(machine: $machine, sample: MillSetup.sample(plate))
                 Text("Travel and stock · mm").font(.headline)
-                field("Travel X",$machine.travelXMM)
-                field("Travel Y",$machine.travelYMM)
-                field("Travel Z",$machine.travelZMM)
-                field("Stock X",$machine.stockXMM)
-                field("Stock Y",$machine.stockYMM)
-                field("Stock Z",$machine.stockZMM)
+                ForEach(Self.travelFields, id: \.0) { field($0.0, $machine[dynamicMember: $0.1]) }
                 SelectBlank { pitch in
-                    if let chosen = try? BlankSelection.mill(machine,for:plate,pitch:pitch) { machine = chosen }
+                    if let chosen = try? BlankSelection.mill(machine, for: plate, pitch: pitch) { machine = chosen }
                 }
                 Divider()
                 Text("Tooling and workholding").font(.headline)
-                field("End mill Ø",$machine.cutterMM)
-                field("Flute length",$machine.fluteMM)
-                field("Reach",$machine.reachMM)
-                field("Holder Ø",$machine.holderMM)
-                field("Countersink Ø",$machine.sinkMM)
-                field("Included angle °",$machine.angleDegrees)
-                field("Jaw height",$machine.jawHeightMM)
-                field("Jaw width",$machine.jawWidthMM)
-            }.padding(.trailing,8)
-        }.frame(width:224)
+                ForEach(Self.toolFields, id: \.0) { field($0.0, $machine[dynamicMember: $0.1]) }
+            }.padding(.trailing, 8)
+        }.frame(width: 224)
     }
 
     private func drawing(_ report: MillSetup.Report) -> some View {
@@ -564,43 +542,41 @@ struct ShopCostButton: View {
     let estimate: ShopEstimate?
     @State private var showing = false
 
+    private static let rateFields: [(String, WritableKeyPath<ShopEstimate.Rates, Double>)] = [
+        ("Blank per cm³", \.stockPerCM3), ("Shop per hour", \.hourly), ("Setup per side · min", \.setupMinutes),
+        ("Removal · cm³/min", \.removalCM3PerMinute), ("Per station · s", \.secondsPerStation), ("Tooling per batch", \.toolingPerBatch)
+    ]
+
     var body: some View {
-        Button("Estimate…",systemImage:"sum") { showing = true }
-            .popover(isPresented:$showing) {
-                VStack(alignment:.leading, spacing:9) {
+        Button("Estimate…", systemImage: "sum") { showing = true }
+            .popover(isPresented: $showing) {
+                VStack(alignment: .leading, spacing: 9) {
                     Text("Tools & batch cost").font(.title2.bold())
-                    Grid(alignment:.leading) {
+                    Grid(alignment: .leading) {
                         GridRow {
                             Text("Quantity")
-                            TextField("Quantity",value:$rates.quantity,format:.number).labelsHidden().frame(width:100)
+                            TextField("Quantity", value: $rates.quantity, format: .number).labelsHidden().frame(width: 100)
                         }
-                        rate("Blank per cm³",$rates.stockPerCM3)
-                        rate("Shop per hour",$rates.hourly)
-                        rate("Setup per side · min",$rates.setupMinutes)
-                        rate("Removal · cm³/min",$rates.removalCM3PerMinute)
-                        rate("Per station · s",$rates.secondsPerStation)
-                        rate("Tooling per batch",$rates.toolingPerBatch)
+                        ForEach(Self.rateFields, id: \.0) { title, path in
+                            GridRow {
+                                Text(title)
+                                TextField(title, value: $rates[dynamicMember: path], format: .number).labelsHidden().frame(width: 100)
+                            }
+                        }
                     }.textFieldStyle(.roundedBorder)
                     if let e = estimate {
                         Divider()
-                        Text("Per part  \(e.costPerPart, specifier:"%.2f")    ·    Batch  \(e.batchCost, specifier:"%.2f")")
+                        Text("Per part  \(e.costPerPart, specifier: "%.2f")    ·    Batch  \(e.batchCost, specifier: "%.2f")")
                             .font(.headline).monospacedDigit().foregroundStyle(.tint)
-                        Text("\(e.setupCount) setups · \(e.stationCount) stations · \(e.cycleMinutes, specifier:"%.2f") min per part")
+                        Text("\(e.setupCount) setups · \(e.stationCount) stations · \(e.cycleMinutes, specifier: "%.2f") min per part")
                         if e.screening != "withinScreen" {
                             Text(e.screening == "inspectionFailed" ? "Inspection failed" : "Review the setup warnings before quoting.").foregroundStyle(.orange)
                         }
-                        ForEach(e.tooling,id:\.self) { Text($0).font(.callout) }
+                        ForEach(e.tooling, id: \.self) { Text($0).font(.callout) }
                         Text(e.assumptions).foregroundStyle(.secondary).font(.caption)
                     } else { Text("Check rates and quantity.").foregroundStyle(.orange) }
                     Button("Reset rates") { rates = .init() }
-                }.padding(16).frame(width:390).fixedSize(horizontal:false,vertical:true)
+                }.padding(16).frame(width: 390).fixedSize(horizontal: false, vertical: true)
             }
-    }
-
-    private func rate(_ title:String, _ binding:Binding<Double>) -> some View {
-        GridRow {
-            Text(title)
-            TextField(title,value:binding,format:.number).labelsHidden().frame(width:100)
-        }
     }
 }

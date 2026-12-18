@@ -8,24 +8,15 @@ import MacCadSketch
 /// becomes visible in one rename. No changes to the source or recovery catalog.
 public actor DesignHistoryStore {
     public struct Entry: Identifiable, Codable, Equatable, Sendable {
-        public let id: CADID
-        public let documentID: CADID
-        public let revision: UInt64
-        public let name: String
-        public let date: Date
-        public let parent: CADID?
-        public let rationale: String?
-        fileprivate let digest: String
-        fileprivate let replayDigest: Data?
+        public let id, documentID: CADID; public let revision: UInt64; public let name: String; public let date: Date
+        public let parent: CADID?; public let rationale: String?
+        fileprivate let digest: String; fileprivate let replayDigest: Data?
         public var hasReplay: Bool { replayDigest != nil }
     }
 
-    private let root: URL
-    private let files = FileManager.default
+    private let root: URL; private let files = FileManager.default
 
-    public init(root: URL = RecoveryStore.defaultRoot.deletingLastPathComponent().appendingPathComponent("DesignHistory-v1")) {
-        self.root = root
-    }
+    public init(root: URL = RecoveryStore.defaultRoot.deletingLastPathComponent().appendingPathComponent("DesignHistory-v1")) { self.root = root }
 
     private func directory(_ documentID: CADID, create: Bool) throws -> URL? {
         let folder = root.appendingPathComponent(documentID.description, isDirectory: true)

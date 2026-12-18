@@ -29,56 +29,30 @@ public struct HolePreset: Codable, Hashable, Sendable {
         }
 
         public struct SocketHead: Equatable, Sendable {
-            public let diameter: Double
-            public let height: Double
-            public let socketAcrossFlats: Double
-            public let socketDepth: Double
-
-            fileprivate init(_ dimensions: (Double, Double, Double, Double), scale: Double = 1) {
-                diameter = dimensions.0 * scale
-                height = dimensions.1 * scale
-                socketAcrossFlats = dimensions.2 * scale
-                socketDepth = dimensions.3 * scale
+            public let diameter, height, socketAcrossFlats, socketDepth: Double
+            fileprivate init(_ d: (Double, Double, Double, Double), scale: Double = 1) {
+                diameter = d.0 * scale; height = d.1 * scale; socketAcrossFlats = d.2 * scale; socketDepth = d.3 * scale
             }
         }
 
-        public var series: Series { dimensions.series }
-        public var label: String { dimensions.label }
+        public var series: Series { dimensions.series }; public var label: String { dimensions.label }
         public var unit: LengthUnit { dimensions.unit }
         /// Catalog dimensions in millimeters regardless of the display units.
-        public var nominalDiameter: Double { dimensions.nominalDiameter }
-        public var pitch: Double { dimensions.pitch }
+        public var nominalDiameter: Double { dimensions.nominalDiameter }; public var pitch: Double { dimensions.pitch }
         public var socketHead: SocketHead { dimensions.socketHead }
-
-        fileprivate func diameter(for kind: Kind) -> Double {
-            switch kind {
-            case .clearance, .socketHeadClearance: dimensions.clearance
-            case .tapDrill: dimensions.tapDrill
-            }
-        }
+        fileprivate func diameter(for kind: Kind) -> Double { kind == .tapDrill ? dimensions.tapDrill : dimensions.clearance }
 
         private struct Dimensions {
             typealias Head = (diameter: Double, height: Double, acrossFlats: Double, depth: Double)
-
-            let series: Series
-            let label: String
-            let unit: LengthUnit
-            let nominalDiameter: Double
-            let pitch: Double
-            let clearance: Double
-            let tapDrill: Double
-            let socketHead: SocketHead
+            let series: Series; let label: String; let unit: LengthUnit
+            let nominalDiameter, pitch, clearance, tapDrill: Double; let socketHead: SocketHead
 
             init(series: Series, label: String, unit: LengthUnit, diameter: Double, pitch: Double,
                  clearance: Double, tapDrill: Double, head: Head) {
                 let scale = unit.multiplier
-                self.series = series
-                self.label = label
-                self.unit = unit
-                nominalDiameter = diameter * scale
-                self.pitch = pitch * scale
-                self.clearance = clearance * scale
-                self.tapDrill = tapDrill * scale
+                self.series = series; self.label = label; self.unit = unit
+                nominalDiameter = diameter * scale; self.pitch = pitch * scale
+                self.clearance = clearance * scale; self.tapDrill = tapDrill * scale
                 socketHead = SocketHead(head, scale: scale)
             }
 
@@ -132,14 +106,12 @@ public struct HolePreset: Codable, Hashable, Sendable {
         return .counterbore(diameter: head.diameter + (diameter - size.nominalDiameter), depth: head.height)
     }
 
-    public init(size: Size, kind: Kind) {
-        self.size = size
-        self.kind = kind
-    }
+    public init(size: Size, kind: Kind) { self.size = size; self.kind = kind }
 
+    private static let allowedKeys: Set<String> = ["size", "kind"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["size", "kind"])
-        try self.init(size: object.get("size"), kind: object.get("kind"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(size: o.get("size"), kind: o.get("kind"))
     }
 }
 
@@ -163,8 +135,9 @@ public struct SocketHeadFastenerParameters: Codable, Equatable, Sendable {
         self.seatAlignment = seatAlignment
     }
 
+    private static let allowedKeys: Set<String> = ["size", "length", "seatAlignment"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["size", "length", "seatAlignment"])
-        try self.init(size: object.get("size"), length: object.get("length"), seatAlignment: object.getPresent("seatAlignment"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(size: o.get("size"), length: o.get("length"), seatAlignment: o.getPresent("seatAlignment"))
     }
 }

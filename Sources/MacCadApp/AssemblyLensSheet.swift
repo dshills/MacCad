@@ -44,20 +44,15 @@ struct AssemblyLensSheet: View {
         do {
             try await Task.sleep(for:.milliseconds(140))
             let part = document.part
-            let raw = input.threshold.replacingOccurrences(of:Locale.current.decimalSeparator ?? ".",with:".")
-            let gap = mode == .clearance ? Double(raw) ?? -1 : 1
-            let lens = try await AssemblyLens.analyze(part,mode:input.mode,bodyIDs:input.ids,fixed:input.mode == .assembly ? input.fixed : [],parameter:input.parameter,
-                                                      threshold:gap, loadN:input.load, torqueNm:input.torque, loadFraction:input.position, using:document.geometry)
+            let gap = mode == .clearance ? StudySheet.parseDecimal(input.threshold) ?? -1 : 1
+            let lens = try await AssemblyLens.analyze(part, mode: input.mode, bodyIDs: input.ids, fixed: input.mode == .assembly ? input.fixed : [],
+                                                      parameter: input.parameter, threshold: gap, loadN: input.load, torqueNm: input.torque,
+                                                      loadFraction: input.position, using: document.geometry)
             try Task.checkCancellation()
-            let work = Task.detached(priority:.userInitiated) {
-                try lens.draw(part.assembledBodies,azimuth:input.angle,phase:0)
-            }
-            let snapshot = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+            let snapshot = try await MacCadMCP.runDetached { try lens.draw(part.assembledBodies, azimuth: input.angle, phase: 0) }
             try Task.checkCancellation()
             guard input == request else { return }
-            report = lens
-            picture = snapshot
-            image = NSImage(data:snapshot.png)
+            report = lens; picture = snapshot; image = NSImage(data: snapshot.png)
         } catch {
             if !Task.isCancelled && input == request { issue = error.localizedDescription }
         }
@@ -70,9 +65,8 @@ struct AssemblyLensSheet: View {
             HStack {
                 Label("Assembly Lens",systemImage:"cube.transparent").font(.title2.bold())
                 Spacer()
-                Picker("View",selection:$mode) {
-                    ForEach(AssemblyLens.Mode.allCases,id:\.self) { Text($0.title).tag($0) }
-                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:690)
+                CasePicker("View", selection: $mode, label: \.title)
+                    .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 690)
             }.padding(16)
             Divider()
             HStack(spacing:0) {
@@ -225,10 +219,10 @@ struct AssemblyLensSheet: View {
             Canvas { context, size in
                 let phase = (clock.date.timeIntervalSinceReferenceDate * 0.67).truncatingRemainder(dividingBy:1)
                 for link in links {
-                    let x = size.width * (link.from.x + (link.to.x - link.from.x)*phase)
-                    let y = size.height * (link.from.y + (link.to.y - link.from.y)*phase)
-                    context.fill(Path(ellipseIn:CGRect(x:x-8,y:y-8,width:16,height:16)),with:.color(.yellow.opacity(0.42)))
-                    context.fill(Path(ellipseIn:CGRect(x:x-4,y:y-4,width:8,height:8)),with:.color(.white))
+                    let pt = CGPoint(x: size.width * (link.from.x + (link.to.x - link.from.x) * phase),
+                                     y: size.height * (link.from.y + (link.to.y - link.from.y) * phase))
+                    context.fill(.circle(center: pt, radius: 8), with: .color(.yellow.opacity(0.42)))
+                    context.fill(.circle(center: pt, radius: 4), with: .color(.white))
                 }
             }
         }

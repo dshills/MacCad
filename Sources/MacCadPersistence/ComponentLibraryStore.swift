@@ -24,73 +24,49 @@ public actor ComponentLibraryStore {
     }
 
     public struct Entry: Identifiable, Sendable {
-        public let id: UUID
-        public let name: String
-        public let thumbnail: Data?
-        public let capturedAt: Date
-        public let package: PartPackage
-        public let componentID: CADID?
+        public let id: UUID; public let name: String; public let thumbnail: Data?
+        public let capturedAt: Date; public let package: PartPackage; public let componentID: CADID?
     }
 
     public struct Catalog: Sendable {
-        public let entries: [Entry]
-        public let damagedRows: [DamagedRow]
-        public let isPartial: Bool
-        public let diagnostic: String?
-        public let resetToken: ResetToken?
+        public let entries: [Entry]; public let damagedRows: [DamagedRow]; public let isPartial: Bool
+        public let diagnostic: String?; public let resetToken: ResetToken?
     }
 
     public struct DamagedRow: Identifiable, Sendable {
-        public let id: UUID
-        public let label: String
-        public let diagnostic: String
-        fileprivate let storeID: UUID
-        fileprivate let generation: FileVersion
-        fileprivate let removalRange: Range<Int>
-        fileprivate let fingerprint: Data
+        public let id: UUID; public let label, diagnostic: String
+        fileprivate let storeID: UUID; fileprivate let generation: FileVersion
+        fileprivate let removalRange: Range<Int>; fileprivate let fingerprint: Data
     }
 
-    public struct ResetToken: Sendable {
-        fileprivate let storeID: UUID
-        fileprivate let generation: FileVersion
-    }
+    public struct ResetToken: Sendable { fileprivate let storeID: UUID; fileprivate let generation: FileVersion }
 
     public struct ImportPreview: Sendable {
-        public let names: [String]
-        public let duplicateNames: Int
-        fileprivate let storeID: UUID
-        fileprivate let rows: [LoadedRow]
+        public let names: [String]; public let duplicateNames: Int
+        fileprivate let storeID: UUID; fileprivate let rows: [LoadedRow]
     }
 
     private enum Format: String, Codable {
-        case store = "maccad-component-library-store"
-        case pack = "maccad-component-library"
+        case store = "maccad-component-library-store", pack = "maccad-component-library"
     }
 
     fileprivate struct Record: Codable, Sendable {
-        var id: UUID
-        var name: String
-        let capturedAt: Date
-        let manifest: Data
-        let geometry: [String: Data]
-        let thumbnail: Data?
-        let componentID: CADID?
+        var id: UUID; var name: String; let capturedAt: Date; let manifest: Data
+        let geometry: [String: Data]; let thumbnail: Data?; let componentID: CADID?
 
         init(id: UUID, name: String, capturedAt: Date, manifest: Data, geometry: [String: Data], thumbnail: Data?, componentID: CADID?) {
             self.id = id; self.name = name; self.capturedAt = capturedAt
             self.manifest = manifest; self.geometry = geometry; self.thumbnail = thumbnail; self.componentID = componentID
         }
 
+        private static let allowedKeys: Set<String> = ["id", "name", "capturedAt", "manifest", "geometry", "thumbnail", "componentID"]
         init(from decoder: Decoder) throws {
-            let object = try decoder.container(keyedBy: WireKey.self)
-            try object.requireKeys(["id", "name", "capturedAt", "manifest", "geometry", "thumbnail", "componentID"])
-            id = try object.decode(UUID.self, forKey: "id")
-            name = try object.decode(String.self, forKey: "name")
-            capturedAt = try object.decode(Date.self, forKey: "capturedAt")
-            manifest = try object.decode(Data.self, forKey: "manifest")
-            geometry = try object.decode([String: Data].self, forKey: "geometry")
-            thumbnail = try object.decodeIfPresent(Data.self, forKey: "thumbnail")
-            componentID = try object.decodeIfPresent(CADID.self, forKey: "componentID")
+            let o = try decoder.container(keyedBy: WireKey.self)
+            try o.requireKeys(Self.allowedKeys)
+            id = try o.decode(UUID.self, forKey: "id"); name = try o.decode(String.self, forKey: "name")
+            capturedAt = try o.decode(Date.self, forKey: "capturedAt"); manifest = try o.decode(Data.self, forKey: "manifest")
+            geometry = try o.decode([String: Data].self, forKey: "geometry")
+            thumbnail = try o.decodeIfPresent(Data.self, forKey: "thumbnail"); componentID = try o.decodeIfPresent(CADID.self, forKey: "componentID")
         }
 
         var byteCount: Int {
@@ -100,21 +76,16 @@ public actor ComponentLibraryStore {
     }
 
     private struct Envelope: Codable {
-        let format: Format
-        let version: Int
-        let entries: [Record]
+        let format: Format; let version: Int; let entries: [Record]
 
-        init(format: Format, entries: [Record]) {
-            self.format = format; version = 1; self.entries = entries
-        }
+        init(format: Format, entries: [Record]) { self.format = format; version = 1; self.entries = entries }
 
+        private static let allowedKeys: Set<String> = ["format", "version", "entries"]
         init(from decoder: Decoder) throws {
-            let object = try decoder.container(keyedBy: WireKey.self)
-            try object.requireKeys(["format", "version", "entries"])
-            format = try object.decode(Format.self, forKey: "format")
-            version = try object.decode(Int.self, forKey: "version")
-            var items = try object.nestedUnkeyedContainer(forKey: "entries")
-            var records: [Record] = []
+            let o = try decoder.container(keyedBy: WireKey.self)
+            try o.requireKeys(Self.allowedKeys)
+            format = try o.decode(Format.self, forKey: "format"); version = try o.decode(Int.self, forKey: "version")
+            var items = try o.nestedUnkeyedContainer(forKey: "entries"), records: [Record] = []
             while !items.isAtEnd {
                 guard records.count < maximumEntries else { throw Failure.capacity }
                 records.append(try items.decode(Record.self))
@@ -124,47 +95,23 @@ public actor ComponentLibraryStore {
     }
 
     fileprivate struct LoadedRow: Sendable {
-        var record: Record
-        let package: PartPackage
-
+        var record: Record; let package: PartPackage
         var entry: Entry {
             Entry(id: record.id, name: record.name, thumbnail: record.thumbnail, capturedAt: record.capturedAt,
                   package: package, componentID: record.componentID)
         }
     }
 
-    private struct Snapshot {
-        let rows: [LoadedRow]
-        let version: FileVersion?
-    }
-
-    private struct StoreFile {
-        let data: Data?
-        let version: FileVersion?
-    }
-
-    private struct WireRow {
-        let index: Int
-        let valueRange: Range<Int>
-        let removalRange: Range<Int>
-    }
-
+    private struct Snapshot { let rows: [LoadedRow]; let version: FileVersion? }
+    private struct StoreFile { let data: Data?; let version: FileVersion? }
+    private struct WireRow { let index: Int; let valueRange, removalRange: Range<Int> }
     private struct RecoveredRow {
-        let wire: WireRow
-        let label: String
-        let content: Content
-
-        enum Content {
-            case usable(LoadedRow)
-            case damaged(String)
-        }
+        let wire: WireRow; let label: String; let content: Content
+        enum Content { case usable(LoadedRow), damaged(String) }
     }
 
     private struct RecoveredSnapshot {
-        let file: StoreFile
-        let rows: [RecoveredRow]
-        let isPartial: Bool
-        let isUnrecoverable: Bool
+        let file: StoreFile; let rows: [RecoveredRow]; let isPartial, isUnrecoverable: Bool
 
         func usableRow(_ id: UUID) throws -> (LoadedRow, WireRow) {
             guard !isUnrecoverable else { throw Failure.unhealthy }
@@ -228,13 +175,10 @@ public actor ComponentLibraryStore {
             }
             let repairNeeded = snapshot.isUnrecoverable || snapshot.isPartial || !damagedRows.isEmpty
             let reset = repairNeeded ? snapshot.file.version.map { ResetToken(storeID: storeID, generation: $0) } : nil
-            let diagnostic = if snapshot.isUnrecoverable {
-                "The library file cannot be read as a MacCad library. Resetting the library removes its saved copies."
-            } else if snapshot.isPartial {
-                "Showing the saved copies within the 50-copy and 25 MiB limits. Remove copies and reopen the library to see more."
-            } else {
-                nil as String?
-            }
+            let diagnostic: String? = snapshot.isUnrecoverable
+                ? "The library file cannot be read as a MacCad library. Resetting the library removes its saved copies."
+                : snapshot.isPartial
+                ? "Showing the saved copies within the 50-copy and 25 MiB limits. Remove copies and reopen the library to see more." : nil
             return Catalog(entries: entries, damagedRows: damagedRows, isPartial: snapshot.isPartial,
                            diagnostic: diagnostic, resetToken: reset)
         }
@@ -404,7 +348,7 @@ public actor ComponentLibraryStore {
         for payload in manifest.payloads {
             try Task.checkCancellation()
             guard let data = record.geometry[payload.path], data.count == payload.lengthBytes,
-                  SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == payload.sha256 else {
+                  NativePackage.hexDigest(SHA256.hash(data: data)) == payload.sha256 else {
                 throw Failure.invalidPart
             }
         }
@@ -412,13 +356,7 @@ public actor ComponentLibraryStore {
     }
 
     private static func hasLocalVersion(_ input: FeatureInput, versions: Set<BodyVersion>) -> Bool {
-        switch input {
-        case .target(let version), .tool(let version), .face(let version, _), .edge(let version, _),
-             .vertex(let version, _), .projectedEdge(let version, _, _):
-            versions.contains(version)
-        case .datum, .profile, .featureSource, .pathNormal:
-            true
-        }
+        input.bodyVersion.map(versions.contains) ?? true
     }
 
     private static func validateThumbnail(_ thumbnail: Data?) throws {
@@ -701,14 +639,9 @@ extension ComponentLibraryStore {
     /// Indexes array element boundaries without decoding their payloads. Only the saved v1 envelope
     /// uses this path. The portable pack always passes the complete strict decoder.
     private struct RowFraming {
-        struct Result {
-            var rows: [WireRow] = []
-            var isPartial = false
-        }
-
+        struct Result { var rows: [WireRow] = []; var isPartial = false }
         private let bytes: UnsafeBufferPointer<UInt8>
-        private var offset = 0
-        private var cancellationOffset = 0
+        private var offset = 0, cancellationOffset = 0
 
         static func scan(_ data: Data, visitID: ((Int, UUID) -> Void)? = nil) throws -> Result {
             try data.withUnsafeBytes { raw in
@@ -867,21 +800,13 @@ extension ComponentLibraryStore {
         }
 
         private mutating func take(_ byte: UInt8) throws -> Bool {
-            try space()
-            guard current == byte else { return false }
-            offset += 1
-            return true
+            try space(); guard current == byte else { return false }; offset += 1; return true
         }
 
-        private mutating func expect(_ byte: UInt8) throws {
-            guard try take(byte) else { throw Failure.format }
-        }
+        private mutating func expect(_ byte: UInt8) throws { guard try take(byte) else { throw Failure.format } }
 
         private mutating func checkCancellation() throws {
-            if offset >= cancellationOffset {
-                try Task.checkCancellation()
-                cancellationOffset = offset + 16_384
-            }
+            if offset >= cancellationOffset { try Task.checkCancellation(); cancellationOffset = offset + 16_384 }
         }
     }
 }

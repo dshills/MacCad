@@ -157,21 +157,19 @@ struct MotorSpacePanel: View {
     private func measure() {
         guard scan == nil else { return }
         clear()
-        guard let value = Double(gap.trimmingCharacters(in: .whitespaces)
-            .replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: ".")),
-              (0...100_000).contains(value) else { error = "Use a gap from 0 to 100000 mm."; return }
+        guard let value = StudySheet.parseDecimal(gap), (0...100_000).contains(value) else {
+            error = "Use a gap from 0 to 100000 mm."; return
+        }
         document.pauseMotor()
         scan = Task { @MainActor in
             defer { if !Task.isCancelled { scan = nil } }
             do {
                 let reading = try await MotorSpaceReading.measure(in: document, motion: motion, caseID: caseID, gap: value)
                 let ids = Set(reading.map.path.members)
-                let bodies = document.part.assembledBodies.filter { ids.contains($0.id) }
-                let trace = try? await reading.map.trace(bodies)
+                let trace = try? await reading.map.trace(document.part.assembledBodies.filter { ids.contains($0.id) })
                 try Task.checkCancellation()
                 guard document.motorEditorID == reading.editor, document.part.evaluationID == reading.evaluation else { return }
-                image = trace
-                result = reading
+                image = trace; result = reading
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }
@@ -180,8 +178,7 @@ struct MotorSpacePanel: View {
         let map = reading.map, size = map.bounds.size
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Space needed").fontWeight(.semibold)
-                Spacer()
+                Text("Space needed").fontWeight(.semibold); Spacer()
                 Text(map.projection.uppercased() + "  ·  mm").font(.caption).foregroundStyle(.secondary)
             }
             Text([size.x, size.y, size.z].map(StudySheet.number).joined(separator: " × "))
@@ -191,15 +188,12 @@ struct MotorSpacePanel: View {
                     .frame(maxWidth: .infinity, maxHeight: 168)
                     .background(Color(red: 0.045, green: 0.084, blue: 0.13), in: RoundedRectangle(cornerRadius: 7))
             }
-            if let fit = map.fit {
-                margins(fit)
-            }
+            if let fit = map.fit { margins(fit) }
             Text("Includes the gap on every side. Check internal collisions separately.")
                 .foregroundStyle(.secondary).font(.caption).fixedSize(horizontal: false, vertical: true)
         }.padding(9).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
         if let room = reading.room, scan == nil, motion.drive == document.part.package.manifest.motorDrive {
-            let thickness = Double(wall.trimmingCharacters(in: .whitespaces)
-                .replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: "."))
+            let thickness = StudySheet.parseDecimal(wall)
             VStack(alignment: .leading, spacing: 7) {
                 Label("Open-top case", systemImage: "shippingbox").fontWeight(.semibold)
                 Text("Adds room for stationary parts, including hidden bodies.")
@@ -213,19 +207,15 @@ struct MotorSpacePanel: View {
                 }
                 if let thickness, (0.1...500).contains(thickness) {
                     let outside = room.exterior(wall: thickness)
-                    let values = [outside.x, outside.y, outside.z].map(StudySheet.number).joined(separator: " × ")
-                    Text("Outside  \(values) mm").font(.callout.monospacedDigit())
-                        .lineLimit(1).minimumScaleFactor(0.7)
+                    Text("Outside  \([outside.x, outside.y, outside.z].map(StudySheet.number).joined(separator: " × ")) mm")
+                        .font(.callout.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
                 }
                 Button("Preview Case", systemImage: "cube.transparent") {
                     do {
-                        guard let thickness, thickness.isFinite else {
-                            throw MCPFailure("Enter the wall thickness in millimeters.")
-                        }
+                        guard let thickness else { throw MCPFailure("Enter the wall thickness in millimeters.") }
                         try MacCadMCP(application: application).previewMotorCase(reading, in: document, wall: thickness, track: track)
                     } catch {
-                        if document.motorEditorID == nil { document.report(error) }
-                        else { self.error = error.localizedDescription }
+                        if document.motorEditorID == nil { document.report(error) } else { self.error = error.localizedDescription }
                     }
                 }.buttonStyle(.borderedProminent)
             }.padding(9).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
@@ -233,8 +223,7 @@ struct MotorSpacePanel: View {
             TextField("Check name", text: $name).textFieldStyle(.roundedBorder)
             HStack {
                 Button(original == nil ? "Save Check" : "Update Check", systemImage: "checkmark.seal") {
-                    do { try document.saveMotorCheck(reading, name: name) }
-                    catch { self.error = error.localizedDescription }
+                    do { try document.saveMotorCheck(reading, name: name) } catch { self.error = error.localizedDescription }
                 }.buttonStyle(.borderedProminent)
                 .disabled(original?.gap == map.clearance && original?.name == name)
                 .help("Keep this check in Model → Design Checks and close the motor editor")

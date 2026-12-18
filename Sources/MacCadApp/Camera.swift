@@ -14,25 +14,15 @@ struct Camera: Equatable {
 
         var angles: SIMD2<Float> {
             switch self {
-            case .isometric: SIMD2(-.pi / 4, asin(1 / sqrt(3.0)))
-            case .front: SIMD2(-.pi / 2, 0)
-            case .back: SIMD2(.pi / 2, 0)
-            case .left: SIMD2(.pi, 0)
-            case .right: .zero
-            case .top: SIMD2(-.pi / 2, .pi / 2)
-            case .bottom: SIMD2(-.pi / 2, -.pi / 2)
+            case .isometric: SIMD2(-.pi / 4, asin(1 / sqrt(3.0))); case .front: SIMD2(-.pi / 2, 0); case .back: SIMD2(.pi / 2, 0)
+            case .left: SIMD2(.pi, 0); case .right: .zero; case .top: SIMD2(-.pi / 2, .pi / 2); case .bottom: SIMD2(-.pi / 2, -.pi / 2)
             }
         }
 
         var faceNormal: SIMD3<Float>? {
             switch self {
-            case .isometric: nil
-            case .front: SIMD3(0, -1, 0)
-            case .back: SIMD3(0, 1, 0)
-            case .left: SIMD3(-1, 0, 0)
-            case .right: SIMD3(1, 0, 0)
-            case .top: SIMD3(0, 0, 1)
-            case .bottom: SIMD3(0, 0, -1)
+            case .isometric: nil; case .front: SIMD3(0, -1, 0); case .back: SIMD3(0, 1, 0)
+            case .left: SIMD3(-1, 0, 0); case .right: SIMD3(1, 0, 0); case .top: SIMD3(0, 0, 1); case .bottom: SIMD3(0, 0, -1)
             }
         }
     }
@@ -123,6 +113,12 @@ struct Camera: Equatable {
         framed(bodies, offsets: offsets, section: section, fill: fill, aspect: 16.0 / 9, includeTravel: false)
     }
 
+    private func orbitScale(radius r: Double, halfZ z: Double, aspect: Double, fill: Double, slope: Double) -> Float {
+        let s = abs(sin(Double(angles.y))), c = abs(cos(Double(angles.y)))
+        let height = max(r / aspect, r * s + z * c) / fill + slope * (r * c + z * s)
+        return max(0.08, Float(height) / halfHeight(Float(aspect), at: 1))
+    }
+
     /// Fit the whole swept cylinder once so a turntable never changes zoom mid-shot.
     func framedForTurntable(_ bodies: [EvaluatedBody], offsets: [CADID: SIMD3<Double>]) -> Camera {
         guard !bodies.isEmpty else { return self }
@@ -142,23 +138,16 @@ struct Camera: Equatable {
                 radiusXY = max(radiusXY, p.x * p.x + p.y * p.y)
             }
         }
-        let r = Float(sqrt(radiusXY)), z = Float(high.z - low.z) * 0.5
-        let s = abs(sin(angles.y)), c = abs(cos(angles.y))
-        let required = max(r * 9 / 16, r * s + z * c) / 0.92 + lensSlope(nil) * (r * c + z * s)
-        result.scale = max(0.08, required / result.halfHeight(16.0 / 9, at: 1))
+        result.scale = result.orbitScale(radius: sqrt(radiusXY), halfZ: (high.z - low.z) * 0.5,
+                                         aspect: 16.0 / 9, fill: 0.92, slope: Double(lensSlope(nil)))
         return result
     }
 
     /// Every translated corner travels on a segment. Fitting both endpoints
     /// keeps the camera fixed while scrubbing, even if groups cross paths.
     func framedForExplosion(_ bodies: [EvaluatedBody], offsets: [CADID: SIMD3<Double>], viewport: CGSize?) -> Camera? {
-        let aspect: Double
-        if let viewport, viewport.width > 0, viewport.height > 0 {
-            aspect = viewport.width / viewport.height
-        } else {
-            // Before the first layout, fit inside the shorter viewport dimension.
-            aspect = 1
-        }
+        // Before the first layout, fit inside the shorter viewport dimension.
+        let aspect = viewport.flatMap { $0.width > 0 && $0.height > 0 ? $0.width / $0.height : nil } ?? 1
         return framed(bodies, offsets: offsets, section: nil, fill: 0.9, aspect: aspect, includeTravel: true)
     }
 
@@ -235,55 +224,41 @@ struct Camera: Equatable {
         for body in bodies {
             let mesh = body.scene.mesh
             if includeTravel {
-                let offset = offsets[body.id] ?? .zero
-                let rotation = rotations[body.id]
-                let bounds = body.scene.properties
-                for x in [bounds.minimum.x, bounds.maximum.x] {
-                    for y in [bounds.minimum.y, bounds.maximum.y] {
-                        for z in [bounds.minimum.z, bounds.maximum.z] {
-                            let point = SIMD3(x, y, z)
-                            if let rotation, let carrier = rotation.carrierPivot {
-                                // The two rotations can peak at different times. Bound both
-                                // circles even when the final pose coincides with the start.
-                                let axis = rotation.axis
-                                let center = carrier + axis * simd_dot(point - carrier, axis)
-                                let radius = simd_length(simd_cross(rotation.pivot - carrier, axis))
-                                    + simd_length(simd_cross(point - rotation.pivot, axis))
-                                for direction in directions {
-                                    let radial = direction - axis * simd_dot(direction, axis)
-                                    if simd_length_squared(radial) > 0 {
-                                        let extent = radius * simd_normalize(radial)
-                                        include(center + extent)
-                                        include(center - extent)
-                                    }
-                                }
-                                continue
-                            }
-                            include(point)
-                            if offset != .zero { include(point + offset) }
-                            if let rotation, rotation.angle != 0 { includeArc(point, rotation) }
-                            for extreme in trackExtrema[body.id] ?? [] {
-                                if extreme.angle != 0 { includeArc(point, extreme) }
-                                else { include(point + extreme.translation) }
+                let offset = offsets[body.id] ?? .zero, rotation = rotations[body.id], bounds = body.scene.properties
+                for mask in 0..<8 {
+                    let point = SIMD3(mask & 1 == 0 ? bounds.minimum.x : bounds.maximum.x,
+                                      mask & 2 == 0 ? bounds.minimum.y : bounds.maximum.y,
+                                      mask & 4 == 0 ? bounds.minimum.z : bounds.maximum.z)
+                    if let rotation, let carrier = rotation.carrierPivot {
+                        // The two rotations can peak at different times. Bound both
+                        // circles even when the final pose coincides with the start.
+                        let axis = rotation.axis, center = carrier + axis * simd_dot(point - carrier, axis)
+                        let radius = simd_length(simd_cross(rotation.pivot - carrier, axis)) + simd_length(simd_cross(point - rotation.pivot, axis))
+                        for direction in directions {
+                            let radial = direction - axis * simd_dot(direction, axis)
+                            if simd_length_squared(radial) > 0 {
+                                let extent = radius * simd_normalize(radial)
+                                include(center + extent); include(center - extent)
                             }
                         }
+                        continue
+                    }
+                    include(point)
+                    if offset != .zero { include(point + offset) }
+                    if let rotation, rotation.angle != 0 { includeArc(point, rotation) }
+                    for extreme in trackExtrema[body.id] ?? [] {
+                        if extreme.angle != 0 { includeArc(point, extreme) } else { include(point + extreme.translation) }
                     }
                 }
-            } else if let section {
-                section.includeVisibleExtrema(of: mesh, in: include)
-            } else {
-                includeMesh(mesh, at: mesh.origin + (offsets[body.id] ?? .zero))
-            }
+            } else if let section { section.includeVisibleExtrema(of: mesh, in: include) }
+            else { includeMesh(mesh, at: mesh.origin + (offsets[body.id] ?? .zero)) }
         }
         guard low.x.isFinite else { return nil }
         if orbit {
             var result = self
             result.fit(minimum: origin + low, maximum: origin + high)
             let half = (high - low) / 2
-            let r = hypot(half.x, half.y), z = half.z
-            let s = abs(sin(Double(angles.y))), c = abs(cos(Double(angles.y)))
-            let height = max(r / aspect, r * s + z * c) / fill + slope * (r * c + z * s)
-            result.scale = max(0.08, Float(height) / result.halfHeight(Float(aspect), at: 1))
+            result.scale = result.orbitScale(radius: hypot(half.x, half.y), halfZ: half.z, aspect: aspect, fill: fill, slope: slope)
             return result
         }
         let mid = (upper + lower) / 2, depth = (low.z + high.z) / 2
@@ -447,10 +422,8 @@ extension Camera {
 
     init(savedPose: SavedCameraView.Pose) {
         self.init()
-        angles = SIMD2(savedPose.yaw, savedPose.pitch)
-        center = savedPose.center
-        radius = savedPose.radius
-        scale = savedPose.scale
+        angles = SIMD2(savedPose.yaw, savedPose.pitch); center = savedPose.center
+        radius = savedPose.radius; scale = savedPose.scale
         projection = savedPose.projection == .perspective ? .perspective : .orthographic
         perspectiveAmount = projection.perspectiveAmount
     }

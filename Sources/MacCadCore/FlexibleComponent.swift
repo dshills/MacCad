@@ -9,11 +9,9 @@ public struct FlexibleComponent: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, CaseIterable, Sendable { case cable, belt, spring, membrane }
 
     public struct Anchor: Codable, Equatable, Sendable {
-        public var body: CADID?
-        public var point: Point
+        public var body: CADID?, point: Point
         /// Signed centreline radius. Negative radii wrap the back of an idler.
-        public var pulleyMM: Double?
-        public var xFormula, yFormula, zFormula: ParameterFormula?
+        public var pulleyMM: Double?, xFormula, yFormula, zFormula: ParameterFormula?
         public static var coordinates: [WritableKeyPath<Self, ParameterFormula?>] { [\.xFormula, \.yFormula, \.zFormula] }
 
         public init(from decoder: Decoder) throws {
@@ -22,16 +20,12 @@ public struct FlexibleComponent: Codable, Equatable, Sendable {
             point = try data.decode(Point.self, forKey: .point)
             pulleyMM = try data.decodeIfPresent(Double.self, forKey: .pulleyMM)
             func formula(_ key: CodingKeys) throws -> ParameterFormula? {
-                // The MCP wire format uses compact mm expressions. Documents
-                // retain the full formula and the identities of its parameters.
                 if let text = try? data.decode(String.self, forKey: key) {
                     return try ParameterFormula(text, unit: .mm, locale: .init(identifier: "en_US_POSIX"))
                 }
                 return try data.decodeIfPresent(ParameterFormula.self, forKey: key)
             }
-            xFormula = try formula(.xFormula)
-            yFormula = try formula(.yFormula)
-            zFormula = try formula(.zFormula)
+            xFormula = try formula(.xFormula); yFormula = try formula(.yFormula); zFormula = try formula(.zFormula)
         }
 
         public init(body: CADID? = nil, point: Point, pulleyMM: Double? = nil) {
@@ -39,33 +33,21 @@ public struct FlexibleComponent: Codable, Equatable, Sendable {
         }
     }
 
-    public var name: String
-    public var kind: Kind
-    public var anchors: [Anchor]
-    public var axis: Point?
-    public var radiusMM, widthMM, coilMM, camberMM, restMM, rateNPerMM: Double?
-    public var turns: Int?
-
-    public init(name: String, kind: Kind, anchors: [Anchor]) {
-        self.name = name; self.kind = kind; self.anchors = anchors
-    }
+    public var name: String, kind: Kind, anchors: [Anchor], axis: Point?
+    public var radiusMM, widthMM, coilMM, camberMM, restMM, rateNPerMM: Double?, turns: Int?
+    public init(name: String, kind: Kind, anchors: [Anchor]) { self.name = name; self.kind = kind; self.anchors = anchors }
 
     public struct Report: Encodable, Sendable {
-        public let name: String
-        public let points: [Point]
+        public let name: String, points: [Point]
         /// Minimum routed length, or spring end-to-end distance.
-        public var lengthMM: Double?
-        public var slackMM, extensionMM, forceN, energyJ: Double?
-        public var areaMM2: Double?
+        public var lengthMM, slackMM, extensionMM, forceN, energyJ, areaMM2: Double?
         public var wrapsDegrees: [Double]?
     }
 
     public struct Shape: Sendable {
         public var report: Report
-        /// Tangent route or coil, with a repeated endpoint for a closed belt.
-        public var path = [Point]()
-        /// Row-major membrane grid including boundary points.
-        public var nodes = [Point]()
+        /// Tangent route or coil (repeated endpoint for closed belt) and row-major membrane grid.
+        public var path = [Point](), nodes = [Point]()
         public static let divisions = 12
     }
 

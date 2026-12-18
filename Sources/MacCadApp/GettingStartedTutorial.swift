@@ -19,18 +19,12 @@ enum TutorialStep: Int, CaseIterable {
 
     var instruction: String {
         switch self {
-        case .sketch:
-            "Choose XY and New Sketch. You’ll draw the flat profile of a mounting plate."
-        case .outline:
-            "Open Precision tools and add a 60 × 40 mm Dimensioned Rectangle."
-        case .opening:
-            "Use Centered Circle in Precision tools. Set the diameter to 10 mm. The center follows the rectangle as you resize it."
-        case .extrude:
-            "Finish Sketch, then choose Extrude. Set the depth to 8 mm, preview the solid, and apply it."
-        case .blueprint:
-            "Choose Blueprint above the viewport. Orbit the part or drag the divider to compare both views."
-        case .section:
-            "Choose Section to cut through the plate. Move the slice to inspect the opening. You can keep this part with File → Save."
+        case .sketch: "Choose XY and New Sketch. You’ll draw the flat profile of a mounting plate."
+        case .outline: "Open Precision tools and add a 60 × 40 mm Dimensioned Rectangle."
+        case .opening: "Use Centered Circle in Precision tools. Set the diameter to 10 mm. The center follows the rectangle as you resize it."
+        case .extrude: "Finish Sketch, then choose Extrude. Set the depth to 8 mm, preview the solid, and apply it."
+        case .blueprint: "Choose Blueprint above the viewport. Orbit the part or drag the divider to compare both views."
+        case .section: "Choose Section to cut through the plate. Move the slice to inspect the opening. You can keep this part with File → Save."
         }
     }
 
@@ -50,23 +44,19 @@ enum TutorialStep: Int, CaseIterable {
     func action(in document: SceneDocument) -> TutorialAction? {
         guard !isComplete(in: document), !document.isWorking, !document.isSolvingSketchDraft else { return nil }
         switch self {
-        case .sketch:
-            return document.canStartFeature ? .startSketch : nil
+        case .sketch: return document.canStartFeature ? .startSketch : nil
         case .outline, .opening:
             if let sketch = document.sketch, document.showsSketchCanvas {
-                if self == .outline { return sketch.draft.entities.isEmpty ? .addRectangle : nil }
-                return sketch.draft.dimensionedRectangleDiagonal == nil ? nil : .addCircle
+                return self == .outline ? (sketch.draft.entities.isEmpty ? .addRectangle : nil)
+                    : (sketch.draft.dimensionedRectangleDiagonal == nil ? nil : .addCircle)
             }
             return document.canStartFeature && Self.firstSketch(in: document) != nil ? .editSketch : nil
         case .extrude:
             if document.showsSketchCanvas { return .finishSketch }
             if document.canApplyPreview, document.command?.kind == .extrude { return .applyExtrusion }
-            if document.command?.kind == .extrude || document.canBegin(.extrude) { return .previewExtrusion }
-            return nil
-        case .blueprint:
-            return document.part.bodies.isEmpty || document.editing ? nil : .showBlueprint
-        case .section:
-            return document.part.visibleBodies.isEmpty || document.editing ? nil : .showSection
+            return document.command?.kind == .extrude || document.canBegin(.extrude) ? .previewExtrusion : nil
+        case .blueprint: return document.part.bodies.isEmpty || document.editing ? nil : .showBlueprint
+        case .section: return document.part.visibleBodies.isEmpty || document.editing ? nil : .showSection
         }
     }
 
@@ -114,29 +104,20 @@ enum TutorialAction: Equatable {
             }
         case .editSketch:
             guard let sketch = TutorialStep.firstSketch(in: document) else { return }
-            document.selectFeature(sketch)
-            document.editSelected()
-        case .finishSketch:
-            document.finishSketch()
+            document.selectFeature(sketch); document.editSelected()
+        case .finishSketch: document.finishSketch()
         case .previewExtrusion:
             if document.command == nil {
                 guard let sketch = TutorialStep.firstSketch(in: document) else { return }
-                document.selectFeature(sketch)
-                document.beginCommand(.extrude)
+                document.selectFeature(sketch); document.beginCommand(.extrude)
             }
             guard document.command?.kind == .extrude else { return }
-            document.changeCommand { $0.amount = "8 mm" }
-            document.previewCommand()
-        case .applyExtrusion:
-            document.applyPreview()
-            document.fit()
-        case .showBlueprint:
-            document.blueprintSplit = 0.5
+            document.changeCommand { $0.amount = "8 mm" }; document.previewCommand()
+        case .applyExtrusion: document.applyPreview(); document.fit()
+        case .showBlueprint: document.blueprintSplit = 0.5
         case .showSection:
-            guard let body = document.part.visibleBodies.first else { return }
-            let properties = body.scene.properties
-            let middle = (properties.minimum.z + properties.maximum.z) / 2
-            document.viewportSection = ViewportSection(axis: .z, offset: middle)
+            guard let p = document.part.visibleBodies.first?.scene.properties else { return }
+            document.viewportSection = ViewportSection(axis: .z, offset: (p.minimum.z + p.maximum.z) / 2)
         }
     }
 }
@@ -182,9 +163,7 @@ struct GettingStartedTutorial: View {
                     }
                     Spacer()
                     let topic = LearningHelp.context(document)
-                    Button {
-                        NotificationCenter.default.post(name: .learningHelpRequested, object: topic.id)
-                    } label: { Image(systemName: "questionmark.circle") }
+                    Button { openHelp(topic.id) } label: { Image(systemName: "questionmark.circle") }
                         .help(topic.title).accessibilityLabel(topic.title)
                     closeButton
                 }
@@ -233,9 +212,7 @@ struct GettingStartedTutorial: View {
                             }.disabled(i == session.index)
                         }
                         Divider()
-                        Button("Help for Current Tool") {
-                            NotificationCenter.default.post(name: .learningHelpRequested, object: LearningHelp.context(document).id)
-                        }
+                        Button("Help for Current Tool") { openHelp(LearningHelp.context(document).id) }
                     }.fixedSize().help("Jump to any step without changing the model.")
                     Button("Pause", systemImage: "pause.fill") { run("pause") }
                         .buttonStyle(.borderless).help("Minimize the tour and keep working")
@@ -275,10 +252,8 @@ struct GettingStartedTutorial: View {
                         }.lineLimit(1).help("Follow your work to step \(index + 1) · \(next)")
                     }
                     if let article = guidance.articleID {
-                        Button {
-                            NotificationCenter.default.post(name: .learningHelpRequested, object: article)
-                        } label: { Image(systemName: "questionmark.circle") }
-                        .buttonStyle(.borderless).accessibilityLabel("Related help").help("Related help")
+                        Button { openHelp(article) } label: { Image(systemName: "questionmark.circle") }
+                            .buttonStyle(.borderless).accessibilityLabel("Related help").help("Related help")
                     }
                     Spacer(minLength: 0)
                     Button("Skip") { run("skip") }.buttonStyle(.borderless)
@@ -304,6 +279,8 @@ struct GettingStartedTutorial: View {
             if ready { fitAfterRectangle = false; document.fit() }
         }
     }
+
+    private func openHelp(_ id: String) { NotificationCenter.default.post(name: .learningHelpRequested, object: id) }
 
     private func run(_ action: String) {
         do { try tours.control(action, in: document) }
@@ -367,11 +344,6 @@ private struct TutorialIllustration: View {
         }
     }
 
-    private func line(_ start: CGPoint, _ end: CGPoint) -> Path {
-        Path { $0.move(to: start); $0.addLine(to: end) }
-    }
-
-    private func polygon(_ points: [CGPoint]) -> Path {
-        Path { $0.addLines(points); $0.closeSubpath() }
-    }
+    private func line(_ start: CGPoint, _ end: CGPoint) -> Path { Path { $0.move(to: start); $0.addLine(to: end) } }
+    private func polygon(_ points: [CGPoint]) -> Path { Path { $0.addLines(points); $0.closeSubpath() } }
 }

@@ -16,9 +16,7 @@ public enum ConfigurationFabricationPackage {
         public let warnings: [String]
 
         public init(svg: Data, sectionHeightMm: Double, warnings: [String] = []) {
-            self.svg = svg
-            self.sectionHeightMm = sectionHeightMm
-            self.warnings = warnings
+            self.svg = svg; self.sectionHeightMm = sectionHeightMm; self.warnings = warnings
         }
     }
 
@@ -62,11 +60,8 @@ public enum ConfigurationFabricationPackage {
     }
 
     private struct Request: Sendable {
-        let comparisonID: UUID
-        let row: ConfigurationComparison.Row
-        let frozen: PartEvaluation
-        let configuration: ModelConfiguration
-        let drawingBodyID: CADID
+        let comparisonID: UUID; let row: ConfigurationComparison.Row
+        let frozen: PartEvaluation; let configuration: ModelConfiguration; let drawingBodyID: CADID
 
         init(comparison: ConfigurationComparison, configurationID: CADID, drawingBodyID: CADID) throws {
             guard let row = comparison.rows.first(where: { $0.id == configurationID }), row.error == nil,
@@ -78,21 +73,14 @@ public enum ConfigurationFabricationPackage {
             guard row.bodies.contains(where: { $0.id == drawingBodyID }) else {
                 throw SketchError.invalid("Choose a drawing body from this configuration.")
             }
-            comparisonID = comparison.id
-            self.row = row
-            self.frozen = frozen
-            self.configuration = configuration
-            self.drawingBodyID = drawingBodyID
+            comparisonID = comparison.id; self.row = row; self.frozen = frozen
+            self.configuration = configuration; self.drawingBodyID = drawingBodyID
         }
     }
 
     private struct RebuiltPart: Sendable {
-        let summary: ConfigurationBody
-        let body: EvaluatedBody
-        let mass: BodyMassProperties
-        let tessellation: Bounds
-        let stepName: String
-        let filename: String
+        let summary: ConfigurationBody; let body: EvaluatedBody; let mass: BodyMassProperties
+        let tessellation: Bounds; let stepName, filename: String
     }
 
     private static func stage(_ request: Request, at file: URL, using geometry: GeometryService,
@@ -139,19 +127,13 @@ public enum ConfigurationFabricationPackage {
         try archive.append(path: "parts-list.csv", data: partsList(partManifest))
 
         let modelManifest = model.package.manifest
-        let values = try modelManifest.parameterValues()
-        let parameters = (modelManifest.parameters ?? []).map {
-            Manifest.Parameter(id: modelManifest.parameterIdentity(named: $0.name), name: $0.name, kind: $0.kind,
-                               formula: $0.formula, value: values[$0.name]?.value)
-        }
         let configuration = Manifest.Configuration(id: request.configuration.id, name: request.configuration.name,
-                                                   overrides: request.configuration.overrides, parameters: parameters)
+                                                   overrides: request.configuration.overrides,
+                                                   parameters: try ArchiveManifestParameter.list(from: modelManifest))
         let manifest = Manifest(comparisonId: request.comparisonID, documentId: modelManifest.documentId,
                                 revision: modelManifest.revision, configuration: configuration, drawing: sketch, parts: partManifest)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]
         try check(deadline)
-        try archive.append(path: "manifest.json", data: encoder.encode(manifest))
+        try archive.append(path: "manifest.json", data: prettyArchiveJSONEncoder().encode(manifest))
         try check(deadline)
         try archive.finish()
         try check(deadline)
@@ -205,7 +187,7 @@ public enum ConfigurationFabricationPackage {
                   closeMeasure(mass.surfaceArea, to: originalMass.surfaceArea) else {
                 throw changedBody(summary.name)
             }
-            let component = filenameComponent(summary.name)
+            let component = StoredZIPWriter.asciiFilenameComponent(summary.name, fallback: "Body")
             let filename = "stl/\(String(format: "%02d", index + 1))-\(component).stl"
             let stepName = "\(component) - \(body.id)"
             parts.append(RebuiltPart(summary: summary, body: body, mass: mass, tessellation: tessellation,
@@ -310,13 +292,6 @@ public enum ConfigurationFabricationPackage {
                              boundsMm: Bounds(properties), tessellationBoundsMm: part.tessellation, step: step, stl: stlProof)
     }
 
-    private static func filenameComponent(_ name: String) -> String {
-        let folded = name.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
-        let normalized = folded.replacingOccurrences(of: #"[^A-Za-z0-9_-]+"#, with: "-", options: .regularExpression)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
-        return normalized.isEmpty ? "Body" : String(normalized.prefix(48))
-    }
-
     private static func partsList(_ parts: [Manifest.Part]) -> Data {
         var csv = "body_id,name,stl_file,step_name,solid_count,volume_mm3,surface_area_mm2,min_x_mm,min_y_mm,min_z_mm,max_x_mm,max_y_mm,max_z_mm\r\n"
         for part in parts {
@@ -340,83 +315,54 @@ public enum ConfigurationFabricationPackage {
                                 warnings: drawing.warnings)
     }
 
-    private struct Bounds: Encodable, Sendable {
-        let minimum: [Double]
-        let maximum: [Double]
-
-        init(_ min: SIMD3<Double>, _ max: SIMD3<Double>) {
-            minimum = [min.x, min.y, min.z]
-            maximum = [max.x, max.y, max.z]
-        }
-
-        init(_ native: SolidProperties) { self.init(native.minimum, native.maximum) }
-    }
+    private typealias Bounds = ArchiveManifestBounds
 
     private struct Manifest: Encodable {
-        let version = 1
-        let units = "mm"
-        let project = "project.maccad"
-        let step = "model.step"
-        let partsList = "parts-list.csv"
-        let comparisonId: UUID
-        let documentId: CADID
-        let revision: UInt64
-        let configuration: Configuration
-        let drawing: Drawing
-        let parts: [Part]
+        let version = 1, units = "mm", project = "project.maccad", step = "model.step", partsList = "parts-list.csv"
+        let comparisonId: UUID; let documentId: CADID; let revision: UInt64
+        let configuration: Configuration; let drawing: Drawing; let parts: [Part]
 
         struct Configuration: Encodable {
-            let id: CADID
-            let name: String
-            let overrides: [ModelConfiguration.Override]
-            let parameters: [Parameter]
+            let id: CADID; let name: String; let overrides: [ModelConfiguration.Override]; let parameters: [ArchiveManifestParameter]
         }
-
-        struct Parameter: Encodable {
-            let id: CADID?
-            let name: String
-            let kind: ParameterKind
-            let formula: ParameterFormula
-            let value: Double?
-        }
-
         struct Drawing: Encodable {
-            let filename: String
-            let bodyId: CADID
-            let sectionHeightMm: Double
-            let warnings: [String]
+            let filename: String; let bodyId: CADID; let sectionHeightMm: Double; let warnings: [String]
         }
-
         struct Part: Encodable {
-            let bodyId: CADID
-            let name: String
-            let filename: String
-            let stepName: String
-            let solidCount: Int
-            let volumeMm3: Double
-            let surfaceAreaMm2: Double
-            let boundsMm: Bounds
-            let tessellationBoundsMm: Bounds
-            let step: STEPProof
-            let stl: STLProof
+            let bodyId: CADID; let name, filename, stepName: String; let solidCount: Int
+            let volumeMm3, surfaceAreaMm2: Double; let boundsMm, tessellationBoundsMm: Bounds
+            let step: STEPProof; let stl: STLProof
         }
-
         struct STEPProof: Encodable {
-            let mode: String
-            let solidCount: Int
-            let sourceVolumeMm3: Double
-            let importedVolumeMm3: Double
-            let sourceAreaMm2: Double
-            let importedAreaMm2: Double
-            let boundsMm: Bounds
+            let mode: String; let solidCount: Int
+            let sourceVolumeMm3, importedVolumeMm3, sourceAreaMm2, importedAreaMm2: Double; let boundsMm: Bounds
         }
+        struct STLProof: Encodable { let triangleCount: Int; let volumeMm3: Double; let boundsMm: Bounds }
+    }
+}
 
-        struct STLProof: Encodable {
-            let triangleCount: Int
-            let volumeMm3: Double
-            let boundsMm: Bounds
+struct ArchiveManifestBounds: Encodable, Sendable {
+    let minimum, maximum: [Double]
+    init(_ min: SIMD3<Double>, _ max: SIMD3<Double>) { minimum = [min.x, min.y, min.z]; maximum = [max.x, max.y, max.z] }
+    init(_ native: SolidProperties) { self.init(native.minimum, native.maximum) }
+}
+
+struct ArchiveManifestParameter: Encodable {
+    let id: CADID?; let name: String; let kind: ParameterKind; let formula: ParameterFormula; let value: Double?
+
+    static func list(from manifest: PartManifest) throws -> [Self] {
+        let values = try manifest.parameterValues()
+        return (manifest.parameters ?? []).map {
+            Self(id: manifest.parameterIdentity(named: $0.name), name: $0.name, kind: $0.kind,
+                 formula: $0.formula, value: values[$0.name]?.value)
         }
     }
+}
+
+func prettyArchiveJSONEncoder() -> JSONEncoder {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]
+    return encoder
 }
 
 /// Accepts the drawing renderer's passive vector document, with no external resources.

@@ -233,25 +233,23 @@ struct MechanicalDesignSheet: View {
     }
 
     private func parse(_ s: String) throws -> Double {
-        let raw = s.trimmingCharacters(in:.whitespaces).replacingOccurrences(of:Locale.current.decimalSeparator ?? ".",with:".")
-        guard let n = Double(raw), n.isFinite else { throw MCPFailure("Enter a number for each dimension.") }
+        guard let n = StudySheet.parseDecimal(s) else { throw MCPFailure("Enter a number for each dimension.") }
         return n
     }
 
     private func preview() {
         do {
             let manifest = document.part.package.manifest
-            var args: MacCadMCP.Object = ["revision":manifest.revision, "code":code, "axis":axis.lowercased(),
-                                           "part":mode, "centerMM":try position.map(parse), "preview":true]
+            var args: MacCadMCP.Object = ["revision": manifest.revision, "code": code, "axis": axis.lowercased(),
+                                          "part": mode, "centerMM": try position.map(parse), "preview": true]
             if mode == "housing" {
-                args["wallMM"] = try parse(wall)
-                args["radialClearanceMM"] = try parse(clearance)
+                args["wallMM"] = try parse(wall); args["radialClearanceMM"] = try parse(clearance)
                 args["prefix"] = "carrier_\(manifest.revision)"
             }
             if mechanism != nil { args["dimensions"] = try dimensionsByKey.mapValues(parse) }
             if bearing != nil { args["reverse"] = reverse }
             if stock?.entry.length != nil { args["lengthMM"] = try parse(length) }
-            _ = try client.insertMechanicalPart(.init(values:args), in:document)
+            _ = try client.insertMechanicalPart(.init(values: args), in: document)
             close()
         } catch { self.error = error.localizedDescription }
     }
@@ -260,27 +258,22 @@ struct MechanicalDesignSheet: View {
 
     private var answer: Result<MechanicalCalculation.Result, Error> {
         Result {
-            var numbers = [String:Double]()
-            for field in calculation.fields { numbers[field.key] = try parse(value(field)) }
-            return try calculation.evaluate(numbers, bearing:CatalogBearing.all.first { $0.code == rating })
+            let numbers = try Dictionary(uniqueKeysWithValues: calculation.fields.map { ($0.key, try parse(value($0))) })
+            return try calculation.evaluate(numbers, bearing: CatalogBearing.all.first { $0.code == rating })
         }
     }
 
     private func measureInertia(_ index: Int) {
-        let part = document.part
-        measuring = true
-        inertiaError = nil
+        let part = document.part; measuring = true; inertiaError = nil
         Task {
             defer { measuring = false }
             do {
-                let bodies = part.visibleAssembledBodies
-                let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
+                let bodies = part.visibleAssembledBodies, records = MacCadMCP.bodyRecords(in: part)
                 let densities = bodies.compactMap { records[$0.id]?.densityKgM3 }
                 guard !bodies.isEmpty, densities.count == bodies.count, part.rebuildIssues.isEmpty else {
                     throw MCPFailure("Show the rotating parts only. Assign each a density and repair any failed features.")
                 }
-                let moments = try await document.geometry.physicalMassProperties(
-                    of: bodies.map { $0.scene.solid }, densitiesKgM3: densities)
+                let moments = try await document.geometry.physicalMassProperties(of: bodies.map(\.scene.solid), densitiesKgM3: densities)
                 guard part.evaluationID == document.part.evaluationID, calculation == .spinUp else { return }
                 inputs["loadInertiaKgM2"] = String(moments.diagonal[index])
             } catch { inertiaError = error.localizedDescription }
@@ -289,60 +282,55 @@ struct MechanicalDesignSheet: View {
 
     @ViewBuilder private var calculator: some View {
         HStack {
-            Text(calculation.title).font(.title2.bold())
-            Spacer()
+            Text(calculation.title).font(.title2.bold()); Spacer()
             Button("Reset inputs") { inputs = [:] }
         }
         if calculation == .bearing {
-            Picker("Bearing",selection:$rating) {
-                ForEach(CatalogBearing.all,id:\.code) { b in Text("NSK \(b.code)   ·   \(dimensions(b))").tag(b.code) }
+            Picker("Bearing", selection: $rating) {
+                ForEach(CatalogBearing.all, id: \.code) { Text("NSK \($0.code)   ·   \(dimensions($0))").tag($0.code) }
             }
         }
         if calculation == .spinUp {
             HStack {
-                Text("Visible inertia through center of mass")
-                Spacer()
-                ForEach(0..<3, id: \.self) { i in
-                    Button(["X","Y","Z"][i]) { measureInertia(i) }.disabled(measuring)
-                }
+                Text("Visible inertia through center of mass"); Spacer()
+                ForEach(0..<3, id: \.self) { i in Button(["X", "Y", "Z"][i]) { measureInertia(i) }.disabled(measuring) }
             }
             if let inertiaError { Text(inertiaError).foregroundStyle(.red) }
         }
         if calculation == .transmission, case let .success(report) = answer {
-            let numbers = Dictionary(uniqueKeysWithValues: calculation.fields.compactMap { field in
-                (try? parse(value(field))).map { (field.key, $0) }
+            let numbers = Dictionary(uniqueKeysWithValues: calculation.fields.compactMap { f in
+                (try? parse(value(f))).map { (f.key, $0) }
             })
-            TransmissionPanel(document:document,report:report,inputs:numbers,close:close)
+            TransmissionPanel(document: document, report: report, inputs: numbers, close: close)
         }
-        ForEach(calculation.fields,id:\.key) { field in
+        ForEach(calculation.fields, id: \.key) { field in
             HStack {
-                Text(field.label)
-                Spacer()
-                TextField(field.label,text:Binding(get:{ value(field) },set:{ inputs[field.key] = $0 }))
-                    .multilineTextAlignment(.trailing).frame(width:170)
+                Text(field.label); Spacer()
+                TextField(field.label, text: .map($inputs, get: { $0[field.key] ?? String(field.sample) }, set: { $0[field.key] = $1 }))
+                    .multilineTextAlignment(.trailing).frame(width: 170)
             }
         }
         switch answer {
         case .success(let result):
             if calculation == .spinUp {
                 let stalled = (result.values["startMarginNm"] ?? 0) <= 0
-                Label(stalled ? "Stalled at rest" : "Output speed · rpm", systemImage:stalled ? "exclamationmark.triangle" : "gauge.with.dots.needle.67percent")
+                Label(stalled ? "Stalled at rest" : "Output speed · rpm",
+                      systemImage: stalled ? "exclamationmark.triangle" : "gauge.with.dots.needle.67percent")
                     .font(.headline).foregroundStyle(stalled ? Color.orange : Color.accentColor)
                 Chart(result.trace.indices, id: \.self) { i in
-                    LineMark(x:.value("Seconds",result.trace[i]["seconds"] ?? 0),
-                             y:.value("Output rpm",result.trace[i]["outputRPM"] ?? 0))
-                }.chartXAxisLabel("Time under power · s").frame(height:145)
+                    LineMark(x: .value("Seconds", result.trace[i]["seconds"] ?? 0),
+                             y: .value("Output rpm", result.trace[i]["outputRPM"] ?? 0))
+                }.chartXAxisLabel("Time under power · s").frame(height: 145)
             }
-            VStack(alignment:.leading,spacing:6) {
-                ForEach(result.values.keys.sorted(),id:\.self) { key in
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(result.values.keys.sorted(), id: \.self) { key in
                     HStack {
-                        Text(Self.labels[key] ?? TransmissionAnalysis.labels[key] ?? key)
-                        Spacer()
+                        Text(Self.labels[key] ?? TransmissionAnalysis.labels[key] ?? key); Spacer()
                         Text((result.values[key] ?? 0).formatted(.number.precision(.significantDigits(1...7))))
                             .font(.headline).monospacedDigit().foregroundStyle(.tint)
                     }
                 }
-            }.padding(12).background(.tint.opacity(0.08),in:RoundedRectangle(cornerRadius:10)).textSelection(.enabled)
+            }.padding(12).background(.tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 10)).textSelection(.enabled)
             Text(result.equation).font(.callout.weight(.medium)).textSelection(.enabled)
             Text(result.limits).font(.callout).foregroundStyle(.secondary)
         case .failure(let issue): Text(issue.localizedDescription).foregroundStyle(.red)
@@ -367,29 +355,23 @@ private struct BearingIllustration: View {
     let bearing: CatalogBearing
     var body: some View {
         Canvas { context, size in
-            let outer = min(size.width,size.height)*0.46, inner = outer*bearing.bore/bearing.od
-            let center = CGPoint(x:size.width/2, y:size.height/2)
-            let gap = outer-inner, pitch = (outer+inner)/2, ball = gap*0.21
-            func disc(_ r: Double, at c: CGPoint) -> Path {
-                Path(ellipseIn:CGRect(x:c.x-r, y:c.y-r, width:2*r, height:2*r))
-            }
-            let metal = GraphicsContext.Shading.linearGradient(Gradient(colors:[.white,.gray,.white,.gray,.white]),
-                                                               startPoint:.zero,endPoint:CGPoint(x:size.width,y:size.height))
-            for r in [outer,inner] {
-                context.stroke(disc(r,at:center),with:.color(.cyan.opacity(0.65)),lineWidth:1)
-            }
-            for r in [outer-gap*0.12,inner+gap*0.12] {
-                context.stroke(disc(r,at:center),with:metal,lineWidth:gap*0.2)
-            }
-            context.stroke(disc(pitch,at:center),with:.color(.orange.opacity(0.85)),lineWidth:ball*0.5)
-            let count = Int(Double.pi*pitch/(ball*1.3))
+            let outer = min(size.width, size.height) * 0.46, inner = outer * bearing.bore / bearing.od
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let gap = outer - inner, pitch = (outer + inner) / 2, ball = gap * 0.21
+            let metal = GraphicsContext.Shading.linearGradient(Gradient(colors: [.white, .gray, .white, .gray, .white]),
+                                                               startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height))
+            for r in [outer, inner] { context.stroke(.circle(center: center, radius: r), with: .color(.cyan.opacity(0.65)), lineWidth: 1) }
+            for r in [outer - gap * 0.12, inner + gap * 0.12] { context.stroke(.circle(center: center, radius: r), with: metal, lineWidth: gap * 0.2) }
+            context.stroke(.circle(center: center, radius: pitch), with: .color(.orange.opacity(0.85)), lineWidth: ball * 0.5)
+            let count = Int(Double.pi * pitch / (ball * 1.3))
             for i in 0..<count {
-                let a = Double(i)*2*Double.pi/Double(count)
-                let point = CGPoint(x:center.x+pitch*cos(a), y:center.y+pitch*sin(a))
-                let light = CGPoint(x:point.x-ball/3,y:point.y-ball/2)
-                context.fill(disc(ball,at:point),with:.radialGradient(Gradient(colors:[.white,.gray,.black]),center:light,startRadius:0,endRadius:ball*1.7))
+                let a = Double(i) * 2 * .pi / Double(count)
+                let pt = CGPoint(x: center.x + pitch * cos(a), y: center.y + pitch * sin(a))
+                context.fill(.circle(center: pt, radius: ball),
+                             with: .radialGradient(Gradient(colors: [.white, .gray, .black]),
+                                                   center: CGPoint(x: pt.x - ball / 3, y: pt.y - ball / 2), startRadius: 0, endRadius: ball * 1.7))
             }
-        }.background(Color(red:0.04,green:0.09,blue:0.15),in:RoundedRectangle(cornerRadius:12))
+        }.background(Color(red: 0.04, green: 0.09, blue: 0.15), in: RoundedRectangle(cornerRadius: 12))
         .accessibilityLabel("Bearing layout illustration")
     }
 }

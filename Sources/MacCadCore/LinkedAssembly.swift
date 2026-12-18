@@ -4,10 +4,7 @@ import MacCadSketch
 /// A placed occurrence keeps an accepted, self-contained solid snapshot. The
 /// external design is resolved by document identity only on explicit refresh.
 public struct LinkedAssemblySource: Codable, Sendable, Equatable {
-    public let documentID: CADID
-    public let revision: UInt64
-    public let bodyIDs: [CADID]
-    public let upstream: [CADID]
+    public let documentID: CADID; public let revision: UInt64; public let bodyIDs, upstream: [CADID]
 
     func validate(_ feature: Feature, in destination: CADID) throws {
         guard case .importSTEP(_, let parts) = feature.parameters,
@@ -33,10 +30,7 @@ extension PartManifest {
 }
 
 public enum AssemblyLinkEdit: Sendable {
-    case insert(name: String, placement: ComponentPlacement)
-    case refresh(feature: CADID?)
-    case replace(feature: CADID)
-    case detach(feature: CADID)
+    case insert(name: String, placement: ComponentPlacement), refresh(feature: CADID?), replace(feature: CADID), detach(feature: CADID)
 }
 
 extension PartPackage {

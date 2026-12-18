@@ -168,11 +168,7 @@ private struct HelpHoverAnchor: NSViewRepresentable {
 
         func hide() {
             timer?.cancel()
-            if let panel {
-                panel.parent?.removeChildWindow(panel)
-                panel.orderOut(nil)
-                self.panel = nil
-            }
+            if let panel { panel.parent?.removeChildWindow(panel); panel.orderOut(nil); self.panel = nil }
         }
 
         private func show() {
@@ -184,19 +180,14 @@ private struct HelpHoverAnchor: NSViewRepresentable {
                 Text(article.summary).fixedSize(horizontal: false, vertical: true)
                 Text("Click ? for the steps").font(.caption).foregroundStyle(.secondary)
             }.frame(width: 228, alignment: .leading).padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)))
-            let size = tip.fittingSize
-            let anchor = window.convertToScreen(convert(bounds, to: nil))
+            let size = tip.fittingSize, anchor = window.convertToScreen(convert(bounds, to: nil))
             let x = anchor.maxX + 8 + size.width < frame.maxX ? anchor.maxX + 8 : anchor.minX - 8 - size.width
             let y = max(frame.minY, min(anchor.maxY - size.height, frame.maxY - size.height))
-            let rect = NSRect(origin: NSPoint(x: x, y: y), size: size)
-            let preview = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-            preview.ignoresMouseEvents = true
-            preview.isOpaque = false
-            preview.backgroundColor = .clear
-            preview.hasShadow = true
-            preview.contentView = tip
-            window.addChildWindow(preview, ordered: .above)
-            panel = preview
+            let preview = NSPanel(contentRect: NSRect(origin: NSPoint(x: x, y: y), size: size),
+                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            preview.ignoresMouseEvents = true; preview.isOpaque = false; preview.backgroundColor = .clear
+            preview.hasShadow = true; preview.contentView = tip
+            window.addChildWindow(preview, ordered: .above); panel = preview
         }
     }
 }

@@ -98,14 +98,12 @@ extension MacCadMCP {
     static func comparisonSchema(_ points: Object) -> Object {
         let candidate = modelingObject(["name": string, "points": points, "springNPerMM": number,
                                         "preloadN": number, "dampingNsPerMM": number], requiring: ["name"])
-        let goal = modelingObject(["metric": choice(AxleComparison.Metric.allCases.map(\.rawValue)),
+        let goal = modelingObject(["metric": choice(AxleComparison.Metric.self),
                                    "minimum": number, "maximum": number, "target": number, "scale": number],
                                   requiring: ["metric"])
-        return modelingObject([
-            "candidates": ["type":"array","items":candidate,"minItems":1,"maxItems":32] as Object,
-            "goals": ["type":"array","items":goal,"minItems":1,"maxItems":7] as Object,
-            "racks": ["type":"array","items":number,"minItems":1,"maxItems":7] as Object
-        ], requiring: ["candidates", "goals"])
+        return modelingObject(["candidates": array(candidate, min: 1, max: 32),
+                               "goals": array(goal, min: 1, max: 7), "racks": array(number, min: 1, max: 7)],
+                              requiring: ["candidates", "goals"])
     }
 
     func compareAxle(_ args: Arguments, study: SuspensionStudy) async throws -> Any {
@@ -154,10 +152,7 @@ extension MacCadMCP {
             trial.bindings = []
             trials.append(.init(name: name, study: trial))
         }
-        let comparison = AxleComparison(trials: trials, goals: goals, racks: racks,
-                                        travel: travel, speed: speed, count: count)
-        let task = Task.detached(priority: .userInitiated) { try comparison.run() }
-        let ranked = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
-        return try json(ranked)
+        let comparison = AxleComparison(trials: trials, goals: goals, racks: racks, travel: travel, speed: speed, count: count)
+        return try json(try await Self.runDetached { try comparison.run() })
     }
 }

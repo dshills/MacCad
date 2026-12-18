@@ -34,18 +34,16 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             public init(columns: Int, rows: Int, alongPitch: Double? = nil, acrossPitch: Double? = nil,
                         rowOffset: Double? = nil, angleDegrees: Double = 0) {
                 self.angleDegrees = angleDegrees == 0 ? nil : angleDegrees
-                self.rowOffset = rowOffset
-                self.columns = columns
-                self.rows = rows
-                self.alongPitch = alongPitch
-                self.acrossPitch = acrossPitch
+                self.rowOffset = rowOffset; self.columns = columns; self.rows = rows
+                self.alongPitch = alongPitch; self.acrossPitch = acrossPitch
             }
 
+            private static let allowedKeys: Set<String> = ["columns", "rows", "alongPitch", "acrossPitch", "rowOffset", "angleDegrees"]
             public init(from decoder: Decoder) throws {
-                let c = try decoder.wireContainer(requiring: ["columns", "rows", "alongPitch", "acrossPitch", "rowOffset", "angleDegrees"])
+                let c = try decoder.wireContainer(requiring: Self.allowedKeys)
                 try self.init(columns: c.get("columns"), rows: c.get("rows"),
                               alongPitch: c.getPresent("alongPitch"), acrossPitch: c.getPresent("acrossPitch"),
-                              rowOffset: c.getPresent("rowOffset"), angleDegrees: c.getPresent("angleDegrees") ?? 0)
+                              rowOffset: c.getPresent("rowOffset"), angleDegrees: c.get("angleDegrees", default: 0))
             }
         }
 
@@ -66,32 +64,26 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                 // Snap roundoff from parameter expressions at a complete turn.
                 let degrees = abs(abs(sweepDegrees) - 360) <= 1e-10 ? copysign(360, sweepDegrees) : sweepDegrees
                 self.sweepDegrees = degrees == 360 ? nil : degrees
-                self.count = count
-                self.centerAlong = centerAlong
-                self.centerAcross = centerAcross
+                self.count = count; self.centerAlong = centerAlong; self.centerAcross = centerAcross
             }
 
+            private static let allowedKeys: Set<String> = ["count", "centerAlong", "centerAcross", "sweepDegrees", "rotateCopies"]
             public init(from decoder: Decoder) throws {
-                let c = try decoder.wireContainer(requiring: ["count", "centerAlong", "centerAcross", "sweepDegrees", "rotateCopies"])
+                let c = try decoder.wireContainer(requiring: Self.allowedKeys)
                 try self.init(count: c.get("count"), centerAlong: c.get("centerAlong"), centerAcross: c.get("centerAcross"),
-                              sweepDegrees: c.getPresent("sweepDegrees") ?? 360, rotateCopies: c.getPresent("rotateCopies") ?? false)
+                              sweepDegrees: c.get("sweepDegrees", default: 360), rotateCopies: c.get("rotateCopies", default: false))
             }
         }
 
         public enum AlongReference: String, Codable, CaseIterable, Sendable { case start, end, outsideStart, outsideEnd }
         public enum AcrossReference: String, Codable, CaseIterable, Sendable { case near, far }
-        private let alongFrom: AlongReference?
-        private let acrossFrom: AcrossReference?
+        private let alongFrom: AlongReference?; private let acrossFrom: AcrossReference?
         public var alongReference: AlongReference { alongFrom ?? .start }
         public var acrossReference: AcrossReference { acrossFrom ?? .near }
 
-        public let ring: Ring?
-        public let grid: Grid?
-        public let id: CADID
-        public let run: Int
+        public let ring: Ring?; public let grid: Grid?; public let id: CADID; public let run: Int
         public let along, across, diameter: Double
-        private let shape: Kind?
-        public var kind: Kind { shape ?? .round }
+        private let shape: Kind?; public var kind: Kind { shape ?? .round }
         /// A keyhole starts at the head center and extends this far to the
         /// cap center along the rotated +X axis. Its diameter sizes the head.
         public let centerDistance: Double?
@@ -101,10 +93,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         public let windowLength, windowWidth: Double?
         /// One-based pattern positions. Grids run along each row first.
         /// Keeping the seed reserves its ID even when all copies are omitted.
-        private let skip: [Int]?
-        public var skippedPositions: [Int] { skip ?? [] }
-        private let rotationDegrees: Double?
-        public var degrees: Double { rotationDegrees ?? 0 }
+        private let skip: [Int]?; public var skippedPositions: [Int] { skip ?? [] }
+        private let rotationDegrees: Double?; public var degrees: Double { rotationDegrees ?? 0 }
         public var rotation: Double { kind.isEndNotch ? .pi / 2 : degrees * (.pi / 180) }
 
         public init(id: CADID = CADID(), run: Int, along: Double, across: Double, diameter: Double,
@@ -116,27 +106,24 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             self.acrossFrom = acrossFrom == .near ? nil : acrossFrom
             self.skip = skippedPositions.isEmpty ? nil : skippedPositions.sorted()
             self.rotationDegrees = rotationDegrees == 0 ? nil : rotationDegrees
-            self.ring = ring
-            self.grid = grid
-            self.id = id
-            self.run = run
-            self.along = along
-            self.across = across
-            self.diameter = diameter
+            self.ring = ring; self.grid = grid; self.id = id; self.run = run
+            self.along = along; self.across = across; self.diameter = diameter
             self.shape = kind == .round ? nil : kind
-            self.centerDistance = centerDistance
-            self.windowLength = windowLength
-            self.windowWidth = windowWidth
+            self.centerDistance = centerDistance; self.windowLength = windowLength; self.windowWidth = windowWidth
         }
 
+        private static let allowedKeys: Set<String> = [
+            "id", "run", "along", "across", "diameter", "shape", "centerDistance", "windowLength",
+            "windowWidth", "grid", "ring", "rotationDegrees", "skip", "alongFrom", "acrossFrom"
+        ]
         public init(from decoder: Decoder) throws {
-            let c = try decoder.wireContainer(requiring: ["id", "run", "along", "across", "diameter", "shape", "centerDistance", "windowLength", "windowWidth", "grid", "ring", "rotationDegrees", "skip", "alongFrom", "acrossFrom"])
+            let c = try decoder.wireContainer(requiring: Self.allowedKeys)
             try self.init(id: c.get("id"), run: c.get("run"), along: c.get("along"), across: c.get("across"),
-                          diameter: c.get("diameter"), kind: c.getPresent("shape") ?? .round,
+                          diameter: c.get("diameter"), kind: c.get("shape", default: .round),
                           centerDistance: c.getPresent("centerDistance"), windowLength: c.getPresent("windowLength"),
                           windowWidth: c.getPresent("windowWidth"), grid: c.getPresent("grid"), ring: c.getPresent("ring"),
-                          rotationDegrees: c.getPresent("rotationDegrees") ?? 0, skippedPositions: c.getPresent("skip") ?? [],
-                          alongFrom: c.getPresent("alongFrom") ?? .start, acrossFrom: c.getPresent("acrossFrom") ?? .near)
+                          rotationDegrees: c.get("rotationDegrees", default: 0), skippedPositions: c.get("skip", default: []),
+                          alongFrom: c.get("alongFrom", default: .start), acrossFrom: c.get("acrossFrom", default: .near))
         }
 
         /// Convert to physical tangent coordinates before making pattern
@@ -502,56 +489,37 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     public var roundPunches: [Punch] { cutouts.filter { $0.kind == .round } }
     public let width, thickness, insideRadius, kFactor: Double
     public enum RunBasis: String, Codable, Sendable { case tangent, outside }
-    private let dimensionBasis: RunBasis?
-    public var runBasis: RunBasis { dimensionBasis ?? .tangent }
+    private let dimensionBasis: RunBasis?; public var runBasis: RunBasis { dimensionBasis ?? .tangent }
     /// Input lengths are retained exactly. The solid, blank and punches use tangent runs.
-    public let runDimensions: [Double]
-    public let runs: [Double]
+    public let runDimensions, runs, bendDegrees: [Double]
     public var outsideLengths: [Double] {
         if runBasis == .outside { return runDimensions }
         var result = runs
-        for i in bendDegrees.indices {
-            let offset = setback(at: i)
-            result[i] += offset
-            result[i + 1] += offset
-        }
+        for i in bendDegrees.indices { let offset = setback(at: i); result[i] += offset; result[i + 1] += offset }
         return result
     }
-    public let bendDegrees: [Double]
-    private let radiusOverrides: [Double?]?
-    private let kFactorOverrides: [Double?]?
-    private let allowanceOverrides: [Double?]?
-    private let deductionOverrides: [Double?]?
+    private let radiusOverrides, kFactorOverrides, allowanceOverrides, deductionOverrides: [Double?]?
     /// The difference between the sum of the two outside legs and their flat length.
     public var bendDeductions: [Double?] { deductionOverrides ?? Array(repeating: nil, count: bendDegrees.count) }
     private static func outsideSetback(_ angle: Double, _ radius: Double, _ thickness: Double) -> Double {
-        // At a return or curl each leg reaches the farthest point of
-        // the bend along its tangent. The outside setback is one radius.
+        // At a return or curl each leg reaches the farthest point of the bend along its tangent.
         angle >= .pi ? radius + thickness : (radius + thickness) * tan(angle / 2)
     }
-    // A curl can bring adjacent legs back through each other. Check both
-    // rectangles in the bend plane, even when only developing the blank.
-    // Reflecting the section for a negative turn preserves separation.
-    private static func curlClears(_ degrees: Double, radius: Double, thickness: Double,
-                                   before: Double, after: Double) -> Bool {
-        let angle = abs(degrees) * .pi / 180
-        let tangent = Point2(cos(angle), sin(angle)), radial = Point2(sin(angle), -cos(angle))
+    // A curl can bring adjacent legs back through each other. Check both rectangles in the bend plane.
+    private static func curlClears(_ degrees: Double, radius: Double, thickness: Double, before: Double, after: Double) -> Bool {
+        let angle = abs(degrees) * .pi / 180, tangent = Point2(cos(angle), sin(angle)), radial = Point2(sin(angle), -cos(angle))
         let outer = radius + thickness
         let incoming = [Point2(0, -radius), Point2(0, -outer), Point2(-before, -radius), Point2(-before, -outer)]
         let outgoing = [radial * radius, radial * outer, radial * radius + tangent * after, radial * outer + tangent * after]
-        for axis in [Point2(1, 0), Point2(0, 1), tangent, radial] {
+        return [Point2(1, 0), Point2(0, 1), tangent, radial].contains { axis in
             func project(_ p: Point2) -> Double { p.x * axis.x + p.y * axis.y }
             let a = incoming.map(project), b = outgoing.map(project)
-            if a.max()! + 1e-7 < b.min()! || b.max()! + 1e-7 < a.min()! { return true }
+            return a.max()! + 1e-7 < b.min()! || b.max()! + 1e-7 < a.min()!
         }
-        return false
     }
-    private func setback(at i: Int) -> Double {
-        Self.outsideSetback(abs(bendDegrees[i]) * .pi / 180, radius(at: i), thickness)
-    }
+    private func setback(at i: Int) -> Double { Self.outsideSetback(abs(bendDegrees[i]) * .pi / 180, radius(at: i), thickness) }
     private func measuredAllowance(at i: Int) -> Double? {
-        if let deduction = deductionOverrides?[i] { return 2 * setback(at: i) - deduction }
-        return allowanceOverrides?[i]
+        deductionOverrides?[i].map { 2 * setback(at: i) - $0 } ?? allowanceOverrides?[i]
     }
     /// Measured development between tangencies, independent of the default K-factor.
     public var bendAllowances: [Double?] { allowanceOverrides ?? Array(repeating: nil, count: bendDegrees.count) }
@@ -559,14 +527,12 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     public var bendKFactors: [Double?] { kFactorOverrides ?? Array(repeating: nil, count: bendDegrees.count) }
     private func factor(at index: Int) -> Double {
         guard let measured = measuredAllowance(at: index) else { return kFactorOverrides?[index] ?? kFactor }
-        let angle = abs(bendDegrees[index]) * .pi / 180
-        return min(1, max(0, (measured / angle - radius(at: index)) / thickness))
+        return min(1, max(0, (measured / (abs(bendDegrees[index]) * .pi / 180) - radius(at: index)) / thickness))
     }
     /// One value per bend. A nil entry follows the sheet's inside radius.
     public var bendRadii: [Double?] { radiusOverrides ?? Array(repeating: nil, count: bendDegrees.count) }
     private func radius(at index: Int) -> Double { radiusOverrides?[index] ?? insideRadius }
-    public let flat: Bool
-    public let flanges: [Flange]?
+    public let flat: Bool; public let flanges: [Flange]?
 
     public init(width: Double, thickness: Double, insideRadius: Double, kFactor: Double,
                 runs: [Double], bendDegrees: [Double], flat: Bool = false, punches: [Punch] = [],
@@ -657,10 +623,11 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                                       fields: .sheetBend(i))
             }
         }
-        deductionOverrides = bendDeductions?.contains(where: { $0 != nil }) == true ? bendDeductions : nil
-        allowanceOverrides = bendAllowances?.contains(where: { $0 != nil }) == true ? bendAllowances : nil
-        kFactorOverrides = bendKFactors?.contains(where: { $0 != nil }) == true ? bendKFactors : nil
-        radiusOverrides = bendRadii?.contains(where: { $0 != nil }) == true ? bendRadii : nil
+        func compactOverrides(_ values: [Double?]?) -> [Double?]? {
+            values?.contains(where: { $0 != nil }) == true ? values : nil
+        }
+        deductionOverrides = compactOverrides(bendDeductions); allowanceOverrides = compactOverrides(bendAllowances)
+        kFactorOverrides = compactOverrides(bendKFactors); radiusOverrides = compactOverrides(bendRadii)
         cutouts = try Self.expanded(punches.map { seed in
             guard (1...tangents.count).contains(seed.run) else {
                 throw ModelInputError("Choose an existing straight run for each punch.", fields: .profile)
@@ -727,27 +694,26 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             }
         }
         self.punches = punches.isEmpty ? nil : punches
-        self.width = width
-        self.thickness = thickness
-        self.insideRadius = insideRadius
-        self.kFactor = kFactor
-        self.runs = tangents
-        self.bendDegrees = bendDegrees
-        self.flat = flat
-        self.flanges = flanges
+        self.width = width; self.thickness = thickness; self.insideRadius = insideRadius; self.kFactor = kFactor
+        self.runs = tangents; self.bendDegrees = bendDegrees; self.flat = flat; self.flanges = flanges
         try validateFlanges()
         guard flatLength <= 100_000 else {
             throw ModelInputError("Keep the developed length within 100,000 mm.", fields: .profile)
         }
     }
 
+    private static let allowedKeys: Set<String> = [
+        "width", "thickness", "insideRadius", "kFactor", "runs", "bendDegrees", "flat", "punches",
+        "radiusOverrides", "kFactorOverrides", "allowanceOverrides", "deductionOverrides", "runBasis", "flanges"
+    ]
     public init(from decoder: Decoder) throws {
-        let c = try decoder.wireContainer(requiring: ["width", "thickness", "insideRadius", "kFactor", "runs", "bendDegrees", "flat", "punches", "radiusOverrides", "kFactorOverrides", "allowanceOverrides", "deductionOverrides", "runBasis", "flanges"])
+        let c = try decoder.wireContainer(requiring: Self.allowedKeys)
         try self.init(width: c.get("width"), thickness: c.get("thickness"), insideRadius: c.get("insideRadius"),
                       kFactor: c.get("kFactor"), runs: c.get("runs"), bendDegrees: c.get("bendDegrees"), flat: c.get("flat"),
-                      punches: c.getPresent("punches") ?? [], bendRadii: c.getPresent("radiusOverrides"),
+                      punches: c.get("punches", default: []), bendRadii: c.getPresent("radiusOverrides"),
                       bendKFactors: c.getPresent("kFactorOverrides"), bendAllowances: c.getPresent("allowanceOverrides"),
-                      bendDeductions: c.getPresent("deductionOverrides"), runBasis: c.getPresent("runBasis") ?? .tangent, flanges: c.getPresent("flanges"))
+                      bendDeductions: c.getPresent("deductionOverrides"), runBasis: c.get("runBasis", default: .tangent),
+                      flanges: c.getPresent("flanges"))
     }
 
     public var allowances: [Double] {
@@ -837,39 +803,28 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     /// Construct both skins of a tangent line/arc chain. Neutral-axis allowance
     /// affects the blank only; the formed radii are independent of K.
     func profile(id: CADID) -> (section: SketchDraft, frames: [SketchFrame]) {
-        var frames = [SketchFrame]()
-        var curves: [SketchEntity] = []
+        var frames: [SketchFrame] = [], curves: [SketchEntity] = []
         func add(_ curve: Curve, _ label: String) {
-            let state = flat ? "flat" : "folded"
-            curves.append(SketchEntity(curve, id: .derived(from: "sheet/\(id)/\(state)/\(label)")))
+            curves.append(SketchEntity(curve, id: .derived(from: "sheet/\(id)/\(flat ? "flat" : "folded")/\(label)")))
         }
-        let lengths = flat ? [flatLength] : runs
-        let turns = flat ? [] : bendDegrees
-        var heading = 0.0
-        var foot = Point2.zero
-        var top = Point2(0, thickness)
+        let lengths = flat ? [flatLength] : runs, turns = flat ? [] : bendDegrees
+        var heading = 0.0, foot = Point2.zero, top = Point2(0, thickness)
         add(.line(top, foot), "start")
         for (i, length) in lengths.enumerated() {
             frames.append(SketchFrame(origin: SIMD3(foot.x, 0, foot.y),
                                       xDirection: SIMD3(cos(heading), 0, sin(heading)), yDirection: SIMD3(0, 1, 0)))
             let delta = Point2(cos(heading), sin(heading)) * length
-            add(.line(foot, foot + delta), "a/\(i)")
-            add(.line(top + delta, top), "b/\(i)")
-            foot += delta
-            top += delta
+            add(.line(foot, foot + delta), "a/\(i)"); add(.line(top + delta, top), "b/\(i)")
+            foot += delta; top += delta
             guard i < turns.count else { break }
-            let angle = turns[i] * .pi / 180
-            let start = heading + (angle > 0 ? -Double.pi / 2 : Double.pi / 2)
+            let angle = turns[i] * .pi / 180, start = heading + (angle > 0 ? -Double.pi / 2 : Double.pi / 2)
             let insideRadius = radius(at: i)
-            let a = insideRadius + (angle > 0 ? thickness : 0)
-            let b = insideRadius + (angle > 0 ? 0 : thickness)
+            let a = insideRadius + (angle > 0 ? thickness : 0), b = insideRadius + (angle > 0 ? 0 : thickness)
             let center = foot - Point2(cos(start), sin(start)) * a
             add(.arc(center: center, radius: a, startAngle: start, sweep: angle), "outerA/\(i)")
             add(.arc(center: center, radius: b, startAngle: start + angle, sweep: -angle), "outerB/\(i)")
             let radial = Point2(cos(start + angle), sin(start + angle))
-            foot = center + radial * a
-            top = center + radial * b
-            heading += angle
+            foot = center + radial * a; top = center + radial * b; heading += angle
         }
         add(.line(foot, top), "end")
         return (SketchDraft(entities: curves), frames)
@@ -1090,33 +1045,25 @@ extension SheetMetalParameters {
         public struct Hole: Codable, Equatable, Sendable {
             public var along, rise, diameter: Double
             public init(along: Double, rise: Double, diameter: Double) {
-                self.along = along
-                self.rise = rise
-                self.diameter = diameter
+                self.along = along; self.rise = rise; self.diameter = diameter
             }
-
+            private static let allowedKeys: Set<String> = ["along", "rise", "diameter"]
             public init(from decoder: Decoder) throws {
-                let c = try decoder.wireContainer(requiring: ["along", "rise", "diameter"])
+                let c = try decoder.wireContainer(requiring: Self.allowedKeys)
                 try self.init(along: c.get("along"), rise: c.get("rise"), diameter: c.get("diameter"))
             }
         }
 
-        public var edge: Edge
-        public var height, relief: Double
-        public var holes: [Hole]?
+        public var edge: Edge; public var height, relief: Double; public var holes: [Hole]?
         public var id: Edge { edge }
 
         public init(edge: Edge, height: Double, relief: Double, holes: [Hole]? = nil) {
-            self.edge = edge
-            self.height = height
-            self.relief = relief
-            self.holes = holes
+            self.edge = edge; self.height = height; self.relief = relief; self.holes = holes
         }
-
+        private static let allowedKeys: Set<String> = ["edge", "height", "relief", "holes"]
         public init(from decoder: Decoder) throws {
-            let c = try decoder.wireContainer(requiring: ["edge", "height", "relief", "holes"])
-            try self.init(edge: c.get("edge"), height: c.get("height"), relief: c.get("relief"),
-                          holes: c.getPresent("holes"))
+            let c = try decoder.wireContainer(requiring: Self.allowedKeys)
+            try self.init(edge: c.get("edge"), height: c.get("height"), relief: c.get("relief"), holes: c.getPresent("holes"))
         }
     }
 
@@ -1126,24 +1073,13 @@ extension SheetMetalParameters {
     public var punchCount: Int { cutouts.count + (flanges ?? []).reduce(0) { $0 + ($1.holes?.count ?? 0) } }
 
     private func extensionLength(_ edge: Edge) -> Double {
-        guard let flange = flanges?.first(where: { $0.edge == edge }) else { return 0 }
-        return flange.height + flangeAllowance
+        flanges?.first(where: { $0.edge == edge }).map { $0.height + flangeAllowance } ?? 0
     }
-
     private var blankOrigin: Point2 { Point2(extensionLength(.left), extensionLength(.front)) }
-
     private func corner(_ edge: Edge) -> Point2 {
-        switch edge {
-        case .front: .zero
-        case .right: Point2(runs[0], 0)
-        case .back: Point2(runs[0], width)
-        case .left: Point2(0, width)
-        }
+        switch edge { case .front: .zero; case .right: Point2(runs[0], 0); case .back: Point2(runs[0], width); case .left: Point2(0, width) }
     }
-
-    private func span(_ edge: Edge) -> Double {
-        edge == .front || edge == .back ? runs[0] : width
-    }
+    private func span(_ edge: Edge) -> Double { edge == .front || edge == .back ? runs[0] : width }
 
     private func validateFlanges() throws {
         guard let flanges else { return }
@@ -1173,11 +1109,7 @@ extension SheetMetalParameters {
         }
     }
 
-    public struct FlangeLayout: Sendable {
-        public let flange: Flange
-        public let start, end: Point2
-        public let holes: [Point2]
-    }
+    public struct FlangeLayout: Sendable { public let flange: Flange; public let start, end: Point2; public let holes: [Point2] }
 
     public var flangeLayout: [FlangeLayout] {
         (flanges ?? []).map { f in

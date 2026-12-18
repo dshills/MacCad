@@ -7,10 +7,7 @@ import MacCadSketch
 /// The plan and the writer use the same frozen occurrences in assembled coordinates.
 struct STEPSet: Sendable {
     typealias Body = SceneDocument.ExportScope.Body
-    struct File: Sendable {
-        let name: String
-        let bodies: [Body]
-    }
+    struct File: Sendable { let name: String; let bodies: [Body] }
     let files: [File]
 
     init(_ bodies: [Body]) {
@@ -40,26 +37,19 @@ struct STEPSet: Sendable {
     }
 
     struct Prepared: Sendable {
-        let parts: [(name: String, bytes: Data)]
-        let manifest: Data
+        let parts: [(name: String, bytes: Data)]; let manifest: Data
         var byteCount: Int { parts.reduce(manifest.count) { $0 + $1.bytes.count } }
         func write(to url: URL) throws { try STEPArchive.write(to: url, parts: parts, manifest: manifest) }
     }
 
     private struct Index: Encodable {
         struct Member: Encodable {
-            let bodyID: String, name: String, stepName: String
-            let componentID: String?, component: String?, assemblyPath: [String]
-            let minimumMM: SIMD3<Double>, maximumMM: SIMD3<Double>
-            let volumeMM3: Double, areaMM2: Double, solids: Int
+            let bodyID, name, stepName: String; let componentID, component: String?; let assemblyPath: [String]
+            let minimumMM, maximumMM: SIMD3<Double>; let volumeMM3, areaMM2: Double; let solids: Int
         }
-        struct Entry: Encodable {
-            let file: String, sha256: String, bodies: [Member]
-        }
-        let version = 1
-        let coordinates = "assembled", units = "mm"
-        let documentID: String, revision: UInt64, problems: [String]
-        let files: [Entry]
+        struct Entry: Encodable { let file, sha256: String; let bodies: [Member] }
+        let version = 1, coordinates = "assembled", units = "mm"
+        let documentID: String; let revision: UInt64; let problems: [String]; let files: [Entry]
     }
 
     @concurrent nonisolated func prepare(using geometry: GeometryService, documentID: CADID,

@@ -228,13 +228,9 @@ struct WrapEditor: View {
 
     private var placementControls: some View {
         Form {
-            Picker("Anchor", selection: $item.layout.alignment) {
-                ForEach(WrappedRelief.Layout.Alignment.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-            }
-            Picker("Zero direction", selection: $item.layout.zeroReference) {
-                ForEach(WrappedRelief.Layout.Reference.allCases, id: \.self) {
-                    Text($0 == .automatic ? "Automatic" : "+" + $0.rawValue.uppercased()).tag($0)
-                }
+            CasePicker("Anchor", selection: $item.layout.alignment) { $0.rawValue.capitalized }
+            CasePicker("Zero direction", selection: $item.layout.zeroReference) {
+                $0 == .automatic ? "Automatic" : "+" + $0.rawValue.uppercased()
             }
             Toggle("Reverse axis", isOn: $item.layout.reverseAxis)
             field("Around axis (°)", $item.angle)
@@ -249,11 +245,10 @@ struct WrapEditor: View {
             Form {
                 Stepper("Copies per row  \(item.layout.copies)", value: $item.layout.copies, in: 1...(120 / item.pattern.rows))
                 Stepper("Rows  \(item.pattern.rows)", value: $item.pattern.rows, in: 1...(120 / item.layout.copies))
-                Toggle("Full turn", isOn: Binding(get: { item.pattern.pitchDegrees == nil }, set: {
-                    item.pattern.pitchDegrees = $0 ? nil : item.layout.pitchDegrees
-                }))
+                Toggle("Full turn", isOn: .map($item, get: { $0.pattern.pitchDegrees == nil },
+                                               set: { $0.pattern.pitchDegrees = $1 ? nil : $0.layout.pitchDegrees }))
                 if item.pattern.pitchDegrees != nil {
-                    field("Pitch (°)", Binding(get: { item.layout.pitchDegrees }, set: { item.pattern.pitchDegrees = $0 }))
+                    field("Pitch (°)", .map($item, get: { $0.layout.pitchDegrees }, set: { $0.pattern.pitchDegrees = $1 }))
                 }
                 if item.pattern.rows > 1 {
                     field("Axial step (mm)", $item.pattern.rowStep)
@@ -322,15 +317,8 @@ struct WrapEditor: View {
                     if patternTab { patternControls } else { placementControls }
                 }.frame(maxWidth: .infinity)
             }.fixedSize(horizontal: false, vertical: true).disabled(task != nil)
-            Text(report.isEmpty ? hint : report)
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("Cancel") { task?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
-                Spacer()
-                if task != nil { ProgressView().controlSize(.small) }
-                Button("Preview") { run(true) }.disabled(task != nil)
-                Button("Apply") { run(false) }.keyboardShortcut(.defaultAction).disabled(task != nil || preview == nil)
-            }
+            EditorStatusFooter(busy: task != nil, status: report.isEmpty ? hint : report, confirmDisabled: preview == nil,
+                               onCancel: { task?.cancel(); dismiss() }, onPreview: { run(true) }, onConfirm: { run(false) })
         }.padding(20).frame(width: 706)
             .onAppear { revision = document.part.package.manifest.revision }
             .onDisappear { task?.cancel() }

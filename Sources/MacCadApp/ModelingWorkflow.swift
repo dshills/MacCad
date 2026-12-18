@@ -17,30 +17,18 @@ struct ModelingWorkflow: Identifiable {
             else { return nil }
         }
 
-        var title: String {
-            switch self {
-            case .string: "Text"
-            case .number: "Number"
-            case .boolean: "On/Off"
-            }
-        }
+        var title: String { switch self { case .string: "Text"; case .number: "Number"; case .boolean: "On/Off" } }
     }
 
     struct Variable: Identifiable {
         var id: String { name }
-        let name: String
-        let type: InputType
-        let defaultValue: Any
-
+        let name: String; let type: InputType; let defaultValue: Any
         var object: Object { ["name": name, "type": type.rawValue, "defaultValue": defaultValue] }
     }
 
     struct Argument: Identifiable, Hashable {
-        let step: Int
-        let path: [String]
-        let type: InputType
-        var id: Self { self }
-        var title: String { path.joined(separator: " › ") }
+        let step: Int; let path: [String]; let type: InputType
+        var id: Self { self }; var title: String { path.joined(separator: " › ") }
     }
 
     var id: UUID
@@ -218,6 +206,9 @@ struct ModelingWorkflow: Identifiable {
     private static func resolveInput(_ value: Any, inputs: Object, aliases: Set<String>, step: Int,
                                      depth: Int, remaining: inout Int) throws -> Any {
         guard depth <= 32 else { throw MCPFailure("Workflow arguments exceed the nesting limit.") }
+        func descend(_ child: Any) throws -> Any {
+            try resolveInput(child, inputs: inputs, aliases: aliases, step: step, depth: depth + 1, remaining: &remaining)
+        }
         if let object = value as? Object {
             if let key = object["$variable"] as? String, object.count == 1, let value = inputs[key] {
                 remaining -= try JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed).count
@@ -228,25 +219,18 @@ struct ModelingWorkflow: Identifiable {
             if let reference = object["$result"] as? Object, object.count == 1,
                Set(reference.keys) == ["step", "path"], let target = index(reference["step"]), target < step,
                let path = reference["path"] as? [Any], path.count <= 16 {
-                let resolved = try path.map {
-                    try resolveInput($0, inputs: inputs, aliases: aliases, step: step, depth: depth + 1, remaining: &remaining)
-                }
-                return ["$result": ["step": target, "path": resolved]]
+                return ["$result": ["step": target, "path": try path.map(descend)]]
             }
             if object.count == 1, object["$literal"] is String { return object }
             if let parts = object["$join"] as? [Any], object.count == 1, (1...32).contains(parts.count) {
-                return ["$join": try parts.map {
-                    try resolveInput($0, inputs: inputs, aliases: aliases, step: step, depth: depth + 1, remaining: &remaining)
-                }]
+                return ["$join": try parts.map(descend)]
             }
             guard !object.keys.contains(where: { $0.hasPrefix("$") }) else {
                 throw MCPFailure("Workflow step \(step + 1) has an unknown input or invalid result reference.")
             }
-            return try object.mapValues { try resolveInput($0, inputs: inputs, aliases: aliases, step: step, depth: depth + 1, remaining: &remaining) }
+            return try object.mapValues(descend)
         }
-        if let array = value as? [Any] {
-            return try array.map { try resolveInput($0, inputs: inputs, aliases: aliases, step: step, depth: depth + 1, remaining: &remaining) }
-        }
+        if let array = value as? [Any] { return try array.map(descend) }
         if let text = value as? String, text.hasPrefix("$"),
            !aliases.contains(String(text.dropFirst().prefix { $0 != "." })) {
             throw MCPFailure("Workflow step \(step + 1) has an unknown or forward result alias.")

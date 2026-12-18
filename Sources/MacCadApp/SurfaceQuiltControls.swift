@@ -73,19 +73,15 @@ struct SurfaceQuiltControls: View {
                     Divider()
                     Text("Sew to solid").font(.headline)
                     Text("Select every sheet of a closed shell. The originals stay in the model.").font(.caption)
-                    ForEach(sheets,id:\.id) { f in
-                        Toggle("\(f.name) · \(f.id.description.prefix(6))",isOn:Binding(get:{selected.contains(f.id)},set:{
-                            if $0 {selected.insert(f.id)} else {selected.remove(f.id)}
-                        }))
+                    ForEach(sheets, id: \.id) { f in
+                        Toggle("\(f.name) · \(f.id.description.prefix(6))", isOn: .contains(f.id, in: $selected))
                     }
                     Button("Use \(selected.count) sheets") {
-                        let ids=sheets.map(\.id).filter(selected.contains)
-                        guard let first=sheets.first(where:{selected.contains($0.id)}),
-                              case .spatial(.surface(let seed))=first.parameters else {return}
-                        do {
-                            item=SurfaceEdit(design:try seed.sewing(ids))
-                            pole=0
-                        } catch {message=error.localizedDescription}
+                        let ids = sheets.map(\.id).filter(selected.contains)
+                        guard let first = sheets.first(where: { selected.contains($0.id) }),
+                              case .spatial(.surface(let seed)) = first.parameters else { return }
+                        do { item = SurfaceEdit(design: try seed.sewing(ids)); pole = 0 }
+                        catch { message = error.localizedDescription }
                     }.disabled(selected.count < 2)
                 }
             }.padding(.top,6)
@@ -123,12 +119,10 @@ struct SurfaceRimControls:View {
     }
     var body:some View {
         HStack {
-            Picker("Quality",selection:$quality) {
-                ForEach(SurfaceDesign.Continuity.allCases,id:\.self){Text($0.rawValue).tag($0)}
-            }.labelsHidden().pickerStyle(.segmented)
+            CasePicker("Quality", selection: $quality, label: \.rawValue).labelsHidden().pickerStyle(.segmented)
             Button("Match & link") {
-                do {item.design=try item.design.matched(to:target,by:rule)}
-                catch {message=error.localizedDescription}
+                do { item.design = try item.design.matched(to: target, by: rule) }
+                catch { message = error.localizedDescription }
             }
         }
         if let report=try? item.design.seamReport(to:target,by:rule) {

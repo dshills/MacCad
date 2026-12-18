@@ -11,27 +11,22 @@ struct ShopDrawingPocketEditor: View {
     @State private var draft: PocketDimensionDraft?
 
     init(sheet: ShopDrawingSheet, dimensions: Binding<[ShopDrawingPocketDimension]>) {
-        self.sheet = sheet
-        _dimensions = dimensions
+        self.sheet = sheet; _dimensions = dimensions
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Pocket Dimensions").font(.title2.bold())
             if let draft {
-                PocketDimensionForm(sheet: sheet, draft: draft, commit: save) { self.draft = nil }
-                    .id(draft.id)
+                PocketDimensionForm(sheet: sheet, draft: draft, commit: save) { self.draft = nil }.id(draft.id)
             } else {
                 dimensionList
                 HStack {
                     Button("Add Dimension", systemImage: "plus") {
                         if let target = sheet.pocketCandidates.first { draft = .init(startingWith: target) }
-                    }
-                    .disabled(sheet.pocketCandidates.isEmpty || dimensions.count >= ShopDrawingSettings.maximumPocketDimensionCount)
+                    }.disabled(sheet.pocketCandidates.isEmpty || dimensions.count >= ShopDrawingSettings.maximumPocketDimensionCount)
                     Spacer()
-                    Button("Done") { dismiss() }
-                        .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.defaultAction)
+                    Button("Done") { dismiss() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                 }
             }
         }
@@ -44,53 +39,33 @@ struct ShopDrawingPocketEditor: View {
             let instruction = sheet.pocketCandidates.isEmpty
                 ? "No verified rectangular pocket is available in this drawing."
                 : "Measure a retained pocket floor edge or the distance from its entry to the floor."
-            Text(instruction).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+            Text(instruction).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 9) {
                     ForEach(Array(dimensions.enumerated()), id: \.element.id) { index, dimension in
-                        dimensionRow(dimension, number: index + 1)
+                        let candidate = sheet.pocketCandidate(for: dimension)
+                        let view = ShopDrawingSheet.View(dimensionView: dimension.view)
+                        ShopDrawingDimensionRow(
+                            tag: "PD\(index + 1)",
+                            title: "\(dimension.kind.title) · \(view.title)",
+                            value: candidate.map { sheet.dimensionLabel($0.value, tolerance: dimension.tolerance) },
+                            detail: candidate?.title,
+                            issue: candidate == nil ? "The saved pocket reference is unavailable." : nil,
+                            onEdit: { draft = .init(editing: dimension, candidate: candidate) },
+                            onRemove: { dimensions.removeAll { $0.id == dimension.id } }
+                        )
                         if index < dimensions.count - 1 { Divider() }
                     }
-                }
-                .padding(.trailing, 2)
-            }
-            .frame(idealHeight: min(280, CGFloat(dimensions.count * 65)), maxHeight: 280)
+                }.padding(.trailing, 2)
+            }.frame(idealHeight: min(280, CGFloat(dimensions.count * 65)), maxHeight: 280)
         }
-    }
-
-    private func dimensionRow(_ dimension: ShopDrawingPocketDimension, number: Int) -> some View {
-        let candidate = sheet.pocketCandidate(for: dimension)
-        let view = ShopDrawingSheet.View(dimensionView: dimension.view)
-        return HStack(alignment: .top, spacing: 10) {
-            Text("PD\(number)").foregroundStyle(.secondary).monospacedDigit()
-            VStack(alignment: .leading, spacing: 3) {
-                Text("\(dimension.kind.title) · \(view.title)").fontWeight(.medium)
-                if let candidate {
-                    Text(sheet.dimensionLabel(candidate.value, tolerance: dimension.tolerance)).monospacedDigit()
-                    Text(candidate.title).foregroundStyle(.secondary)
-                } else {
-                    Label("The saved pocket reference is unavailable.", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button(candidate == nil ? "Repair" : "Edit") { draft = .init(editing: dimension, candidate: candidate) }
-                .accessibilityLabel("\(candidate == nil ? "Repair" : "Edit") dimension PD\(number)")
-            Button("Remove", systemImage: "trash") { dimensions.removeAll { $0.id == dimension.id } }
-                .labelStyle(.iconOnly)
-                .help("Remove PD\(number)")
-                .accessibilityLabel("Remove dimension PD\(number)")
-        }
-        .font(.callout)
     }
 
     private func save(_ dimension: ShopDrawingPocketDimension) {
         guard sheet.pocketCandidate(for: dimension) != nil else { return }
-        if let index = dimensions.firstIndex(where: { $0.id == dimension.id }) {
-            dimensions[index] = dimension
-        } else {
+        if let index = dimensions.firstIndex(where: { $0.id == dimension.id }) { dimensions[index] = dimension }
+        else {
             guard dimensions.count < ShopDrawingSettings.maximumPocketDimensionCount else { return }
             dimensions.append(dimension)
         }
@@ -106,13 +81,11 @@ private struct PocketDimensionDraft {
     var selection: ShopDrawingPocketCandidate.ID?
 
     init(startingWith candidate: ShopDrawingPocketCandidate) {
-        id = CADID(); original = nil
-        kind = candidate.kind; view = candidate.view; selection = nil
+        id = CADID(); original = nil; kind = candidate.kind; view = candidate.view; selection = nil
     }
 
     init(editing dimension: ShopDrawingPocketDimension, candidate: ShopDrawingPocketCandidate?) {
-        id = dimension.id; original = dimension
-        kind = dimension.kind; view = dimension.view; selection = candidate?.id
+        id = dimension.id; original = dimension; kind = dimension.kind; view = dimension.view; selection = candidate?.id
     }
 }
 
@@ -151,48 +124,31 @@ private struct PocketDimensionForm: View {
                             Text("Width").tag(ShopDrawingPocketDimension.Kind.width)
                             Text("Depth").tag(ShopDrawingPocketDimension.Kind.depth)
                         }.pickerStyle(.segmented)
-                        Picker("View", selection: $draft.view) {
-                            ForEach(ShopDrawingDimension.View.allCases, id: \.self) { view in
-                                Text(ShopDrawingSheet.View(dimensionView: view).title).tag(view)
-                            }
-                        }.fixedSize()
+                        CasePicker("View", selection: $draft.view) { ShopDrawingSheet.View(dimensionView: $0).title }.fixedSize()
                     }
                     preview(candidates, selected: selected?.id)
                     let selection = Binding(get: { selected?.id }, set: { @MainActor in select($0) })
                     Picker("Pocket target", selection: selection) {
                         Text("Choose a target").tag(nil as ShopDrawingPocketCandidate.ID?)
                         ForEach(candidates) { candidate in Text(candidate.title).tag(Optional(candidate.id)) }
-                    }
-                    .disabled(candidates.isEmpty)
-                    if overlaps {
-                        Text("Several targets overlap here. Choose one from Pocket target.").foregroundStyle(.secondary)
-                    }
+                    }.disabled(candidates.isEmpty)
+                    if overlaps { Text("Several targets overlap here. Choose one from Pocket target.").foregroundStyle(.secondary) }
                     if let selected {
-                        LabeledContent("Measured value", value: sheet.dimensionLabel(selected.value, tolerance: definition?.tolerance))
-                            .monospacedDigit()
+                        LabeledContent("Measured value", value: sheet.dimensionLabel(selected.value, tolerance: definition?.tolerance)).monospacedDigit()
                     } else if candidates.isEmpty {
-                        Text("No verified \(draft.kind == .width ? "floor edge" : "depth span") in this view.")
-                            .foregroundStyle(.secondary)
+                        Text("No verified \(draft.kind == .width ? "floor edge" : "depth span") in this view.").foregroundStyle(.secondary)
                     } else if draft.selection != nil || unavailableOriginal {
                         Text("Choose a new target to repair the unavailable reference.").foregroundStyle(.secondary)
                     }
-                    toleranceFields
+                    ShopDrawingToleranceFieldsRow(fields: $tolerance, unit: toleranceUnit, spacing: 12)
                     if case .failure(let error) = resolved {
                         Label(error.localizedDescription, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
                     }
-                }
-                .padding(2)
-            }
-            .frame(idealHeight: 325, maxHeight: 410)
-            HStack {
-                Spacer()
-                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                Button(draft.original == nil ? "Add Dimension" : "Update Dimension") {
-                    if let definition { commit(definition) }
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(definition == nil)
+                }.padding(2)
+            }.frame(idealHeight: 325, maxHeight: 410)
+            ModalActionFooter(confirmTitle: draft.original == nil ? "Add Dimension" : "Update Dimension",
+                              confirmDisabled: definition == nil, onCancel: cancel) {
+                if let definition { commit(definition) }
             }
         }
         .onChange(of: draft.kind) { _, _ in select(nil) }
@@ -200,29 +156,10 @@ private struct PocketDimensionForm: View {
     }
 
     private var unavailableOriginal: Bool {
-        guard let original = draft.original else { return false }
-        return sheet.pocketCandidate(for: original) == nil
+        draft.original.map { sheet.pocketCandidate(for: $0) == nil } ?? false
     }
 
-    private var toleranceFields: some View {
-        HStack(spacing: 12) {
-            LabeledContent("Upper (+)") {
-                TextField("Optional", text: $tolerance.upper).labelsHidden()
-                    .accessibilityLabel("Upper tolerance in \(toleranceUnit.rawValue)")
-            }
-            LabeledContent("Lower (−)") {
-                TextField("Optional", text: $tolerance.lower).labelsHidden()
-                    .accessibilityLabel("Lower tolerance in \(toleranceUnit.rawValue)")
-            }
-            Text(toleranceUnit.rawValue).foregroundStyle(.secondary)
-        }
-        .help("Enter positive tolerance magnitudes. Leave both fields blank to clear the tolerance.")
-    }
-
-    private func select(_ id: ShopDrawingPocketCandidate.ID?) {
-        draft.selection = id
-        overlaps = false
-    }
+    private func select(_ id: ShopDrawingPocketCandidate.ID?) { draft.selection = id; overlaps = false }
 
     private func preview(_ candidates: [ShopDrawingPocketCandidate], selected: ShopDrawingPocketCandidate.ID?) -> some View {
         let view = ShopDrawingSheet.View(dimensionView: draft.view)
@@ -231,47 +168,25 @@ private struct PocketDimensionForm: View {
                 Text(draft.kind == .width ? "Click a highlighted floor edge." : "Click a highlighted depth span.")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            GeometryReader { geometry in
-                let projection = ShopDrawingCenterProjection(view: view, bodySize: sheet.size, origin: sheet.origin,
-                                                              canvas: geometry.size)
-                Canvas { context, _ in
-                    drawPreview(context, view: view, projection: projection, candidates: candidates, selected: selected)
-                }
-                .contentShape(Rectangle())
-                .gesture(SpatialTapGesture().onEnded { event in
-                    choose(at: event.location, projection: projection, candidates: candidates)
-                })
-                .accessibilityLabel("\(view.title) pocket target preview")
-            }
-            .frame(height: 165)
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
-            .overlay {
-                RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.15)).allowsHitTesting(false)
-            }
+            ShopDrawingOutlineCanvas(sheet: sheet, view: view, height: 165,
+                                     accessibilityLabel: "\(view.title) pocket target preview",
+                                     draw: { drawPreview($0, projection: $1, candidates: candidates, selected: selected) },
+                                     onTap: { choose(at: $0, projection: $1, candidates: candidates) })
         }
     }
 
-    private func drawPreview(_ context: GraphicsContext, view: ShopDrawingSheet.View, projection: ShopDrawingCenterProjection,
+    private func drawPreview(_ context: GraphicsContext, projection: ShopDrawingCenterProjection,
                              candidates: [ShopDrawingPocketCandidate], selected: ShopDrawingPocketCandidate.ID?) {
-        let outlines = Path { path in
-            for span in sheet.outlines[view, default: []] where span.count > 1 {
-                path.addLines(span.map(projection.point))
-            }
-        }
-        context.stroke(outlines, with: .color(.primary.opacity(0.7)), style: StrokeStyle(lineWidth: 1, lineJoin: .round))
         let accent = Color.accentColor
-        // Draw the selected target last so shared endpoints remain easy to locate.
         for isSelected in [false, true] {
             for candidate in candidates where (candidate.id == selected) == isSelected {
                 let start = projection.point(candidate.start), end = projection.point(candidate.end)
-                let line = Path { $0.addLines([start, end]) }
                 let style = StrokeStyle(lineWidth: isSelected ? 3.4 : 2, lineCap: .round,
                                         dash: candidate.kind == .depth && !isSelected ? [5, 4] : [])
-                context.stroke(line, with: .color(accent.opacity(isSelected ? 1 : 0.72)), style: style)
-                let radius: CGFloat = isSelected ? 3.3 : 2.2
-                for point in [start, end] {
-                    let dot = CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
-                    context.fill(Path(ellipseIn: dot), with: .color(accent))
+                context.stroke(Path { $0.addLines([start, end]) }, with: .color(accent.opacity(isSelected ? 1 : 0.72)), style: style)
+                let r: CGFloat = isSelected ? 3.3 : 2.2
+                for p in [start, end] {
+                    context.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)), with: .color(accent))
                 }
             }
         }
@@ -288,10 +203,7 @@ private struct PocketDimensionForm: View {
             return distance <= 11 ? (candidate.id, distance) : nil
         }
         guard let nearest = nearby.min(by: { $0.1 < $1.1 }) else { overlaps = false; return }
-        if nearby.contains(where: { $0.0 != nearest.0 && $0.1 <= nearest.1 + 1.2 }) {
-            overlaps = true
-        } else {
-            select(nearest.0)
-        }
+        if nearby.contains(where: { $0.0 != nearest.0 && $0.1 <= nearest.1 + 1.2 }) { overlaps = true }
+        else { select(nearest.0) }
     }
 }

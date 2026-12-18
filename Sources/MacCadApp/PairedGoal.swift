@@ -6,16 +6,9 @@ import simd
 /// Small, bounded inverse design problem. Every derivative and proposed step
 /// is measured by the same native rebuild path as a design grid.
 @MainActor struct PairedGoal {
-    struct Driver: Decodable {
-        let name: String
-        let lower, upper: Double
-    }
-    struct Target: Decodable {
-        let metric: DesignChecks.Metric
-        let target, tolerance: Double
-    }
-    let drivers: [Driver]
-    let primary, secondary: Target
+    struct Driver: Decodable { let name: String; let lower, upper: Double }
+    struct Target: Decodable { let metric: DesignChecks.Metric; let target, tolerance: Double }
+    let drivers: [Driver]; let primary, secondary: Target
     private let start, lower, upper: SIMD2<Double>
 
     init(_ args: MacCadMCP.Arguments, in manifest: PartManifest) throws {
@@ -38,12 +31,9 @@ import simd
             }
             return center
         }
-        drivers = inputs
-        primary = targets[0]
-        secondary = targets[1]
+        drivers = inputs; primary = targets[0]; secondary = targets[1]
         start = SIMD2(positions[0], positions[1])
-        lower = SIMD2(inputs[0].lower, inputs[1].lower)
-        upper = SIMD2(inputs[0].upper, inputs[1].upper)
+        lower = SIMD2(inputs[0].lower, inputs[1].lower); upper = SIMD2(inputs[0].upper, inputs[1].upper)
     }
 
     func residual(_ reading: DesignChecks.Reading) throws -> SIMD2<Double> {
@@ -68,15 +58,9 @@ import simd
             try Task.checkCancellation()
             guard remaining > 0 else { return nil }
             remaining -= 1
-            guard let result = try await evaluate([input.x, input.y]) else {
-                stop = "invalidTrial"
-                return nil
-            }
+            guard let result = try await evaluate([input.x, input.y]) else { stop = "invalidTrial"; return nil }
             let delta = try residual(result)
-            if norm(delta) <= 1 {
-                stop = result.problems.isEmpty ? "converged" : "constraintConflict"
-                return nil
-            }
+            if norm(delta) <= 1 { stop = result.problems.isEmpty ? "converged" : "constraintConflict"; return nil }
             return delta
         }
         while remaining > 0 {
@@ -104,12 +88,7 @@ import simd
                 let proposal = simd_clamp(x + step * scale * span, lower, upper)
                 guard proposal != x else { return "stalled" }
                 guard let value = try await sample(proposal) else { return stop }
-                if norm(value) < norm(r) {
-                    x = proposal
-                    r = value
-                    improved = true
-                    break
-                }
+                if norm(value) < norm(r) { x = proposal; r = value; improved = true; break }
                 scale /= 2
             }
             if !improved { return "stalled" }

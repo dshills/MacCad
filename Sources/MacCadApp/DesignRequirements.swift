@@ -8,12 +8,7 @@ import MacCadSketch
     typealias Object = MacCadMCP.Object
     private let groups: [(name: String, args: MacCadMCP.Arguments)]
 
-    let cornerCount: Int
-    let travelCount: Int
-    let probeCount: Int
-    let pinCount: Int
-    let driveSamples: Int
-    let assemblyCount: Int
+    let cornerCount, travelCount, probeCount, pinCount, driveSamples, assemblyCount: Int
     var names: [String] { groups.map(\.name) }
 
     init(_ args: MacCadMCP.Arguments) throws {
@@ -62,22 +57,16 @@ import MacCadSketch
             if object["stack"] != nil { probes += 1 + endpoints }
             return (name, item)
         }
-        cornerCount = corners
         guard probes <= 32 else { throw MCPFailure("Use at most 32 line probes including corners.") }
-        travelCount = travels
-        probeCount = probes
-        pinCount = pins
-        driveSamples = samples
-        assemblyCount = assemblies
+        cornerCount = corners; travelCount = travels; probeCount = probes
+        pinCount = pins; driveSamples = samples; assemblyCount = assemblies
     }
 
     func verify(_ source: MacCadMCP.InspectionSource, geometry: GeometryService, requirePass: Bool,
                 includeSamples: Bool = true) async throws -> Object {
         let checks = try await evaluate(source, geometry: geometry, requirePass: requirePass, detail: includeSamples ? .full : .summary)
         var report = source.details
-        report["passed"] = checks.failed.isEmpty
-        report["failed"] = checks.failed
-        report["results"] = checks.rows
+        report["passed"] = checks.failed.isEmpty; report["failed"] = checks.failed; report["results"] = checks.rows
         return report
     }
 
@@ -286,9 +275,7 @@ import MacCadSketch
             }
             if detail != .study { return (["travel": travel], problems) }
             var summary: Object = ["travelStatus": status]
-            summary["minimumClearanceMM"] = travel["minimumClearanceMM"]
-            summary["firstSampledViolation"] = travel["firstSampledViolation"]
-            summary["smallestSampledShortfall"] = travel["smallestSampledShortfall"]
+            for key in ["minimumClearanceMM", "firstSampledViolation", "smallestSampledShortfall"] { summary[key] = travel[key] }
             return (summary, problems)
         }
         let (nominal, problems) = try await run(source.part)
@@ -301,9 +288,7 @@ import MacCadSketch
                 return try await PartHistory.evaluateParameters(manifest, from: source.part, geometry: geometry)
             }, evaluate: run)
             try source.validate()
-            result["nominalPassed"] = problems.isEmpty
-            result["axes"] = bands.map(\.name)
-            result["corners"] = corners
+            result["nominalPassed"] = problems.isEmpty; result["axes"] = bands.map(\.name); result["corners"] = corners
             result["passed"] = problems.isEmpty && corners.allSatisfy { $0["passed"] as? Bool == true }
         }
         return result
@@ -326,11 +311,14 @@ extension MacCadMCP {
         modelingObject(["name": string, "lower": number, "upper": number], requiring: ["name", "lower", "upper"])
     }
 
+    private static func deviationsSchema(max: Int) -> Object {
+        ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": max]
+    }
+
     static var checkProperties: Object {
         let interval = modelingObject(["metric": choice(DesignChecks.Metric.allCases.filter { !$0.transmission }.map(\.rawValue)),
                                        "minimum": number, "maximum": number], requiring: ["metric"])
-        return ["bodyIDs": strings,
-                "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 5] as Object,
+        return ["bodyIDs": strings, "deviations": deviationsSchema(max: 5),
                 "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                 "constraints": ["type": "array", "items": interval, "minItems": 1, "maxItems": 6] as Object]
     }
@@ -338,32 +326,20 @@ extension MacCadMCP {
     static var requirementList: Object {
         var properties = checkProperties
         properties["name"] = string
+        func entry(_ key: String, _ spec: Object, maxDeviations: Int = 2) -> Object {
+            modelingObject(["name": string, key: spec, "deviations": deviationsSchema(max: maxDeviations)], requiring: ["name", key])
+        }
         func motion(_ key: String, _ fields: Object, _ extra: [String] = []) -> Object {
-            let path = modelingObject(fields, requiring: ["motionID", "start", "target", "unit"] + extra)
-            return modelingObject(["name": string, key: path,
-                                   "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 2] as Object],
-                                  requiring: ["name", key])
+            entry(key, modelingObject(fields, requiring: ["motionID", "start", "target", "unit"] + extra))
         }
         let item: Object = ["anyOf": [
             modelingObject(properties, requiring: ["name", "constraints"]),
-            modelingObject(["name": string, "fixture": fixtureSchema,
-                            "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 2] as Object],
-                           requiring: ["name", "fixture"]),
-            modelingObject(["name": string, "stack": stackRequirement,
-                            "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 4] as Object],
-                           requiring: ["name", "stack"]),
-            modelingObject(["name": string, "removal": modelingObject(removalProperties, requiring: ["bodyIDs"]),
-                            "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 2] as Object],
-                           requiring: ["name", "removal"]),
-            modelingObject(["name": string, "assembly": modelingObject(assemblyProperties, requiring: []),
-                            "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 2] as Object],
-                           requiring: ["name", "assembly"]),
-            modelingObject(["name": string, "driveEnvelope": modelingObject(driveEnvelopeProperties, requiring: ["inside"]),
-                            "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 2] as Object],
-                           requiring: ["name", "driveEnvelope"]),
-            modelingObject(["name": string, "drive": modelingObject(driveProperties, requiring: ["bodyIDs"]),
-                            "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 2] as Object],
-                           requiring: ["name", "drive"]),
+            entry("fixture", fixtureSchema),
+            entry("stack", stackRequirement, maxDeviations: 4),
+            entry("removal", modelingObject(removalProperties, requiring: ["bodyIDs"])),
+            entry("assembly", modelingObject(assemblyProperties, requiring: [])),
+            entry("driveEnvelope", modelingObject(driveEnvelopeProperties, requiring: ["inside"])),
+            entry("drive", modelingObject(driveProperties, requiring: ["bodyIDs"])),
             motion("travel", travelProperties),
             motion("envelope", envelopeProperties, ["inside"])
         ]]
@@ -439,29 +415,24 @@ extension MacCadMCP {
                 }
                 guard let tests else { continue }
                 let result = try await tests.evaluate(sample, geometry: geometry, requirePass: requirePass, detail: .summary)
-                row["passed"] = result.failed.isEmpty
-                row["failed"] = result.failed
+                row["passed"] = result.failed.isEmpty; row["failed"] = result.failed
                 if !result.failed.isEmpty {
                     failures += result.failed.map { "\(size.name) / \($0)" }
                     row["results"] = result.rows.filter { $0["passed"] as? Bool != true }
                 }
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
+            } catch is CancellationError { throw CancellationError() }
+            catch {
                 try source.validate()
                 let message = String(error.localizedDescription.prefix(512))
                 if requirePass { throw MCPFailure("\(size.name) / \(message)") }
-                row["passed"] = false
-                row["error"] = message
+                row["passed"] = false; row["error"] = message
                 failures.append("\(size.name) / Rebuild")
             }
             sizes.append(row)
         }
         try source.validate()
         if requirePass, let first = failures.first { throw MCPFailure("Failed design check: \(first)") }
-        report["configurations"] = sizes
-        report["failed"] = failures
-        report["passed"] = failures.isEmpty
+        report["configurations"] = sizes; report["failed"] = failures; report["passed"] = failures.isEmpty
         return report
     }
 
@@ -486,8 +457,7 @@ extension MacCadMCP {
                 selected["configurationName"] = (report["configurations"] as? [Object])?.first {
                     $0["configurationID"] as? String == configuration
                 }?["name"]
-                selected["requirement"] = row["name"]
-                selected["cornerIndex"] = check["index"]
+                selected["requirement"] = row["name"]; selected["cornerIndex"] = check["index"]
                 report["failureImage"] = selected
                 do {
                     try source.validate()

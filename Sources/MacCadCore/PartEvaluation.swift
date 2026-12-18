@@ -55,24 +55,19 @@ public struct ResolvedAxisMove: Sendable {
 
 /// Native material removed from one explicitly selected body in a multi-body Cut or Hole.
 public struct ScopedCutRemoval: Sendable {
-    public let target: BodyVersion
-    public let removedVolume: Double
-    public let patternDiagnostics: CutPatternDiagnostics?
+    public let target: BodyVersion, removedVolume: Double, patternDiagnostics: CutPatternDiagnostics?
     public var bodyID: CADID { target.bodyId }
 }
 
 /// A connected profile Join proved against the union of every selected stock body.
 public struct ScopedJoinResult: Sendable {
-    public let primary: BodyVersion
-    public let absorbed: [BodyVersion]
-    public let addedVolume: Double
+    public let primary: BodyVersion, absorbed: [BodyVersion], addedVolume: Double
 }
 
 public struct FeatureRepeatResult: Sendable {
     public let target: BodyVersion
     /// Zero-based pattern ordinals with new material change. Index zero is the existing source.
-    public let positions: Set<Int>
-    public let volumeChange: Double
+    public let positions: Set<Int>, volumeChange: Double
 }
 
 public enum BodyCopyPlacement: Sendable {
@@ -105,11 +100,7 @@ private extension BodyPatternParameters.Placement {
 
 public struct ResolvedFaceMove: Sendable {
     public let rotation: simd_quatd, translation: SIMD3<Double>
-
-    init(rotation: simd_quatd, translation: SIMD3<Double>) {
-        self.rotation = rotation
-        self.translation = translation
-    }
+    init(rotation: simd_quatd, translation: SIMD3<Double>) { self.rotation = rotation; self.translation = translation }
 
     fileprivate init(moving: (centroid: SIMD3<Double>, normal: SIMD3<Double>),
                      fixed: (centroid: SIMD3<Double>, normal: SIMD3<Double>),
@@ -143,25 +134,17 @@ public struct PartEvaluation: Sendable {
         private let state = OSAllocatedUnfairLock<State>(initialState: State())
         var isPopulated: Bool { state.withLock { $0.assembledBodies != nil || $0.encodedManifest != nil } }
 
-        func assembledBodies(_ build: () -> [EvaluatedBody]) -> [EvaluatedBody] {
-            if let cached = state.withLock({ $0.assembledBodies }) { return cached }
-            let built = build()
-            return state.withLock { s in
-                if let existing = s.assembledBodies { return existing }
-                s.assembledBodies = built
-                return built
-            }
-        }
-
-        func encodedManifest(_ build: () throws -> Data) throws -> Data {
-            if let cached = state.withLock({ $0.encodedManifest }) { return cached }
+        private func cached<T>(_ keyPath: WritableKeyPath<State, T?>, _ build: () throws -> T) rethrows -> T {
+            if let existing = state.withLock({ $0[keyPath: keyPath] }) { return existing }
             let built = try build()
             return state.withLock { s in
-                if let existing = s.encodedManifest { return existing }
-                s.encodedManifest = built
+                if let existing = s[keyPath: keyPath] { return existing }
+                s[keyPath: keyPath] = built
                 return built
             }
         }
+        func assembledBodies(_ build: () -> [EvaluatedBody]) -> [EvaluatedBody] { cached(\.assembledBodies, build) }
+        func encodedManifest(_ build: () throws -> Data) throws -> Data { try cached(\.encodedManifest, build) }
     }
 
     private var derivedCache = DerivedCache()
@@ -172,27 +155,22 @@ public struct PartEvaluation: Sendable {
     /// Shared by metadata-only commits that keep the resolved model and feature results.
     public fileprivate(set) var evaluationID = UUID()
     public fileprivate(set) var package: PartPackage { didSet { invalidateDerivedCache() } }
-    public fileprivate(set) var states: [CADID: FeatureState] = [:]
-    public fileprivate(set) var parameterBlockedFeatures: Set<CADID> = []
+    public fileprivate(set) var states: [CADID: FeatureState] = [:], parameterBlockedFeatures: Set<CADID> = []
     public fileprivate(set) var sketches: [CADID: EvaluatedSketch] = [:]
-    public fileprivate(set) var holeLayoutFrames: [CADID: SketchFrame] = [:]
-    public fileprivate(set) var holeOutwardNormals: [CADID: SIMD3<Double>] = [:]
+    public fileprivate(set) var holeLayoutFrames: [CADID: SketchFrame] = [:], holeOutwardNormals: [CADID: SIMD3<Double>] = [:]
     public fileprivate(set) var holeEndPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
     /// Zero-based authored positions with proved material removal on each grouped Hole output.
     public fileprivate(set) var holeCutPositionOffsets: [BodyVersion: Set<Int>] = [:]
-    public fileprivate(set) var repeatSourceFrames: [CADID: SketchFrame] = [:]
-    public fileprivate(set) var repeatResults: [CADID: [FeatureRepeatResult]] = [:]
+    public fileprivate(set) var repeatSourceFrames: [CADID: SketchFrame] = [:], repeatResults: [CADID: [FeatureRepeatResult]] = [:]
     public fileprivate(set) var patternCutDiagnostics: [CADID: CutPatternDiagnostics] = [:]
-    public fileprivate(set) var scopedCutRemovals: [CADID: [ScopedCutRemoval]] = [:]
-    public fileprivate(set) var scopedJoinResults: [CADID: ScopedJoinResult] = [:]
+    public fileprivate(set) var scopedCutRemovals: [CADID: [ScopedCutRemoval]] = [:], scopedJoinResults: [CADID: ScopedJoinResult] = [:]
     fileprivate var patternPlacements: [CADID: [CADID: BodyCopyPlacement]] = [:]
     public fileprivate(set) var bodyPatternFrames: [CADID: SketchFrame] = [:]
     fileprivate var bodyMirrorPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
     fileprivate var bodySplitPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
     /// The copy operands of each valid Join Source feature, in fuse order.
     public fileprivate(set) var joinedBodyCopies: [CADID: [JoinedBodyCopy]] = [:]
-    public fileprivate(set) var resolvedFaceMoves: [CADID: ResolvedFaceMove] = [:]
-    public fileprivate(set) var resolvedAxisMoves: [CADID: ResolvedAxisMove] = [:]
+    public fileprivate(set) var resolvedFaceMoves: [CADID: ResolvedFaceMove] = [:], resolvedAxisMoves: [CADID: ResolvedAxisMove] = [:]
     public fileprivate(set) var resolvedBodyScalePivots: [CADID: SIMD3<Double>] = [:]
     public fileprivate(set) var active: [CADID: BodyVersion] = [:] { didSet { invalidateDerivedCache() } }
     public fileprivate(set) var versions: [BodyVersion: EvaluatedBody] = [:] { didSet { invalidateDerivedCache() } }
@@ -201,10 +179,8 @@ public struct PartEvaluation: Sendable {
     private var componentWorldBodies: [BodyVersion: EvaluatedBody] = [:] { didSet { invalidateDerivedCache() } }
     private var fittedPartFeatures: [CADID] = [] { didSet { invalidateDerivedCache() } }
     fileprivate(set) var geometryFailures: [CADID: GeometryFailure] = [:]
-    private var consumers: [BodyVersion: CADID] = [:]
-    private var featureIndices: [CADID: Int]
-    private var profileConsumers: [CADID: [CADID]] = [:]
-    private var componentPoses: [CADID: AssemblyRigidPose] = [:]
+    private var consumers: [BodyVersion: CADID] = [:], featureIndices: [CADID: Int]
+    private var profileConsumers: [CADID: [CADID]] = [:], componentPoses: [CADID: AssemblyRigidPose] = [:]
 
     public init(package: PartPackage) {
         self.package = package
@@ -230,37 +206,27 @@ public struct PartEvaluation: Sendable {
     mutating func setDesignChecks(_ checks: SavedDesignChecks?) { package.manifest.designRequirements = checks }
     mutating func setMotorDrive(_ drive: MotorDrive?) { package.manifest.motorDrive = drive }
     mutating func setExplodedView(_ layout: ExplodedViewLayout?) { package.manifest.explodedView = layout }
-    mutating func setBodyVisibility(_ shown: Bool, for ids: Set<CADID>) -> Bool {
-        updateActiveBodies(ids, field: \.visible, value: shown, requireAll: false)
-    }
-    mutating func setBodyAppearance(_ appearance: BodyAppearancePreset, for ids: Set<CADID>) -> Bool {
-        updateActiveBodies(ids, field: \.appearance, value: appearance)
-    }
+    mutating func setBodyVisibility(_ shown: Bool, for ids: Set<CADID>) -> Bool { updateActiveBodies(ids, field: \.visible, value: shown, requireAll: false) }
+    mutating func setBodyAppearance(_ appearance: BodyAppearancePreset, for ids: Set<CADID>) -> Bool { updateActiveBodies(ids, field: \.appearance, value: appearance) }
     mutating func setBodyDensity(_ densityKgM3: Double?, for ids: Set<CADID>) throws -> Bool {
         try BodyRecord.validateDensity(densityKgM3)
         return updateActiveBodies(ids, field: \.densityKgM3, value: densityKgM3)
     }
-    private mutating func updateActiveBodies<Value: Equatable>(_ ids: Set<CADID>,
-                                                              field: WritableKeyPath<BodyRecord, Value>, value: Value,
-                                                              requireAll: Bool = true) -> Bool {
+    private mutating func updateActiveBodies<Value: Equatable>(_ ids: Set<CADID>, field: WritableKeyPath<BodyRecord, Value>,
+                                                               value: Value, requireAll: Bool = true) -> Bool {
         guard !ids.isEmpty, !requireAll || ids.allSatisfy({ active[$0] != nil }) else { return false }
         var changed = false
         for index in package.manifest.bodies.indices {
             let record = package.manifest.bodies[index]
             guard ids.contains(record.id), requireAll || active[record.id] != nil, record[keyPath: field] != value else { continue }
-            package.manifest.bodies[index][keyPath: field] = value
-            changed = true
+            package.manifest.bodies[index][keyPath: field] = value; changed = true
         }
         return changed
     }
     func feature(id: CADID) -> Feature? { featureIndices[id].map { package.manifest.features[$0] } }
 
-    public var bodies: [EvaluatedBody] {
-        package.manifest.bodies.compactMap { active[$0.id].flatMap { versions[$0] } }
-    }
-    public var visibleBodies: [EvaluatedBody] {
-        package.manifest.bodies.compactMap { $0.visible ? active[$0.id].flatMap { versions[$0] } : nil }
-    }
+    public var bodies: [EvaluatedBody] { package.manifest.bodies.compactMap { active[$0.id].flatMap { versions[$0] } } }
+    public var visibleBodies: [EvaluatedBody] { package.manifest.bodies.compactMap { $0.visible ? active[$0.id].flatMap { versions[$0] } : nil } }
 
     public var fitFollowLinks: [FittedPartFollowLink] {
         fittedPartFeatures.compactMap { id in
@@ -637,7 +603,8 @@ public struct PartEvaluation: Sendable {
         let featureIDs = result.featureIndices.keys
         let createdBodies = Set(prefix.flatMap { $0.outputs.filter { $0.disposition == .create }.map(\.bodyId) })
         let payloadPaths = Set(prefix.flatMap { feature -> [String] in
-            if case .importSTEP(_, let parts) = feature.parameters { parts.map(\.payloadPath) } else { [] }
+            if case .importSTEP(_, let parts) = feature.parameters { return parts.map(\.payloadPath) }
+            return []
         })
         let featureKeys = Set(featureIDs.map(\.description))
         result.package.manifest.features = prefix
@@ -648,30 +615,16 @@ public struct PartEvaluation: Sendable {
         result.active = Dictionary(uniqueKeysWithValues: bodies(before: anchor).map { ($0.id, $0.version) })
         result.assembly = .empty
         result.package.manifest.clearAssembly()
-        result.states = states.filter { featureIDs.contains($0.key) }
-        result.sketches = sketches.filter { featureIDs.contains($0.key) }
-        result.versions = versions.filter { featureIDs.contains($0.key.featureId) }
+        func keep<V>(_ map: inout [CADID: V]) { map = map.filter { featureIDs.contains($0.key) } }
+        func keepV<V>(_ map: inout [BodyVersion: V]) { map = map.filter { featureIDs.contains($0.key.featureId) } }
+        keep(&result.states); keep(&result.sketches); keep(&result.holeLayoutFrames); keep(&result.holeOutwardNormals)
+        keep(&result.holeEndPlanes); keep(&result.repeatSourceFrames); keep(&result.repeatResults); keep(&result.patternCutDiagnostics)
+        keep(&result.scopedCutRemovals); keep(&result.scopedJoinResults); keep(&result.patternPlacements); keep(&result.bodyPatternFrames)
+        keep(&result.bodyMirrorPlanes); keep(&result.bodySplitPlanes); keep(&result.joinedBodyCopies); keep(&result.resolvedFaceMoves)
+        keep(&result.resolvedAxisMoves); keep(&result.resolvedBodyScalePivots); keep(&result.geometryFailures)
+        keepV(&result.versions); keepV(&result.authoredPlacements); keepV(&result.holeCutPositionOffsets)
         result.componentWorldBodies = componentWorldBodies.filter { result.active[$0.key.bodyId] == $0.key }
-        result.authoredPlacements = authoredPlacements.filter { featureIDs.contains($0.key.featureId) }
         result.fittedPartFeatures = fittedPartFeatures.filter(featureIDs.contains)
-        result.holeLayoutFrames = holeLayoutFrames.filter { featureIDs.contains($0.key) }
-        result.holeOutwardNormals = holeOutwardNormals.filter { featureIDs.contains($0.key) }
-        result.holeEndPlanes = holeEndPlanes.filter { featureIDs.contains($0.key) }
-        result.holeCutPositionOffsets = holeCutPositionOffsets.filter { featureIDs.contains($0.key.featureId) }
-        result.repeatSourceFrames = repeatSourceFrames.filter { featureIDs.contains($0.key) }
-        result.repeatResults = repeatResults.filter { featureIDs.contains($0.key) }
-        result.patternCutDiagnostics = patternCutDiagnostics.filter { featureIDs.contains($0.key) }
-        result.scopedCutRemovals = scopedCutRemovals.filter { featureIDs.contains($0.key) }
-        result.scopedJoinResults = scopedJoinResults.filter { featureIDs.contains($0.key) }
-        result.patternPlacements = patternPlacements.filter { featureIDs.contains($0.key) }
-        result.bodyPatternFrames = bodyPatternFrames.filter { featureIDs.contains($0.key) }
-        result.bodyMirrorPlanes = bodyMirrorPlanes.filter { featureIDs.contains($0.key) }
-        result.bodySplitPlanes = bodySplitPlanes.filter { featureIDs.contains($0.key) }
-        result.joinedBodyCopies = joinedBodyCopies.filter { featureIDs.contains($0.key) }
-        result.resolvedFaceMoves = resolvedFaceMoves.filter { featureIDs.contains($0.key) }
-        result.resolvedAxisMoves = resolvedAxisMoves.filter { featureIDs.contains($0.key) }
-        result.resolvedBodyScalePivots = resolvedBodyScalePivots.filter { featureIDs.contains($0.key) }
-        result.geometryFailures = geometryFailures.filter { featureIDs.contains($0.key) }
         result.consumers = consumers.filter { featureIDs.contains($0.value) }
         return result
     }
@@ -893,36 +846,30 @@ public struct PartEvaluation: Sendable {
 
     fileprivate mutating func reuse(_ feature: Feature, from previous: PartEvaluation) -> Bool {
         for input in feature.inputs {
-            switch input {
-            case .target(let version), .tool(let version):
-                guard active[version.bodyId] == version else { return false }
+            let requiredVersion: BodyVersion? = switch input {
+            case .target(let version), .tool(let version): version
             case .face(let version, _):
                 switch feature.parameters {
-                case .bodyMirror, .bodySplit, .bodyPattern: guard active[version.bodyId] == version else { return false }
-                case .transform(let t) where t.faceAlignment != nil: guard active[version.bodyId] == version else { return false }
-                case .extrude(let p) where p.extent == .toFace: guard active[version.bodyId] == version else { return false }
-                case .hole(let p) where p.depth == .toFace: guard active[version.bodyId] == version else { return false }
-                default: break
+                case .bodyMirror, .bodySplit, .bodyPattern: version
+                case .transform(let t) where t.faceAlignment != nil: version
+                case .extrude(let p) where p.extent == .toFace: version
+                case .hole(let p) where p.depth == .toFace: version
+                default: nil
                 }
             case .edge(let version, _):
                 switch feature.parameters {
-                case .socketHeadFastener:
-                    guard active[version.bodyId] == version else { return false }
-                case .transform(let t) where t.faceAlignment?.referenceKind == .circularEdge:
-                    guard active[version.bodyId] == version else { return false }
-                case .revolve(let r) where r.axis == .referenceEdge:
-                    guard active[version.bodyId] == version else { return false }
-                default: break
+                case .socketHeadFastener: version
+                case .transform(let t) where t.faceAlignment?.referenceKind == .circularEdge: version
+                case .revolve(let r) where r.axis == .referenceEdge: version
+                default: nil
                 }
-            default: break
+            default: nil
             }
+            if let version = requiredVersion, active[version.bodyId] != version { return false }
         }
         // A spatial path stores its solved inputs in the feature itself.
         // It has no solid output, but is still a reusable dependency.
-        if case .spatial(.path) = feature.parameters {
-            states[feature.id] = .valid
-            return true
-        }
+        if case .spatial(.path) = feature.parameters { states[feature.id] = .valid; return true }
         if case .sketch = feature.parameters {
             guard let solved = previous.sketches[feature.id] else { return false }
             sketches[feature.id] = solved
@@ -932,10 +879,8 @@ public struct PartEvaluation: Sendable {
             let produced = feature.outputs.compactMap { previous.versions[BodyVersion($0.bodyId, feature.id)] }
             guard !produced.isEmpty else { return false }
             if feature.isScopedProfileCut, produced.count != feature.profileCutTargets.count { return false }
-            if case .repeatFeature = feature.parameters {
-                guard produced.count == feature.repeatTargets.count,
-                      previous.repeatResults[feature.id]?.count == produced.count else { return false }
-            }
+            if case .repeatFeature = feature.parameters,
+               produced.count != feature.repeatTargets.count || previous.repeatResults[feature.id]?.count != produced.count { return false }
             if feature.isScopedHole || feature.isSketchPlaneHole {
                 guard produced.count == feature.holeTargets.count,
                       produced.allSatisfy({ previous.holeCutPositionOffsets[$0.version] != nil }) else { return false }
@@ -950,22 +895,15 @@ public struct PartEvaluation: Sendable {
             for body in produced { authoredPlacements[body.version] = previous.authoredPlacements[body.version] }
             if case .fittedPart = feature.parameters { fittedPartFeatures.append(feature.id) }
         }
-        holeLayoutFrames[feature.id] = previous.holeLayoutFrames[feature.id]
-        holeOutwardNormals[feature.id] = previous.holeOutwardNormals[feature.id]
-        holeEndPlanes[feature.id] = previous.holeEndPlanes[feature.id]
-        repeatSourceFrames[feature.id] = previous.repeatSourceFrames[feature.id]
-        repeatResults[feature.id] = previous.repeatResults[feature.id]
-        patternCutDiagnostics[feature.id] = previous.patternCutDiagnostics[feature.id]
-        scopedCutRemovals[feature.id] = previous.scopedCutRemovals[feature.id]
-        scopedJoinResults[feature.id] = previous.scopedJoinResults[feature.id]
-        patternPlacements[feature.id] = previous.patternPlacements[feature.id]
-        bodyPatternFrames[feature.id] = previous.bodyPatternFrames[feature.id]
-        bodyMirrorPlanes[feature.id] = previous.bodyMirrorPlanes[feature.id]
-        bodySplitPlanes[feature.id] = previous.bodySplitPlanes[feature.id]
-        joinedBodyCopies[feature.id] = previous.joinedBodyCopies[feature.id]
-        resolvedFaceMoves[feature.id] = previous.resolvedFaceMoves[feature.id]
-        resolvedAxisMoves[feature.id] = previous.resolvedAxisMoves[feature.id]
-        resolvedBodyScalePivots[feature.id] = previous.resolvedBodyScalePivots[feature.id]
+        func copy<V>(_ dst: inout [CADID: V], _ src: [CADID: V]) { if !src.isEmpty { dst[feature.id] = src[feature.id] } }
+        copy(&holeLayoutFrames, previous.holeLayoutFrames); copy(&holeOutwardNormals, previous.holeOutwardNormals)
+        copy(&holeEndPlanes, previous.holeEndPlanes); copy(&repeatSourceFrames, previous.repeatSourceFrames)
+        copy(&repeatResults, previous.repeatResults); copy(&patternCutDiagnostics, previous.patternCutDiagnostics)
+        copy(&scopedCutRemovals, previous.scopedCutRemovals); copy(&scopedJoinResults, previous.scopedJoinResults)
+        copy(&patternPlacements, previous.patternPlacements); copy(&bodyPatternFrames, previous.bodyPatternFrames)
+        copy(&bodyMirrorPlanes, previous.bodyMirrorPlanes); copy(&bodySplitPlanes, previous.bodySplitPlanes)
+        copy(&joinedBodyCopies, previous.joinedBodyCopies); copy(&resolvedFaceMoves, previous.resolvedFaceMoves)
+        copy(&resolvedAxisMoves, previous.resolvedAxisMoves); copy(&resolvedBodyScalePivots, previous.resolvedBodyScalePivots)
         states[feature.id] = .valid
         return true
     }
@@ -1297,34 +1235,24 @@ public struct PartEvaluator: Sendable {
     /// and unpinned paths, batch all independent bodies across cores, and keep
     /// every body publication and dependent feature in exact file order.
     private struct BuildPlan {
-        var order: [Int] = []
-        var batches: [Int: [Int]] = [:]
+        var order: [Int] = [], batches: [Int: [Int]] = [:]
 
         init(_ features: [Feature], batch: Bool) {
             guard batch, features.count >= 8 else { order = Array(features.indices); return }
-            var pre: [Int] = []
-            var seq: [Int] = []
-            var bodies: [Int] = []
-            var earlierPaths = Set<CADID>()
-            var pendingSeqIDs = Set<CADID>()
-            var pendingReferencedIDs = Set<CADID>()
+            var pre: [Int] = [], seq: [Int] = [], bodies: [Int] = []
+            var earlierPaths = Set<CADID>(), pendingSeqIDs = Set<CADID>(), pendingReferencedIDs = Set<CADID>()
             func recordSeq(_ index: Int) {
                 seq.append(index)
                 let feature = features[index]
                 pendingSeqIDs.insert(feature.id)
-                for input in feature.inputs {
-                    if let producer = input.producer { pendingReferencedIDs.insert(producer) }
-                }
+                for input in feature.inputs { if let producer = input.producer { pendingReferencedIDs.insert(producer) } }
             }
             func flush() {
                 order.append(contentsOf: pre)
                 if bodies.count >= 2 { batches[bodies[0]] = bodies }
                 order.append(contentsOf: seq)
-                pre.removeAll(keepingCapacity: true)
-                seq.removeAll(keepingCapacity: true)
-                bodies.removeAll(keepingCapacity: true)
-                pendingSeqIDs.removeAll(keepingCapacity: true)
-                pendingReferencedIDs.removeAll(keepingCapacity: true)
+                pre.removeAll(keepingCapacity: true); seq.removeAll(keepingCapacity: true); bodies.removeAll(keepingCapacity: true)
+                pendingSeqIDs.removeAll(keepingCapacity: true); pendingReferencedIDs.removeAll(keepingCapacity: true)
             }
             var i = 0
             while i < features.count {
@@ -1332,36 +1260,24 @@ public struct PartEvaluator: Sendable {
                 if bodies.count >= 1024 { flush() }
                 switch source.parameters {
                 case .spatial(.surface(let design)) where source.inputs.isEmpty && design.sew == nil:
-                    recordSeq(i)
-                    bodies.append(i)
+                    recordSeq(i); bodies.append(i)
                 case .spurGear where source.inputs.isEmpty:
-                    recordSeq(i)
-                    bodies.append(i)
+                    recordSeq(i); bodies.append(i)
                 case .spatial(.path(let path)):
                     // A pin must see the final state of its supporting surface or sketch,
                     // and a later path must never jump ahead of an earlier consumer that referenced it.
                     if !pendingSeqIDs.isDisjoint(with: path.pinSources) || pendingReferencedIDs.contains(source.id) { flush() }
-                    earlierPaths.insert(source.id)
-                    pre.append(i)
-                case .spatial(.member) where source.inputs.count == 1 && source.inputs[0].producer.map(earlierPaths.contains) == true:
-                    recordSeq(i)
-                    bodies.append(i)
-                case .spatial(.loft) where !source.inputs.isEmpty && source.inputs.allSatisfy({
-                    guard case .featureSource(let id) = $0 else { return false }
-                    return earlierPaths.contains(id)
-                }):
-                    recordSeq(i)
-                    bodies.append(i)
+                    earlierPaths.insert(source.id); pre.append(i)
+                case .spatial(.member) where source.inputs.count == 1 && source.inputs[0].producer.map(earlierPaths.contains) == true,
+                     .spatial(.loft) where !source.inputs.isEmpty && source.inputs.allSatisfy({
+                         if case .featureSource(let id) = $0 { earlierPaths.contains(id) } else { false }
+                     }):
+                    recordSeq(i); bodies.append(i)
                 default:
-                    if i + 1 < features.count, Self.isPair(source, features[i+1]) {
+                    if i + 1 < features.count, Self.isPair(source, features[i + 1]) {
                         if pendingReferencedIDs.contains(source.id) { flush() }
-                        pre.append(i)
-                        i += 1
-                        recordSeq(i)
-                        bodies.append(i)
-                    } else {
-                        recordSeq(i)
-                    }
+                        pre.append(i); i += 1; recordSeq(i); bodies.append(i)
+                    } else { recordSeq(i) }
                 }
                 i += 1
             }
@@ -1369,16 +1285,12 @@ public struct PartEvaluator: Sendable {
         }
 
         static func isPair(_ source: Feature, _ output: Feature) -> Bool {
-            guard output.inputs.count == 1, output.inputs.first?.producer == source.id else { return false }
+            guard source.inputs.count == 1, case .datum = source.inputs[0],
+                  output.inputs.count == 1, case .profile = output.inputs[0],
+                  output.inputs[0].producer == source.id else { return false }
             switch (source.parameters, output.parameters) {
-            case (.sketch, .extrude(let p)):
-                guard source.inputs.count == 1, case .datum = source.inputs[0],
-                      case .profile = output.inputs[0] else { return false }
-                return p.mode == .newBody && !p.multipleTargets && p.extent != .toFace && p.pattern == nil
-            case (.sketch, .revolve(let p)):
-                guard source.inputs.count == 1, case .datum = source.inputs[0],
-                      case .profile = output.inputs[0], p.axis != .referenceEdge else { return false }
-                return p.mode == .newBody && !p.multipleTargets && p.pattern == nil
+            case (.sketch, .extrude(let p)): return p.mode == .newBody && !p.multipleTargets && p.extent != .toFace && p.pattern == nil
+            case (.sketch, .revolve(let p)): return p.axis != .referenceEdge && p.mode == .newBody && !p.multipleTargets && p.pattern == nil
             default: return false
             }
         }
@@ -1420,17 +1332,13 @@ public struct PartEvaluator: Sendable {
         case .spatial(.loft(let design)):
             guard let key = feature.parameters.generatedBodyKey(for: feature.id) else { return nil }
             let resolved = try loftPaths(for: feature, in: result, pathPoints: pathPoints)
-            let geometry = self.geometry
-            let featureID = feature.id
-            return geometry.deferredGeneratedJob(key: key) {
-                try geometry.loftBuilder(design, paths: resolved.paths, solvedPoints: resolved.solved, id: featureID)
+            return geometry.deferredGeneratedJob(key: key) { [geometry, id = feature.id] in
+                try geometry.loftBuilder(design, paths: resolved.paths, solvedPoints: resolved.solved, id: id)
             }
         case .spatial(.surface(let design)):
             guard design.sew == nil, let key = feature.parameters.generatedBodyKey(for: feature.id) else { return nil }
-            let geometry = self.geometry
-            let featureID = feature.id
-            return geometry.deferredGeneratedJob(key: key) {
-                try geometry.surfaceBuilder(design, id: featureID)
+            return geometry.deferredGeneratedJob(key: key) { [geometry, id = feature.id] in
+                try geometry.surfaceBuilder(design, id: id)
             }
         default: return nil
         }
@@ -2923,24 +2831,19 @@ public struct PartEvaluator: Sendable {
             joined = try await geometry.joinBodyCopies(source.scene.solid, copies: copies, id: feature.id)
         } catch let failure as GeometryFailure
             where [.emptyResult, .multipleResults, .noMaterialEffect, .invalidShape].contains(failure.kind) {
-            if case .pointPattern = feature.parameters {
-                throw GeometryFailure(failure.kind, failure.message, fields: .profile)
+            let fields: [ModelInputError.Field] = switch feature.parameters {
+            case .pointPattern: [.profile]
+            case .bodyPattern(let p):
+                switch p.pattern {
+                case .rectangular(let g) where g.rows == 1: [.columnSpacing]
+                case .rectangular(let g) where g.columns == 1: [.rowSpacing]
+                case .rectangular: [.columnSpacing, .rowSpacing]
+                case .circular where p.axialStep != nil: [.patternCenterX, .patternCenterY, .sweep, .axialStep]
+                case .circular: [.patternCenterX, .patternCenterY, .sweep]
+                }
+            default: [.instances, .path]
             }
-            guard case .bodyPattern(let parameters) = feature.parameters else {
-                throw GeometryFailure(failure.kind, failure.message, fields: .instances, .path)
-            }
-            switch parameters.pattern {
-            case .rectangular(let grid) where grid.rows == 1:
-                throw GeometryFailure(failure.kind, failure.message, fields: .columnSpacing)
-            case .rectangular(let grid) where grid.columns == 1:
-                throw GeometryFailure(failure.kind, failure.message, fields: .rowSpacing)
-            case .rectangular:
-                throw GeometryFailure(failure.kind, failure.message, fields: .columnSpacing, .rowSpacing)
-            case .circular where parameters.axialStep != nil:
-                throw GeometryFailure(failure.kind, failure.message, fields: .patternCenterX, .patternCenterY, .sweep, .axialStep)
-            case .circular:
-                throw GeometryFailure(failure.kind, failure.message, fields: .patternCenterX, .patternCenterY, .sweep)
-            }
+            throw GeometryFailure(failure.kind, failure.message, fields: fields)
         }
         try await publishUpdate(joined, of: source.version, feature, index, &result)
         result.joinedBodyCopies[feature.id] = zip(placements, copies).map { placement, copy in
@@ -3039,24 +2942,18 @@ extension Feature {
 
     fileprivate var command: ModelDiagnostics.Command {
         switch parameters {
-        case .sketch: .sketch; case .extrude(let p): p.mode == .cut ? .cut : .extrude
-        case .revolve: .revolve; case .loft, .hollowLoft, .loftOnBody: .loft; case .sweep: .sweep; case .hole: .hole
-        case .repeatFeature: .repeatFeature
-        case .boolean: .boolean; case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: .chamfer
-        case .localFace: .localFace
-        case .shell: .shell; case .draft: .draft; case .transform: .transform
-        case .thread: .thread
-        case .sheetMetal: .sheetMetal
-        case .spurGear: .spurGear
-        case .gearRack: .gearRack
-        case .spatial(.path): .sketch
-        case .spatial: .loft
-        case .helicalCoil: .helicalCoil
-        case .socketHeadFastener: .socketHeadFastener
+        case .sketch, .spatial(.path): .sketch
+        case .extrude(let p): p.mode == .cut ? .cut : .extrude
+        case .revolve: .revolve
+        case .loft, .hollowLoft, .loftOnBody, .spatial: .loft
+        case .sweep: .sweep; case .hole: .hole; case .repeatFeature: .repeatFeature; case .boolean: .boolean
+        case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: .chamfer
+        case .localFace: .localFace; case .shell: .shell; case .draft: .draft; case .transform: .transform
+        case .thread: .thread; case .sheetMetal: .sheetMetal; case .spurGear: .spurGear; case .gearRack: .gearRack
+        case .helicalCoil: .helicalCoil; case .socketHeadFastener: .socketHeadFastener
         case .leadScrew: .leadScrew; case .matchingNut: .matchingNut
-        case .pathPattern: .pathPattern
-        case .pointPattern: .pointPattern
-        case .bodyPattern: .bodyPattern; case .bodyMirror: .bodyMirror; case .bodySplit: .bodySplit; case .bodyScale: .bodyScale
+        case .pathPattern: .pathPattern; case .pointPattern: .pointPattern; case .bodyPattern: .bodyPattern
+        case .bodyMirror: .bodyMirror; case .bodySplit: .bodySplit; case .bodyScale: .bodyScale
         case .bodyInstance: .bodyInstance; case .fittedPart: .fittedPart
         case .fillet, .variableFillet: .fillet; case .importSTEP: .stepImport
         }

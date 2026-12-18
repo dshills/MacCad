@@ -36,14 +36,10 @@ enum DesignBranch {
             }
             return (ids, table)
         }
-        let (oldOrder, old) = try index(ancestor)
-        let (left, local) = try index(current)
-        let (right, remote) = try index(incoming)
+        let (oldOrder, old) = try index(ancestor), (left, local) = try index(current), (right, remote) = try index(incoming)
         let shared = Set(oldOrder).intersection(left).intersection(right)
         let base = oldOrder.filter(shared.contains)
-        let live = left.filter(shared.contains)
-        let branch = right.filter(shared.contains)
-        guard live == base && branch == base else {
+        guard left.filter(shared.contains) == base && right.filter(shared.contains) == base else {
             throw MCPFailure("Concurrent order changes in \(path). Recover the snapshot as a copy to inspect the dependency order.")
         }
         var merged = [String: Object]()
@@ -131,27 +127,21 @@ extension MacCadMCP {
     }
 
     func mergeBranch(_ args: Arguments, history: PartHistory, geometry: GeometryService) async throws -> Object {
-        let live = history.current
-        let docID = live.package.manifest.documentId
-        let id: CADID = try args.required("snapshotID")
-        let store = application.designHistory
+        let live = history.current, docID = live.package.manifest.documentId
+        let id: CADID = try args.required("snapshotID"), store = application.designHistory
         let entries = try await store.list(docID)
         guard let entry = entries.first(where: { $0.id == id }), let parent = entry.parent else {
             throw MCPFailure("Choose a branch with a saved parent.")
         }
-        let ancestor = try await store.load(parent, in: docID)
-        let branch = try await store.load(id, in: docID)
-        let package = try DesignBranch.merge(base: ancestor, live: live.package, branch: branch)
-        let candidate = try await history.prepareParameterEdit(package)
-        try history.acceptModelingPlanStep(candidate)
-        let merged = history.current
+        let package = try DesignBranch.merge(base: try await store.load(parent, in: docID),
+                                             live: live.package, branch: try await store.load(id, in: docID))
+        try history.acceptModelingPlanStep(try await history.prepareParameterEdit(package))
         var result: Object = ["snapshotID": id.description, "parentID": parent.description]
         if live.package.manifest.designRequirements != nil {
             let checks = try Self.requirements(.init(values: ["requirements": "saved"]), in: live.package.manifest)
-            let report = try await Self.regression(checks, on: merged, geometry: geometry)
+            let report = try await Self.regression(checks, on: history.current, geometry: geometry)
             guard report["passed"] as? Bool == true else {
-                let failures = report["failed"] as? [String] ?? []
-                throw MCPFailure("Merge failed the current design checks. " + failures.joined(separator: ", "))
+                throw MCPFailure("Merge failed the current design checks. " + (report["failed"] as? [String] ?? []).joined(separator: ", "))
             }
             result["checks"] = checks.names
         }

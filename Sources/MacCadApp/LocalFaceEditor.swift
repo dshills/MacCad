@@ -313,15 +313,10 @@ struct LocalFaceEditor: View {
             } else {
                 Text("Fill the selected through-hole and merge both planar rims.").foregroundStyle(.secondary)
             }
-            Text(report.isEmpty ? "Preview to compare the original outline with the proposed solid." : report)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("Cancel") { task?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
-                Spacer()
-                if task != nil { ProgressView().controlSize(.small) }
-                Button("Preview") { run(true) }.disabled(task != nil)
-                Button("Apply") { run(false) }.keyboardShortcut(.defaultAction).disabled(task != nil || preview == nil)
-            }
+            EditorStatusFooter(busy: task != nil,
+                               status: report.isEmpty ? "Preview to compare the original outline with the proposed solid." : report,
+                               confirmDisabled: preview == nil,
+                               onCancel: { task?.cancel(); dismiss() }, onPreview: { run(true) }, onConfirm: { run(false) })
         }.padding(22).frame(width: 480)
         .onAppear {
             revision = document.part.package.manifest.revision
@@ -332,19 +327,12 @@ struct LocalFaceEditor: View {
                 if bore.copies > 1 {
                     copies = bore.copies
                     if bore.sweep != 0 {
-                        layoutMode = .ring
-                        sweep = formatted(bore.sweep * 180 / .pi)
-                        pivot = strings(bore.pivot)
-                    } else {
-                        layoutMode = .row
-                        pitch = strings(bore.pitch)
-                    }
+                        layoutMode = .ring; sweep = formatted(bore.sweep * 180 / .pi); pivot = strings(bore.pivot)
+                    } else { layoutMode = .row; pitch = strings(bore.pitch) }
                 }
             }
             if let tilt = item.tilt {
-                angle = formatted(tilt.angle * 180 / .pi)
-                heading = formatted(tilt.heading * 180 / .pi)
-                offset = formatted(tilt.pivotOffset)
+                angle = formatted(tilt.angle * 180 / .pi); heading = formatted(tilt.heading * 180 / .pi); offset = formatted(tilt.pivotOffset)
             }
         }
         .task {
@@ -358,9 +346,8 @@ struct LocalFaceEditor: View {
 
     private var layoutControls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("Pattern", selection: $layoutMode) {
-                ForEach(LayoutMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).onChange(of: layoutMode) { _, _ in invalidate() }
+            CasePicker("Pattern", selection: $layoutMode, label: \.rawValue)
+                .pickerStyle(.segmented).onChange(of: layoutMode) { _, _ in invalidate() }
             if layoutMode != .move {
                 Stepper("Positions including first · \(copies)", value: $copies, in: 2...32)
                     .onChange(of: copies) { _, _ in invalidate() }

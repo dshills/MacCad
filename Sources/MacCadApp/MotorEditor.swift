@@ -34,32 +34,27 @@ extension SceneDocument {
     }
 
     func pauseMotor() {
-        motorTask?.cancel()
-        motorTask = nil
-        motorPlaying = false
+        motorTask?.cancel(); motorTask = nil; motorPlaying = false
+    }
+
+    private func resetMotorPlayback() {
+        pauseMotor(); handCrank = nil; playbackDrive = nil; playbackRate = 1; playbackLoops = false
     }
 
     func editPlayingDrive() {
         guard playbackDrive != nil else { return }
-        pauseMotor()
-        handCrank = nil
-        playbackDrive = nil
-        playbackRate = 1
-        playbackLoops = false
+        resetMotorPlayback()
     }
 
     func closeMotor() {
         clearSimulationOverlay()
         guard motorEditorID != nil else { return }
-        pauseMotor()
-        handCrank = nil
-        playbackDrive = nil
-        playbackRate = 1
-        playbackLoops = false
-        motorPose = [:]
-        motorFraction = 0
-        motorEditorID = nil
-        automatedMotor = false
+        resetMotorPlayback()
+        motorPose = [:]; motorFraction = 0; motorEditorID = nil; automatedMotor = false
+    }
+
+    fileprivate func scrubMotor(_ motion: MotorDrive.Resolved, to fraction: Double) {
+        pauseMotor(); positionMotor(motion, at: fraction)
     }
 
     func positionMotor(_ motion: MotorDrive.Resolved, at fraction: Double) {
@@ -100,19 +95,11 @@ extension SceneDocument {
 extension MotorDrive.Kind {
     var title: String {
         switch self {
-        case .motor: "Motor"
-        case .gear: "Gear mate"
-        case .worm: "Worm wheel"
-        case .belt: "Open belt"
-        case .crossedBelt: "Crossed belt"
-        case .rack: "Rack and pinion"
-        case .feed: "Linear feed"
-        case .orbit: "Orbit"
-        case .carrier: "Planet carrier"
-        case .lockedCarrier: "Carrier · Direct drive"
-        case .planet: "Planet gear"
-        case .rotateTrack: "Rotation track"
-        case .slideTrack: "Slide track"
+        case .motor: "Motor"; case .gear: "Gear mate"; case .worm: "Worm wheel"
+        case .belt: "Open belt"; case .crossedBelt: "Crossed belt"; case .rack: "Rack and pinion"
+        case .feed: "Linear feed"; case .orbit: "Orbit"; case .carrier: "Planet carrier"
+        case .lockedCarrier: "Carrier · Direct drive"; case .planet: "Planet gear"
+        case .rotateTrack: "Rotation track"; case .slideTrack: "Slide track"
         }
     }
 }
@@ -192,41 +179,28 @@ struct MotorEditor: View {
                         if document.motorPlaying { document.pauseMotor() } else { document.playMotor(motion) }
                     } label: {
                         Label(document.motorPlaying ? "Pause" : document.motorFraction == 1 ? "Replay" : "Play",
-                              systemImage: document.motorPlaying ? "pause.fill" : "play.fill")
-                            .frame(minWidth: 60)
-                    }
-                    .buttonStyle(.borderedProminent).controlSize(.regular)
+                              systemImage: document.motorPlaying ? "pause.fill" : "play.fill").frame(minWidth: 60)
+                    }.buttonStyle(.borderedProminent).controlSize(.regular)
                     Button("Rewind", systemImage: "backward.end.fill") {
-                        guard let motion else { return }
-                        document.pauseMotor()
-                        document.positionMotor(motion, at: 0)
+                        if let motion { document.scrubMotor(motion, to: 0) }
                     }.disabled(document.motorFraction == 0 && !document.motorPlaying)
                     Spacer()
                     Text(document.motorFraction, format: .percent.precision(.fractionLength(0))).monospacedDigit()
                 }
-                Slider(value: Binding(get: { document.motorFraction }, set: { fraction in
-                    guard let motion else { return }
-                    document.pauseMotor()
-                    document.positionMotor(motion, at: fraction)
-                }), in: 0...1).accessibilityLabel("Motor position")
-                Text("Drag to inspect a position. Close returns the parts to the start.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Slider(value: Binding(get: { document.motorFraction }, set: { if let motion { document.scrubMotor(motion, to: $0) } }), in: 0...1)
+                    .accessibilityLabel("Motor position")
+                note("Drag to inspect a position. Close returns the parts to the start.")
             }
             .disabled(motion == nil || scan != nil)
             .padding(10).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
             Picker("Motor controls", selection: $tab) {
-                Text("Stages").tag(Tab.stages)
-                Text("Simulate").tag(Tab.simulation)
+                Text("Stages").tag(Tab.stages); Text("Simulate").tag(Tab.simulation)
                 Text("Clearance").tag(Tab.clearance).disabled(document.part.active.count < 2)
                 Text("Space").tag(Tab.space)
-            }
-            .labelsHidden().pickerStyle(.segmented).frame(maxWidth: .infinity)
-            .disabled(scan != nil)
+            }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: .infinity).disabled(scan != nil)
             if tab == .simulation {
                 ScrollView {
-                    DisclosureGroup("Motor load and requirements") {
-                        SimulationSettings(drive: $draft).padding(.vertical, 6)
-                    }.padding(.bottom, 6)
+                    DisclosureGroup("Motor load and requirements") { SimulationSettings(drive: $draft).padding(.vertical, 6) }.padding(.bottom, 6)
                     if let motion {
                         SimulationPanel(document: document, drive: $draft, selection: $selected, motion: motion)
                     } else if case .failure(let error) = resolved {
@@ -235,32 +209,18 @@ struct MotorEditor: View {
                     }
                 }
             } else if tab == .space, let motion {
-                ScrollView {
-                    MotorSpacePanel(document: document, motion: motion, scan: $scan)
-                }
+                ScrollView { MotorSpacePanel(document: document, motion: motion, scan: $scan) }
             } else if tab == .clearance, let motion {
-                ScrollView {
-                    MotorGapPanel(document: document, motion: motion, scan: $scan)
-                }
-            } else {
-                stageControls(motion)
-            }
+                ScrollView { MotorGapPanel(document: document, motion: motion, scan: $scan) }
+            } else { stageControls(motion) }
             if draft == document.part.package.manifest.motorDrive {
-                Button("Export Animation…", systemImage: "film") {
-                    document.closeMotor()
-                    document.chooseMovie()
-                }
-                .disabled(scan != nil || motion == nil || document.isExporting)
-                .help("Close the preview and export the saved drive as a movie")
-            } else {
-                Text("Save Drive to keep these settings and enable movie export.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
+                Button("Export Animation…", systemImage: "film") { document.closeMotor(); document.chooseMovie() }
+                    .disabled(scan != nil || motion == nil || document.isExporting)
+                    .help("Close the preview and export the saved drive as a movie")
+            } else { note("Save Drive to keep these settings and enable movie export.") }
             HStack {
                 Button("Close", action: document.closeMotor).keyboardShortcut(.cancelAction)
-                if document.part.package.manifest.motorDrive != nil {
-                    Button("Remove") { save(nil) }.disabled(scan != nil)
-                }
+                if document.part.package.manifest.motorDrive != nil { Button("Remove") { save(nil) }.disabled(scan != nil) }
                 Spacer()
                 Button("Save Drive") { save(draft) }.buttonStyle(.borderedProminent)
                     .disabled(motion == nil || scan != nil || draft == document.part.package.manifest.motorDrive)
@@ -310,8 +270,7 @@ struct MotorEditor: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 9) {
                 if selected == 0 {
-                    Text("Choose the body that turns first and its axis. Use + to connect another moving part.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    note("Choose the body that turns first and its axis. Use + to connect another moving part.")
                 } else if let stage = motion?.steps.dropFirst(selected).first,
                           stage.stage.kind.isCarrier || stage.stage.kind == .planet {
                     HStack {
@@ -320,11 +279,9 @@ struct MotorEditor: View {
                         Spacer()
                         Text((stage.ratio * draft.rpm).formatted(.number.precision(.fractionLength(0...3))) + " rpm")
                             .fontWeight(.medium).monospacedDigit()
-                    }
-                    .padding(8).background(.tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                    }.padding(8).background(.tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
                 } else {
-                    Text("Link a driven wheel or choose a rotation or slide track to time motion independently.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    note("Link a driven wheel or choose a rotation or slide track to time motion independently.")
                 }
                 if draft.stages.indices.contains(selected) { stageEditor($draft.stages[selected]).id(selected) }
                 if case .failure(let error) = resolved { Text(error.localizedDescription).foregroundStyle(.red) }
@@ -339,8 +296,7 @@ struct MotorEditor: View {
                             } else if let track = step.stage.track {
                                 Text("\(track.keys.count) keys × \(track.cycles)")
                             } else {
-                                let speed = step.ratio * draft.rpm
-                                Text(speed.formatted(.number.precision(.fractionLength(0...3))) + (step.stage.kind.linear ? " mm/min" : " rpm"))
+                                Text((step.ratio * draft.rpm).formatted(.number.precision(.fractionLength(0...3))) + (step.stage.kind.linear ? " mm/min" : " rpm"))
                                     .monospacedDigit()
                             }
                         }.font(.caption)
@@ -348,8 +304,7 @@ struct MotorEditor: View {
                     Divider()
                     collisionOptions
                     Button(scan == nil ? "Check for Collisions" : "Stop Checking") {
-                        if scan != nil { scan?.cancel(); scan = nil; message = nil }
-                        else { check(motion) }
+                        if scan != nil { scan?.cancel(); scan = nil; message = nil } else { check(motion) }
                     }
                     if let sweep { sweepResult(sweep, motion) }
                 }
@@ -361,27 +316,21 @@ struct MotorEditor: View {
 
     private var collisionOptions: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Picker("Collision check", selection: $continuous) {
-                Text("Sampled").tag(false)
-                Text("Continuous").tag(true)
-            }.pickerStyle(.segmented).labelsHidden()
+            Picker("Collision check", selection: $continuous) { Text("Sampled").tag(false); Text("Continuous").tag(true) }
+                .pickerStyle(.segmented).labelsHidden()
             if continuous {
                 Picker("Watch", selection: $watchedBody) {
                     Text("All moving bodies").tag(CADID?.none)
-                    ForEach(draft.stages.flatMap(\.members), id: \.self) { id in
-                        Text(name(id)).tag(Optional(id))
-                    }
+                    ForEach(draft.stages.flatMap(\.members), id: \.self) { Text(name($0)).tag(Optional($0)) }
                 }
                 field("Running gap (mm)", $minimum)
                 Picker("Pair probes", selection: $budget) {
-                    ForEach([256, 1024, 4096, 16384], id: \.self) { count in Text(count.formatted()).tag(count) }
+                    ForEach([256, 1024, 4096, 16384], id: \.self) { Text($0.formatted()).tag($0) }
                 }
-                Text("Checks between poses, including hidden bodies. Moving contacts block travel. Rigid groups allow internal contact.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                note("Checks between poses, including hidden bodies. Moving contacts block travel. Rigid groups allow internal contact.")
             } else {
                 Stepper("\(samples) sample positions", value: $samples, in: 2...61)
-                Text("Stops at the first detected overlap. Contact between samples can be missed.")
-                    .foregroundStyle(.secondary).font(.caption)
+                note("Stops at the first detected overlap. Contact between samples can be missed.")
             }
         }
         .disabled(scan != nil)
@@ -408,13 +357,9 @@ struct MotorEditor: View {
             if let interval = result.interval {
                 let start = (interval.lowerBound * motion.duration).formatted(.number.precision(.significantDigits(1...8)))
                 let end = (interval.upperBound * motion.duration).formatted(.number.precision(.significantDigits(1...8)))
-                Text(result.witness == nil ? "Unchecked from \(start) s" : "First violation within \(start)–\(end) s")
-                    .monospacedDigit()
+                Text(result.witness == nil ? "Unchecked from \(start) s" : "First violation within \(start)–\(end) s").monospacedDigit()
                 if let hit = result.witness {
-                    Button("Show violation", systemImage: "scope") {
-                        document.pauseMotor()
-                        document.positionMotor(motion, at: hit.fraction)
-                    }
+                    Button("Show violation", systemImage: "scope") { document.scrubMotor(motion, to: hit.fraction) }
                 }
             } else {
                 Text(watchedBody == nil ? "Full drive cleared between poses." : "Selected body cleared the full drive.")
@@ -423,6 +368,10 @@ struct MotorEditor: View {
         }
         .font(.caption).fixedSize(horizontal: false, vertical: true)
         .padding(9).background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     private func save(_ drive: MotorDrive?) {
@@ -459,71 +408,50 @@ struct MotorEditor: View {
             }
             Picker("Link", selection: Binding(get: { current.kind }, set: { kind in
                 guard kind != current.kind else { return }
-                var stage = current
-                stage.kind = kind
-                stage.contact = nil
-                stage.slider = nil
-                stage.crossTravel = nil
-                stage.independentRPM = nil
-                stage.transmission = nil
-                stage.eccentric = nil
+                var stage = current; stage.kind = kind
+                stage.contact = nil; stage.slider = nil; stage.crossTravel = nil
+                stage.independentRPM = nil; stage.transmission = nil; stage.eccentric = nil
                 stage.driver = kind.keyed ? nil : (stage.driver ?? drivers.first)
                 stage.track = kind.keyed ? .init(keys: [
-                    .init(fraction: 0, value: 0), .init(fraction: 0.5, value: kind.linear ? 10 : 45),
-                    .init(fraction: 1, value: 0)
+                    .init(fraction: 0, value: 0), .init(fraction: 0.5, value: kind.linear ? 10 : 45), .init(fraction: 1, value: 0)
                 ]) : nil
                 stage.feedMM = kind == .feed ? 1 : nil
                 stage.spinTurns = kind == .orbit ? 1 : nil
                 stage.fixedRing = kind.isCarrier ? (current.fixedRing ?? rings.first) : nil
-                if kind == .planet {
-                    stage.driver = draft.stages.prefix(selected).last(where: { $0.kind.isCarrier })?.body ?? stage.driver
-                }
-                if kind.isCarrier || kind == .planet {
-                    stage.pivot = nil
-                    stage.reverse = nil
-                }
+                if kind == .planet { stage.driver = draft.stages.prefix(selected).last(where: { $0.kind.isCarrier })?.body ?? stage.driver }
+                if kind.isCarrier || kind == .planet { stage.pivot = nil; stage.reverse = nil }
                 if !kind.canDrive { stage.diameterMM = nil }
                 if kind.linear { stage.pivot = nil }
                 link.wrappedValue = stage
             })) {
-                ForEach(MotorDrive.Kind.allCases.filter { $0 != .motor }, id: \.self) { kind in Text(kind.title).tag(kind) }
+                ForEach(MotorDrive.Kind.allCases.filter { $0 != .motor }, id: \.self) { Text($0.title).tag($0) }
             }
         }
-        Picker(current.kind.linear ? "Travel" : "Axis", selection: link.axis) {
-            ForEach(MotorDrive.Axis.allCases, id: \.self) { axis in Text(axis.rawValue.uppercased()).tag(axis) }
-        }.pickerStyle(.segmented)
+        CasePicker(current.kind.linear ? "Travel" : "Axis", selection: link.axis) { $0.rawValue.uppercased() }.pickerStyle(.segmented)
         if current.kind.isCarrier {
             Picker(current.kind == .lockedCarrier ? "Clutched ring" : "Fixed ring", selection: link.fixedRing) {
                 Text("Choose a ring").tag(Optional<CADID>.none)
                 ForEach(rings, id: \.self) { id in Text(name(id)).tag(Optional(id)) }
             }
-            Text(current.kind == .lockedCarrier
+            note(current.kind == .lockedCarrier
                  ? "Release the ring brake and lock the sun, ring and carrier together. Direct drive turns them at input speed."
                  : "Drive the carrier from the sun. Keep the internal ring stationary and add each planet as a Planet gear.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } else if current.kind == .planet {
-            Text("The carrier sets the orbit. Tooth counts set the spin. Reverse the sun to reverse the drive.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            note("The carrier sets the orbit. Tooth counts set the spin. Reverse the sun to reverse the drive.")
         } else if current.contact == nil && current.eccentric == nil {
-            Toggle("Reverse direction", isOn: Binding(get: { current.reverse == true }, set: { link.reverse.wrappedValue = $0 }))
+            Toggle("Reverse direction", isOn: .optional(link.reverse, default: false))
         }
         if current.kind == .rotateTrack, let crank = draft.stages.first {
             Toggle("Roller and slot contact", isOn: Binding(get: { current.contact != nil }, set: { enabled in
                 var stage = current
-                stage.independentRPM = nil
-                stage.transmission = nil
+                stage.independentRPM = nil; stage.transmission = nil; stage.reverse = nil
                 stage.contact = enabled ? .init(roller: crank.body, wheel: current.body, slots: 6) : nil
-                stage.reverse = nil
                 stage.track = enabled ? nil : .init(keys: [.init(fraction: 0, value: 0), .init(fraction: 1, value: 0)])
                 link.wrappedValue = stage
             }))
             if let contact = Binding(link.contact) {
-                Picker("Crank roller", selection: contact.roller) {
-                    ForEach(crank.members, id: \.self) { id in Text(name(id)).tag(id) }
-                }
-                Picker("Slotted wheel", selection: contact.wheel) {
-                    ForEach(current.members, id: \.self) { id in Text(name(id)).tag(id) }
-                }
+                Picker("Crank roller", selection: contact.roller) { ForEach(crank.members, id: \.self) { Text(name($0)).tag($0) } }
+                Picker("Slotted wheel", selection: contact.wheel) { ForEach(current.members, id: \.self) { Text(name($0)).tag($0) } }
                 Stepper("Slots · \(contact.wrappedValue.slots)", value: contact.slots, in: 3...32)
                 Text("Use one revolution. Start the roller farthest from the wheel. Slot width and throw follow the model.").font(.caption)
             }
@@ -532,36 +460,25 @@ struct MotorEditor: View {
             let cams = draft.stages.prefix(selected).filter { $0.kind == .rotateTrack && $0.contact == nil }.flatMap(\.members)
             StageResponseEditor(stage: link, cams: cams, name: name)
         }
-        if let track = Binding(link.track) {
-            MotionTrackEditor(track: track, linear: current.kind.linear)
-        }
+        if let track = Binding(link.track) { MotionTrackEditor(track: track, linear: current.kind.linear) }
         if current.kind == .worm {
-            Text("Use a native worm or lead screw as the input stage and an external wheel on an offset perpendicular shaft. The start and tooth counts set the ratio. Check contact separately.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            note("Use a native worm or lead screw as the input stage and an external wheel on an offset perpendicular shaft. The start and tooth counts set the ratio. Check contact separately.")
         }
-        if current.kind == .feed {
-            field("mm / turn", Binding(get: { current.feedMM ?? 1 }, set: { link.feedMM.wrappedValue = $0 }))
-        }
+        if current.kind == .feed { field("mm / turn", .optional(link.feedMM, default: 1)) }
         if current.kind == .orbit {
-            field("Spin turns", Binding(get: { current.spinTurns ?? 1 }, set: { link.spinTurns.wrappedValue = $0 }))
-            Text("The carrier moves this center. Spin is measured against the fixed model per carrier turn. Use 0 to keep orientation or 1 to turn with the carrier.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            field("Spin turns", .optional(link.spinTurns, default: 1))
+            note("The carrier moves this center. Spin is measured against the fixed model per carrier turn. Use 0 to keep orientation or 1 to turn with the carrier.")
         }
         if current.kind.canDrive {
-            Toggle("Manual pulley diameter", isOn: Binding(get: { current.diameterMM != nil },
-                set: { link.diameterMM.wrappedValue = $0 ? 40 : nil }))
-            if let diameter = current.diameterMM {
-                field("Pitch Ø mm", Binding(get: { diameter }, set: { link.diameterMM.wrappedValue = $0 }))
-            }
+            Toggle("Manual pulley diameter", isOn: .toggle(link.diameterMM, default: 40))
+            if current.diameterMM != nil { field("Pitch Ø mm", .optional(link.diameterMM, default: 40)) }
             Text("Native gears use their pitch diameters. Set the pitch for other wheels.").font(.caption).foregroundStyle(.secondary)
         }
         if !current.kind.linear && !current.kind.isCarrier && current.kind != .planet {
-            Toggle("Custom center (mm)", isOn: Binding(get: { current.pivot != nil }, set: { value in
-                link.pivot.wrappedValue = value ? .zero : nil
-            }))
+            Toggle("Custom center (mm)", isOn: .toggle(link.pivot, default: .zero))
             if let pivot = current.pivot {
                 ForEach(0..<3, id: \.self) { k in
-                    field(["X","Y","Z"][k], Binding(get: { pivot[k] }, set: { v in link.wrappedValue.pivot?[k] = v }))
+                    field(["X","Y","Z"][k], Binding(get: { pivot[k] }, set: { link.wrappedValue.pivot?[k] = $0 }))
                 }
             }
         }
@@ -691,12 +608,8 @@ struct MotorGapPanel: View {
                     HStack {
                         limit("Min mm", text: $minimum, hint: "0")
                         limit("Max mm", text: $maximum, hint: "None")
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Budget").font(.caption).foregroundStyle(.secondary)
-                            TextField("Budget", text: $budget)
-                                .textFieldStyle(.roundedBorder).monospacedDigit()
-                                .onSubmit { if scan == nil { run(0...1) } }
-                        }.frame(width: 54).help("Maximum of 2–61 measurements. Saved drive checks share a total of 64.")
+                        limit("Budget", text: $budget, hint: "Budget").monospacedDigit().frame(width: 54)
+                            .help("Maximum of 2–61 measurements. Saved drive checks share a total of 64.")
                     }
                 }.disabled(scan != nil)
                 HStack {
@@ -759,14 +672,8 @@ struct MotorGapPanel: View {
     }
 
     private func export(_ reading: MotorPairReading) {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.pdf]
-        panel.title = "Export Drive Clearance"
-        panel.nameFieldStringValue = "Drive Clearance.pdf"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        document.pauseMotor()
-        error = nil
-        exporting = true
+        guard let url = MacCadSavePanel.choose(name: "Drive Clearance.pdf", types: [.pdf], title: "Export Drive Clearance") else { return }
+        document.pauseMotor(); error = nil; exporting = true
         scan = Task { @MainActor in
             defer { if !Task.isCancelled { scan = nil; exporting = false } }
             do { try await reading.exportPDF(in: document, title: name.trimmingCharacters(in: .whitespacesAndNewlines), to: url) }
@@ -776,10 +683,7 @@ struct MotorGapPanel: View {
 
     private func invalidate() { reading = nil; error = nil }
 
-    private func show(_ position: Double) {
-        document.pauseMotor()
-        document.positionMotor(motion, at: position)
-    }
+    private func show(_ position: Double) { document.scrubMotor(motion, to: position) }
 
     private func run(_ domain: ClosedRange<Double>) {
         invalidate()
@@ -843,19 +747,15 @@ struct MotorGapResult: View {
             Text("\(reading.samples.count) measurements · \(percent(range.lowerBound))–\(percent(range.upperBound))")
                 .font(.caption).foregroundStyle(.secondary)
             if let symmetry = reading.symmetry {
-                Label("Constant gap · \(symmetry.axis.rawValue.uppercased()) axis", systemImage: "rotate.3d")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    .help("The solid stays unchanged as it revolves around the drive axis. Both gap limits hold between positions.")
+                geometryBadge("Constant gap · \(symmetry.axis.rawValue.uppercased()) axis", icon: "rotate.3d",
+                              help: "The solid stays unchanged as it revolves around the drive axis. Both gap limits hold between positions.")
             } else if let orbit = reading.eccentricity {
-                Label("Offset from \(orbit.axis.rawValue.uppercased()) axis · \(StudySheet.number(orbit.radius)) mm",
-                      systemImage: "circle.dotted")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    .help("The center follows a circle of diameter \(StudySheet.number(2 * orbit.radius)) mm about the rotation axis.")
+                geometryBadge("Offset from \(orbit.axis.rawValue.uppercased()) axis · \(StudySheet.number(orbit.radius)) mm", icon: "circle.dotted",
+                              help: "The center follows a circle of diameter \(StudySheet.number(2 * orbit.radius)) mm about the rotation axis.")
             } else if let fixed = reading.fixedSeparation {
-                Label("Fixed \(fixed.axis.rawValue.uppercased()) separation · \(StudySheet.number(fixed.distance)) mm",
-                      systemImage: "arrow.up.and.down.and.arrow.left.and.right")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    .help("Neither part moves along this axis. The gap cannot fall below this separation.")
+                geometryBadge("Fixed \(fixed.axis.rawValue.uppercased()) separation · \(StudySheet.number(fixed.distance)) mm",
+                              icon: "arrow.up.and.down.and.arrow.left.and.right",
+                              help: "Neither part moves along this axis. The gap cannot fall below this separation.")
             }
             plot
             if range != 0...1 {
@@ -877,9 +777,11 @@ struct MotorGapResult: View {
         .padding(10).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
     }
 
-    private func percent(_ fraction: Double) -> String {
-        fraction.formatted(.percent.precision(.fractionLength(0...4)))
+    private func geometryBadge(_ text: String, icon: String, help: String) -> some View {
+        Label(text, systemImage: icon).font(.caption.monospacedDigit()).foregroundStyle(.secondary).help(help)
     }
+
+    private func percent(_ fraction: Double) -> String { fraction.formatted(.percent.precision(.fractionLength(0...4))) }
 
     private func poseButton(_ label: String, _ sample: DriveClearanceScan.Sample) -> some View {
         Button { show(sample.fraction) } label: {
@@ -1087,10 +989,7 @@ struct DriveTransport: View {
             }
             Divider()
             HStack(spacing: 14) {
-                Button("Rewind", systemImage: "backward.end.fill") {
-                    document.pauseMotor()
-                    document.positionMotor(motion, at: 0)
-                }.labelStyle(.iconOnly)
+                Button("Rewind", systemImage: "backward.end.fill") { document.scrubMotor(motion, to: 0) }.labelStyle(.iconOnly)
                 Button {
                     if document.motorPlaying { document.pauseMotor() } else { document.playMotor(motion) }
                 } label: {
@@ -1100,10 +999,8 @@ struct DriveTransport: View {
                         .background(.tint, in: Circle())
                 }
                 Text("\(number(motion.duration * document.motorFraction)) s").frame(minWidth: 46)
-                Slider(value: Binding(get: { document.motorFraction }, set: {
-                    document.pauseMotor()
-                    document.positionMotor(motion, at: $0)
-                }), in: 0...1).accessibilityLabel("Motor position")
+                Slider(value: Binding(get: { document.motorFraction }, set: { document.scrubMotor(motion, to: $0) }), in: 0...1)
+                    .accessibilityLabel("Motor position")
                 Text("\(number(motion.duration)) s")
                 Menu {
                     ForEach([0.25, 0.5, 1, 1.5, 2], id: \.self) { rate in
@@ -1119,10 +1016,7 @@ struct DriveTransport: View {
             }
         }
         .monospacedDigit().buttonStyle(.plain).padding(.horizontal, 20).padding(.vertical, 12)
-        .frame(maxWidth: 1090)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-        .overlay { RoundedRectangle(cornerRadius: 18).stroke(.primary.opacity(0.18)) }
-        .padding(18)
+        .frame(maxWidth: 1090).cardBox(radius: 18, fill: .regularMaterial, stroke: .primary.opacity(0.18)).padding(18)
     }
 
     private func number(_ value: Double) -> String {

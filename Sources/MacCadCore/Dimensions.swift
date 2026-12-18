@@ -33,10 +33,7 @@ public struct ModelInputError: LocalizedError, Equatable, Sendable {
         case rotation(Int), translation(Int), pivot(Int), sketchDimension(SketchDimensionField)
     }
 
-    public let message: String
-    public let fields: [Field]
-    public let subshapeKey: String?
-    public let missingTangentEdges: [String]
+    public let message: String; public let fields: [Field]; public let subshapeKey: String?; public let missingTangentEdges: [String]
     public var errorDescription: String? { message }
 
     public init(_ message: String, fields: Field...) { self.init(message, fields: fields) }
@@ -165,26 +162,19 @@ public enum Dimensions {
 
 private struct DimensionExpression {
     struct Powers: Equatable {
-        var length: Int
-        var angle: Int
+        var length, angle: Int
         static let scalar = Powers(length: 0, angle: 0), length = Powers(length: 1, angle: 0), angle = Powers(length: 0, angle: 1)
     }
 
     enum Unit {
         case length(LengthUnit), degrees, radians
-
         init?(_ symbol: Substring) {
             switch symbol {
-            case "deg", "°": self = .degrees
-            case "rad": self = .radians
-            default:
-                guard let length = LengthUnit(rawValue: String(symbol)) else { return nil }
-                self = .length(length)
+            case "deg", "°": self = .degrees; case "rad": self = .radians
+            default: guard let length = LengthUnit(rawValue: String(symbol)) else { return nil }; self = .length(length)
             }
         }
-
         var powers: Powers { if case .length = self { .length } else { .angle } }
-
         func convert(_ value: Double) throws -> Double {
             switch self {
             case .length(let unit): try DimensionExpression.finite(value * unit.multiplier)
@@ -195,19 +185,14 @@ private struct DimensionExpression {
     }
 
     struct Quantity {
-        var value: Double
-        var powers = Powers.scalar
+        var value: Double; var powers = Powers.scalar
         // A ratio of two explicit lengths is scalar, but cannot inherit a length unit.
         var isBare = true
-
-        func applying(_ unit: Unit) throws -> Quantity {
-            Quantity(value: try unit.convert(value), powers: unit.powers, isBare: false)
-        }
+        func applying(_ unit: Unit) throws -> Quantity { Quantity(value: try unit.convert(value), powers: unit.powers, isBare: false) }
     }
 
     private enum Function: String {
         case sin, cos, tan, asin, acos, atan, sqrt, abs
-
         var takesAngle: Bool { self == .sin || self == .cos || self == .tan }
     }
 

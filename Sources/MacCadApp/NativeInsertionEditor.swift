@@ -196,10 +196,8 @@ struct ReusableBodiesPicker: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
                     ForEach(choices) { choice in
-                        Toggle(choice.name, isOn: Binding(get: { selected.contains(choice.id) }, set: { include in
-                            if include { selected.insert(choice.id) } else { selected.remove(choice.id) }
-                        }))
-                        .toggleStyle(.checkbox).lineLimit(1).help(choice.name)
+                        Toggle(choice.name, isOn: .contains(choice.id, in: $selected))
+                            .toggleStyle(.checkbox).lineLimit(1).help(choice.name)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.frame(height: min(CGFloat(choices.count) * 24, 144))

@@ -45,17 +45,15 @@ public struct LeadScrewParameters: Codable, Equatable, Sendable {
               lengthInPitches <= Double(maximumPitches) + 1e-9 else {
             throw ModelInputError("Enter a shaft length from 5 to \(maximumPitches) pitches for these starts.", fields: .threadLength)
         }
-        self.family = family
-        self.nominalDiameter = nominalDiameter
-        self.starts = starts
-        self.hand = hand
-        self.length = length
+        self.family = family; self.nominalDiameter = nominalDiameter
+        self.starts = starts; self.hand = hand; self.length = length
     }
 
+    private static let allowedKeys: Set<String> = ["family", "nominalDiameter", "pitch", "starts", "hand", "length"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["family", "nominalDiameter", "pitch", "starts", "hand", "length"])
-        try self.init(family: object.get("family"), nominalDiameter: object.get("nominalDiameter"), pitch: object.get("pitch"),
-                      starts: object.get("starts"), hand: object.get("hand"), length: object.get("length"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(family: o.get("family"), nominalDiameter: o.get("nominalDiameter"), pitch: o.get("pitch"),
+                      starts: o.get("starts"), hand: o.get("hand"), length: o.get("length"))
     }
 }
 
@@ -73,9 +71,10 @@ public struct MatchingNutParameters: Codable, Equatable, Sendable {
                                                   "Enter a radial clearance from 0.0125 to 0.6 mm.", fields: .nutClearance)
     }
 
+    private static let allowedKeys: Set<String> = ["length", "radialClearance"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["length", "radialClearance"])
-        try self.init(length: object.get("length"), radialClearance: object.get("radialClearance"))
+        let o = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(length: o.get("length"), radialClearance: o.get("radialClearance"))
     }
 
     public func validate(for screw: LeadScrewParameters) throws {

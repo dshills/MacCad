@@ -7,27 +7,18 @@ import simd
 /// authoritative. No OCCT rebuild, file access or document edits are needed.
 struct DesignDiagnostics: Encodable, Sendable {
     struct Finding: Encodable, Sendable {
-        let kind: String
-        let message: String
-        let bodyIDs: [CADID]
-        var measuredMM: Double?
-        var nominalMM: Double?
-        var alternatives: [String] = []
+        let kind, message: String; let bodyIDs: [CADID]
+        var measuredMM, nominalMM: Double?; var alternatives: [String] = []
     }
 
     /// A suggestion describes an edit, never a fit specification. Restrict
     /// automatic journal editing to one unambiguous, directly dimensioned circle.
     struct JournalEdit: Encodable, Sendable {
-        let shaft, sketch, constraint: CADID
-        let name: String
-        let boreMM, diameterMM: Double
-        let revision: UInt64
+        let shaft, sketch, constraint: CADID; let name: String; let boreMM, diameterMM: Double; let revision: UInt64
 
         @MainActor var steps: [MacCadMCP.Object] {
-            let change: MacCadMCP.Object = ["type":"setDimension","constraint":constraint.description,
-                                           "field":"scalar","value":diameterMM/2]
-            let args: MacCadMCP.Object = ["sketch":sketch.description,"edits":[change]]
-            return [["command":"maccad_edit_sketch_geometry","arguments":args]]
+            let change: MacCadMCP.Object = ["type": "setDimension", "constraint": constraint.description, "field": "scalar", "value": diameterMM / 2]
+            return [["command": "maccad_edit_sketch_geometry", "arguments": ["sketch": sketch.description, "edits": [change]] as MacCadMCP.Object]]
         }
 
         @MainActor func preview(in document: SceneDocument, using client: MacCadMCP,
@@ -51,21 +42,14 @@ struct DesignDiagnostics: Encodable, Sendable {
         }
     }
 
-    struct Interface: Encodable, Sendable {
-        let shaft, component: CADID
-        let diameter, bore: Double
-    }
+    struct Interface: Encodable, Sendable { let shaft, component: CADID; let diameter, bore: Double }
 
-    var journals: [Interface] = []
-    var journalEdits: [JournalEdit] = []
-    var findings: [Finding] = []
+    var journals: [Interface] = [], journalEdits: [JournalEdit] = [], findings: [Finding] = [], drawingReview: [String] = []
     var stock: [Finding] { findings.filter { $0.kind == "extrusionThickness" } }
     var warnings: [Finding] { findings.filter { $0.kind != "extrusionThickness" } }
-    var drawingReview: [String] = []
     var referenceRevision: UInt64?
     var interfacesChecked = 0
-    let minimumWallMM: Double
-    let nominalToleranceMM: Double
+    let minimumWallMM, nominalToleranceMM: Double
     let scope = "Authored stock, shell and fitted walls. Recognized catalog interfaces on coaxial cylindrical journals. Drawing review compares the previous undo state or the proposed plan. Verify tolerances and load ratings separately."
 
     static func evaluate(_ part: PartEvaluation, previous: PartEvaluation?,
@@ -120,17 +104,14 @@ struct DesignDiagnostics: Encodable, Sendable {
         return result
     }
 
-    private static func mm(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(0...4))) + " mm"
-    }
+    private static func mm(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...4))) + " mm" }
 
     private typealias Vector = SIMD3<Double>
 
     /// Native meshes mark analytic cylinder faces. Their surface normals give
     /// radius and axis independently of camera tessellation or assembly pose.
     private struct Cylinder {
-        let center, axis: Vector
-        let radius, half: Double
+        let center, axis: Vector; let radius, half: Double
         var diameter: Double { abs(radius) * 2 }
 
         init?(_ samples: [DisplayMesh.Vertex], mesh: DisplayMesh) {
@@ -145,24 +126,16 @@ struct DesignDiagnostics: Encodable, Sendable {
             let origin = first.position - n * r
             var low = 0.0, high = 0.0
             for point in samples {
-                let offset = point.position - origin
-                let d = simd_dot(direction, offset)
-                guard simd_length(offset - direction * d - Vector(point.normal) * r) < max(0.0001, abs(r) * 1e-5)
-                else { return nil }
-                low = min(low, d)
-                high = max(high, d)
+                let offset = point.position - origin, d = simd_dot(direction, offset)
+                guard simd_length(offset - direction * d - Vector(point.normal) * r) < max(0.0001, abs(r) * 1e-5) else { return nil }
+                low = min(low, d); high = max(high, d)
             }
-            axis = direction
-            radius = r
-            center = mesh.worldPoint(origin + direction * ((high + low) / 2))
-            half = (high - low) / 2
+            axis = direction; radius = r; center = mesh.worldPoint(origin + direction * ((high + low) / 2)); half = (high - low) / 2
         }
 
         func spans(_ bore: Cylinder) -> Bool {
-            let delta = bore.center - center
-            let d = simd_dot(axis, delta)
-            return abs(simd_dot(axis, bore.axis)) > 0.999999 && abs(d) < half - 1e-5 &&
-                simd_length(delta - d * axis) < 0.001
+            let delta = bore.center - center, d = simd_dot(axis, delta)
+            return abs(simd_dot(axis, bore.axis)) > 0.999999 && abs(d) < half - 1e-5 && simd_length(delta - d * axis) < 0.001
         }
     }
 

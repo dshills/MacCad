@@ -10,6 +10,23 @@ import simd
 
 /// Shared by the live overlay and the exported cut. The center remains open.
 enum SectionMarker {
+    private static let haloColor = CGColor(red: 0.04, green: 0.10, blue: 0.16, alpha: 1)
+    private static let cyanColor = CGColor(red: 0.27, green: 0.96, blue: 1, alpha: 1)
+    private static let goldColor = CGColor(red: 1, green: 0.75, blue: 0.23, alpha: 1)
+
+    private static func withTransform(in context: CGContext, at point: CGPoint, scale: CGFloat, _ draw: () -> Void) {
+        context.saveGState(); defer { context.restoreGState() }
+        context.translateBy(x: point.x, y: point.y); context.scaleBy(x: scale, y: scale); context.setLineCap(.round)
+        draw()
+    }
+
+    private static func strokeMarked(_ path: CGPath, in context: CGContext, ink: CGColor, dashed: Bool = false) {
+        context.setLineDash(phase: 0, lengths: dashed ? [6, 5] : [])
+        for (color, width) in [(haloColor, 4.0), (ink, 1.8)] {
+            context.setStrokeColor(color); context.setLineWidth(width); context.addPath(path); context.strokePath()
+        }
+    }
+
     /// Project the derivative of each centroidal line, including perspective foreshortening.
     /// The symmetric arms show directions only, with no arbitrary choice of arrowhead.
     static func drawAxes(_ axes: SectionMoments.PrincipalAxes, in context: CGContext, at point: CGPoint,
@@ -24,58 +41,31 @@ enum SectionMarker {
         let short = projected(axes.minimum), long = projected(axes.maximum)
         let extent = max(hypot(short.x, short.y), hypot(long.x, long.y))
         guard extent.isFinite, extent > 0 else { return }
-        context.saveGState()
-        defer { context.restoreGState() }
-        context.translateBy(x: point.x, y: point.y)
-        context.scaleBy(x: scale, y: scale)
-        context.setLineCap(.round)
         let gap: CGFloat = hasReticle ? 17 : 3
-        func arms(_ direction: CGPoint, ink: CGColor, dashed: Bool) {
-            let length = hypot(direction.x, direction.y)
-            let reach = 55 * length / extent
-            guard reach > gap + 2 else { return }
-            let path = CGMutablePath()
-            for sign: CGFloat in [-1, 1] {
-                let x = sign * direction.x / length, y = sign * direction.y / length
-                path.move(to: CGPoint(x: gap * x, y: gap * y))
-                path.addLine(to: CGPoint(x: reach * x, y: reach * y))
+        withTransform(in: context, at: point, scale: scale) {
+            for (direction, ink, dashed) in [(short, cyanColor, false), (long, goldColor, true)] {
+                let length = hypot(direction.x, direction.y), reach = 55 * length / extent
+                guard reach > gap + 2 else { continue }
+                let path = CGMutablePath()
+                for sign: CGFloat in [-1, 1] {
+                    let x = sign * direction.x / length, y = sign * direction.y / length
+                    path.move(to: CGPoint(x: gap * x, y: gap * y)); path.addLine(to: CGPoint(x: reach * x, y: reach * y))
+                }
+                strokeMarked(path, in: context, ink: ink, dashed: dashed)
             }
-            context.setLineDash(phase: 0, lengths: dashed ? [6, 5] : [])
-            context.setStrokeColor(CGColor(red: 0.04, green: 0.10, blue: 0.16, alpha: 1))
-            context.setLineWidth(4)
-            context.addPath(path)
-            context.strokePath()
-            context.setStrokeColor(ink)
-            context.setLineWidth(1.8)
-            context.addPath(path)
-            context.strokePath()
         }
-        arms(short, ink: CGColor(red: 0.27, green: 0.96, blue: 1, alpha: 1), dashed: false)
-        arms(long, ink: CGColor(red: 1, green: 0.75, blue: 0.23, alpha: 1), dashed: true)
     }
 
     static func draw(in context: CGContext, at point: CGPoint, scale: CGFloat) {
-        context.saveGState()
-        defer { context.restoreGState() }
-        context.translateBy(x: point.x, y: point.y)
-        context.scaleBy(x: scale, y: scale)
-        context.setLineCap(.round)
-        let path = CGMutablePath()
-        path.addEllipse(in: CGRect(x: -7, y: -7, width: 14, height: 14))
-        for sign: CGFloat in [-1, 1] {
-            path.move(to: CGPoint(x: sign * 3, y: 0))
-            path.addLine(to: CGPoint(x: sign * 12, y: 0))
-            path.move(to: CGPoint(x: 0, y: sign * 3))
-            path.addLine(to: CGPoint(x: 0, y: sign * 12))
+        withTransform(in: context, at: point, scale: scale) {
+            let path = CGMutablePath()
+            path.addEllipse(in: CGRect(x: -7, y: -7, width: 14, height: 14))
+            for sign: CGFloat in [-1, 1] {
+                path.move(to: CGPoint(x: sign * 3, y: 0)); path.addLine(to: CGPoint(x: sign * 12, y: 0))
+                path.move(to: CGPoint(x: 0, y: sign * 3)); path.addLine(to: CGPoint(x: 0, y: sign * 12))
+            }
+            strokeMarked(path, in: context, ink: cyanColor)
         }
-        context.setLineWidth(4)
-        context.setStrokeColor(CGColor(red: 0.04, green: 0.10, blue: 0.16, alpha: 1))
-        context.addPath(path)
-        context.strokePath()
-        context.setLineWidth(1.8)
-        context.setStrokeColor(CGColor(red: 0.27, green: 0.96, blue: 1, alpha: 1))
-        context.addPath(path)
-        context.strokePath()
     }
 }
 
@@ -84,20 +74,14 @@ enum ViewportPNG {
         case viewport, hd, uhd
 
         var title: String {
-            switch self {
-            case .viewport: "Viewport Size"
-            case .hd: "1920 × 1080"
-            case .uhd: "3840 × 2160"
-            }
+            switch self { case .viewport: "Viewport Size"; case .hd: "1920 × 1080"; case .uhd: "3840 × 2160" }
         }
 
         fileprivate func dimensions(in viewport: CGSize) throws -> (width: Int, height: Int) {
             switch self {
             case .viewport:
                 let width = viewport.width.rounded(), height = viewport.height.rounded()
-                guard (1...4096).contains(width), (1...4096).contains(height), width * height <= 10_000_000 else {
-                    throw Failure.resolution
-                }
+                guard (1...4096).contains(width), (1...4096).contains(height), width * height <= 10_000_000 else { throw Failure.resolution }
                 return (Int(width), Int(height))
             case .hd: return (1920, 1080)
             case .uhd: return (3840, 2160)
@@ -118,36 +102,21 @@ enum ViewportPNG {
     }
 
     struct Body: Sendable {
-        let mesh: DisplayMesh
-        let color: SIMD3<Float>?
-        let preset: BodyAppearancePreset
-        let offset: SIMD3<Double>
-        let motion: MotorDrive.Motion?
-        let id: CADID?
+        let mesh: DisplayMesh, color: SIMD3<Float>?, preset: BodyAppearancePreset
+        let offset: SIMD3<Double>, motion: MotorDrive.Motion?, id: CADID?
 
-        init(mesh: DisplayMesh, color: SIMD3<Float>? = nil, preset: BodyAppearancePreset = .default, offset: SIMD3<Double> = .zero, motion: MotorDrive.Motion? = nil, id: CADID? = nil) {
-            self.id = id
-            self.motion = motion
-            self.mesh = mesh; self.color = color; self.preset = preset; self.offset = offset
+        init(mesh: DisplayMesh, color: SIMD3<Float>? = nil, preset: BodyAppearancePreset = .default,
+             offset: SIMD3<Double> = .zero, motion: MotorDrive.Motion? = nil, id: CADID? = nil) {
+            self.id = id; self.motion = motion; self.mesh = mesh; self.color = color; self.preset = preset; self.offset = offset
         }
     }
 
     struct Snapshot: Sendable {
-        let bodies: [Body]
-        let camera: Camera
-        let viewportSize: CGSize
-        let blueprintSplit: Double?
-        let section: ViewportSection?
-        let sectionGeometry: ViewportSectionGeometry?
-        let centroidMarker: SIMD3<Double>?
-        let principalMarker: ViewportSectionGeometry.PrincipalMarker?
-        let light: Bool
-        let increasedContrast: Bool
-        let showsTangentEdges: Bool
-        let backingScale: Int
-        let preservesViewportFraming: Bool
-        let studio: StudioSettings?
-        let flexibleScene: FlexibleScene?
+        let bodies: [Body], camera: Camera, viewportSize: CGSize, blueprintSplit: Double?
+        let section: ViewportSection?, sectionGeometry: ViewportSectionGeometry?
+        let centroidMarker: SIMD3<Double>?, principalMarker: ViewportSectionGeometry.PrincipalMarker?
+        let light: Bool, increasedContrast: Bool, showsTangentEdges: Bool, backingScale: Int
+        let preservesViewportFraming: Bool, studio: StudioSettings?, flexibleScene: FlexibleScene?
 
         init(bodies: [Body], camera: Camera, viewportSize: CGSize, blueprintSplit: Double? = nil,
              section: ViewportSection? = nil, sectionGeometry: ViewportSectionGeometry? = nil, centroidMarker: SIMD3<Double>? = nil,
@@ -155,13 +124,11 @@ enum ViewportPNG {
              light: Bool = false, increasedContrast: Bool = false, showsTangentEdges: Bool = false,
              backingScale: Int = 1, preservesViewportFraming: Bool = true, studio: StudioSettings? = nil,
              flexibleScene: FlexibleScene? = nil) {
-            self.flexibleScene = flexibleScene
-            self.bodies = bodies; self.camera = camera; self.viewportSize = viewportSize; self.blueprintSplit = blueprintSplit
-            self.section = section; self.sectionGeometry = sectionGeometry; self.centroidMarker = centroidMarker
-            self.principalMarker = principalMarker
+            self.flexibleScene = flexibleScene; self.bodies = bodies; self.camera = camera; self.viewportSize = viewportSize
+            self.blueprintSplit = blueprintSplit; self.section = section; self.sectionGeometry = sectionGeometry
+            self.centroidMarker = centroidMarker; self.principalMarker = principalMarker
             self.light = light; self.increasedContrast = increasedContrast; self.showsTangentEdges = showsTangentEdges
-            self.backingScale = backingScale; self.preservesViewportFraming = preservesViewportFraming
-            self.studio = studio
+            self.backingScale = backingScale; self.preservesViewportFraming = preservesViewportFraming; self.studio = studio
         }
     }
 
@@ -193,12 +160,9 @@ enum ViewportPNG {
 
         let renderer = try ViewportRenderer()
         try renderer.setMeshes(snapshot.bodies.map(\.mesh), colors: snapshot.bodies.map(\.color), light: snapshot.light)
-        var rotations: [Int: ViewportRenderer.BodyRotation] = [:]
-        for (index, body) in snapshot.bodies.enumerated() {
-            if let pose = body.motion, pose.angle != 0 {
-                rotations[index] = .init(pivot: pose.pivot, axis: pose.axis, angle: pose.angle)
-            }
-        }
+        let rotations: [Int: ViewportRenderer.BodyRotation] = Dictionary(uniqueKeysWithValues: snapshot.bodies.enumerated().compactMap { i, b in
+            b.motion.flatMap { $0.angle != 0 ? (i, .init(pivot: $0.pivot, axis: $0.axis, angle: $0.angle)) : nil }
+        })
         renderer.flexibleScene = snapshot.flexibleScene
         renderer.setBodyTransforms(offsets: snapshot.bodies.map(\.offset), rotations: rotations)
         if snapshot.section != nil { try renderer.setSection(snapshot.sectionGeometry) }

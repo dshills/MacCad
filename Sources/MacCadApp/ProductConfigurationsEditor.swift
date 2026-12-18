@@ -6,13 +6,8 @@ import simd
 
 struct ProductConfigurationsEditor: View {
     private struct OverrideDraft: Identifiable, Equatable {
-        let id: CADID
-        let name: String
-        let kind: ParameterKind?
-        let original: ParameterFormula
-        let locked: Bool
-        var text: String
-
+        let id: CADID; let name: String; let kind: ParameterKind?
+        let original: ParameterFormula; let locked: Bool; var text: String
         var canEdit: Bool { kind != nil && !locked }
 
         func formula(unit: LengthUnit) throws -> ParameterFormula {
@@ -23,19 +18,11 @@ struct ProductConfigurationsEditor: View {
     }
 
     private struct Draft: Equatable {
-        let id: CADID?
-        var name: String
-        var overrides: [OverrideDraft]
-
-        init(name: String) {
-            id = nil
-            self.name = name
-            overrides = []
-        }
+        let id: CADID?; var name: String; var overrides: [OverrideDraft]
+        init(name: String) { id = nil; self.name = name; overrides = [] }
 
         init(_ configuration: ModelConfiguration, manifest: PartManifest) {
-            id = configuration.id
-            name = configuration.name
+            id = configuration.id; name = configuration.name
             let current = Dictionary(uniqueKeysWithValues: (manifest.parameters ?? []).map { ($0.name, $0) })
             overrides = configuration.overrides.map { override in
                 let parameter = manifest.parameterName(for: override.parameterID).flatMap { current[$0] }
@@ -50,11 +37,10 @@ struct ProductConfigurationsEditor: View {
 
     private enum PendingAction {
         case recapture(ModelConfiguration), delete(ModelConfiguration)
-
         var title: String {
             switch self {
-            case .recapture(let configuration): "Replace “\(configuration.name)” with the current expressions?"
-            case .delete(let configuration): "Delete “\(configuration.name)”?"
+            case .recapture(let c): "Replace “\(c.name)” with the current expressions?"
+            case .delete(let c): "Delete “\(c.name)”?"
             }
         }
     }
@@ -62,12 +48,9 @@ struct ProductConfigurationsEditor: View {
     @ObservedObject var document: SceneDocument
     let chooseSTLArchive: (UUID) -> Void
     let chooseFabricationPackage: (SceneDocument.ConfigurationFabricationSelection) -> Void
-    @State private var editingRules = false
-    @State private var selected: Set<CADID> = []
-    @State private var draft: Draft?
-    @State private var originalDraft: Draft?
-    @State private var draftError: String?
-    @State private var pendingAction: PendingAction?
+    @State private var editingRules = false; @State private var selected: Set<CADID> = []
+    @State private var draft: Draft?; @State private var originalDraft: Draft?
+    @State private var draftError: String?; @State private var pendingAction: PendingAction?
     @FocusState private var nameFocused: Bool
 
     private var configurations: [ModelConfiguration] { document.productConfigurations }
@@ -120,13 +103,11 @@ struct ProductConfigurationsEditor: View {
             }
             closeDraft()
         }
-        .confirmationDialog(pendingAction?.title ?? "Product Configurations", isPresented: Binding(get: { pendingAction != nil },
-                            set: { if !$0 { pendingAction = nil } }), titleVisibility: .visible, presenting: pendingAction) { action in
+        .confirmationDialog(pendingAction?.title ?? "Product Configurations", isPresented: .isPresent($pendingAction),
+                            titleVisibility: .visible, presenting: pendingAction) { action in
             switch action {
-            case .recapture(let configuration):
-                Button("Recapture Current") { document.captureProductConfiguration(name: configuration.name, replacing: configuration.id) }
-            case .delete(let configuration):
-                Button("Delete", role: .destructive) { document.removeProductConfiguration(configuration.id) }
+            case .recapture(let c): Button("Recapture Current") { document.captureProductConfiguration(name: c.name, replacing: c.id) }
+            case .delete(let c): Button("Delete", role: .destructive) { document.removeProductConfiguration(c.id) }
             }
         }
     }
@@ -322,9 +303,7 @@ struct ProductConfigurationsEditor: View {
         self.draft = draft; originalDraft = draft; draftError = nil
     }
 
-    private func closeDraft() {
-        draft = nil; originalDraft = nil; draftError = nil
-    }
+    private func closeDraft() { draft = nil; originalDraft = nil; draftError = nil }
 
     private func submitDraft(_ item: Draft) {
         guard !isBusy else { return }
@@ -366,48 +345,29 @@ struct ProductConfigurationsEditor: View {
 }
 
 private struct CompatibilityEditor: View {
-    struct Row: Identifiable {
-        let id = UUID()
-        var left, right: CADID
-        var relation: ConfigurationRule.Relation
-    }
-
-    let manifest: PartManifest
-    let cancel: () -> Void
-    let apply: ([ConfigurationRule]) -> Void
+    struct Row: Identifiable { let id = UUID(); var left, right: CADID; var relation: ConfigurationRule.Relation }
+    let manifest: PartManifest; let cancel: () -> Void; let apply: ([ConfigurationRule]) -> Void
     @State private var rows: [Row]
 
     init(manifest: PartManifest, cancel: @escaping () -> Void, apply: @escaping ([ConfigurationRule]) -> Void) {
-        self.manifest = manifest
-        self.cancel = cancel
-        self.apply = apply
-        _rows = State(initialValue: manifest.configurationRules.map {
-            Row(left: $0.left, right: $0.right, relation: $0.relation)
-        })
+        self.manifest = manifest; self.cancel = cancel; self.apply = apply
+        _rows = State(initialValue: manifest.configurationRules.map { Row(left: $0.left, right: $0.right, relation: $0.relation) })
     }
 
-    private var ids: [CADID] {
-        (manifest.parameters ?? []).compactMap { manifest.parameterIdentity(named: $0.name) }
-    }
+    private var ids: [CADID] { (manifest.parameters ?? []).compactMap { manifest.parameterIdentity(named: $0.name) } }
 
     private var preview: Result<PartManifest, Error> {
         Result {
             var next = manifest
-            try next.setConfigurationRules(rows.map {
-                try ConfigurationRule(left: $0.left, relation: $0.relation, right: $0.right)
-            })
+            try next.setConfigurationRules(rows.map { try ConfigurationRule(left: $0.left, relation: $0.relation, right: $0.right) })
             return next
         }
     }
 
     private func parameter(_ title: String, _ value: Binding<CADID>) -> some View {
         Picker(title, selection: value) {
-            if manifest.parameterName(for: value.wrappedValue) == nil {
-                Text("Deleted parameter").tag(value.wrappedValue)
-            }
-            ForEach(ids, id: \.self) { id in
-                Text(manifest.parameterName(for: id) ?? "Missing").tag(id)
-            }
+            if manifest.parameterName(for: value.wrappedValue) == nil { Text("Deleted parameter").tag(value.wrappedValue) }
+            ForEach(ids, id: \.self) { id in Text(manifest.parameterName(for: id) ?? "Missing").tag(id) }
         }.labelsHidden().accessibilityLabel(title)
     }
 
@@ -424,13 +384,10 @@ private struct CompatibilityEditor: View {
                             HStack {
                                 parameter("Parameter", $row.left)
                                 Button("Remove rule", systemImage: "minus.circle") {
-                                    let id = row.id
-                                    rows.removeAll { $0.id == id }
+                                    let id = row.id; rows.removeAll { $0.id == id }
                                 }.labelStyle(.iconOnly).buttonStyle(.borderless)
                             }
-                            Picker("Relationship", selection: $row.relation) {
-                                ForEach(ConfigurationRule.Relation.allCases, id: \.self) { Text($0.label).tag($0) }
-                            }.labelsHidden()
+                            CasePicker("Relationship", selection: $row.relation, label: \.label).labelsHidden()
                             parameter("Other parameter", $row.right)
                         }.padding(8).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                     }
@@ -440,8 +397,7 @@ private struct CompatibilityEditor: View {
                     }.disabled(ids.count < 2 || rows.count >= PartManifest.maximumConfigurationRules)
                     Divider()
                     switch result {
-                    case .failure(let error):
-                        ErrorBanner(message: error.localizedDescription)
+                    case .failure(let error): ErrorBanner(message: error.localizedDescription)
                     case .success(let proposed):
                         Text("Option check").font(.headline)
                         ForEach(proposed.configurations) { variant in
@@ -460,8 +416,7 @@ private struct CompatibilityEditor: View {
                     if let proposed = try? result.get() { apply(proposed.configurationRules) }
                 }.disabled((try? result.get()) == nil || (try? result.get().configurationRules) == manifest.configurationRules)
             }
-        }
-        .controlSize(.small)
+        }.controlSize(.small)
     }
 
     private func diagnostic(_ variant: ModelConfiguration, in manifest: PartManifest) -> String? {

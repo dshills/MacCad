@@ -8,7 +8,10 @@ struct InspectionLine: Sendable {
     let a, b: Point
     init(_ a: Point, _ b: Point) { self.a = a; self.b = b }
 
+    private static let outlineCache = BoundedCache<UUID, [Self]>(capacity: 8)
+
     static func outline(_ mesh: DisplayMesh) -> [Self] {
+        if let cached = outlineCache.get(mesh.id) { return cached }
         var lines: [Self] = []
         for edge in mesh.edges where edge.role != .seam {
             let points = mesh.edgePoints[edge.points]
@@ -16,6 +19,7 @@ struct InspectionLine: Sendable {
                 lines.append(Self(mesh.worldPoint(a), mesh.worldPoint(b)))
             }
         }
+        outlineCache.set(mesh.id, value: lines)
         return lines
     }
 }
@@ -27,15 +31,9 @@ struct MeshReference: Sendable {
         let a, b: Int
         init(_ i: Int, _ j: Int) { a = min(i, j); b = max(i, j) }
     }
-    private struct Incidence {
-        var count = 0, balance = 0
-        var firstFacet = 0
-        var crease = false
-    }
-    let points: [Point], triangles: [SIMD3<Int>]
-    let lines, outlines, open, conflicts: [InspectionLine]
-    let minimum, maximum: Point
-    let nonmanifold, winding: Int
+    private struct Incidence { var count = 0, balance = 0, firstFacet = 0, crease = false }
+    let points: [Point], triangles: [SIMD3<Int>], lines, outlines, open, conflicts: [InspectionLine]
+    let minimum, maximum: Point, nonmanifold, winding: Int
 
     static func load(_ url: URL, scale: Double, offset: Point) async throws -> Self {
         let job = Task.detached(priority: .userInitiated) {
@@ -64,10 +62,7 @@ struct MeshReference: Sendable {
             guard (0..<3).allSatisfy({ abs(p[$0]) <= 1e7 }) else { throw MCPFailure("Check the scale and coordinates of this STL.") }
             if let id = ids[p] { return id }
             let id = vertices.count
-            ids[p] = id
-            vertices.append(p)
-            low = simd_min(low, p)
-            high = simd_max(high, p)
+            ids[p] = id; vertices.append(p); low = simd_min(low, p); high = simd_max(high, p)
             return id
         }
         func add(_ a: Point, _ b: Point, _ c: Point) throws {
@@ -77,16 +72,13 @@ struct MeshReference: Sendable {
             let cross = simd_cross(vertices[y] - vertices[x], vertices[z] - vertices[x])
             guard simd_length_squared(cross) > 0 else { throw invalid }
             let normal = simd_normalize(cross)
-            normals.append(normal)
-            facets.append(SIMD3(x, y, z))
+            normals.append(normal); facets.append(SIMD3(x, y, z))
             for (i, j) in [(x,y), (y,z), (z,x)] {
                 let key = Edge(i,j)
                 var incidence = counts[key] ?? Incidence(firstFacet: normals.count - 1)
                 if incidence.count == 0 { order.append(key) }
                 else if simd_dot(normals[incidence.firstFacet], normal) < 0.94 { incidence.crease = true }
-                incidence.count += 1
-                incidence.balance += i < j ? 1 : -1
-                counts[key] = incidence
+                incidence.count += 1; incidence.balance += i < j ? 1 : -1; counts[key] = incidence
             }
         }
         // The byte count disambiguates binary files whose comment starts with "solid".
@@ -185,39 +177,28 @@ struct MeshReference: Sendable {
 
 struct ReferencePlot: View {
     let lines: [InspectionLine]
-    var overlay: [InspectionLine] = []
-    var errors: [InspectionLine] = []
-    var selected: InspectionLine?
-    var angle = -1.12
-    var top = false
+    var overlay: [InspectionLine] = [], errors: [InspectionLine] = [], selected: InspectionLine?
+    var angle = -1.12, top = false
 
     var body: some View {
         Canvas { context, size in
             let co = cos(angle), si = sin(angle)
             func project(_ p: SIMD3<Double>) -> CGPoint {
-                top ? CGPoint(x: p.x, y: -p.y)
-                    : CGPoint(x: -si*p.x + co*p.y, y: 0.55*(co*p.x + si*p.y) - 0.835*p.z)
+                top ? CGPoint(x: p.x, y: -p.y) : CGPoint(x: -si*p.x + co*p.y, y: 0.55*(co*p.x + si*p.y) - 0.835*p.z)
             }
             var bounds = CGRect.null
-            for group in [lines, overlay] {
-                for line in group {
-                    for p in [line.a, line.b] { bounds = bounds.union(CGRect(origin: project(p), size: .zero)) }
-                }
-            }
+            for line in lines + overlay { for p in [line.a, line.b] { bounds = bounds.union(CGRect(origin: project(p), size: .zero)) } }
             guard !bounds.isNull else { return }
             let scale = 0.86 * min(size.width / max(0.001, bounds.width), size.height / max(0.001, bounds.height))
             func screen(_ p: SIMD3<Double>) -> CGPoint {
-                let q = project(p)
-                return CGPoint(x: size.width/2 + (q.x - bounds.midX)*scale, y: size.height/2 + (q.y - bounds.midY)*scale)
+                let q = project(p); return CGPoint(x: size.width/2 + (q.x - bounds.midX)*scale, y: size.height/2 + (q.y - bounds.midY)*scale)
             }
             func stroke(_ edges: [InspectionLine], _ color: Color, _ width: CGFloat) {
-                var path = Path()
-                for line in edges { path.move(to: screen(line.a)); path.addLine(to: screen(line.b)) }
-                context.stroke(path, with: .color(color), lineWidth: width)
+                context.stroke(Path { p in for l in edges { p.move(to: screen(l.a)); p.addLine(to: screen(l.b)) } },
+                               with: .color(color), lineWidth: width)
             }
             stroke(lines, .cyan.opacity(overlay.isEmpty ? 0.64 : 0.36), 0.85)
-            stroke(errors, .pink, 2)
-            stroke(overlay, .yellow, 1.6)
+            stroke(errors, .pink, 2); stroke(overlay, .yellow, 1.6)
             if let selected {
                 stroke([selected], .yellow, 3)
                 for p in [selected.a, selected.b] {
@@ -232,26 +213,22 @@ struct ReferencePlot: View {
     }
 }
 
-struct MeshInspection: Identifiable {
-    let id = UUID()
-    let url: URL
-}
+struct MeshInspection: Identifiable { let id = UUID(); let url: URL }
 
 struct MeshReferencePanel: View {
-    let request: MeshInspection
-    let document: SceneDocument
+    let request: MeshInspection, document: SceneDocument
     @Environment(\.dismiss) private var dismiss
     @State private var reverse = false
+    @State private var section = false
+    @State private var facets = false
     @State private var scale = "1"
     @State private var x = "0"
     @State private var y = "0"
     @State private var z = "0"
-    @State private var mesh: MeshReference?
     @State private var error = ""
+    @State private var mesh: MeshReference?
     @State private var job: Task<Void, Never>?
     @State private var edge = 0
-    @State private var section = false
-    @State private var facets = false
     @State private var cut = 0.0
     @State private var angle = -1.12
 
@@ -262,72 +239,61 @@ struct MeshReferencePanel: View {
         VStack(alignment: .leading, spacing: 12) {
             Label("STL Reference", systemImage: "cube.transparent").font(.title2.bold())
             Text(request.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
-            if reverse, let mesh {
-                ScanPanel(mesh:mesh,document:document) { reverse = false }
-            } else {
-                inspection
-            }
-        }.padding(20).frame(width:720).onDisappear { job?.cancel() }
+            if reverse, let mesh { ScanPanel(mesh: mesh, document: document) { reverse = false } }
+            else { inspection }
+        }.padding(20).frame(width: 720).onDisappear { job?.cancel() }
     }
 
     @ViewBuilder private var inspection: some View {
-            Text("STL has no units. Set millimeters per file unit and the translation in mm. This inspection leaves the model unchanged.")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Text("Scale")
-                TextField("mm per unit", text: $scale).frame(width: 80)
-                Button("mm") { scale = "1" }
-                Button("inch") { scale = mm(25.4) }
-                Spacer()
-                ForEach(["X", "Y", "Z"], id: \.self) { axis in
-                    Text(axis)
-                    TextField(axis, text: axis == "X" ? $x : axis == "Y" ? $y : $z).frame(width: 55)
-                }
-                Button("Inspect") { inspect() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-            }.disabled(job != nil).onChange(of: [scale, x, y, z]) { _,_ in mesh = nil; error = "" }
-            if let mesh {
-                let size = mesh.maximum - mesh.minimum
-                HStack {
-                    Text("\(mesh.triangles.count) facets  ·  \(mm(size.x)) × \(mm(size.y)) × \(mm(size.z)) mm").bold()
-                    Spacer()
-                    Text("\(mesh.open.count) open  ·  \(mesh.nonmanifold) shared by 3+  ·  \(mesh.winding) winding conflicts")
-                }.font(.callout).monospacedDigit()
-                let choice = mesh.open.indices.contains(edge) ? mesh.open[edge] : nil
-                ReferencePlot(lines: facets ? mesh.lines : mesh.outlines, overlay: section ? mesh.section(z: cut) : [],
-                              errors: mesh.open + mesh.conflicts, selected: section ? nil : choice, angle: angle, top: section)
-                    .frame(height: 330)
-                HStack {
-                    Toggle("Show facets", isOn: $facets)
-                    Toggle("Z section", isOn: $section).disabled(size.z == 0)
-                    if section && size.z > 0 {
-                        Slider(value: $cut, in: mesh.minimum.z...mesh.maximum.z)
-                        Text("\(mm(cut)) mm").monospacedDigit()
-                    } else {
-                        Text("Orbit")
-                        Slider(value: $angle, in: -Double.pi...Double.pi)
-                    }
-                }
-                if let choice, !section {
-                    Stepper("Open edge \(edge + 1) of \(mesh.open.count)   ·   \(mm(simd_distance(choice.a, choice.b))) mm",
-                            value: $edge, in: 0...(mesh.open.count - 1))
-                    Text("(\(location(choice.a))) → (\(location(choice.b))) mm").font(.caption.monospacedDigit())
-                }
-                Text("Pink marks edge issues. Gold marks the selected edge or section. Edge counts alone cannot prove printability.")
-                    .font(.caption).foregroundStyle(.secondary)
+        Text("STL has no units. Set millimeters per file unit and the translation in mm. This inspection leaves the model unchanged.")
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        HStack {
+            Text("Scale")
+            TextField("mm per unit", text: $scale).frame(width: 80)
+            Button("mm") { scale = "1" }; Button("inch") { scale = mm(25.4) }
+            Spacer()
+            ForEach(["X", "Y", "Z"], id: \.self) { axis in
+                Text(axis); TextField(axis, text: axis == "X" ? $x : axis == "Y" ? $y : $z).frame(width: 55)
             }
-            if !error.isEmpty { Text(error).foregroundStyle(.red) }
+            Button("Inspect", action: inspect).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+        }.disabled(job != nil).onChange(of: [scale, x, y, z]) { _, _ in mesh = nil; error = "" }
+        if let mesh {
+            let size = mesh.maximum - mesh.minimum
             HStack {
-                if job != nil { ProgressView().controlSize(.small) }
-                if mesh != nil { Button("Reverse Engineer…") { reverse = true } }
+                Text("\(mesh.triangles.count) facets  ·  \(mm(size.x)) × \(mm(size.y)) × \(mm(size.z)) mm").bold()
                 Spacer()
-                Button("Close") { job?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
+                Text("\(mesh.open.count) open  ·  \(mesh.nonmanifold) shared by 3+  ·  \(mesh.winding) winding conflicts")
+            }.font(.callout).monospacedDigit()
+            let choice = mesh.open.indices.contains(edge) ? mesh.open[edge] : nil
+            ReferencePlot(lines: facets ? mesh.lines : mesh.outlines, overlay: section ? mesh.section(z: cut) : [],
+                          errors: mesh.open + mesh.conflicts, selected: section ? nil : choice, angle: angle, top: section)
+                .frame(height: 330)
+            HStack {
+                Toggle("Show facets", isOn: $facets)
+                Toggle("Z section", isOn: $section).disabled(size.z == 0)
+                if section && size.z > 0 {
+                    Slider(value: $cut, in: mesh.minimum.z...mesh.maximum.z); Text("\(mm(cut)) mm").monospacedDigit()
+                } else { Text("Orbit"); Slider(value: $angle, in: -Double.pi...Double.pi) }
             }
-
+            if let choice, !section {
+                Stepper("Open edge \(edge + 1) of \(mesh.open.count)   ·   \(mm(simd_distance(choice.a, choice.b))) mm",
+                        value: $edge, in: 0...(mesh.open.count - 1))
+                Text("(\(location(choice.a))) → (\(location(choice.b))) mm").font(.caption.monospacedDigit())
+            }
+            Text("Pink marks edge issues. Gold marks the selected edge or section. Edge counts alone cannot prove printability.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        if !error.isEmpty { Text(error).foregroundStyle(.red) }
+        HStack {
+            if job != nil { ProgressView().controlSize(.small) }
+            if mesh != nil { Button("Reverse Engineer…") { reverse = true } }
+            Spacer()
+            Button("Close") { job?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
+        }
     }
 
     private func inspect() {
-        mesh = nil
-        error = ""
+        mesh = nil; error = ""
         job = Task {
             defer { job = nil }
             do {
@@ -335,11 +301,7 @@ struct MeshReferencePanel: View {
                 let shift = try SIMD3(Double(x, format: .number), Double(y, format: .number), Double(z, format: .number))
                 let result = try await MeshReference.load(request.url, scale: units, offset: shift)
                 try Task.checkCancellation()
-                edge = 0
-                section = false
-                cut = (result.minimum.z + result.maximum.z) / 2
-                mesh = result
-                error = ""
+                edge = 0; section = false; cut = (result.minimum.z + result.maximum.z) / 2; mesh = result; error = ""
             } catch { self.error = error.localizedDescription }
         }
     }

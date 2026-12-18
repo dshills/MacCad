@@ -7,43 +7,22 @@ import simd
 public enum RemovalPlanner {
     public enum Direction: String, CaseIterable, Codable, Sendable {
         case right = "+x", left = "-x", back = "+y", front = "-y", up = "+z", down = "-z"
-
-        var axis: Int {
-            switch self {
-            case .left, .right: 0
-            case .front, .back: 1
-            case .up, .down: 2
-            }
-        }
-
-        var sign: Double {
-            switch self {
-            case .right, .back, .up: 1
-            default: -1
-            }
-        }
+        var axis: Int { switch self { case .left, .right: 0; case .front, .back: 1; case .up, .down: 2 } }
+        var sign: Double { switch self { case .right, .back, .up: 1; default: -1 } }
     }
 
     public struct Pull: Sendable {
-        public let bodies: [CADID]
-        public let direction: Direction
-        public let translation: SIMD3<Double>
+        public let bodies: [CADID], direction: Direction, translation: SIMD3<Double>
         public var distance: Double { abs(translation[direction.axis]) }
-        public fileprivate(set) var blocked = Set<CADID>()
-        public fileprivate(set) var unknown = Set<CADID>()
+        public fileprivate(set) var blocked = Set<CADID>(), unknown = Set<CADID>()
     }
 
     public struct Plan: Sendable {
         public enum Status: String, Sendable { case clear, blocked, unresolved }
-        public let status: Status
-        public let steps: [Pull]
-        /// All paths before removing anything. Obstacles are relative to the
-        /// starting assembly, not the set remaining at a later step.
+        public let status: Status, steps: [Pull]
+        /// All paths before removing anything. Obstacles are relative to the starting assembly.
         public let paths: [[Pull]]
-        public let probes: Int
-        public let exhausted: Bool
-        public let searchLimited: Bool
-        public let candidatesTested: Int
+        public let probes: Int, exhausted, searchLimited: Bool, candidatesTested: Int
     }
 
     public static let probeLimit = 1024
@@ -198,15 +177,10 @@ public enum RemovalPlanner {
     }
 
     public struct Trace: Sendable {
-        public let status: Plan.Status
-        public let exitDistance: Double
-        /// Nil means that even the start has no clearance proof.
-        public let clearThrough: Double?
-        /// A hit somewhere along this prefix, possibly before its endpoint.
-        public let hitBy: Double?
-        public let lastProbe: Pull
-        public let probes: Int
-        public let exhausted: Bool
+        public let status: Plan.Status, exitDistance: Double
+        /// Nil means that even the start has no clearance proof; `hitBy` is a hit along this prefix.
+        public let clearThrough, hitBy: Double?
+        public let lastProbe: Pull, probes: Int, exhausted: Bool
     }
 
     public static func trace(in part: PartEvaluation, bodyID: CADID, direction: Direction,

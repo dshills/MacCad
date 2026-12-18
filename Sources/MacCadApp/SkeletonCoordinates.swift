@@ -3,14 +3,9 @@ import MacCadSketch
 import SwiftUI
 
 /// Keep formula bindings when reopening a sketch after a parameter rename.
-struct SkeletonCoordinate: Codable {
-    var station: Int
-    var axis: SpatialSketch.Link.Axis
-    var formula: String
-
-    var field: ModelInputError.Field {
-        .stationCoordinate(station, axis == .x ? 0 : axis == .y ? 1 : 2)
-    }
+struct SkeletonCoordinate: Codable, Equatable {
+    var station: Int; var axis: SpatialSketch.Link.Axis; var formula: String
+    var field: ModelInputError.Field { .stationCoordinate(station, axis == .x ? 0 : axis == .y ? 1 : 2) }
 
     static func read(_ expressions: [FeatureExpression]) -> [Self] {
         expressions.compactMap { expression in

@@ -1,6 +1,9 @@
 import AppKit
+import ImageIO
 import MacCadCore
 import MacCadSketch
+import SwiftUI
+import UniformTypeIdentifiers
 
 /// A matched camera makes size and placement directly comparable across trials.
 struct StudySheet {
@@ -27,6 +30,75 @@ struct StudySheet {
         return tick ? String(format: "%.5g", locale: Locale(identifier: "en_US_POSIX"), value) : number(value)
     }
 
+    @MainActor static func withNSGraphics<T>(_ context: CGContext, _ body: () throws -> T) rethrows -> T {
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        return try body()
+    }
+
+    nonisolated static func makeBitmapContext(width: Int, height: Int, space: CGColorSpace? = nil, bytesPerRow: Int = 0) throws -> CGContext {
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: bytesPerRow,
+                                      space: space ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            throw ViewportPNG.Failure.encode
+        }
+        return context
+    }
+
+    nonisolated static func encodePNGData(_ context: CGContext) throws -> Data {
+        let data = NSMutableData()
+        guard let image = context.makeImage(),
+              let dst = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
+            throw ViewportPNG.Failure.encode
+        }
+        CGImageDestinationAddImage(dst, image, nil)
+        guard CGImageDestinationFinalize(dst) else { throw ViewportPNG.Failure.encode }
+        return data as Data
+    }
+
+    @MainActor static func encodePNG(_ context: CGContext) throws -> Data {
+        try encodePNGData(context)
+    }
+
+    @MainActor static func bodyPhoto(_ bodies: [EvaluatedBody], records: [CADID: BodyRecord], camera: Camera,
+                                     fill: Double, error: String) async throws -> CGImage {
+        guard let pose = camera.framedForHD(bodies, offsets: [:], section: nil, fill: fill) else { throw MCPFailure(error) }
+        return try await ViewportPNG.image(ViewportPNG.comparisonFrame(ViewportPNG.comparisonBodies(bodies, records), camera: pose),
+                                           resolution: .viewport)
+    }
+
+    static func scopeLabel(from details: MacCadMCP.Object, fallback: String, inspectionLabel: String? = nil,
+                           separator: String = "    /    ") -> String {
+        var parts = [fallback]
+        if details["planId"] != nil { parts = ["PLAN PREVIEW"] }
+        if let index = details["index"] as? Int { parts = ["STUDY ROW \(index)"] }
+        if let corner = details["cornerIndex"] as? Int { parts.append("CORNER \(corner)") }
+        if let inspectionLabel { parts.append(inspectionLabel) }
+        return parts.joined(separator: separator)
+    }
+
+    nonisolated static func parseDecimal(_ text: String) -> Double? {
+        let raw = text.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: ".")
+        guard let value = Double(raw), value.isFinite else { return nil }
+        return value
+    }
+
+    @MainActor static func saveFile(name: String, types: [UTType], write: (URL) throws -> Void) -> String? {
+        guard let url = MacCadSavePanel.choose(name: name, types: types) else { return nil }
+        do { try write(url); return nil } catch { return error.localizedDescription }
+    }
+
+    nonisolated static func drawLabel(_ text: String, in rect: CGRect, size: CGFloat, color: NSColor,
+                                     weight: NSFont.Weight = .semibold, alignment: NSTextAlignment = .left) {
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        style.alignment = alignment
+        let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+        (text as NSString).draw(in: rect, withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
+    }
+
     @MainActor static func render(_ panels: [Panel], view: Camera, preset: StudioSettings.Preset, plot: Plot? = nil) async throws -> Data {
         guard (2...4).contains(panels.count),
               let camera = view.framedForHD(meshes: panels.flatMap(\.bodies).map({ ($0.mesh, $0.offset) }), fill: 0.89) else {
@@ -37,11 +109,7 @@ struct StudySheet {
         let photo = width * 9 / 16, height = photo + 100, gutter = 12
         let w = (width + gutter) * columns + gutter
         let h = (height + gutter) * (panels.count / columns) + gutter + (plot == nil ? 0 : 400 + gutter)
-        guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
-            throw ViewportPNG.Failure.encode
-        }
+        let context = try makeBitmapContext(width: w, height: h)
         context.setFillColor(CGColor(gray: 0.035, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: w, height: h))
         context.interpolationQuality = .high
@@ -55,32 +123,23 @@ struct StudySheet {
             caption(panel, in: context, at: CGRect(x: x, y: y, width: width, height: 100))
         }
         plot?.draw(in: context, width: CGFloat(w))
-        guard let image = context.makeImage(),
-              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
-            throw ViewportPNG.Failure.encode
-        }
-        return data
+        return try encodePNG(context)
     }
 
     @MainActor private static func caption(_ panel: Panel, in context: CGContext, at rect: CGRect) {
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        NSColor(srgbRed: 0.068, green: 0.094, blue: 0.13, alpha: 1).setFill()
-        rect.fill()
-        let accent = panel.flagged ? NSColor(srgbRed: 1, green: 0.71, blue: 0.33, alpha: 1)
-                                   : NSColor(srgbRed: 0.41, green: 0.84, blue: 0.86, alpha: 1)
-        func line(_ text: String, y: CGFloat, size: CGFloat, color: NSColor, right: Bool = false) {
-            let style = NSMutableParagraphStyle()
-            style.lineBreakMode = .byTruncatingTail
-            style.alignment = right ? .right : .left
-            let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold)
-            let box = CGRect(x: rect.minX + 24, y: rect.minY + y, width: rect.width - 48, height: size + 10)
-            (text as NSString).draw(in: box, withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
+        withNSGraphics(context) {
+            NSColor(srgbRed: 0.068, green: 0.094, blue: 0.13, alpha: 1).setFill()
+            rect.fill()
+            let accent = panel.flagged ? NSColor(srgbRed: 1, green: 0.71, blue: 0.33, alpha: 1)
+                                       : NSColor(srgbRed: 0.41, green: 0.84, blue: 0.86, alpha: 1)
+            func line(_ text: String, y: CGFloat, size: CGFloat, color: NSColor, right: Bool = false) {
+                drawLabel(text, in: CGRect(x: rect.minX + 24, y: rect.minY + y, width: rect.width - 48, height: size + 10),
+                          size: size, color: color, alignment: right ? .right : .left)
+            }
+            line(panel.label, y: 54, size: 17, color: accent)
+            line(panel.measurement, y: 54, size: 18, color: .init(white: 0.86, alpha: 1), right: true)
+            line(panel.dimensions, y: 10, size: 25, color: .white)
         }
-        line(panel.label, y: 54, size: 17, color: accent)
-        line(panel.measurement, y: 54, size: 18, color: .init(white: 0.86, alpha: 1), right: true)
-        line(panel.dimensions, y: 10, size: 25, color: .white)
     }
 }
 
@@ -152,9 +211,7 @@ extension StudySheet {
         }
 
         @MainActor func draw(in context: CGContext, width: CGFloat) {
-            NSGraphicsContext.saveGraphicsState()
-            defer { NSGraphicsContext.restoreGraphicsState() }
-            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            StudySheet.withNSGraphics(context) {
             let teal = NSColor(srgbRed: 0.41, green: 0.84, blue: 0.86, alpha: 1)
             let muted = NSColor(srgbRed: 0.62, green: 0.70, blue: 0.79, alpha: 1)
             func label(_ text: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ color: NSColor, align: CGFloat = 0) {
@@ -223,6 +280,7 @@ extension StudySheet {
                     label("Y   " + StudySheet.display(point.y, metric: yMetric), 394, y, 18, muted)
                 } else { label("Excluded by constraints", 155, y, 18, muted) }
             }
+            }
         }
     }
 }
@@ -261,5 +319,66 @@ extension StudySheet {
             .replacingOccurrences(of: "__NONCE__", with: UUID().uuidString)
             .replacingOccurrences(of: "__STUDY_DATA__", with: encoded)
         return Data(html.utf8)
+    }
+}
+
+extension GraphicsContext {
+    func strokeLine(_ a: CGPoint, _ b: CGPoint, color: Color, width: CGFloat = 1,
+                    dash: [CGFloat] = [], lineCap: CGLineCap = .butt) {
+        var path = Path(); path.move(to: a); path.addLine(to: b)
+        stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: lineCap, dash: dash))
+    }
+
+    func drawGrid(in size: CGSize, step: CGFloat, color: Color, width: CGFloat = 0.7) {
+        var grid = Path()
+        for x in stride(from: 0, to: size.width, by: step) { grid.move(to: .init(x: x, y: 0)); grid.addLine(to: .init(x: x, y: size.height)) }
+        for y in stride(from: 0, to: size.height, by: step) { grid.move(to: .init(x: 0, y: y)); grid.addLine(to: .init(x: size.width, y: y)) }
+        stroke(grid, with: .color(color), lineWidth: width)
+    }
+}
+
+extension Path {
+    static func circle(center: CGPoint, radius: CGFloat) -> Path {
+        Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
+    }
+
+    static func polyline(_ points: [CGPoint], closed: Bool = false) -> Path {
+        var path = Path(); path.addLines(points); if closed { path.closeSubpath() }; return path
+    }
+}
+
+extension View {
+    func errorAlert(_ title: String, message: Binding<String?>) -> some View {
+        alert(title, isPresented: .isPresent(message)) { Button("OK") { message.wrappedValue = nil } } message: { Text(message.wrappedValue ?? "") }
+    }
+}
+
+struct AxisSegmentPicker: View {
+    let title: String
+    @Binding var selection: Int
+    var body: some View {
+        Picker(title, selection: $selection) { Text("X").tag(0); Text("Y").tag(1); Text("Z").tag(2) }.pickerStyle(.segmented)
+    }
+}
+
+struct DecimalTextField: View {
+    let title: String
+    @Binding var value: Double
+    var decimals = 6
+    var width: CGFloat? = nil
+    var body: some View {
+        TextField(title, value: $value, format: .number.precision(.fractionLength(0...decimals)))
+            .multilineTextAlignment(.trailing).frame(width: width)
+    }
+}
+
+extension MacCadMCP {
+    static func withInspectionContext(_ base: Object = [:], extra: Object = [:]) -> Object {
+        var fields = base
+        let context: Object = ["revision": integer, "planId": string, "studyID": string, "index": integer,
+                               "cornerIndex": integer, "configurationID": string, "variation": variationSchema]
+        fields.merge(context) { old, _ in old }
+        fields.merge(extra) { _, new in new }
+        return fields
     }
 }

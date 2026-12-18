@@ -5,12 +5,9 @@ import MacCadSketch
 
 extension MacCadMCP {
     static var exportDrivePDFTool: Tool {
-        var fields = driveProperties
-        fields.merge(["revision": integer, "path": string, "overwrite": boolean, "title": string,
-                      "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
-                      "configurationID": string, "variation": variationSchema]) { old, _ in old }
-        return tool("export_drive_pdf", "Write one A4 PDF for a pair on the saved motor drive. Uses check_drive inputs and defaults to adaptive true. Includes the limiting measured pose, a magnified gap section when available, measured gaps and interval coverage. Sample-only results do not verify intervening travel. Accepts temporary variations and ready plans or study rows. Give an absolute local .pdf path. Set overwrite only to replace an existing file.",
-                    fields, requiring: ["revision", "bodyIDs", "path"])
+        tool("export_drive_pdf", "Write one A4 PDF for a pair on the saved motor drive. Uses check_drive inputs and defaults to adaptive true. Includes the limiting measured pose, a magnified gap section when available, measured gaps and interval coverage. Sample-only results do not verify intervening travel. Accepts temporary variations and ready plans or study rows. Give an absolute local .pdf path. Set overwrite only to replace an existing file.",
+             withInspectionContext(driveProperties, extra: ["path": string, "overwrite": boolean, "title": string]),
+             requiring: ["revision", "bodyIDs", "path"])
     }
 
     func exportDrivePDF(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
@@ -20,31 +17,19 @@ extension MacCadMCP {
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, title.utf8.count <= 180 else {
             throw MCPFailure("Choose a report title of 1–180 UTF-8 bytes.")
         }
-        let source = try await variedInspection(args, in: doc)
-        let camera = doc.camera
+        let source = try await variedInspection(args, in: doc), camera = doc.camera
         var values = args.values
         if values["adaptive"] == nil { values["adaptive"] = true }
         var receipt = source.details
-        try await withModelExportTicket(in: window) { ticket in
+        try await writeExport(to: url, overwrite: overwrite, in: window, beforeWrite: { try source.validate() }) {
             let report = try await Self.measureDrive(.init(values: values), source: source, geometry: doc.geometry)
-            var scope = ["MODEL"]
-            if source.details["planId"] != nil { scope = ["PLAN PREVIEW"] }
-            if let index = source.details["index"] as? Int { scope = ["STUDY ROW \(index)"] }
-            if let corner = source.details["cornerIndex"] as? Int { scope.append("CORNER \(corner)") }
-            if let label = source.inspectionLabel { scope.append(label) }
-            let pdf = try await report.pdf(in: source.part, geometry: doc.geometry, camera: camera,
-                                           title: title, scope: scope.joined(separator: "   /   "))
-            try source.validate()
-            try ticket.validate()
-            try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
-                try pdf.data.write(to: staged)
-            }
-            receipt["path"] = url.path
-            receipt["sectionIncluded"] = pdf.sectionIncluded
-            receipt["driveStatus"] = report.verdict
-            receipt["sampleCount"] = report.scan.samples.count
-            receipt["limitingSample"] = report.scan.worst.record
-            receipt["unresolvedCount"] = report.scan.unresolved.count
+            let scope = StudySheet.scopeLabel(from: source.details, fallback: "MODEL",
+                                              inspectionLabel: source.inspectionLabel, separator: "   /   ")
+            let pdf = try await report.pdf(in: source.part, geometry: doc.geometry, camera: camera, title: title, scope: scope)
+            receipt["path"] = url.path; receipt["sectionIncluded"] = pdf.sectionIncluded
+            receipt["driveStatus"] = report.verdict; receipt["sampleCount"] = report.scan.samples.count
+            receipt["limitingSample"] = report.scan.worst.record; receipt["unresolvedCount"] = report.scan.unresolved.count
+            return pdf.data
         }
         return receipt
     }
@@ -65,45 +50,32 @@ extension MacCadMCP {
              title: String, scope: String) async throws -> (data: Data, sectionIncluded: Bool) {
         let worst = scan.worst
         let bodies = try await pair.positioned(at: worst.fraction, using: geometry)
-        let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
+        let records = MacCadMCP.bodyRecords(in: part)
         let names = bodies.map { records[$0.id]?.name ?? $0.id.description }
-        guard let pose = camera.framedForHD(bodies, offsets: [:], section: nil, fill: 0.86) else {
-            throw MCPFailure("Unable to frame the measured pair.")
-        }
-        let frame = ViewportPNG.comparisonFrame(ViewportPNG.comparisonBodies(bodies, records), camera: pose)
-        let photo = try await ViewportPNG.image(frame, resolution: .viewport)
-        let section: ClearanceInspection?
-        if worst.gap.distance > 0 {
-            section = try? await ClearanceInspection.section(bodies, reading: worst.gap,
-                                                             width: 8 * worst.gap.distance, geometry: geometry)
-        } else { section = nil }
+        let photo = try await StudySheet.bodyPhoto(bodies, records: records, camera: camera, fill: 0.86,
+                                                   error: "Unable to frame the measured pair.")
+        let section = worst.gap.distance > 0
+            ? try? await ClearanceInspection.section(bodies, reading: worst.gap, width: 8 * worst.gap.distance, geometry: geometry) : nil
         try Task.checkCancellation()
-        let bytes = NSMutableData()
-        var page = CGRect(x: 0, y: 0, width: 595.28, height: 841.89)
-        guard let consumer = CGDataConsumer(data: bytes as CFMutableData),
-              let context = CGContext(consumer: consumer, mediaBox: &page, [kCGPDFContextTitle: title] as CFDictionary) else {
-            throw ViewportPNG.Failure.encode
+        let (data, _) = try DrawingPDFPainter.makePDF(size: CGSize(width: 595.28, height: 841.89), title: title,
+                                                      errorMessage: ViewportPNG.Failure.encode.localizedDescription) { context, page in
+            try DrawingPDFPainter.page(context) {
+                context.scaleBy(x: page.width / 1680, y: page.height / 2376)
+                try StudySheet.withNSGraphics(context) {
+                    let pageContent = Page(context: context)
+                    pageContent.header(self, title: title, revision: part.package.manifest.revision, scope: scope)
+                    context.saveGState()
+                    context.translateBy(x: 0, y: 1048)
+                    if let section {
+                        try section.draw(in: context, photo: photo, names: names, minimum: minimum, maximum: maximum,
+                                         subject: "INPUT \(StudySheet.number(worst.degrees))°", pull: nil)
+                    } else { pageContent.fallback(self, photo: photo, names: names) }
+                    context.restoreGState()
+                    pageContent.chart(self)
+                }
+            }
         }
-        context.beginPDFPage(nil)
-        context.scaleBy(x: page.width / 1680, y: page.height / 2376)
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        let pageContent = Page(context: context)
-        pageContent.header(self, title: title, revision: part.package.manifest.revision, scope: scope)
-        context.saveGState()
-        context.translateBy(x: 0, y: 1048)
-        if let section {
-            try section.draw(in: context, photo: photo, names: names, minimum: minimum, maximum: maximum,
-                             subject: "INPUT \(StudySheet.number(worst.degrees))°", pull: nil)
-        } else {
-            pageContent.fallback(self, photo: photo, names: names)
-        }
-        context.restoreGState()
-        pageContent.chart(self)
-        context.endPDFPage()
-        context.closePDF()
-        return (bytes as Data, section != nil)
+        return (data, section != nil)
     }
 
     @MainActor private struct Page {
@@ -116,18 +88,13 @@ extension MacCadMCP {
 
         func text(_ value: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ size: CGFloat,
                   _ color: NSColor, _ weight: NSFont.Weight = .medium, _ alignment: NSTextAlignment = .left) {
-            let style = NSMutableParagraphStyle()
-            style.lineBreakMode = .byTruncatingTail
-            style.alignment = alignment
-            let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
-            (value.replacingOccurrences(of: "\n", with: " ") as NSString).draw(
-                in: CGRect(x: x, y: y, width: width, height: size * 1.42),
-                withAttributes: [.paragraphStyle: style, .foregroundColor: color, .font: font])
+            StudySheet.drawLabel(value.replacingOccurrences(of: "\n", with: " "),
+                                 in: CGRect(x: x, y: y, width: width, height: size * 1.42),
+                                 size: size, color: color, weight: weight, alignment: alignment)
         }
 
         func fill(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: NSColor) {
-            context.setFillColor(color.cgColor)
-            context.fill(CGRect(x: x, y: y, width: w, height: h))
+            DrawingPDFPainter.fill(CGRect(x: x, y: y, width: w, height: h), in: context, color: color.cgColor)
         }
 
         func header(_ report: DriveClearanceReport, title: String, revision: UInt64, scope: String) {

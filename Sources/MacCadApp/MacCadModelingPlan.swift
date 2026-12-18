@@ -100,17 +100,10 @@ struct MacCadModelingPlan {
 
         var title: String {
             switch self {
-            case .listComponents: "List Components"
             case .createComponent: "New Component"
-            case .renameComponent: "Rename Component"
             case .placeComponent: "Move Component"
             case .alignComponent: "Align to Component"
-            case .leadScrew: "Lead Screw"
-            case .matchingNut: "Matching Nut"
-            case .listScrewDrives: "List Screw Drives"
             case .createScrewDrive: "Add Screw Drive"
-            case .editScrewDrive: "Edit Screw Drive"
-            case .removeScrewDrive: "Remove Screw Drive"
             case .suggestJoints: "Suggest Assembly Joints"
             case .getJointEdges: "List Joint Orientation Edges"
             case .listJoints: "List Assembly Joints"
@@ -120,88 +113,36 @@ struct MacCadModelingPlan {
             case .listMotions: "List Assembly Motions"
             case .setMotion: "Set Assembly Position"
             case .motor: "Save Motor Drive"
-            case .checkDesign: "Check Design"
-            case .checkClearances: "Check Clearances"
-            case .measureSection: "Measure Section"
-            case .measureGeometry: "Measure Geometry"
             case .compareFeature: "Compare Before and After"
-            case .traceDependencies: "Trace Dependencies"
             case .getTopology: "Find Solid References"
             case .hardwareCatalog: "Read Hardware Catalog"
             case .fastener: "Socket Head Fastener Blank"
-            case .spurGear: "Spur Gear"
-            case .gearRack: "Gear Rack"
-            case .helicalCoil: "Helical Coil"
             case .getDraftWalls: "Find Draft Walls"
-            case .sweep: "Sweep"
-            case .draftFaces: "Draft Faces"
             case .getThreadRims: "Find Thread Rims"
-            case .thread: "Thread"
             case .getPlanarFace: "Read Planar Face"
             case .getSketch: "Inspect Sketch"
             case .getSketchRegions: "Find Sketch Regions"
-            case .createSketch: "Create Sketch"
             case .createFaceSketch: "Sketch on Face"
-            case .createSketchGeometry: "Create Sketch Geometry"
             case .replaceVertexPlane: "Replace Sketch Plane Vertices"
-            case .editSketchGeometry: "Edit Sketch Geometry"
             case .importSketchDXF: "Import Sketch DXF"
-            case .extrude: "Extrude"
             case .captureTargets: "Capture Intersecting Targets"
-            case .sheetMetal: "Sheet Metal"
-            case .editSheetMetal: "Edit Sheet Metal"
             case .getSheetMetal: "Inspect Sheet Metal"
-            case .loft: "Loft"
-            case .editLoft: "Edit Loft"
-            case .shell: "Shell"
-            case .editShell: "Edit Shell"
-            case .boolean: "Boolean"
-            case .splitBody: "Split Body"
-            case .moveBodies: "Move Bodies"
             case .moveBody: "Move / Rotate"
-            case .scaleBody: "Scale Body"
-            case .linkedInstance: "Linked Instance"
-            case .makeIndependent: "Make Independent"
             case .fittedPart: "Build Fitted Part"
-            case .repeatFeature: "Repeat Feature"
-            case .alignBody: "Align Body"
             case .bodyMirror: "Mirror Body"
-            case .bodyPattern: "Body Pattern"
-            case .editBodyPattern: "Edit Body Pattern"
-            case .pathPattern: "Path Pattern"
             case .pointPattern: "Sketch Point Pattern"
-            case .revolve: "Revolve"
-            case .hole: "Hole"
-            case .fillet: "Fillet"
-            case .chamfer: "Chamfer"
-            case .pocket: "Pocket"
             case .setExtrusionDepth: "Edit Extrusion Depth"
-            case .editFeature: "Edit Feature"
-            case .insertLibraryPart: "Insert Library Part"
-            case .listConfigurations: "List Configurations"
-            case .compareConfigurations: "Compare Configurations"
             case .setConfigurationRules: "Set Compatibility Rules"
-            case .captureConfiguration: "Capture Configuration"
-            case .editConfiguration: "Edit Configuration"
-            case .removeConfiguration: "Remove Configuration"
-            case .previewConfiguration: "Preview Configuration"
-            case .listParameters: "List Parameters"
-            case .editParameter: "Edit Parameter"
-            case .setParameters: "Set Parameters"
             case .setBody: "Edit Body"
-            case .setSketchVisibility: "Set Sketch Visibility"
             case .mergeSnapshot: "Merge Design Branch"
-            case .setUnits: "Set Units"
+            default: rawValue.dropFirst(7).split(separator: "_").map(\.capitalized).joined(separator: " ")
             }
         }
     }
 
     struct Step {
-        let command: Command
-        let arguments: Object
-        let alias: String?
-        let beforeFeatureID: String?
-        let continueBodyHistory: Bool
+        let command: Command; let arguments: Object
+        let alias, beforeFeatureID: String?; let continueBodyHistory: Bool
     }
 
     static let maximumBytes = 256 * 1024
@@ -297,13 +238,15 @@ struct MacCadModelingPlan {
     private static func resolve(_ value: Any, results: [Object], aliases: [String: Int],
                                 depth: Int, remaining: inout Int) throws -> Any {
         guard depth <= 32 else { throw MCPFailure("Plan arguments exceed the nesting limit.") }
+        func descend(_ child: Any) throws -> Any {
+            try resolve(child, results: results, aliases: aliases, depth: depth + 1, remaining: &remaining)
+        }
         if let string = value as? String, string.hasPrefix("$") {
             let path = string.dropFirst().split(separator: ".", omittingEmptySubsequences: false).map(String.init)
             guard let name = path.first, let source = aliases[name], results.indices.contains(source) else {
                 throw MCPFailure("Unknown or forward plan reference \(string).")
             }
-            let keys = path.count == 1 ? ["id"] : Array(path.dropFirst())
-            return try reference(in: results[source], path: keys, remaining: &remaining)
+            return try reference(in: results[source], path: path.count == 1 ? ["id"] : Array(path.dropFirst()), remaining: &remaining)
         }
         if let object = value as? Object {
             if let literal = object["$literal"] {
@@ -317,10 +260,7 @@ struct MacCadModelingPlan {
                     throw MCPFailure("A joined plan string needs 1 to 32 text values.")
                 }
                 return try pieces.map { piece in
-                    guard let text = try resolve(piece, results: results, aliases: aliases,
-                                                 depth: depth + 1, remaining: &remaining) as? String else {
-                        throw MCPFailure("A joined plan string can only contain text.")
-                    }
+                    guard let text = try descend(piece) as? String else { throw MCPFailure("A joined plan string can only contain text.") }
                     return text
                 }.joined()
             }
@@ -330,14 +270,11 @@ struct MacCadModelingPlan {
                       results.indices.contains(index), let path = descriptor["path"] as? [Any], path.count <= 16 else {
                     throw MCPFailure("A result reference needs an earlier zero-based step and a path.")
                 }
-                let resolved = try path.map { try resolve($0, results: results, aliases: aliases, depth: depth + 1, remaining: &remaining) }
-                return try reference(in: results[index], path: resolved, remaining: &remaining)
+                return try reference(in: results[index], path: try path.map(descend), remaining: &remaining)
             }
-            return try object.mapValues { try resolve($0, results: results, aliases: aliases, depth: depth + 1, remaining: &remaining) }
+            return try object.mapValues(descend)
         }
-        if let array = value as? [Any] {
-            return try array.map { try resolve($0, results: results, aliases: aliases, depth: depth + 1, remaining: &remaining) }
-        }
+        if let array = value as? [Any] { return try array.map(descend) }
         return value
     }
 

@@ -12,12 +12,8 @@ struct DriveResponseChart: View {
     let study: DriveEngineering.Study
 
     @MainActor static func png(_ report: DriveEngineering.Report, study: DriveEngineering.Study) throws -> Data {
-        let chart = DriveResponseChart(report: report, study: study).frame(width: 720, height: 270)
-        let renderer = ImageRenderer(content: chart)
-        renderer.scale = 2
-        guard let cg = renderer.cgImage, let data = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])
-        else { throw MCPFailure("Could not render the shaft response.") }
-        return data
+        try DriveResponseChart(report: report, study: study)
+            .renderPNG(width: 720, height: 270, error: "Could not render the shaft response.")
     }
 
     var body: some View {
@@ -31,42 +27,32 @@ struct DriveResponseChart: View {
             func x(_ station: Double) -> Double { margin + (width - margin*2)*(station - minX)/span }
             func text(_ value: String, _ x: Double, _ y: Double, _ color: Color, _ anchor: UnitPoint = .center) {
                 context.draw(Text(value).font(.system(size: width < 530 ? 10 : 12, weight: .medium, design: .monospaced))
-                    .foregroundStyle(color), at: CGPoint(x:x, y:y), anchor: anchor)
-            }
-            func line(_ a: CGPoint, _ b: CGPoint, _ color: Color, _ weight: Double = 1) {
-                var path = Path(); path.move(to:a); path.addLine(to:b)
-                context.stroke(path, with:.color(color), lineWidth:weight)
+                    .foregroundStyle(color), at: CGPoint(x: x, y: y), anchor: anchor)
             }
             text("OUTPUT SHAFT   /   mm", 15, 17, secondary, .leading)
-            text("\(report.result.bearing)   ·   Ø\(driveNumber(report.result.shaftMM))", width-15, 17, .white, .trailing)
-            let rail = CGRect(x:margin,y:shaft-7,width:width-2*margin,height:14)
-            context.fill(Path(roundedRect:rail,cornerRadius:3),
-                         with:.linearGradient(Gradient(colors:[.gray,.white,.gray,.black]),
-                                              startPoint:.init(x:0,y:shaft-7),endPoint:.init(x:0,y:shaft+8)))
-            for (station,name,color) in [(study.inputs.gearMM,"Drive",copper), (study.inputs.couplingMM,"Load",mint),
-                                         (0.0,"A",ice), (study.inputs.spanMM,"B",ice)] {
-                let pos = x(station)
-                line(.init(x:pos,y:shaft-10), .init(x:pos,y:height-38), color.opacity(0.32))
-                let bearing = name == "A" || name == "B"
-                let box = CGRect(x:pos-7,y:shaft-13,width:14,height:26)
-                context.fill(Path(roundedRect:box,cornerRadius:3), with:.color(color.opacity(0.78)))
-                context.stroke(Path(roundedRect:box,cornerRadius:3), with:.color(color))
-                text(name, pos, bearing ? shaft+24 : shaft-24, color)
+            text("\(report.result.bearing)   ·   Ø\(driveNumber(report.result.shaftMM))", width - 15, 17, .white, .trailing)
+            let rail = CGRect(x: margin, y: shaft - 7, width: width - 2 * margin, height: 14)
+            context.fill(Path(roundedRect: rail, cornerRadius: 3),
+                         with: .linearGradient(Gradient(colors: [.gray, .white, .gray, .black]),
+                                               startPoint: .init(x: 0, y: shaft - 7), endPoint: .init(x: 0, y: shaft + 8)))
+            for (station, name, color) in [(study.inputs.gearMM, "Drive", copper), (study.inputs.couplingMM, "Load", mint),
+                                           (0.0, "A", ice), (study.inputs.spanMM, "B", ice)] {
+                let pos = x(station), box = CGRect(x: pos - 7, y: shaft - 13, width: 14, height: 26)
+                context.strokeLine(.init(x: pos, y: shaft - 10), .init(x: pos, y: height - 38), color: color.opacity(0.32))
+                context.fill(Path(roundedRect: box, cornerRadius: 3), with: .color(color.opacity(0.78)))
+                context.stroke(Path(roundedRect: box, cornerRadius: 3), with: .color(color))
+                text(name, pos, (name == "A" || name == "B") ? shaft + 24 : shaft - 24, color)
             }
             for i in 0...3 {
-                let y = base + Double(i)/3 * (height - 44 - base)
-                line(.init(x:margin,y:y),.init(x:width-margin,y:y),.white.opacity(i == 0 ? 0.4 : 0.12))
+                let y = base + Double(i) / 3 * (height - 44 - base)
+                context.strokeLine(.init(x: margin, y: y), .init(x: width - margin, y: y), color: .white.opacity(i == 0 ? 0.4 : 0.12))
             }
-            var path = Path()
             let scale = max(report.result.peakDeflectionMM, 1e-15)
-            for (i,s) in report.trace.enumerated() {
-                let p = CGPoint(x:x(s.xMM), y:base + (height - 48 - base) * s.deflectionMM / scale)
-                if i == 0 { path.move(to:p) } else { path.addLine(to:p) }
-            }
-            context.stroke(path, with:.color(ice), lineWidth:2.5)
-            path.addLine(to: .init(x:x(maxX),y:base)); path.addLine(to:.init(x:x(minX),y:base)); path.closeSubpath()
-            context.fill(path, with:.linearGradient(Gradient(colors:[ice.opacity(0.02), ice.opacity(0.35)]),
-                                                    startPoint:.init(x:0,y:base), endPoint:.init(x:0,y:height-40)))
+            var path = Path.polyline(report.trace.map { CGPoint(x: x($0.xMM), y: base + (height - 48 - base) * $0.deflectionMM / scale) })
+            context.stroke(path, with: .color(ice), lineWidth: 2.5)
+            path.addLine(to: .init(x: x(maxX), y: base)); path.addLine(to: .init(x: x(minX), y: base)); path.closeSubpath()
+            context.fill(path, with: .linearGradient(Gradient(colors: [ice.opacity(0.02), ice.opacity(0.35)]),
+                                                     startPoint: .init(x: 0, y: base), endPoint: .init(x: 0, y: height - 40)))
             text("DEFLECTION · SCALED", 15, height-18, ice, .leading)
             text("\(driveNumber(report.result.peakDeflectionMM * 1000)) µm at \(driveNumber(report.result.peakStationMM)) mm",
                  width-15, height-18, .white, .trailing)
@@ -145,7 +131,7 @@ struct DriveEngineeringView: View {
                     }.padding(16).frame(maxWidth:.infinity,alignment:.leading)
                 }
             }
-        }.background(style.window).tint(style.controlTint)
+        }.drawingWindowBackground(style)
         .onChange(of: study) { _,_ in clearResults() }
         .onChange(of: objective) { _,_ in clearResults() }
         .onChange(of: bores) { _,_ in clearResults() }
@@ -162,70 +148,63 @@ struct DriveEngineeringView: View {
 
     private func numeric(_ title: String, _ value: Binding<Double>) -> some View {
         HStack {
-            Text(title).font(.callout)
-            Spacer()
-            TextField(title, value:value, format:.number.precision(.fractionLength(0...6)).grouping(.never))
-                .multilineTextAlignment(.trailing).frame(width:85).labelsHidden().monospacedDigit()
+            Text(title).font(.callout); Spacer()
+            TextField(title, value: value, format: .number.precision(.fractionLength(0...6)).grouping(.never))
+                .multilineTextAlignment(.trailing).frame(width: 85).labelsHidden().monospacedDigit()
         }
     }
 
-    private func integer(_ title:String, _ value:Binding<Int>) -> some View {
+    private func integer(_ title: String, _ value: Binding<Int>) -> some View {
         HStack {
             Text(title).font(.callout); Spacer()
-            TextField(title, value:value, format:.number.grouping(.never))
-                .multilineTextAlignment(.trailing).frame(width:85).labelsHidden().monospacedDigit()
+            TextField(title, value: value, format: .number.grouping(.never))
+                .multilineTextAlignment(.trailing).frame(width: 85).labelsHidden().monospacedDigit()
         }
     }
 
     @ViewBuilder private func inputs(_ keys: [String]) -> some View {
-        ForEach(Engine.inputFields.filter { keys.contains($0.key) },id:\.key) { field in
-            numeric(field.title, $study.inputs[dynamicMember:field.path])
-        }
+        ForEach(Engine.inputFields.filter { keys.contains($0.key) }, id: \.key) { numeric($0.title, $study.inputs[dynamicMember: $0.path]) }
     }
     @ViewBuilder private var driveInputs: some View {
-        inputs(["inputNm","inputRPM"])
-        ForEach(study.stages.indices,id:\.self) { i in
+        inputs(["inputNm", "inputRPM"])
+        ForEach(study.stages.indices, id: \.self) { i in
             let snapshot = study.stages[i]
-            stageEditor(Binding(get: { study.stages.indices.contains(i) ? study.stages[i] : snapshot },
-                                set: { if study.stages.indices.contains(i) { study.stages[i] = $0 } }), at:i)
+            stageEditor(.map($study.stages, get: { $0.indices.contains(i) ? $0[i] : snapshot },
+                             set: { if $0.indices.contains(i) { $0[i] = $1 } }), at: i)
         }
         Menu("Add Stage") {
-            ForEach(Engine.Kind.allCases,id:\.self) { type in
-                Button(type.title) { study.stages.append(.sample(type)) }
-            }
+            ForEach(Engine.Kind.allCases, id: \.self) { type in Button(type.title) { study.stages.append(.sample(type)) } }
         }.disabled(study.stages.count >= 8)
         Text("Set efficiency and backlash for each mesh. The initial values are study assumptions. Spiral angles refer to the driven wheel.")
             .font(.callout).foregroundStyle(style.secondary)
         Divider()
-        Toggle("Open differential at output", isOn:$study.differential)
-        if study.differential { inputs(["leftSpeedFraction","differentialEfficiency"]) }
+        Toggle("Open differential at output", isOn: $study.differential)
+        if study.differential { inputs(["leftSpeedFraction", "differentialEfficiency"]) }
     }
-    private func stageEditor(_ stage:Binding<Engine.Stage>, at i:Int) -> some View {
+    private func stageEditor(_ stage: Binding<Engine.Stage>, at i: Int) -> some View {
         let type = stage.wrappedValue.kind
         return DisclosureGroup {
-            VStack(spacing:8) {
-                Picker("Type",selection:Binding(get:{ type },set:{ stage.wrappedValue = .sample($0) })) {
-                    ForEach(Engine.Kind.allCases,id:\.self) { Text($0.title) }
-                }
+            VStack(spacing: 8) {
+                CasePicker("Type", selection: .map(stage, get: \.kind, set: { $0 = .sample($1) }), label: \.title)
                 integer(type == .planetary ? "Sun teeth" : type == .worm ? "Starts" : "Pinion teeth", stage.driverTeeth)
                 integer(type == .planetary ? "Ring teeth" : "Wheel teeth", stage.drivenTeeth)
-                if type == .planetary { integer("Planets",stage.planets) }
-                numeric("Module · mm",stage.moduleMM)
-                numeric("Efficiency · 0–1",stage.efficiency)
-                numeric("Backlash · mm",stage.lashMM)
-                numeric("Pressure angle · °",stage.pressureDegrees)
-                if type != .planetary { numeric("Signed spiral · °",stage.spiralDegrees) }
-                if type == .bevel { numeric("Face taper · 0–0.6",stage.taper) }
-                Button("Remove Stage",role:.destructive) {
-                    if study.stages.indices.contains(i), study.stages.count > 1 { study.stages.remove(at:i) }
+                if type == .planetary { integer("Planets", stage.planets) }
+                numeric("Module · mm", stage.moduleMM)
+                numeric("Efficiency · 0–1", stage.efficiency)
+                numeric("Backlash · mm", stage.lashMM)
+                numeric("Pressure angle · °", stage.pressureDegrees)
+                if type != .planetary { numeric("Signed spiral · °", stage.spiralDegrees) }
+                if type == .bevel { numeric("Face taper · 0–0.6", stage.taper) }
+                Button("Remove Stage", role: .destructive) {
+                    if study.stages.indices.contains(i), study.stages.count > 1 { study.stages.remove(at: i) }
                 }.disabled(study.stages.count == 1)
-            }.padding(.vertical,6)
+            }.padding(.vertical, 6)
         } label: {
             HStack {
-                Text("\(i+1) · \(type.title)").bold(); Spacer()
+                Text("\(i + 1) · \(type.title)").bold(); Spacer()
                 Text("\(stage.wrappedValue.driverTeeth) → \(stage.wrappedValue.drivenTeeth)").monospacedDigit().foregroundStyle(style.secondary)
             }
-        }.padding(8).background(style.paper,in: RoundedRectangle(cornerRadius:9))
+        }.padding(8).background(style.paper, in: RoundedRectangle(cornerRadius: 9))
     }
     @ViewBuilder private var shaftInputs: some View {
         Picker("Bearing pair",selection:$study.bearing) {
@@ -233,9 +212,7 @@ struct DriveEngineeringView: View {
                 Text("\(b.code) · Ø\(driveNumber(b.bore)) mm").tag(b.code)
             }
         }
-        Picker("Shaft",selection:$study.material) {
-            ForEach(Engine.Alloy.allCases,id:\.self) { Text($0.rawValue.capitalized) }
-        }
+        CasePicker("Shaft", selection: $study.material) { $0.rawValue.capitalized }
         Text("A is at 0 mm. B is at the span. Use negative stations before A, or a station beyond B for an overhang.")
             .font(.callout).foregroundStyle(style.secondary)
         inputs(["spanMM","gearMM","couplingMM","insideMM","preloadN","thrustN","propRadialN","axialFactor"])
@@ -256,9 +233,7 @@ struct DriveEngineeringView: View {
     }
 
     @ViewBuilder private var searchInputs: some View {
-        Picker("Rank by",selection:$objective) {
-            ForEach(Engine.Objective.allCases,id:\.self) { Text($0.rawValue.capitalized) }
-        }
+        CasePicker("Rank by", selection: $objective) { $0.rawValue.capitalized }
         Toggle("Compare all catalog bearings", isOn:$searchStock)
         Toggle("Compare all three metals", isOn:$searchMetals)
         Text("Through bores · mm").font(.headline)

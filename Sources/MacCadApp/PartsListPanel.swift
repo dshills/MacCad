@@ -18,8 +18,7 @@ struct PartsListPanel: View {
     @State private var exportError: String?
 
     init(document: SceneDocument, focusDocument: @escaping () -> Void = {}) {
-        self.document = document
-        self.focusDocument = focusDocument
+        self.document = document; self.focusDocument = focusDocument
         _list = State(initialValue: PartsList.build(from: document.part))
     }
 
@@ -84,13 +83,10 @@ struct PartsListPanel: View {
                 if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
             }.padding(14)
         }
-        .background(style.window)
-        .tint(style.controlTint)
+        .drawingWindowBackground(style)
         .onReceive(document.$part) { part in
-            guard list.evaluationID != part.evaluationID || list.revision != part.package.manifest.revision
-                    || list.documentID != part.package.manifest.documentId else { return }
-            exporting?.cancel()
-            status = nil; exportError = nil
+            guard !matches(part, list) else { return }
+            exporting?.cancel(); status = nil; exportError = nil
             list = PartsList.build(from: part)
         }
         .onDisappear { exporting?.cancel() }
@@ -157,26 +153,17 @@ struct PartsListPanel: View {
         let firstMissing = document.part.package.manifest.bodies.first { ids.contains($0.id) && $0.densityKgM3 == nil }
         let selected = document.focusedBody.flatMap { ids.contains($0.id) ? $0.id : nil }
         guard let id = firstMissing?.id ?? selected ?? list.rows.first?.memberIDs.first else { return }
-        document.measureMassProperties()
-        document.setMassPropertiesScope(.body)
-        document.setMassDensitySource(.saved)
-        document.selectBody(id)
-        focusDocument()
+        document.measureMassProperties(); document.setMassPropertiesScope(.body)
+        document.setMassDensitySource(.saved); document.selectBody(id); focusDocument()
     }
 
     private func chooseExport() {
         guard let window = NSApp.keyWindow, window.attachedSheet == nil, exporting == nil, list.isComplete, !list.rows.isEmpty else { return }
         let snapshot = list
-        let panel = NSSavePanel()
-        panel.title = "Export Parts List"
-        panel.prompt = "Export"
-        panel.allowedContentTypes = [.commaSeparatedText]
-        panel.allowsOtherFileTypes = false
         let name = document.url?.deletingPathExtension().lastPathComponent ?? "Model"
-        panel.nameFieldStringValue = name + " Parts.csv"
-        panel.beginSheetModal(for: window) { response in
-            guard response == .OK, let url = panel.url else { return }
-            export(snapshot, to: url)
+        MacCadSavePanel.beginSheet(for: window, name: name + " Parts.csv", types: [.commaSeparatedText],
+                                   title: "Export Parts List", prompt: "Export", allowsOther: false) {
+            export(snapshot, to: $0)
         }
     }
 
@@ -186,25 +173,20 @@ struct PartsListPanel: View {
         let replacingExisting = FileManager.default.fileExists(atPath: url.path)
         exporting = Task { @MainActor in
             defer { exporting = nil }
-            let observation = document.$part.dropFirst().sink { part in
-                if part.evaluationID != snapshot.evaluationID || part.package.manifest.revision != snapshot.revision
-                    || part.package.manifest.documentId != snapshot.documentID { exporting?.cancel() }
-            }
+            let observation = document.$part.dropFirst().sink { if !matches($0, snapshot) { exporting?.cancel() } }
             defer { observation.cancel() }
             do {
                 try await PartsListCSV.write(snapshot, to: url, replacingExisting: replacingExisting)
                 status = "Exported \(url.lastPathComponent)"
             } catch is CancellationError {
                 status = isCurrent(snapshot) ? "Export canceled." : "The model changed. Export the refreshed parts list."
-            } catch {
-                exportError = error.localizedDescription
-            }
+            } catch { exportError = error.localizedDescription }
         }
     }
 
-    private func isCurrent(_ snapshot: PartsList) -> Bool {
-        let part = document.part
-        return part.evaluationID == snapshot.evaluationID && part.package.manifest.revision == snapshot.revision
+    private func matches(_ part: PartEvaluation, _ snapshot: PartsList) -> Bool {
+        part.evaluationID == snapshot.evaluationID && part.package.manifest.revision == snapshot.revision
             && part.package.manifest.documentId == snapshot.documentID
     }
+    private func isCurrent(_ snapshot: PartsList) -> Bool { matches(document.part, snapshot) }
 }

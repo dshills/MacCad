@@ -4,58 +4,43 @@ import SwiftUI
 
 struct InlineSolidDimension: Identifiable, Equatable {
     struct Scope: Equatable {
-        let document: CADID
-        let revision: UInt64
-        let evaluation: UUID
-        let feature: CADID?
-        let body: CADID?
-        let picks: UUID
+        let document: CADID, revision: UInt64, evaluation: UUID, feature: CADID?, body: CADID?, picks: UUID
     }
 
     enum Target: Hashable { case featureFormula, parameter(String) }
 
-    let featureID: CADID
-    let featureName: String
-    let field: ModelInputError.Field
-    let title: String
-    let value: Double
-    let kind: ParameterKind
-    let formula: ParameterFormula?
-    let scope: Scope
+    let featureID: CADID, featureName: String, field: ModelInputError.Field, title: String
+    let value: Double, kind: ParameterKind, formula: ParameterFormula?, scope: Scope
     // A circle swept from a sketch stores a radius, while the solid editor presents a diameter.
     var circleID: CADID? = nil
     var id: ModelInputError.Field { field }
 
     private static func gridFields(_ pattern: CutPattern?) -> [(ModelInputError.Field, String, Double)] {
-        guard case .rectangular(let grid) = pattern else { return [] }
-        return [(.gridAngle, "Grid Angle", grid.angle)]
+        if case .rectangular(let grid) = pattern { return [(.gridAngle, "Grid Angle", grid.angle)] }
+        return []
     }
 
     static func fields(of parameters: Feature.Parameters) -> [(ModelInputError.Field, String, Double)] {
         switch parameters {
         case .extrude(let p):
             guard p.extent == .distance else { return gridFields(p.pattern) }
-            if let reverse = p.reverseDistance {
-                return [(.amount, "Forward Depth", p.distance), (.reverseDistance, "Reverse Depth", reverse)] + gridFields(p.pattern)
-            }
-            return [(.amount, "Depth", p.distance)] + gridFields(p.pattern)
-        case .sweep(let p):
-            guard let thickness = p.wallThickness else { return [] }
-            return [(.amount, "Wall Thickness", thickness)]
+            let depths: [(ModelInputError.Field, String, Double)] = p.reverseDistance.map {
+                [(.amount, "Forward Depth", p.distance), (.reverseDistance, "Reverse Depth", $0)]
+            } ?? [(.amount, "Depth", p.distance)]
+            return depths + gridFields(p.pattern)
+        case .sweep(let p): return p.wallThickness.map { [(.amount, "Wall Thickness", $0)] } ?? []
         case .revolve(let p):
             var fields: [(ModelInputError.Field, String, Double)] = [(.amount, ModelCommand.RevolveDirection(p).angleLabel, p.angle)]
             if let reverse = p.reverseAngle { fields.append((.reverseAngle, "Reverse Angle", reverse)) }
             if let thickness = p.thinWallThickness { fields.append((.thinWallThickness, "Wall Thickness", thickness)) }
             return fields + gridFields(p.pattern)
         case .shell(let p) where p.method?.isThickening == true:
-            if let outward = p.outwardThickness {
-                return [(.amount, "Inward Thickness", p.thickness), (.outwardThickness, "Outward Thickness", outward)]
-            }
+            if let outward = p.outwardThickness { return [(.amount, "Inward Thickness", p.thickness), (.outwardThickness, "Outward Thickness", outward)] }
             return [(.amount, p.method == .thickenSymmetric ? "Total Thickness" : "Wall Thickness", p.thickness)]
         case .hole(let p):
             var fields: [(ModelInputError.Field, String, Double)] = p.preset == nil ? [(.diameter, "Diameter", p.diameter)] : []
-            if p.preset == nil, case .counterbore(let diameter, let depth) = p.entrance {
-                fields += [(.entranceDiameter, "Counterbore Diameter", diameter), (.entranceDepth, "Counterbore Depth", depth)]
+            if p.preset == nil, case .counterbore(let d, let depth) = p.entrance {
+                fields += [(.entranceDiameter, "Counterbore Diameter", d), (.entranceDepth, "Counterbore Depth", depth)]
             }
             if case .blind(let depth) = p.depth { fields.append((.blindDepth, "Blind Depth", depth)) }
             return fields + gridFields(p.pattern)
@@ -68,17 +53,11 @@ struct InlineSolidDimension: Identifiable, Equatable {
         case .repeatFeature(let p): return gridFields(p.cutPattern)
         case .bodyPattern(let p):
             guard let step = p.axialStep, case .circular(let circle) = p.pattern else { return gridFields(p.pattern) }
-            return [(.instances, "Instances", Double(circle.count)), (.sweep, "Angle per Step", circle.sweep),
-                    (.axialStep, "Axial Step", step)]
+            return [(.instances, "Instances", Double(circle.count)), (.sweep, "Angle per Step", circle.sweep), (.axialStep, "Axial Step", step)]
         case .spurGear(let p):
-            let radial: (ModelInputError.Field, String, Double) = if let rim = p.rimThickness {
-                (.gearRim, "Rim Thickness", rim)
-            } else {
-                (.gearBore, "Bore Diameter", p.boreDiameter)
-            }
             var fields: [(ModelInputError.Field, String, Double)] = [
-                (.gearTeeth, "Teeth", Double(p.teeth)), (.gearModule, "Module", p.module),
-                (.amount, "Face Width", p.faceWidth), radial,
+                (.gearTeeth, "Teeth", Double(p.teeth)), (.gearModule, "Module", p.module), (.amount, "Face Width", p.faceWidth),
+                p.rimThickness.map { (.gearRim, "Rim Thickness", $0) } ?? (.gearBore, "Bore Diameter", p.boreDiameter),
                 (.gearThinning, "Tooth Thinning", p.toothThinning), (.gearPhase, "Phase", p.phase),
                 (.gearPressure, "Pressure Angle", p.pressureAngleRadians)
             ]
@@ -98,37 +77,31 @@ struct InlineSolidDimension: Identifiable, Equatable {
                                (.gearKeyAngle, "Keyway Angle", key.angle)]
                 }
             }
-            fields.append((.gearHelix, "Helix Angle", p.helixAngle))
-            return fields
+            return fields + [(.gearHelix, "Helix Angle", p.helixAngle)]
         case .gearRack(let p):
             return [(.gearTeeth, "Teeth", Double(p.teeth)), (.gearModule, "Module", p.module),
                     (.amount, "Face Width", p.faceWidth), (.rackBase, "Base Thickness", p.baseThickness),
                     (.gearThinning, "Tooth Thinning", p.toothThinning), (.rackTravel, "Travel", p.travel),
                     (.gearPressure, "Pressure Angle", p.pressureAngleRadians),
                     (.rackLeftExtension, "Left Extension", p.leftExtension),
-                    (.rackRightExtension, "Right Extension", p.rightExtension),
-                    (.gearHelix, "Helix Angle", p.helixAngle)]
+                    (.rackRightExtension, "Right Extension", p.rightExtension), (.gearHelix, "Helix Angle", p.helixAngle)]
         case .helicalCoil(let p):
-            var fields: [(ModelInputError.Field, String, Double)] = [
-                (.coilDiameter, p.endMeanDiameter == nil ? "Mean Diameter" : "Start Mean Diameter", p.meanDiameter)
-            ]
+            var fields: [(ModelInputError.Field, String, Double)] = [(.coilDiameter, p.endMeanDiameter == nil ? "Mean Diameter" : "Start Mean Diameter", p.meanDiameter)]
             if let end = p.endMeanDiameter { fields.append((.coilEndDiameter, "End Mean Diameter", end)) }
             fields.append((.coilWire, ModelCommand.CoilSection(p).sizeLabel, p.wireDiameter))
             if let thickness = p.stripThickness { fields.append((.coilStripThickness, "Strip Thickness", thickness)) }
             if let wall = p.wallThickness { fields.append((.coilWall, "Wall Thickness", wall)) }
             fields.append((.coilPitch, p.endPitch == nil ? "Pitch" : "Start Pitch", p.pitch))
             if let end = p.endPitch { fields.append((.coilEndPitch, "End Pitch", end)) }
-            fields += [(.coilTurns, "Turns", p.turns), (.coilPhase, "Phase", p.phase)]
-            return fields
+            return fields + [(.coilTurns, "Turns", p.turns), (.coilPhase, "Phase", p.phase)]
         case .variableFillet(let p):
             var fields: [(ModelInputError.Field, String, Double)] = [(.amount, "Start Radius", p.startRadius)]
             for (index, station) in p.stations.enumerated() {
                 let single = p.stations.count == 1
-                fields.append((.filletRadius(at: index), single ? "Middle Radius" : "Radius \(index + 1)", station.radius))
-                fields.append((.filletPercent(at: index), single ? "Position (%)" : "Position \(index + 1) (%)", station.percent))
+                fields += [(.filletRadius(at: index), single ? "Middle Radius" : "Radius \(index + 1)", station.radius),
+                           (.filletPercent(at: index), single ? "Position (%)" : "Position \(index + 1) (%)", station.percent)]
             }
-            fields.append((.filletEndRadius, "End Radius", p.endRadius))
-            return fields
+            return fields + [(.filletEndRadius, "End Radius", p.endRadius)]
         case .chamfer(let distance): return [(.amount, "Distance", distance)]
         case .twoDistanceChamfer(let p): return [(.amount, "Distance", p.distance), (.otherChamferDistance, "Second Distance", p.otherDistance)]
         case .distanceAngleChamfer(let p): return [(.amount, "Distance", p.distance), (.chamferAngle, "Angle", p.angle)]
@@ -148,14 +121,9 @@ struct InlineSolidDimension: Identifiable, Equatable {
 struct InlineSolidDimensionDraft {
     let id = UUID()
     let dimension: InlineSolidDimension
-    let referencedParameters: [String]
-    let editableParameters: [DocumentParameter]
-    let usage: [String: ParameterUsage]
-    let defaultText: String
-    let displayUnit: LengthUnit
-    private(set) var target: InlineSolidDimension.Target?
-    private(set) var text = ""
-    private(set) var initialText = ""
+    let referencedParameters: [String], editableParameters: [DocumentParameter], usage: [String: ParameterUsage]
+    let defaultText: String, displayUnit: LengthUnit
+    private(set) var target: InlineSolidDimension.Target?, text = "", initialText = ""
 
     init(dimension: InlineSolidDimension, manifest: PartManifest) throws {
         self.dimension = dimension
@@ -341,11 +309,9 @@ struct InlineSolidDimensionEditor: View {
             }
             if draft.target != nil { expressionInput }
             if let parameter = draft.parameter, let usage = draft.usage[parameter.name] { affectedItems(usage) }
-            if !document.inlineSolidDimensionIsCurrent {
-                ErrorBanner(message: "The selection changed. Close this editor to choose another dimension.", tint: style.invalid)
-                    .font(.caption)
-            } else if let error = document.error {
-                ErrorBanner(message: error, tint: style.invalid).font(.caption)
+            if let message = !document.inlineSolidDimensionIsCurrent
+                ? "The selection changed. Close this editor to choose another dimension." : document.error {
+                ErrorBanner(message: message, tint: style.invalid).font(.caption)
             }
             if document.preview != nil {
                 if document.canApplyInlineSolidDimension, let result = document.preview?.result {
@@ -361,16 +327,14 @@ struct InlineSolidDimensionEditor: View {
             HStack(spacing: 8) {
                 Button("Cancel", action: document.cancelEditing).keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Preview") { document.previewInlineSolidDimension() }
-                    .disabled(!document.canPreviewInlineSolidDimension)
+                Button("Preview") { document.previewInlineSolidDimension() }.disabled(!document.canPreviewInlineSolidDimension)
                 Button("Apply", action: document.applyInlineSolidDimension).buttonStyle(.borderedProminent)
                     .disabled(!document.canApplyInlineSolidDimension)
             }
             Button("Edit Feature Details…", action: document.openInlineDimensionFeatureDetails)
                 .buttonStyle(.link).font(.caption).disabled(!document.inlineSolidDimensionIsCurrent)
         }
-        .controlSize(.small)
-        .padding(12).frame(width: 306)
+        .controlSize(.small).padding(12).frame(width: 306)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
         .defaultFocus($expressionFocused, draft.target != nil)
         .onChange(of: draft.target) { _, target in expressionFocused = target != nil }
@@ -380,8 +344,8 @@ struct InlineSolidDimensionEditor: View {
         Picker("Change", selection: Binding(get: { draft.target }, set: { @MainActor in document.setInlineDimensionTarget($0) })) {
             Text("Choose what to edit").tag(nil as InlineSolidDimension.Target?)
             Text("Feature formula").tag(InlineSolidDimension.Target.featureFormula as InlineSolidDimension.Target?)
-            ForEach(draft.editableParameters) { parameter in
-                Text("Parameter · \(parameter.name)").tag(InlineSolidDimension.Target.parameter(parameter.name) as InlineSolidDimension.Target?)
+            ForEach(draft.editableParameters) { p in
+                Text("Parameter · \(p.name)").tag(InlineSolidDimension.Target.parameter(p.name) as InlineSolidDimension.Target?)
             }
         }
     }
@@ -389,11 +353,7 @@ struct InlineSolidDimensionEditor: View {
     private var expressionInput: some View {
         let kind = draft.parameter?.kind ?? draft.dimension.kind
         let unit = draft.parameter?.formula.lengthUnit ?? draft.dimension.formula?.lengthUnit ?? draft.displayUnit
-        let title = switch kind {
-        case .length: "Expression (\(unit.rawValue))"
-        case .angle: "Expression (degrees)"
-        case .number: "Expression"
-        }
+        let title = switch kind { case .length: "Expression (\(unit.rawValue))"; case .angle: "Expression (degrees)"; case .number: "Expression" }
         return TextField(title, text: Binding(get: { draft.text }, set: { @MainActor in document.setInlineDimensionText($0) }))
             .textFieldStyle(.roundedBorder).focused($expressionFocused).accessibilityLabel(title)
             .onSubmit { document.previewInlineSolidDimension() }

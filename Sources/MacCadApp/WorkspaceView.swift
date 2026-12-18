@@ -77,6 +77,10 @@ func enumPicker<V: Hashable & CaseIterable & RawRepresentable>(_ title: String, 
     Picker(title, selection: selection) { ForEach(V.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
 }
 
+private func bound<V>(_ value: V, _ set: @escaping @MainActor (V) -> Void) -> Binding<V> {
+    Binding(get: { value }, set: { set($0) })
+}
+
 struct ErrorBanner: View {
     let message: String
     var icon = "exclamationmark.circle", tint: Color = .red, prefix = "", accessibilityID: String? = nil
@@ -1545,37 +1549,15 @@ struct WorkspaceView: View {
 
     @ViewBuilder private func pathStationDistanceField(_ draft: PathPlaneDraft) -> some View {
         let unit = document.unit
-        let settled = draft.distance.map(document.pathPlaneDistanceText) ?? ""
-        let value = Binding(get: { draft.distanceText }, set: { document.setPathPlaneDistance($0) })
         let minimum = SketchParameters.pathDistanceRange.lowerBound
         let maximum = min(SketchParameters.pathDistanceRange.upperBound, (draft.segmentLength ?? 0) - minimum)
-        let scrub: ModelDimensionField.Scrub? = {
-            if let distance = draft.distance, draft.distanceIssue == nil, maximum >= minimum, !document.isWorking {
-                return .init(value: distance.value, step: unit.multiplier, bounds: minimum...maximum) { newValue, gesture in
-                    document.scrubSketchSupport(.pathDistance, to: newValue, gesture: gesture)
-                }
-            }
-            return nil
-        }()
-        if let length = draft.segmentLength {
-            LabeledContent("Segment length", value: unit.formatEditableLength(length))
-        }
-        LabeledContent("Distance (\(unit.rawValue))") {
-            HStack(spacing: 5) {
-                if draft.distance?.formula != nil {
-                    Image(systemName: "function").foregroundStyle(style.linear).help(settled)
-                }
-                ModelDimensionField(label: "Path distance", value: value, submit: document.openPathPlaneSketch,
-                                    cancel: { document.setPathPlaneDistance(settled) }, scrub: scrub, textColor: style.linear,
-                                    restoredValueOnEscape: settled)
-                    .frame(height: 21)
-                    .inputFeedback(draft.distanceIssue, tint: style.invalid)
-                if let scrub {
-                    DimensionScrubber(label: "Path distance", value: scrub.value, step: scrub.step, bounds: scrub.bounds,
-                                      color: style.linear, change: scrub.change)
-                }
-            }
-        }
+        if let length = draft.segmentLength { LabeledContent("Segment length", value: unit.formatEditableLength(length)) }
+        supportDimensionField(title: "Distance (\(unit.rawValue))", label: "Path distance", field: .pathDistance,
+                              input: draft.distance, text: draft.distanceText,
+                              settled: draft.distance.map(document.pathPlaneDistanceText) ?? "",
+                              issue: draft.distanceIssue, step: unit.multiplier,
+                              bounds: maximum >= minimum ? minimum...maximum : nil, color: style.linear,
+                              set: { document.setPathPlaneDistance($0) }, submit: document.openPathPlaneSketch)
     }
 
     private func midplaneInspector(_ draft: MidplaneDraft) -> some View {
@@ -1743,20 +1725,26 @@ struct WorkspaceView: View {
 
     private func planeAngleField(label: String, field: ModelInputError.Field, angle: SketchDimensionInput, text: String, issue: String?,
                                  bounds: ClosedRange<Double>, set: @escaping (String) -> Void, submit: @escaping () -> Void) -> some View {
-        let scrub = issue == nil && !document.isWorking
-            ? ModelDimensionField.Scrub(value: angle.value, step: .pi / 180, bounds: bounds) { value, gesture in
-                document.scrubSketchSupport(field, to: value, gesture: gesture)
-            } : nil
-        let settled = angle.formula?.localized() ?? Dimensions.formatAngle(angle.value)
-        return LabeledContent("Angle (°)") {
+        supportDimensionField(title: "Angle (°)", label: label, field: field, input: angle, text: text,
+                              settled: angle.formula?.localized() ?? Dimensions.formatAngle(angle.value),
+                              issue: issue, step: .pi / 180, bounds: bounds, color: style.count, set: set, submit: submit)
+    }
+
+    private func supportDimensionField(title: String, label: String, field: ModelInputError.Field, input: SketchDimensionInput?,
+                                       text: String, settled: String, issue: String?, step: Double, bounds: ClosedRange<Double>?,
+                                       color: Color, set: @escaping (String) -> Void, submit: @escaping () -> Void) -> some View {
+        let scrub: ModelDimensionField.Scrub? = if let input, let bounds, issue == nil, !document.isWorking {
+            .init(value: input.value, step: step, bounds: bounds) { document.scrubSketchSupport(field, to: $0, gesture: $1) }
+        } else { nil }
+        return LabeledContent(title) {
             HStack(spacing: 5) {
-                if angle.formula != nil { Image(systemName: "function").foregroundStyle(style.count).help(settled) }
-                ModelDimensionField(label: label, value: Binding(get: { text }, set: { @MainActor in set($0) }), submit: submit, cancel: { set(settled) },
-                                    scrub: scrub, textColor: style.count, restoredValueOnEscape: settled)
+                if input?.formula != nil { Image(systemName: "function").foregroundStyle(color).help(settled) }
+                ModelDimensionField(label: label, value: bound(text, set), submit: submit, cancel: { set(settled) },
+                                    scrub: scrub, textColor: color, restoredValueOnEscape: settled)
                     .frame(height: 21).inputFeedback(issue, tint: style.invalid)
                 if let scrub {
                     DimensionScrubber(label: label, value: scrub.value, step: scrub.step, bounds: scrub.bounds,
-                                      color: style.count, change: scrub.change)
+                                      color: color, change: scrub.change)
                 }
             }
         }
@@ -2254,447 +2242,256 @@ struct WorkspaceView: View {
     }
 
     private func featureValues(_ feature: Feature) -> [FeatureValue] {
+        func t(_ l: String, _ v: String) -> FeatureValue { .init(l, .text(v)) }
+        func len(_ l: String, _ v: Double, _ f: ModelInputError.Field? = nil) -> FeatureValue { .init(l, .length(v), input: f) }
+        func ang(_ l: String, _ v: Double, _ f: ModelInputError.Field? = nil) -> FeatureValue { .init(l, .angle(v), input: f) }
+        func cnt(_ l: String, _ v: Int, _ f: ModelInputError.Field? = nil) -> FeatureValue { .init(l, .count(v), input: f) }
+        func num(_ l: String, _ v: Double, _ f: ModelInputError.Field? = nil) -> FeatureValue { .init(l, .number(v), input: f) }
+        let features = document.authoringPart.package.manifest.features
         switch feature.parameters {
         case .extrude(let e):
             let depth: [FeatureValue] = switch e.extent {
             case .distance:
-                if let reverse = e.reverseDistance {
-                    [.init("Forward Depth", .length(e.distance), input: .amount), .init("Reverse Depth", .length(reverse), input: .reverseDistance)]
-                } else { [.init("Distance", .length(e.distance), input: .amount)] }
-            case .throughAll: [.init("Depth", .text(e.extent.title))]
+                e.reverseDistance.map { [len("Forward Depth", e.distance, .amount), len("Reverse Depth", $0, .reverseDistance)] }
+                    ?? [len("Distance", e.distance, .amount)]
+            case .throughAll: [t("Depth", e.extent.title)]
             case .toFace:
-                [.init("Extent", .text(e.extent.title)),
-                 .init("End Face", .text(document.sweepEndFaceLabel(feature.inputs.last, before: feature.id))),
-                 .init("Face Coverage", .text(e.requiresEndFaceCoverage ? "Required" : "Support Plane"))]
+                [t("Extent", e.extent.title), t("End Face", document.sweepEndFaceLabel(feature.inputs.last, before: feature.id)),
+                 t("Face Coverage", e.requiresEndFaceCoverage ? "Required" : "Support Plane")]
             }
-            let dir = e.direction.title(for: e.extent)
-            let thin = thinWallValues(e.thinWallThickness, placement: e.thinWallPlacement)
-            let start: [FeatureValue] = e.startOffset.map { [.init("Start Offset", .length($0), input: .startOffset)] } ?? []
-            let draft: [FeatureValue] = e.draftAngle.map { [.init("Draft Angle", .angle($0), input: .extrudeDraftAngle)] } ?? []
-            let end: [FeatureValue] = e.endOffset.map { [.init("End Offset", .length($0), input: .endOffset)] } ?? []
-            return thin + profileGeometryValues(e.profileCurveIDs, region: e.profileRegion) + start + depth + end + draft
-                + [.init("Direction", .text(dir)), .init("Result", .text(e.mode.title))] + profileScopeValues(feature) + patternValues(e.pattern)
+            return thinWallValues(e.thinWallThickness, placement: e.thinWallPlacement) + profileGeometryValues(e.profileCurveIDs, region: e.profileRegion)
+                + (e.startOffset.map { [len("Start Offset", $0, .startOffset)] } ?? []) + depth
+                + (e.endOffset.map { [len("End Offset", $0, .endOffset)] } ?? [])
+                + (e.draftAngle.map { [ang("Draft Angle", $0, .extrudeDraftAngle)] } ?? [])
+                + [t("Direction", e.direction.title(for: e.extent)), t("Result", e.mode.title)] + profileScopeValues(feature) + patternValues(e.pattern)
         case .revolve(let r):
             let axis = if r.axis == .referenceEdge, case .edge(let body, let key)? = feature.inputs.last {
                 document.revolveAxisEdgeLabel(.init(body: body, key: key))
             } else { ModelCommand.RevolveAxisSource(r.axis).rawValue }
-            let direction = ModelCommand.RevolveDirection(r)
-            var sweep: [FeatureValue] = [.init("Axis", .text(axis)), .init("Direction", .text(direction.rawValue)),
-                                         .init(direction.angleLabel, .angle(r.angle), input: .amount)]
+            let dir = ModelCommand.RevolveDirection(r)
+            var sweep = [t("Axis", axis), t("Direction", dir.rawValue), ang(dir.angleLabel, r.angle, .amount)]
             if let reverse = r.reverseAngle {
-                sweep.append(.init("Reverse Angle", .angle(reverse), input: .reverseAngle))
+                sweep.append(ang("Reverse Angle", reverse, .reverseAngle))
                 if let limits = try? RevolveParameters.angularLimits(angle: r.angle, symmetric: r.symmetric, reverseAngle: reverse) {
-                    sweep.append(.init("Total Angle", .angle(abs(limits.end - limits.start))))
+                    sweep.append(ang("Total Angle", abs(limits.end - limits.start)))
                 }
             }
-            sweep.append(.init("Result", .text(r.mode.title)))
             return thinWallValues(r.thinWallThickness, placement: r.thinWallPlacement) + profileGeometryValues(r.profileCurveIDs, region: r.profileRegion)
-                + sweep + profileScopeValues(feature) + patternValues(r.pattern)
-        case .repeatFeature(let repeatParameters):
-            let sourceName = feature.repeatSourceID.flatMap { id in
-                document.authoringPart.package.manifest.features.first(where: { $0.id == id })?.name
+                + sweep + [t("Result", r.mode.title)] + profileScopeValues(feature) + patternValues(r.pattern)
+        case .repeatFeature(let r):
+            let sourceName = feature.repeatSourceID.flatMap { id in features.first(where: { $0.id == id })?.name }
+            let countField: ModelInputError.Field = r.arrangement == .linearX ? .columns : r.arrangement == .linearY ? .rows : .instances
+            let base = [t("Source Feature", sourceName ?? "Source unavailable"), t("Operation", r.mode.repeatTitle),
+                        t("Arrangement", r.arrangement.repeatTitle), cnt("Count", r.count, countField)]
+            if r.arrangement == .circular {
+                return base + [len("Center X", r.center.x, .patternCenterX), len("Center Y", r.center.y, .patternCenterY), ang("Sweep", r.sweep, .sweep)]
             }
-            let countField: ModelInputError.Field = switch repeatParameters.arrangement {
-            case .linearX: .columns; case .linearY: .rows; case .circular: .instances
-            }
-            let values: [FeatureValue] = [
-                .init("Source Feature", .text(sourceName ?? "Source unavailable")),
-                .init("Operation", .text(repeatParameters.mode.repeatTitle)),
-                .init("Arrangement", .text(repeatParameters.arrangement.repeatTitle)),
-                .init("Count", .count(repeatParameters.count), input: countField)
-            ]
-            switch repeatParameters.arrangement {
-            case .linearX, .linearY:
-                let field: ModelInputError.Field = repeatParameters.arrangement == .linearX ? .columnSpacing : .rowSpacing
-                return values + [.init("Spacing", .length(repeatParameters.spacing), input: field),
-                                 .init("Grid Angle", .angle(repeatParameters.gridAngle), input: .gridAngle)]
-            case .circular:
-                return values + [.init("Center X", .length(repeatParameters.center.x), input: .patternCenterX),
-                                 .init("Center Y", .length(repeatParameters.center.y), input: .patternCenterY),
-                                 .init("Sweep", .angle(repeatParameters.sweep), input: .sweep)]
-            }
+            return base + [len("Spacing", r.spacing, r.arrangement == .linearX ? .columnSpacing : .rowSpacing), ang("Grid Angle", r.gridAngle, .gridAngle)]
         case .hole(let h):
-            var values: [FeatureValue] = [.init("Diameter", .length(h.diameter), input: .diameter)]
-            if let preset = h.preset { values.insert(.init("Hole Size Preset", .text(preset.label)), at: 0) }
-            if let direction = h.sketchDirection {
-                values += [.init("Placement", .text("Sketch Plane")), .init("Direction", .text(direction == .normal ? "Plane Normal" : "Reverse")),
-                           .init("Stock Bodies", .count(feature.holeTargets.count))]
-            } else if h.multipleTargets { values.append(.init("Additional Stock", .count(feature.holeTargets.dropFirst().count))) }
+            var v = (h.preset.map { [t("Hole Size Preset", $0.label)] } ?? []) + [len("Diameter", h.diameter, .diameter)]
+            if let dir = h.sketchDirection {
+                v += [t("Placement", "Sketch Plane"), t("Direction", dir == .normal ? "Plane Normal" : "Reverse"), cnt("Stock Bodies", feature.holeTargets.count)]
+            } else if h.multipleTargets { v.append(cnt("Additional Stock", feature.holeTargets.dropFirst().count)) }
             if let centers = h.sketchCenters {
-                let layoutName: String = if case .profile(let id)? = feature.inputs.last {
-                    document.authoringPart.package.manifest.features.first { $0.id == id }?.name ?? "Missing sketch"
-                } else { "Missing sketch" }
-                values += [.init("Layout Sketch", .text(layoutName)), .init("Selected centers", .count(centers.count))]
+                let layout = if case .profile(let id)? = feature.inputs.last { features.first { $0.id == id }?.name ?? "Missing sketch" } else { "Missing sketch" }
+                v += [t("Layout Sketch", layout), cnt("Selected centers", centers.count)]
             } else if let pitch = h.pitchCircle {
-                values += [.init("Pitch Diameter", .length(pitch.diameter), input: .pitchDiameter), .init("Seed Angle", .angle(pitch.seedAngle), input: .seedAngle)]
-            } else {
-                values += [.init("Center X", .length(h.center.x), input: .centerX), .init("Center Y", .length(h.center.y), input: .centerY)]
-            }
+                v += [len("Pitch Diameter", pitch.diameter, .pitchDiameter), ang("Seed Angle", pitch.seedAngle, .seedAngle)]
+            } else { v += [len("Center X", h.center.x, .centerX), len("Center Y", h.center.y, .centerY)] }
             switch h.depth {
             case .blind(let d):
-                values.append(.init(h.drillPointAngle == nil ? "Blind depth" : "Cylindrical depth", .length(d), input: .blindDepth))
-                if let angle = h.drillPointAngle, let total = h.totalBlindDepth {
-                    values += [.init("Drill point angle", .angle(angle), input: .drillPointAngle), .init("Total depth to tip", .length(total))]
-                }
-            case .throughAll: values.append(.init("Depth", .text("Through All")))
+                v.append(len(h.drillPointAngle == nil ? "Blind depth" : "Cylindrical depth", d, .blindDepth))
+                if let a = h.drillPointAngle, let total = h.totalBlindDepth { v += [ang("Drill point angle", a, .drillPointAngle), len("Total depth to tip", total)] }
+            case .throughAll: v.append(t("Depth", "Through All"))
             case .toFace:
-                values += [.init("Depth", .text("To Face")), .init("End Face", .text(document.sweepEndFaceLabel(feature.inputs.dropFirst(2).first, before: feature.id)))]
-                if let offset = h.endOffset { values.append(.init("End Offset", .length(offset), input: .endOffset)) }
+                v += [t("Depth", "To Face"), t("End Face", document.sweepEndFaceLabel(feature.inputs.dropFirst(2).first, before: feature.id))]
+                if let o = h.endOffset { v.append(len("End Offset", o, .endOffset)) }
             }
             switch h.entrance {
-            case .standard: values.append(.init("Entrance", .text("Standard")))
-            case .counterbore(let d, let depth):
-                values += [.init("Entrance", .text("Counterbore")), .init("Entrance diameter", .length(d), input: .entranceDiameter),
-                           .init("Counterbore depth", .length(depth), input: .entranceDepth)]
-            case .countersink(let d, let angle):
-                values += [.init("Entrance", .text("Countersink")), .init("Entrance diameter", .length(d), input: .entranceDiameter),
-                           .init("Included angle", .angle(angle), input: .entranceAngle)]
+            case .standard: v.append(t("Entrance", "Standard"))
+            case .counterbore(let d, let depth): v += [t("Entrance", "Counterbore"), len("Entrance diameter", d, .entranceDiameter), len("Counterbore depth", depth, .entranceDepth)]
+            case .countersink(let d, let a): v += [t("Entrance", "Countersink"), len("Entrance diameter", d, .entranceDiameter), ang("Included angle", a, .entranceAngle)]
             }
-            if !h.omittedPositions.isEmpty {
-                let active = h.pattern?.holePositions.filter(h.omittedPositions.contains).count ?? 0
-                values.append(.init("Omitted positions", .count(active)))
-            }
-            return values + patternValues(h.pattern)
-        case .fillet(let r): return [.init("Radius", .length(r), input: .amount)]
+            if !h.omittedPositions.isEmpty { v.append(cnt("Omitted positions", h.pattern?.holePositions.filter(h.omittedPositions.contains).count ?? 0)) }
+            return v + patternValues(h.pattern)
+        case .fillet(let r): return [len("Radius", r, .amount)]
         case .variableFillet:
-            return InlineSolidDimension.fields(of: feature.parameters).map { field, title, value in
-                switch field {
-                case .filletMiddlePercent, .filletStationPercent: return FeatureValue(title, .number(value), input: field)
-                default: return FeatureValue(title, .length(value), input: field)
-                }
+            return InlineSolidDimension.fields(of: feature.parameters).map { f, title, val in
+                if case .filletMiddlePercent = f { num(title, val, f) } else if case .filletStationPercent = f { num(title, val, f) } else { len(title, val, f) }
             }
-        case .chamfer(let d): return [.init("Distance", .length(d), input: .amount)]
-        case .twoDistanceChamfer(let c):
-            return referenceChamferValues(feature, method: .twoDistances, distance: c.distance)
-                + [.init("Other Distance", .length(c.otherDistance), input: .otherChamferDistance)]
-        case .distanceAngleChamfer(let c):
-            return referenceChamferValues(feature, method: .distanceAngle, distance: c.distance)
-                + [.init("Bevel Angle", .angle(c.angle), input: .chamferAngle)]
-        case .transform(let t), .bodyInstance(let t):
-            if let a = t.faceAlignment {
-                let circular = a.referenceKind == .circularEdge, mode: ModelCommand.TransformMode = circular ? .circularEdges : .faces
-                let unavailable = circular ? "Unavailable edge" : "Unavailable face"
-                return [.init("Mode", .text(mode.rawValue)),
-                        .init(ModelCommand.AlignmentRole.moving.title(for: mode), .text(feature.inputs.dropFirst().first.map(document.alignmentReferenceLabel) ?? unavailable)),
-                        .init(ModelCommand.AlignmentRole.fixed.title(for: mode), .text(feature.inputs.dropFirst(2).first.map(document.alignmentReferenceLabel) ?? unavailable)),
-                        .init(circular ? "Axis Directions" : "Face Normals", .text(a.normalRelation.label)),
-                        .init(circular ? "Axial Offset" : "Gap", .length(a.gap), input: .alignmentGap),
-                        .init("Twist", .angle(a.twist), input: .alignmentTwist)]
+        case .chamfer(let d): return [len("Distance", d, .amount)]
+        case .twoDistanceChamfer(let c): return referenceChamferValues(feature, method: .twoDistances, distance: c.distance) + [len("Other Distance", c.otherDistance, .otherChamferDistance)]
+        case .distanceAngleChamfer(let c): return referenceChamferValues(feature, method: .distanceAngle, distance: c.distance) + [ang("Bevel Angle", c.angle, .chamferAngle)]
+        case .transform(let p), .bodyInstance(let p):
+            if let a = p.faceAlignment {
+                let c = a.referenceKind == .circularEdge, mode: ModelCommand.TransformMode = c ? .circularEdges : .faces
+                let none = c ? "Unavailable edge" : "Unavailable face"
+                return [t("Mode", mode.rawValue),
+                        t(ModelCommand.AlignmentRole.moving.title(for: mode), feature.inputs.dropFirst().first.map(document.alignmentReferenceLabel) ?? none),
+                        t(ModelCommand.AlignmentRole.fixed.title(for: mode), feature.inputs.dropFirst(2).first.map(document.alignmentReferenceLabel) ?? none),
+                        t(c ? "Axis Directions" : "Face Normals", a.normalRelation.label),
+                        len(c ? "Axial Offset" : "Gap", a.gap, .alignmentGap), ang("Twist", a.twist, .alignmentTwist)]
             }
             let axes = ["X", "Y", "Z"]
-            var values: [FeatureValue] = [.init("Rotation Pivot", .text(ModelCommand.TransformPivot(t.pivot).rawValue))]
-            if case .custom(let pivot)? = t.pivot {
-                values += axes.enumerated().map { .init("Pivot \($1)", .length(pivot[$0]), input: .pivot($0)) }
-            }
-            return values + axes.enumerated().map { .init("Move \($1)", .length(t.translation[$0]), input: .translation($0)) }
-                + axes.enumerated().map { .init("Rotate \($1)", .angle(t.rotation[$0]), input: .rotation($0)) }
-        case .fittedPart(let parameters):
-            return [.init("Shape", .text(parameters.kind.title)),
-                    .init("Clearance", .length(parameters.clearance), input: .fitClearance),
-                    .init("Wall Thickness", .length(parameters.thickness), input: .amount),
-                    .init("Position", .text(parameters.followsSource ? "Follows Source" : "Fixed"))]
-        case .bodyScale(let parameters):
-            var values: [FeatureValue] = [.init("Scale Factor", .number(parameters.factor), input: .amount),
-                                          .init("Scale Pivot", .text(ModelCommand.TransformPivot(parameters.pivot).rawValue))]
-            if case .custom(let point)? = parameters.pivot {
-                values += ["X", "Y", "Z"].enumerated().map { .init("Pivot \($1)", .length(point[$0]), input: .pivot($0)) }
-            }
-            return values
+            let pivot: [FeatureValue] = if case .custom(let pt)? = p.pivot { axes.enumerated().map { len("Pivot \($1)", pt[$0], .pivot($0)) } } else { [] }
+            return [t("Rotation Pivot", ModelCommand.TransformPivot(p.pivot).rawValue)] + pivot
+                + axes.enumerated().map { len("Move \($1)", p.translation[$0], .translation($0)) }
+                + axes.enumerated().map { ang("Rotate \($1)", p.rotation[$0], .rotation($0)) }
+        case .fittedPart(let p):
+            return [t("Shape", p.kind.title), len("Clearance", p.clearance, .fitClearance), len("Wall Thickness", p.thickness, .amount), t("Position", p.followsSource ? "Follows Source" : "Fixed")]
+        case .bodyScale(let p):
+            let pivot: [FeatureValue] = if case .custom(let pt)? = p.pivot { ["X", "Y", "Z"].enumerated().map { len("Pivot \($1)", pt[$0], .pivot($0)) } } else { [] }
+            return [num("Scale Factor", p.factor, .amount), t("Scale Pivot", ModelCommand.TransformPivot(p.pivot).rawValue)] + pivot
         case .pointPattern(let p):
-            let sketch = feature.inputs.dropFirst().first?.producer
-            let centers = document.pointPatternChoices(in: sketch)
+            let centers = document.pointPatternChoices(in: feature.inputs.dropFirst().first?.producer)
             let seed = centers.firstIndex { $0.id == p.centers.first }.map { "\(centers[$0].curve.kind.rawValue.capitalized) \($0 + 1)" }
-            return [
-                .init("Result", .text(p.result == .newBody ? "New Bodies" : p.result.title)),
-                .init("Seed Reference", .text(seed ?? "Missing center")),
-                .init("Copies", .count(p.centers.count - 1)),
-                .init("Orientation", .text("Keep Orientation"))
-            ]
+            return [t("Result", p.result == .newBody ? "New Bodies" : p.result.title), t("Seed Reference", seed ?? "Missing center"),
+                    cnt("Copies", p.centers.count - 1), t("Orientation", "Keep Orientation")]
         case .pathPattern(let p):
-            let sketch = feature.inputs.dropFirst().first?.producer
-            let curves = document.pathPatternCurves(in: sketch)
+            let sketch = feature.inputs.dropFirst().first?.producer, curves = document.pathPatternCurves(in: sketch)
             let curve = curves.firstIndex { $0.id == p.entity }.map { "Curve \($0 + 1) · \(curves[$0].curve.kind.rawValue.capitalized)" }
             let skipped = p.omittedInstances.filter { $0 <= p.count }.sorted()
-            var values: [FeatureValue] = [
-                .init("Result", .text(p.result == .newBody ? "New Bodies" : p.result.title)),
-                .init(p.continuation.isEmpty ? "Path" : "First Curve", .text(curve ?? "Unavailable curve")),
-                .init("Instances", .count(p.count), input: .instances),
-                .init("Copies", .count(p.count - skipped.count - 1)),
-                .init("Direction", .text(p.reverse ? "Reverse" : "Forward")),
-                .init("Orientation", .text(p.keepOrientation ? "Keep Orientation" : "Follow Tangent"))
-            ]
-            if !p.continuation.isEmpty { values.append(.init("Connected Curves", .count(p.continuation.count + 1))) }
-            if let pitch = p.pitch {
-                values.append(.init(p.endPitch == nil ? "Pitch" : "Start Pitch", .length(pitch), input: .pathDistance))
+            var v = [t("Result", p.result == .newBody ? "New Bodies" : p.result.title), t(p.continuation.isEmpty ? "Path" : "First Curve", curve ?? "Unavailable curve"),
+                     cnt("Instances", p.count, .instances), cnt("Copies", p.count - skipped.count - 1),
+                     t("Direction", p.reverse ? "Reverse" : "Forward"), t("Orientation", p.keepOrientation ? "Keep Orientation" : "Follow Tangent")]
+            if !p.continuation.isEmpty { v.append(cnt("Connected Curves", p.continuation.count + 1)) }
+            if let pitch = p.pitch { v.append(len(p.endPitch == nil ? "Pitch" : "Start Pitch", pitch, .pathDistance)) }
+            if let end = p.endPitch { v.append(len("End Pitch", end, .pathEndPitch)) }
+            if let sketch, let draft = document.authoringPart.sketches[sketch]?.solution.sketch, let m = try? PathPatternMetrics(p, in: draft) {
+                v += [len("Path Length", m.length)] + (p.endPitch != nil ? [len("Travel", m.travel)] : [])
+                    + [p.pitch != nil ? len(m.remainingLabel, m.remaining) : len("Spacing on Path", m.spacing)]
             }
-            if let end = p.endPitch { values.append(.init("End Pitch", .length(end), input: .pathEndPitch)) }
-            if let sketch, let draft = document.authoringPart.sketches[sketch]?.solution.sketch,
-               let metrics = try? PathPatternMetrics(p, in: draft) {
-                values.append(.init("Path Length", .length(metrics.length)))
-                if p.endPitch != nil { values.append(.init("Travel", .length(metrics.travel))) }
-                if p.pitch != nil { values.append(.init(metrics.remainingLabel, .length(metrics.remaining))) }
-                else { values.append(.init("Spacing on Path", .length(metrics.spacing))) }
-            }
-            if !skipped.isEmpty { values.append(.init("Omitted", .text(skipped.map(String.init).joined(separator: ", ")))) }
-            return values
+            if !skipped.isEmpty { v.append(t("Omitted", skipped.map(String.init).joined(separator: ", "))) }
+            return v
         case .bodyPattern(let p):
             let plane = p.plane?.rawValue ?? feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"
-            return [.init("Result", .text(p.result == .newBody ? "New Bodies" : p.result.title)), .init("Plane", .text(plane))]
-                + (p.keepOrientation ? [.init("Orientation", .text("Keep parallel"))] : [])
-                + (p.omittedPositions.isEmpty ? [] : [.init("Omitted", .text("\(p.pattern.holePositions.filter(p.omittedPositions.contains).count)"))])
+            return [t("Result", p.result == .newBody ? "New Bodies" : p.result.title), t("Plane", plane)]
+                + (p.keepOrientation ? [t("Orientation", "Keep parallel")] : [])
+                + (p.omittedPositions.isEmpty ? [] : [t("Omitted", "\(p.pattern.holePositions.filter(p.omittedPositions.contains).count)")])
                 + patternValues(p.pattern, axes: p.plane?.planeAxisLabels ?? ("X", "Y"), axialStep: p.axialStep)
         case .bodyMirror, .bodySplit:
             guard let offset = feature.parameters.solidPlaneCommand?.offset else { return [] }
-            let result = switch feature.parameters {
-            case .bodyMirror(let p): p.result.title
-            case .bodySplit(let p): p.result.title
-            default: ""
-            }
-            return [.init("Result", .text(result)),
-                    .init("Plane", .text(feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable plane")),
-                    .init("Plane offset", .length(offset), input: .amount)]
+            let result = if case .bodyMirror(let p) = feature.parameters { p.result.title } else if case .bodySplit(let p) = feature.parameters { p.result.title } else { "" }
+            return [t("Result", result), t("Plane", feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable plane"), len("Plane offset", offset, .amount)]
         case .shell(let p):
-            let opening = if case .face(let v, let k)? = feature.inputs.dropFirst().first { document.shellOpeningLabel(k, on: v) } else { "Unavailable opening" }
             if let method = p.method {
                 let openings = feature.inputs.dropFirst().compactMap { input -> String? in
-                    guard case .face(let owner, let key) = input else { return nil }
-                    return document.shellOpeningLabel(key, on: owner)
+                    guard case .face(let owner, let key) = input else { return nil }; return document.shellOpeningLabel(key, on: owner)
                 }
                 let name = method.isThickening ? "Thicken Face" : method == .roundedOutward ? "General Offset · Round" : "General Offset"
-                let direction = ModelCommand.ShellDirection(method)
-                var values: [FeatureValue] = [.init("Method", .text(name)), .init("Direction", .text(direction.rawValue)),
-                    .init(method.isThickening ? "Surface" : "Openings", .text(method.isSealed ? "Sealed" : openings.joined(separator: ", ")))]
-                if let outward = p.outwardThickness {
-                    values.append(.init("Inward Thickness", .length(p.thickness), input: .amount))
-                    values.append(.init("Outward Thickness", .length(outward), input: .outwardThickness))
-                    values.append(.init("Total Thickness", .length(p.thickness + outward)))
-                } else {
-                    values.append(.init(direction == .symmetric ? "Total Thickness" : "Wall Thickness", .length(p.thickness), input: .amount))
-                }
-                return values
+                let dir = ModelCommand.ShellDirection(method)
+                let base = [t("Method", name), t("Direction", dir.rawValue), t(method.isThickening ? "Surface" : "Openings", method.isSealed ? "Sealed" : openings.joined(separator: ", "))]
+                if let out = p.outwardThickness { return base + [len("Inward Thickness", p.thickness, .amount), len("Outward Thickness", out, .outwardThickness), len("Total Thickness", p.thickness + out)] }
+                return base + [len(dir == .symmetric ? "Total Thickness" : "Wall Thickness", p.thickness, .amount)]
             }
-            var values: [FeatureValue] = [.init("Opening", .text(opening)),
-                .init(p.floorThickness == nil ? "Wall & Floor Thickness" : "Wall Thickness", .length(p.thickness), input: .amount)]
-            if let floor = p.floorThickness { values.append(.init("Floor Thickness", .length(floor), input: .floorThickness)) }
+            let opening = if case .face(let v, let k)? = feature.inputs.dropFirst().first { document.shellOpeningLabel(k, on: v) } else { "Unavailable opening" }
+            var v = [t("Opening", opening), len(p.floorThickness == nil ? "Wall & Floor Thickness" : "Wall Thickness", p.thickness, .amount)]
+            if let floor = p.floorThickness { v.append(len("Floor Thickness", floor, .floorThickness)) }
             if let m = p.mounts {
-                values.append(.init("Mounting bosses", .count(m.columns * m.rows)))
-                if m.columns > 1 { values.append(.init("X pitch", .length(m.pitchX), input: .columnSpacing)) }
-                if m.rows > 1 { values.append(.init("Y pitch", .length(m.pitchY), input: .rowSpacing)) }
-                values.append(.init("Boss height", .length(m.height)))
-                if m.pilotDepth > 0 { values.append(.init("Pilot depth", .length(m.pilotDepth))) }
+                v += [cnt("Mounting bosses", m.columns * m.rows)] + (m.columns > 1 ? [len("X pitch", m.pitchX, .columnSpacing)] : [])
+                    + (m.rows > 1 ? [len("Y pitch", m.pitchY, .rowSpacing)] : []) + [len("Boss height", m.height)]
+                    + (m.pilotDepth > 0 ? [len("Pilot depth", m.pilotDepth)] : [])
             }
-            return values
+            return v
         case .draft(let p):
-            return [.init("Neutral face", .text(feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face")),
-                    .init("Walls", .count(max(0, feature.inputs.count - 2))), .init("Draft angle", .angle(p.angle), input: .amount)]
+            return [t("Neutral face", feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"),
+                    cnt("Walls", max(0, feature.inputs.count - 2)), ang("Draft angle", p.angle, .amount)]
         case .thread(let p):
-            var values: [FeatureValue] = [.init("Thread Size", .text(p.size?.label ?? "Custom")),
-                                          .init("Nominal Diameter", .length(p.nominalDiameter), input: p.size == nil ? .threadDiameter : nil),
-                                          .init("Pitch", .length(p.pitch), input: p.size == nil ? .threadPitch : nil),
-                                          .init("Hand", .text(p.hand == .right ? "Right Hand" : "Left Hand")),
-                                          .init("Entry Profile", .text(p.usesAdvancedGeometry ? "Relieved" : "Legacy")),
-                                          .init("Threaded Length", .length(p.length), input: .threadLength)]
-            if p.usesAdvancedGeometry { values.append(.init("Start Offset", .length(p.startOffset ?? 0), input: .threadStartOffset)) }
-            return values
-        case .leadScrew(let p):
-            return leadScrewValues(p, editable: true) + [.init("Shaft Length", .length(p.length), input: .threadLength)]
+            return [t("Thread Size", p.size?.label ?? "Custom"), len("Nominal Diameter", p.nominalDiameter, p.size == nil ? .threadDiameter : nil),
+                    len("Pitch", p.pitch, p.size == nil ? .threadPitch : nil), t("Hand", p.hand == .right ? "Right Hand" : "Left Hand"),
+                    t("Entry Profile", p.usesAdvancedGeometry ? "Relieved" : "Legacy"), len("Threaded Length", p.length, .threadLength)]
+                + (p.usesAdvancedGeometry ? [len("Start Offset", p.startOffset ?? 0, .threadStartOffset)] : [])
+        case .leadScrew(let p): return leadScrewValues(p, editable: true) + [len("Shaft Length", p.length, .threadLength)]
         case .spurGear(let p):
-            var values: [FeatureValue] = [
-                .init("Gear Type", .text(p.isInternal ? "Internal" : "External")),
-                .init("Tooth Style", .text(p.toothStyle)),
-                .init(p.wormStarts != nil ? "Diameter Factor" : "Teeth", .count(p.teeth), input: .gearTeeth),
-                .init("Module", .length(p.module), input: .gearModule),
-                .init(p.wormStarts != nil ? "Length" : "Face Width", .length(p.faceWidth), input: .amount)
-            ]
-            if let starts = p.wormStarts {
-                values.append(.init("Starts", .count(abs(starts))))
-                values.append(.init("Lead", .length(.pi * p.module * Double(abs(starts)))))
-            } else if let mate = p.bevelMateTeeth, let apex = p.apexDistance {
-                values.append(.init("Mate Teeth", .count(mate)))
-                values.append(.init("Spiral Angle", .angle(p.helixAngle), input: .gearHelix))
-                values.append(.init("Apex Distance", .length(apex)))
-            } else {
-                values.append(.init("Helix Angle", .angle(p.helixAngle), input: .gearHelix))
-            }
-            if p.herringbone { values.append(.init("Center Twist", .angle(p.centerTwist))) }
-            if p.herringbone || p.helixAngle != 0 { values.append(.init("Face Twist", .angle(p.faceTwist))) }
-            if let rim = p.rimThickness {
-                values.append(.init("Rim Thickness", .length(rim), input: .gearRim))
-            } else {
-                values.append(.init("Bore Diameter", .length(p.boreDiameter), input: .gearBore))
+            var v = [t("Gear Type", p.isInternal ? "Internal" : "External"), t("Tooth Style", p.toothStyle),
+                     cnt(p.wormStarts != nil ? "Diameter Factor" : "Teeth", p.teeth, .gearTeeth),
+                     len("Module", p.module, .gearModule), len(p.wormStarts != nil ? "Length" : "Face Width", p.faceWidth, .amount)]
+            if let starts = p.wormStarts { v += [cnt("Starts", abs(starts)), len("Lead", .pi * p.module * Double(abs(starts)))] }
+            else if let mate = p.bevelMateTeeth, let apex = p.apexDistance { v += [cnt("Mate Teeth", mate), ang("Spiral Angle", p.helixAngle, .gearHelix), len("Apex Distance", apex)] }
+            else { v.append(ang("Helix Angle", p.helixAngle, .gearHelix)) }
+            if p.herringbone { v.append(ang("Center Twist", p.centerTwist)) }
+            if p.herringbone || p.helixAngle != 0 { v.append(ang("Face Twist", p.faceTwist)) }
+            if let rim = p.rimThickness { v.append(len("Rim Thickness", rim, .gearRim)) } else {
+                v.append(len("Bore Diameter", p.boreDiameter, .gearBore))
                 if let s = p.spokes {
-                    values.append(.init("Spokes", .count(s.count), input: .gearSpokeCount))
-                    values.append(.init("Spoke Width", .length(s.width), input: .gearSpokeWidth))
-                    values.append(.init("Window Inner Diameter", .length(s.innerDiameter), input: .gearSpokeInner))
-                    values.append(.init("Window Outer Diameter", .length(s.outerDiameter), input: .gearSpokeOuter))
-                    values.append(.init("Corner Radius", .length(s.cornerRadius), input: .gearSpokeRadius))
-                    values.append(.init("Spoke Angle", .angle(s.angle), input: .gearSpokeAngle))
+                    v += [cnt("Spokes", s.count, .gearSpokeCount), len("Spoke Width", s.width, .gearSpokeWidth),
+                          len("Window Inner Diameter", s.innerDiameter, .gearSpokeInner), len("Window Outer Diameter", s.outerDiameter, .gearSpokeOuter),
+                          len("Corner Radius", s.cornerRadius, .gearSpokeRadius), ang("Spoke Angle", s.angle, .gearSpokeAngle)]
                 }
-                if let hub = p.hub {
-                    values.append(.init("Hub Diameter", .length(hub.diameter), input: .gearHubDiameter))
-                    values.append(.init("Start Extension", .length(hub.start), input: .gearHubStart))
-                    values.append(.init("End Extension", .length(hub.end), input: .gearHubEnd))
-                    values.append(.init("Overall Width", .length(p.overallWidth)))
+                if let h = p.hub {
+                    v += [len("Hub Diameter", h.diameter, .gearHubDiameter), len("Start Extension", h.start, .gearHubStart),
+                          len("End Extension", h.end, .gearHubEnd), len("Overall Width", p.overallWidth)]
                 }
-                if let key = p.keyway {
-                    values.append(.init("Keyway Width", .length(key.width), input: .gearKeyWidth))
-                    values.append(.init("Keyway Depth", .length(key.depth), input: .gearKeyDepth))
-                    values.append(.init("Keyway Angle", .angle(key.angle), input: .gearKeyAngle))
-                }
-                if !p.crossAxis {
-                    values.append(.init("Profile Shift", .number(p.profileShift), input: .gearProfileShift))
-                    values.append(.init("Shift Distance", .length(p.profileShiftDistance)))
-                }
+                if let k = p.keyway { v += [len("Keyway Width", k.width, .gearKeyWidth), len("Keyway Depth", k.depth, .gearKeyDepth), ang("Keyway Angle", k.angle, .gearKeyAngle)] }
+                if !p.crossAxis { v += [num("Profile Shift", p.profileShift, .gearProfileShift), len("Shift Distance", p.profileShiftDistance)] }
             }
-            values += [
-                .init("Tooth Thinning", .length(p.toothThinning), input: .gearThinning),
-                .init("Phase", .angle(p.phase), input: .gearPhase),
-                .init("Pressure Angle", .angle(p.pressureAngleRadians), input: .gearPressure),
-                .init("Base Pitch", .length(p.basePitch)),
-                .init("Pitch Diameter", .length(p.pitchDiameter)),
-                .init("Pitch Tooth Thickness", .length(p.pitchToothThickness)),
-                .init("Outside Diameter", .length(p.outsideDiameter)),
-                .init("Root Diameter", .length(p.rootDiameter))
-            ]
-            if p.isInternal { values.append(.init("Tip Diameter", .length(p.tipDiameter))) }
-            return values
+            return v + [len("Tooth Thinning", p.toothThinning, .gearThinning), ang("Phase", p.phase, .gearPhase), ang("Pressure Angle", p.pressureAngleRadians, .gearPressure),
+                        len("Base Pitch", p.basePitch), len("Pitch Diameter", p.pitchDiameter), len("Pitch Tooth Thickness", p.pitchToothThickness),
+                        len("Outside Diameter", p.outsideDiameter), len("Root Diameter", p.rootDiameter)] + (p.isInternal ? [len("Tip Diameter", p.tipDiameter)] : [])
         case .gearRack(let p):
-            return [.init("Tooth Style", .text(p.toothStyle)),
-                    .init("Teeth", .count(p.teeth), input: .gearTeeth),
-                    .init("Module", .length(p.module), input: .gearModule),
-                    .init("Face Width", .length(p.faceWidth), input: .amount),
-                    .init("Helix Angle", .angle(p.helixAngle), input: .gearHelix),
-                    .init(p.shiftLabel, .length(p.spanShift)),
-                    .init("Base Thickness", .length(p.baseThickness), input: .rackBase),
-                    .init("Tooth Thinning", .length(p.toothThinning), input: .gearThinning),
-                    .init("Travel", .length(p.travel), input: .rackTravel),
-                    .init("Pressure Angle", .angle(p.pressureAngleRadians), input: .gearPressure),
-                    .init("Left Extension", .length(p.leftExtension), input: .rackLeftExtension),
-                    .init("Right Extension", .length(p.rightExtension), input: .rackRightExtension),
-                    .init("Circular Pitch", .length(p.circularPitch)),
-                    .init("Base Pitch", .length(p.basePitch)),
-                    .init("Pitch Tooth Thickness", .length(p.pitchToothThickness)),
-                    .init("Toothed Length", .length(p.toothedLength)),
-                    .init("Overall Length", .length(p.length)),
-                    .init("Left End X", .length(p.leftEnd)),
-                    .init("Right End X", .length(p.rightEnd)),
-                    .init("Overall Height", .length(p.overallHeight))]
-        case .spatial(.path(let p)):
-            return [.init("Stations", .text(String(p.stations.count))), .init("Interpolation", .text(p.smooth ? "Smooth" : "Linear"))]
-        case .spatial(let p): return [.init("Shape", .text(p.title))]
+            return [t("Tooth Style", p.toothStyle), cnt("Teeth", p.teeth, .gearTeeth), len("Module", p.module, .gearModule), len("Face Width", p.faceWidth, .amount),
+                    ang("Helix Angle", p.helixAngle, .gearHelix), len(p.shiftLabel, p.spanShift), len("Base Thickness", p.baseThickness, .rackBase),
+                    len("Tooth Thinning", p.toothThinning, .gearThinning), len("Travel", p.travel, .rackTravel), ang("Pressure Angle", p.pressureAngleRadians, .gearPressure),
+                    len("Left Extension", p.leftExtension, .rackLeftExtension), len("Right Extension", p.rightExtension, .rackRightExtension),
+                    len("Circular Pitch", p.circularPitch), len("Base Pitch", p.basePitch), len("Pitch Tooth Thickness", p.pitchToothThickness),
+                    len("Toothed Length", p.toothedLength), len("Overall Length", p.length), len("Left End X", p.leftEnd), len("Right End X", p.rightEnd), len("Overall Height", p.overallHeight)]
+        case .spatial(.path(let p)): return [t("Stations", String(p.stations.count)), t("Interpolation", p.smooth ? "Smooth" : "Linear")]
+        case .spatial(let p): return [t("Shape", p.title)]
         case .helicalCoil(let p):
-            let section = ModelCommand.CoilSection(p)
-            let hollow = p.wallThickness != nil, tapered = p.endMeanDiameter != nil
-            var values: [FeatureValue] = [
-                .init("Section", .text(section.rawValue)),
-                .init("Diameter Mode", .text(tapered ? "Tapered" : "Cylindrical")),
-                .init(tapered ? "Start Mean Diameter" : "Mean Diameter", .length(p.meanDiameter), input: .coilDiameter)
-            ]
-            if let end = p.endMeanDiameter {
-                values.append(.init("End Mean Diameter", .length(end), input: .coilEndDiameter))
-            }
-            values.append(.init(section.sizeLabel, .length(p.wireDiameter), input: .coilWire))
-            if let thickness = p.stripThickness {
-                values.append(.init("Strip Thickness", .length(thickness), input: .coilStripThickness))
-            }
-            if let wall = p.wallThickness, let bore = p.tubeInnerDiameter {
-                values.append(.init("Wall Thickness", .length(wall), input: .coilWall))
-                values.append(.init("Tube Inner Diameter", .length(bore)))
-            }
-            if let end = p.endPitch {
-                values.append(.init("Start Pitch", .length(p.pitch), input: .coilPitch))
-                values.append(.init("End Pitch", .length(end), input: .coilEndPitch))
-                values.append(.init("Average Pitch", .length(p.averagePitch)))
-            } else {
-                values.append(.init("Pitch", .length(p.pitch), input: .coilPitch))
-            }
-            return values + [
-                .init("Turns", .number(p.turns), input: .coilTurns),
-                .init("Hand", .text(p.hand.title)),
-                .init("Phase", .angle(p.phase), input: .coilPhase),
-                .init(tapered ? "Inner Diameter Limit" : (hollow ? "Coil Inner Diameter" : "Inner Diameter"), .length(p.innerDiameter)),
-                .init(tapered ? "Outer Diameter Limit" : (hollow ? "Coil Outer Diameter" : "Outer Diameter"), .length(p.outerDiameter)),
-                .init("Rise", .length(p.rise)),
-                .init("Overall Height", .length(p.overallHeight)),
-                .init(section.lengthLabel, .length(p.wireLength))
-            ]
+            let s = ModelCommand.CoilSection(p), hollow = p.wallThickness != nil, tapered = p.endMeanDiameter != nil
+            return [t("Section", s.rawValue), t("Diameter Mode", tapered ? "Tapered" : "Cylindrical"),
+                    len(tapered ? "Start Mean Diameter" : "Mean Diameter", p.meanDiameter, .coilDiameter)]
+                + (p.endMeanDiameter.map { [len("End Mean Diameter", $0, .coilEndDiameter)] } ?? []) + [len(s.sizeLabel, p.wireDiameter, .coilWire)]
+                + (p.stripThickness.map { [len("Strip Thickness", $0, .coilStripThickness)] } ?? [])
+                + (p.wallThickness.flatMap { w in p.tubeInnerDiameter.map { [len("Wall Thickness", w, .coilWall), len("Tube Inner Diameter", $0)] } } ?? [])
+                + (p.endPitch.map { [len("Start Pitch", p.pitch, .coilPitch), len("End Pitch", $0, .coilEndPitch), len("Average Pitch", p.averagePitch)] }
+                   ?? [len("Pitch", p.pitch, .coilPitch)])
+                + [num("Turns", p.turns, .coilTurns), t("Hand", p.hand.title), ang("Phase", p.phase, .coilPhase),
+                   len(tapered ? "Inner Diameter Limit" : hollow ? "Coil Inner Diameter" : "Inner Diameter", p.innerDiameter),
+                   len(tapered ? "Outer Diameter Limit" : hollow ? "Coil Outer Diameter" : "Outer Diameter", p.outerDiameter),
+                   len("Rise", p.rise), len("Overall Height", p.overallHeight), len(s.lengthLabel, p.wireLength)]
         case .sheetMetal(let p):
-            return [.init("Form", .text(p.flat ? "Flat" : "Folded")),
-                    .init("Thickness", .length(p.thickness), input: .amount),
-                    .init("Width", .length(p.width)), .init("Default Radius", .length(p.insideRadius)),
-                    .init("Bends", .text(String(p.bendCount))), .init("Punches", .text(String(p.punchCount))),
-                    .init("Flat Length", .length(p.flatLength)), .init("Flat Width", .length(p.blankWidth))]
+            return [t("Form", p.flat ? "Flat" : "Folded"), len("Thickness", p.thickness, .amount), len("Width", p.width), len("Default Radius", p.insideRadius),
+                    t("Bends", String(p.bendCount)), t("Punches", String(p.punchCount)), len("Flat Length", p.flatLength), len("Flat Width", p.blankWidth)]
         case .socketHeadFastener(let p):
-            var values: [FeatureValue] = [.init("Fastener Size", .text(p.size.label)),
-                    .init("Length Below Head", .length(p.length), input: .amount),
-                    .init("Shaft Diameter", .length(p.size.nominalDiameter)),
-                    .init("Head Diameter", .length(p.size.socketHead.diameter)),
-                    .init("Head Height", .length(p.size.socketHead.height)),
-                    .init("Hex Across Flats", .length(p.size.socketHead.socketAcrossFlats)),
-                    .init("Socket Depth", .length(p.size.socketHead.socketDepth))]
-            if let seat = p.seatAlignment {
-                values += [.init("Seat Rim", .text(feature.inputs.first.map(document.alignmentReferenceLabel) ?? "Unavailable rim")),
-                           .init("Axial Offset", .length(seat.gap), input: .alignmentGap),
-                           .init("Rotation", .angle(seat.twist), input: .alignmentTwist),
-                           .init("Flipped", .text(seat.normalRelation == .same ? "Yes" : "No"))]
-            }
-            return values
+            let seat: [FeatureValue] = p.seatAlignment.map { s in
+                [t("Seat Rim", feature.inputs.first.map(document.alignmentReferenceLabel) ?? "Unavailable rim"),
+                 len("Axial Offset", s.gap, .alignmentGap), ang("Rotation", s.twist, .alignmentTwist), t("Flipped", s.normalRelation == .same ? "Yes" : "No")]
+            } ?? []
+            return [t("Fastener Size", p.size.label), len("Length Below Head", p.length, .amount), len("Shaft Diameter", p.size.nominalDiameter),
+                    len("Head Diameter", p.size.socketHead.diameter), len("Head Height", p.size.socketHead.height),
+                    len("Hex Across Flats", p.size.socketHead.socketAcrossFlats), len("Socket Depth", p.size.socketHead.socketDepth)] + seat
         case .matchingNut(let p):
-            var values: [FeatureValue] = [.init("Nut Length", .length(p.length), input: .threadLength),
-                                          .init("Radial Clearance", .length(p.radialClearance), input: .nutClearance)]
-            if case .target(let version)? = feature.inputs.first, let screw = document.leadScrewParameters(for: version) {
-                values += leadScrewValues(screw, editable: false)
-            }
-            return values
+            let screw = if case .target(let v)? = feature.inputs.first, let s = document.leadScrewParameters(for: v) { leadScrewValues(s, editable: false) } else { [FeatureValue]() }
+            return [len("Nut Length", p.length, .threadLength), len("Radial Clearance", p.radialClearance, .nutClearance)] + screw
         case .sketch(let s):
-            var values: [FeatureValue] = [.init("Plane offset", .length(s.planeOffset), input: .planeOffset)]
-            if let angle = s.planeAngle { values.append(.init("Plane angle", .angle(angle), input: .planeAngle)) }
-            if let angle = s.pathAngle { values.append(.init("Path angle", .angle(angle), input: .pathAngle)) }
-            if let distance = s.pathDistance { values.append(.init("Path distance", .length(distance), input: .pathDistance)) }
-            return values
+            return [len("Plane offset", s.planeOffset, .planeOffset)] + (s.planeAngle.map { [ang("Plane angle", $0, .planeAngle)] } ?? [])
+                + (s.pathAngle.map { [ang("Path angle", $0, .pathAngle)] } ?? []) + (s.pathDistance.map { [len("Path distance", $0, .pathDistance)] } ?? [])
         case .loft, .hollowLoft, .loftOnBody:
             let sections = feature.inputs.count { if case .profile = $0 { return true }; return false }
-            let mode = feature.parameters.loftMode ?? .newBody
-            var values: [FeatureValue] = [.init("Result", .text(mode.title)), .init("Sections", .count(sections))]
-            if case .featureSource? = feature.inputs.last {
-                values.append(.init("Guide rail", .text("Cubic spline")))
-            }
-            if let thickness = feature.parameters.loftWallThickness {
-                values.append(.init("Section wall thickness", .length(thickness), input: .amount))
-            }
-            return values
+            let guide: [FeatureValue] = if case .featureSource? = feature.inputs.last { [t("Guide rail", "Cubic spline")] } else { [] }
+            return [t("Result", (feature.parameters.loftMode ?? .newBody).title), cnt("Sections", sections)] + guide
+                + (feature.parameters.loftWallThickness.map { [len("Section wall thickness", $0, .amount)] } ?? [])
         case .sweep(let p):
-            var values: [FeatureValue] = [.init("Result", .text(p.mode.title)), .init("Path segments", .count(p.pathEntityIds.count))]
+            var v = [t("Result", p.mode.title), cnt("Path segments", p.pathEntityIds.count)]
             if case .profile(let id)? = feature.inputs.first {
-                if let section = document.sweepSectionProfile(for: id) {
-                    values.insert(.init("Cross Section", .text(section.summary(unit: document.unit))), at: 0)
-                }
-                if case .profile(let path)? = feature.inputs.dropFirst().first,
-                   document.sweepPathIsClosed(section: id, path: path, entities: p.pathEntityIds,
-                                              closesAtStation: p.closesAtStation) {
-                    values.append(.init("Path", .text("Closed loop")))
-                } else if p.closesAtStation {
-                    values.append(.init("Path", .text("Closed loop · Needs repair")))
-                }
+                if let sec = document.sweepSectionProfile(for: id) { v.insert(t("Cross Section", sec.summary(unit: document.unit)), at: 0) }
+                if case .profile(let path)? = feature.inputs.dropFirst().first, document.sweepPathIsClosed(section: id, path: path, entities: p.pathEntityIds, closesAtStation: p.closesAtStation) {
+                    v.append(t("Path", "Closed loop"))
+                } else if p.closesAtStation { v.append(t("Path", "Closed loop · Needs repair")) }
             }
-            if let t = p.wallThickness {
-                values.append(.init("Wall Side", .text(p.wallPlacement.rawValue.capitalized)))
-                values.append(.init("Wall Thickness", .length(t), input: .amount))
-                values.append(.init("Inward Offset", .length(p.inwardThickness)))
-                values.append(.init("Outward Offset", .length(p.outwardThickness)))
+            if let wall = p.wallThickness {
+                v += [t("Wall Side", p.wallPlacement.rawValue.capitalized), len("Wall Thickness", wall, .amount), len("Inward Offset", p.inwardThickness), len("Outward Offset", p.outwardThickness)]
             }
-            return values
-        case .boolean(let op, let keep): return [.init("Operation", .text(op.title)), .init("Keep Tools", .text(keep ? "On" : "Off"))]
+            return v
+        case .boolean(let op, let keep): return [t("Operation", op.title), t("Keep Tools", keep ? "On" : "Off")]
         case .localFace(let p):
-            if let r = p.relief { return [.init("Relief", .length(r.depth))] }
-            if let diameter = p.diameter { return [.init("Diameter", .length(diameter))] }
-            if let tilt = p.tilt {
-                return [.init("Tilt", .angle(tilt.angle)), .init("Heading", .angle(tilt.heading)),
-                        .init("Pivot offset", .length(tilt.pivotOffset))]
-            }
-            if p.operation == .remove { return [.init("Faces removed", .text(String(feature.inputs.count - 1)))] }
-            if p.operation == .replace { return [.init("Plane offset", .length(p.distance ?? 0))] }
-            return p.distance.map { [.init("Face offset", .length($0))] } ?? [.init("Repair", .text("Through-hole"))]
+            if let r = p.relief { return [len("Relief", r.depth)] }
+            if let d = p.diameter { return [len("Diameter", d)] }
+            if let tilt = p.tilt { return [ang("Tilt", tilt.angle), ang("Heading", tilt.heading), len("Pivot offset", tilt.pivotOffset)] }
+            if p.operation == .remove { return [t("Faces removed", String(feature.inputs.count - 1))] }
+            if p.operation == .replace { return [len("Plane offset", p.distance ?? 0)] }
+            return p.distance.map { [len("Face offset", $0)] } ?? [t("Repair", "Through-hole")]
         case .importSTEP: return []
         }
     }
@@ -3281,31 +3078,26 @@ private struct BodyFinishInspector: View {
         })
     }
 
-    private func slider(_ name: String, _ value: Binding<Double>, minimum: Double) -> some View {
+    private func slider(_ name: String, _ value: Binding<Double>, range: ClosedRange<Double>, step: Double,
+                        display: String, accessibility: String? = nil) -> some View {
         VStack(spacing: 2) {
-            HStack {
-                Text(name)
-                Spacer()
-                Text(value.wrappedValue.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
-            }
-            Slider(value: value, in: minimum...1, step: 0.01).accessibilityLabel(name)
+            HStack { Text(name); Spacer(); Text(display).monospacedDigit() }
+            Slider(value: value, in: range, step: step).accessibilityLabel(accessibility ?? name)
         }
     }
 
     var body: some View {
-        Picker("Appearance", selection: Binding(get: { current }, set: { document.setBodyAppearance($0, for: bodyID) })) {
+        Picker("Appearance", selection: bound(current) { document.setBodyAppearance($0, for: bodyID) }) {
             BodyFinishPalette.rows { preset in BodyFinishPalette.label(preset).tag(preset) }
             if case .custom = current { BodyFinishPalette.label(current).tag(current) }
         }
-        .pickerStyle(.menu).menuOrder(.fixed)
-        .disabled(!document.canStartFeature)
+        .pickerStyle(.menu).menuOrder(.fixed).disabled(!document.canStartFeature)
         .help("Set the finish shown in the shaded viewport and Photo Studio")
         Button("Custom Finish…", systemImage: "paintpalette", action: start)
             .disabled(!document.canStartFeature)
             .popover(isPresented: $editing) {
                 VStack(alignment: .leading, spacing: 12) {
-                    BodyFinishPalette.label(finish.map(BodyAppearancePreset.custom) ?? current, title: "Custom Finish")
-                        .font(.headline)
+                    BodyFinishPalette.label(finish.map(BodyAppearancePreset.custom) ?? current, title: "Custom Finish").font(.headline)
                     HStack {
                         ColorPicker("Color", selection: color, supportsOpacity: false)
                         TextField("#RRGGBB", text: $hex).monospaced().accessibilityLabel("Hex color")
@@ -3318,23 +3110,14 @@ private struct BodyFinishInspector: View {
                         }
                     }
                     if texture == .twill || texture == .milled {
-                        HStack {
-                            Text(texture == .twill ? "Weave angle" : "Cut direction")
-                            Spacer()
-                            Text("\(grainAngle, specifier: "%.0f")°").monospacedDigit()
-                        }
-                        Slider(value: $grainAngle, in: -180...180, step: 1).accessibilityLabel("Grain direction")
+                        slider(texture == .twill ? "Weave angle" : "Cut direction", $grainAngle, range: -180...180, step: 1,
+                               display: String(format: "%.0f°", grainAngle), accessibility: "Grain direction")
                     }
                     if texture != nil {
-                        HStack {
-                            Text("Grain size")
-                            Spacer()
-                            Text("\(grainScale, specifier: "%.2f")×").monospacedDigit()
-                        }
-                        Slider(value: $grainScale, in: 0.25...8, step: 0.25).accessibilityLabel("Grain size")
+                        slider("Grain size", $grainScale, range: 0.25...8, step: 0.25, display: String(format: "%.2f×", grainScale))
                     }
-                    slider("Metallic", $metallic, minimum: 0)
-                    slider("Roughness", $roughness, minimum: 0.01)
+                    slider("Metallic", $metallic, range: 0...1, step: 0.01, display: metallic.formatted(.percent.precision(.fractionLength(0))))
+                    slider("Roughness", $roughness, range: 0.01...1, step: 0.01, display: roughness.formatted(.percent.precision(.fractionLength(0))))
                     HStack {
                         Spacer()
                         Button("Cancel") { preview(nil); editing = false }.keyboardShortcut(.cancelAction)
@@ -3346,9 +3129,7 @@ private struct BodyFinishInspector: View {
                     }
                 }
                 .padding().frame(width: 266)
-                .onAppear { preview(finish) }
-                .onChange(of: finish) { if editing { preview(finish) } }
-                .onDisappear { preview(nil) }
+                .onAppear { preview(finish) }.onChange(of: finish) { if editing { preview(finish) } }.onDisappear { preview(nil) }
             }
     }
 }
@@ -4412,6 +4193,76 @@ private struct ModelingInspectorView: View {
         return document.editingGear?.spokes == nil ? [.teeth] : [.web]
     }
 
+    private func note(_ text: String, wraps: Bool = true) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: wraps)
+    }
+
+    private func binding<T>(_ value: T, _ set: @escaping @MainActor (T) -> Void) -> Binding<T> {
+        Binding(get: { value }, set: { @MainActor in set($0) })
+    }
+
+    private func liveBinding<T>(_ value: T, _ mutate: @escaping @MainActor (inout ModelCommand, T) -> Void) -> Binding<T> {
+        Binding(get: { value }, set: { newValue in document.changeCommand(livePreview: true) { mutate(&$0, newValue) } })
+    }
+
+    private func unitDim(_ title: String, label: String, input: ModelInputError.Field, width: CGFloat = 130) -> some View {
+        labeledDimension("\(title) (\(document.unit.rawValue))", label: label, input: input, maxWidth: width)
+    }
+
+    private func angleDim(_ title: String, label: String, input: ModelInputError.Field, width: CGFloat = 130) -> some View {
+        labeledDimension("\(title) (°)", label: label, input: input, maxWidth: width)
+    }
+
+    @ViewBuilder
+    private func lengthRows(_ items: [(String, Double)]) -> some View {
+        let unit = document.unit
+        ForEach(items.indices, id: \.self) { index in
+            LabeledContent(items[index].0, value: unit.formatEditableLength(items[index].1))
+        }
+    }
+
+    private func bodyListHeader(_ title: String, count: Int, picking: Bool, pickTitle: String,
+                                canPick: Bool, toggle: @escaping () -> Void) -> some View {
+        HStack {
+            Text(title).font(.callout.weight(.medium))
+            Text("\(count)").monospacedDigit().foregroundStyle(style.secondary)
+            Spacer()
+            PickToggleButton(active: picking, title: pickTitle, activeTitle: "Done Picking", activeIcon: "checkmark",
+                             action: toggle).disabled(!picking && !canPick)
+        }
+    }
+
+    private func addBodyMenu(_ title: String = "Add Body", options: [EvaluatedBody], disabled: Bool,
+                             add: @escaping (BodyVersion) -> Void) -> some View {
+        let names = document.bodyDisplayNames
+        return Menu(title, systemImage: "plus") {
+            ForEach(options, id: \.version) { body in
+                Button(names.label(for: body.id, includingVisibility: true)) { add(body.version) }
+            }
+        }.disabled(disabled)
+    }
+
+    private func bodyListRow<Extra: View>(_ title: String, accessibility: String? = nil, version: BodyVersion,
+                                          choices: [EvaluatedBody], removeTitle: String, removeHelp: String,
+                                          issueField: ModelInputError.Field = .target,
+                                          select: @escaping (BodyVersion) -> Void, remove: @escaping () -> Void,
+                                          @ViewBuilder extra: () -> Extra = { EmptyView() }) -> some View {
+        let names = document.bodyDisplayNames
+        let issue = document.inputIssue?.subshapeKey == version.bodyId.description ? document.inputIssue : nil
+        return HStack(spacing: 7) {
+            Picker(title, selection: Binding(get: { version }, set: select)) {
+                if !choices.contains(where: { $0.version == version }) {
+                    Text("Unavailable · \(names.label(for: version.bodyId))").tag(version).disabled(true)
+                }
+                ForEach(choices, id: \.version) { Text(names.label(for: $0.id, includingVisibility: true)).tag($0.version) }
+            }
+            .accessibilityLabel(accessibility ?? title)
+            extra()
+            Button(removeTitle, systemImage: "minus.circle", action: remove).labelStyle(.iconOnly).help(removeHelp)
+        }
+        .inputFeedback(issue?.fields.contains(issueField) == true ? issue?.message : nil, tint: style.invalid)
+    }
+
     private func gearSection<Content: View>(_ section: GearSection, @ViewBuilder contents: @escaping () -> Content) -> some View {
         let expanded = Binding(get: { gearSections.contains(section) }, set: { show in
             openGearSections = show ? gearSections.union([section]) : gearSections.subtracting([section])
@@ -4463,13 +4314,12 @@ private struct ModelingInspectorView: View {
                             let extents = ExtrudeParameters.Extent.allCases.filter {
                                 (command.isExtrudedCut || $0 != .throughAll) && (!command.isScopedProfileOperation || $0 != .toFace)
                             }
-                            Picker(command.isExtrudedCut ? "Depth" : "Extent",
-                                   selection: Binding(get: { command.sweepExtent }, set: { document.setSweepExtent($0) })) {
+                            Picker(command.isExtrudedCut ? "Depth" : "Extent", selection: binding(command.sweepExtent, document.setSweepExtent)) {
                                 ForEach(extents, id: \.self) { Text($0.title).tag($0) }
                             }.disabled(document.isPickingProfileCutTargets || document.isPickingProfileJoinTargets)
                         }
                         if command.kind == .fillet {
-                            Picker("Method", selection: Binding(get: { command.variableFillet }, set: { @MainActor in document.setVariableFillet($0) })) {
+                            Picker("Method", selection: binding(command.variableFillet, document.setVariableFillet)) {
                                 Text("Constant Radius").tag(false); Text("Variable Radius").tag(true)
                             }
                         }
@@ -4501,13 +4351,11 @@ private struct ModelingInspectorView: View {
                         else if command.usesTwoSidedDepth { twoSidedDepthFields }
                         else if command.kind != .loft && command.kind != .sweep && !command.isThroughCut { modelAmount }
                         if command.acceptsExtrudeDraftAngle {
-                            labeledDimension("Draft Angle (°)", label: "Draft angle", input: .extrudeDraftAngle, maxWidth: 130)
+                            angleDim("Draft Angle", label: "Draft angle", input: .extrudeDraftAngle)
                                 .help("Taper a circle, rounded rectangle or convex polygon with 3 to 16 sides. The start outline stays fixed.")
-                            Text("Positive narrows toward the end. Negative widens.")
-                                .font(.caption).foregroundStyle(.secondary)
+                            note("Positive narrows toward the end. Negative widens.", wraps: false)
                         } else if command.hasInactiveExtrudeDraftAngle {
-                            Text("Draft Angle is inactive with these settings. Use Fixed Depth, Solid Profile, and Normal or Reverse.")
-                                .font(.caption).foregroundStyle(.secondary)
+                            note("Draft Angle is inactive with these settings. Use Fixed Depth, Solid Profile, and Normal or Reverse.", wraps: false)
                         }
                         if command.supportsPattern { patternFields.disabled(document.isPickingHoleStock) }
                         if document.preview != nil && document.editingGear == nil { previewGeometry }
@@ -4628,7 +4476,7 @@ private struct ModelingInspectorView: View {
 
     @ViewBuilder private var profileFields: some View {
         if command.acceptsThinWall && command.sketchHandoff == nil {
-            Picker("Cross Section", selection: Binding(get: { command.usesThinWall }, set: { @MainActor in document.setUsesThinWall($0) })) {
+            Picker("Cross Section", selection: binding(command.usesThinWall, document.setUsesThinWall)) {
                 Text("Solid Profile").tag(false); Text("Thin Wall").tag(true)
             }
         }
@@ -4637,7 +4485,7 @@ private struct ModelingInspectorView: View {
                let name = document.authoringPart.package.manifest.features.first(where: { $0.id == id })?.name {
                 LabeledContent("Sketch", value: name)
             } else {
-                Picker(command.usesThinWall ? "Path" : "Profile", selection: Binding(get: { command.profile }, set: { @MainActor in document.setCommandProfile($0) })) {
+                Picker(command.usesThinWall ? "Path" : "Profile", selection: binding(command.profile, document.setCommandProfile)) {
                     Text("Select a sketch").tag(nil as CADID?); profileOptions()
                 }
             }
@@ -4648,7 +4496,7 @@ private struct ModelingInspectorView: View {
             }
             if command.acceptsSelectedContours && command.profile != nil {
                 if command.sketchHandoff == nil {
-                    Picker("Profile Geometry", selection: Binding(get: { command.profileGeometryMode }, set: { @MainActor in document.setProfileGeometry($0) })) {
+                    Picker("Profile Geometry", selection: binding(command.profileGeometryMode, document.setProfileGeometry)) {
                         Text("Whole Sketch").tag(ModelCommand.ProfileGeometryMode.whole)
                         Text("Selected Contours").tag(ModelCommand.ProfileGeometryMode.contours)
                         Text("Selected Region").tag(ModelCommand.ProfileGeometryMode.region)
@@ -4660,39 +4508,34 @@ private struct ModelingInspectorView: View {
         }.modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
         if command.usesThinWall { thinWallFields }
         if command.sketchHandoff == nil && document.showsModelInputs && (command.usesThinWall || command.profileGeometryMode == .whole) {
-            let prompt = command.usesThinWall ? "Pick one open or closed path of lines and tangent arcs, or one circle. Line corners are mitered."
-                : command.kind != .revolve || command.revolveAxisSource != .constructionLine ? "Pick a visible sketch to change the profile."
-                : "Pick a profile or an amber construction axis."
-            Text(prompt).font(.caption).foregroundStyle(.secondary)
+            note(command.usesThinWall ? "Pick one open or closed path of lines and tangent arcs, or one circle. Line corners are mitered."
+                 : command.kind != .revolve || command.revolveAxisSource != .constructionLine ? "Pick a visible sketch to change the profile."
+                 : "Pick a profile or an amber construction axis.", wraps: false)
         }
         if let stock = command.sketchHandoffFaceTarget {
             LabeledContent("Supporting Body", value: document.bodyDisplayNames.label(for: stock.bodyId))
-            Picker("Result", selection: Binding(get: { command.mode }, set: { @MainActor in document.setSketchHandoffFaceOperation($0) })) {
+            Picker("Result", selection: binding(command.mode, document.setSketchHandoffFaceOperation)) {
                 if command.mode == .newBody { Text("Choose an operation").tag(ExtrudeParameters.Mode.newBody) }
-                Text("Add Material").tag(ExtrudeParameters.Mode.join)
-                Text("Remove Material").tag(ExtrudeParameters.Mode.cut)
+                Text("Add Material").tag(ExtrudeParameters.Mode.join); Text("Remove Material").tag(ExtrudeParameters.Mode.cut)
             }.accessibilityIdentifier("finish-sketch-face-operation")
         } else if command.kind != .cut {
             Picker("Result", selection: field(\.mode)) { ForEach(ExtrudeParameters.Mode.allCases, id: \.self) { Text($0.title).tag($0) } }
         }
         if command.kind == .revolve {
             revolveAxisFields
-            Picker("Direction", selection: Binding(get: { command.revolveDirection }, set: { @MainActor in document.setRevolveDirection($0) })) {
-                ForEach(ModelCommand.RevolveDirection.allCases, id: \.self) { direction in
-                    Text(direction.rawValue).tag(direction)
-                }
-            }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("revolve-direction")
+            enumPicker("Direction", selection: binding(command.revolveDirection, document.setRevolveDirection))
+                .pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("revolve-direction")
         } else {
             if command.acceptsSweepExtent {
-                Picker("Start", selection: Binding(get: { command.usesStartOffset }, set: { @MainActor in document.setUsesStartOffset($0) })) {
+                Picker("Start", selection: binding(command.usesStartOffset, document.setUsesStartOffset)) {
                     Text("Sketch Plane").tag(false); Text("Offset Plane").tag(true)
                 }.help("In Offset Plane mode, the amber outline in Show Inputs marks the start plane.")
                 if command.usesStartOffset {
-                    labeledDimension("Start Offset (\(document.unit.rawValue))", label: "Start offset", input: .startOffset, maxWidth: 130)
-                    Text("Positive offset follows the sketch normal.").font(.caption).foregroundStyle(.secondary)
+                    unitDim("Start Offset", label: "Start offset", input: .startOffset)
+                    note("Positive offset follows the sketch normal.", wraps: false)
                 }
             }
-            Picker("Direction", selection: Binding(get: { command.direction }, set: { @MainActor in document.setSweepDirection($0) })) {
+            Picker("Direction", selection: binding(command.direction, document.setSweepDirection)) {
                 ForEach(ExtrudeParameters.Direction.allCases.filter { $0.supports(command.sweepExtent) }, id: \.self) { dir in
                     Text(dir.title(for: command.sweepExtent)).tag(dir)
                 }
@@ -4701,10 +4544,9 @@ private struct ModelingInspectorView: View {
     }
 
     private var thinWallFields: some View {
-        let options = document.thinWallPlacementOptions
-        let placement = command.thinWallPlacement
+        let options = document.thinWallPlacementOptions, placement = command.thinWallPlacement
         return VStack(alignment: .leading, spacing: 7) {
-            labeledDimension("Wall Thickness (\(document.unit.rawValue))", label: "Thin wall thickness", input: .thinWallThickness, maxWidth: 130)
+            unitDim("Wall Thickness", label: "Thin wall thickness", input: .thinWallThickness)
             if !options.contains(placement) || document.thinWallAnchorMissing {
                 Label("The saved wall direction is unavailable on this path.", systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(style.invalid)
@@ -4716,35 +4558,32 @@ private struct ModelingInspectorView: View {
                 }.controlSize(.small)
             } else if options.count > 1 {
                 HStack {
-                    Text("Wall Side")
-                    Spacer()
+                    Text("Wall Side"); Spacer()
                     if placement != .centered {
                         Button("Flip Side", systemImage: "arrow.left.arrow.right", action: document.flipThinWallPlacement)
                             .buttonStyle(.borderless).controlSize(.small)
                             .help("Move the full thickness to the other side of the path.")
                     }
                 }
-                Picker("Wall Side", selection: Binding(get: { command.thinWallPlacement }, set: { @MainActor in document.setThinWallPlacement($0) })) {
-                    ForEach(options, id: \.self) { side in Text(side.rawValue.capitalized).tag(side) }
+                Picker("Wall Side", selection: binding(command.thinWallPlacement, document.setThinWallPlacement)) {
+                    ForEach(options, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden()
-                let hint = switch placement {
+                let detail = switch placement {
                 case .centered: "Half the thickness extends on each side of the path."
                 case .inside: "The sketch defines the outside boundary. The wall extends inward."
                 case .outside: "The sketch defines the inside boundary. The wall extends outward."
                 case .left, .right: "Left and right follow the arrow in Show Inputs, viewed from the sketch’s positive normal."
                 }
-                Text(hint).font(.caption).foregroundStyle(.secondary)
+                note(detail, wraps: false)
             }
-            if command.kind == .revolve {
-                Text("Keep the full wall on one side of the revolve axis.").font(.caption).foregroundStyle(.secondary)
-            }
+            if command.kind == .revolve { note("Keep the full wall on one side of the revolve axis.", wraps: false) }
         }
     }
 
     private var profileRegionFields: some View {
         let options = document.profileRegionOptions, unit = document.unit
         return VStack(alignment: .leading, spacing: 7) {
-            Picker("Region", selection: Binding(get: { command.profileRegion }, set: { @MainActor in document.setSelectedProfileRegion($0) })) {
+            Picker("Region", selection: binding(command.profileRegion, document.setSelectedProfileRegion)) {
                 Text("Select a region").tag(nil as SketchRegionReference?)
                 if let reference = command.profileRegion, !options.contains(where: { $0.reference == reference }) {
                     Text("Missing region").tag(Optional(reference))
@@ -4756,13 +4595,9 @@ private struct ModelingInspectorView: View {
             }
             PickToggleButton(active: document.isPickingProfileRegion, title: "Pick Region",
                              activeTitle: "Done Picking", activeIcon: "checkmark", action: document.toggleProfileRegionPicking)
-                .disabled(options.isEmpty || document.fileFinalizing)
-                .accessibilityIdentifier("pick-profile-region")
-            if let issue = document.profileRegionIssue {
-                Text(issue).font(.caption).foregroundStyle(style.invalid)
-            } else if document.isPickingProfileRegion {
-                Text("Click inside a closed region in the viewport.").font(.caption).foregroundStyle(.secondary)
-            }
+                .disabled(options.isEmpty || document.fileFinalizing).accessibilityIdentifier("pick-profile-region")
+            if let issue = document.profileRegionIssue { Text(issue).font(.caption).foregroundStyle(style.invalid) }
+            else if document.isPickingProfileRegion { note("Click inside a closed region in the viewport.", wraps: false) }
         }
     }
 
@@ -4906,28 +4741,23 @@ private struct ModelingInspectorView: View {
     }
 
     private var variableFilletFields: some View {
-        let count = command.filletStationCount
-        let limit = VariableFilletParameters.maxStations
+        let count = command.filletStationCount, limit = VariableFilletParameters.maxStations
         return VStack(alignment: .leading, spacing: 8) {
-            labeledDimension("Start Radius (\(document.unit.rawValue))", label: "Start Radius", input: .amount, maxWidth: 130)
-            ForEach(0..<count, id: \.self) { index in filletStationFields(at: index) }
+            unitDim("Start Radius", label: "Start Radius", input: .amount)
+            ForEach(0..<count, id: \.self) { filletStationFields(at: $0) }
             HStack {
                 Button("Add Station", systemImage: "plus", action: document.appendFilletStation)
                     .disabled(command.suggestedFilletStation(at: count, unit: document.unit) == nil)
                     .help("Add a radius between the last position and the end of the path.")
-                Spacer()
-                Text("\(count) of \(limit)").font(.caption).foregroundStyle(.secondary)
+                Spacer(); note("\(count) of \(limit)", wraps: false)
             }
-            Text(count == 0 ? "Add stations to control the radius along the path."
-                            : "Enter increasing positions from 1% to 99% of the full path. Swap Ends reverses the profile.")
-                .font(.caption).foregroundStyle(.secondary)
-            labeledDimension("End Radius (\(document.unit.rawValue))", label: "End Radius", input: .filletEndRadius, maxWidth: 130)
+            note(count == 0 ? "Add stations to control the radius along the path."
+                 : "Enter increasing positions from 1% to 99% of the full path. Swap Ends reverses the profile.", wraps: false)
+            unitDim("End Radius", label: "End Radius", input: .filletEndRadius)
             if document.isCheckingVariableFilletEndpoints { ProgressView("Checking the fillet path…").controlSize(.small) }
             else if let issue = document.variableFilletEndpointIssue { Label(issue, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(style.invalid) }
             else if let contour = document.variableFilletContour {
-                if contour.edgeCount > 1 {
-                    Label("Continues across \(contour.edgeCount) tangent edges", systemImage: "link").font(.caption).foregroundStyle(.secondary)
-                }
+                if contour.edgeCount > 1 { Label("Continues across \(contour.edgeCount) tangent edges", systemImage: "link").font(.caption).foregroundStyle(.secondary) }
                 if document.orientedVariableFilletEndpoints != nil {
                     Button("Swap Ends", systemImage: "arrow.left.arrow.right", action: document.swapVariableFilletEnds)
                         .help("Measure the entire radius profile from the opposite end of the path.")
@@ -4944,32 +4774,29 @@ private struct ModelingInspectorView: View {
         return VStack(alignment: .leading, spacing: 6) {
             Divider()
             HStack {
-                Text("Station \(number)").font(.subheadline.weight(.semibold))
-                Spacer()
+                Text("Station \(number)").font(.subheadline.weight(.semibold)); Spacer()
                 Button("Insert Before", systemImage: "plus.circle") { document.insertFilletStation(at: index) }
                     .disabled(command.suggestedFilletStation(at: index, unit: document.unit) == nil)
-                    .accessibilityLabel("Insert before station \(number)")
-                    .help("Insert a station before station \(number).")
+                    .accessibilityLabel("Insert before station \(number)").help("Insert a station before station \(number).")
                 Button("Remove Station", systemImage: "minus.circle") { document.removeFilletStation(at: index) }
                     .labelStyle(.iconOnly).accessibilityLabel("Remove station \(number)").help("Remove station \(number).")
             }.buttonStyle(.borderless).controlSize(.small)
             labeledDimension("Position (%)", label: "Station \(number) position", input: .filletPercent(at: index), maxWidth: 130)
-            labeledDimension("Radius (\(document.unit.rawValue))", label: "Station \(number) radius", input: .filletRadius(at: index), maxWidth: 130)
+            unitDim("Radius", label: "Station \(number) radius", input: .filletRadius(at: index))
         }
     }
 
     private var chamferFields: some View {
         VStack(alignment: .leading, spacing: 8) {
-            enumPicker("Method", selection: Binding(get: { command.chamferMethod }, set: { document.setChamferMethod($0) }))
+            enumPicker("Method", selection: binding(command.chamferMethod, document.setChamferMethod))
             if command.usesChamferReferenceFace {
                 chamferReferenceFields
-                labeledDimension("Reference Distance (\(document.unit.rawValue))", label: "Reference face distance", input: .amount, maxWidth: 130)
+                unitDim("Reference Distance", label: "Reference face distance", input: .amount)
                 if command.chamferMethod == .distanceAngle {
-                    labeledDimension("Bevel Angle (°)", label: "Bevel angle", input: .chamferAngle, maxWidth: 130)
-                    Text("The angle is measured from the reference face to the bevel.")
-                        .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+                    angleDim("Bevel Angle", label: "Bevel angle", input: .chamferAngle)
+                    note("The angle is measured from the reference face to the bevel.")
                 } else {
-                    labeledDimension("Other Distance (\(document.unit.rawValue))", label: "Other face distance", input: .otherChamferDistance, maxWidth: 130)
+                    unitDim("Other Distance", label: "Other face distance", input: .otherChamferDistance)
                 }
             } else { modelAmount }
         }
@@ -5000,32 +4827,28 @@ private struct ModelingInspectorView: View {
     }
 
     private var booleanFields: some View {
-        let picking = document.isPickingBooleanTools, names = document.bodyDisplayNames, options = document.booleanToolChoices(for: command)
+        let picking = document.isPickingBooleanTools, options = document.booleanToolChoices(for: command)
         return VStack(alignment: .leading, spacing: 8) {
             Picker("Operation", selection: field(\.operation)) {
                 ForEach(BooleanOperation.allCases, id: \.self) { Text($0.title).tag($0) }
             }.help("Union combines the bodies. Cut removes all tool volumes. Intersect keeps the volume shared by every body.").disabled(picking)
-            HStack {
-                Text("Tools").font(.callout.weight(.medium))
-                Text("\(command.booleanTools.count)").monospacedDigit().foregroundStyle(style.secondary)
-                Spacer()
-                PickToggleButton(active: picking, title: "Pick Tools", activeTitle: "Done Picking", activeIcon: "checkmark",
-                                 action: document.toggleBooleanToolPicking).disabled(!picking && !document.canPickBody(for: .tool))
-            }
+            bodyListHeader("Tools", count: command.booleanTools.count, picking: picking, pickTitle: "Pick Tools",
+                           canPick: document.canPickBody(for: .tool), toggle: document.toggleBooleanToolPicking)
             ForEach(command.booleanTools.indices, id: \.self) { index in
-                booleanToolRow(index).id(command.booleanTools[index])
+                let version = command.booleanTools[index]
+                bodyListRow("Tool \(index + 1)", version: version,
+                            choices: document.booleanToolChoices(for: command, replacing: index),
+                            removeTitle: "Remove Tool \(index + 1)", removeHelp: "Remove this tool from the Boolean",
+                            issueField: .tool, select: { document.setBooleanTool($0, at: index) },
+                            remove: { document.setBooleanTool(nil, at: index) }).id(version)
             }
             HStack {
-                Menu("Add Tool", systemImage: "plus") {
-                    ForEach(options, id: \.version) { body in
-                        Button(names.label(for: body.id, includingVisibility: true)) { document.setBooleanTool(body.version) }
-                    }
-                }
-                .disabled(options.isEmpty || command.booleanTools.count >= Feature.booleanToolLimit)
-                .modelInput(.tool, issue: command.booleanTools.isEmpty ? document.inputIssue : nil, tint: style.invalid)
+                addBodyMenu("Add Tool", options: options,
+                            disabled: options.isEmpty || command.booleanTools.count >= Feature.booleanToolLimit,
+                            add: { document.setBooleanTool($0) })
+                    .modelInput(.tool, issue: command.booleanTools.isEmpty ? document.inputIssue : nil, tint: style.invalid)
                 if document.showsModelInputs {
-                    Button("Fit Operands", systemImage: "viewfinder", action: document.fitSelection)
-                        .disabled(!document.canFitSelection)
+                    Button("Fit Operands", systemImage: "viewfinder", action: document.fitSelection).disabled(!document.canFitSelection)
                 }
             }
             Toggle("Keep Tools", isOn: field(\.keepBooleanTool))
@@ -5033,31 +4856,15 @@ private struct ModelingInspectorView: View {
         }
     }
 
-    private func booleanToolRow(_ index: Int) -> some View {
-        let version = command.booleanTools[index], choices = document.booleanToolChoices(for: command, replacing: index)
-        let names = document.bodyDisplayNames, issue = document.inputIssue
-        return HStack(spacing: 7) {
-            Picker("Tool \(index + 1)", selection: Binding(get: { version }, set: { document.setBooleanTool($0, at: index) })) {
-                if !choices.contains(where: { $0.version == version }) {
-                    Text("Unavailable · \(names.label(for: version.bodyId))").tag(version).disabled(true)
-                }
-                ForEach(choices, id: \.version) { Text(names.label(for: $0.id, includingVisibility: true)).tag($0.version) }
-            }.modelInput(.tool, issue: issue?.subshapeKey == version.bodyId.description ? issue : nil, tint: style.invalid)
-            Button("Remove Tool \(index + 1)", systemImage: "minus.circle") { document.setBooleanTool(nil, at: index) }
-                .labelStyle(.iconOnly).help("Remove this tool from the Boolean")
-        }
-    }
-
     private var profileCutScopeFields: some View {
-        let picking = document.isPickingProfileCutTargets
-        return VStack(alignment: .leading, spacing: 8) {
-            Picker("Cut Scope", selection: Binding(get: { command.isScopedProfileCut }, set: { @MainActor in document.setProfileCutScope($0) })) {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Cut Scope", selection: binding(command.isScopedProfileCut, document.setProfileCutScope)) {
                 Text("Single Body").tag(false)
                 Text("Multiple Bodies").tag(true).disabled(!command.supportsMultipleProfileCutTargets)
             }
             .help(command.isExtrudedCut ? "Choose the bodies this profile cuts. Multiple Bodies uses Fixed Depth or Through All."
                                        : "Choose the bodies this Revolve cuts.")
-            .disabled(picking)
+            .disabled(document.isPickingProfileCutTargets)
             profileCaptureControls
             if command.isScopedProfileCut { profileCutTargetFields }
         }
@@ -5065,7 +4872,7 @@ private struct ModelingInspectorView: View {
 
     private var profileJoinScopeFields: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Join Scope", selection: Binding(get: { command.isScopedProfileJoin }, set: { @MainActor in document.setProfileJoinScope($0) })) {
+            Picker("Join Scope", selection: binding(command.isScopedProfileJoin, document.setProfileJoinScope)) {
                 Text("Single Body").tag(false)
                 Text("Connected Bodies").tag(true).disabled(!command.supportsMultipleProfileJoinTargets)
             }
@@ -5077,17 +4884,12 @@ private struct ModelingInspectorView: View {
     }
 
     private var profileCaptureControls: some View {
-        let help: String
-        let identifier: String
-        if command.isSketchPlaneHole {
-            help = "Find earlier stock that overlaps the drill volume from the selected centers. Preview checks the holes in each body."
-            identifier = "capture-intersecting-hole-targets"
+        let (help, identifier) = if command.isSketchPlaneHole {
+            ("Find earlier stock that overlaps the drill volume from the selected centers. Preview checks the holes in each body.", "capture-intersecting-hole-targets")
         } else if command.isProfileJoin {
-            help = "Find earlier bodies that overlap the profile tool. Pick bodies that only touch it by hand."
-            identifier = "capture-intersecting-join-targets"
+            ("Find earlier bodies that overlap the profile tool. Pick bodies that only touch it by hand.", "capture-intersecting-join-targets")
         } else {
-            help = "Find earlier bodies that overlap the cutting tool. Preview checks the resulting cuts."
-            identifier = "capture-intersecting-cut-targets"
+            ("Find earlier bodies that overlap the cutting tool. Preview checks the resulting cuts.", "capture-intersecting-cut-targets")
         }
         return VStack(alignment: .leading, spacing: 5) {
             if document.isCapturingIntersectingProfileTargets {
@@ -5099,84 +4901,55 @@ private struct ModelingInspectorView: View {
                 }
             } else {
                 Button("Capture Intersecting Targets", systemImage: "scope") { _ = document.captureIntersectingProfileTargets() }
-                    .help(help)
-                    .disabled(!document.canCaptureIntersectingProfileTargets)
-                    .accessibilityIdentifier(identifier)
+                    .help(help).disabled(!document.canCaptureIntersectingProfileTargets).accessibilityIdentifier(identifier)
             }
-            if let feedback = document.intersectingProfileTargetCaptureFeedback {
-                Text(feedback).font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
-            }
+            if let feedback = document.intersectingProfileTargetCaptureFeedback { note(feedback) }
         }
     }
 
-    private var profileJoinTargetFields: some View {
-        let picking = document.isPickingProfileJoinTargets
-        let names = document.bodyDisplayNames
-        let options = document.profileJoinTargetChoices(in: command)
-        let limit = Feature.profileCutTargetCount
+    private func canPickBodies(holding targets: [BodyVersion]) -> Bool {
         let visible = Set(document.authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
-        let held = Set(command.profileJoinTargets)
-        let canPick = document.commandBodies(for: command).contains { visible.contains($0.id) || held.contains($0.version) }
-        let issue = document.inputIssue?.subshapeKey == nil ? document.inputIssue : nil
+        let held = Set(targets)
+        return document.commandBodies(for: command).contains { visible.contains($0.id) || held.contains($0.version) }
+    }
+
+    private var profileJoinTargetFields: some View {
+        let options = document.profileJoinTargetChoices(in: command), limit = Feature.profileCutTargetCount
+        let names = document.bodyDisplayNames, issue = document.inputIssue?.subshapeKey == nil ? document.inputIssue : nil
         return VStack(alignment: .leading, spacing: 8) {
             profileJoinPrimaryField
-            Text("The primary body keeps its name and appearance.").font(.caption).foregroundStyle(style.secondary)
-            HStack {
-                Text("Bodies to Absorb").font(.callout.weight(.medium))
-                Text("\(command.profileJoinTargets.dropFirst().count)").monospacedDigit().foregroundStyle(style.secondary)
-                Spacer()
-                PickToggleButton(active: picking, title: "Pick Join Bodies", activeTitle: "Done Picking", activeIcon: "checkmark",
-                                 action: document.toggleProfileJoinTargetPicking).disabled(!picking && !canPick)
-            }
+            note("The primary body keeps its name and appearance.", wraps: false)
+            bodyListHeader("Bodies to Absorb", count: command.profileJoinTargets.dropFirst().count,
+                           picking: document.isPickingProfileJoinTargets, pickTitle: "Pick Join Bodies",
+                           canPick: canPickBodies(holding: command.profileJoinTargets), toggle: document.toggleProfileJoinTargetPicking)
             ForEach(command.profileJoinTargets.indices.dropFirst(), id: \.self) { index in
-                profileJoinSecondaryRow(index).id(command.profileJoinTargets[index])
+                let version = command.profileJoinTargets[index]
+                let choices = document.profileJoinTargetChoices(in: command, replacing: index)
+                bodyListRow("Body \(index)", accessibility: "Body to Absorb \(index)", version: version, choices: choices,
+                            removeTitle: "Remove Body \(index)", removeHelp: "Remove this body from the Join",
+                            select: { document.setProfileJoinTarget($0, at: index) },
+                            remove: { document.setProfileJoinTarget(nil, at: index) }) {
+                    Button("Make Primary") { document.makeProfileJoinPrimary(version) }.controlSize(.small)
+                        .help("Keep \(names.label(for: version.bodyId)) as the surviving body")
+                        .disabled(!choices.contains(where: { $0.version == version }))
+                }.id(version)
             }
-            Menu("Add Body to Absorb", systemImage: "plus") {
-                ForEach(options, id: \.version) { body in
-                    Button(names.label(for: body.id, includingVisibility: true)) { document.setProfileJoinTarget(body.version) }
-                }
-            }.disabled(command.profileJoinTargets.isEmpty || options.isEmpty || command.profileJoinTargets.count >= limit.upperBound)
-            if command.profileJoinTargets.count < limit.lowerBound {
-                Text("Choose a primary body and at least one body to absorb.").font(.caption).foregroundStyle(style.secondary)
-            }
+            addBodyMenu("Add Body to Absorb", options: options,
+                        disabled: command.profileJoinTargets.isEmpty || options.isEmpty || command.profileJoinTargets.count >= limit.upperBound,
+                        add: { document.setProfileJoinTarget($0) })
+            if command.profileJoinTargets.count < limit.lowerBound { note("Choose a primary body and at least one body to absorb.", wraps: false) }
         }.modelInput(.target, issue: issue, tint: style.invalid)
     }
 
     private var profileJoinPrimaryField: some View {
-        let primary = command.profileJoinTargets.first
-        let index = primary == nil ? nil : 0
-        let names = document.bodyDisplayNames
+        let primary = command.profileJoinTargets.first, index = primary == nil ? nil : 0, names = document.bodyDisplayNames
         let options = document.profileJoinTargetChoices(in: command, replacing: index)
         let issue = primary.flatMap { document.inputIssue?.subshapeKey == $0.bodyId.description ? document.inputIssue : nil }
         return BodyVersionPicker(title: "Primary Body", placeholder: "Select the body to keep",
-                                 selection: Binding(get: { primary }, set: { version in
-                                     if let version { document.setProfileJoinTarget(version, at: index) }
-                                 }), bodies: options, names: names) { missing in
-            "Unavailable · \(names.label(for: missing.bodyId))"
-        }
-        .inputFeedback(issue?.fields.contains(.target) == true ? issue?.message : nil, tint: style.invalid)
-        .id("profile-join-primary")
-    }
-
-    private func profileJoinSecondaryRow(_ index: Int) -> some View {
-        let version = command.profileJoinTargets[index]
-        let choices = document.profileJoinTargetChoices(in: command, replacing: index)
-        let names = document.bodyDisplayNames
-        let issue = document.inputIssue?.subshapeKey == version.bodyId.description ? document.inputIssue : nil
-        return HStack(spacing: 7) {
-            Picker("Body \(index)", selection: Binding(get: { version }, set: { document.setProfileJoinTarget($0, at: index) })) {
-                if !choices.contains(where: { $0.version == version }) {
-                    Text("Unavailable · \(names.label(for: version.bodyId))").tag(version).disabled(true)
-                }
-                ForEach(choices, id: \.version) { Text(names.label(for: $0.id, includingVisibility: true)).tag($0.version) }
-            }.accessibilityLabel("Body to Absorb \(index)")
-            Button("Make Primary") { document.makeProfileJoinPrimary(version) }
-                .controlSize(.small)
-                .help("Keep \(names.label(for: version.bodyId)) as the surviving body")
-                .disabled(!choices.contains(where: { $0.version == version }))
-            Button("Remove Body \(index)", systemImage: "minus.circle") { document.setProfileJoinTarget(nil, at: index) }
-                .labelStyle(.iconOnly).help("Remove this body from the Join")
-        }.inputFeedback(issue?.fields.contains(.target) == true ? issue?.message : nil, tint: style.invalid)
+                                 selection: Binding(get: { primary }, set: { if let v = $0 { document.setProfileJoinTarget(v, at: index) } }),
+                                 bodies: options, names: names) { "Unavailable · \(names.label(for: $0.bodyId))" }
+            .inputFeedback(issue?.fields.contains(.target) == true ? issue?.message : nil, tint: style.invalid)
+            .id("profile-join-primary")
     }
 
     private func scopedJoinPreviewFeedback(_ join: ScopedJoinResult) -> some View {
@@ -5184,59 +4957,29 @@ private struct ModelingInspectorView: View {
         return VStack(alignment: .leading, spacing: 5) {
             LabeledContent("Surviving Body", value: names.label(for: join.primary.bodyId))
             Text("Bodies Absorbed").font(.callout.weight(.medium))
-            ForEach(join.absorbed, id: \.self) { stock in
-                Text(names.label(for: stock.bodyId)).font(.caption).foregroundStyle(style.secondary)
-            }
+            ForEach(join.absorbed, id: \.self) { note(names.label(for: $0.bodyId), wraps: false) }
         }
     }
 
     private var profileCutTargetFields: some View {
-        let picking = document.isPickingProfileCutTargets
-        let names = document.bodyDisplayNames
-        let options = document.profileCutTargetChoices(in: command)
-        let limit = Feature.profileCutTargetCount
-        let visible = Set(document.authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
-        let held = Set(command.profileCutTargets)
-        let canPick = document.commandBodies(for: command).contains { visible.contains($0.id) || held.contains($0.version) }
+        let options = document.profileCutTargetChoices(in: command), limit = Feature.profileCutTargetCount
         let issue = document.inputIssue?.subshapeKey == nil ? document.inputIssue : nil
         return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Target Bodies").font(.callout.weight(.medium))
-                Text("\(command.profileCutTargets.count)").monospacedDigit().foregroundStyle(style.secondary)
-                Spacer()
-                PickToggleButton(active: picking, title: "Pick Targets", activeTitle: "Done Picking", activeIcon: "checkmark",
-                                 action: document.toggleProfileCutTargetPicking).disabled(!picking && !canPick)
-            }
+            bodyListHeader("Target Bodies", count: command.profileCutTargets.count,
+                           picking: document.isPickingProfileCutTargets, pickTitle: "Pick Targets",
+                           canPick: canPickBodies(holding: command.profileCutTargets), toggle: document.toggleProfileCutTargetPicking)
             ForEach(command.profileCutTargets.indices, id: \.self) { index in
-                profileCutTargetRow(index).id(command.profileCutTargets[index])
+                let version = command.profileCutTargets[index]
+                bodyListRow("Target \(index + 1)", version: version,
+                            choices: document.profileCutTargetChoices(in: command, replacing: index),
+                            removeTitle: "Remove Target \(index + 1)", removeHelp: "Remove this body from the cut",
+                            select: { document.setProfileCutTarget($0, at: index) },
+                            remove: { document.setProfileCutTarget(nil, at: index) }).id(version)
             }
-            Menu("Add Body", systemImage: "plus") {
-                ForEach(options, id: \.version) { body in
-                    Button(names.label(for: body.id, includingVisibility: true)) { document.setProfileCutTarget(body.version) }
-                }
-            }.disabled(options.isEmpty || command.profileCutTargets.count >= limit.upperBound)
-            if command.profileCutTargets.count < limit.lowerBound {
-                Text("Choose at least \(limit.lowerBound) bodies. Each target must lose material.")
-                    .font(.caption).foregroundStyle(style.secondary)
-            }
+            addBodyMenu(options: options, disabled: options.isEmpty || command.profileCutTargets.count >= limit.upperBound,
+                        add: { document.setProfileCutTarget($0) })
+            if command.profileCutTargets.count < limit.lowerBound { note("Choose at least \(limit.lowerBound) bodies. Each target must lose material.", wraps: false) }
         }.modelInput(.target, issue: issue, tint: style.invalid)
-    }
-
-    private func profileCutTargetRow(_ index: Int) -> some View {
-        let version = command.profileCutTargets[index]
-        let choices = document.profileCutTargetChoices(in: command, replacing: index)
-        let names = document.bodyDisplayNames
-        let issue = document.inputIssue?.subshapeKey == version.bodyId.description ? document.inputIssue : nil
-        return HStack(spacing: 7) {
-            Picker("Target \(index + 1)", selection: Binding(get: { version }, set: { document.setProfileCutTarget($0, at: index) })) {
-                if !choices.contains(where: { $0.version == version }) {
-                    Text("Unavailable · \(names.label(for: version.bodyId))").tag(version).disabled(true)
-                }
-                ForEach(choices, id: \.version) { Text(names.label(for: $0.id, includingVisibility: true)).tag($0.version) }
-            }
-            Button("Remove Target \(index + 1)", systemImage: "minus.circle") { document.setProfileCutTarget(nil, at: index) }
-                .labelStyle(.iconOnly).help("Remove this body from the cut")
-        }.inputFeedback(issue?.fields.contains(.target) == true ? issue?.message : nil, tint: style.invalid)
     }
 
     private var scopedCutPreviewFeedback: some View {
@@ -5595,31 +5338,25 @@ private struct ModelingInspectorView: View {
         let angles = try? command.revolveAngles(unit: document.unit)
         return VStack(alignment: .leading, spacing: 7) {
             if command.usesTwoSidedRevolve {
-                labeledDimension("Forward Angle (°)", label: "Forward angle", input: .amount, maxWidth: 130)
-                labeledDimension("Reverse Angle (°)", label: "Reverse angle", input: .reverseAngle, maxWidth: 130)
-                Text("The forward sign sets the direction. Enter a positive reverse angle for the opposite side. Together they can sweep up to 360°.")
-                    .font(.caption).foregroundStyle(.secondary)
-            } else {
-                modelAmount
-            }
+                angleDim("Forward Angle", label: "Forward angle", input: .amount)
+                angleDim("Reverse Angle", label: "Reverse angle", input: .reverseAngle)
+                note("The forward sign sets the direction. Enter a positive reverse angle for the opposite side. Together they can sweep up to 360°.", wraps: false)
+            } else { modelAmount }
             if command.revolveSymmetric {
-                Text("Half the angle sweeps to each side of the sketch. A negative angle swaps the start and end while keeping the same material.")
-                    .font(.caption).foregroundStyle(.secondary)
+                note("Half the angle sweeps to each side of the sketch. A negative angle swaps the start and end while keeping the same material.", wraps: false)
             }
             if command.revolveDirection != .oneSide, let angles {
                 let total = abs(angles.end - angles.start)
                 if command.usesTwoSidedRevolve {
-                    LabeledContent("Total Angle", value: "\(ModelCommand.angleText(total))°")
-                        .monospacedDigit().foregroundStyle(style.count)
+                    LabeledContent("Total Angle", value: "\(ModelCommand.angleText(total))°").monospacedDigit().foregroundStyle(style.count)
                 }
                 if total == 2 * .pi {
-                    Text("A full turn keeps the seam on the sketch plane. Enter a smaller angle to see both ends.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    note("A full turn keeps the seam on the sketch plane. Enter a smaller angle to see both ends.", wraps: false)
                 } else {
                     LabeledContent("Start → End", value: "\(ModelCommand.angleText(angles.start))° → \(ModelCommand.angleText(angles.end))°")
                         .monospacedDigit().foregroundStyle(style.count)
                     if document.showsModelInputs, !document.viewportRevolveEndGuides.isEmpty {
-                        Text("Amber outlines mark the two limits of the sweep.").font(.caption).foregroundStyle(.secondary)
+                        note("Amber outlines mark the two limits of the sweep.", wraps: false)
                     }
                 }
             }
@@ -5627,15 +5364,10 @@ private struct ModelingInspectorView: View {
     }
 
     private var twoSidedDepthFields: some View {
-        let unit = document.unit.rawValue
-        return VStack(alignment: .leading, spacing: 7) {
-            labeledDimension("Forward Depth (\(unit))", label: "Forward depth", input: .amount, maxWidth: 130)
-                .help("Measure along the sketch normal from the start plane")
-            labeledDimension("Reverse Depth (\(unit))", label: "Reverse depth", input: .reverseDistance, maxWidth: 130)
-                .help("Measure opposite the sketch normal from the start plane")
-            if document.showsModelInputs {
-                Text("Amber outlines mark the ends of the profile sweep.").font(.caption).foregroundStyle(.secondary)
-            }
+        VStack(alignment: .leading, spacing: 7) {
+            unitDim("Forward Depth", label: "Forward depth", input: .amount).help("Measure along the sketch normal from the start plane")
+            unitDim("Reverse Depth", label: "Reverse depth", input: .reverseDistance).help("Measure opposite the sketch normal from the start plane")
+            if document.showsModelInputs { note("Amber outlines mark the ends of the profile sweep.", wraps: false) }
         }
     }
 
@@ -5645,40 +5377,31 @@ private struct ModelingInspectorView: View {
 
     private var featureRepeatFields: some View {
         let saved = document.part.package.manifest.features.contains { $0.id == command.id }
-        let unit = document.unit.rawValue
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Operation", selection: Binding(get: { command.repeatMode }, set: { @MainActor in document.setRepeatMode($0) })) {
-                Text("Cut").tag(FeatureRepeatParameters.Mode.cut)
-                Text("Join").tag(FeatureRepeatParameters.Mode.join)
+            Picker("Operation", selection: binding(command.repeatMode, document.setRepeatMode)) {
+                Text("Cut").tag(FeatureRepeatParameters.Mode.cut); Text("Join").tag(FeatureRepeatParameters.Mode.join)
             }.pickerStyle(.segmented).disabled(saved)
-            repeatSourceField
-            repeatStockFields
-            Picker("Arrangement", selection: Binding(get: { command.repeatArrangement }, set: { arrangement in
+            repeatSourceField; repeatStockFields
+            Picker("Arrangement", selection: bound(command.repeatArrangement) { arrangement in
                 document.changeCommand { $0.setRepeatArrangement(arrangement) }
-            })) {
-                ForEach(FeatureRepeatParameters.Arrangement.allCases, id: \.self) { arrangement in
-                    Text(arrangement.repeatTitle).tag(arrangement)
-                }
+            }) {
+                ForEach(FeatureRepeatParameters.Arrangement.allCases, id: \.self) { Text($0.repeatTitle).tag($0) }
             }.accessibilityIdentifier("feature-repeat-arrangement")
             labeledDimension("Count", label: "Repeat count", input: command.repeatCountField)
                 .help("The count includes the existing source feature.")
-            if command.repeatArrangement == .circular {
-                repeatCircularFields
-            } else {
+            if command.repeatArrangement == .circular { repeatCircularFields }
+            else {
                 let axis = command.repeatArrangement == .linearX ? "X" : "Y"
-                labeledDimension("Spacing (\(unit))", label: "Repeat spacing", input: command.repeatSpacingField)
+                unitDim("Spacing", label: "Repeat spacing", input: command.repeatSpacingField, width: 112)
                     .help("Use a negative spacing to reverse the repeat direction.")
-                labeledDimension("Grid Angle (°)", label: "Grid angle", input: .gridAngle, maxWidth: 130)
+                angleDim("Grid Angle", label: "Grid angle", input: .gridAngle)
                     .help("Enter −360° to 360° or an angle parameter. Copies keep the source orientation.")
-                Text("Positive angles turn counterclockwise from +\(axis) on the source plane. Negative spacing reverses the direction.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if let layout = try? command.featureRepeatParameters(unit: document.unit),
-                   case .rectangular(let grid) = layout.cutPattern {
+                note("Positive angles turn counterclockwise from +\(axis) on the source plane. Negative spacing reverses the direction.", wraps: false)
+                if let layout = try? command.featureRepeatParameters(unit: document.unit), case .rectangular(let grid) = layout.cutPattern {
                     gridStepSummary(grid)
                 }
             }
-            Button("Look at Source Plane", systemImage: "viewfinder") { document.lookAtRepeatSource() }
-                .disabled(!document.canLookAtRepeatSource)
+            Button("Look at Source Plane", systemImage: "viewfinder") { document.lookAtRepeatSource() }.disabled(!document.canLookAtRepeatSource)
             repeatArrangementPlan
         }
     }
@@ -5686,48 +5409,38 @@ private struct ModelingInspectorView: View {
     @ViewBuilder private var repeatArrangementPlan: some View {
         let handles = RepeatArrangementHandle.allCases.filter { $0.isAvailable(in: command.repeatArrangement) }
         if handles.contains(where: { command.repeatHandleHasFormula($0, unit: document.unit) }) {
-            Toggle("Replace formulas when placing",
-                   isOn: Binding(get: { command.allowsRepeatLiteralPlacement }, set: { document.setRepeatPlacementConsent($0) }))
-                .toggleStyle(.checkbox)
-                .help("Dragging or picking replaces only the values you move.")
+            Toggle("Replace formulas when placing", isOn: binding(command.allowsRepeatLiteralPlacement, document.setRepeatPlacementConsent))
+                .toggleStyle(.checkbox).help("Dragging or picking replaces only the values you move.")
         }
         if let diagram = document.repeatArrangementDiagram(for: command) {
             Text("Arrangement Plan").font(.caption.weight(.semibold))
-            RepeatArrangementView(document: document, diagram: diagram, style: style)
-                .frame(height: 170)
+            RepeatArrangementView(document: document, diagram: diagram, style: style).frame(height: 170)
                 .accessibilityLabel("Repeat Feature arrangement plan")
-            Text(command.repeatArrangement == .circular
+            note(command.repeatArrangement == .circular
                  ? "Drag the crosshair to move the center or the square to change the sweep."
                  : "Drag the square on the first copy to set signed spacing.")
-                .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
         } else if command.repeatSource != nil {
-            Text("The arrangement plan needs a valid source and dimensions. Use the fields above to edit the pattern.")
-                .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+            note("The arrangement plan needs a valid source and dimensions. Use the fields above to edit the pattern.")
         }
     }
 
     private var repeatSourceField: some View {
-        let choices = document.repeatSourceChoices(in: command)
-        let links = FeatureReferences.links(in: document.authoringPart)
+        let choices = document.repeatSourceChoices(in: command), links = FeatureReferences.links(in: document.authoringPart)
         return VStack(alignment: .leading, spacing: 5) {
-            Picker("Source Feature", selection: Binding(get: { command.repeatSource }, set: { @MainActor in document.setRepeatSource($0) })) {
+            Picker("Source Feature", selection: binding(command.repeatSource, document.setRepeatSource)) {
                 Text("Choose a feature").tag(CADID?.none)
                 if let selected = command.repeatSource, !choices.contains(where: { $0.id == selected }) {
-                    Text(links[selected].map { "Unavailable · \($0.title)" } ?? "Source unavailable")
-                        .tag(Optional(selected)).disabled(true)
+                    Text(links[selected].map { "Unavailable · \($0.title)" } ?? "Source unavailable").tag(Optional(selected)).disabled(true)
                 }
-                ForEach(choices) { feature in
-                    Text(links[feature.id]?.title ?? feature.name).tag(Optional(feature.id))
-                }
+                ForEach(choices) { Text(links[$0.id]?.title ?? $0.name).tag(Optional($0.id)) }
             }.accessibilityIdentifier("feature-repeat-source")
             if document.canRefreshRepeatStock(for: command) {
                 Button("Refresh Source Stock", systemImage: "arrow.clockwise") { document.setRepeatSource(command.repeatSource) }
             }
             if command.repeatSource == nil, choices.isEmpty {
-                Text(command.repeatMode == .cut
+                note(command.repeatMode == .cut
                      ? "Choose an earlier single-center Hole or fixed-depth Extrude Cut with available targets."
                      : "Choose an earlier fixed-depth Extrude Join with one available target.")
-                    .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }.modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
     }
@@ -5742,41 +5455,35 @@ private struct ModelingInspectorView: View {
                         .inputFeedback(issue?.subshapeKey == version.bodyId.description ? issue?.message : nil, tint: style.invalid)
                         .id(version)
                 }
-            }.modelInput(.target, issue: issue?.subshapeKey == nil ? issue : nil, tint: style.invalid)
-                .id("feature-repeat-stock")
+            }.modelInput(.target, issue: issue?.subshapeKey == nil ? issue : nil, tint: style.invalid).id("feature-repeat-stock")
         }
     }
 
     private var repeatCircularFields: some View {
-        let unit = document.unit.rawValue
-        return VStack(alignment: .leading, spacing: 8) {
-            labeledDimension("Center X (\(unit))", label: "Repeat center X", input: .patternCenterX)
-            labeledDimension("Center Y (\(unit))", label: "Repeat center Y", input: .patternCenterY)
-            labeledDimension("Sweep (°)", label: "Repeat sweep", input: .sweep)
+        VStack(alignment: .leading, spacing: 8) {
+            unitDim("Center X", label: "Repeat center X", input: .patternCenterX, width: 112)
+            unitDim("Center Y", label: "Repeat center Y", input: .patternCenterY, width: 112)
+            angleDim("Sweep", label: "Repeat sweep", input: .sweep, width: 112)
                 .help("A negative sweep reverses the rotation. A full turn never duplicates the original.")
             PickToggleButton(active: document.isPickingPatternCenter, title: "Pick Center on Source Plane",
                              activeTitle: "Cancel Center Pick", icon: "scope", action: document.togglePatternCenterPicking)
-                .disabled(!document.canPickPatternCenter)
-                .accessibilityIdentifier("feature-repeat-pick-center")
+                .disabled(!document.canPickPatternCenter).accessibilityIdentifier("feature-repeat-pick-center")
         }
     }
 
     @ViewBuilder private func holeFields(_ hole: HoleCommandDraft) -> some View {
-        if command.isSketchPlaneHole {
-            sketchPlaneHoleFields(hole)
-        } else {
+        if command.isSketchPlaneHole { sketchPlaneHoleFields(hole) }
+        else {
             let picking = document.isPickingHoleStock
             VStack(alignment: .leading, spacing: 8) {
                 holeEntryFields(hole).disabled(picking)
-                Picker("Hole Scope", selection: Binding(get: { command.isScopedHole }, set: { @MainActor in document.setHoleScope($0) })) {
+                Picker("Hole Scope", selection: binding(command.isScopedHole, document.setHoleScope)) {
                     Text("Single Body").tag(false)
                     Text("Stacked Stock").tag(true).disabled(!command.supportsMultipleHoleTargets)
                 }.help("Drill the entry body and additional bodies from the same face.").disabled(picking)
-                if command.isScopedHole {
-                    holeStockFields
-                } else if hole.depthKind == .toFace && command.usesMultipleHoleTargets {
-                    Text("To Face cuts the entry body. Switch to Blind or Through All to use the selected additional stock.")
-                        .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+                if command.isScopedHole { holeStockFields }
+                else if hole.depthKind == .toFace && command.usesMultipleHoleTargets {
+                    note("To Face cuts the entry body. Switch to Blind or Through All to use the selected additional stock.")
                 }
                 holeMachiningFields(hole).disabled(picking)
             }
@@ -5787,15 +5494,12 @@ private struct ModelingInspectorView: View {
         let picking = document.isPickingSketchHoleStock
         return VStack(alignment: .leading, spacing: 8) {
             holeLayoutFields(hole).disabled(picking)
-            Picker("Drill Direction", selection: Binding(get: { hole.sketchDirection ?? .normal }, set: { direction in
+            Picker("Drill Direction", selection: bound(hole.sketchDirection ?? .normal) { direction in
                 document.changeCommand { $0.hole?.sketchDirection = direction }
-            })) {
-                Text("Plane Normal").tag(HoleParameters.SketchDirection.normal)
-                Text("Reverse").tag(HoleParameters.SketchDirection.reverse)
+            }) {
+                Text("Plane Normal").tag(HoleParameters.SketchDirection.normal); Text("Reverse").tag(HoleParameters.SketchDirection.reverse)
             }.pickerStyle(.segmented).disabled(picking).accessibilityIdentifier("sketch-hole-direction")
-            holeMachiningFields(hole).disabled(picking)
-            holeStockFields
-            profileCaptureControls
+            holeMachiningFields(hole).disabled(picking); holeStockFields; profileCaptureControls
         }
     }
 
@@ -5814,7 +5518,6 @@ private struct ModelingInspectorView: View {
     private var holeStockFields: some View {
         let fromSketch = command.isSketchPlaneHole
         let picking = fromSketch ? document.isPickingSketchHoleStock : document.isPickingHoleStock
-        let names = document.bodyDisplayNames
         let options = fromSketch ? document.sketchHoleStockChoices(in: command) : document.holeStockChoices(in: command)
         let targets = fromSketch ? command.sketchHoleTargets : command.additionalHoleTargets
         let limit = fromSketch ? HoleParameters.sketchTargetCount.upperBound : HoleParameters.targetCount.upperBound - 1
@@ -5822,69 +5525,40 @@ private struct ModelingInspectorView: View {
         let canPick = !targets.isEmpty || options.contains { visible.contains($0.id) }
         let issue = document.inputIssue?.subshapeKey == nil ? document.inputIssue : nil
         return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(fromSketch ? "Stock Bodies" : "Additional Stock").font(.callout.weight(.medium))
-                Text("\(targets.count)").monospacedDigit().foregroundStyle(style.secondary)
-                Spacer()
-                PickToggleButton(active: picking, title: fromSketch ? "Pick Stock Bodies" : "Pick Additional Stock",
-                                 activeTitle: "Done Picking", activeIcon: "checkmark",
-                                 action: fromSketch ? document.toggleSketchHoleStockPicking : document.toggleHoleStockPicking)
-                    .disabled(!picking && !canPick)
-            }
+            bodyListHeader(fromSketch ? "Stock Bodies" : "Additional Stock", count: targets.count, picking: picking,
+                           pickTitle: fromSketch ? "Pick Stock Bodies" : "Pick Additional Stock", canPick: canPick,
+                           toggle: fromSketch ? document.toggleSketchHoleStockPicking : document.toggleHoleStockPicking)
             ForEach(Array(targets.enumerated()), id: \.element) { index, target in
-                holeStockRow(target, at: index, fromSketch: fromSketch).id(target)
+                let choices = fromSketch ? document.sketchHoleStockChoices(in: command, replacing: index)
+                    : document.holeStockChoices(in: command, replacing: index)
+                bodyListRow("Stock \(index + 1)", version: target, choices: choices,
+                            removeTitle: "Remove Stock \(index + 1)", removeHelp: "Remove this body from the hole scope",
+                            select: { updateHoleStock($0, at: index, fromSketch: fromSketch) },
+                            remove: { updateHoleStock(nil, at: index, fromSketch: fromSketch) }).id(target)
             }
-            Menu("Add Body", systemImage: "plus") {
-                ForEach(options, id: \.version) { body in
-                    Button(names.label(for: body.id, includingVisibility: true)) { updateHoleStock(body.version, fromSketch: fromSketch) }
-                }
-            }.disabled(options.isEmpty || targets.count >= limit)
-            if targets.isEmpty {
-                Text(fromSketch ? "Choose stock along the drill direction." : "Choose a body behind the entry face.")
-                    .font(.caption).foregroundStyle(style.secondary)
-            }
+            addBodyMenu(options: options, disabled: options.isEmpty || targets.count >= limit,
+                        add: { updateHoleStock($0, fromSketch: fromSketch) })
+            if targets.isEmpty { note(fromSketch ? "Choose stock along the drill direction." : "Choose a body behind the entry face.", wraps: false) }
         }.modelInput(.target, issue: issue, tint: style.invalid).id("hole-stock")
     }
 
     private func updateHoleStock(_ version: BodyVersion?, at index: Int? = nil, fromSketch: Bool) {
-        if fromSketch { document.setSketchHoleStock(version, at: index) }
-        else { document.setHoleStock(version, at: index) }
-    }
-
-    private func holeStockRow(_ version: BodyVersion, at index: Int, fromSketch: Bool) -> some View {
-        let choices = fromSketch ? document.sketchHoleStockChoices(in: command, replacing: index)
-            : document.holeStockChoices(in: command, replacing: index)
-        let names = document.bodyDisplayNames
-        let issue = document.inputIssue?.subshapeKey == version.bodyId.description ? document.inputIssue : nil
-        return HStack(spacing: 7) {
-            Picker("Stock \(index + 1)", selection: Binding(get: { version }, set: { updateHoleStock($0, at: index, fromSketch: fromSketch) })) {
-                if !choices.contains(where: { $0.version == version }) {
-                    Text("Unavailable · \(names.label(for: version.bodyId))").tag(version).disabled(true)
-                }
-                ForEach(choices, id: \.version) { Text(names.label(for: $0.id, includingVisibility: true)).tag($0.version) }
-            }
-            Button("Remove Stock \(index + 1)", systemImage: "minus.circle") { updateHoleStock(nil, at: index, fromSketch: fromSketch) }
-                .labelStyle(.iconOnly).help("Remove this body from the hole scope")
-        }.inputFeedback(issue?.fields.contains(.target) == true ? issue?.message : nil, tint: style.invalid)
+        if fromSketch { document.setSketchHoleStock(version, at: index) } else { document.setHoleStock(version, at: index) }
     }
 
     private func holeMachiningFields(_ hole: HoleCommandDraft) -> some View {
-        let unit = document.unit
-        let fromSketch = command.isSketchPlaneHole
+        let unit = document.unit, fromSketch = command.isSketchPlaneHole
         return VStack(alignment: .leading, spacing: 8) {
             if !fromSketch {
-                Picker("Placement", selection: Binding(get: { hole.usesSketchCenters }, set: { @MainActor in document.setUsesHoleSketchCenters($0) })) {
+                Picker("Placement", selection: binding(hole.usesSketchCenters, document.setUsesHoleSketchCenters)) {
                     Text("Face Coordinates").tag(false); Text("Sketch Centers").tag(true)
                 }
                 if hole.usesSketchCenters { holeLayoutFields(hole) } else { holeCoordinateFields(hole) }
             }
             holePresetFields(hole)
-            labeledDimension("Diameter (\(unit.rawValue))", label: "Hole diameter", input: .diameter)
-                .help("A custom diameter clears the preset")
+            unitDim("Diameter", label: "Hole diameter", input: .diameter, width: 112).help("A custom diameter clears the preset")
             Picker("Depth", selection: holeField(hole, \.depthKind)) {
-                ForEach(HoleCommandDraft.Depth.allCases.filter { !fromSketch || $0 != .toFace }, id: \.self) { depth in
-                    Text(depth.rawValue).tag(depth)
-                }
+                ForEach(HoleCommandDraft.Depth.allCases.filter { !fromSketch || $0 != .toFace }, id: \.self) { Text($0.rawValue).tag($0) }
             }.modelInput(.endFace, issue: fromSketch ? document.inputIssue : nil, tint: style.invalid)
             if hole.depthKind == .blind {
                 Picker("Bottom", selection: holeField(hole, \.usesDrillPoint)) {
@@ -5892,11 +5566,11 @@ private struct ModelingInspectorView: View {
                 }.pickerStyle(.segmented)
                 let depthLabel = hole.hasActiveDrillPoint ? "Cylindrical depth" : "Blind depth"
                 let origin = fromSketch ? "sketch plane" : "support face"
-                labeledDimension("\(depthLabel) (\(unit.rawValue))", label: depthLabel, input: .blindDepth)
+                unitDim(depthLabel, label: depthLabel, input: .blindDepth, width: 112)
                     .help(hole.hasActiveDrillPoint ? "Distance from the \(origin) to the start of the point."
                           : "Distance from the \(origin) to the flat bottom.")
                 if hole.hasActiveDrillPoint {
-                    labeledDimension("Drill point angle (°)", label: "Drill point angle", input: .drillPointAngle)
+                    angleDim("Drill point angle", label: "Drill point angle", input: .drillPointAngle, width: 112)
                         .help("Included angle at the tip of the drill.")
                     if let total = hole.depthToDrillPoint(unit: unit) {
                         LabeledContent("Total depth to tip", value: unit.formatEditableLength(total)).font(.caption).monospacedDigit()
@@ -5911,22 +5585,19 @@ private struct ModelingInspectorView: View {
         let unit = document.unit
         if let preset = hole.preset, case .counterbore(let diameter, let depth)? = preset.socketHeadEntrance {
             VStack(alignment: .leading, spacing: 5) {
-                LabeledContent("Counterbore diameter", value: unit.formatEditableLength(diameter))
-                LabeledContent("Counterbore depth", value: unit.formatEditableLength(depth))
-                Button("Customize Counterbore") {
-                    document.setHolePreset(HolePreset(size: preset.size, kind: .clearance))
-                }
-                .help("Switch to Clearance and edit the counterbore without changing its current dimensions.")
+                lengthRows([("Counterbore diameter", diameter), ("Counterbore depth", depth)])
+                Button("Customize Counterbore") { document.setHolePreset(HolePreset(size: preset.size, kind: .clearance)) }
+                    .help("Switch to Clearance and edit the counterbore without changing its current dimensions.")
             }.monospacedDigit()
         } else {
             enumPicker("Entrance", selection: holeField(hole, \.entrance))
             if hole.entrance != .standard {
-                labeledDimension("Entrance diameter (\(unit.rawValue))", label: "Entrance diameter", input: .entranceDiameter)
+                unitDim("Entrance diameter", label: "Entrance diameter", input: .entranceDiameter, width: 112)
                     .help(fromSketch ? "Diameter at the sketch plane." : "Diameter at the entry face.")
                 if hole.entrance == .counterbore {
-                    labeledDimension("Counterbore depth (\(unit.rawValue))", label: "Counterbore depth", input: .entranceDepth)
+                    unitDim("Counterbore depth", label: "Counterbore depth", input: .entranceDepth, width: 112)
                 } else {
-                    labeledDimension("Included angle (°)", label: "Countersink included angle", input: .entranceAngle)
+                    angleDim("Included angle", label: "Countersink included angle", input: .entranceAngle, width: 112)
                     if fromSketch, let depth = try? hole.parameters(unit: unit, pattern: nil).seatDepth {
                         LabeledContent("Countersink depth", value: unit.formatEditableLength(depth)).font(.caption).monospacedDigit()
                     }
@@ -5934,28 +5605,20 @@ private struct ModelingInspectorView: View {
             }
         }
         if fromSketch && hole.entrance != .standard {
-            Text("The seat starts at the sketch plane. Any air gap counts toward seat depth, even with Through All.")
-                .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+            note("The seat starts at the sketch plane. Any air gap counts toward seat depth, even with Through All.")
         }
     }
 
     private func holePresetFields(_ hole: HoleCommandDraft) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Picker("Hole Size", selection: Binding(get: { hole.preset?.size }, set: { size in
+            Picker("Hole Size", selection: bound(hole.preset?.size) { size in
                 document.setHolePreset(size.map { HolePreset(size: $0, kind: hole.preset?.kind ?? .clearance) })
-            })) {
-                Text("Custom Diameter").tag(nil as HolePreset.Size?)
-                hardwareSizeOptions
-            }.pickerStyle(.menu)
+            }) { Text("Custom Diameter").tag(nil as HolePreset.Size?); hardwareSizeOptions }.pickerStyle(.menu)
             if let preset = hole.preset {
-                Picker("Preset Type", selection: Binding(get: { preset.kind }, set: { kind in
-                    document.setHolePreset(HolePreset(size: preset.size, kind: kind))
-                })) {
+                Picker("Preset Type", selection: bound(preset.kind) { document.setHolePreset(HolePreset(size: preset.size, kind: $0)) }) {
                     ForEach(HolePreset.Kind.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                if preset.kind == .tapDrill {
-                    Text("Smooth pilot bore for tapping.").font(.caption).foregroundStyle(.secondary)
-                }
+                if preset.kind == .tapDrill { note("Smooth pilot bore for tapping.", wraps: false) }
             }
         }
     }
@@ -5963,9 +5626,7 @@ private struct ModelingInspectorView: View {
     private var hardwareSizeOptions: some View {
         ForEach(HolePreset.Size.Series.allCases, id: \.self) { series in
             Section(series.label) {
-                ForEach(HolePreset.Size.allCases.filter { $0.series == series }, id: \.self) { size in
-                    Text(size.label).tag(Optional(size))
-                }
+                ForEach(HolePreset.Size.allCases.filter { $0.series == series }, id: \.self) { Text($0.label).tag(Optional($0)) }
             }
         }
     }
@@ -5977,30 +5638,27 @@ private struct ModelingInspectorView: View {
         let pickingInput = document.preview == nil && !document.isPreviewing && document.holePatternPick == nil
             && !document.isPickingHoleOmissions && !document.isPickingModelPlaneFace
         return Group {
-            Picker("Placement Origin", selection: Binding(get: { hole.placementOrigin }, set: { @MainActor in document.setHolePlacementOrigin($0) })) {
+            Picker("Placement Origin", selection: binding(hole.placementOrigin, document.setHolePlacementOrigin)) {
                 Text("Authored Frame").tag(HoleParameters.PlacementOrigin.authoredFrame)
                 Text("Face Centroid").tag(HoleParameters.PlacementOrigin.faceCentroid)
             }.disabled(!document.canChangeHolePlacementOrigin)
             if followsCentroid {
-                Text("Offsets follow the face’s area center as the part changes.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                note("Offsets follow the face’s area center as the part changes.")
                 Button(centerAction, systemImage: "scope", action: document.centerHoleOnFace).disabled(!document.canChangeHolePlacementOrigin)
             }
             if command.patternKind == .circular {
-                enumPicker("Seed Placement", selection: Binding(get: { hole.seedPlacement }, set: { placement in
+                enumPicker("Seed Placement", selection: bound(hole.seedPlacement) { placement in
                     document.changeCommand { $0.setHoleSeedPlacement(placement, unit: unit) }
-                }))
+                })
             }
             if command.usesPitchCircle {
-                labeledDimension("Pitch Diameter (\(unit.rawValue))", label: "Pitch Diameter", input: .pitchDiameter)
-                labeledDimension("Seed Angle (°)", label: "Seed Angle", input: .seedAngle)
+                unitDim("Pitch Diameter", label: "Pitch Diameter", input: .pitchDiameter, width: 112)
+                angleDim("Seed Angle", label: "Seed Angle", input: .seedAngle, width: 112)
             } else {
-                labeledDimension("\(followsCentroid ? "Offset X" : "Center X") (\(unit.rawValue))",
-                                 label: followsCentroid ? "Hole offset X" : "Hole center X", input: .centerX)
-                labeledDimension("\(followsCentroid ? "Offset Y" : "Center Y") (\(unit.rawValue))",
-                                 label: followsCentroid ? "Hole offset Y" : "Hole center Y", input: .centerY)
+                unitDim(followsCentroid ? "Offset X" : "Center X", label: followsCentroid ? "Hole offset X" : "Hole center X", input: .centerX, width: 112)
+                unitDim(followsCentroid ? "Offset Y" : "Center Y", label: followsCentroid ? "Hole offset Y" : "Hole center Y", input: .centerY, width: 112)
             }
-            if pickingInput { Text("Click the selected face to move the hole center.").font(.caption).foregroundStyle(.secondary) }
+            if pickingInput { note("Click the selected face to move the hole center.", wraps: false) }
         }
     }
 
@@ -6597,23 +6255,17 @@ private struct ModelingInspectorView: View {
     }
 
     private var fittedPartFields: some View {
-        let unit = document.unit.rawValue
         let opening = switch command.fittedPartKind {
         case .enclosure: "Opens along the source’s local +Z axis."
         case .bracket: "The back sits on the source’s local −Y side."
         case .sleeve: "Opens at both ends along the source’s local Z axis."
         }
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Shape", selection: field(\.fittedPartKind)) {
-                ForEach(FittedPartKind.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            Text("Uses the source’s local bounding box. \(opening)")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            labeledDimension("Clearance (\(unit))", label: "Fit clearance", input: .fitClearance, maxWidth: 130)
-                .help("Gap between the source bounds and each adjacent inside wall")
-            labeledDimension("Wall Thickness (\(unit))", label: "Wall thickness", input: .amount, maxWidth: 130)
-            Toggle("Follow Source Position", isOn: Binding(get: { command.fittedPartFollowsSource },
-                                                           set: { @MainActor in document.setFittedPartFollowsSource($0) }))
+            Picker("Shape", selection: field(\.fittedPartKind)) { ForEach(FittedPartKind.allCases, id: \.self) { Text($0.title).tag($0) } }
+            note("Uses the source’s local bounding box. \(opening)")
+            unitDim("Clearance", label: "Fit clearance", input: .fitClearance).help("Gap between the source bounds and each adjacent inside wall")
+            unitDim("Wall Thickness", label: "Wall thickness", input: .amount)
+            Toggle("Follow Source Position", isOn: binding(command.fittedPartFollowsSource, document.setFittedPartFollowsSource))
                 .help("Turn off to keep the fitted part in its current position while its size follows the source")
         }
     }
@@ -6623,21 +6275,16 @@ private struct ModelingInspectorView: View {
         let hint = circular ? "Positive offset follows the fixed edge’s axis arrow. Twist turns around that axis."
             : "The face centers line up. Positive gap moves outward from the fixed face. Twist turns around that normal."
         return VStack(alignment: .leading, spacing: 8) {
-            if command.kind == .bodyInstance {
-                Text("The instance follows its source geometry and keeps its own placement.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            } else {
-                enumPicker("Mode", selection: Binding(get: { command.transformMode }, set: { @MainActor in document.setTransformMode($0) }))
-            }
+            if command.kind == .bodyInstance { note("The instance follows its source geometry and keeps its own placement.") }
+            else { enumPicker("Mode", selection: binding(command.transformMode, document.setTransformMode)) }
             if command.alignsReferences {
                 ForEach(ModelCommand.AlignmentRole.allCases, id: \.self) { alignmentReferenceField($0) }
                 Picker(circular ? "Axis Directions" : "Face Normals", selection: field(\.alignmentNormalRelation)) {
                     ForEach(RigidTransform.FaceAlignment.NormalRelation.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                labeledDimension("\(circular ? "Axial Offset" : "Gap") (\(document.unit.rawValue))",
-                                 label: circular ? "Axial offset" : "Alignment gap", input: .alignmentGap, maxWidth: 130)
-                labeledDimension("Twist (°)", label: "Alignment twist", input: .alignmentTwist, maxWidth: 130)
-                Text(hint).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                unitDim(circular ? "Axial Offset" : "Gap", label: circular ? "Axial offset" : "Alignment gap", input: .alignmentGap)
+                angleDim("Twist", label: "Alignment twist", input: .alignmentTwist)
+                note(hint)
             } else {
                 transformPivotFields("Rotation Pivot", centroidHint: "Uses the current body’s center of mass before the move.")
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
@@ -6651,8 +6298,7 @@ private struct ModelingInspectorView: View {
                         }
                     }
                 }
-                Text("Drag viewport arrows to move or rings to rotate.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                note("Drag viewport arrows to move or rings to rotate.")
             }
         }
     }
@@ -6665,20 +6311,15 @@ private struct ModelingInspectorView: View {
     }
 
     @ViewBuilder private func transformPivotFields(_ title: String, centroidHint: String) -> some View {
-        enumPicker(title, selection: Binding(get: { command.transformPivot }, set: { @MainActor in document.setTransformPivot($0) }))
+        enumPicker(title, selection: binding(command.transformPivot, document.setTransformPivot))
         if command.transformPivot == .custom {
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                 ForEach(0..<3) { index in
                     let axis = ["X", "Y", "Z"][index]
-                    GridRow {
-                        Text("Pivot \(axis) (\(document.unit.rawValue))")
-                        commandDimension("Pivot \(axis)", input: .pivot(index)).frame(maxWidth: 130)
-                    }
+                    GridRow { Text("Pivot \(axis) (\(document.unit.rawValue))"); commandDimension("Pivot \(axis)", input: .pivot(index)).frame(maxWidth: 130) }
                 }
             }
-        } else if command.transformPivot == .centroid {
-            Text(centroidHint).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
+        } else if command.transformPivot == .centroid { note(centroidHint) }
     }
 
     private func alignmentReferenceField(_ role: ModelCommand.AlignmentRole) -> some View {
@@ -6842,67 +6483,52 @@ private struct ModelingInspectorView: View {
     }
 
     private var shellFields: some View {
-        let unit = document.unit
-        let centered = command.shellMethod == .thickenSymmetric
-        let twoSided = command.shellMethod == .thickenTwoSided
+        let unit = document.unit, centered = command.shellMethod == .thickenSymmetric, twoSided = command.shellMethod == .thickenTwoSided
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Method", selection: Binding(get: { command.shellMode }, set: { document.setShellMode($0) })) {
-                ForEach(ModelCommand.ShellMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.disabled(command.mountsEnabled)
+            enumPicker("Method", selection: binding(command.shellMode, document.setShellMode)).disabled(command.mountsEnabled)
             if command.offsetShell {
                 if command.thickenFace {
-                    Picker("Direction", selection: Binding(get: { command.shellDirection }, set: { direction in
-                        document.changeCommand { $0.setShellDirection(direction, unit: unit) }
-                    })) {
-                        ForEach(ModelCommand.ShellDirection.allCases, id: \.self) { direction in Text(direction.rawValue).tag(direction) }
-                    }.pickerStyle(.menu)
+                    enumPicker("Direction", selection: bound(command.shellDirection) { dir in
+                        document.changeCommand { $0.setShellDirection(dir, unit: unit) }
+                    }).pickerStyle(.menu)
                     let explanation = switch command.shellDirection {
                     case .twoSided: "Set each thickness from the selected surface. The two values add up to the full wall thickness."
                     case .symmetric: "Grow half the total thickness on each side of the selected surface."
                     case .inward, .outward: "Thicken a plane, cylinder, cone, torus, sphere or freeform face along its normal."
                     }
-                    Text("\(explanation) This replaces the solid. Duplicate it first to keep the original.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    note("\(explanation) This replaces the solid. Duplicate it first to keep the original.", wraps: false)
                 } else {
                     Picker("Direction", selection: field(\.shellDirection)) {
-                        Text("Inward").tag(ModelCommand.ShellDirection.inward)
-                        Text("Outward").tag(ModelCommand.ShellDirection.outward)
+                        Text("Inward").tag(ModelCommand.ShellDirection.inward); Text("Outward").tag(ModelCommand.ShellDirection.outward)
                     }.pickerStyle(.segmented).labelsHidden()
-                    Text(command.outwardShell ? "Keep the inside fit. Walls grow outside the original solid."
-                                              : "Keep the outside size. Walls grow into the original solid.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Toggle("Sealed cavity", isOn: Binding(get: { command.sealedShell }, set: { enabled in
-                        document.changeCommand { $0.sealedShell = enabled }
-                    }))
-                    Text(command.sealedShell ? "Keep every face. Use Section to inspect the enclosed space."
-                                             : "Choose planes, cylinders or cones, or one torus on a hollow elbow. Shift-click to pick more faces.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    note(command.outwardShell ? "Keep the inside fit. Walls grow outside the original solid."
+                         : "Keep the outside size. Walls grow into the original solid.", wraps: false)
+                    Toggle("Sealed cavity", isOn: field(\.sealedShell))
+                    note(command.sealedShell ? "Keep every face. Use Section to inspect the enclosed space."
+                         : "Choose planes, cylinders or cones, or one torus on a hollow elbow. Shift-click to pick more faces.", wraps: false)
                     if command.outwardShell && !command.sealedShell {
-                        Toggle("Round outside corners", isOn: Binding(get: { command.roundedShell }, set: { rounded in
-                            document.changeCommand { $0.roundedShell = rounded }
-                        })).help("Blend convex corners with a radius equal to the wall thickness.")
+                        Toggle("Round outside corners", isOn: field(\.roundedShell))
+                            .help("Blend convex corners with a radius equal to the wall thickness.")
                     }
                 }
             }
             if !command.sealedShell { shellOpeningFields }
             if twoSided {
-                labeledDimension("Inward Thickness (\(unit.rawValue))", label: command.amountLabel, input: .amount, maxWidth: 130)
+                unitDim("Inward Thickness", label: command.amountLabel, input: .amount)
                     .help("Measure from the reference surface into the original solid.")
-                labeledDimension("Outward Thickness (\(unit.rawValue))", label: "Outward thickness", input: .outwardThickness, maxWidth: 130)
+                unitDim("Outward Thickness", label: "Outward thickness", input: .outwardThickness)
                     .help("Measure from the reference surface away from the original solid.")
             } else {
-                labeledDimension(centered ? "Total Thickness (\(unit.rawValue))" : "Wall Thickness (\(unit.rawValue))",
-                                 label: command.amountLabel, input: .amount, maxWidth: 130)
+                unitDim(centered ? "Total Thickness" : "Wall Thickness", label: command.amountLabel, input: .amount)
                     .help(centered ? "Enter the full wall thickness. A 4 mm wall extends 2 mm on either side."
-                                   : "Measure perpendicular to the outside wall, including on tapered faces.")
+                          : "Measure perpendicular to the outside wall, including on tapered faces.")
             }
             if !command.offsetShell {
-                Toggle("Independent Floor Thickness", isOn: Binding(get: { command.hasIndependentShellFloor }, set: { enabled in
+                Toggle("Independent Floor Thickness", isOn: bound(command.hasIndependentShellFloor) { enabled in
                     document.changeCommand { $0.setIndependentShellFloor(enabled, unit: unit) }
-                }))
-                if command.hasIndependentShellFloor {
-                    labeledDimension("Floor Thickness (\(unit.rawValue))", label: "Floor thickness", input: .floorThickness, maxWidth: 130)
-                } else { Text("The floor uses the wall thickness.").font(.caption).foregroundStyle(.secondary) }
+                })
+                if command.hasIndependentShellFloor { unitDim("Floor Thickness", label: "Floor thickness", input: .floorThickness) }
+                else { note("The floor uses the wall thickness.", wraps: false) }
                 mountingFields
             }
         }
@@ -7176,9 +6802,8 @@ private struct ModelingInspectorView: View {
 
     private func threadProfileFields(unit: LengthUnit, isInternal: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Thread Size", selection: Binding(get: { command.threadSize }, set: { @MainActor in document.setThreadSize($0) })) {
-                Text("Custom Diameter & Pitch").tag(nil as HolePreset.Size?)
-                hardwareSizeOptions
+            Picker("Thread Size", selection: binding(command.threadSize, document.setThreadSize)) {
+                Text("Custom Diameter & Pitch").tag(nil as HolePreset.Size?); hardwareSizeOptions
             }.pickerStyle(.menu)
             if let size = command.threadSize {
                 LabeledContent("Nominal Diameter", value: size.unit.formatEditableLength(size.nominalDiameter))
@@ -7186,31 +6811,26 @@ private struct ModelingInspectorView: View {
                 LabeledContent("Pitch", value: size.unit.formatEditableLength(size.pitch))
                     .modelInput(.threadPitch, issue: document.inputIssue, tint: style.invalid)
                 if isInternal {
-                    let pilot = HolePreset(size: size, kind: .tapDrill)
-                    LabeledContent("Catalog Pilot Diameter", value: size.unit.formatEditableLength(pilot.diameter))
-                        .font(.caption)
+                    LabeledContent("Catalog Pilot Diameter", value: size.unit.formatEditableLength(HolePreset(size: size, kind: .tapDrill).diameter)).font(.caption)
                 }
             } else {
-                labeledDimension("Nominal Diameter (\(unit.rawValue))", label: "Nominal thread diameter", input: .threadDiameter)
-                labeledDimension("Pitch (\(unit.rawValue))", label: "Thread pitch", input: .threadPitch)
+                unitDim("Nominal Diameter", label: "Nominal thread diameter", input: .threadDiameter, width: 112)
+                unitDim("Pitch", label: "Thread pitch", input: .threadPitch, width: 112)
             }
-            Picker("Hand", selection: Binding(get: { command.threadHand }, set: { @MainActor in document.setThreadHand($0) })) {
-                Text("Right Hand").tag(ThreadParameters.Hand.right)
-                Text("Left Hand").tag(ThreadParameters.Hand.left)
+            Picker("Hand", selection: binding(command.threadHand, document.setThreadHand)) {
+                Text("Right Hand").tag(ThreadParameters.Hand.right); Text("Left Hand").tag(ThreadParameters.Hand.left)
             }
-            Toggle("Entry Relief", isOn: Binding(get: { command.usesThreadEntryRelief }, set: { @MainActor in document.setThreadEntryRelief($0) }))
+            Toggle("Entry Relief", isOn: binding(command.usesThreadEntryRelief, document.setThreadEntryRelief))
                 .disabled(command.threadReliefRequired)
                 .help(command.threadReliefRequired ? "Catalog sizes and left-hand threads use an entry relief"
                       : "Enable a relieved entry and start offset for this custom thread")
-            labeledDimension("Threaded Length (\(unit.rawValue))", label: "Threaded length", input: .threadLength)
+            unitDim("Threaded Length", label: "Threaded length", input: .threadLength, width: 112)
             if command.usesThreadEntryRelief {
-                labeledDimension("Start Offset (\(unit.rawValue))", label: "Thread start offset", input: .threadStartOffset)
+                unitDim("Start Offset", label: "Thread start offset", input: .threadStartOffset, width: 112)
                     .help("Additional setback from the chosen rim along the cylindrical wall")
-                Text("Use 1–12 pitches of thread and leave room for entry and runout.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                note("Use 1–12 pitches of thread and leave room for entry and runout.")
             } else {
-                Text("The thread starts at the chosen rim. Use 1–32 pitches.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                note("The thread starts at the chosen rim. Use 1–32 pitches.")
             }
         }
     }
@@ -7229,376 +6849,267 @@ private struct ModelingInspectorView: View {
     }
 
     @ViewBuilder private var gearSizeFields: some View {
-        let unit = document.unit
-        let rack = command.kind == .gearRack
-        let teeth = command.gearTeethRange
-        let module = rack ? GearRackParameters.moduleRange : SpurGearParameters.moduleRange
-        let pressure = command.gearPressureRange
-        let worm = command.wormStarts != nil
+        let unit = document.unit, teeth = command.gearTeethRange
+        let module = command.kind == .gearRack ? GearRackParameters.moduleRange : SpurGearParameters.moduleRange
+        let pressure = command.gearPressureRange, worm = command.wormStarts != nil
         labeledDimension(worm ? "Diameter Factor" : "Teeth", label: worm ? "Pitch diameter in modules" : "Tooth count",
                          input: .gearTeeth, maxWidth: 130)
             .help(worm ? "Pitch diameter divided by module, 12–60." : "Choose \(teeth.lowerBound)–\(teeth.upperBound) teeth.")
-        labeledDimension("Module (\(unit.rawValue))", label: "Gear module", input: .gearModule, maxWidth: 130)
+        unitDim("Module", label: "Gear module", input: .gearModule)
             .help("Use \(unit.formatEditableLength(module.lowerBound)) to \(unit.formatEditableLength(module.upperBound)).")
-        labeledDimension("Pressure Angle (°)", label: "Pressure angle", input: .gearPressure, maxWidth: 130)
+        angleDim("Pressure Angle", label: "Pressure angle", input: .gearPressure)
             .help("Choose \(ModelCommand.angleText(pressure.lowerBound))° to \(ModelCommand.angleText(pressure.upperBound))°. Smaller angles require more gear teeth.")
-        Text(worm ? "The axial pitch is π times the module. Diameter factor sets the pitch diameter in modules."
+        note(worm ? "The axial pitch is π times the module. Diameter factor sets the pitch diameter in modules."
              : "Match the transverse module and pressure angle of the mating gear. Both are measured in the XY plane.")
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         let title = worm ? "Length" : command.bevelMateTeeth == nil ? "Face Width" : "Axial Width"
-        labeledDimension("\(title) (\(unit.rawValue))", label: title, input: .amount, maxWidth: 130)
-            .help("Width along +Z.")
+        unitDim(title, label: title, input: .amount).help("Width along +Z.")
     }
 
     private var toothThinningField: some View {
-        labeledDimension("Tooth Thinning (\(document.unit.rawValue))", label: "Tooth thinning", input: .gearThinning, maxWidth: 130)
+        unitDim("Tooth Thinning", label: "Tooth thinning", input: .gearThinning)
             .help("Remove up to 25% of the module from each tooth at the pitch line. Thinning on both parts adds to the pair’s backlash.")
     }
 
     @ViewBuilder private var coilDiameterFields: some View {
         let unit = document.unit
         if command.coilSection != .strip {
-            Picker("Diameter Mode", selection: Binding(get: { command.coilTapered }, set: { enabled in
-                document.changeCommand(livePreview: true) { $0.setCoilTapered(enabled, unit: unit) }
-            })) {
-                Text("Cylindrical").tag(false)
-                Text("Tapered").tag(true)
+            Picker("Diameter Mode", selection: liveBinding(command.coilTapered) { $0.setCoilTapered($1, unit: unit) }) {
+                Text("Cylindrical").tag(false); Text("Tapered").tag(true)
             }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("coil-diameter-mode")
         }
         if command.coilTapered {
-            labeledDimension("Start Mean Diameter (\(unit.rawValue))", label: "Start mean diameter", input: .coilDiameter, maxWidth: 130)
-                .help("Centerline diameter at the first section, at Z = 0.")
-            labeledDimension("End Mean Diameter (\(unit.rawValue))", label: "End mean diameter", input: .coilEndDiameter, maxWidth: 130)
-                .help("Centerline diameter at the final section. Use a larger value to expand as the coil rises.")
-            Text("The centerline diameter changes evenly from start to end. Keep the section diameter at or below half the smaller value.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            unitDim("Start Mean Diameter", label: "Start mean diameter", input: .coilDiameter).help("Centerline diameter at the first section, at Z = 0.")
+            unitDim("End Mean Diameter", label: "End mean diameter", input: .coilEndDiameter).help("Centerline diameter at the final section. Use a larger value to expand as the coil rises.")
+            note("The centerline diameter changes evenly from start to end. Keep the section diameter at or below half the smaller value.")
         } else {
-            labeledDimension("Mean Diameter (\(unit.rawValue))", label: "Coil mean diameter", input: .coilDiameter, maxWidth: 130)
-                .help("Diameter measured through the center of the section.")
+            unitDim("Mean Diameter", label: "Coil mean diameter", input: .coilDiameter).help("Diameter measured through the center of the section.")
         }
     }
 
     @ViewBuilder private var coilPitchFields: some View {
         let unit = document.unit
         if command.coilSection != .strip {
-            Picker("Pitch", selection: Binding(get: { command.coilVariablePitch }, set: { enabled in
-                document.changeCommand(livePreview: true) { $0.setCoilVariablePitch(enabled, unit: unit) }
-            })) {
-                Text("Constant").tag(false)
-                Text("Variable").tag(true)
+            Picker("Pitch", selection: liveBinding(command.coilVariablePitch) { $0.setCoilVariablePitch($1, unit: unit) }) {
+                Text("Constant").tag(false); Text("Variable").tag(true)
             }.pickerStyle(.segmented).accessibilityIdentifier("coil-pitch-mode")
         }
         if command.coilVariablePitch {
-            labeledDimension("Start Pitch (\(unit.rawValue))", label: "Start pitch", input: .coilPitch, maxWidth: 130)
-                .help("Local rise per turn at the first section, at Z = 0.")
-            labeledDimension("End Pitch (\(unit.rawValue))", label: "End pitch", input: .coilEndPitch, maxWidth: 130)
-                .help("Local rise per turn at the last section. Increase this to spread the turns apart near the top.")
-            Text("Pitch changes linearly with turn count. Rise equals the average pitch times the number of turns.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            unitDim("Start Pitch", label: "Start pitch", input: .coilPitch).help("Local rise per turn at the first section, at Z = 0.")
+            unitDim("End Pitch", label: "End pitch", input: .coilEndPitch).help("Local rise per turn at the last section. Increase this to spread the turns apart near the top.")
+            note("Pitch changes linearly with turn count. Rise equals the average pitch times the number of turns.")
         } else {
-            labeledDimension("Pitch (\(unit.rawValue))", label: "Coil pitch", input: .coilPitch, maxWidth: 130)
-                .help("Rise per turn along +Z. Leave space between adjacent turns.")
+            unitDim("Pitch", label: "Coil pitch", input: .coilPitch).help("Rise per turn along +Z. Leave space between adjacent turns.")
         }
     }
 
     @ViewBuilder private var coilSectionFields: some View {
         let unit = document.unit
-        Picker("Section", selection: Binding(get: { command.coilSection }, set: { section in
-            document.changeCommand(livePreview: true) { $0.setCoilSection(section, unit: unit) }
-        })) {
+        Picker("Section", selection: liveBinding(command.coilSection) { $0.setCoilSection($1, unit: unit) }) {
             ForEach(ModelCommand.CoilSection.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }.pickerStyle(.menu).accessibilityIdentifier("coil-section")
         if command.coilSection == .strip {
-            Text("Rectangular strip winds at a constant diameter and pitch. Width runs radially across the coil.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            note("Rectangular strip winds at a constant diameter and pitch. Width runs radially across the coil.")
         }
         coilDiameterFields
         switch command.coilSection {
         case .strip:
-            labeledDimension("Strip Width (\(unit.rawValue))", label: "Strip width", input: .coilWire, maxWidth: 130)
-                .help("Radial width from the inner edge to the outer edge. Use up to half the mean diameter.")
-            labeledDimension("Strip Thickness (\(unit.rawValue))", label: "Strip thickness", input: .coilStripThickness, maxWidth: 130)
-                .help("Thickness perpendicular to the width and the coil centerline. Leave clearance between turns.")
+            unitDim("Strip Width", label: "Strip width", input: .coilWire).help("Radial width from the inner edge to the outer edge. Use up to half the mean diameter.")
+            unitDim("Strip Thickness", label: "Strip thickness", input: .coilStripThickness).help("Thickness perpendicular to the width and the coil centerline. Leave clearance between turns.")
         case .tube:
-            labeledDimension("Tube Outer Diameter (\(unit.rawValue))", label: "Tube outer diameter", input: .coilWire, maxWidth: 130)
-                .help("The tube’s outer diameter stays fixed when you change wall thickness.")
-            labeledDimension("Wall Thickness (\(unit.rawValue))", label: "Wall thickness", input: .coilWall, maxWidth: 130)
-                .help("Leave an opening of at least 0.02 mm inside the tube.")
+            unitDim("Tube Outer Diameter", label: "Tube outer diameter", input: .coilWire).help("The tube’s outer diameter stays fixed when you change wall thickness.")
+            unitDim("Wall Thickness", label: "Wall thickness", input: .coilWall).help("Leave an opening of at least 0.02 mm inside the tube.")
         case .wire:
-            labeledDimension("Wire Diameter (\(unit.rawValue))", label: "Wire diameter", input: .coilWire, maxWidth: 130)
+            unitDim("Wire Diameter", label: "Wire diameter", input: .coilWire)
                 .help(command.coilTapered ? "Use round wire up to half the smaller mean diameter." : "Use round wire up to half the mean diameter.")
         }
     }
 
     private var helicalCoilFields: some View {
-        let unit = document.unit
-        let hollow = command.coilHollow
+        let unit = document.unit, hollow = command.coilHollow
         let winding = command.coilHand == .right ? "counterclockwise" : "clockwise"
         let coil = Result { try command.resolvedHelicalCoil(unit: unit) }
         return VStack(alignment: .leading, spacing: 8) {
-            coilSectionFields
-            coilPitchFields
-            labeledDimension("Turns", label: "Coil turns", input: .coilTurns, maxWidth: 130)
-                .help("Use 0.25 to 40 turns. Fractional turns set the end position.")
-            Picker("Hand", selection: field(\.coilHand)) {
-                ForEach(LeadScrewHand.allCases, id: \.self) { Text($0.title).tag($0) }
-            }.pickerStyle(.segmented)
-            labeledDimension("Phase (°)", label: "Coil phase", input: .coilPhase, maxWidth: 130)
-                .help("Start angle measured counterclockwise from +X, from −360° to 360°.")
-            Text("Viewed from +Z, the coil winds \(winding) as it rises. The first end is centered at Z = 0. Both cuts are perpendicular to the centerline.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            coilSectionFields; coilPitchFields
+            labeledDimension("Turns", label: "Coil turns", input: .coilTurns, maxWidth: 130).help("Use 0.25 to 40 turns. Fractional turns set the end position.")
+            Picker("Hand", selection: field(\.coilHand)) { ForEach(LeadScrewHand.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
+            angleDim("Phase", label: "Coil phase", input: .coilPhase).help("Start angle measured counterclockwise from +X, from −360° to 360°.")
+            note("Viewed from +Z, the coil winds \(winding) as it rises. The first end is centered at Z = 0. Both cuts are perpendicular to the centerline.")
             Divider()
             switch coil {
             case .success(let p):
                 Group {
-                    if let bore = p.tubeInnerDiameter {
-                        LabeledContent("Tube Inner Diameter", value: unit.formatEditableLength(bore))
-                    }
+                    if let bore = p.tubeInnerDiameter { LabeledContent("Tube Inner Diameter", value: unit.formatEditableLength(bore)) }
                     if p.endMeanDiameter != nil {
-                        LabeledContent("Inner Diameter Limit", value: unit.formatEditableLength(p.innerDiameter))
-                            .help("Conservative lower bound on the opening through the coil.")
-                        LabeledContent("Outer Diameter Limit", value: unit.formatEditableLength(p.outerDiameter))
-                            .help("Conservative upper bound on the outside diameter of the coil.")
+                        LabeledContent("Inner Diameter Limit", value: unit.formatEditableLength(p.innerDiameter)).help("Conservative lower bound on the opening through the coil.")
+                        LabeledContent("Outer Diameter Limit", value: unit.formatEditableLength(p.outerDiameter)).help("Conservative upper bound on the outside diameter of the coil.")
                     } else {
-                        LabeledContent(hollow ? "Coil Inner Diameter" : "Inner Diameter", value: unit.formatEditableLength(p.innerDiameter))
-                        LabeledContent(hollow ? "Coil Outer Diameter" : "Outer Diameter", value: unit.formatEditableLength(p.outerDiameter))
+                        lengthRows([(hollow ? "Coil Inner Diameter" : "Inner Diameter", p.innerDiameter),
+                                    (hollow ? "Coil Outer Diameter" : "Outer Diameter", p.outerDiameter)])
                     }
-                    if p.endPitch != nil {
-                        LabeledContent("Average Pitch", value: unit.formatEditableLength(p.averagePitch))
-                    }
-                    LabeledContent("Rise", value: unit.formatEditableLength(p.rise))
-                        .help("Axial distance between the centers of the end faces.")
+                    if p.endPitch != nil { LabeledContent("Average Pitch", value: unit.formatEditableLength(p.averagePitch)) }
+                    LabeledContent("Rise", value: unit.formatEditableLength(p.rise)).help("Axial distance between the centers of the end faces.")
                     LabeledContent("Overall Height", value: unit.formatEditableLength(p.overallHeight))
-                    LabeledContent(command.coilSection.lengthLabel, value: unit.formatEditableLength(p.wireLength))
-                        .help("Length along the helical centerline.")
+                    LabeledContent(command.coilSection.lengthLabel, value: unit.formatEditableLength(p.wireLength)).help("Length along the helical centerline.")
                 }.font(.caption).monospacedDigit()
             case .failure(let error):
-                if document.inputIssue == nil {
-                    ErrorBanner(message: error.localizedDescription, tint: style.invalid)
-                }
+                if document.inputIssue == nil { ErrorBanner(message: error.localizedDescription, tint: style.invalid) }
             }
         }
     }
 
     private var gearRackFields: some View {
-        let unit = document.unit
-        let result = Result { try command.resolvedGearRack(unit: unit) }
+        let unit = document.unit, result = Result { try command.resolvedGearRack(unit: unit) }
         return VStack(alignment: .leading, spacing: 8) {
-            gearSizeFields
-            gearHelixControls
-            if case .success(let rack) = result, rack.herringbone || rack.helixAngle != 0 {
-                GearToothPreview(rack: rack, unit: unit, style: style)
-            }
-            Text("For a pinion above the rack (+Y) with its axis along +Z, use the same signed helix angle.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if command.herringbone {
-                Text("The teeth shift to the center of the face width, then return to their starting X positions.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            labeledDimension("Base Thickness (\(unit.rawValue))", label: "Rack base thickness", input: .rackBase, maxWidth: 130)
-                .help("Distance from the tooth roots to the bottom of the rack.")
+            gearSizeFields; gearHelixControls
+            if case .success(let rack) = result, rack.herringbone || rack.helixAngle != 0 { GearToothPreview(rack: rack, unit: unit, style: style) }
+            note("For a pinion above the rack (+Y) with its axis along +Z, use the same signed helix angle.")
+            if command.herringbone { note("The teeth shift to the center of the face width, then return to their starting X positions.") }
+            unitDim("Base Thickness", label: "Rack base thickness", input: .rackBase).help("Distance from the tooth roots to the bottom of the rack.")
             toothThinningField
-            labeledDimension("Travel (\(unit.rawValue))", label: "Rack travel", input: .rackTravel, maxWidth: 130)
-                .help("Move the rack along X. One circular pitch moves the rack by one tooth.")
-            Text("Travel centers the tooth run at this X coordinate on the start face (Z = 0). The pitch line stays at Y = 0 and the teeth point along +Y.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            unitDim("Travel", label: "Rack travel", input: .rackTravel).help("Move the rack along X. One circular pitch moves the rack by one tooth.")
+            note("Travel centers the tooth run at this X coordinate on the start face (Z = 0). The pitch line stays at Y = 0 and the teeth point along +Y.")
             Divider()
             Text("Mounting Extensions").font(.subheadline.weight(.medium))
-            labeledDimension("Left Extension (\(unit.rawValue))", label: "Left extension", input: .rackLeftExtension, maxWidth: 130)
-                .help("Extend the base toward −X. Enter 0 for no extension.")
-            labeledDimension("Right Extension (\(unit.rawValue))", label: "Right extension", input: .rackRightExtension, maxWidth: 130)
-                .help("Extend the base toward +X. Enter 0 for no extension.")
-            Text("The base grows automatically to support shifted teeth. Extensions add flat mounting surfaces beyond that length.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            unitDim("Left Extension", label: "Left extension", input: .rackLeftExtension).help("Extend the base toward −X. Enter 0 for no extension.")
+            unitDim("Right Extension", label: "Right extension", input: .rackRightExtension).help("Extend the base toward +X. Enter 0 for no extension.")
+            note("The base grows automatically to support shifted teeth. Extensions add flat mounting surfaces beyond that length.")
             Divider()
             switch result {
             case .success(let rack):
                 Group {
-                    LabeledContent("Circular Pitch", value: unit.formatEditableLength(rack.circularPitch))
-                    LabeledContent("Base Pitch", value: unit.formatEditableLength(rack.basePitch))
-                    LabeledContent("Pitch Tooth Thickness", value: unit.formatEditableLength(rack.pitchToothThickness))
-                    LabeledContent("Toothed Length", value: unit.formatEditableLength(rack.toothedLength))
-                    LabeledContent("Overall Length", value: unit.formatEditableLength(rack.length))
-                    LabeledContent("Left End X", value: unit.formatEditableLength(rack.leftEnd))
-                    LabeledContent("Right End X", value: unit.formatEditableLength(rack.rightEnd))
-                    LabeledContent("Overall Height", value: unit.formatEditableLength(rack.overallHeight))
+                    lengthRows([("Circular Pitch", rack.circularPitch), ("Base Pitch", rack.basePitch),
+                                ("Pitch Tooth Thickness", rack.pitchToothThickness), ("Toothed Length", rack.toothedLength),
+                                ("Overall Length", rack.length), ("Left End X", rack.leftEnd),
+                                ("Right End X", rack.rightEnd), ("Overall Height", rack.overallHeight)])
                     LabeledContent("Tooth Run Center", value: rack.teeth.isMultiple(of: 2) ? "Tooth gap" : "Tooth")
                 }.font(.caption).monospacedDigit()
             case .failure(let error):
-                if document.inputIssue == nil {
-                    ErrorBanner(message: error.localizedDescription, tint: style.invalid)
-                }
+                if document.inputIssue == nil { ErrorBanner(message: error.localizedDescription, tint: style.invalid) }
             }
         }
     }
 
     @ViewBuilder private var gearHelixControls: some View {
-        let unit = document.unit
-        let rack = command.kind == .gearRack
-        labeledDimension("Helix Angle (°)", label: "Helix angle", input: .gearHelix, maxWidth: 130)
+        let unit = document.unit, rack = command.kind == .gearRack
+        angleDim("Helix Angle", label: "Helix angle", input: .gearHelix)
             .help(rack ? "Enter −45° to 45°. Positive angles lean from +Z toward +X. Use 0° for straight teeth."
                   : "Enter up to ±45° at the pitch cylinder. Seen from +Z, a positive helix starts counterclockwise.")
-        Toggle("Herringbone", isOn: Binding(get: { command.herringbone }, set: { enabled in
-            document.changeCommand(livePreview: true) { $0.setHerringbone(enabled, unit: unit) }
-        })).help("Reverse the helix at the center so the teeth line up at both ends of the face width.")
+        Toggle("Herringbone", isOn: liveBinding(command.herringbone) { $0.setHerringbone($1, unit: unit) })
+            .help("Reverse the helix at the center so the teeth line up at both ends of the face width.")
     }
 
     @ViewBuilder private func gearHelixField(_ gear: SpurGearParameters?) -> some View {
         let limit = command.gearHelixLimit(unit: document.unit)
         gearHelixControls
-        if let gear, gear.herringbone || gear.helixAngle != 0 {
-            GearToothPreview(gear: gear, style: style)
-        }
+        if let gear, gear.herringbone || gear.helixAngle != 0 { GearToothPreview(gear: gear, style: style) }
         if command.internalGear {
-            Text(command.herringbone
+            note(command.herringbone
                  ? "For a +Z pinion, match the first half’s signed helix angle and align the center planes where the teeth reverse."
                  : "With both axes along +Z, use the same signed helix angle for the ring and its pinion.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } else if command.herringbone {
-            Text("The angle sets the first half. The teeth reverse at the center and return to the starting phase.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            note("The angle sets the first half. The teeth reverse at the center and return to the starting phase.")
         }
         if limit < SpurGearParameters.helixAngleRange.upperBound {
-            // Rounding up would put the suggested entry outside the allowed range.
             let degrees = (limit / .pi * 180 * 10_000).rounded(.down) / 10_000
-            let twist = command.herringbone ? "center" : "face"
-            Text("Keep the helix within ±\(degrees.formatted())° for a \(twist) twist of at most 90°.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            note("Keep the helix within ±\(degrees.formatted())° for a \(command.herringbone ? "center" : "face") twist of at most 90°.")
         } else if !command.herringbone {
-            Text("Use 0° for straight teeth, positive for right-hand or negative for left-hand.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            note("Use 0° for straight teeth, positive for right-hand or negative for left-hand.")
         }
     }
 
     @ViewBuilder private var gearSpokeFields: some View {
         let unit = document.unit
-        Picker("Style", selection: Binding(get: { command.gearSpokes }, set: { enabled in
-            document.changeCommand(livePreview: true) { $0.setGearSpokes(enabled, unit: unit) }
-        })) {
-            Text("Solid").tag(false)
-            Text("Spoked").tag(true)
+        Picker("Style", selection: liveBinding(command.gearSpokes) { $0.setGearSpokes($1, unit: unit) }) {
+            Text("Solid").tag(false); Text("Spoked").tag(true)
         }.help("Cut rounded windows between straight radial spokes.")
         if command.gearSpokes {
             labeledDimension("Spokes", label: "Spoke count", input: .gearSpokeCount, maxWidth: 130)
             if let issue = document.inputIssue, issue.fields.contains(.gearSpokeCount) {
                 Text(issue.message).font(.caption).foregroundStyle(style.invalid)
             } else if let input = document.numericInput(.gearSpokeCount, for: command),
-                      let text = input.text(in: command), Int(text) == nil,
-                      let count = input.value(in: command, unit: unit) {
+                      let text = input.text(in: command), Int(text) == nil, let count = input.value(in: command, unit: unit) {
                 Label("\(text) = \(count.formatted())", systemImage: "link").font(.caption)
                     .foregroundStyle(style.linear).help("Entering a number replaces this expression for this gear.")
             }
-            labeledDimension("Spoke Width (\(unit.rawValue))", label: "Spoke width", input: .gearSpokeWidth, maxWidth: 130)
-            labeledDimension("Inner Diameter (\(unit.rawValue))", label: "Window inner diameter", input: .gearSpokeInner, maxWidth: 130)
-            labeledDimension("Outer Diameter (\(unit.rawValue))", label: "Window outer diameter", input: .gearSpokeOuter, maxWidth: 130)
-            labeledDimension("Corner Radius (\(unit.rawValue))", label: "Window corner radius", input: .gearSpokeRadius, maxWidth: 130)
-            labeledDimension("Spoke Angle (°)", label: "Spoke angle", input: .gearSpokeAngle, maxWidth: 130)
-            Text("The windows span the two diameters. Angle turns the first spoke from +X independently of the teeth.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            unitDim("Spoke Width", label: "Spoke width", input: .gearSpokeWidth)
+            unitDim("Inner Diameter", label: "Window inner diameter", input: .gearSpokeInner)
+            unitDim("Outer Diameter", label: "Window outer diameter", input: .gearSpokeOuter)
+            unitDim("Corner Radius", label: "Window corner radius", input: .gearSpokeRadius)
+            angleDim("Spoke Angle", label: "Spoke angle", input: .gearSpokeAngle)
+            note("The windows span the two diameters. Angle turns the first spoke from +X independently of the teeth.")
         }
     }
 
     @ViewBuilder private var gearHubFields: some View {
-        let unit = document.unit
-        Toggle("Integral Hub", isOn: Binding(get: { command.gearHub }, set: { enabled in
-            document.changeCommand(livePreview: true) { $0.gearHub = enabled }
-        })).help("Extend a cylindrical hub beyond either tooth face.")
+        Toggle("Integral Hub", isOn: liveBinding(command.gearHub) { $0.gearHub = $1 }).help("Extend a cylindrical hub beyond either tooth face.")
         if command.gearHub {
-            labeledDimension("Hub Diameter (\(unit.rawValue))", label: "Hub diameter", input: .gearHubDiameter, maxWidth: 130)
-            labeledDimension("Start Extension (\(unit.rawValue))", label: "Start extension", input: .gearHubStart, maxWidth: 130)
-            labeledDimension("End Extension (\(unit.rawValue))", label: "End extension", input: .gearHubEnd, maxWidth: 130)
-            Text("Start extends toward −Z and end toward +Z. Use zero for a flush face.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            unitDim("Hub Diameter", label: "Hub diameter", input: .gearHubDiameter)
+            unitDim("Start Extension", label: "Start extension", input: .gearHubStart)
+            unitDim("End Extension", label: "End extension", input: .gearHubEnd)
+            note("Start extends toward −Z and end toward +Z. Use zero for a flush face.")
         }
     }
 
     @ViewBuilder private var gearKeywayFields: some View {
-        let unit = document.unit
-        Toggle("Bore Keyway", isOn: Binding(get: { command.gearKeyway }, set: { enabled in
-            document.changeCommand(livePreview: true) { $0.gearKeyway = enabled }
-        })).help("Cut a straight slot through the bore for a parallel key.")
+        Toggle("Bore Keyway", isOn: liveBinding(command.gearKeyway) { $0.gearKeyway = $1 }).help("Cut a straight slot through the bore for a parallel key.")
         if command.gearKeyway {
-            labeledDimension("Keyway Width (\(unit.rawValue))", label: "Keyway width", input: .gearKeyWidth, maxWidth: 130)
-            labeledDimension("Radial Depth (\(unit.rawValue))", label: "Keyway depth", input: .gearKeyDepth, maxWidth: 130)
-            labeledDimension("Keyway Angle (°)", label: "Keyway angle", input: .gearKeyAngle, maxWidth: 130)
-            Text("Depth starts at the bore radius. Angle turns from +X toward +Y independently of the teeth.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            unitDim("Keyway Width", label: "Keyway width", input: .gearKeyWidth)
+            unitDim("Radial Depth", label: "Keyway depth", input: .gearKeyDepth)
+            angleDim("Keyway Angle", label: "Keyway angle", input: .gearKeyAngle)
+            note("Depth starts at the bore radius. Angle turns from +X toward +Y independently of the teeth.")
         }
     }
 
     @ViewBuilder private var crossAxisGearControls: some View {
         let unit = document.unit
         let style = command.wormStarts != nil ? "Worm" : command.bevelMateTeeth != nil ? "Bevel" : "Cylindrical"
-        Picker("Form", selection: Binding(get: { style }, set: { form in
-            document.changeCommand(livePreview: true) {
-                $0.bevelMateTeeth = form == "Bevel" ? 32 : nil
-                $0.wormStarts = form == "Worm" ? 1 : nil
-                if $0.crossAxisGear {
-                    $0.gearHub = false
-                    $0.setGearSpokes(false, unit: unit)
-                    $0.gearProfileShift = "0"
-                    $0.setHerringbone(false, unit: unit)
-                }
-                if form == "Worm" { $0.gearHelix = "0" }
+        Picker("Form", selection: liveBinding(style) { cmd, form in
+            cmd.bevelMateTeeth = form == "Bevel" ? 32 : nil; cmd.wormStarts = form == "Worm" ? 1 : nil
+            if cmd.crossAxisGear {
+                cmd.gearHub = false; cmd.setGearSpokes(false, unit: unit); cmd.gearProfileShift = "0"; cmd.setHerringbone(false, unit: unit)
             }
-        })) {
-            ForEach(["Cylindrical", "Bevel", "Worm"], id: \.self) { Text($0) }
-        }
+            if form == "Worm" { cmd.gearHelix = "0" }
+        }) { ForEach(["Cylindrical", "Bevel", "Worm"], id: \.self) { Text($0) } }
         if let mate = command.bevelMateTeeth {
-            Stepper("Mate · \(mate) teeth", value: Binding(get: { mate }, set: { count in
-                document.changeCommand(livePreview: true) { $0.bevelMateTeeth = count }
-            }), in: SpurGearParameters.teethRange)
+            Stepper("Mate · \(mate) teeth", value: liveBinding(mate) { $0.bevelMateTeeth = $1 }, in: SpurGearParameters.teethRange)
         }
         if let starts = command.wormStarts {
-            Stepper("Starts · \(abs(starts))", value: Binding(get: { abs(starts) }, set: { count in
-                document.changeCommand(livePreview: true) { $0.wormStarts = starts < 0 ? -count : count }
-            }), in: 1...4)
-            Toggle("Left-hand worm", isOn: Binding(get: { starts < 0 }, set: { left in
-                document.changeCommand(livePreview: true) { $0.wormStarts = left ? -abs(starts) : abs(starts) }
-            }))
+            Stepper("Starts · \(abs(starts))", value: liveBinding(abs(starts)) { $0.wormStarts = starts < 0 ? -$1 : $1 }, in: 1...4)
+            Toggle("Left-hand worm", isOn: liveBinding(starts < 0) { $0.wormStarts = $1 ? -abs(starts) : abs(starts) })
         }
     }
 
     private var spurGearFields: some View {
-        let unit = document.unit
-        let gear = Result { try command.resolvedSpurGear(unit: unit, includeBore: false) }
+        let unit = document.unit, gear = Result { try command.resolvedSpurGear(unit: unit, includeBore: false) }
         return VStack(alignment: .leading, spacing: 8) {
             gearSection(.teeth) {
-                Picker("Gear Type", selection: Binding(get: { command.internalGear }, set: { document.setInternalGear($0) })) {
-                    Text("External").tag(false)
-                    Text("Internal").tag(true)
+                Picker("Gear Type", selection: binding(command.internalGear, document.setInternalGear)) {
+                    Text("External").tag(false); Text("Internal").tag(true)
                 }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("spur-gear-type")
                 if !command.internalGear { crossAxisGearControls }
                 gearSizeFields
                 if command.bevelMateTeeth != nil {
-                    labeledDimension("Spiral Angle (°)", label: "Spiral angle", input: .gearHelix, maxWidth: 130)
-                    Text("Use 0° for straight teeth. Opposite spiral angles mesh on perpendicular shafts. The small end faces +Z.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                } else if command.wormStarts == nil {
-                    gearHelixField(try? gear.get())
-                }
+                    angleDim("Spiral Angle", label: "Spiral angle", input: .gearHelix)
+                    note("Use 0° for straight teeth. Opposite spiral angles mesh on perpendicular shafts. The small end faces +Z.")
+                } else if command.wormStarts == nil { gearHelixField(try? gear.get()) }
                 if command.internalGear {
-                    labeledDimension("Rim Thickness (\(unit.rawValue))", label: "Rim thickness", input: .gearRim, maxWidth: 130)
-                        .help("Radial distance from the tooth roots to the outside of the ring.")
-                    Text("The teeth point inward. A thicker rim increases the outside diameter.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    unitDim("Rim Thickness", label: "Rim thickness", input: .gearRim).help("Radial distance from the tooth roots to the outside of the ring.")
+                    note("The teeth point inward. A thicker rim increases the outside diameter.")
                 } else if !command.crossAxisGear {
                     labeledDimension("Profile Shift", label: "Profile shift coefficient", input: .gearProfileShift, maxWidth: 130)
                         .help("Enter a unitless coefficient from −0.5 to 0.5. Multiply by the module to get the radial shift.")
-                    Text("Positive shift helps small pinions avoid undercut. The pitch diameter stays fixed.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    note("Positive shift helps small pinions avoid undercut. The pitch diameter stays fixed.")
                 }
                 toothThinningField
-                labeledDimension("Phase (°)", label: "Gear phase", input: .gearPhase, maxWidth: 130)
+                angleDim("Phase", label: "Gear phase", input: .gearPhase)
                     .help("Rotate the first tooth by up to one turn in either direction. Positive angles turn from +X toward +Y.")
-                Text("Thinning removes arc length at the pitch circle. Phase sets the first tooth’s angle from +X on the start face.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                note("Thinning removes arc length at the pitch circle. Phase sets the first tooth’s angle from +X on the start face.")
             }
             if !command.internalGear {
                 gearSection(.hub) {
-                    labeledDimension("Bore Diameter (\(unit.rawValue))", label: "Bore diameter", input: .gearBore, maxWidth: 130)
+                    unitDim("Bore Diameter", label: "Bore diameter", input: .gearBore)
                         .help("Leave at least 0.1 mm of material between the bore and the tooth roots.")
-                    Text("Enter 0 for a solid center.").font(.caption).foregroundStyle(.secondary)
+                    note("Enter 0 for a solid center.", wraps: false)
                     if !command.crossAxisGear { gearHubFields }
                     gearKeywayFields
                 }
@@ -7611,128 +7122,91 @@ private struct ModelingInspectorView: View {
                         LabeledContent("Pitch Diameter", value: unit.formatEditableLength(blank.pitchDiameter))
                         if let starts = blank.wormStarts {
                             LabeledContent("Lead", value: unit.formatEditableLength(.pi * blank.module * Double(abs(starts))))
-                        } else {
-                            LabeledContent("Base Pitch", value: unit.formatEditableLength(blank.basePitch))
-                        }
+                        } else { LabeledContent("Base Pitch", value: unit.formatEditableLength(blank.basePitch)) }
                         if let apex = blank.apexDistance, let angle = blank.pitchConeAngle {
                             LabeledContent("Pitch Cone", value: ModelCommand.angleText(angle) + "°")
-                            LabeledContent("Apex Distance", value: unit.formatEditableLength(apex))
-                            LabeledContent("Small Pitch Ø", value: unit.formatEditableLength(blank.pitchDiameter * blank.endScale))
+                            lengthRows([("Apex Distance", apex), ("Small Pitch Ø", blank.pitchDiameter * blank.endScale)])
                         }
-                        LabeledContent("Pitch Tooth Thickness", value: unit.formatEditableLength(blank.pitchToothThickness))
-                        LabeledContent("Outside Diameter", value: unit.formatEditableLength(blank.outsideDiameter))
-                        LabeledContent("Root Diameter", value: unit.formatEditableLength(blank.rootDiameter))
+                        lengthRows([("Pitch Tooth Thickness", blank.pitchToothThickness), ("Outside Diameter", blank.outsideDiameter), ("Root Diameter", blank.rootDiameter)])
                         if blank.isInternal {
-                            LabeledContent("Tip Diameter", value: unit.formatEditableLength(blank.tipDiameter))
-                                .help("Diameter of the opening at the inward tooth tips.")
+                            LabeledContent("Tip Diameter", value: unit.formatEditableLength(blank.tipDiameter)).help("Diameter of the opening at the inward tooth tips.")
                         } else {
                             if !blank.crossAxis {
-                                LabeledContent("Shift Distance", value: unit.formatEditableLength(blank.profileShiftDistance))
-                                    .help("Radial shift at the tooth root and tip.")
+                                LabeledContent("Shift Distance", value: unit.formatEditableLength(blank.profileShiftDistance)).help("Radial shift at the tooth root and tip.")
                             }
                             LabeledContent("Maximum Bore", value: unit.formatEditableLength(blank.maximumBoreDiameter))
-                            if blank.hub != nil {
-                                LabeledContent("Overall Width", value: unit.formatEditableLength(blank.overallWidth))
-                            }
+                            if blank.hub != nil { LabeledContent("Overall Width", value: unit.formatEditableLength(blank.overallWidth)) }
                         }
                     }.font(.caption).monospacedDigit()
                 case .failure(let error):
-                    if document.inputIssue == nil {
-                        ErrorBanner(message: error.localizedDescription, tint: style.invalid)
-                    }
+                    if document.inputIssue == nil { ErrorBanner(message: error.localizedDescription, tint: style.invalid) }
                 }
-                Text(command.wormStarts != nil
-                     ? "Axial trapezoidal thread. Match the wheel helix to the lead angle and check contact."
-                     : command.bevelMateTeeth != nil
-                     ? "Tapered involute sections for layout. Width runs from the large end along +Z."
+                note(command.wormStarts != nil ? "Axial trapezoidal thread. Match the wheel helix to the lead angle and check contact."
+                     : command.bevelMateTeeth != nil ? "Tapered involute sections for layout. Width runs from the large end along +Z."
                      : "Fitted involute teeth with sharp roots. The tooth face width runs from the XY origin along +Z.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     private var leadScrewFields: some View {
-        let unit = document.unit
-        let pitch = try? command.dimensionValue(.threadPitch, unit: unit)
-        let starts = try? command.leadScrewStarts(unit: unit)
-        let shaftLimit = (starts ?? 1) >= 3 ? 10 : 14
+        let unit = document.unit, pitch = try? command.dimensionValue(.threadPitch, unit: unit)
+        let starts = try? command.leadScrewStarts(unit: unit), shaftLimit = (starts ?? 1) >= 3 ? 10 : 14
         let pitchRange = LeadScrewParameters.pitchRange
-        let pitchLower = Dimensions.format(pitchRange.lowerBound, unit: unit)
-        let pitchUpper = Dimensions.format(pitchRange.upperBound, unit: unit)
+        let pitchLower = Dimensions.format(pitchRange.lowerBound, unit: unit), pitchUpper = Dimensions.format(pitchRange.upperBound, unit: unit)
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Thread Profile", selection: field(\.leadScrewFamily)) {
-                ForEach(LeadScrewFamily.allCases, id: \.self) { Text($0.title).tag($0) }
-            }.help("Trapezoidal uses a 30° profile. Acme uses a 29° profile.")
-            Picker("Hand", selection: field(\.leadScrewHand)) {
-                ForEach(LeadScrewHand.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            labeledDimension("Starts", label: "Thread starts", input: .leadStarts)
-                .help("One to four independent helices around the shaft")
-            labeledDimension("Nominal Diameter (\(unit.rawValue))", label: "Screw diameter", input: .threadDiameter, maxWidth: 130)
+            Picker("Thread Profile", selection: field(\.leadScrewFamily)) { ForEach(LeadScrewFamily.allCases, id: \.self) { Text($0.title).tag($0) } }
+                .help("Trapezoidal uses a 30° profile. Acme uses a 29° profile.")
+            Picker("Hand", selection: field(\.leadScrewHand)) { ForEach(LeadScrewHand.allCases, id: \.self) { Text($0.title).tag($0) } }
+            labeledDimension("Starts", label: "Thread starts", input: .leadStarts).help("One to four independent helices around the shaft")
+            unitDim("Nominal Diameter", label: "Screw diameter", input: .threadDiameter)
                 .help("At least three pitches and at most \(unit.formatEditableLength(LeadScrewParameters.diameterRange.upperBound))")
-            labeledDimension("Pitch (\(unit.rawValue))", label: "Screw pitch", input: .threadPitch, maxWidth: 130)
-                .help("Supported pitch \(pitchLower)–\(pitchUpper) \(unit.rawValue)")
-            labeledDimension("Shaft Length (\(unit.rawValue))", label: "Shaft length", input: .threadLength, maxWidth: 130)
+            unitDim("Pitch", label: "Screw pitch", input: .threadPitch).help("Supported pitch \(pitchLower)–\(pitchUpper) \(unit.rawValue)")
+            unitDim("Shaft Length", label: "Shaft length", input: .threadLength)
             if let pitch, pitchRange.contains(pitch), let starts, LeadScrewParameters.startsRange.contains(starts) {
-                LabeledContent("Lead per Turn", value: unit.formatEditableLength(pitch * Double(starts)))
-                    .font(.caption).monospacedDigit()
+                LabeledContent("Lead per Turn", value: unit.formatEditableLength(pitch * Double(starts))).font(.caption).monospacedDigit()
             }
-            Text("Use 1–4 starts, \(pitchLower)–\(pitchUpper) \(unit.rawValue) pitch, and a shaft 5–\(shaftLimit) pitches long.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            note("Use 1–4 starts, \(pitchLower)–\(pitchUpper) \(unit.rawValue) pitch, and a shaft 5–\(shaftLimit) pitches long.")
         }
     }
 
     private var fastenerBlankFields: some View {
-        let size = command.fastenerSize
-        let dims = size.socketHead
-        let unit = size.unit
+        let size = command.fastenerSize, dims = size.socketHead, unit = size.unit
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Fastener Size", selection: Binding(get: { Optional(command.fastenerSize) }, set: { size in
-                if let size { document.changeCommand { $0.fastenerSize = size } }
-            })) { hardwareSizeOptions }.pickerStyle(.menu)
-            labeledDimension("Length Below Head (\(document.unit.rawValue))", label: "Length below head", input: .amount, maxWidth: 130)
+            Picker("Fastener Size", selection: Binding(get: { Optional(command.fastenerSize) }, set: { if let s = $0 { document.changeCommand { $0.fastenerSize = s } } })) {
+                hardwareSizeOptions
+            }.pickerStyle(.menu)
+            unitDim("Length Below Head", label: "Length below head", input: .amount)
             LabeledContent("Shaft Diameter", value: unit.formatEditableLength(size.nominalDiameter))
             LabeledContent("Head", value: "Ø\(unit.formatEditableLength(dims.diameter)) × \(unit.formatEditableLength(dims.height))")
             LabeledContent("Hex Across Flats", value: unit.formatEditableLength(dims.socketAcrossFlats))
             LabeledContent("Socket Depth", value: unit.formatEditableLength(dims.socketDepth))
-            Text("Smooth shaft with a blind hex socket.").font(.caption).foregroundStyle(.secondary)
+            note("Smooth shaft with a blind hex socket.", wraps: false)
             Divider()
             alignmentReferenceField(.fixed)
             if command.alignmentFixedReference != nil {
-                labeledDimension("Axial Offset (\(document.unit.rawValue))", label: "Fastener axial offset",
-                                 input: .alignmentGap, maxWidth: 130)
-                labeledDimension("Rotation (°)", label: "Fastener rotation", input: .alignmentTwist, maxWidth: 130)
-                Toggle("Flip Fastener", isOn: Binding(get: { command.alignmentNormalRelation == .same }, set: { flipped in
-                    document.changeCommand { $0.alignmentNormalRelation = flipped ? .same : .opposed }
-                }))
-                Text("The head follows the rim. Positive offset moves outward from the seat.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button("Use Origin", action: document.placeFastenerAtOrigin)
-                    .help("Detach the fastener from the rim and place it at the origin.")
+                unitDim("Axial Offset", label: "Fastener axial offset", input: .alignmentGap)
+                angleDim("Rotation", label: "Fastener rotation", input: .alignmentTwist)
+                Toggle("Flip Fastener", isOn: Binding(get: { command.alignmentNormalRelation == .same }, set: { f in document.changeCommand { $0.alignmentNormalRelation = f ? .same : .opposed } }))
+                note("The head follows the rim. Positive offset moves outward from the seat.")
+                Button("Use Origin", action: document.placeFastenerAtOrigin).help("Detach the fastener from the rim and place it at the origin.")
             } else {
-                Text("Pick a full circular rim on a flat face. For a recessed head, choose a rim on the counterbore floor.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                note("Pick a full circular rim on a flat face. For a recessed head, choose a rim on the counterbore floor.")
             }
         }
     }
 
     private var matchingNutFields: some View {
-        let unit = document.unit
-        let screw = command.target.flatMap(document.leadScrewParameters(for:))
+        let unit = document.unit, screw = command.target.flatMap(document.leadScrewParameters(for:))
         return VStack(alignment: .leading, spacing: 8) {
-            labeledDimension("Nut Length (\(unit.rawValue))", label: "Nut length", input: .threadLength, maxWidth: 130)
-            labeledDimension("Radial Clearance (\(unit.rawValue))", label: "Nut radial clearance", input: .nutClearance, maxWidth: 130)
-                .help("Clearance per side. Enter 2.5–10% of the screw pitch.")
+            unitDim("Nut Length", label: "Nut length", input: .threadLength)
+            unitDim("Radial Clearance", label: "Nut radial clearance", input: .nutClearance).help("Clearance per side. Enter 2.5–10% of the screw pitch.")
             if let screw {
                 LabeledContent("Thread Profile", value: screw.family.title)
                 LabeledContent("Hand", value: screw.hand.title)
-                LabeledContent("Nominal Diameter", value: unit.formatEditableLength(screw.nominalDiameter))
-                LabeledContent("Pitch", value: unit.formatEditableLength(screw.pitch))
+                lengthRows([("Nominal Diameter", screw.nominalDiameter), ("Pitch", screw.pitch)])
                 LabeledContent("Starts", value: screw.starts.formatted())
-                LabeledContent("Lead per Turn", value: unit.formatEditableLength(screw.lead))
-                    .font(.caption).monospacedDigit()
-                Text("Use a nut 4.75–\(screw.starts >= 3 ? 6 : 8) pitches long. Leave at least one extra pitch of screw length.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                LabeledContent("Lead per Turn", value: unit.formatEditableLength(screw.lead)).font(.caption).monospacedDigit()
+                note("Use a nut 4.75–\(screw.starts >= 3 ? 6 : 8) pitches long. Leave at least one extra pitch of screw length.")
             }
         }
     }

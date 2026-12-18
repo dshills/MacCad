@@ -28,17 +28,15 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
         /// Local span/chord offsets from the nominal lattice, in the same order as heights.
         public var offsets: [SIMD2<Double>]?
         public init(heights: [Double], fill: Bool = false, offsets: [SIMD2<Double>]? = nil) {
-            self.offsets = offsets
-            self.heights = heights
-            self.fill = fill
+            self.heights = heights; self.fill = fill; self.offsets = offsets
         }
 
         private enum CodingKeys: CodingKey { case heights, fill, offsets }
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
-            offsets = try c.decodeIfPresent([SIMD2<Double>].self, forKey: .offsets)
-            heights = try c.decode([Double].self, forKey: .heights)
-            fill = try c.decodeIfPresent(Bool.self, forKey: .fill) ?? false
+            try self.init(heights: c.decode([Double].self, forKey: .heights),
+                          fill: c.decodeIfPresent(Bool.self, forKey: .fill) ?? false,
+                          offsets: c.decodeIfPresent([SIMD2<Double>].self, forKey: .offsets))
         }
     }
 
@@ -71,28 +69,17 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
                 continuity: Continuity = .G2, trimU: SIMD2<Double> = [0,1], trimV: SIMD2<Double> = [0,1],
                 rows: Int = 1, seamsU: [Continuity]? = nil, seamsV: [Continuity]? = nil,
                 endDepths: SIMD3<Double>? = nil, wing: Wing? = nil) {
-        self.wing = wing
-        self.origin = origin
-        self.axisU = axisU
-        self.axisV = axisV
-        self.width = width
-        self.height = height
-        self.depth = depth
-        self.patches = patches
-        self.rows = rows
-        self.seamsU = seamsU
-        self.seamsV = seamsV
-        self.endDepths = endDepths
-        self.continuity = continuity
-        self.trimU = trimU
-        self.trimV = trimV
+        self.origin = origin; self.axisU = axisU; self.axisV = axisV
+        self.width = width; self.height = height; self.depth = depth
+        self.patches = patches; self.wing = wing; self.rows = rows
+        self.continuity = continuity; self.seamsU = seamsU; self.seamsV = seamsV
+        self.endDepths = endDepths; self.trimU = trimU; self.trimV = trimV
     }
 
     private enum CodingKeys: CodingKey { case origin, axisU, axisV, width, height, depth, patches, continuity, trimU, trimV, rows, seamsU, seamsV, endDepths, wing, cage, region, match, trimSource, sew }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let cage = try c.decodeIfPresent(Cage.self,forKey:.cage)
         self.init(origin: try c.decodeIfPresent(SIMD3<Double>.self, forKey: .origin) ?? .zero,
                   axisU: try c.decodeIfPresent(SIMD3<Double>.self, forKey: .axisU) ?? [1,0,0],
                   axisV: try c.decodeIfPresent(SIMD3<Double>.self, forKey: .axisV) ?? [0,1,0],
@@ -107,11 +94,11 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
                   seamsU: try c.decodeIfPresent([Continuity].self, forKey: .seamsU),
                   seamsV: try c.decodeIfPresent([Continuity].self, forKey: .seamsV),
                   endDepths: try c.decodeIfPresent(SIMD3<Double>.self, forKey: .endDepths),
-                  wing: try c.decodeIfPresent(Wing.self, forKey:.wing))
-        self.cage=cage
-        match = try c.decodeIfPresent(RimMatch.self,forKey:.match)
-        trimSource = try c.decodeIfPresent(CADID.self,forKey:.trimSource)
-        sew = try c.decodeIfPresent([CADID].self,forKey:.sew)
+                  wing: try c.decodeIfPresent(Wing.self, forKey: .wing))
+        cage = try c.decodeIfPresent(Cage.self, forKey: .cage)
+        match = try c.decodeIfPresent(RimMatch.self, forKey: .match)
+        trimSource = try c.decodeIfPresent(CADID.self, forKey: .trimSource)
+        sew = try c.decodeIfPresent([CADID].self, forKey: .sew)
         region = try c.decodeIfPresent(Region.self, forKey: .region)
         try validate()
     }
@@ -213,11 +200,7 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
 
     private func driven(_ span: Int, alongU: Bool) -> Int {
         guard span > 0 else { return 0 }
-        switch seam(alongU:alongU,after:span-1) {
-        case .G0: return 1
-        case .G1: return 2
-        case .G2: return 3
-        }
+        return switch seam(alongU: alongU, after: span - 1) { case .G0: 1; case .G1: 2; case .G2: 3 }
     }
 
     public func isDriven(patch: Int, column: Int, row: Int) -> Bool {

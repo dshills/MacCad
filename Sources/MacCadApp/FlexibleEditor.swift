@@ -237,55 +237,50 @@ private struct FlexibleInspector: View {
             HStack {
                 field(item.kind == .belt ? "Half thickness" : "Wire radius", $item.radiusMM, 1)
                 if item.kind == .belt { field("Width", $item.widthMM, 8) }
-                if item.kind == .spring {
+            if item.kind == .spring {
                     field("Coil radius", $item.coilMM, 6)
-                    Stepper("\(item.turns ?? 8) turns", value: Binding(get: { item.turns ?? 8 }, set: { item.turns = $0 }), in: 1...60)
+                    Stepper("\(item.turns ?? 8) turns", value: .optional($item.turns, default: 8), in: 1...60)
                 }
             }
             if item.kind != .spring {
                 HStack {
                     Text("Pulley axis")
-                    ForEach(0..<3) { i in
-                        number(Binding(get: { (item.axis ?? [0,0,1])[i] }, set: { v in
-                            var axis = item.axis ?? [0,0,1]; axis[i] = v; item.axis = axis
-                        }), label: ["X","Y","Z"][i])
+                    ForEach(0..<3, id: \.self) { i in
+                        number(.map($item.axis, get: { ($0 ?? [0, 0, 1])[i] }, set: { var a = $0 ?? [0, 0, 1]; a[i] = $1; $0 = a }),
+                               label: ["X", "Y", "Z"][i])
                     }
                 }
             }
             HStack {
-                Toggle("Elastic load", isOn: Binding(get: { item.restMM != nil }, set: { enabled in
-                    item.restMM = enabled ? ((try? item.evaluate(placements: part.assembly.placements).report.lengthMM) ?? 80) : nil
-                    item.rateNPerMM = enabled ? 1 : nil
+                Toggle("Elastic load", isOn: .map($item, get: { $0.restMM != nil }, set: { s, enabled in
+                    s.restMM = enabled ? ((try? s.evaluate(placements: part.assembly.placements).report.lengthMM) ?? 80) : nil
+                    s.rateNPerMM = enabled ? 1 : nil
                 }))
-                if item.restMM != nil {
-                    field("Rest (mm)", $item.restMM, 80)
-                    field("N/mm", $item.rateNPerMM, 0)
-                }
+                if item.restMM != nil { field("Rest (mm)", $item.restMM, 80); field("N/mm", $item.rateNPerMM, 0) }
             }
         }
     }
 
     @ViewBuilder private func anchorRow(_ i: Int) -> some View {
         let anchor = item.anchors[i]
-        let edit = Binding(get: { item.anchors.indices.contains(i) ? item.anchors[i] : anchor },
-                           set: { if item.anchors.indices.contains(i) { item.anchors[i] = $0 } })
-        let intermediate = i > 0 && i+1 < item.anchors.count
+        let edit = Binding.map($item.anchors, get: { $0.indices.contains(i) ? $0[i] : anchor },
+                               set: { if $0.indices.contains(i) { $0[i] = $1 } })
         let driven = Flex.Anchor.coordinates.contains { anchor[keyPath: $0] != nil }
         HStack(spacing: 4) {
-            Picker("\(i+1)", selection: edit.body) {
+            Picker("\(i + 1)", selection: edit.body) {
                 Text("Ground").tag(nil as CADID?)
-                ForEach(records, id: \.id) { record in Text(record.name).tag(Optional(record.id)) }
+                ForEach(records, id: \.id) { Text($0.name).tag(Optional($0.id)) }
             }.frame(width: 162)
             Button {
                 if let id = anchor.body, let v = part.active[id], let bounds = part.componentBody(v)?.scene.properties {
                     edit.wrappedValue.point = (bounds.minimum + bounds.maximum) / 2
                 }
             } label: { Image(systemName: "scope") }.disabled(anchor.body == nil).help("Use authored center")
-            ForEach(0..<3) { k in
-                number(Binding(get: { edit.wrappedValue.point[k] }, set: { edit.wrappedValue.point[k] = $0 }),
-                       label: ["X","Y","Z"][k]).disabled(anchor[keyPath: Flex.Anchor.coordinates[k]] != nil)
+            ForEach(0..<3, id: \.self) { k in
+                number(.map(edit.point, get: { $0[k] }, set: { $0[k] = $1 }), label: ["X", "Y", "Z"][k])
+                    .disabled(anchor[keyPath: Flex.Anchor.coordinates[k]] != nil)
             }
-            if item.kind == .belt || (item.kind == .cable && intermediate) {
+            if item.kind == .belt || (item.kind == .cable && i > 0 && i + 1 < item.anchors.count) {
                 field("P", edit.pulleyMM, 0)
                 Button { item.anchors.remove(at: i) } label: { Image(systemName: "minus.circle") }
                     .disabled(item.anchors.count <= 2).help("Remove support")
@@ -293,35 +288,25 @@ private struct FlexibleInspector: View {
         }
         DisclosureGroup(driven ? "Driven coordinates" : "Drive from parameters") {
             HStack {
-                ForEach(0..<3) { k in
-                    let key = Flex.Anchor.coordinates[k]
-                    let label = ["X","Y","Z"][k]
+                ForEach(0..<3, id: \.self) { k in
+                    let key = Flex.Anchor.coordinates[k], label = ["X", "Y", "Z"][k]
                     Text(label)
-                    TextField("Formula in mm", text: Binding(get: {
-                        edit.wrappedValue[keyPath:key]?.text ?? ""
-                    }, set: { value in
-                        if value.isEmpty { edit.wrappedValue[keyPath:key] = nil }
-                        else if let f = try? ParameterFormula(value, unit:.mm, locale:.init(identifier:"en_US_POSIX")) {
-                            edit.wrappedValue[keyPath:key] = f
-                        }
+                    TextField("Formula in mm", text: .map(edit, get: { $0[keyPath: key]?.text ?? "" }, set: { a, value in
+                        if value.isEmpty { a[keyPath: key] = nil }
+                        else if let f = try? ParameterFormula(value, unit: .mm, locale: .init(identifier: "en_US_POSIX")) { a[keyPath: key] = f }
                     })).accessibilityLabel("\(label) formula")
                 }
             }
-            Text("A formula such as span / 2 replaces the coordinate above. Clear it to detach.")
-                .font(.caption).foregroundStyle(.secondary)
+            Text("A formula such as span / 2 replaces the coordinate above. Clear it to detach.").font(.caption).foregroundStyle(.secondary)
         }.font(.caption)
     }
 
     private func number(_ binding: Binding<Double>, label: String) -> some View {
-        TextField(label, value: binding, format: .number.precision(.fractionLength(0...5))).frame(width: 65)
-            .accessibilityLabel(label)
+        NumField(label, value: binding, decimals: 5, width: 65).accessibilityLabel(label)
     }
 
     private func field(_ label: String, _ binding: Binding<Double?>, _ fallback: Double) -> some View {
-        HStack(spacing: 4) {
-            Text(label)
-            number(Binding(get: { binding.wrappedValue ?? fallback }, set: { binding.wrappedValue = $0 }), label: label)
-        }
+        HStack(spacing: 4) { Text(label); number(.optional(binding, default: fallback), label: label) }
     }
 
     @ViewBuilder private func value(_ label: String, _ value: Double?, _ unit: String) -> some View {

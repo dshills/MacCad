@@ -6,13 +6,8 @@ import MacCadSketch
 /// formulas must stay intact, including the representation of other drivers.
 @MainActor struct DesignProbes {
     typealias Object = MacCadMCP.Object
-    private struct Step: Decodable {
-        let name: String
-        let step: Double
-    }
-    private let units: [String]
-    private let nominal: [Double]
-    let axes: [DesignStudy.Axis]
+    private struct Step: Decodable { let name: String; let step: Double }
+    private let units: [String]; private let nominal: [Double]; let axes: [DesignStudy.Axis]
 
     init(_ args: MacCadMCP.Arguments, in m: PartManifest) throws {
         let definitions = m.parameters ?? []
@@ -79,18 +74,10 @@ import MacCadSketch
             let slope = (y - x) / (a.values[1] - a.values[0])
             let impact = max(abs(y - base), abs(x - base))
             guard impact.isFinite, slope.isFinite else { return effect }
-            effect["lowOutput"] = x
-            effect["highOutput"] = y
-            effect["lowChange"] = x - base
-            effect["highChange"] = y - base
-            effect["slope"] = slope
-            effect["maxAbsoluteChange"] = impact
-            effect["complete"] = true
+            effect["lowOutput"] = x; effect["highOutput"] = y
+            effect["lowChange"] = x - base; effect["highChange"] = y - base
+            effect["slope"] = slope; effect["maxAbsoluteChange"] = impact; effect["complete"] = true
             return effect
-        }.sorted {
-            let lhs = $0["maxAbsoluteChange"] as? Double ?? -1
-            let rhs = $1["maxAbsoluteChange"] as? Double ?? -1
-            return lhs > rhs
-        }
+        }.sorted { ($0["maxAbsoluteChange"] as? Double ?? -1) > ($1["maxAbsoluteChange"] as? Double ?? -1) }
     }
 }

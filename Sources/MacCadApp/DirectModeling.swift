@@ -40,35 +40,31 @@ struct DirectFaceEdit: Equatable {
             return .init(featureID: f.id, featureName: f.name, field: field, title: title, value: value,
                          kind: .length, formula: f.expressions.first { $0.field == field }?.formula, scope: scope)
         }
+        func planarEdit(_ d: InlineSolidDimension, scale: Double = 1, axisSign: Double = 1) async throws -> Self {
+            let (world, outward) = try await geometry.planarFaceCentroid(of: pick.key, on: displayed.scene.solid)
+            return Self(pick: pick, dimension: d, anchor: pick.location ?? world, axis: outward * axisSign, scale: scale)
+        }
         for i in history.indices.reversed() {
             try Task.checkCancellation()
-            let (f, body) = history[i]
-            let source = body.scene.mesh
+            let (f, body) = history[i], source = body.scene.mesh
             guard let index = source.faceOrdinal(for: ref) else { return nil }
             if case .fillet = f.parameters, source.filletFaceKeys.contains(index), let d = driver(f, .amount) {
                 return Self(pick: pick, dimension: d, anchor: point)
             }
             if case .extrude(let p) = f.parameters, plane {
-                let caps = part.shellOpenings(for: body.version)
-                let back = ref == caps.start
+                let caps = part.shellOpenings(for: body.version), back = ref == caps.start
                 if ref == caps.end || (back && (p.direction == .twoSides || p.direction == .symmetric)) {
                     guard let d = driver(f, back && p.direction == .twoSides ? .reverseDistance : .amount) else { return nil }
-                    let (center, normal) = try await geometry.planarFaceCentroid(of: pick.key, on: displayed.scene.solid)
-                    return Self(pick: pick, dimension: d, anchor: pick.location ?? center, axis: normal,
-                                scale: p.direction == .symmetric ? 2 : 1)
+                    return try await planarEdit(d, scale: p.direction == .symmetric ? 2 : 1)
                 }
             }
             if i > 0 {
                 let prior = history[i - 1].1.scene.mesh
                 if prior.faceOrdinal(for: ref) != nil { continue }
-                let keys = prior.faceReferences.compactMap { k, v -> String? in
-                    if plane { return prior.planarFaceKeys.contains(k) ? v : nil }
-                    if cylinder { return prior.cylindricalFaceKeys.contains(k) ? v : nil }
-                    return prior.filletFaceKeys.contains(k) ? v : nil
-                }
+                let set = plane ? prior.planarFaceKeys : cylinder ? prior.cylindricalFaceKeys : prior.filletFaceKeys
+                let keys = prior.faceReferences.compactMap { set.contains($0.key) ? $0.value : nil }
                 if let old = try await geometry.predecessor(of: ref, on: body.scene.solid, among: keys) {
-                    ref = old
-                    continue
+                    ref = old; continue
                 }
             }
             // A join or pocket has no new-body sweep cap. Only consider planes
@@ -79,23 +75,18 @@ struct DirectFaceEdit: Equatable {
                 let (center, normal) = try await geometry.planarFaceCentroid(of: ref, on: body.scene.solid)
                 let signed = simd_dot(center - frame.origin, frame.normal)
                 let side = p.direction == .reverse || (signed < 0 && (p.direction == .symmetric || p.direction == .twoSides)) ? -1.0 : 1
-                let factor = p.mode == .cut ? -1.0 : 1
-                let scale = p.direction == .symmetric ? 2.0 : 1
+                let factor = p.mode == .cut ? -1.0 : 1, scale = p.direction == .symmetric ? 2.0 : 1
                 let field: ModelInputError.Field = side < 0 && p.direction == .twoSides ? .reverseDistance : .amount
                 guard let d = driver(f, field), abs(signed * scale - side * d.value) < 1e-6,
                       simd_dot(normal, frame.normal) * side * factor > 0.99999 else { return nil }
-                let (world, outward) = try await geometry.planarFaceCentroid(of: pick.key, on: displayed.scene.solid)
-                return Self(pick: pick, dimension: d, anchor: pick.location ?? world, axis: outward * factor, scale: scale)
+                return try await planarEdit(d, scale: scale, axisSign: factor)
             }
             if plane, case .hole(let hole) = f.parameters {
                 let (center, normal) = try await geometry.planarFaceCentroid(of: ref, on: body.scene.solid)
                 let depth = simd_dot(hole.frame.origin - center, hole.frame.normal)
                 guard simd_dot(normal, hole.frame.normal) > 0.99999 else { return nil }
                 for field in [ModelInputError.Field.blindDepth, .entranceDepth] {
-                    if let d = driver(f, field), abs(d.value - depth) < 1e-6 {
-                        let (world, outward) = try await geometry.planarFaceCentroid(of: pick.key, on: displayed.scene.solid)
-                        return Self(pick: pick, dimension: d, anchor: pick.location ?? world, axis: -outward)
-                    }
+                    if let d = driver(f, field), abs(d.value - depth) < 1e-6 { return try await planarEdit(d, axisSign: -1) }
                 }
             }
             guard cylinder else { return nil }
@@ -149,14 +140,11 @@ struct DirectFaceDrag {
            !Dimensions.isDimensionLiteral(formula.localized(), kind: .length, unit: formula.lengthUnit) { return nil }
         let matrix = ViewportClip.preciseTransform(camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center))
         let anchor = matrix * SIMD4(edit.anchor - camera.center, 1)
-        guard let projection = BodyPlacementHandles.ProjectedAxis(start: start, anchor: anchor,
-            step: matrix * SIMD4(axis, 0), size: size), projection.pixelDerivative > 0.05 else { return nil }
-        let best = BodyPlacementHandles.Axis.allCases.compactMap {
-            BodyPlacementHandles.ProjectedAxis(start: start, anchor: anchor, step: matrix * SIMD4($0.vector, 0), size: size)?.pixelDerivative
-        }.max() ?? 0
-        guard projection.pixelDerivative >= 0.05 * best else { return nil }
-        self.edit = edit
-        self.projection = projection
+        guard let projection = BodyPlacementHandles.ProjectedAxis(start: start, anchor: anchor, step: matrix * SIMD4(axis, 0), size: size),
+              projection.pixelDerivative > 0.05,
+              projection.pixelDerivative >= 0.05 * BodyPlacementHandles.ProjectedAxis.maxAxisDerivative(
+                start: start, anchor: anchor, matrix: matrix, size: size) else { return nil }
+        self.edit = edit; self.projection = projection
     }
 
     func depth(at point: CGPoint) -> Double? {
@@ -168,10 +156,7 @@ struct DirectFaceDrag {
 
 struct DirectDimensionLabel: View {
     @ObservedObject var document: SceneDocument
-    let edit: DirectFaceEdit
-    let camera: Camera
-    let size: CGSize
-    let style: WorkspaceStyle
+    let edit: DirectFaceEdit, camera: Camera, size: CGSize, style: WorkspaceStyle
 
     var body: some View {
         let matrix = camera.matrix(aspect: Float(size.width / max(1, size.height)), relativeTo: camera.center)
@@ -180,15 +165,11 @@ struct DirectDimensionLabel: View {
             let side: CGFloat = point.x > size.width * 0.62 ? -1 : 1
             let x = min(size.width - 91, max(91, point.x + side * 138))
             let y = min(size.height - 82, max(78, point.y + (point.y > 155 ? -72 : 72)))
-            let label = CGPoint(x: x, y: y)
+            let label = CGPoint(x: x, y: y), value = edit.dimension.label(in: document.unit)
             let canDrag = DirectFaceDrag(edit: edit, camera: camera, start: point, size: size) != nil
-            let value = edit.dimension.label(in: document.unit)
             ZStack {
                 Canvas { context, _ in
-                    var path = Path()
-                    path.move(to: point)
-                    path.addLine(to: CGPoint(x: point.x + side * 28, y: y))
-                    path.addLine(to: label)
+                    let path = Path { $0.addLines([point, CGPoint(x: point.x + side * 28, y: y), label]) }
                     context.stroke(path, with: .color(.black.opacity(0.45)), lineWidth: 3)
                     context.stroke(path, with: .color(style.linear), lineWidth: 1.4)
                     let dot = Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8))
@@ -204,10 +185,10 @@ struct DirectDimensionLabel: View {
                         }.font(.caption.weight(.medium))
                         Text(value).font(.system(.headline, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.72)
                         if canDrag { Text("Drag face to resize").font(.caption2).foregroundStyle(.secondary) }
-                    }.frame(width: 142, alignment: .leading).padding(10)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(style.linear.opacity(0.7)))
-                        .shadow(color: .black.opacity(0.16), radius: 5, y: 2)
+                    }
+                    .frame(width: 142, alignment: .leading).padding(10)
+                    .cardBox(radius: 10, fill: .regularMaterial, stroke: style.linear.opacity(0.7))
+                    .shadow(color: .black.opacity(0.16), radius: 5, y: 2)
                 }.buttonStyle(.plain).position(label)
                     .accessibilityLabel("Edit \(edit.dimension.title), \(value)")
                     .help("Edit \(edit.dimension.featureName)")

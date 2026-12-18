@@ -103,9 +103,13 @@ enum ExplodedAssemblyPresentation {
             }
             let placement = Placement(source: source, frame: modelFrame)
             drawGrid(in: field)
-            for group in groups { drawMotion(from: placement.point(group.from), to: placement.point(group.to)) }
+            for group in groups {
+                DrawingPDFPainter.dashedArrow(from: placement.point(group.from), to: placement.point(group.to),
+                                              in: context, color: guide, width: 0.7, dash: [5, 5],
+                                              minLength: 8, headLength: 7, headHalfWidth: 3)
+            }
             drawImage(exploded.image, in: placement.rect(exploded.bounds))
-            try drawOutlines(drawing.outlines, at: placement)
+            try DrawingPDFPainter.strokeOutlines(drawing.outlines, in: context, color: edge, width: 0.45, transform: placement.point)
             try drawLegend(groups, anchors: exploded.anchors, placement: placement, frame: legend, unit: drawing.unit)
 
             line([CGPoint(x: left, y: bottom + 13), CGPoint(x: right, y: bottom + 13)], color: rule, width: 0.8)
@@ -121,7 +125,7 @@ enum ExplodedAssemblyPresentation {
         private func drawTitle(_ title: String, x: CGFloat, top: CGFloat, width: CGFloat) {
             let font = "AvenirNextCondensed-DemiBold"
             func measure(_ line: String) -> CGFloat {
-                extent(makeText(line, font: font, size: 38, color: foreground))
+                DrawingPDFPainter.textRun(line, font: font, size: 38, color: foreground).width
             }
             let lines = measure(title) <= width ? [title] : split(title)
             let widest = lines.map(measure).max() ?? 0
@@ -166,38 +170,6 @@ enum ExplodedAssemblyPresentation {
             for y in stride(from: rect.minY, to: rect.maxY, by: 26.0) {
                 context.move(to: CGPoint(x: rect.minX, y: y))
                 context.addLine(to: CGPoint(x: rect.maxX, y: y))
-            }
-            context.strokePath()
-        }
-
-        private func drawMotion(from start: CGPoint, to end: CGPoint) {
-            let delta = SIMD2(end.x - start.x, end.y - start.y)
-            let length = simd_length(delta)
-            guard length >= 8 else { return }
-            let direction = delta / length
-            let normal = SIMD2(-direction.y, direction.x)
-            let tail = SIMD2(end.x, end.y) - direction * 7
-            let first = tail + normal * 3, last = tail - normal * 3
-            context.saveGState()
-            context.setLineDash(phase: 0, lengths: [5, 5])
-            line([start, end], color: guide, width: 0.7)
-            context.restoreGState()
-            line([CGPoint(x: first.x, y: first.y), end, CGPoint(x: last.x, y: last.y)], color: guide, width: 0.7)
-        }
-
-        private func drawOutlines(_ outlines: [[SIMD2<Double>]], at placement: Placement) throws {
-            context.saveGState()
-            defer { context.restoreGState() }
-            context.setStrokeColor(edge)
-            context.setLineWidth(0.45)
-            context.setLineJoin(.round)
-            context.setLineCap(.round)
-            for (index, span) in outlines.enumerated() where span.count > 1 {
-                if index.isMultiple(of: 512) {
-                    try Task.checkCancellation()
-                    context.strokePath()
-                }
-                context.addLines(between: span.map(placement.point))
             }
             context.strokePath()
         }
@@ -250,14 +222,14 @@ enum ExplodedAssemblyPresentation {
             context.setFillColor(color)
             context.fillEllipse(in: badge)
             let number = String(format: "%02d", group.number)
-            let numberLine = makeText(number, font: "HelveticaNeue-Bold", size: 8.5, color: paper)
-            drawText(numberLine, x: badge.midX - extent(numberLine) / 2, y: y - 3, width: nil)
+            let numberRun = DrawingPDFPainter.textRun(number, font: "HelveticaNeue-Bold", size: 8.5, color: paper)
+            text(number, x: badge.midX - numberRun.width / 2, y: y - 3, font: "HelveticaNeue-Bold", size: 8.5, color: paper)
 
             let dense = step < 32
             let nameSize: CGFloat = dense ? 10.5 : 13
             let nameX = x + 25, nameWidth = width - 25
             let nameFont = "HelveticaNeue-Bold"
-            let nameExtent = extent(makeText(group.name, font: nameFont, size: nameSize, color: foreground))
+            let nameExtent = DrawingPDFPainter.textRun(group.name, font: nameFont, size: nameSize, color: foreground).width
             let lines = nameExtent <= nameWidth ? [group.name] : split(group.name)
             let lineHeight: CGFloat = dense ? 9.1 : 12
             let textSize = lines.count == 1 ? nameSize : (dense ? 8.8 : 11.5)
@@ -288,38 +260,14 @@ enum ExplodedAssemblyPresentation {
         }
 
         private func caption(_ value: String, _ x: CGFloat, _ y: CGFloat, color: CGColor, width: CGFloat? = nil) {
-            let label = makeText(value, font: "HelveticaNeue-Bold", size: 10, color: color, tracking: 1.35)
-            drawText(label, x: x, y: y, width: width)
+            DrawingPDFPainter.drawText(value, x: x, y: y, in: context, font: "HelveticaNeue-Bold", size: 10,
+                                       color: color, maxWidth: width.map(Double.init), tracking: 1.35)
         }
 
         private func text(_ value: String, x: CGFloat, y: CGFloat, font: String = "HelveticaNeue", size: CGFloat,
                           color: CGColor, width: CGFloat? = nil, minimumSize: CGFloat? = nil) {
-            var label = makeText(value, font: font, size: size, color: color)
-            if let width, let minimumSize, extent(label) > width {
-                label = makeText(value, font: font, size: max(minimumSize, size * width / extent(label)), color: color)
-            }
-            drawText(label, x: x, y: y, width: width)
-        }
-
-        private func makeText(_ value: String, font: String, size: CGFloat, color: CGColor, tracking: CGFloat = 0) -> CTLine {
-            let type = CTFontCreateWithName(font as CFString, size, nil)
-            let attributes: [NSAttributedString.Key: Any] = [
-                .init(kCTFontAttributeName as String): type,
-                .init(kCTForegroundColorAttributeName as String): color,
-                .init(kCTKernAttributeName as String): tracking
-            ]
-            return CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: attributes))
-        }
-
-        private func extent(_ line: CTLine) -> CGFloat {
-            CTLineGetTypographicBounds(line, nil, nil, nil)
-        }
-
-        private func drawText(_ line: CTLine, x: CGFloat, y: CGFloat, width: CGFloat?) {
-            let ratio = width.map { min(1, $0 / max(1, extent(line))) } ?? 1
-            context.textMatrix = CGAffineTransform(scaleX: ratio, y: 1)
-            context.textPosition = CGPoint(x: x, y: y)
-            CTLineDraw(line, context)
+            DrawingPDFPainter.drawText(value, x: x, y: y, in: context, font: font, size: size,
+                                       color: color, maxWidth: width.map(Double.init), minimumSize: minimumSize.map(Double.init))
         }
 
         private func drawImage(_ image: CGImage, in rect: CGRect) {
@@ -327,16 +275,10 @@ enum ExplodedAssemblyPresentation {
             context.draw(image, in: rect)
         }
 
-        private func fill(_ rect: CGRect, with color: CGColor) {
-            context.setFillColor(color)
-            context.fill(rect)
-        }
+        private func fill(_ rect: CGRect, with color: CGColor) { DrawingPDFPainter.fill(rect, in: context, color: color) }
 
         private func line(_ points: [CGPoint], color: CGColor, width: CGFloat) {
-            context.setStrokeColor(color)
-            context.setLineWidth(width)
-            context.addLines(between: points)
-            context.strokePath()
+            DrawingPDFPainter.strokeLines(points, in: context, color: color, width: width)
         }
     }
 }

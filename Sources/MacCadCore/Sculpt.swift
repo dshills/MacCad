@@ -11,40 +11,26 @@ public struct SculptDesign: Codable, Equatable, Sendable {
         case x, y, z
         public var index: Int { switch self { case .x: 0; case .y: 1; case .z: 2 } }
     }
-    public enum Seed: String, Codable, CaseIterable, Sendable {
-        case cube, sphere, cylinder, plane, custom, body
-    }
+    public enum Seed: String, Codable, CaseIterable, Sendable { case cube, sphere, cylinder, plane, custom, body }
     public struct Operation: Codable, Equatable, Sendable {
-        public enum Kind: String, Codable, CaseIterable, Sendable {
-            case bend, twist, taper, bulge, stretch, lattice, path
-        }
-        public var kind: Kind
-        public var axis: Axis
-        public var amount: Double
+        public enum Kind: String, Codable, CaseIterable, Sendable { case bend, twist, taper, bulge, stretch, lattice, path }
+        public var kind: Kind; public var axis: Axis; public var amount: Double
         /// Normalized active interval. Omitted bounds use the full axis.
         public var start, end: Double?
         /// XYZ offset field, triquadratic 3×3×3, x fastest.
         public var offsets: [Point]?
         /// Ordered centerline stations in component space.
         public var path: [Point]?
-        public init(kind: Kind, axis: Axis = .x, amount: Double = 0) {
-            self.kind = kind; self.axis = axis; self.amount = amount
-        }
+        public init(kind: Kind, axis: Axis = .x, amount: Double = 0) { self.kind = kind; self.axis = axis; self.amount = amount }
     }
     public struct Cage: Codable, Equatable, Sendable {
-        public var vertices: [Point]
-        public var faces: [[Int]]
-        public var creases: [[Int]]?
+        public var vertices: [Point]; public var faces: [[Int]]; public var creases: [[Int]]?
         public init(vertices: [Point], faces: [[Int]], creases: [[Int]]? = nil) {
             self.vertices = vertices; self.faces = faces; self.creases = creases
         }
     }
-    public var seed: Seed
-    public var size, center: Point?
-    public var divisions: Int?
-    public var sharpness: Double?
-    public var cage: Cage?
-    public var operations: [Operation]?
+    public var seed: Seed; public var size, center: Point?; public var divisions: Int?
+    public var sharpness: Double?; public var cage: Cage?; public var operations: [Operation]?
     public init(seed: Seed = .cube) { self.seed = seed }
 
     public func validate(inputs: [FeatureInput]) throws {

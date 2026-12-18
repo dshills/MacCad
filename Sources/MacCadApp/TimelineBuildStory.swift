@@ -4,44 +4,23 @@ import MacCadSketch
 
 enum TimelineBuildStory {
     struct Key: Hashable, Sendable {
-        let documentID: CADID
-        let revision: UInt64
-        let evaluationID: UUID
-        let featureID: CADID
-
+        let documentID: CADID; let revision: UInt64; let evaluationID: UUID; let featureID: CADID
         init(part: PartEvaluation, featureID: CADID) {
-            documentID = part.package.manifest.documentId
-            revision = part.package.manifest.revision
-            evaluationID = part.evaluationID
-            self.featureID = featureID
+            documentID = part.package.manifest.documentId; revision = part.package.manifest.revision
+            evaluationID = part.evaluationID; self.featureID = featureID
         }
     }
 
-    struct Summary: Equatable, Sendable {
-        let bodyCount: Int
-        let solidCount: Int
-        let volume: Double
-    }
+    struct Summary: Equatable, Sendable { let bodyCount, solidCount: Int; let volume: Double }
 
     struct Story: Sendable {
-        let before: Summary
-        let after: Summary
-        let added: [CADID]
-        let changed: [CADID]
-        let removed: [CADID]
-        var addedCount: Int { added.count }
-        var changedCount: Int { changed.count }
-        var removedCount: Int { removed.count }
-        let beforeImage: Data?
-        let afterImage: Data?
-
+        let before, after: Summary; let added, changed, removed: [CADID]
+        var addedCount: Int { added.count }; var changedCount: Int { changed.count }; var removedCount: Int { removed.count }
+        let beforeImage, afterImage: Data?
         var volumeChange: Double { after.volume - before.volume }
     }
 
-    private struct Unavailable: LocalizedError {
-        let message: String
-        var errorDescription: String? { message }
-    }
+    private struct Unavailable: LocalizedError { let message: String; var errorDescription: String? { message } }
 
     static func build(part: PartEvaluation, featureID: CADID, includingImages: Bool = true) async throws -> Story {
         try Task.checkCancellation()
@@ -51,12 +30,9 @@ enum TimelineBuildStory {
         }
         switch part.states[featureID] {
         case .valid: break
-        case .suppressed:
-            throw Unavailable(message: "This feature is suppressed and makes no change to the model.")
-        case .failed(let message), .blocked(let message):
-            throw Unavailable(message: message)
-        case nil:
-            throw Unavailable(message: "This feature has not finished rebuilding.")
+        case .suppressed: throw Unavailable(message: "This feature is suppressed and makes no change to the model.")
+        case .failed(let message), .blocked(let message): throw Unavailable(message: message)
+        case nil: throw Unavailable(message: "This feature has not finished rebuilding.")
         }
         for step in steps[..<index] {
             if let message = part.states[step.id]?.message {
@@ -108,10 +84,8 @@ enum TimelineBuildStory {
                   !mesh.indices.isEmpty else {
                 throw Unavailable(message: "The history frame has no validated native solid geometry.")
             }
-            solidCount += solid.solidCount
-            volume += solid.volume
-            triangles += mesh.indices.count / 3
-            vertices += mesh.vertices.count
+            solidCount += solid.solidCount; volume += solid.volume
+            triangles += mesh.indices.count / 3; vertices += mesh.vertices.count
         }
         guard volume.isFinite else { throw Unavailable(message: "The native volume exceeds the history preview limit.") }
         guard !rendering || triangles <= 25_000 else {
