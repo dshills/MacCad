@@ -12,11 +12,9 @@ extension MacCadMCP {
     }
 
     func inspectSketch(_ args: Arguments, in part: PartEvaluation) throws -> Object {
-        let id: CADID = try args.required("sketch")
-        let entity: CADID? = try args.optional("entity")
+        let id: CADID = try args.required("sketch"), entity: CADID? = try args.optional("entity")
         let offset: Int = try args.optional("offset") ?? 0, limit: Int = try args.optional("limit") ?? 25
-        let list: String = try args.optional("list") ?? "entities"
-        let manifest = part.package.manifest
+        let list: String = try args.optional("list") ?? "entities", manifest = part.package.manifest
         guard let feature = manifest.features.first(where: { $0.id == id }), let solved = part.sketches[id],
               solved.solution.status.accepted, let freedom = solved.solution.degreesOfFreedom else {
             throw MCPFailure("Choose a sketch with a valid solution.")
@@ -26,47 +24,38 @@ extension MacCadMCP {
             throw MCPFailure("Expected \(expected) degrees of freedom, but the sketch has \(freedom).")
         }
         let draft = solved.solution.sketch
-        if let entity, !draft.entities.contains(where: { $0.id == entity }) {
-            throw MCPFailure("Choose an entity in this sketch.")
-        }
+        if let entity, !draft.entities.contains(where: { $0.id == entity }) { throw MCPFailure("Choose an entity in this sketch.") }
         let pose = manifest.componentPlacement(manifest.componentOwner(ofFeature: id)).rigidPose
         let frame = SketchFrame(origin: pose.point(solved.frame.origin), xDirection: pose.rotation.act(solved.frame.xDirection),
                                 yDirection: pose.rotation.act(solved.frame.yDirection))
+        func page<T>(_ rows: [T]) -> (Int, ArraySlice<T>) { (rows.count, rows.dropFirst(min(offset, rows.count)).prefix(limit)) }
         let total: Int, items: [Object]
-        if list == "entities" {
-            let entities = draft.entities.filter { entity == nil || $0.id == entity }
-            total = entities.count
-            let generated = draft.linkedGeneratedEntities
+        switch list {
+        case "entities":
+            let (count, slice) = page(draft.entities.filter { entity == nil || $0.id == entity }), generated = draft.linkedGeneratedEntities
+            total = count
             var sources: [CADID: Object] = [:]
-            for case .projectedEdge(let body, let key, let curve) in feature.inputs {
-                sources[curve] = ["body": body.bodyId.description, "featureID": body.featureId.description, "reference": key]
+            for case .projectedEdge(let b, let k, let c) in feature.inputs {
+                sources[c] = ["body": b.bodyId.description, "featureID": b.featureId.description, "reference": k]
             }
-            items = entities.dropFirst(min(offset, total)).prefix(limit).map { entity in
-                var item = solvedCurve(entity, frame: frame)
-                item["projectedFrom"] = sources[entity.id]
-                item["linkedOutput"] = generated.contains(entity.id)
-                return item
+            items = slice.map {
+                var item = solvedCurve($0, frame: frame)
+                item["projectedFrom"] = sources[$0.id]; item["linkedOutput"] = generated.contains($0.id); return item
             }
-        } else if list == "patterns" {
-            let patterns = sketchPatternEntries(draft, expressions: feature.expressions, entity: entity)
-            total = patterns.count
-            items = Array(patterns.dropFirst(min(offset, total)).prefix(limit))
-        } else {
-            let constraints = draft.constraints.filter { constraint in
-                entity == nil || constraint.refs.contains { $0.entityId == entity }
-            }
-            total = constraints.count
-            var formulas: [SketchDimensionField: String] = [:]
-            for expression in feature.expressions {
-                if case .sketchDimension(let field) = expression.field { formulas[field] = expression.formula.text }
-            }
-            items = constraints.dropFirst(min(offset, total)).prefix(limit).map { constraint in
-                solvedConstraint(constraint, formulas: formulas)
-            }
+        case "patterns":
+            let (count, slice) = page(sketchPatternEntries(draft, expressions: feature.expressions, entity: entity))
+            total = count; items = Array(slice)
+        default:
+            let (count, slice) = page(draft.constraints.filter { entity == nil || $0.refs.contains { $0.entityId == entity } })
+            total = count
+            let formulas = Dictionary(feature.expressions.compactMap {
+                if case .sketchDimension(let f) = $0.field { (f, $0.formula.text) } else { nil }
+            }, uniquingKeysWith: { _, new in new })
+            items = slice.map { solvedConstraint($0, formulas: formulas) }
         }
-        let world: Object = ["originMM": vector(frame.origin), "xDirection": vector(frame.xDirection),
-                             "yDirection": vector(frame.yDirection), "normal": vector(frame.normal)]
-        return ["sketch": id.description, "name": feature.name, "revision": manifest.revision, "frame": world,
+        return ["sketch": id.description, "name": feature.name, "revision": manifest.revision,
+                "frame": ["originMM": vector(frame.origin), "xDirection": vector(frame.xDirection),
+                          "yDirection": vector(frame.yDirection), "normal": vector(frame.normal)],
                 "status": solved.solution.status.rawValue, "degreesOfFreedom": freedom,
                 "entityCount": draft.entities.count, "constraintCount": draft.constraints.count,
                 "list": list, "offset": offset, "total": total, "items": items]
@@ -74,56 +63,38 @@ extension MacCadMCP {
 
     func sketchPatternEntries(_ draft: SketchDraft, expressions: [FeatureExpression], entity: CADID? = nil) -> [Object] {
         var bindings: [CADID: [String: String]] = [:]
-        for expression in expressions {
-            if case .sketchDimension(.pattern(let id, let field)) = expression.field {
-                bindings[id, default: [:]][Self.sketchLayoutKey(field)] = expression.formula.text
-            }
+        for expr in expressions {
+            if case .sketchDimension(.pattern(let id, let field)) = expr.field { bindings[id, default: [:]][Self.sketchLayoutKey(field)] = expr.formula.text }
         }
         func entry(_ id: CADID, _ type: String, sources: [CADID], copies: [CADID], layout: Object) -> Object? {
             if let entity, !sources.contains(entity), !copies.contains(entity) { return nil }
-            var values = layout
-            if let formulas = bindings[id] {
-                for (key, text) in formulas { values[key] = text }
-            }
-            var result: Object = ["patternID": id.description, "type": type, "layout": values,
+            var result: Object = ["patternID": id.description, "type": type, "layout": layout.merging(bindings[id] ?? [:]) { _, new in new },
                                   "sourceIDs": sources.map(\.description), "copyIDs": copies.map(\.description)]
-            result["angleDegrees"] = layout["angleDegrees"]
-            return result
+            result["angleDegrees"] = layout["angleDegrees"]; return result
         }
-        let grids = draft.rectangularPatterns.compactMap { grid in
-            entry(grid.id, "rectangularPattern", sources: grid.sourceIDs, copies: grid.activeOutputIDs,
-                  layout: ["columns": grid.columns, "rows": grid.rows, "columnSpacing": grid.columnSpacing,
-                           "rowSpacing": grid.rowSpacing, "angleDegrees": grid.angle * 180 / .pi])
+        return draft.rectangularPatterns.compactMap {
+            entry($0.id, "rectangularPattern", sources: $0.sourceIDs, copies: $0.activeOutputIDs,
+                  layout: ["columns": $0.columns, "rows": $0.rows, "columnSpacing": $0.columnSpacing,
+                           "rowSpacing": $0.rowSpacing, "angleDegrees": Self.deg($0.angle)])
+        } + draft.circularPatterns.compactMap {
+            entry($0.id, "circularPattern", sources: $0.sourceIDs, copies: $0.activeOutputIDs,
+                  layout: ["instances": $0.count, "centerX": $0.center.x, "centerY": $0.center.y, "sweep": Self.deg($0.sweep)])
         }
-        let orbits = draft.circularPatterns.compactMap { orbit in
-            entry(orbit.id, "circularPattern", sources: orbit.sourceIDs, copies: orbit.activeOutputIDs,
-                  layout: ["instances": orbit.count, "centerX": orbit.center.x, "centerY": orbit.center.y,
-                           "sweep": orbit.sweep * 180 / .pi])
-        }
-        return grids + orbits
     }
 
     private func solvedCurve(_ entity: SketchEntity, frame: SketchFrame) -> Object {
         let curve = entity.curve
         var local: Object = [:], world: Object = [:]
         for role in [SketchRef.Role.point, .start, .end, .center, .control1, .control2] {
-            if let p = curve.point(role) {
-                local[role.rawValue] = [p.x, p.y]
-                world[role.rawValue] = vector(frame.world(p))
-            }
+            if let p = curve.point(role) { local[role.rawValue] = [p.x, p.y]; world[role.rawValue] = vector(frame.world(p)) }
         }
         var item: Object = ["id": entity.id.description, "type": curve.kind.rawValue,
                             "construction": entity.construction, "localMM": local, "worldMM": world]
         switch curve {
         case .line(let a, let b): item["lengthMM"] = simd_distance(a, b)
-        case .circle(_, let radius):
-            item["radiusMM"] = radius
-            item["lengthMM"] = 2 * .pi * radius
-        case .arc(_, let radius, let angle, let sweep):
-            item["radiusMM"] = radius
-            item["startAngleDegrees"] = angle * 180 / .pi
-            item["sweepDegrees"] = sweep * 180 / .pi
-            item["lengthMM"] = radius * abs(sweep)
+        case .circle(_, let r): item["radiusMM"] = r; item["lengthMM"] = 2 * .pi * r
+        case .arc(_, let r, let a, let s):
+            item["radiusMM"] = r; item["startAngleDegrees"] = Self.deg(a); item["sweepDegrees"] = Self.deg(s); item["lengthMM"] = r * abs(s)
         case .point, .spline: break
         }
         return item
@@ -131,19 +102,14 @@ extension MacCadMCP {
 
     private func solvedConstraint(_ constraint: SketchConstraint, formulas: [SketchDimensionField: String]) -> Object {
         let refs = constraint.refs.map { ref -> Object in
-            var item: Object = ["role": ref.role.rawValue]
-            item["entity"] = ref.entityId?.description
-            return item
+            var item: Object = ["role": ref.role.rawValue]; item["entity"] = ref.entityId?.description; return item
         }
         var item: Object = ["id": constraint.id.description, "type": constraint.kind.rawValue, "references": refs]
         switch constraint.value {
-        case .scalar(let value):
-            item["value"] = constraint.kind == .angle ? value * 180 / .pi : value
-            item["formula"] = formulas[.scalar(constraint.id)]
-        case .point(let point):
-            item["value"] = [point.x, point.y]
-            item["xFormula"] = formulas[.coordinate(constraint.id, 0)]
-            item["yFormula"] = formulas[.coordinate(constraint.id, 1)]
+        case .scalar(let v):
+            item["value"] = constraint.kind == .angle ? Self.deg(v) : v; item["formula"] = formulas[.scalar(constraint.id)]
+        case .point(let p):
+            item["value"] = [p.x, p.y]; item["xFormula"] = formulas[.coordinate(constraint.id, 0)]; item["yFormula"] = formulas[.coordinate(constraint.id, 1)]
         case nil: break
         }
         return item

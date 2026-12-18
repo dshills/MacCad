@@ -15,10 +15,11 @@ final class MCPServer {
     /// instead of decoding to Foundation containers just to serialize them again.
     struct EncodedMember {
         fileprivate let bytes: Data
-        init<T: Encodable>(_ value: T) throws {
-            bytes = try JSONEncoder().encode(value)
-        }
+        init(bytes: Data) { self.bytes = bytes }
+        init<T: Encodable>(_ value: T) throws { bytes = try MCPServer.encoder.encode(value) }
     }
+
+    private static let encoder = JSONEncoder()
 
     struct ToolResult {
         let value: Object
@@ -29,10 +30,11 @@ final class MCPServer {
             guard !encoded.isEmpty else { return try JSONSerialization.data(withJSONObject: value) }
             let fields = value.filter { encoded[$0.key] == nil }
             var data = try JSONSerialization.data(withJSONObject: fields)
+            data.reserveCapacity(data.count + encoded.values.reduce(0) { $0 + $1.bytes.count + 24 })
             data.removeLast() // Reopen the object to append the typed members.
             for (key, member) in encoded {
                 if data.count > 1 { data.append(0x2C) }
-                data.append(try JSONEncoder().encode(key))
+                data.append(try MCPServer.encoder.encode(key))
                 data.append(0x3A)
                 data.append(member.bytes)
             }
@@ -79,10 +81,12 @@ final class MCPServer {
                 guard let string = value as? String else { return false }
                 return cases.contains(string)
             }
-            let types = schema["type"] as? [String] ?? (schema["type"] as? String).map { [$0] } ?? []
-            if value is NSNull { return types.contains("null") }
-            if types.contains("string"), value is String { return true }
-            if types.contains("object"), let object = value as? Object {
+            let singleType = schema["type"] as? String
+            let multiTypes = singleType == nil ? (schema["type"] as? [String] ?? []) : []
+            func allows(_ name: String) -> Bool { singleType == name || multiTypes.contains(name) }
+            if value is NSNull { return allows("null") }
+            if allows("string"), value is String { return true }
+            if allows("object"), let object = value as? Object {
                 guard let properties = schema["properties"] as? Object else { return true }
                 guard (schema["required"] as? [String] ?? []).allSatisfy({ object[$0] != nil }) else { return false }
                 return object.allSatisfy { key, item in
@@ -90,13 +94,13 @@ final class MCPServer {
                     return matches(item, schema: itemSchema)
                 }
             }
-            if types.contains("array"), let list = value as? [Any], let item = schema["items"] as? Object {
+            if allows("array"), let list = value as? [Any], let item = schema["items"] as? Object {
                 guard list.count >= (schema["minItems"] as? Int ?? 0),
                       list.count <= (schema["maxItems"] as? Int ?? Int.max) else { return false }
                 return list.allSatisfy { matches($0, schema: item) }
             }
             guard let number = value as? NSNumber else { return false }
-            if CFGetTypeID(number) == CFBooleanGetTypeID() { return types.contains("boolean") }
+            if CFGetTypeID(number) == CFBooleanGetTypeID() { return allows("boolean") }
             let numeric = number.doubleValue
             // Schemas are native Swift dictionaries. Both Int and Double are
             // valid bounds, and numeric enums must not accept boolean 0/1.
@@ -106,7 +110,7 @@ final class MCPServer {
             if let max = schema["maximum"] as? NSNumber, numeric > max.doubleValue { return false }
             if let min = schema["exclusiveMinimum"] as? NSNumber, numeric <= min.doubleValue { return false }
             if let max = schema["exclusiveMaximum"] as? NSNumber, numeric >= max.doubleValue { return false }
-            return types.contains("number") || (types.contains("integer") && numeric == numeric.rounded())
+            return allows("number") || (allows("integer") && numeric == numeric.rounded())
         }
     }
 

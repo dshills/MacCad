@@ -14,6 +14,8 @@ public struct SketchDirectTransformPlan: Sendable {
 
     fileprivate let kind: SketchDirectTransformKind
     fileprivate let source: SketchDraft
+    fileprivate let sourceGeometry: SketchDirectGeometry
+    fileprivate let sourceRegionIDs: Set<SketchRegionReference>?
     fileprivate let axisGroups: [[SketchRef: Double]]
     fileprivate let lockedAxes: Set<Int>
 
@@ -25,8 +27,7 @@ public struct SketchDirectTransformPlan: Sendable {
         for axis in 0..<2 {
             if abs(offset[axis]) <= SketchSolver.linearTolerance { offset[axis] = 0 }
             if offset[axis] != 0, lockedAxes.contains(axis) {
-                let name = axis == 0 ? "X" : "Y"
-                throw SketchError.invalid("\(name) movement is fixed by a point or dimension. Edit its constraint or expression.")
+                throw SketchError.invalid("\(axis == 0 ? "X" : "Y") movement is fixed by a point or dimension. Edit its constraint or expression.")
             }
         }
         guard offset != .zero else { return nil }
@@ -41,30 +42,26 @@ public struct SketchDirectTransformPlan: Sendable {
             guard curve.isValid(in: source.coordinateSpace) else {
                 throw SketchError.invalid("The proposed geometry exceeds the sketch coordinate or size limits.")
             }
-            if curve != entity.curve {
-                draft.entities[index].curve = curve
-                moved.insert(entity.id)
-            }
+            if curve != entity.curve { draft.entities[index].curve = curve; moved.insert(entity.id) }
         }
-        return SketchDirectTransformEdit(draft: draft, entityIDs: moved, source: source)
+        return SketchDirectTransformEdit(draft: draft, entityIDs: moved, sourceGeometry: sourceGeometry,
+                                         sourceRegionIDs: sourceRegionIDs)
     }
 
     private func deformedCurve(_ entity: SketchEntity, offset: Point2) throws -> Curve {
         func move(_ point: Point2, _ role: SketchRef.Role) -> Point2 {
-            let ref = SketchRef(entity.id, role)
+            let ref = entity.ref(role)
             return point + Point2((axisGroups[0][ref] ?? 0) * offset.x, (axisGroups[1][ref] ?? 0) * offset.y)
         }
         switch entity.curve {
         case .point(let point): return .point(move(point, .point))
         case .line(let start, let end):
-            let a = move(start, .start), b = move(end, .end)
-            let result = Curve.line(a, b)
+            let a = move(start, .start), b = move(end, .end), result = Curve.line(a, b)
             guard result.isValid(in: source.coordinateSpace), simd_dot(end - start, b - a) > 0 else {
                 throw SketchError.invalid("Deformation would collapse or reverse a line or move it outside the sketch coordinate limits.")
             }
             return result
-        case .circle, .arc, .spline:
-            throw SketchError.invalid("Deform supports only point-and-line sketches.")
+        case .circle, .arc, .spline: throw SketchError.invalid("Deform supports only point-and-line sketches.")
         }
     }
 }
@@ -72,23 +69,21 @@ public struct SketchDirectTransformPlan: Sendable {
 public struct SketchDirectTransformEdit: Sendable {
     public let draft: SketchDraft
     public let entityIDs: Set<CADID>
-    fileprivate let source: SketchDraft
+    fileprivate let sourceGeometry: SketchDirectGeometry
+    fileprivate let sourceRegionIDs: Set<SketchRegionReference>?
 
     /// Validate the rebuilt sketch before accepting the drag. Every curve must match
     /// the requested placement, including the curves outside the moved group.
     public func validate(after solved: SketchDraft) throws {
         try Task.checkCancellation()
         let actual = SketchDirectGeometry(solved)
-        guard actual.curves.count == draft.entities.count,
-              solved.entities.count == draft.entities.count,
-              draft.entities.allSatisfy({ entity in
-                  actual.curves[entity.id].map { entity.curve.matchesDirectTransform($0) } == true
-              }) else {
+        guard actual.curves.count == draft.entities.count, solved.entities.count == draft.entities.count,
+              draft.entities.allSatisfy({ entity in actual.curves[entity.id].map { entity.curve.matchesDirectTransform($0) } == true }) else {
             throw SketchError.invalid("The solver would change geometry beyond the proposed movement. Edit the dimensions or constraints instead.")
         }
-        try rejectNewContacts(from: SketchDirectGeometry(source), to: actual)
-        if let before = try? SketchRegions.find(in: source).map(\.id) {
-            guard let after = try? SketchRegions.find(in: solved).map(\.id), Set(before) == Set(after) else {
+        try rejectNewContacts(from: sourceGeometry, to: actual)
+        if let before = sourceRegionIDs {
+            guard let after = try? SketchRegions.find(in: solved).map(\.id), before == Set(after) else {
                 try Task.checkCancellation()
                 throw SketchError.invalid("The movement would change sketch profile topology. Keep the existing boundaries or repair the feature references.")
             }
@@ -102,18 +97,18 @@ public struct SketchDirectTransformEdit: Sendable {
             guard let original = before.points[ref] else { continue }
             for other in after.points(near: point) {
                 guard ref.entityId != other.reference.entityId, let previous = before.points[other.reference] else { continue }
-                if simd_distance(original, previous) > SketchSolver.linearTolerance {
+                if !SketchGeometry2D.near(original, previous) {
                     throw SketchError.invalid("The movement would coincide points that currently have separate positions.")
                 }
             }
         }
-        for (line, start, end) in after.lines {
+        for line in after.lines {
             try Task.checkCancellation()
-            guard case .line(let originalStart, let originalEnd)? = before.curves[line] else { continue }
-            for point in after.points(on: start, end) where point.reference.entityId != line {
-                guard entityIDs.contains(line) || point.reference.entityId.map(entityIDs.contains) == true,
+            guard case .line(let originalStart, let originalEnd)? = before.curves[line.id] else { continue }
+            for point in after.points(on: line.start, line.end) where point.reference.entityId != line.id {
+                guard entityIDs.contains(line.id) || point.reference.entityId.map(entityIDs.contains) == true,
                       let position = before.points[point.reference] else { continue }
-                if !SketchDirectGeometry.isOnSegment(position, originalStart, originalEnd) {
+                if SketchGeometry2D.distanceToSegment(position, originalStart, originalEnd) > SketchSolver.linearTolerance {
                     throw SketchError.invalid("The movement would join a point to a separate line.")
                 }
             }
@@ -130,26 +125,30 @@ public extension SketchDraft {
             throw SketchError.invalid("Choose a current sketch point or curve handle.")
         }
         let linked = directTransformLinkedEntities
+        let ids: Set<CADID>, groups: [[SketchRef: Double]], locked: Set<Int>
         switch kind {
         case .translate:
-            let ids = try connectedTranslationGroup(from: id, geometry: geometry, fixedGeometry: projected.union(linked))
-            return SketchDirectTransformPlan(anchorPosition: position, entityIDs: ids, kind: kind,
-                                             source: self, axisGroups: [], lockedAxes: [])
+            ids = try connectedTranslationGroup(from: id, geometry: geometry, fixedGeometry: projected.union(linked))
+            groups = []; locked = []
         case .deform:
             guard !projected.contains(id), !linked.contains(id) else {
                 throw SketchError.invalid("Choose an independent point to deform. Projected and linked geometry is fixed.")
             }
             let axes = try deformationAxes(from: anchor, geometry: geometry, fixedGeometry: projected.union(linked))
-            let ids = Set(axes.groups.flatMap(\.keys).compactMap(\.entityId))
-            return SketchDirectTransformPlan(anchorPosition: position, entityIDs: ids, kind: kind,
-                                             source: self, axisGroups: axes.groups, lockedAxes: axes.locked)
+            ids = Set(axes.groups.flatMap(\.keys).compactMap(\.entityId))
+            groups = axes.groups; locked = axes.locked
         }
+        let regionIDs = (try? SketchRegions.find(in: self)).map { Set($0.map(\.id)) }
+        try Task.checkCancellation()
+        return SketchDirectTransformPlan(anchorPosition: position, entityIDs: ids, kind: kind, source: self,
+                                         sourceGeometry: geometry, sourceRegionIDs: regionIDs,
+                                         axisGroups: groups, lockedAxes: locked)
     }
 
     private var directTransformLinkedEntities: Set<CADID> {
-        let sources = outlineOffsets.flatMap(\.sourceIDs) + sketchPatterns.flatMap(\.sourceIDs)
-            + mirrorLinks.flatMap { $0.sourceIDs + [$0.axisID] }
-        return linkedGeneratedEntities.union(sources)
+        linkedGeneratedEntities.union(
+            outlineOffsets.flatMap(\.sourceIDs) + sketchPatterns.flatMap(\.sourceIDs) + mirrorLinks.flatMap { $0.sourceIDs + [$0.axisID] }
+        )
     }
 
     private func connectedTranslationGroup(from anchor: CADID, geometry: SketchDirectGeometry,
@@ -157,8 +156,7 @@ public extension SketchDraft {
         guard entities.count <= SketchRegions.maximumSourceCurves else {
             throw SketchError.invalid("Translate supports sketches with up to \(SketchRegions.maximumSourceCurves) entities. Split the sketch.")
         }
-        var connections = SketchDirectComponents(geometry.curves.keys)
-        var fixed = fixedGeometry
+        var connections = DisjointSet(geometry.curves.keys), fixed = fixedGeometry
         for constraint in constraints {
             let ids = constraint.refs.compactMap(\.entityId)
             guard ids.allSatisfy({ geometry.curves[$0] != nil }) else {
@@ -176,10 +174,10 @@ public extension SketchDraft {
                 if let connected = other.reference.entityId { connections.join(id, connected) }
             }
         }
-        for (id, start, end) in geometry.lines {
+        for line in geometry.lines {
             try Task.checkCancellation()
-            for point in geometry.points(on: start, end) {
-                if let connected = point.reference.entityId { connections.join(id, connected) }
+            for point in geometry.points(on: line.start, line.end) {
+                if let connected = point.reference.entityId { connections.join(line.id, connected) }
             }
         }
         let group = connections.group(containing: anchor)
@@ -203,23 +201,19 @@ public extension SketchDraft {
         let references = Set(geometry.points.keys).union([.origin])
         var axes = [SketchDeformationAxis(), SketchDeformationAxis()]
         var fixed = Set(geometry.points.keys.filter { $0.entityId.map(fixedGeometry.contains) == true }).union([.origin])
-        var lineAxes: [CADID: Int] = [:]
-        var lengths: [SketchConstraint] = []
+        var lineAxes: [CADID: Int] = [:], lengths: [SketchConstraint] = []
 
         func lineEndpoints(_ constraint: SketchConstraint) throws -> (CADID, SketchRef, SketchRef) {
             guard let ref = constraint.refs.first, ref.role == .entity, let id = ref.entityId,
                   geometry.curves[id]?.kind == .line else {
                 throw SketchError.invalid("The \(constraint.kind.title) constraint needs a current line before deforming.")
             }
-            return (id, .init(id, .start), .init(id, .end))
+            return (id, id.ref(.start), id.ref(.end))
         }
 
-        // In imported and older sketches, adjacent endpoints can already share a
-        // location without a Coincident constraint. Preserve those existing joins.
         for (reference, point) in geometry.points {
             for other in geometry.points(near: point) {
-                axes[0].join(reference, other.reference)
-                axes[1].join(reference, other.reference)
+                axes[0].join(reference, other.reference); axes[1].join(reference, other.reference)
             }
         }
 
@@ -231,24 +225,18 @@ public extension SketchDraft {
                     throw SketchError.invalid("Repair a lost Fix Point reference before deforming.")
                 }
                 if point.role == .entity {
-                    // A line's Fix Point locks its midpoint. Opposite changes
-                    // at the endpoints preserve that location on both axes.
                     let (_, a, b) = try lineEndpoints(constraint)
-                    axes[0].join(a, b, multiplier: -1)
-                    axes[1].join(a, b, multiplier: -1)
+                    axes[0].join(a, b, multiplier: -1); axes[1].join(a, b, multiplier: -1)
                 } else if references.contains(point) {
                     fixed.insert(point)
                 } else {
                     throw SketchError.invalid("Repair a lost Fix Point reference before deforming.")
                 }
             case .lockCurve:
-                let (_, a, b) = try lineEndpoints(constraint)
-                fixed.formUnion([a, b])
+                let (_, a, b) = try lineEndpoints(constraint); fixed.formUnion([a, b])
             case .horizontal, .vertical:
-                let (id, a, b) = try lineEndpoints(constraint)
-                let direction = constraint.kind == .horizontal ? 0 : 1
-                lineAxes[id] = direction
-                axes[1 - direction].join(a, b)
+                let (id, a, b) = try lineEndpoints(constraint), direction = constraint.kind == .horizontal ? 0 : 1
+                lineAxes[id] = direction; axes[1 - direction].join(a, b)
             case .coincident, .horizontalAlignment, .verticalAlignment, .horizontalDistance, .verticalDistance:
                 guard constraint.refs.count == 2, constraint.refs.allSatisfy(references.contains) else {
                     throw SketchError.invalid("Repair the \(constraint.kind.title) references before deforming.")
@@ -276,25 +264,21 @@ public extension SketchDraft {
     }
 }
 
-private struct SketchDirectGeometry {
-    struct Handle {
-        let reference: SketchRef
-        let position: Point2
-    }
+private struct SketchDirectGeometry: Sendable {
+    struct Handle: Sendable { let reference: SketchRef; let position: Point2 }
+    struct LineSegment: Sendable { let id: CADID; let start: Point2; let end: Point2 }
 
     let curves: [CADID: Curve]
     let points: [SketchRef: Point2]
-    let lines: [(CADID, Point2, Point2)]
+    let lines: [LineSegment]
     private let ordered: [Handle]
 
     init(_ draft: SketchDraft) {
-        var curves: [CADID: Curve] = [:], points: [SketchRef: Point2] = [:], lines: [(CADID, Point2, Point2)] = []
+        var curves: [CADID: Curve] = [:], points: [SketchRef: Point2] = [:], lines: [LineSegment] = []
         for entity in draft.entities {
             curves[entity.id] = entity.curve
-            for role in entity.curve.directTransformRoles {
-                points[SketchRef(entity.id, role)] = entity.curve.point(role)
-            }
-            if case .line(let start, let end) = entity.curve { lines.append((entity.id, start, end)) }
+            for role in entity.curve.directTransformRoles { points[entity.ref(role)] = entity.curve.point(role) }
+            if case .line(let start, let end) = entity.curve { lines.append(LineSegment(id: entity.id, start: start, end: end)) }
         }
         self.curves = curves; self.points = points; self.lines = lines
         ordered = points.map { Handle(reference: $0.key, position: $0.value) }.sorted { $0.position.x < $1.position.x }
@@ -302,16 +286,14 @@ private struct SketchDirectGeometry {
 
     func points(near target: Point2) -> [Handle] {
         let epsilon = SketchSolver.linearTolerance
-        return points(between: target.x - epsilon, and: target.x + epsilon).filter {
-            simd_distance($0.position, target) <= epsilon
-        }
+        return points(between: target.x - epsilon, and: target.x + epsilon).filter { SketchGeometry2D.near($0.position, target) }
     }
 
     func points(on start: Point2, _ end: Point2) -> [Handle] {
         let epsilon = SketchSolver.linearTolerance
         let low = min(start.y, end.y) - epsilon, high = max(start.y, end.y) + epsilon
         return points(between: min(start.x, end.x) - epsilon, and: max(start.x, end.x) + epsilon).filter {
-            (low...high).contains($0.position.y) && Self.isOnSegment($0.position, start, end)
+            (low...high).contains($0.position.y) && SketchGeometry2D.distanceToSegment($0.position, start, end) <= epsilon
         }
     }
 
@@ -319,59 +301,14 @@ private struct SketchDirectGeometry {
         var left = 0, right = ordered.count
         while left < right {
             let middle = (left + right) / 2
-            if ordered[middle].position.x < low { left = middle + 1 }
-            else { right = middle }
+            if ordered[middle].position.x < low { left = middle + 1 } else { right = middle }
         }
-        let start = left
-        right = ordered.count
+        let start = left; right = ordered.count
         while left < right {
             let middle = (left + right) / 2
-            if ordered[middle].position.x <= high { left = middle + 1 }
-            else { right = middle }
+            if ordered[middle].position.x <= high { left = middle + 1 } else { right = middle }
         }
         return ordered[start..<left]
-    }
-
-    static func isOnSegment(_ point: Point2, _ start: Point2, _ end: Point2) -> Bool {
-        let side = end - start, squaredLength = simd_length_squared(side)
-        guard squaredLength > 0 else { return false }
-        let t = simd_dot(point - start, side) / squaredLength
-        let closest = start + min(1, max(0, t)) * side
-        return simd_distance(closest, point) <= SketchSolver.linearTolerance
-    }
-}
-
-private struct SketchDirectComponents<Key: Hashable> {
-    private var parents: [Key: Key]
-
-    init(_ keys: some Sequence<Key>) {
-        parents = Dictionary(uniqueKeysWithValues: keys.map { ($0, $0) })
-    }
-
-    private mutating func root(of key: Key) -> Key {
-        var root = key
-        while let parent = parents[root], parent != root { root = parent }
-        var child = key
-        while let parent = parents[child], parent != root {
-            parents[child] = root
-            child = parent
-        }
-        return root
-    }
-
-    mutating func join(_ first: Key, _ second: Key) {
-        let a = root(of: first), b = root(of: second)
-        if a != b { parents[b] = a }
-    }
-
-    mutating func join(_ keys: [Key]) {
-        guard let first = keys.first else { return }
-        for other in keys.dropFirst() { join(first, other) }
-    }
-
-    mutating func group(containing key: Key) -> Set<Key> {
-        let target = root(of: key)
-        return Set(Array(parents.keys).filter { root(of: $0) == target })
     }
 }
 
@@ -389,11 +326,9 @@ private struct SketchDeformationAxis {
             for neighbor in neighbors[current, default: []] {
                 let expected = weight * neighbor.multiplier
                 if let previous = weights[neighbor.reference] {
-                    // A point requiring opposite changes can only remain still.
                     if previous != expected { locked = true }
                 } else {
-                    weights[neighbor.reference] = expected
-                    pending.append(neighbor.reference)
+                    weights[neighbor.reference] = expected; pending.append(neighbor.reference)
                     if fixed.contains(neighbor.reference) { locked = true }
                 }
             }
@@ -405,18 +340,15 @@ private struct SketchDeformationAxis {
 private extension Curve {
     var directTransformRoles: [SketchRef.Role] {
         switch self {
-        case .point: [.point]
-        case .line: [.start, .end]
-        case .circle: [.center]
-        case .arc: [.center, .start, .end]
-        case .spline: [.start, .control1, .control2, .end]
+        case .point: [.point]; case .line: [.start, .end]; case .circle: [.center]
+        case .arc: [.center, .start, .end]; case .spline: [.start, .control1, .control2, .end]
         }
     }
 
     func matchesDirectTransform(_ other: Self) -> Bool {
         guard kind == other.kind, directTransformRoles.allSatisfy({ role in
             guard let a = point(role), let b = other.point(role) else { return false }
-            return simd_distance(a, b) <= SketchSolver.linearTolerance
+            return SketchGeometry2D.near(a, b)
         }) else { return false }
         if let radius, let otherRadius = other.radius, abs(radius - otherRadius) > SketchSolver.linearTolerance { return false }
         if case .arc(_, _, _, let sweep) = self, case .arc(_, _, _, let otherSweep) = other {

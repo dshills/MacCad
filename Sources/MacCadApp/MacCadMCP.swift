@@ -5,6 +5,42 @@ import MacCadPersistence
 import MacCadSketch
 import simd
 
+private struct SingleScalarDecoder: Decoder, SingleValueDecodingContainer {
+    enum Value { case string(String), number(NSNumber) }
+    let value: Value
+    var codingPath: [CodingKey] { [] }
+    var userInfo: [CodingUserInfoKey: Any] { [:] }
+    private func mismatch<U>(_ type: U.Type) -> DecodingError {
+        .typeMismatch(type, .init(codingPath: [], debugDescription: "Expected \(type)."))
+    }
+    func container<K: CodingKey>(keyedBy type: K.Type) throws -> KeyedDecodingContainer<K> { throw mismatch(K.self) }
+    func unkeyedContainer() throws -> UnkeyedDecodingContainer { throw mismatch([Any].self) }
+    func singleValueContainer() throws -> SingleValueDecodingContainer { self }
+    func decodeNil() -> Bool { false }
+    func decode(_ type: Bool.Type) throws -> Bool { throw mismatch(type) }
+    func decode(_ type: String.Type) throws -> String { if case .string(let s) = value { return s }; throw mismatch(type) }
+    func decode(_ type: Double.Type) throws -> Double {
+        if case .number(let n) = value, n.doubleValue.isFinite { return n.doubleValue }
+        throw mismatch(type)
+    }
+    func decode(_ type: Float.Type) throws -> Float { Float(try decode(Double.self)) }
+    private func exact<I: FixedWidthInteger>(_ type: I.Type, _ convert: (NSNumber) -> I?) throws -> I {
+        if case .number(let n) = value, let v = convert(n) { return v }
+        throw mismatch(type)
+    }
+    func decode(_ type: Int.Type) throws -> Int { try exact(type, Int.init(exactly:)) }
+    func decode(_ type: Int8.Type) throws -> Int8 { try exact(type, Int8.init(exactly:)) }
+    func decode(_ type: Int16.Type) throws -> Int16 { try exact(type, Int16.init(exactly:)) }
+    func decode(_ type: Int32.Type) throws -> Int32 { try exact(type, Int32.init(exactly:)) }
+    func decode(_ type: Int64.Type) throws -> Int64 { try exact(type, Int64.init(exactly:)) }
+    func decode(_ type: UInt.Type) throws -> UInt { try exact(type, UInt.init(exactly:)) }
+    func decode(_ type: UInt8.Type) throws -> UInt8 { try exact(type, UInt8.init(exactly:)) }
+    func decode(_ type: UInt16.Type) throws -> UInt16 { try exact(type, UInt16.init(exactly:)) }
+    func decode(_ type: UInt32.Type) throws -> UInt32 { try exact(type, UInt32.init(exactly:)) }
+    func decode(_ type: UInt64.Type) throws -> UInt64 { try exact(type, UInt64.init(exactly:)) }
+    func decode<U: Decodable>(_ type: U.Type) throws -> U { try U(from: self) }
+}
+
 @MainActor
 struct MacCadMCP {
     typealias Object = MCPServer.Object
@@ -34,6 +70,9 @@ struct MacCadMCP {
     private let printReviews = NSMapTable<SceneDocument, PrintReview>(
         keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
 
+    static let jsonEncoder = JSONEncoder()
+    static let jsonDecoder = JSONDecoder()
+    static let posixLocale = Locale(identifier: "en_US_POSIX")
     static let string: Object = ["type": "string"]
     static let number: Object = ["type": "number"]
     static let densitySchema: Object = ["type": "number", "exclusiveMinimum": 0]
@@ -41,25 +80,23 @@ struct MacCadMCP {
     static let boolean: Object = ["type": "boolean"]
     static let object: Object = ["type": "object"]
     static let strings: Object = ["type": "array", "items": string]
+    static let uniqueStrings: Object = array(string, min: 1, unique: true)
     static let modelDimension: Object = ["type": ["number", "string"]]
+    static let xy: Object = array(number, min: 2, max: 2)
+    static let xyz: Object = array(number, min: 3, max: 3)
     static let topologySelector = modelingObject(
         ["body": string, "featureID": string, "reference": string], requiring: ["body", "featureID", "reference"])
     static let fitDiameter = modelingObject(["diameterMM": number, "lowerMM": number, "upperMM": number], requiring: ["diameterMM"])
-    static let thinWallPlacements = choice(ThinWallPlacement.allCases.map(\.rawValue))
+    static let thinWallPlacements = choice(ThinWallPlacement.self)
     static let thinWallDescription = "Use thinWallThickness in mm on a whole path or circle. thinWallPlacement defaults to centered. Use inside or outside for closed paths, left or right for open paths. For left or right, optional thinWallAnchor is a path curve ID whose authored direction defines the side."
-    private static var shellMounts: Object {
-        let fields = ["columns": integer, "rows": integer, "pitchX": number, "pitchY": number,
-                      "diameter": number, "height": number, "ribLength": number,
-                      "pilotDiameter": number, "pilotDepth": number]
-        return modelingObject(fields, requiring: fields.keys.sorted())
-    }
-
+    private static let shellMounts = modelingObject([
+        "columns": integer, "rows": integer, "pitchX": number, "pitchY": number,
+        "diameter": number, "height": number, "ribLength": number, "pilotDiameter": number, "pilotDepth": number
+    ], requiring: ["columns", "diameter", "height", "pilotDepth", "pilotDiameter", "pitchX", "pitchY", "ribLength", "rows"])
     private static let shellMethods = choice(["enclosure"] + ShellParameters.Method.allCases.map(\.rawValue))
-    static let cameraAngles = modelingObject([
-        "azimuth": range(-180...180), "elevation": range(-90...90)
-    ], requiring: ["azimuth", "elevation"])
-    static let punchAlongFrom = choice(SheetMetalParameters.Punch.AlongReference.allCases.map(\.rawValue))
-    static let punchAcrossFrom = choice(SheetMetalParameters.Punch.AcrossReference.allCases.map(\.rawValue))
+    static let cameraAngles = modelingObject(["azimuth": range(-180...180), "elevation": range(-90...90)], requiring: ["azimuth", "elevation"])
+    static let punchAlongFrom = choice(SheetMetalParameters.Punch.AlongReference.self)
+    static let punchAcrossFrom = choice(SheetMetalParameters.Punch.AcrossReference.self)
     static let punchKind = choice(["round", "slotAlong", "slotAcross", "keyhole", "window", "hexagon", "notch", "vNotch", "endNotch", "endVNotch", "cornerClip"])
     static let punchSkip: Object = ["type": "array", "items": integer]
     static let punchRing = modelingObject(["count": integer, "centerAlong": modelDimension, "centerAcross": modelDimension,
@@ -75,50 +112,123 @@ struct MacCadMCP {
                                            requiring: ["run", "along", "across", "diameter"])
     static let customFinish = modelingObject([
         "hex": string, "metallic": range(0...1), "roughness": range(0.01...1),
-        "texture": choice(BodyFinish.Texture.allCases.map(\.rawValue)), "grainScale": range(0.25...8),
-        "grainAngleDegrees": range(-180...180)
+        "texture": choice(BodyFinish.Texture.self), "grainScale": range(0.25...8), "grainAngleDegrees": range(-180...180)
     ], requiring: ["hex", "metallic", "roughness"])
     static let coordinates: Object = ["type": "array", "items": number]
 
-    static func range(_ limits: ClosedRange<Double>) -> Object {
-        ["type": "number", "minimum": limits.lowerBound, "maximum": limits.upperBound]
+    static func range(_ limits: ClosedRange<Double>) -> Object { ["type": "number", "minimum": limits.lowerBound, "maximum": limits.upperBound] }
+    static func range(_ limits: ClosedRange<Double>, description: String) -> Object {
+        ["type": "number", "minimum": limits.lowerBound, "maximum": limits.upperBound, "description": description]
     }
-
+    static func degRange(_ radians: ClosedRange<Double>, description: String? = nil) -> Object {
+        var s = range((radians.lowerBound * 180 / .pi)...(radians.upperBound * 180 / .pi))
+        if let description { s["description"] = description }
+        return s
+    }
+    static func numMin(_ minimum: Double, description: String? = nil) -> Object {
+        var s: Object = ["type": "number", "minimum": minimum]
+        if let description { s["description"] = description }
+        return s
+    }
+    static func intRange(_ limits: ClosedRange<Int>, description: String? = nil) -> Object {
+        var s: Object = ["type": "integer", "minimum": limits.lowerBound, "maximum": limits.upperBound]
+        if let description { s["description"] = description }
+        return s
+    }
+    static func intMin(_ minimum: Int) -> Object { ["type": "integer", "minimum": minimum] }
     static func choice(_ values: [String]) -> Object { ["type": "string", "enum": values] }
-
+    static func choice<E: CaseIterable & RawRepresentable>(_ type: E.Type) -> Object where E.RawValue == String {
+        choice(E.allCases.map(\.rawValue))
+    }
+    static func array(_ items: Object, min: Int? = nil, max: Int? = nil, unique: Bool = false) -> Object {
+        var s: Object = ["type": "array", "items": items]
+        if let min { s["minItems"] = min }
+        if let max { s["maxItems"] = max }
+        if unique { s["uniqueItems"] = true }
+        return s
+    }
     static func modelingObject(_ properties: Object, requiring: [String]) -> Object {
         ["type": "object", "properties": properties, "required": requiring, "additionalProperties": false]
     }
+    static func uniformObject(_ keys: [String], type: Object = number, requiring required: [String]? = nil) -> Object {
+        modelingObject(Dictionary(uniqueKeysWithValues: keys.map { ($0, type) }), requiring: required ?? keys)
+    }
+    static func formulaObject(_ fields: [String: ModelInputError.Field]) -> Object {
+        modelingObject(fields.mapValues { _ in string }, requiring: [])
+    }
+    static func formulaObject(_ keys: [String]) -> Object { uniformObject(keys, type: string, requiring: []) }
 
-    static let patternOmissions: Object = [
-        "type": "array", "maxItems": CutPattern.maximumInstances,
-        "items": modelingObject(["row": integer, "column": integer, "instance": integer], requiring: [])
-    ]
+    static func deg(_ radians: Double) -> Double { radians * (180 / .pi) }
+    static func rad(_ degrees: Double) -> Double { degrees * (.pi / 180) }
+    static func planStep(_ command: String, _ arguments: Object, as alias: String? = nil) -> Object {
+        var step: Object = ["command": command.hasPrefix("maccad_") ? command : "maccad_" + command, "arguments": arguments]
+        step["as"] = alias
+        return step
+    }
+    static func paramDef(_ name: String, _ value: Double, angle: Bool = false, formula: String? = nil) -> Object {
+        ["name": name, "kind": angle ? "angle" : "length",
+         "formula": ["text": formula ?? "\(value) \(angle ? "deg" : "mm")", "lengthUnit": "mm"]]
+    }
+    static func runDetached<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        let task = Task.detached(priority: .userInitiated, operation: work)
+        return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+    }
+    nonisolated static func bodyRecords(in part: PartEvaluation) -> [CADID: BodyRecord] {
+        Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
+    }
+    static func validatedTitle(_ args: Arguments, default fallback: String,
+                               message: String = "Use a nonempty title up to 240 UTF-8 bytes.") throws -> String {
+        let title: String = try args.optional("title") ?? fallback
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, title.utf8.count <= 240 else {
+            throw MCPFailure(message)
+        }
+        return title
+    }
+    func writeExport(to url: URL, overwrite: Bool, in window: DocumentWindow,
+                     beforeWrite: (@MainActor () throws -> Void)? = nil,
+                     produce: @escaping @MainActor () async throws -> Data) async throws {
+        try await withModelExportTicket(in: window) { ticket in
+            let data = try await produce()
+            try beforeWrite?()
+            try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
+                try data.write(to: staged)
+            }
+        }
+    }
+    func parseFormulas(_ args: Arguments, fields: [String: ModelInputError.Field],
+                       active: Set<ModelInputError.Field>? = nil,
+                       invalid: (String) -> String) throws -> [FeatureExpression] {
+        let formulas: [String: String] = try args.optional("formulas") ?? [:]
+        return try formulas.sorted { $0.key < $1.key }.map { name, source in
+            guard let field = fields[name], active?.contains(field) ?? true else { throw MCPFailure(invalid(name)) }
+            return .init(field: field, formula: try sketchFormula(source))
+        }
+    }
+    func openWindow(for handle: String, message: String = "The document window is closed or the handle is unknown. List documents again.") throws -> DocumentWindow {
+        guard let window = application.mcpWindows.first(where: { $0.automationID == handle }) else { throw MCPFailure(message) }
+        return window
+    }
+
+    static let patternOmissions: Object = array(
+        modelingObject(["row": integer, "column": integer, "instance": integer], requiring: []), max: CutPattern.maximumInstances)
     static let cutPatternSelector = patternSelector(forBodies: false)
     static let bodyPatternSelector = patternSelector(forBodies: true)
-    static let gridAngleDegrees: Object = [
-        "type": "number", "minimum": -360, "maximum": 360,
-        "description": "Rectangular grids and linear repeats only. Turn the step directions counterclockwise in the support plane without rotating the copies. Defaults to zero. Bind with formulas.gridAngle."
-    ]
+    static let gridAngleDegrees = range(-360...360,
+        description: "Rectangular grids and linear repeats only. Turn the step directions counterclockwise in the support plane without rotating the copies. Defaults to zero. Bind with formulas.gridAngle.")
 
     private static func patternSelector(forBodies: Bool) -> Object {
         var properties: Object = [
             "type": choice(forBodies ? ["rectangular", "circular", "helical"] : ["rectangular", "circular"]),
             "columns": integer, "rows": integer, "columnSpacing": number, "rowSpacing": number,
-            "angleDegrees": gridAngleDegrees,
-            "count": integer, "center": coordinates, "sweepDegrees": number
+            "angleDegrees": gridAngleDegrees, "count": integer, "center": coordinates, "sweepDegrees": number
         ]
-        if forBodies {
-            properties["angleStepDegrees"] = number
-            properties["axialStep"] = number
-        }
+        if forBodies { properties["angleStepDegrees"] = number; properties["axialStep"] = number }
         return modelingObject(properties, requiring: ["type"])
     }
 
     private static let faceArguments: Object = ["body": string, "featureID": string, "reference": string, "cap": choice(["start", "end"])]
     static let faceSelector = modelingObject(faceArguments, requiring: ["body"])
-    private static let sketchPointSelector: Object = ["type": "object", "properties": ["sketch": string, "point": string],
-                                                      "required": ["sketch", "point"], "additionalProperties": false]
+    private static let sketchPointSelector = modelingObject(["sketch": string, "point": string], requiring: ["sketch", "point"])
     private static let sketchArguments: Object = ["revision": integer, "shape": choice(["rectangle", "circle"]),
         "origin": coordinates, "width": number, "height": number, "radius": number, "name": string, "preview": boolean]
     private static let sketchDXFUnits = SketchDXF.Unit.allCases.map(\.rawValue)
@@ -131,55 +241,48 @@ struct MacCadMCP {
 
     private static let studioTool: Tool = {
         let settings: Object = [
-            "lightRig": choice(StudioSettings.LightRig.allCases.map(\.rawValue)),
-            "filmStrength": range(0...100), "environment": choice(StudioSettings.Environment.allCases.map(\.rawValue)),
+            "lightRig": choice(StudioSettings.LightRig.self),
+            "filmStrength": range(0...100), "environment": choice(StudioSettings.Environment.self),
             "matchEnvironment": boolean, "environmentIntensity": range(0...300), "environmentRotation": range(-180...180),
             "focalLengthMM": range(SavedCameraView.Studio.lensRange), "aperture": range(SavedCameraView.Studio.apertureRange),
             "focusOffsetMM": range(SavedCameraView.Studio.focusRange), "depthOfField": boolean, "explodedPercent": range(0...100),
-            "finish": choice(StudioSettings.Finish.allCases.map(\.rawValue)),
-            "backdrop": choice(StudioSettings.Backdrop.allCases.map(\.rawValue)),
+            "finish": choice(StudioSettings.Finish.self), "backdrop": choice(StudioSettings.Backdrop.self),
             "gradientStart": string, "gradientEnd": string, "gradientAngle": range(StudioSettings.gradientAngleRange),
             "lightRotation": range(StudioSettings.lightRotationRange),
             "keyIntensity": range(StudioSettings.intensityRange), "fillIntensity": range(StudioSettings.intensityRange),
             "rimIntensity": range(StudioSettings.intensityRange),
             "keyFilter": string, "fillFilter": string, "rimFilter": string,
-            "exposure": range(StudioSettings.exposureRange),
-            "reflections": range(StudioSettings.reflectionsRange),
-            "softboxShape": choice(StudioSettings.SoftboxShape.allCases.map(\.rawValue)),
+            "exposure": range(StudioSettings.exposureRange), "reflections": range(StudioSettings.reflectionsRange),
+            "softboxShape": choice(StudioSettings.SoftboxShape.self),
             "softboxSize": range(StudioSettings.softboxSizeRange), "softboxLift": range(StudioSettings.softboxLiftRange),
             "zebraStripes": boolean, "zebraAngle": range(StudioSettings.zebraAngleRange),
-            "zebraCount": ["type": "integer", "minimum": Double(StudioSettings.zebraCountRange.lowerBound),
-                           "maximum": Double(StudioSettings.zebraCountRange.upperBound)] as Object,
+            "zebraCount": intRange(StudioSettings.zebraCountRange),
             "draftAnalysis": boolean, "draftAngle": range(StudioSettings.draftAngleRange),
-            "draftDirection": choice(StudioSettings.PullDirection.allCases.map(\.rawValue)),
+            "draftDirection": choice(StudioSettings.PullDirection.self),
             "transparentPNG": boolean, "framesForHD": boolean, "showsModelEdges": boolean,
             "showsGroundShadow": boolean, "showsAmbientOcclusion": boolean, "rayTracing": boolean, "reflectionShadows": boolean,
-            "occlusionRadiusMM": range(StudioSettings.occlusionRadiusRange),
-            "colorBounce": range(StudioSettings.colorBounceRange),
+            "occlusionRadiusMM": range(StudioSettings.occlusionRadiusRange), "colorBounce": range(StudioSettings.colorBounceRange),
             "shadowSoftness": range(StudioSettings.shadowSoftnessRange),
-            "reflectionQuality": choice(StudioSettings.ReflectionQuality.allCases.map(\.rawValue)),
-            "shadowQuality": choice(StudioSettings.ShadowQuality.allCases.map(\.rawValue)),
-            "pathSamples": ["type": "integer", "minimum": 0.0, "maximum": 64.0] as Object,
-            "reflectionDepth": ["type": "integer", "minimum": 1.0, "maximum": 2.0] as Object
+            "reflectionQuality": choice(StudioSettings.ReflectionQuality.self), "shadowQuality": choice(StudioSettings.ShadowQuality.self),
+            "pathSamples": intRange(0...64), "reflectionDepth": intRange(1...2)
         ]
         return tool("studio", "Read Photo Studio status, show it, or return to the model. In a visible session present opens current plus saved Studio views full screen. Use nextSlide, previousSlide and endPresentation to control the show. Show accepts a preset, partial settings overrides, projection and an orientation or cameraAngles to fit. Place a decal using a PNG path, body, planar face reference and widthMM, or adjust an existing decal with offsets in mm, angle in degrees, finish and opacity in percent. Choose cinema for a contrasty Atelier dome or set filmStrength from 0 to 100 percent. Import a local 2:1 Radiance .hdr with environmentPath or choose a built-in environment. Lens length applies in Perspective. Positive focusOffsetMM shifts focus toward the camera. Use explodedPercent with a saved assembly layout. Give azimuth in degrees from +X toward +Y and elevation above XY. Front is −90 and 0. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. Enable zebraStripes to inspect reflected bands across all finishes. Set zebraAngle from −180 to 180 degrees (0 horizontal) and zebraCount to 4–64. Enable draftAnalysis to inspect surface draft relative to a world-axis draftDirection (default +Z). Set draftAngle from 0.1 to 30 degrees (default 3). Teal and coral meet the positive and negative thresholds. Amber is below the required magnitude. Enabling either inspection disables the other. Set both false for normal lighting. Choose pathTrace for progressive multi-bounce still exports. With rayTracing enabled, pathSamples selects 1–64 passes or 0 for preview lighting. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
-                    ["action": choice(["status", "show", "model", "present", "nextSlide", "previousSlide", "endPresentation"]), "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
-                     "settings": modelingObject(settings, requiring: []), "frameFill": range(0.50...0.96), "environmentPath": string,
-                     "removeDecal": boolean,
+                    ["action": choice(["status", "show", "model", "present", "nextSlide", "previousSlide", "endPresentation"]),
+                     "preset": choice(StudioSettings.Preset.self), "settings": modelingObject(settings, requiring: []),
+                     "frameFill": range(0.50...0.96), "environmentPath": string, "removeDecal": boolean,
                      "decal": modelingObject(["body": string, "reference": string, "path": string,
-                         "finish": choice(StudioDecal.Finish.allCases.map(\.rawValue)), "opacity": range(0...100),
-                         "widthMM": range(0.01...100000), "offsetX": number, "offsetY": number,
-                         "angle": range(-360...360)], requiring: []),
-                     "orientation": choice(Camera.Orientation.allCases.map(\.rawValue)), "cameraAngles": cameraAngles,
-                     "projection": choice(Camera.Projection.allCases.map(\.rawValue))], requiring: ["action"])
+                         "finish": choice(StudioDecal.Finish.self), "opacity": range(0...100),
+                         "widthMM": range(0.01...100000), "offsetX": number, "offsetY": number, "angle": range(-360...360)], requiring: []),
+                     "orientation": choice(Camera.Orientation.self), "cameraAngles": cameraAngles,
+                     "projection": choice(Camera.Projection.self)], requiring: ["action"])
     }()
 
     static func previewPlanTool(allowed: Set<String>? = nil) -> Tool {
         let commands = MacCadModelingPlan.Command.allCases.map(\.rawValue).filter { allowed?.contains($0) ?? true }
         return tool("preview_plan", "Start a cancellable native preview of 1–100 modeling or discovery steps. Steps use command, arguments and optional as. On new modeling features or topology, face and region queries set step-level beforeFeatureID to work earlier in history. Inserts continue body history by default.",
-             ["revision": integer, "label": string, "steps": ["type": "array", "minItems": 1, "maxItems": MacCadModelingPlan.maximumSteps,
-                "items": ["type": "object", "properties": ["command": choice(commands),
-                                   "arguments": object, "as": string, "beforeFeatureID": string, "continueBodyHistory": boolean], "required": ["command", "arguments"], "additionalProperties": false]]],
+             ["revision": integer, "label": string, "steps": array(modelingObject([
+                "command": choice(commands), "arguments": object, "as": string, "beforeFeatureID": string, "continueBodyHistory": boolean
+             ], requiring: ["command", "arguments"]), min: 1, max: MacCadModelingPlan.maximumSteps)],
              requiring: ["revision", "steps"])
     }
 
@@ -189,7 +292,7 @@ struct MacCadMCP {
         sketch3DTool, spatialLoftTool, mechanismTool, flexibleTool, frameTool, linkageTool, synthesisTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry.", ["compact": boolean], readOnly: true),
         .init("maccad_new_document", "Create an untitled document. Omit template for an empty part or choose an editable File → New from Template design.",
-              ["template": choice(PartTemplate.allCases.map(\.rawValue))]),
+              ["template": choice(PartTemplate.self)]),
         .init("maccad_open_document", "Open a native .maccad package. Use compact:true for a short receipt and design_brief to find bodies.", ["path": string, "compact": boolean], requiring: ["path"]),
         tool("focus_document", "Bring a specific document window to the front."),
         tool("close_document", "Close a saved or unchanged document. Save edits first."),
@@ -226,9 +329,9 @@ struct MacCadMCP {
               "featureID": string, "feature": object, "index": integer, "preview": boolean,
               "allowDownstreamProblems": boolean], requiring: ["revision", "action"]),
         tool("reference_repair", "Open, inspect, select, preview, apply, or cancel a native reference repair. Open with revision and featureID. Use referenceRole endFace for the stop of a To Face extrusion or Hole. Holes default to entryFace. Select with repairId and choiceId for a sketch support, Hole entry face or treatment edge. Historical face choices can identify the extrusionCap. For midplanes use ordered choiceIds [first face, second face]. For angled sketches use [face] to discover hinges, then [face, hinge]. Preview or cancel with repairId. Apply with repairId and the current proofId.",
-             ["action": choice(ReferenceRepairAction.allCases.map(\.rawValue)), "revision": integer,
-              "featureID": string, "referenceRole": choice(["entryFace", "endFace"]), "edgeSlot": integer, "repairId": string, "choiceId": integer, "proofId": string,
-              "choiceIds": ["type": "array", "items": integer, "minItems": 1, "maxItems": 2, "uniqueItems": true],
+             ["action": choice(ReferenceRepairAction.self), "revision": integer, "featureID": string,
+              "referenceRole": choice(["entryFace", "endFace"]), "edgeSlot": integer, "repairId": string, "choiceId": integer, "proofId": string,
+              "choiceIds": array(integer, min: 1, max: 2, unique: true),
               "offset": ["type": "integer", "minimum": 0, "default": 0],
               "limit": ["type": "integer", "minimum": 1, "maximum": 100, "default": 50]], requiring: ["action"]),
         tool("create_sketch", "Create a dimensioned datum-plane rectangle or circle. Use create_sketch_geometry for general sketches and constraints.",
@@ -237,48 +340,42 @@ struct MacCadMCP {
         tool("create_face_sketch", "Create a dimensioned rectangle or circle attached to a persistent planar face. Defaults to the face centroid; explicit origins use local millimeters.",
              sketchArguments.merging(["support": faceSelector], uniquingKeysWith: { existing, _ in existing }),
              requiring: ["revision", "support", "shape"]),
-        sketchGeometryTool, vertexPlaneTool,
-        sketchEditsTool,
+        sketchGeometryTool, vertexPlaneTool, sketchEditsTool,
         tool("import_sketch_dxf", "Preview a local sketch DXF as an editable sketch in the specified or active component. Omit units or use file to use declared units. Apply or cancel the returned modeling plan.",
-             ["revision": integer, "path": string, "componentID": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
+             ["revision": integer, "path": string, "componentID": string, "plane": choice(DatumPlane.self),
               "units": choice(["file"] + sketchDXFUnits), "name": string], requiring: ["revision", "path", "plane"]),
         tool("loft", "Loft two to eight ordered, parallel sketch sections. Mix circles at any station with aligned regular polygons of a common side count from 3 to 32. Centers can shift between planes. Omit guideRail or use one guide through corresponding rim points, such as a flat midpoint and its matching arc midpoint. For paired guides between polygons and circles use an even side count from 6 to 32. Connect opposite flat midpoints to matching ends of a diameter at every section. Squares follow rectangle rules. For polygon-only lofts without guideRail, rotate matching regularPolygon sections (3–16 sides including squares) using angleDegrees on each sketch. Each span joins the nearest vertices. Avoid the ambiguous half step of 180° divided by sides and add sections for larger turns. Set guideRail to one sketch with one or two guides through matching rim points on all sections. Each guide is a cubic spline or a chain of cubics joined at section rims. Each segment must progress strictly through the planes. Either drawing direction and any sketch order work. Match control heights across both guides. For circles alone or aligned regular polygons alone use opposite rays through their centers. Match corresponding vertices or edge fractions on aligned polygons and rectangles, or corner angles on rounded rectangles. Convex polygons with unequal sides accept 3–16 parallel matching edges and one guide. For two guides on unequal polygons use 4–16 sides. Join matching vertices or edge fractions on opposite ends. Two flats parallel to the guide chord must cross its perpendicular bisector. Circles can mix with sharp or rounded rectangles. Match the side midpoint to the corresponding circle quarter midpoint. For paired guides on rectangles use opposite straight-side midpoints and the matching diameter ends on any circles. Supply wallThickness in mm or as a length formula for an open duct.",
-             ["revision": integer, "sections": ["type": "array", "items": string, "minItems": 2, "maxItems": 8, "uniqueItems": true],
+             ["revision": integer, "sections": array(string, min: 2, max: 8, unique: true),
               "guideRail": string, "wallThickness": modelDimension, "mode": choice(["newBody", "join", "cut"]),
               "target": string, "name": string, "preview": boolean], requiring: ["revision", "sections"]),
         tool("edit_loft", "Preview edits to an existing loft by featureID. Omitted fields retain their values. Replace the ordered sections, choose guideRail or removeGuide, or set wallThickness in mm or by formula. For a regular polygon and circle transition use one guide through matching rim points. With 6–32 even sides, two guides in one sketch may connect opposite flat midpoints to matching diameter ends. Match the control heights. Squares follow rectangle rules. Set removeGuide true to straighten a guided transition. For a twisted regular polygon omit guides and edit angleDegrees on each sketch through its angle constraint or parameter. Set solid true to remove the hollow wall. Preserves the target, mode and output IDs.",
-             ["revision": integer, "featureID": string, "sections": ["type": "array", "items": string, "minItems": 2, "maxItems": 8, "uniqueItems": true],
+             ["revision": integer, "featureID": string, "sections": array(string, min: 2, max: 8, unique: true),
               "guideRail": string, "removeGuide": boolean, "wallThickness": modelDimension, "solid": boolean],
              requiring: ["revision", "featureID"]),
         tool("edit_shell", "Preview changes to an enabled Shell by featureID. Omit mounts to preserve a centered boss array, replace the full mounts object, or use removeMounts. Change pitchX or pitchY separately with a number or formula. Replacing mounts clears pitch bindings. Set thickness, enclosure floorThickness or two-sided outwardThickness in mm or by length formula. linkFloor restores a shared thickness. Supply openings as a complete replacement using get_topology beforeFeatureID. To thicken a spherical face, supply its sphere selector alone in openings. thickenSymmetric uses a total thickness. For thickenTwoSided, thickness measures inward and outwardThickness measures outward. Supply outwardThickness when switching to this method. Omitted active dimensions retain their formulas. Sealed methods clear openings and General Offset clears an independent floor.",
              ["revision": integer, "featureID": string, "thickness": modelDimension, "floorThickness": modelDimension,
               "outwardThickness": modelDimension, "linkFloor": boolean, "method": shellMethods,
               "mounts": shellMounts, "removeMounts": boolean, "pitchX": modelDimension, "pitchY": modelDimension,
-              "openings": ["type": "array", "items": faceSelector, "minItems": 1, "maxItems": ShellParameters.maxOpenings] as Object],
+              "openings": array(faceSelector, min: 1, max: ShellParameters.maxOpenings)],
              requiring: ["revision", "featureID"]),
         tool("shell", "Hollow a solid or thicken one face into a replacement solid. Enclosure accepts mounts for 1–16 centered bosses. Supply columns, rows, pitchX, pitchY, diameter, height, ribLength, pilotDiameter and pilotDepth in mm. Set ribLength to zero for no ribs or both pilot values to zero for solid bosses. Pilot depth starts at the boss top and must leave at least 0.01 mm above the exterior floor. For thickenInward, thickenOutward, thickenSymmetric or thickenTwoSided, supply one plane, cylinder, cone, torus, sphere or freeform face as opening. thickenSymmetric places half the total thickness on each side. Only thickenTwoSided uses two positive distances, thickness inward and outwardThickness outward. Find B-spline and Bézier faces with the freeform surface filter in get_topology. roundedOutward blends convex corners with the wall radius. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. A hollow circular elbow under 180 degrees also accepts one torus opening without additionalOpenings. Choose enclosure for a planar opening in analytic stock, including straight or uniformly drafted convex polygons with 3 to 16 sides, with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind enabled dimensions through formulas.",
              ["revision": integer, "body": string, "opening": faceSelector, "thickness": number, "floorThickness": number,
               "outwardThickness": number, "mounts": shellMounts,
-              "formulas": modelingObject(["thickness": string, "floorThickness": string, "outwardThickness": string,
-                                          "pitchX": string, "pitchY": string], requiring: []),
-              "additionalOpenings": ["type": "array", "items": faceSelector, "maxItems": ShellParameters.maxOpenings - 1] as Object,
+              "formulas": formulaObject(["thickness", "floorThickness", "outwardThickness", "pitchX", "pitchY"]),
+              "additionalOpenings": array(faceSelector, max: ShellParameters.maxOpenings - 1),
               "method": shellMethods, "name": string, "preview": boolean],
              requiring: ["revision", "thickness"]),
         tool("sheet_metal", "Create a strip or tray. For a tray use runs [base length], width, bendDegrees [], tangent basis, round base punches and 1–4 flanges. Each edge (front, right, back, left) bends up 90°. Enter straight height, relief at both ends and optional holes (along from the base corner counterclockwise, rise from upper tangent, diameter) in mm. Pass numbers or parameter expressions in mm, degrees and unitless K. One signed bend between runs, positive toward +Z. Use runBasis tangent (default) or outside for leg lengths to virtual outside corners. Use bendRadii and bendKFactors rows to override insideRadius and kFactor by one-based bend number. Use one of K, bendAllowances with bend and allowance (developed length), or bendDeductions with bend and deduction (twice the outside setback minus allowance) per bend. Punches use one-based run, along, across and diameter. Use alongFrom start (default), end, outsideStart or outsideEnd and acrossFrom near (Y=0, default) or far (Y=width). Ring centers use the same references. Pitch and angle signs stay in sheet coordinates. For slotAlong or slotAcross set kind and centerDistance between the semicircular ends. For keyhole use along and across at the head center, diameter for the head, neckWidth and centerDistance to the round end. Zero rotation points along the run. For window pass overall windowLength along the run, windowWidth across it and diameter for the corner arcs. Set diameter to zero for square corners. For notch set across to zero, windowLength along the edge, windowWidth for depth and diameter for corner arcs (zero for square, equal to length for a U-slot). For vNotch use the same length and depth with diameter and across both zero. Select acrossFrom near or far. Use ±180 degrees for an open hem with openHemGap twice the inside radius. Turn farther up to ±359 degrees for a curl. Keep the legs apart. Outside lengths for hems and curls reach the nose. Read curlOpeningDegrees for the remaining arc. For cornerClip use zero along, across and diameter, no pattern, and the first start or last end with near or far. windowLength sets the across setback and windowWidth the along setback. For endNotch or endVNotch set along to zero and alongFrom to start on the first run or end on the last. Place across the edge with across. Window length spans the mouth and width sets depth. Use one column with no row offset. Repeat near and far notches in one unrotated row only. For hexagon use diameter across flats. A corner points along the run. Use rotationDegrees for the signed rotation of a hexagon, slot, keyhole or window about its center before patterning. Repeat with grid columns along the run and rows across it, including the first punch. Use nonzero alongPitch and acrossPitch only on repeated axes. Negative values step toward the run start or Y=0. Use rowOffset for staggered rows and grid.angleDegrees to turn the grid about its seed without rotating the punches. Alternatively set ring with count, centerAlong and centerAcross and optional signed sweepDegrees. Full turns default to 360, partial arcs include both ends. Set rotateCopies true in ring to turn punches with the pattern. Default is parallel. On a punch, skip lists omitted one-based positions from 2 onward, counting along rows first or around the sweep. Limit 64 positions per pattern and 64 active openings. Returns flat length, width and bend stations in mm.",
              ["revision": integer, "name": string, "preview": boolean, "width": modelDimension, "thickness": modelDimension,
               "insideRadius": modelDimension, "kFactor": modelDimension, "flat": boolean,
               "flanges": flangeArray, "runBasis": choice(["tangent", "outside"]),
-              "bendKFactors": ["type": "array", "maxItems": SheetMetalParameters.maxBends,
-                               "items": modelingObject(["bend": integer, "kFactor": modelDimension], requiring: ["bend", "kFactor"])],
-              "bendDeductions": ["type": "array", "maxItems": SheetMetalParameters.maxBends,
-                                 "items": modelingObject(["bend": integer, "deduction": modelDimension], requiring: ["bend", "deduction"])],
-              "bendAllowances": ["type": "array", "maxItems": SheetMetalParameters.maxBends,
-                                 "items": modelingObject(["bend": integer, "allowance": modelDimension], requiring: ["bend", "allowance"])],
-              "bendRadii": ["type": "array", "maxItems": SheetMetalParameters.maxBends,
-                            "items": modelingObject(["bend": integer, "insideRadius": modelDimension], requiring: ["bend", "insideRadius"])],
-              "punches": ["type": "array", "items": sheetPunch, "maxItems": SheetMetalParameters.maxPunches],
-              "runs": ["type": "array", "items": modelDimension, "minItems": 1, "maxItems": SheetMetalParameters.maxBends + 1],
-              "bendDegrees": ["type": "array", "items": modelDimension, "maxItems": SheetMetalParameters.maxBends]],
+              "bendKFactors": array(modelingObject(["bend": integer, "kFactor": modelDimension], requiring: ["bend", "kFactor"]), max: SheetMetalParameters.maxBends),
+              "bendDeductions": array(modelingObject(["bend": integer, "deduction": modelDimension], requiring: ["bend", "deduction"]), max: SheetMetalParameters.maxBends),
+              "bendAllowances": array(modelingObject(["bend": integer, "allowance": modelDimension], requiring: ["bend", "allowance"]), max: SheetMetalParameters.maxBends),
+              "bendRadii": array(modelingObject(["bend": integer, "insideRadius": modelDimension], requiring: ["bend", "insideRadius"]), max: SheetMetalParameters.maxBends),
+              "punches": array(sheetPunch, max: SheetMetalParameters.maxPunches),
+              "runs": array(modelDimension, min: 1, max: SheetMetalParameters.maxBends + 1),
+              "bendDegrees": array(modelDimension, max: SheetMetalParameters.maxBends)],
              requiring: ["revision", "width", "thickness", "insideRadius", "kFactor", "runs", "bendDegrees"]),
         editSheetMetalTool,
         tool("get_sheet_metal", "Inspect the saved sheet before downstream machining. Returns dimensions in mm, signed angles in degrees, effective K-factors and tangent start, center and end stations from the leading edge of the blank. Punch positions are tangent coordinates. For keyholes flatCenter locates the head and neckWidth is the narrow end diameter. For alternate references use the nested input values to edit the seed or ring center.",
@@ -299,23 +396,16 @@ struct MacCadMCP {
         tool("extrude", "Create a Fixed Depth or To Face Extrude, Join, or Cut, or a Through All Cut. Lengths are millimeters and draftAngle is degrees. Taper one circle, rounded rectangle or convex polygon with 3 to 16 sides. \(thinWallDescription) Join and Cut accept rectangular or circular pattern. Rotate rectangular grids with pattern.angleDegrees or formulas.gridAngle. Use distanceFormula for depth and formulas for other active dimensions. Set captureTargets instead of explicit targets for a fixed-depth Join or a fixed-depth or Through All Cut. Capture returns a modeling plan for review, omit preview.",
              ["revision": integer, "sketch": string, "distance": number, "direction": choice(["normal", "reverse", "symmetric", "twoSides"]),
               "mode": choice(["newBody", "join", "cut"]), "target": string, "targets": strings, "reverseDepth": number, "startOffset": number,
-              "captureTargets": boolean, "primaryTarget": string,
-              "thinWallThickness": number, "thinWallPlacement": thinWallPlacements, "thinWallAnchor": string,
-              "pattern": cutPatternSelector,
-              "formulas": modelingObject(extrusionFields.mapValues { _ in string }, requiring: []),
-              "draftAngle": number, "distanceFormula": string, "name": string, "preview": boolean, "profileCurves": strings,
-              "profileRegion": object,
-              "termination": ["type": "object", "properties": ["type": choice(["throughAll", "toFace"]), "face": faceSelector,
-                                                              "endOffset": number, "requiresEndFaceCoverage": boolean],
-                              "required": ["type"], "additionalProperties": false]], requiring: ["revision", "sketch"]),
-        revolveTool,
-        holeTool,
-        booleanTool, splitBodyTool, bodyMirrorTool, bodyPatternTool, editBodyPatternTool, pathPatternTool, pointPatternTool, repeatFeatureTool, fittedPartTool,
+              "captureTargets": boolean, "primaryTarget": string, "thinWallThickness": number, "thinWallPlacement": thinWallPlacements, "thinWallAnchor": string,
+              "pattern": cutPatternSelector, "formulas": formulaObject(extrusionFields),
+              "draftAngle": number, "distanceFormula": string, "name": string, "preview": boolean, "profileCurves": strings, "profileRegion": object,
+              "termination": modelingObject(["type": choice(["throughAll", "toFace"]), "face": faceSelector, "endOffset": number, "requiresEndFaceCoverage": boolean], requiring: ["type"])],
+             requiring: ["revision", "sketch"]),
+        revolveTool, holeTool, booleanTool, splitBodyTool, bodyMirrorTool, bodyPatternTool, editBodyPatternTool, pathPatternTool, pointPatternTool, repeatFeatureTool, fittedPartTool,
         moveBodiesTool, alignBodyTool, bodyPlacementTool(.linked), bodyPlacementTool(.move), bodyPlacementTool(.scale),
         tool("make_independent", "Preview converting a Linked Instance feature to a separate editable history. Keeps the placed body ID. Inspect copied feature IDs and parameter names, then apply or cancel.",
              ["revision": integer, "featureID": string], requiring: ["revision", "featureID"]),
-        filletTool,
-        chamferTool,
+        filletTool, chamferTool,
         tool("pocket", "Cut inward from a finished face sketch and verify that the target remains one solid with less volume.",
              ["revision": integer, "sketch": string, "target": string, "distance": number, "throughAll": boolean,
               "distanceFormula": string, "profileCurves": strings, "profileRegion": object, "name": string, "preview": boolean],
@@ -324,12 +414,11 @@ struct MacCadMCP {
              ["revision": integer, "featureID": string, "distance": number, "distanceFormula": string, "preview": boolean],
              requiring: ["revision", "featureID", "distance"]),
         tool("set_parameters", "Replace the document's named parameter definitions using native {name, kind, formula} records. Read the manifest before changing a subset. \(formulaFunctionHelp)",
-             ["revision": integer, "parameters": ["type": "array", "items": object]], requiring: ["revision", "parameters"]),
+             ["revision": integer, "parameters": array(object)], requiring: ["revision", "parameters"]),
         tool("set_body", "Set a body's name, appearance, visibility or density as one undoable edit. Supply positive densityKgM3 or clearDensity:true independently of the finish. Choose a preset in appearance, customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), optionally texture and grainScale (0.25–8), with grainAngleDegrees (−180 to 180) for twill and milled, or copyAppearanceFrom a body ID. additionalBodies receives only the finish. Use appearance default to clear it. Plan steps report appearance and densityKgM3. Read them in get_model under manifest.bodies.",
-             ["revision": integer, "body": string, "name": string, "visible": boolean,
-              "densityKgM3": densitySchema, "clearDensity": boolean,
+             ["revision": integer, "body": string, "name": string, "visible": boolean, "densityKgM3": densitySchema, "clearDensity": boolean,
               "appearance": choice(BodyAppearancePreset.allCases.map(\.rawValue)), "customFinish": customFinish,
-              "copyAppearanceFrom": string, "additionalBodies": ["type": "array", "items": string, "maxItems": 255] as Object],
+              "copyAppearanceFrom": string, "additionalBodies": array(string, max: 255)],
              requiring: ["revision", "body"]),
         tool("set_sketch_visibility", "Show or hide a finished sketch in Solid.",
              ["revision": integer, "sketch": string, "visible": boolean], requiring: ["revision", "sketch", "visible"]),
@@ -372,17 +461,15 @@ struct MacCadMCP {
              ["bodies": strings], readOnly: true),
         tool("export_model", "Export visible or specified active bodies to STEP, STEP ZIP, STL, GLB or USDZ. Use stepZip with revision and a .zip path for multiple verified STEP files with a body manifest. Ordinary step supports at most 256 bodies. GLB and USDZ use assembled meshes in meters with body finishes and the active Studio decal. Supply revision to require a particular model revision. If features or assembly relationships failed, review the problems before opting into allowPartial with the current revision. For STL only, choose stlQuality standard (default) or fine for smoother curves and larger files. Set overwrite explicitly to replace a file.",
              ["format": choice(["step", "stepZip", "stl", "glb", "usdz"]), "path": string, "bodies": strings, "overwrite": boolean,
-              "revision": integer, "allowPartial": boolean,
-              "stlQuality": choice(STLQuality.allCases.map(\.rawValue))], requiring: ["format", "path"]),
+              "revision": integer, "allowPartial": boolean, "stlQuality": choice(STLQuality.self)], requiring: ["format", "path"]),
         tool("export_print", "Verify and export printable STL meshes at the current revision. Choose bodies or omit for all visible. Use action write with an absolute path. Review unresolved model problems before setting allowPartial:true on write. perBody writes one .stl or a .zip for multiple bodies. nativeUnion writes a fused .stl. For separateShells with multiple bodies, first call action inspect with the same selection and revision, then pass its reviewID and, if needed, acknowledgeWarnings:true to write. A new inspection replaces this document’s previous review.",
-             ["revision": integer, "action": choice(["inspect", "write"]), "bodies": strings,
-              "mode": choice(PrintingSTLExport.Mode.allCases.map(\.rawValue)), "path": string, "overwrite": boolean, "allowPartial": boolean,
-              "stlQuality": choice(STLQuality.allCases.map(\.rawValue)), "reviewID": string, "acknowledgeWarnings": boolean],
-             requiring: ["revision", "action"]),
+             ["revision": integer, "action": choice(["inspect", "write"]), "bodies": strings, "mode": choice(PrintingSTLExport.Mode.self),
+              "path": string, "overwrite": boolean, "allowPartial": boolean, "stlQuality": choice(STLQuality.self),
+              "reviewID": string, "acknowledgeWarnings": boolean], requiring: ["revision", "action"]),
         tool("export_sketch_dxf", "Export complete contours or one bounded region of a solved sketch as full-scale analytic DXF. Choose at most one of profileCurves and profileRegion. Set overwrite explicitly to replace a file.",
              ["revision": integer, "path": string, "sketch": string, "units": choice(sketchDXFUnits),
-              "profileCurves": ["type": "array", "items": string, "minItems": 1, "maxItems": SketchDXF.maximumCurveCount],
-              "profileRegion": object, "overwrite": boolean], requiring: ["revision", "path", "sketch", "units"]),
+              "profileCurves": array(string, min: 1, max: SketchDXF.maximumCurveCount), "profileRegion": object, "overwrite": boolean],
+             requiring: ["revision", "path", "sketch", "units"]),
         measureTool,
         tool("measure_sketch_points", "Measure two visible solved sketch points in world coordinates, including sketches on different planes. Results use millimeters.",
              ["first": sketchPointSelector, "second": sketchPointSelector], requiring: ["first", "second"], readOnly: true),
@@ -392,26 +479,23 @@ struct MacCadMCP {
              ["action": choice(["search", "isolate", "restore"]), "query": string, "activeComponentOnly": boolean,
               "byAssembly": boolean, "revision": integer], requiring: ["action"]),
         tool("set_view", "Set view, projection, Blueprint divider, fit or section. adaptiveDetail controls temporary model tessellation during camera moves and close-ups for this window. Use orientation or cameraAngles with azimuth from +X toward +Y and elevation above XY in degrees. Front is −90 and 0. Supply section.offset in mm and exactly one axis or planar face. A face offset runs inward in the assembled pose. Set lookAtSection to view the cut head-on instead of specifying orientation. Enable markSectionCentroid for a target and markSectionAxes for principal directions on the cut and viewport PNG. Equal moments omit axes. Optional sectionBody focuses one visible cut body, null resets it. Use null to clear divider or section.",
-             ["orientation": choice(Camera.Orientation.allCases.map(\.rawValue)), "cameraAngles": cameraAngles,
-              "projection": choice(Camera.Projection.allCases.map(\.rawValue)), "fit": choice(["all", "selection"]),
+             ["orientation": choice(Camera.Orientation.self), "cameraAngles": cameraAngles,
+              "projection": choice(Camera.Projection.self), "fit": choice(["all", "selection"]),
               "blueprintSplit": ["type": ["number", "null"], "minimum": 0.05, "maximum": 0.95],
               "adaptiveDetail": boolean, "lookAtSection": boolean, "markSectionCentroid": boolean, "markSectionAxes": boolean, "sectionBody": ["type": ["string", "null"]],
               "section": sectionSelector.merging(["type": ["object", "null"]]) { _, nullable in nullable }]),
         studioTool, shotTool, shotJobTool, surfaceTool, shapeStudyTool, sculptTool, scanTool, engravingTool, wrapTool, localFaceTool, meshTool,
         tool("saved_view", "List, save, update, rename, recall or delete native camera views. Changes require revision. Save takes a name. Update, rename, recall and delete take viewID. Rename also takes a name.",
-             ["action": choice(["list", "save", "update", "rename", "recall", "delete"]),
-              "viewID": string, "name": string, "revision": integer], requiring: ["action"]),
+             ["action": choice(["list", "save", "update", "rename", "recall", "delete"]), "viewID": string, "name": string, "revision": integer], requiring: ["action"]),
         tool("export_image", "Export a native PNG. For selectedPart or sketch, optionally pass sourceID (active body ID or solved sketch feature ID) and revision to export without changing selection. Sketch uses native dimensions. Show Studio first for studio.",
              ["subject": choice(["viewport", "studio", "selectedPart", "sketch"]), "sourceID": string, "revision": integer,
-              "resolution": choice(ViewportPNG.Resolution.allCases.map(\.rawValue)),
-              "path": string, "overwrite": boolean], requiring: ["subject", "path"]),
+              "resolution": choice(ViewportPNG.Resolution.self), "path": string, "overwrite": boolean], requiring: ["subject", "path"]),
         tool("list_components", "List component IDs, names, active body IDs and absolute XYZ placements. Use an id or root as componentID. Refresh IDs after creating the first saved component.", readOnly: true),
         tool("create_component", "Preview a named component. Use its result id as componentID on a datum sketch in the same plan. Apply or cancel the returned plan.",
              ["revision": integer, "name": string], requiring: ["revision", "name"]),
         tool("rename_component", "Preview renaming a component while retaining its bodies and placement. Apply or cancel the returned plan.",
              ["revision": integer, "componentID": string, "name": string], requiring: ["revision", "componentID", "name"]),
-        placeComponentTool, alignComponentTool,
-        leadScrewTool, matchingNutTool,
+        placeComponentTool, alignComponentTool, leadScrewTool, matchingNutTool,
         tool("list_screw_drives", "List saved screw drives, diagnostics and available shaft/nut pairs. Supply driveID to include its hardware when choosing a replacement pair.",
              ["driveID": string], readOnly: true),
         createScrewDriveTool, editScrewDriveTool,
@@ -423,18 +507,15 @@ struct MacCadMCP {
              ["revision": integer, "jointID": string, "keepPose": boolean], requiring: ["revision", "jointID", "keepPose"]),
         tool("joint_playback", "Open Move Joint with motionID, revision and optional stopAtContact. Use sessionID and revision for show (absolute target in selected axis units, optional axis on open), cycle (speed 0.25, 0.5, 1 or 2), pause or close. Poll status until checking is false. Contact stops at the verified path boundary, reporting stoppedBy, limitingBodyIDs and gapAtStopMM when available. Close restores the model. Persist a pose with set_motion and apply_plan.",
              ["action": choice(["open", "show", "cycle", "pause", "close", "status"]), "revision": integer,
-              "motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)), "sessionID": string, "target": number, "speed": number, "stopAtContact": boolean], requiring: ["action"]),
+              "motionID": string, "axis": choice(AssemblyJoint.Axis.self), "sessionID": string, "target": number, "speed": number, "stopAtContact": boolean], requiring: ["action"]),
         tool("list_motions", "List saved moving joints and screw drives with primary travel, independent axes, units, limits and diagnostics.", readOnly: true),
         tool("set_motion", "Preview an absolute target in the units from list_motions. Omit axis for primary travel or choose spin, v, pitch or roll. Use stopAtContact to reject a blocked or unresolved path to the target. Apply or cancel the returned plan.",
-             ["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)), "target": number, "revision": integer, "stopAtContact": boolean], requiring: ["motionID", "target", "revision"]),
+             ["motionID": string, "axis": choice(AssemblyJoint.Axis.self), "target": number, "revision": integer, "stopAtContact": boolean], requiring: ["motionID", "target", "revision"]),
         checkTravelTool, checkDriveTool, exportDrivePDFTool, checkAssemblyTool, assemblyLensTool, removalTool, inspectPullTool, exportTravelTool, motionEnvelopeTool, driveEnvelopeTool, motionGuardTool, gearTrainTool, planetaryTool, couplingTool, mechanicalCatalogTool, mechanicalPartTool, engineeringTool,
         .init("maccad_iso_fit", "Compare selected ISO 286-2 H7 fits for a common nominal diameter through 120 mm. Signed clearance in mm.",
-              ["diameterMM": number, "pair": choice(ShopShaftFit.Pair.allCases.map(\.rawValue))],
-              requiring: ["diameterMM", "pair"], readOnly: true),
+              ["diameterMM": number, "pair": choice(ShopShaftFit.Pair.self)], requiring: ["diameterMM", "pair"], readOnly: true),
         .init("maccad_tolerance_stack", "Calculate the nominal and worst-case min/max of a signed linear stack. Use 2–32 add or subtract terms. Deviations from nominal are signed in mm and default to zero.",
-              ["terms": ["type": "array", "minItems": 2, "maxItems": 32,
-                         "items": modelingObject(["direction": choice(["add", "subtract"]), "nominalMM": number,
-                                                  "lowerMM": number, "upperMM": number], requiring: ["direction", "nominalMM"])] as Object],
+              ["terms": array(modelingObject(["direction": choice(["add", "subtract"]), "nominalMM": number, "lowerMM": number, "upperMM": number], requiring: ["direction", "nominalMM"]), min: 2, max: 32)],
               requiring: ["terms"], readOnly: true),
         .init("maccad_shaft_fit", "Compare a shaft and bore using diameterMM and signed lowerMM and upperMM deviations (default zero). Return signed diametral clearance limits in mm and fit type. Negative clearance means interference. No document needed.",
               ["shaft": fitDiameter, "bore": fitDiameter], requiring: ["shaft", "bore"], readOnly: true),
@@ -450,6 +531,9 @@ struct MacCadMCP {
         let value = try await dispatch(name, values, pngs: &pngs)
         return .init(value: value, pngs: pngs)
     }
+
+    private func withPNGs(_ pair: (Object, [Data]), into pngs: inout [Data]) -> Object { pngs = pair.1; return pair.0 }
+    private func withResult(_ result: MCPServer.ToolResult, into pngs: inout [Data]) -> Object { pngs = result.pngs; return result.value }
 
     private func dispatch(_ name: String, _ values: Object, pngs: inout [Data]) async throws -> Object {
         let args = Arguments(values: values)
@@ -472,8 +556,7 @@ struct MacCadMCP {
             guard let pair = ShopShaftFit.Pair(rawValue: name) else { throw MCPFailure("Unknown shaft fit pair.") }
             let diameter: Double = try args.required("diameterMM")
             var result = fitReport(try pair.calculate(diameter))
-            result["pair"] = name
-            result["diameterMM"] = diameter
+            result["pair"] = name; result["diameterMM"] = diameter
             return result
         case "maccad_tolerance_stack":
             let terms = try args.array("terms").map { raw -> ShopToleranceStack.Term in
@@ -489,14 +572,11 @@ struct MacCadMCP {
             return ["nominalMM": stack.nominal, "minimumMM": stack.minimum, "maximumMM": stack.maximum]
         case "maccad_shaft_fit":
             func limits(_ name: String) throws -> ShopShaftFit.Limits {
-                let input = Arguments(values: try args.object(name))
-                do {
-                    return try ShopShaftFit.Limits(diameter: input.required("diameterMM"),
-                                                lower: input.optional("lowerMM") ?? 0, upper: input.optional("upperMM") ?? 0)
-                } catch { throw MCPFailure("\(name.capitalized). \(error.localizedDescription)") }
+                let input = try args.sub(name)
+                do { return try .init(diameter: input.required("diameterMM"), lower: input.optional("lowerMM") ?? 0, upper: input.optional("upperMM") ?? 0) }
+                catch { throw MCPFailure("\(name.capitalized). \(error.localizedDescription)") }
             }
-            let fit = try ShopShaftFit(shaft: limits("shaft"), bore: limits("bore"))
-            return fitReport(fit)
+            return fitReport(try ShopShaftFit(shaft: limits("shaft"), bore: limits("bore")))
         case "maccad_engineering": return try engineering(args, pngs: &pngs)
         case "maccad_mechanical_catalog": return try mechanicalCatalog(args)
         case "maccad_hardware_catalog": return try hardwareCatalog(args)
@@ -508,21 +588,19 @@ struct MacCadMCP {
             let window = try application.mcpNewWindow(template: template)
             if let template {
                 await window.sceneDocument.openTemplate(template).value
-                if let error = window.sceneDocument.error {
-                    window.window?.close()
-                    throw MCPFailure(error)
-                }
+                if let error = window.sceneDocument.error { window.window?.close(); throw MCPFailure(error) }
             }
             return summary(window)
         case "maccad_open_document":
             let compact: Bool = try args.optional("compact") ?? false
             let opened = try await application.mcpOpen(args.path(extensions: ["maccad"]))
             return compact ? compactSummary(opened) : summary(opened)
-        case "maccad_list_workflows": return ["workflows": application.modelingWorkflows.workflows.map(\.object),
-                                              "storageIssue": application.modelingWorkflows.storageIssue.map { $0 as Any } ?? NSNull()]
+        case "maccad_list_workflows":
+            return ["workflows": application.modelingWorkflows.workflows.map(\.object),
+                    "storageIssue": application.modelingWorkflows.storageIssue.map { $0 as Any } ?? NSNull()]
         case "maccad_save_workflow":
             let workflow = try ModelingWorkflow(object: args.object("workflow"))
-            try application.modelingWorkflows.save(workflow, overwrite: args.optional("overwrite") ?? false)
+            try application.modelingWorkflows.save(workflow, overwrite: args.overwrite())
             return workflow.object
         case "maccad_configure_workflow_input":
             var workflow = try application.modelingWorkflows.workflow(args.required("workflowId"))
@@ -533,30 +611,23 @@ struct MacCadMCP {
             let id: UUID = try args.required("workflowId")
             try application.modelingWorkflows.remove(id)
             return ["deleted": id.uuidString.lowercased()]
-        case "maccad_import_workflow":
-            return try application.modelingWorkflows.importWorkflow(from: args.path(extensions: ["json"])).object
+        case "maccad_import_workflow": return try application.modelingWorkflows.importWorkflow(from: args.path(extensions: ["json"])).object
         case "maccad_export_workflow":
             let url = try args.path(extensions: ["json"])
             let data = try application.modelingWorkflows.workflow(args.required("workflowId")).encoded()
-            try await STEPDestination.write(to: url, replacingExisting: args.optional("overwrite") ?? false) { staged in
-                try data.write(to: staged)
-            }
+            try await STEPDestination.write(to: url, replacingExisting: args.overwrite()) { try data.write(to: $0) }
             return ["path": url.path]
         default: break
         }
         let handle: String = try args.required("document")
-        guard let window = application.mcpWindows.first(where: { $0.automationID == handle }) else {
-            throw MCPFailure("The document window is closed or the handle is unknown. List documents again.")
-        }
+        let window = try openWindow(for: handle)
         let doc = window.sceneDocument
         switch name {
-        case "maccad_precision", "maccad_cutter_access":
-            return try await precisionCall(name, args: args, in: doc, pngs: &pngs)
+        case "maccad_precision", "maccad_cutter_access": return try await precisionCall(name, args: args, in: doc, pngs: &pngs)
         case "maccad_compound_motion": return try await compoundMotion(args, in: doc)
         case "maccad_focus_document":
             guard !Application.backgroundTests else { throw MCPFailure("Window focus is unavailable in background tests.") }
-            window.focusDocument()
-            NSApp.activate(ignoringOtherApps: true)
+            window.focusDocument(); NSApp.activate(ignoringOtherApps: true)
         case "maccad_close_document":
             guard window.canRequestClose, !window.needsCloseCheck, !doc.hasPendingSaveRecovery else {
                 throw MCPFailure("Save the document and finish any active operation before closing.")
@@ -564,15 +635,14 @@ struct MacCadMCP {
             window.window?.close()
             return ["closed": handle]
         case "maccad_save_document":
-            let url = try (values["path"] == nil ? doc.url : args.path(extensions: ["maccad"]))
-            guard let url else { throw MCPFailure("An untitled document needs an absolute .maccad path.") }
-            try await application.mcpSave(doc, to: url, overwrite: args.optional("overwrite") ?? false)
+            guard let url = try (values["path"] == nil ? doc.url : args.path(extensions: ["maccad"])) else {
+                throw MCPFailure("An untitled document needs an absolute .maccad path.")
+            }
+            try await application.mcpSave(doc, to: url, overwrite: args.overwrite())
         case "maccad_merge_snapshot": return try previewSingleStep(.mergeSnapshot, args, in: doc)
         case "maccad_list_snapshots", "maccad_capture_snapshot", "maccad_compare_snapshot",
              "maccad_restore_snapshot_copy", "maccad_delete_snapshot":
-            let review = try await designHistory(name, args, in: window)
-            pngs = review.pngs
-            return review.value
+            return withResult(try await designHistory(name, args, in: window), into: &pngs)
         case "maccad_repair_design", "maccad_design_study", "maccad_goal_seek", "maccad_tolerance_study", "maccad_probe_drivers", "maccad_solve_pair",
              "maccad_study_status", "maccad_cancel_study", "maccad_preview_study":
             return try studyCall(name, args, in: doc)
@@ -584,25 +654,17 @@ struct MacCadMCP {
                 throw MCPFailure("Choose the current study and a valid Studio preset.")
             }
             if name == "maccad_export_study" {
-                let url = try args.path(extensions: ["html"])
-                let overwrite = try args.optional("overwrite") ?? false
-                let title: String = try args.optional("title") ?? "Design study"
-                guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, title.utf8.count <= 240 else {
-                    throw MCPFailure("Use a nonempty study title up to 240 UTF-8 bytes.")
-                }
+                let url = try args.path(extensions: ["html"]), overwrite = try args.overwrite()
+                let title = try Self.validatedTitle(args, default: "Design study", message: "Use a nonempty study title up to 240 UTF-8 bytes.")
                 let indices: [Int] = try args.required("indices")
-                try await withModelExportTicket(in: window) { ticket in
-                    let data = try await study.explorer(indices: indices, title: title, preset: preset, in: doc)
-                    try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
-                        try data.write(to: staged)
-                    }
+                try await writeExport(to: url, overwrite: overwrite, in: window) {
+                    try await study.explorer(indices: indices, title: title, preset: preset, in: doc)
                 }
                 return ["path": url.path, "revision": study.revision, "indices": indices, "preset": presetName,
                         "studyID": id.uuidString, "imageCount": indices.count + 1]
             }
             let (info, png) = try await study.render(indices: args.required("indices"),
-                                                    includeBaseline: args.optional("includeBaseline") ?? true,
-                                                    preset: preset, in: doc)
+                                                    includeBaseline: args.optional("includeBaseline") ?? true, preset: preset, in: doc)
             pngs = [png]
             return info
         case "maccad_insert_mechanical_part": return try insertMechanicalPart(args, in: doc)
@@ -612,22 +674,15 @@ struct MacCadMCP {
         case "maccad_match_plate": return try await matchPlate(args, in: doc)
         case "maccad_capture_fixture": return try await captureFixture(args, in: doc)
         case "maccad_fit_bolt_circle": return try await fitBoltCircle(args, in: doc)
-        case "maccad_recognize_plate", "maccad_recover_plate":
-            return try await inspectPlate(args, in: doc, recover: name == "maccad_recover_plate")
+        case "maccad_recognize_plate", "maccad_recover_plate": return try await inspectPlate(args, in: doc, recover: name == "maccad_recover_plate")
         case "maccad_recover_turning": return try await recoverTurning(args, in: doc)
         case "maccad_export_bolt_circle": return try await exportBoltCircle(args, in: window)
         case "maccad_export_mill": return try await exportMill(args, in: window)
         case "maccad_export_turning": return try await exportTurning(args, in: window)
         case "maccad_simulate_stock": return try await simulateStock(args, in: window)
         case "maccad_recognize_turning": return try await recognizeTurning(args, in: doc)
-        case "maccad_probe_stack":
-            let (report, images) = try await probeStack(args, in: doc)
-            pngs = images
-            return report
-        case "maccad_visual_pick":
-            let response = try await visualPick(args, in: doc)
-            pngs = response.pngs
-            return response.value
+        case "maccad_probe_stack": return withPNGs(try await probeStack(args, in: doc), into: &pngs)
+        case "maccad_visual_pick": return withResult(try await visualPick(args, in: doc), into: &pngs)
         case "maccad_design_brief": return try await designOverview(args, in: doc)
         case "maccad_get_model":
             let features = doc.part.package.manifest.features.map { feature -> Object in
@@ -635,12 +690,9 @@ struct MacCadMCP {
                 return ["id": feature.id.description, "state": state?.title ?? "Unavailable",
                         "message": state?.message.map { $0 as Any } ?? NSNull()]
             }
-            return try ["document": summary(window), "manifest": MCPServer.EncodedMember(doc.part.package.manifest), "featureStates": features,
-                        "groupMoveRestrictedIDs": doc.part.bodyGroupMoveRestrictedIDs.sorted().map(\.description)]
-        case "maccad_compare_feature":
-            let comparison = try await compareFeature(args, in: doc.part)
-            pngs = comparison.pngs
-            return comparison.value
+            return try ["document": summary(window), "manifest": MCPServer.EncodedMember(bytes: doc.part.encodedManifestJSON()),
+                        "featureStates": features, "groupMoveRestrictedIDs": doc.part.bodyGroupMoveRestrictedIDs.sorted().map(\.description)]
+        case "maccad_compare_feature": return withResult(try await compareFeature(args, in: doc.part), into: &pngs)
         case "maccad_trace_dependencies": return try await traceDependencies(args, in: doc.part)
         case "maccad_get_topology": return try await topology(args, in: doc.part, geometry: doc.geometry)
         case "maccad_get_draft_walls": return try await draftWalls(args, in: doc.part, geometry: doc.geometry)
@@ -651,17 +703,13 @@ struct MacCadMCP {
         case "maccad_edit_feature": return try await evaluate(nativeFeatureEdit(args, in: doc.part), args: args, in: doc)
         case "maccad_reference_repair": return try referenceRepair(args, in: doc)
         case "maccad_parts_list": return try partsListSummary(partsList(in: doc))
-        case "maccad_export_parts_list_csv":
-            try requireRevision(args, in: doc)
-            return try await exportPartsListCSV(args, in: window)
+        case "maccad_export_parts_list_csv": try requireRevision(args, in: doc); return try await exportPartsListCSV(args, in: window)
         case "maccad_motor": return try await motor(args, in: doc)
         case "maccad_export_animation": return try await exportAnimation(args, in: window)
         case "maccad_exploded_view": return try explodedView(args, in: doc)
         case "maccad_assembly_drawing": return try await assemblyDrawing(args, in: window)
         case "maccad_export_exploded_pdf": return try await exportExplodedPDF(args, in: window)
-        case "maccad_save_library_part":
-            try requireRevision(args, in: doc)
-            return try await saveLibraryPart(args, from: doc)
+        case "maccad_save_library_part": try requireRevision(args, in: doc); return try await saveLibraryPart(args, from: doc)
         case "maccad_insert_reusable_part": return try await insertReusablePart(args, into: doc)
         case "maccad_create_sketch": return try await append(sketch(args, in: doc.part), args: args, in: doc)
         case "maccad_create_face_sketch":
@@ -671,47 +719,34 @@ struct MacCadMCP {
         case "maccad_shell": return try await append(shell(args, in: doc.part), args: args, in: doc)
         case "maccad_sheet_metal":
             let (row, sheet) = try sheetMetal(args, in: doc.part)
-            var result = try await append(row, args: args, in: doc)
-            result.merge(sheetDimensions(sheet)) { _, value in value }
-            return result
+            return try await append(row, args: args, in: doc).merging(sheetDimensions(sheet)) { _, value in value }
         case "maccad_get_sheet_metal":
-            let sheet = try savedSheet(args, in: doc.part)
-            return sheetTable(sheet, revision: doc.part.package.manifest.revision)
+            return sheetTable(try savedSheet(args, in: doc.part), revision: doc.part.package.manifest.revision)
         case "maccad_nest_sheet", "maccad_export_nested_dxf":
             try requireRevision(args, in: doc)
             return try await sheetNest(args, in: window, export: name == "maccad_export_nested_dxf")
         case "maccad_export_flat_dxf", "maccad_export_flat_svg", "maccad_export_bend_csv", "maccad_export_punch_csv":
             try requireRevision(args, in: doc)
-            let sheet = try savedSheet(args, in: doc.part)
-            let url: URL, data: Data
-            switch name {
-            case "maccad_export_punch_csv":
-                guard sheet.punchCount > 0 else { throw MCPFailure("Add at least one punch before exporting its coordinates.") }
-                url = try args.path(extensions: ["csv"])
-                data = sheet.punchCSV()
-            case "maccad_export_bend_csv":
-                guard sheet.bendCount > 0 else { throw MCPFailure("Add a bend before exporting a bend table.") }
-                url = try args.path(extensions: ["csv"])
-                data = sheet.bendCSV()
-            case "maccad_export_flat_svg":
-                url = try args.path(extensions: ["svg"])
-                data = try sheet.flatSVG(includeBends: args.optional("includeBends") ?? false)
-            default:
-                url = try args.path(extensions: ["dxf"])
-                data = try sheet.flatDXF(includeBends: args.optional("includeBends") ?? false)
-            }
-            let overwrite: Bool = try args.optional("overwrite") ?? false
-            let revision = doc.part.package.manifest.revision
-            try await withModelExportTicket(in: window) { ticket in
-                try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
-                    try data.write(to: staged)
+            let sheet = try savedSheet(args, in: doc.part), bends: Bool = try args.optional("includeBends") ?? false
+            let (url, data): (URL, Data) = try {
+                switch name {
+                case "maccad_export_punch_csv":
+                    guard sheet.punchCount > 0 else { throw MCPFailure("Add at least one punch before exporting its coordinates.") }
+                    return (try args.path(extensions: ["csv"]), sheet.punchCSV())
+                case "maccad_export_bend_csv":
+                    guard sheet.bendCount > 0 else { throw MCPFailure("Add a bend before exporting a bend table.") }
+                    return (try args.path(extensions: ["csv"]), sheet.bendCSV())
+                case "maccad_export_flat_svg": return (try args.path(extensions: ["svg"]), try sheet.flatSVG(includeBends: bends))
+                default: return (try args.path(extensions: ["dxf"]), try sheet.flatDXF(includeBends: bends))
                 }
-            }
+            }()
+            let revision = doc.part.package.manifest.revision
+            try await writeExport(to: url, overwrite: args.overwrite(), in: window) { data }
             return ["path": url.path, "revision": revision, "flatLength": sheet.flatLength, "width": sheet.blankWidth,
                     "bendCenters": sheet.bendCenters, "bendCount": sheet.bendCount, "punchCount": sheet.punchCount]
         case "maccad_extrude":
             if try args.optional("captureTargets") == true {
-                guard args.values["preview"] == nil else { throw MCPFailure("Capture opens a native plan. Omit preview.") }
+                guard !args.has("preview") else { throw MCPFailure("Capture opens a native plan. Omit preview.") }
                 return try previewSingleStep(.extrude, args, in: doc)
             }
             return try await append(extrusion(args, in: doc.part), args: args, in: doc)
@@ -722,8 +757,8 @@ struct MacCadMCP {
         case "maccad_list_configurations": return configurationList(in: doc.part.package.manifest)
         case "maccad_compare_configurations":
             try requireRevision(args, in: doc)
-            let comparison = try await doc.inspectProductConfigurations(args.required("configurationIDs"))
-            return comparisonSummary(comparison, revision: doc.part.package.manifest.revision)
+            return comparisonSummary(try await doc.inspectProductConfigurations(args.required("configurationIDs")),
+                                     revision: doc.part.package.manifest.revision)
         case "maccad_export_configuration_stl_archive", "maccad_export_configuration_fabrication_package":
             try requireRevision(args, in: doc)
             return try await exportConfigurations(args, in: window, fabrication: name == "maccad_export_configuration_fabrication_package")
@@ -736,32 +771,22 @@ struct MacCadMCP {
         case "maccad_set_parameters", "maccad_set_body", "maccad_set_sketch_visibility", "maccad_set_units":
             try await editMetadata(name, args: args, in: doc)
         case "maccad_preview_plan":
-            let steps = try args.array("steps")
-            let plan = try MacCadModelingPlan(label: args.optional("label") ?? "Modeling Plan", objects: steps)
+            let plan = try MacCadModelingPlan(label: args.optional("label") ?? "Modeling Plan", objects: args.array("steps"))
             try beginPlan(plan, in: doc, revision: args.required("revision"))
             return planStatus(in: doc)
         case "maccad_plan_status": return try planStatus(in: doc, compact: args.optional("compact") ?? false)
-        case "maccad_review_changes":
-            let review = try await reviewChanges(args, in: doc)
-            pngs = review.pngs
-            return review.value
+        case "maccad_review_changes": return withResult(try await reviewChanges(args, in: doc), into: &pngs)
         case "maccad_tolerance_budget":
-            let budget = try ToleranceBudget(args)
-            let source = try await inspectionSource(args, in: doc)
-            return try await budget.run(source, geometry: doc.geometry)
+            return try await ToleranceBudget(args).run(try await inspectionSource(args, in: doc), geometry: doc.geometry)
         case "maccad_get_requirements":
             let manifest = doc.part.package.manifest
             return ["revision": manifest.revision, "requirements": try Self.storedChecks(manifest)]
-        case "maccad_set_requirements":
-            return try await setRequirements(args, in: doc)
-        case "maccad_verify_design":
-            let (report, frames) = try await verifyDesign(args, in: doc)
-            pngs = frames
-            return report
+        case "maccad_set_requirements": return try await setRequirements(args, in: doc)
+        case "maccad_verify_design": return withPNGs(try await verifyDesign(args, in: doc), into: &pngs)
         case "maccad_apply_plan":
             let id: UUID = try args.required("planId")
-            let scope = args.values["allowedBodyIDs"] != nil || args.values["materialLimits"] != nil
-            if scope || args.values["requirements"] != nil || args.values["configurations"] != nil {
+            let scope = args.hasAny(["allowedBodyIDs", "materialLimits"])
+            if scope || args.hasAny(["requirements", "configurations"]) {
                 let source = try inspectedPlan(id, in: doc)
                 _ = try await Self.verifySizes(args, source: source, geometry: doc.geometry, requirePass: true,
                                                scopeBase: scope ? doc.part : nil, repair: doc.modelingPlan?.repairConfigurationID)
@@ -771,15 +796,10 @@ struct MacCadMCP {
         case "maccad_cancel_plan":
             try doc.cancelModelingPlan(id: args.required("planId"))
             return planStatus(in: doc)
-        case "maccad_start_workflow_recording":
-            try doc.startWorkflowRecording()
-            return ["recording": true]
+        case "maccad_start_workflow_recording": try doc.startWorkflowRecording(); return ["recording": true]
         case "maccad_stop_workflow_recording":
-            return ["steps": try doc.stopWorkflowRecording(),
-                    "message": doc.workflowRecordingIssue.map { $0 as Any } ?? NSNull()]
-        case "maccad_discard_workflow_recording":
-            doc.discardWorkflowRecording()
-            return ["recording": false]
+            return ["steps": try doc.stopWorkflowRecording(), "message": doc.workflowRecordingIssue.map { $0 as Any } ?? NSNull()]
+        case "maccad_discard_workflow_recording": doc.discardWorkflowRecording(); return ["recording": false]
         case "maccad_save_workflow_recording":
             let workflow = try ModelingWorkflow(name: args.required("name"), steps: doc.workflowDraft)
             try application.modelingWorkflows.save(workflow)
@@ -802,41 +822,27 @@ struct MacCadMCP {
             let before = doc.part.package.manifest.features.count
             await doc.openSTEP(try args.path(extensions: ["step", "stp"])).value
             if !doc.importIssues.isEmpty {
-                let reasons = doc.importIssues
-                doc.resolveImport(accept: false)
+                let reasons = doc.importIssues; doc.resolveImport(accept: false)
                 throw MCPFailure("STEP import was incomplete. " + reasons.joined(separator: " "))
             }
             guard doc.part.package.manifest.features.count > before else {
                 throw MCPFailure(doc.error ?? "STEP import did not create a feature.")
             }
         case "maccad_plan_step_export":
-            let scope = doc.exportScope()
-            let bodies = try exchangeSelection(args, scope: scope)
-            var result = stepFilePlan(STEPSet(bodies))
-            result["revision"] = doc.part.package.manifest.revision
-            result["bodies"] = bodies.count
-            result["problems"] = scope.problems
-            return result
+            let scope = doc.exportScope(), bodies = try exchangeSelection(args, scope: scope)
+            return stepFilePlan(STEPSet(bodies)).merging([
+                "revision": doc.part.package.manifest.revision, "bodies": bodies.count, "problems": scope.problems
+            ]) { _, new in new }
         case "maccad_export_model": return try await export(args, from: window)
         case "maccad_export_print": return try await exportPrint(args, from: doc)
         case "maccad_export_sketch_dxf": return try await exportSketchDXF(args, from: doc)
         case "maccad_manufacturing_checks": return try await manufacturingChecks(args, in: doc)
-        case "maccad_material_difference":
-            let (report, images) = try await materialDifference(args, in: doc)
-            pngs = images
-            return report
-        case "maccad_inspect_fixture":
-            let (report, images) = try await inspectFixture(args, in: doc)
-            pngs = images
-            return report
-        case "maccad_inspect_clearance":
-            let (report, images) = try await inspectClearance(args, in: doc)
-            pngs = images
-            return report
+        case "maccad_material_difference": return withPNGs(try await materialDifference(args, in: doc), into: &pngs)
+        case "maccad_inspect_fixture": return withPNGs(try await inspectFixture(args, in: doc), into: &pngs)
+        case "maccad_inspect_clearance": return withPNGs(try await inspectClearance(args, in: doc), into: &pngs)
         case "maccad_check_design":
             try requireRevision(args, in: doc)
-            let part = doc.part
-            let checks = try DesignChecks(args, in: part)
+            let part = doc.part, checks = try DesignChecks(args, in: part)
             let report = try await checks.report(in: part, geometry: doc.geometry, requirePass: args.optional("requirePass") ?? false) { m in
                 guard doc.part.evaluationID == part.evaluationID else { throw MCPFailure("The document changed.") }
                 return try await doc.prepareParameterCandidate(m).result
@@ -845,15 +851,14 @@ struct MacCadMCP {
             return report
         case "maccad_check_clearances":
             try requireRevision(args, in: doc)
-            let part = doc.part
-            let report = try await checkClearances(args, in: part, geometry: doc.geometry)
+            let part = doc.part, report = try await checkClearances(args, in: part, geometry: doc.geometry)
             guard doc.part.evaluationID == part.evaluationID else { throw MCPFailure("Read the current model and check again.") }
             return report
         case "maccad_measure_section":
             try requireRevision(args, in: doc)
-            let part = doc.part, current = args.values["section"] == nil
+            let part = doc.part, current = !args.has("section")
             let plane = current ? doc.viewportSection : nil
-            let visible = current && args.values["bodyIDs"] == nil ? doc.visibleGeometry.map(\.id) : nil
+            let visible = current && !args.has("bodyIDs") ? doc.visibleGeometry.map(\.id) : nil
             let reading = try await measureSection(args, in: part, geometry: doc.geometry, current: plane, visible: visible)
             guard doc.part.evaluationID == part.evaluationID, !current || plane == doc.viewportSection,
                   visible == nil || visible == doc.visibleGeometry.map(\.id) else {
@@ -862,8 +867,7 @@ struct MacCadMCP {
             return reading
         case "maccad_measure_geometry":
             try requireRevision(args, in: doc)
-            let part = doc.part
-            let reading = try await measureGeometry(args, in: part, geometry: doc.geometry)
+            let part = doc.part, reading = try await measureGeometry(args, in: part, geometry: doc.geometry)
             guard doc.part.evaluationID == part.evaluationID else { throw MCPFailure("Read the current model and measure again.") }
             return reading
         case "maccad_measure": return try await measure(args, in: doc)
@@ -872,15 +876,12 @@ struct MacCadMCP {
         case "maccad_navigator": return try navigateBodies(args, in: doc)
         case "maccad_set_view":
             try await setView(args, in: doc)
-            var result = summary(window)
-            result["cameraAngles"] = orbitSummary(doc.camera)
-            result["adaptiveDetail"] = doc.adaptiveDetail
-            result["markSectionCentroid"] = doc.marksSectionCentroid
-            result["markSectionAxes"] = doc.marksSectionAxes
+            var result = summary(window).merging([
+                "cameraAngles": orbitSummary(doc.camera), "adaptiveDetail": doc.adaptiveDetail,
+                "markSectionCentroid": doc.marksSectionCentroid, "markSectionAxes": doc.marksSectionAxes,
+                "section": doc.viewportSection.map(sectionSummary) ?? NSNull()
+            ]) { _, new in new }
             result["sectionBody"] = doc.sectionFocus?.description
-            if let section = doc.viewportSection {
-                result["section"] = sectionSummary(section)
-            } else { result["section"] = NSNull() }
             return result
         case "maccad_inspect_stl": return try await inspectSTL(args)
         case "maccad_spatial_loft": return try await spatialLoft(args, in: doc)
@@ -916,42 +917,24 @@ struct MacCadMCP {
         case "maccad_list_joints": return jointList(in: doc.part)
         case "maccad_joint_playback": return try jointPlayback(args, in: doc)
         case "maccad_list_motions": return motionList(in: doc.part)
-        case "maccad_assembly_lens":
-            let (report, images) = try await assemblyLens(args, in: doc)
-            pngs = images
-            return report
+        case "maccad_assembly_lens": return withPNGs(try await assemblyLens(args, in: doc), into: &pngs)
         case "maccad_drive_envelope", "maccad_motion_envelope":
-            let (report, images) = try await motionEnvelope(args, in: doc, motor: name == "maccad_drive_envelope")
-            pngs = images
-            return report
+            return withPNGs(try await motionEnvelope(args, in: doc, motor: name == "maccad_drive_envelope"), into: &pngs)
         case "maccad_export_travel": return try await exportTravel(args, in: window)
-        case "maccad_inspect_pull":
-            let (report, images) = try await inspectPull(args, in: doc)
-            pngs = images
-            return report
-        case "maccad_plan_removal":
-            let (report, images) = try await planRemoval(args, in: doc)
-            pngs = images
-            return report
+        case "maccad_inspect_pull": return withPNGs(try await inspectPull(args, in: doc), into: &pngs)
+        case "maccad_plan_removal": return withPNGs(try await planRemoval(args, in: doc), into: &pngs)
         case "maccad_check_assembly":
             let source = try await variedInspection(args, in: doc)
-            let scan = try await Self.assemblyReport(args, source: source, geometry: doc.geometry, limit: args.optional("limit") ?? 12)
-            return source.details.merging(scan) { _, value in value }
+            return source.details.merging(try await Self.assemblyReport(args, source: source, geometry: doc.geometry, limit: args.optional("limit") ?? 12)) { _, value in value }
         case "maccad_export_drive_pdf": return try await exportDrivePDF(args, in: window)
         case "maccad_check_drive":
             let source = try await variedInspection(args, in: doc)
-            let scan = try await Self.driveReport(args, source: source, geometry: doc.geometry, includeSamples: true)
-            return source.details.merging(scan) { _, value in value }
+            return source.details.merging(try await Self.driveReport(args, source: source, geometry: doc.geometry, includeSamples: true)) { _, value in value }
         case "maccad_check_travel":
-            let source = try await variedInspection(args, in: doc)
-            return try await Self.travelReport(args, source: source, geometry: doc.geometry)
+            return try await Self.travelReport(args, source: try await variedInspection(args, in: doc), geometry: doc.geometry)
         case "maccad_shop_drawing": return try await drawing(args, in: window)
         default:
-            // Commands without a direct editor always use the same validated,
-            // revision-checked single-step plan as their multi-step counterparts.
-            guard let command = MacCadModelingPlan.Command(rawValue: name) else {
-                throw MCPFailure("Unknown MacCad tool.")
-            }
+            guard let command = MacCadModelingPlan.Command(rawValue: name) else { throw MCPFailure("Unknown MacCad tool.") }
             return try previewSingleStep(command, args, in: doc)
         }
         return summary(window)
@@ -977,8 +960,7 @@ struct MacCadMCP {
     }
 
     private func activeBody(_ args: Arguments, _ key: String = "body", in part: PartEvaluation, authored: Bool = false) throws -> EvaluatedBody {
-        let id: CADID = try args.required(key)
-        return try activeBody(id, in: part, authored: authored)
+        try activeBody(try args.required(key) as CADID, in: part, authored: authored)
     }
 
     func activeBody(_ id: CADID, in part: PartEvaluation, authored: Bool) throws -> EvaluatedBody {
@@ -989,8 +971,7 @@ struct MacCadMCP {
     }
 
     struct ResolvedFace {
-        let body: EvaluatedBody
-        let key: String
+        let body: EvaluatedBody; let key: String
         var input: FeatureInput { .face(body.version, key) }
     }
 
@@ -999,11 +980,10 @@ struct MacCadMCP {
     }
 
     func supportFace(_ args: Arguments, in part: PartEvaluation, authored: Bool = true, shellMethod: ShellParameters.Method?,
-                             stock: EvaluatedBody? = nil) throws -> ResolvedFace {
+                     stock: EvaluatedBody? = nil) throws -> ResolvedFace {
         let body: EvaluatedBody
         if let stock {
-            let id: CADID = try args.required("body")
-            guard stock.id == id else { throw MCPFailure("Choose opening faces on the original shell stock.") }
+            guard stock.id == (try args.required("body") as CADID) else { throw MCPFailure("Choose opening faces on the original shell stock.") }
             body = stock
         } else { body = try activeBody(args, in: part, authored: authored) }
         let featureID: CADID? = try args.optional("featureID")
@@ -1015,9 +995,7 @@ struct MacCadMCP {
         let key: String?
         switch (reference, cap) {
         case (let reference?, nil): key = reference
-        case (nil, let cap?):
-            let caps = part.shellOpenings(for: body.version)
-            key = cap == "start" ? caps.start : caps.end
+        case (nil, let cap?): let caps = part.shellOpenings(for: body.version); key = cap == "start" ? caps.start : caps.end
         default: throw MCPFailure("Choose one persistent face reference or one extrusion cap.")
         }
         let mesh = body.scene.mesh
@@ -1038,36 +1016,30 @@ struct MacCadMCP {
 
     private func persistentPlanarReference(_ reference: String, on mesh: DisplayMesh) -> String? {
         let key = mesh.preferredFaceReference(reference)
-        guard mesh.hasPersistentPlanarFace(for: key) else { return nil }
-        return key
+        return mesh.hasPersistentPlanarFace(for: key) ? key : nil
     }
 
     private func planarFaceSummary(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Object {
-        let selected = try planarFace(args, in: part)
-        let solid = selected.body.scene.solid
+        let selected = try planarFace(args, in: part), solid = selected.body.scene.solid
         let frame = try await geometry.frame(of: selected.key, on: solid)
         let centroid = try await geometry.planarFaceCentroid(of: selected.key, on: solid).centroid
         let local = faceCoordinates(centroid, in: frame)
-        var result: Object = ["body": selected.body.id.description, "featureID": selected.body.version.featureId.description,
-                "reference": selected.key, "revision": part.package.manifest.revision,
-                "selector": ["body": selected.body.id.description, "featureID": selected.body.version.featureId.description,
-                             "reference": selected.key],
-                "originMM": vector(frame.origin), "xDirection": vector(frame.xDirection),
-                "yDirection": vector(frame.yDirection), "normal": vector(frame.normal),
-                "centroidMM": vector(centroid), "centroidLocalMM": [local.x, local.y]]
-        if args.values["hinges"] != nil {
-            let page = Arguments(values: try args.object("hinges"))
+        let bodyID = selected.body.id.description, featureID = selected.body.version.featureId.description
+        var result: Object = ["body": bodyID, "featureID": featureID, "reference": selected.key, "revision": part.package.manifest.revision,
+                "selector": ["body": bodyID, "featureID": featureID, "reference": selected.key],
+                "originMM": vector(frame.origin), "xDirection": vector(frame.xDirection), "yDirection": vector(frame.yDirection),
+                "normal": vector(frame.normal), "centroidMM": vector(centroid), "centroidLocalMM": [local.x, local.y]]
+        if args.has("hinges") {
+            let page = try args.sub("hinges")
             let offset: Int = try page.optional("offset") ?? 0, limit: Int = try page.optional("limit") ?? 50
             guard offset >= 0, (1...100).contains(limit) else { throw MCPFailure("Use a nonnegative offset and a limit from 1 to 100.") }
-            let keys = try await geometry.hingeEdgeOrdinals(on: selected.key, of: solid)
-                .compactMap { selected.body.scene.mesh.edgeReferences[$0] }
+            let keys = try await geometry.hingeEdgeOrdinals(on: selected.key, of: solid).compactMap { selected.body.scene.mesh.edgeReferences[$0] }
             var items: [Object] = []
             for key in keys.dropFirst(offset).prefix(limit) {
                 try Task.checkCancellation()
                 let hinge = try await geometry.faceHinge(face: selected.key, edge: key, on: solid)
-                let selector = ["body": selected.body.id.description, "featureID": selected.body.version.featureId.description,
-                                "reference": key]
-                items.append(["selector": selector, "startMM": vector(hinge.start), "endMM": vector(hinge.end)])
+                items.append(["selector": ["body": bodyID, "featureID": featureID, "reference": key],
+                              "startMM": vector(hinge.start), "endMM": vector(hinge.end)])
             }
             result["hinges"] = ["items": items, "offset": offset, "total": keys.count] as Object
         }
@@ -1080,29 +1052,22 @@ struct MacCadMCP {
     }
 
     private func sketchRegions(_ args: Arguments, in part: PartEvaluation) async throws -> Object {
-        let id: CADID = try args.required("sketch")
-        let offset: Int = try args.optional("offset") ?? 0, limit: Int = try args.optional("limit") ?? 25
+        let id: CADID = try args.required("sketch"), offset: Int = try args.optional("offset") ?? 0, limit: Int = try args.optional("limit") ?? 25
         guard let solved = part.sketches[id], (1...100).contains(limit), offset >= 0 else {
             throw MCPFailure("Choose a solved sketch and a page size from 1 to 100.")
         }
         let draft = solved.solution.sketch
-        let calculation = Task.detached { try SketchRegions.find(in: draft) }
-        let regions = try await withTaskCancellationHandler {
-            try await calculation.value
-        } onCancel: { calculation.cancel() }
+        let regions = try await Self.runDetached { try SketchRegions.find(in: draft) }
         if let expected: Int = try args.optional("expectedCount"), regions.count != expected {
             throw MCPFailure("Expected \(expected) sketch regions, but found \(regions.count).")
         }
-        let page = regions.enumerated().dropFirst(min(offset, regions.count)).prefix(limit)
-        let items: [Object] = try page.map { index, region in
+        let items: [Object] = try regions.enumerated().dropFirst(min(offset, regions.count)).prefix(limit).map { index, region in
             let boundary = region.boundaries[0]
-            let low = boundary.reduce(Point2(repeating: .infinity), simd_min)
-            let high = boundary.reduce(Point2(repeating: -.infinity), simd_max)
+            let low = boundary.reduce(Point2(repeating: .infinity), simd_min), high = boundary.reduce(Point2(repeating: -.infinity), simd_max)
             return ["index": index, "areaMM2": region.area, "minimumLocalMM": [low.x, low.y],
                     "maximumLocalMM": [high.x, high.y], "reference": try json(region.reference)]
         }
-        return ["sketch": id.description, "revision": part.package.manifest.revision,
-                "offset": offset, "total": regions.count, "items": items]
+        return ["sketch": id.description, "revision": part.package.manifest.revision, "offset": offset, "total": regions.count, "items": items]
     }
 
     func refs(_ kind: String, of mesh: DisplayMesh) throws -> [UInt32: String] {
@@ -1115,9 +1080,7 @@ struct MacCadMCP {
     }
 
     private struct NativeEdit {
-        var featureID: CADID?
-        var bodyID: CADID?
-        var selection: CADID?
+        var featureID, bodyID, selection: CADID?
         var appended: Feature?
         var verifyAppend: ((PartEvaluation) throws -> Void)?
         var movingBodyIDs: Set<CADID> = []
@@ -1133,9 +1096,7 @@ struct MacCadMCP {
         if action == "append" { return nativeAppend(try feature(args), in: part) }
         var package = part.package
         let id: CADID = try args.required("featureID")
-        guard let index = package.manifest.features.firstIndex(where: { $0.id == id }) else {
-            throw MCPFailure("Unknown feature ID.")
-        }
+        guard let index = package.manifest.features.firstIndex(where: { $0.id == id }) else { throw MCPFailure("Unknown feature ID.") }
         let prior = package.manifest.features[index]
         if action == "move" {
             let destination: Int = try args.required("index")
@@ -1150,14 +1111,13 @@ struct MacCadMCP {
         default: throw MCPFailure("Unknown feature edit.")
         }
         let removesResult = action == "suppress" || action == "delete"
-        return NativeEdit(featureID: id, selection: action == "delete" ? nil : id) { history in
-            try await history.prepare(package, editing: removesResult ? nil : id, deletingOrSuppressing: removesResult ? id : nil)
+        return NativeEdit(featureID: id, selection: action == "delete" ? nil : id) {
+            try await $0.prepare(package, editing: removesResult ? nil : id, deletingOrSuppressing: removesResult ? id : nil)
         }
     }
 
     private enum ReferenceRepairAction: String, CaseIterable, Decodable {
         case open, status, select, preview, apply, cancel
-
         var arguments: Set<String> {
             switch self {
             case .open: ["revision", "featureID", "edgeSlot", "referenceRole", "offset", "limit"]
@@ -1175,11 +1135,8 @@ struct MacCadMCP {
         if let unsupported = args.values.keys.filter({ !allowed.contains($0) }).min() {
             throw MCPFailure("Argument \(unsupported) is unavailable for reference repair \(action.rawValue).")
         }
-        let offset: Int = try args.optional("offset") ?? 0
-        let limit: Int = try args.optional("limit") ?? 50
-        guard offset >= 0, (1...100).contains(limit) else {
-            throw MCPFailure("Use a nonnegative offset and a limit from 1 to 100.")
-        }
+        let offset: Int = try args.optional("offset") ?? 0, limit: Int = try args.optional("limit") ?? 50
+        guard offset >= 0, (1...100).contains(limit) else { throw MCPFailure("Use a nonnegative offset and a limit from 1 to 100.") }
         switch action {
         case .open:
             let edgeSlot: Int? = try args.optional("edgeSlot")
@@ -1187,12 +1144,11 @@ struct MacCadMCP {
             try doc.openMCPReferenceRepair(featureID: args.required("featureID"), at: args.required("revision"),
                                            edgeSlot: edgeSlot, referenceRole: args.optional("referenceRole"))
             return try doc.mcpReferenceRepairStatus(offset: offset, limit: limit)
-        case .status:
-            return try doc.mcpReferenceRepairStatus(id: args.optional("repairId"), offset: offset, limit: limit)
+        case .status: return try doc.mcpReferenceRepairStatus(id: args.optional("repairId"), offset: offset, limit: limit)
         case .select:
             let id: UUID = try args.required("repairId")
             if let choices: [Int] = try args.optional("choiceIds") {
-                guard args.values["choiceId"] == nil else { throw MCPFailure("Choose either choiceId or choiceIds.") }
+                guard !args.has("choiceId") else { throw MCPFailure("Choose either choiceId or choiceIds.") }
                 guard (1...2).contains(choices.count), choices.allSatisfy({ $0 >= 0 }), Set(choices).count == choices.count else {
                     throw MCPFailure("Use one or two distinct nonnegative choiceIds from reference repair status.")
                 }
@@ -1203,30 +1159,21 @@ struct MacCadMCP {
                 try doc.selectMCPReferenceRepair(id: id, choice: choice)
             }
             return try doc.mcpReferenceRepairStatus(id: id)
-        case .preview:
-            let id: UUID = try args.required("repairId")
-            try doc.previewMCPReferenceRepair(id: id)
-            return try doc.mcpReferenceRepairStatus(id: id)
-        case .apply:
-            try doc.applyMCPReferenceRepair(id: args.required("repairId"), proof: args.required("proofId"))
-            return try doc.mcpReferenceRepairStatus()
-        case .cancel:
-            try doc.cancelMCPReferenceRepair(id: args.required("repairId"))
-            return try doc.mcpReferenceRepairStatus()
+        case .preview: let id: UUID = try args.required("repairId"); try doc.previewMCPReferenceRepair(id: id); return try doc.mcpReferenceRepairStatus(id: id)
+        case .apply: try doc.applyMCPReferenceRepair(id: args.required("repairId"), proof: args.required("proofId")); return try doc.mcpReferenceRepairStatus()
+        case .cancel: try doc.cancelMCPReferenceRepair(id: args.required("repairId")); return try doc.mcpReferenceRepairStatus()
         }
     }
 
     private func evaluate(_ edit: NativeEdit, args: Arguments, in doc: SceneDocument) async throws -> Object {
-        let preview = try args.optional("preview") ?? false
-        let allow = try args.optional("allowDownstreamProblems") ?? false
+        let preview = try args.optional("preview") ?? false, allow = try args.optional("allowDownstreamProblems") ?? false
         let result = try await doc.evaluateMCPModel(at: args.required("revision"), selection: edit.selection, preview: preview,
-                                                     allowDownstreamProblems: allow, prepare: edit.prepare)
+                                                    allowDownstreamProblems: allow, prepare: edit.prepare)
         let feature: Any
         if let appended = edit.appended {
             feature = try json(result.package.manifest.features.first { $0.id == appended.id } ?? appended)
         } else { feature = edit.featureID.map { $0.description as Any } ?? NSNull() }
-        return ["feature": feature, "revision": doc.part.package.manifest.revision,
-                "preview": preview, "bodies": result.assembledBodies.map(Self.bodySummary)]
+        return ["feature": feature, "revision": doc.part.package.manifest.revision, "preview": preview, "bodies": result.assembledBodies.map(Self.bodySummary)]
     }
 
     private func feature(_ args: Arguments, replacing prior: Feature? = nil) throws -> Feature {
@@ -1234,13 +1181,10 @@ struct MacCadMCP {
         if let prior {
             let claimed = payload["id"] as? String
             guard claimed == nil || claimed == prior.id.description else { throw MCPFailure("A replacement must keep the original feature ID.") }
-            payload["id"] = prior.id.description
-            payload["outputs"] = try json(prior.outputs)
+            payload["id"] = prior.id.description; payload["outputs"] = try json(prior.outputs)
         }
-        payload["id"] = payload["id"] ?? CADID().description
-        payload["name"] = payload["name"] ?? "Feature"
-        payload["enabled"] = payload["enabled"] ?? prior?.enabled ?? true
-        payload["outputs"] = payload["outputs"] ?? []
+        payload["id"] = payload["id"] ?? CADID().description; payload["name"] = payload["name"] ?? "Feature"
+        payload["enabled"] = payload["enabled"] ?? prior?.enabled ?? true; payload["outputs"] = payload["outputs"] ?? []
         let feature: Feature = try Arguments.decode(payload)
         if case .importSTEP = feature.parameters { throw MCPFailure("Use import_step to load geometry payloads from a STEP file.") }
         return feature
@@ -1248,12 +1192,10 @@ struct MacCadMCP {
 
     private func nativeAppend(_ feature: Feature, in part: PartEvaluation,
                               verifying: ((PartEvaluation) throws -> Void)? = nil) -> NativeEdit {
-        var package = part.package
-        package.manifest.features.append(feature)
+        var package = part.package; package.manifest.features.append(feature)
         return NativeEdit(featureID: feature.id, selection: feature.id, appended: feature, verifyAppend: verifying) { history in
             let candidate = try await history.prepare(package, editing: feature.id)
-            try verifying?(candidate.result)
-            return candidate
+            try verifying?(candidate.result); return candidate
         }
     }
 
@@ -1270,10 +1212,7 @@ struct MacCadMCP {
             }
             if let baseline {
                 let after = solved.sketch
-                let verification = Task.detached(priority: .userInitiated) {
-                    try SceneDocument.validateSketchProfiles(before: baseline, after: after, action: "relation edit")
-                }
-                try await withTaskCancellationHandler { try await verification.value } onCancel: { verification.cancel() }
+                try await Self.runDetached { try SceneDocument.validateSketchProfiles(before: baseline, after: after, action: "relation edit") }
             }
             return candidate
         }
@@ -1284,14 +1223,12 @@ struct MacCadMCP {
     }
 
     private func sketch(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
-        let plane: DatumPlane = try args.required("plane")
-        let draft = try sketchDraft(args, origin: sketchOrigin(args) ?? .zero)
+        let plane: DatumPlane = try args.required("plane"), draft = try sketchDraft(args, origin: sketchOrigin(args) ?? .zero)
         return try Feature(.sketch(.init(frame: SketchFrame(plane), draft: draft, planeOffset: args.optional("offset") ?? 0)),
                            inputs: [.datum(plane)], name: args.optional("name"), componentID: componentOwner(args, in: part))
     }
 
     private func previewSingleStep(_ command: MacCadModelingPlan.Command, _ args: Arguments, in document: SceneDocument) throws -> Object {
-        let revision: UInt64 = try args.required("revision")
         func literalArgument(_ value: Any) -> Any {
             if let string = value as? String, string.hasPrefix("$") { return ["$literal": string] }
             if let object = value as? Object { return object.mapValues(literalArgument) }
@@ -1299,50 +1236,34 @@ struct MacCadMCP {
             return value
         }
         let arguments = args.values.filter { !MacCadModelingPlan.planOwnedArguments.contains($0.key) }.mapValues(literalArgument)
-        let plan = try MacCadModelingPlan(label: command.title, objects: [
-            ["command": command.rawValue, "arguments": arguments] as Object
-        ])
-        try beginPlan(plan, in: document, revision: revision)
+        let plan = try MacCadModelingPlan(label: command.title, objects: [["command": command.rawValue, "arguments": arguments] as Object])
+        try beginPlan(plan, in: document, revision: args.required("revision"))
         return planStatus(in: document)
     }
 
     private func sketchDXFImport(_ args: Arguments, in part: PartEvaluation, componentID: CADID?) async throws -> NativeEdit {
-        let url = try args.path(extensions: ["dxf"])
-        let plane: DatumPlane = try args.required("plane")
-        let unitName: String = try args.optional("units") ?? "file"
-        let unit = SketchDXF.Unit(rawValue: unitName)
+        let url = try args.path(extensions: ["dxf"]), plane: DatumPlane = try args.required("plane")
+        let unitName: String = try args.optional("units") ?? "file", unit = SketchDXF.Unit(rawValue: unitName)
         guard unitName == "file" || unit != nil else { throw MCPFailure("Choose file or a supported DXF unit.") }
         let draft = try await SceneDocument.readSketchDXF(from: url, unit: unit)
         try Task.checkCancellation()
         let name: String
-        if let supplied: String = try args.optional("name") {
-            name = supplied
-        } else {
-            let base = SceneDocument.sketchDXFImportBaseName(for: url)
-            let used = Set(part.package.manifest.features.map(\.name))
+        if let supplied: String = try args.optional("name") { name = supplied }
+        else {
+            let base = SceneDocument.sketchDXFImportBaseName(for: url), used = Set(part.package.manifest.features.map(\.name))
             var candidate = base, number = 2
-            while used.contains(candidate) {
-                candidate = "\(base) \(number)"
-                number += 1
-            }
+            while used.contains(candidate) { candidate = "\(base) \(number)"; number += 1 }
             name = candidate
         }
-        let feature = Feature(.sketch(.init(frame: SketchFrame(plane), draft: draft)), inputs: [.datum(plane)],
-                              name: name, componentID: componentID)
-        return nativeAppend(feature, in: part)
+        return nativeAppend(Feature(.sketch(.init(frame: SketchFrame(plane), draft: draft)), inputs: [.datum(plane)], name: name, componentID: componentID), in: part)
     }
 
     private func faceSketch(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Feature {
-        let face = try planarFace(Arguments(values: args.object("support")), in: part)
-        let solid = face.body.scene.solid
-        let frame = try await geometry.frame(of: face.key, on: solid)
-        let suppliedOrigin = try sketchOrigin(args)
+        let face = try planarFace(args.sub("support"), in: part), solid = face.body.scene.solid
+        let frame = try await geometry.frame(of: face.key, on: solid), suppliedOrigin = try sketchOrigin(args)
         let origin: Point2
         if let suppliedOrigin { origin = suppliedOrigin }
-        else {
-            let centroid = try await geometry.planarFaceCentroid(of: face.key, on: solid).centroid
-            origin = faceCoordinates(centroid, in: frame)
-        }
+        else { origin = faceCoordinates(try await geometry.planarFaceCentroid(of: face.key, on: solid).centroid, in: frame) }
         let draft = try sketchDraft(args, origin: origin, centered: suppliedOrigin == nil, coordinateSpace: .planarFace)
         return try Feature(.sketch(.init(frame: frame, draft: draft)), inputs: [face.input], name: args.optional("name"))
     }
@@ -1408,29 +1329,19 @@ struct MacCadMCP {
     }
 
     private func editLoft(_ args: Arguments, in part: PartEvaluation) throws -> NativeEdit {
-        var package = part.package
-        let id: CADID = try args.required("featureID")
+        var package = part.package; let id: CADID = try args.required("featureID")
         guard let index = package.manifest.features.firstIndex(where: { $0.id == id && $0.enabled }),
-              let mode = package.manifest.features[index].parameters.loftMode else {
-            throw MCPFailure("Choose an enabled Loft feature.")
-        }
-        var feature = package.manifest.features[index]
-        let prior = try feature.validatedLoftInputs()
-        let sections: [CADID] = try args.optional("sections") ?? prior.profiles
-        let guide: CADID? = try args.optional("guideRail")
-        let remove: Bool = try args.optional("removeGuide") ?? false
-        let solid: Bool = try args.optional("solid") ?? false
+              let mode = package.manifest.features[index].parameters.loftMode else { throw MCPFailure("Choose an enabled Loft feature.") }
+        var feature = package.manifest.features[index]; let prior = try feature.validatedLoftInputs()
+        let sections: [CADID] = try args.optional("sections") ?? prior.profiles, guide: CADID? = try args.optional("guideRail")
+        let remove: Bool = try args.optional("removeGuide") ?? false, solid: Bool = try args.optional("solid") ?? false
         let thickness = args.values["wallThickness"]
-        guard !remove || guide == nil, !solid || thickness == nil else {
-            throw MCPFailure("Choose guideRail or removeGuide, and wallThickness or solid.")
-        }
-        feature.inputs = prior.target.map { [.target($0)] } ?? []
-        feature.inputs += sections.map(FeatureInput.profile)
+        guard !remove || guide == nil, !solid || thickness == nil else { throw MCPFailure("Choose guideRail or removeGuide, and wallThickness or solid.") }
+        feature.inputs = (prior.target.map { [.target($0)] } ?? []) + sections.map(FeatureInput.profile)
         if !remove, let rail = guide ?? prior.rail { feature.inputs.append(.featureSource(rail)) }
         if solid || thickness != nil {
             feature.expressions.removeAll { $0.field == .amount }
-            let wall = try thickness.map { try loftWall($0, in: part, expressions: &feature.expressions) }
-            feature.parameters = try loftParameters(mode: mode, wall: wall)
+            feature.parameters = try loftParameters(mode: mode, wall: thickness.map { try loftWall($0, in: part, expressions: &feature.expressions) })
         }
         _ = try feature.validatedLoftInputs()
         guard feature != package.manifest.features[index] else { throw MCPFailure("Choose a change to this loft.") }
@@ -1439,25 +1350,15 @@ struct MacCadMCP {
     }
 
     private func editShell(_ args: Arguments, in part: PartEvaluation) throws -> NativeEdit {
-        var package = part.package
-        let id: CADID = try args.required("featureID")
+        var package = part.package; let id: CADID = try args.required("featureID")
         guard let index = package.manifest.features.firstIndex(where: { $0.id == id && $0.enabled }),
-              case .shell(let previous) = package.manifest.features[index].parameters else {
-            throw MCPFailure("Choose an enabled Shell feature.")
-        }
-        var feature = package.manifest.features[index]
-        let prior = try feature.validatedShellInputs()
-        let method: String = try args.optional("method") ?? previous.method?.rawValue ?? "enclosure"
-        let direction = ShellParameters.Method(rawValue: method)
+              case .shell(let previous) = package.manifest.features[index].parameters else { throw MCPFailure("Choose an enabled Shell feature.") }
+        var feature = package.manifest.features[index]; let prior = try feature.validatedShellInputs()
+        let method: String = try args.optional("method") ?? previous.method?.rawValue ?? "enclosure", direction = ShellParameters.Method(rawValue: method)
         guard direction != nil || method == "enclosure" else { throw MCPFailure("Choose a shell method.") }
         let link: Bool = try args.optional("linkFloor") ?? false
-        guard direction == nil || (!link && args.values["floorThickness"] == nil) else {
-            throw MCPFailure("Only Enclosure has an independent floor.")
-        }
-        guard !link || args.values["floorThickness"] == nil else {
-            throw MCPFailure("Choose linkFloor or set a floor thickness.")
-        }
-
+        guard direction == nil || (!link && !args.has("floorThickness")) else { throw MCPFailure("Only Enclosure has an independent floor.") }
+        guard !link || !args.has("floorThickness") else { throw MCPFailure("Choose linkFloor or set a floor thickness.") }
         let manifest = part.package.manifest
         func length(_ raw: Any, field: ModelInputError.Field) throws -> Double {
             feature.expressions.removeAll { $0.field == field }
@@ -1466,51 +1367,36 @@ struct MacCadMCP {
         }
         let wall = try args.values["thickness"].map { try length($0, field: .amount) } ?? previous.thickness
         var floor = previous.floorThickness
-        if direction != nil || link {
-            floor = nil
-            feature.expressions.removeAll { $0.field == .floorThickness }
-        } else if let value = args.values["floorThickness"] {
-            floor = try length(value, field: .floorThickness)
-        }
+        if direction != nil || link { floor = nil; feature.expressions.removeAll { $0.field == .floorThickness } }
+        else if let value = args.values["floorThickness"] { floor = try length(value, field: .floorThickness) }
         let outward: Double?
         if direction == .thickenTwoSided {
-            outward = try args.values["outwardThickness"].map { try length($0, field: .outwardThickness) }
-                ?? previous.outwardThickness
+            outward = try args.values["outwardThickness"].map { try length($0, field: .outwardThickness) } ?? previous.outwardThickness
         } else {
-            guard args.values["outwardThickness"] == nil else {
-                throw MCPFailure("Only thickenTwoSided accepts outwardThickness.")
-            }
-            feature.expressions.removeAll { $0.field == .outwardThickness }
-            outward = nil
+            guard !args.has("outwardThickness") else { throw MCPFailure("Only thickenTwoSided accepts outwardThickness.") }
+            feature.expressions.removeAll { $0.field == .outwardThickness }; outward = nil
         }
-        let remove = try args.optional("removeMounts") ?? false
-        let replacement: ShellParameters.Mounts? = try args.optional("mounts")
+        let remove = try args.optional("removeMounts") ?? false, replacement: ShellParameters.Mounts? = try args.optional("mounts")
         guard !remove || replacement == nil else { throw MCPFailure("Choose mounts or removeMounts.") }
         var mounts = remove ? nil : replacement ?? previous.mounts
-        if remove || replacement != nil {
-            feature.expressions.removeAll { $0.field == .columnSpacing || $0.field == .rowSpacing }
-        }
+        if remove || replacement != nil { feature.expressions.removeAll { $0.field == .columnSpacing || $0.field == .rowSpacing } }
         if let raw = args.values["pitchX"] {
-            guard let count = mounts?.columns, count > 1 else { throw MCPFailure("X pitch needs at least two boss columns.") }
+            guard (mounts?.columns ?? 0) > 1 else { throw MCPFailure("X pitch needs at least two boss columns.") }
             mounts?.pitchX = try length(raw, field: .columnSpacing)
         }
         if let raw = args.values["pitchY"] {
-            guard let count = mounts?.rows, count > 1 else { throw MCPFailure("Y pitch needs at least two boss rows.") }
+            guard (mounts?.rows ?? 0) > 1 else { throw MCPFailure("Y pitch needs at least two boss rows.") }
             mounts?.pitchY = try length(raw, field: .rowSpacing)
         }
-        feature.parameters = .shell(try ShellParameters(thickness: wall, floorThickness: floor, method: direction,
-                                                        outwardThickness: outward, mounts: mounts))
+        feature.parameters = .shell(try ShellParameters(thickness: wall, floorThickness: floor, method: direction, outwardThickness: outward, mounts: mounts))
         if direction?.isSealed == true {
-            guard args.values["openings"] == nil else { throw MCPFailure("A sealed shell has no openings.") }
+            guard !args.has("openings") else { throw MCPFailure("A sealed shell has no openings.") }
             feature.inputs = [.target(prior.target)]
-        } else if args.values["openings"] != nil {
-            let selectors = try args.array("openings")
+        } else if args.has("openings") {
             guard let stock = part.versions[prior.target] else { throw MCPFailure("Shell stock is unavailable.") }
-            feature.inputs = [.target(prior.target)]
-            for raw in selectors {
+            feature.inputs = try [.target(prior.target)] + args.array("openings").map { raw in
                 guard let values = raw as? Object else { throw MCPFailure("Supply a face selector for each opening.") }
-                let opening = try supportFace(Arguments(values: values), in: part, shellMethod: direction, stock: stock)
-                feature.inputs.append(opening.input)
+                return try supportFace(Arguments(values: values), in: part, shellMethod: direction, stock: stock).input
             }
         }
         _ = try feature.validatedShellInputs()
@@ -1520,26 +1406,20 @@ struct MacCadMCP {
     }
 
     private func shell(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
-        let method: String = try args.optional("method") ?? "enclosure"
-        let direction = ShellParameters.Method(rawValue: method)
+        let method: String = try args.optional("method") ?? "enclosure", direction = ShellParameters.Method(rawValue: method)
         guard direction != nil || method == "enclosure" else { throw MCPFailure("Choose a supported shell or face thickening method.") }
         let parameters = try ShellParameters(thickness: args.required("thickness"), floorThickness: args.optional("floorThickness"),
-                                             method: direction, outwardThickness: args.optional("outwardThickness"),
-                                             mounts: args.optional("mounts"))
+                                             method: direction, outwardThickness: args.optional("outwardThickness"), mounts: args.optional("mounts"))
         let version: BodyVersion
         var inputs: [FeatureInput]
         if direction?.isSealed == true {
-            guard args.values["opening"] == nil, args.values["additionalOpenings"] == nil else {
-                throw MCPFailure("A sealed shell takes a body and no opening faces.")
-            }
-            version = try activeBody(args, in: part, authored: true).version
-            inputs = [.target(version)]
+            guard !args.hasAny(["opening", "additionalOpenings"]) else { throw MCPFailure("A sealed shell takes a body and no opening faces.") }
+            version = try activeBody(args, in: part, authored: true).version; inputs = [.target(version)]
         } else {
-            guard args.values["body"] == nil else { throw MCPFailure("Select the body in opening for an open shell.") }
-            let opening = try supportFace(Arguments(values: args.object("opening")), in: part, shellMethod: direction)
-            version = opening.body.version
-            inputs = [.target(version), opening.input]
-            if args.values["additionalOpenings"] != nil {
+            guard !args.has("body") else { throw MCPFailure("Select the body in opening for an open shell.") }
+            let opening = try supportFace(args.sub("opening"), in: part, shellMethod: direction)
+            version = opening.body.version; inputs = [.target(version), opening.input]
+            if args.has("additionalOpenings") {
                 let extra = try args.array("additionalOpenings")
                 guard direction != nil, direction?.isThickening == false, extra.count < ShellParameters.maxOpenings else {
                     throw MCPFailure("Use offset or outward for up to 15 additional openings.")
@@ -1548,27 +1428,17 @@ struct MacCadMCP {
                 for raw in extra {
                     guard let object = raw as? Object else { throw MCPFailure("Supply a planar, cylindrical, conical or toroidal face selector for each opening.") }
                     let face = try supportFace(Arguments(values: object), in: part, shellMethod: direction)
-                    guard face.body.version == version, seen.insert(face.key).inserted else {
-                        throw MCPFailure("Choose distinct opening faces on the same body.")
-                    }
+                    guard face.body.version == version, seen.insert(face.key).inserted else { throw MCPFailure("Choose distinct opening faces on the same body.") }
                     inputs.append(face.input)
                 }
             }
         }
-        let formulas: [String: String] = try args.optional("formulas") ?? [:]
-        var expressions: [FeatureExpression] = []
-        for (name, source) in formulas.sorted(by: { $0.key < $1.key }) {
-            let field: ModelInputError.Field
-            switch name {
-            case "thickness": field = .amount
-            case "pitchX" where (parameters.mounts?.columns ?? 0) > 1: field = .columnSpacing
-            case "pitchY" where (parameters.mounts?.rows ?? 0) > 1: field = .rowSpacing
-            case "floorThickness" where parameters.floorThickness != nil: field = .floorThickness
-            case "outwardThickness" where parameters.outwardThickness != nil: field = .outwardThickness
-            default: throw MCPFailure("Choose an enabled shell dimension for each formula.")
-            }
-            expressions.append(.init(field: field, formula: try sketchFormula(source)))
-        }
+        var fields: [String: ModelInputError.Field] = ["thickness": .amount]
+        if (parameters.mounts?.columns ?? 0) > 1 { fields["pitchX"] = .columnSpacing }
+        if (parameters.mounts?.rows ?? 0) > 1 { fields["pitchY"] = .rowSpacing }
+        if parameters.floorThickness != nil { fields["floorThickness"] = .floorThickness }
+        if parameters.outwardThickness != nil { fields["outwardThickness"] = .outwardThickness }
+        let expressions = try parseFormulas(args, fields: fields) { _ in "Choose an enabled shell dimension for each formula." }
         return try Feature(.shell(parameters), inputs: inputs, name: args.optional("name"), expressions: expressions,
                            componentID: part.package.manifest.componentOwner(ofFeature: version.featureId))
     }
@@ -1576,19 +1446,14 @@ struct MacCadMCP {
     func thinWall(_ args: Arguments, sketch: CADID, in part: PartEvaluation) throws
         -> (thickness: Double?, placement: ThinWallPlacement, anchor: CADID?) {
         let thickness: Double? = try args.optional("thinWallThickness")
-        let placement: ThinWallPlacement? = try args.optional("thinWallPlacement")
-        let anchor: CADID? = try args.optional("thinWallAnchor")
+        let placement: ThinWallPlacement? = try args.optional("thinWallPlacement"), anchor: CADID? = try args.optional("thinWallAnchor")
         guard thickness != nil || (placement == nil && anchor == nil) else {
             throw MCPFailure("Supply thinWallThickness before choosing a wall placement or anchor.")
         }
         let side = placement ?? .centered
-        guard anchor == nil || side == .left || side == .right else {
-            throw MCPFailure("Supply thinWallAnchor only for left or right wall placement.")
-        }
+        guard anchor == nil || side == .left || side == .right else { throw MCPFailure("Supply thinWallAnchor only for left or right wall placement.") }
         guard side != .centered else { return (thickness, side, nil) }
-        guard let draft = part.sketches[sketch]?.solution.sketch else {
-            throw MCPFailure("Choose a solved sketch for Thin Wall.")
-        }
+        guard let draft = part.sketches[sketch]?.solution.sketch else { throw MCPFailure("Choose a solved sketch for Thin Wall.") }
         let path = try draft.thinWallPath()
         if side == .inside || side == .outside {
             guard path.closed else { throw MCPFailure("Use inside or outside on a closed path or circle.") }
@@ -1602,54 +1467,36 @@ struct MacCadMCP {
     }
 
     private func extrusion(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
-        let sketch: CADID = try args.required("sketch")
-        let mode: ExtrudeParameters.Mode = try args.optional("mode") ?? .newBody
+        let sketch: CADID = try args.required("sketch"), mode: ExtrudeParameters.Mode = try args.optional("mode") ?? .newBody
         let capture: Bool = try args.optional("captureTargets") ?? false
-        guard capture || args.values["primaryTarget"] == nil else { throw MCPFailure("Use primaryTarget with a captured Join.") }
-        guard !capture || (args.values["targets"] == nil && args.values["target"] == nil) else {
-            throw MCPFailure("Choose captureTargets or explicit stock.")
-        }
+        guard capture || !args.has("primaryTarget") else { throw MCPFailure("Use primaryTarget with a captured Join.") }
+        guard !capture || !args.hasAny(["targets", "target"]) else { throw MCPFailure("Choose captureTargets or explicit stock.") }
         let targets = capture ? [] : try extrusionTargets(args, mode: mode, in: part)
-        var inputs: [FeatureInput] = [.profile(sketch)]
-        inputs.append(contentsOf: targets.map(FeatureInput.target))
-        let extent: ExtrudeParameters.Extent
-        let distance: Double
-        let endOffset: Double?
-        let requiresEndFaceCoverage: Bool
-        if args.values["termination"] == nil {
-            extent = .distance
-            distance = try args.required("distance")
-            endOffset = nil
-            requiresEndFaceCoverage = false
+        var inputs: [FeatureInput] = [.profile(sketch)] + targets.map(FeatureInput.target)
+        let extent: ExtrudeParameters.Extent, distance: Double, endOffset: Double?, requiresEndFaceCoverage: Bool
+        if !args.has("termination") {
+            extent = .distance; distance = try args.required("distance"); endOffset = nil; requiresEndFaceCoverage = false
         } else {
-            guard args.values["distance"] == nil, args.values["distanceFormula"] == nil else {
-                throw MCPFailure("Choose either a fixed depth or a termination.")
-            }
-            let termination = Arguments(values: try args.object("termination"))
-            extent = try termination.required("type")
-            distance = 1  // Native feature records retain a positive fallback depth for non-distance extents.
-            endOffset = try termination.optional("endOffset")
-            requiresEndFaceCoverage = try termination.optional("requiresEndFaceCoverage") ?? false
-            if extent == .toFace {
-                try inputs.append(planarFace(Arguments(values: termination.object("face")), in: part).input)
-            } else if termination.values["face"] != nil || endOffset != nil || termination.values["requiresEndFaceCoverage"] != nil {
+            guard !args.hasAny(["distance", "distanceFormula"]) else { throw MCPFailure("Choose either a fixed depth or a termination.") }
+            let termination = try args.sub("termination")
+            extent = try termination.required("type"); distance = 1  // Native feature records retain a positive fallback depth for non-distance extents.
+            endOffset = try termination.optional("endOffset"); requiresEndFaceCoverage = try termination.optional("requiresEndFaceCoverage") ?? false
+            if extent == .toFace { try inputs.append(planarFace(termination.sub("face"), in: part).input) }
+            else if termination.hasAny(["face", "requiresEndFaceCoverage"]) || endOffset != nil {
                 throw MCPFailure("An end face, end offset, and face coverage require To Face.")
             }
         }
-        let angle: Double? = try args.optional("draftAngle")
         let wall = try thinWall(args, sketch: sketch, in: part)
         let parameters = try ExtrudeParameters(distance: distance, direction: args.optional("direction") ?? .normal,
                                                mode: mode, extent: extent, pattern: cutPattern(args),
                                                thinWallThickness: wall.thickness, startOffset: args.optional("startOffset"),
                                                reverseDistance: args.optional("reverseDepth"), profileCurveIDs: args.optional("profileCurves"),
-                                               draftAngle: angle.map { $0 * .pi / 180 }, endOffset: endOffset, multipleTargets: targets.count > 1,
+                                               draftAngle: args.optionalRadians("draftAngle"), endOffset: endOffset, multipleTargets: targets.count > 1,
                                                profileRegion: args.optional("profileRegion"), requiresEndFaceCoverage: requiresEndFaceCoverage,
                                                thinWallPlacement: wall.placement, thinWallAnchor: wall.anchor)
-        var expressions = try distanceExpression(args, in: part)
-        expressions += try dimensionExpressions(args, parameters: .extrude(parameters), fields: Self.extrusionFields)
+        let expressions = try distanceExpression(args, in: part) + dimensionExpressions(args, parameters: .extrude(parameters), fields: Self.extrusionFields)
         return try Feature(.extrude(parameters), inputs: inputs, name: args.optional("name"),
-                           expressions: expressions,
-                           componentID: part.package.manifest.componentOwner(ofFeature: sketch))
+                           expressions: expressions, componentID: part.package.manifest.componentOwner(ofFeature: sketch))
     }
 
     func extrusionTargets(_ args: Arguments, mode: ExtrudeParameters.Mode, in part: PartEvaluation) throws -> [BodyVersion] {
@@ -1682,72 +1529,58 @@ struct MacCadMCP {
     }
 
     func patternLayout(_ args: Arguments, forBodies: Bool) throws -> (pattern: CutPattern, axialStep: Double?)? {
-        guard args.values["pattern"] != nil else { return nil }
-        let pattern = Arguments(values: try args.object("pattern"))
+        guard args.has("pattern") else { return nil }
+        let pattern = try args.sub("pattern")
         switch try pattern.required("type") as String {
         case "rectangular":
-            guard Set(pattern.values.keys).isSubset(of: ["type", "columns", "rows", "columnSpacing", "rowSpacing", "angleDegrees"]) else {
-                throw MCPFailure("A rectangular pattern uses rows, columns, their spacings and an optional angleDegrees.")
-            }
-            let degrees: Double = try pattern.optional("angleDegrees") ?? 0
+            try pattern.requireKeys(["type", "columns", "rows", "columnSpacing", "rowSpacing", "angleDegrees"],
+                                    "A rectangular pattern uses rows, columns, their spacings and an optional angleDegrees.")
             let grid = try RectangularCutPattern(columns: pattern.required("columns"), rows: pattern.required("rows"),
                                                  columnSpacing: pattern.optional("columnSpacing") ?? 0,
                                                  rowSpacing: pattern.optional("rowSpacing") ?? 0,
-                                                 angle: degrees * (.pi / 180))
+                                                 angle: pattern.optionalRadians("angleDegrees") ?? 0)
             return (.rectangular(grid), nil)
         case "circular":
-            guard Set(pattern.values.keys).isSubset(of: ["type", "count", "center", "sweepDegrees"]) else {
-                throw MCPFailure("A circular pattern uses a count, center, and sweep angle.")
-            }
-            let sweep: Double = try pattern.required("sweepDegrees")
-            let circle = try CircularCutPattern(count: pattern.required("count"), center: point2(pattern, "center"), sweep: sweep * .pi / 180)
-            return (.circular(circle), nil)
+            try pattern.requireKeys(["type", "count", "center", "sweepDegrees"],
+                                    "A circular pattern uses a count, center, and sweep angle.")
+            return (.circular(try .init(count: pattern.required("count"), center: point2(pattern, "center"),
+                                        sweep: pattern.radians("sweepDegrees"))), nil)
         case "helical" where forBodies:
-            guard Set(pattern.values.keys).isSubset(of: ["type", "count", "center", "angleStepDegrees", "axialStep"]) else {
-                throw MCPFailure("A helical body pattern uses a count, center, angleStepDegrees and axialStep.")
-            }
-            let angle: Double = try pattern.required("angleStepDegrees")
-            let rise: Double = try pattern.required("axialStep")
-            let circle = try CircularCutPattern(count: pattern.required("count"), center: point2(pattern, "center"), sweep: angle * .pi / 180)
-            return (.circular(circle), rise)
+            try pattern.requireKeys(["type", "count", "center", "angleStepDegrees", "axialStep"],
+                                    "A helical body pattern uses a count, center, angleStepDegrees and axialStep.")
+            return (.circular(try .init(count: pattern.required("count"), center: point2(pattern, "center"),
+                                        sweep: pattern.radians("angleStepDegrees"))), try pattern.required("axialStep"))
         default:
             throw MCPFailure(forBodies ? "Choose a rectangular, circular or helical body pattern." : "Choose a rectangular or circular pattern.")
         }
     }
 
     private func distanceExpression(_ args: Arguments, in part: PartEvaluation) throws -> [FeatureExpression] {
-        let formula: String? = try args.optional("distanceFormula")
-        return try formula.map {
-            [FeatureExpression(field: .amount, formula: try ParameterFormula($0, unit: part.package.manifest.displayLengthUnit, locale: Locale(identifier: "en_US_POSIX")))]
+        try (args.optional("distanceFormula") as String?).map {
+            [.init(field: .amount, formula: try ParameterFormula($0, unit: part.package.manifest.displayLengthUnit, locale: Self.posixLocale))]
         } ?? []
     }
 
     private func pocket(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> NativeEdit {
-        let sketchID: CADID = try args.required("sketch")
-        let target = try activeBody(args, "target", in: part, authored: true)
+        let sketchID: CADID = try args.required("sketch"), target = try activeBody(args, "target", in: part, authored: true)
         guard let sketch = part.package.manifest.features.first(where: { $0.id == sketchID }),
               case .sketch(let parameters) = sketch.parameters, parameters.planeOffset == 0,
               sketch.sketchPlaneInputs.count == 1, case .face(let support, let key)? = sketch.sketchPlaneInputs.first, support.bodyId == target.id,
               let evaluated = part.sketches[sketchID], let reference = persistentPlanarReference(key, on: target.scene.mesh) else {
             throw MCPFailure("Choose a finished sketch attached to a current planar face of the target body.")
         }
-        let throughAll: Bool = try args.optional("throughAll") ?? false
-        let distance: Double
+        let throughAll: Bool = try args.optional("throughAll") ?? false, distance: Double
         if throughAll {
-            guard args.values["distance"] == nil, args.values["distanceFormula"] == nil else {
-                throw MCPFailure("Choose either a fixed depth or Through All.")
-            }
+            guard !args.hasAny(["distance", "distanceFormula"]) else { throw MCPFailure("Choose either a fixed depth or Through All.") }
             distance = 1
         } else { distance = try args.required("distance") }
         let plane = try await geometry.plane(ofFace: reference, on: target.scene.solid)
-        let alignment = simd_dot(plane.normal, evaluated.frame.normal)
-        let separation = abs(simd_dot(plane.normal, evaluated.frame.origin - plane.origin))
+        let alignment = simd_dot(plane.normal, evaluated.frame.normal), separation = abs(simd_dot(plane.normal, evaluated.frame.origin - plane.origin))
         guard abs(alignment) > 1 - 1e-8, separation <= SketchSolver.linearTolerance else {
             throw MCPFailure("The target face has moved away from the sketch plane. Edit or repair the sketch support.")
         }
-        let cut = try ExtrudeParameters(distance: distance, direction: alignment > 0 ? .reverse : .normal,
-                                        mode: .cut, extent: throughAll ? .throughAll : .distance,
-                                        profileCurveIDs: args.optional("profileCurves"), profileRegion: args.optional("profileRegion"))
+        let cut = try ExtrudeParameters(distance: distance, direction: alignment > 0 ? .reverse : .normal, mode: .cut,
+                                        extent: throughAll ? .throughAll : .distance, profileCurveIDs: args.optional("profileCurves"), profileRegion: args.optional("profileRegion"))
         let feature = try Feature(.extrude(cut), inputs: [.profile(sketchID), .target(target.version)],
                                   name: args.optional("name") ?? "Pocket", expressions: distanceExpression(args, in: part))
         return nativeAppend(feature, in: part) { result in
@@ -1760,18 +1593,13 @@ struct MacCadMCP {
     }
 
     private func extrusionDepth(_ args: Arguments, in part: PartEvaluation) throws -> NativeEdit {
-        var package = part.package
-        let id: CADID = try args.required("featureID")
+        var package = part.package; let id: CADID = try args.required("featureID")
         guard let index = package.manifest.features.firstIndex(where: { $0.id == id }),
-              case .extrude(var parameters) = package.manifest.features[index].parameters else {
-            throw MCPFailure("Choose an existing extrusion or pocket.")
-        }
+              case .extrude(var parameters) = package.manifest.features[index].parameters else { throw MCPFailure("Choose an existing extrusion or pocket.") }
         var feature = package.manifest.features[index]
         if parameters.extent == .toFace { feature.inputs.removeLast() }
-        parameters.extent = .distance
-        parameters.distance = try args.required("distance")
-        parameters.endOffset = nil
-        parameters.requiresEndFaceCoverage = false
+        parameters.extent = .distance; parameters.distance = try args.required("distance")
+        parameters.endOffset = nil; parameters.requiresEndFaceCoverage = false
         feature.parameters = .extrude(parameters)
         feature.expressions.removeAll { $0.field == .amount || $0.field == .endOffset }
         try feature.expressions.append(contentsOf: distanceExpression(args, in: part))
@@ -1780,30 +1608,24 @@ struct MacCadMCP {
     }
 
     private func nativeMetadataEdit(_ name: String, args: Arguments, in part: PartEvaluation) throws -> NativeEdit {
-        var package = part.package
-        var featureID: CADID?, bodyID: CADID?
+        var package = part.package, featureID: CADID?, bodyID: CADID?
         switch name {
         case "maccad_set_parameters": package.manifest.setParameters(try args.required("parameters"))
         case "maccad_set_body":
-            let body = try activeBody(args, in: part)
-            bodyID = body.id
+            let body = try activeBody(args, in: part); bodyID = body.id
             guard let index = package.manifest.bodies.firstIndex(where: { $0.id == body.id }) else { throw MCPFailure("Unknown body.") }
             var record = package.manifest.bodies[index]
             let clearDensity: Bool = try args.optional("clearDensity") ?? false
             if let density: Double = try args.optional("densityKgM3") {
                 guard !clearDensity else { throw MCPFailure("Choose exactly one of densityKgM3 or clearDensity.") }
-                try BodyRecord.validateDensity(density)
-                record.densityKgM3 = density
-            } else if clearDensity {
-                record.densityKgM3 = nil
-            }
-            let additional: [CADID] = try args.optional("additionalBodies") ?? []
-            let ids = Set(additional)
+                try BodyRecord.validateDensity(density); record.densityKgM3 = density
+            } else if clearDensity { record.densityKgM3 = nil }
+            let additional: [CADID] = try args.optional("additionalBodies") ?? [], ids = Set(additional)
             guard additional.count <= 255, ids.count == additional.count, !ids.contains(body.id),
                   ids.allSatisfy({ part.active[$0] != nil }) else {
                 throw MCPFailure("Use up to 255 distinct additional active bodies, excluding the first body.")
             }
-            let choices = ["appearance", "customFinish", "copyAppearanceFrom"].filter { args.values[$0] != nil }
+            let choices = ["appearance", "customFinish", "copyAppearanceFrom"].filter(args.has)
             guard choices.count == 1 || (choices.isEmpty && additional.isEmpty) else {
                 throw MCPFailure("Choose one finish using appearance, customFinish or copyAppearanceFrom.")
             }
@@ -1813,14 +1635,9 @@ struct MacCadMCP {
                     throw MCPFailure("Choose an active body to copy its finish.")
                 }
                 appearance = origin.appearance
-            } else if let finish: BodyFinish = try args.optional("customFinish") {
-                appearance = .custom(finish)
-            } else { appearance = try args.optional("appearance") ?? record.appearance }
-            if !ids.isEmpty {
-                for i in package.manifest.bodies.indices where ids.contains(package.manifest.bodies[i].id) {
-                    package.manifest.bodies[i].appearance = appearance
-                }
-            }
+            } else if let finish: BodyFinish = try args.optional("customFinish") { appearance = .custom(finish) }
+            else { appearance = try args.optional("appearance") ?? record.appearance }
+            if !ids.isEmpty { for i in package.manifest.bodies.indices where ids.contains(package.manifest.bodies[i].id) { package.manifest.bodies[i].appearance = appearance } }
             record.name = try args.optional("name") ?? record.name
             record.visible = try args.optional("visible") ?? record.visible
             record.appearance = appearance
@@ -1828,17 +1645,14 @@ struct MacCadMCP {
         case "maccad_set_sketch_visibility":
             let sketch: CADID = try args.required("sketch")
             guard package.manifest.features.contains(where: {
-                guard $0.id == sketch, case .sketch = $0.parameters else { return false }
-                return true
+                guard $0.id == sketch, case .sketch = $0.parameters else { return false }; return true
             }) else { throw MCPFailure("Unknown sketch.") }
-            featureID = sketch
-            package.manifest.sketchVisibility[sketch.description] = try args.required("visible")
+            featureID = sketch; package.manifest.sketchVisibility[sketch.description] = try args.required("visible")
         case "maccad_set_units": package.manifest.displayLengthUnit = try args.required("unit")
         default: throw MCPFailure("Unknown metadata edit.")
         }
-        return NativeEdit(featureID: featureID, bodyID: bodyID) { history in
-            if name == "maccad_set_parameters" { return try await history.prepareParameterEdit(package) }
-            return try await history.prepare(package)
+        return NativeEdit(featureID: featureID, bodyID: bodyID) {
+            name == "maccad_set_parameters" ? try await $0.prepareParameterEdit(package) : try await $0.prepare(package)
         }
     }
 
@@ -2112,8 +1926,7 @@ struct MacCadMCP {
                             guard let solved = candidate.result.sketches[sketchID]?.solution.sketch else {
                                 throw MCPFailure("The sketch with copied geometry could not be solved.")
                             }
-                            let check = Task.detached(priority: .userInitiated) { try solved.validatePastedCurves(created) }
-                            try await withTaskCancellationHandler { try await check.value } onCancel: { check.cancel() }
+                            try await Self.runDetached { try solved.validatePastedCurves(created) }
                         case .closingEdge(let edge):
                             result["closingEdge"] = try await verifiedClosingEdge(edge, sketchID: sketchID,
                                 before: part, after: candidate.result, geometry: geometry)
@@ -2122,8 +1935,7 @@ struct MacCadMCP {
                                   let after = candidate.result.sketches[sketchID]?.solution.sketch else {
                                 throw MCPFailure("The resized sketch could not be solved.")
                             }
-                            let check = Task.detached(priority: .userInitiated) { try resize.validate(before: before, after: after) }
-                            try await withTaskCancellationHandler { try await check.value } onCancel: { check.cancel() }
+                            try await Self.runDetached { try resize.validate(before: before, after: after) }
                             try SceneDocument.validateSketchBodies(before: part, after: candidate.result,
                                 rebuilt: candidate.result.assembledBodies, action: "rectangle resize")
                         }
@@ -2171,9 +1983,7 @@ struct MacCadMCP {
             case .repeatFeature(let p): p.cutPattern
             default: nil
             }
-            if case .rectangular(let grid) = pattern {
-                receipt["gridAngleDegrees"] = grid.angle * 180 / .pi
-            }
+            if case .rectangular(let grid) = pattern { receipt["gridAngleDegrees"] = Self.deg(grid.angle) }
         }
         if command == .setBody, let id = edit.bodyID,
            let record = part.package.manifest.bodies.first(where: { $0.id == id }) {
@@ -2190,83 +2000,54 @@ struct MacCadMCP {
             } else if [.bodyMirror, .bodyPattern, .editBodyPattern, .pathPattern, .pointPattern].contains(command) {
                 var copies = live.filter { $0.disposition == .create }
                 if case .bodyPattern(let p) = editedFeature.parameters {
-                    receipt["keepOrientation"] = p.keepOrientation
+                    receipt.merge(["keepOrientation": p.keepOrientation, "result": p.result.rawValue]) { _, v in v }
                     receipt["omittedPositions"] = try? json(p.orderedOmissions)
-                    receipt["result"] = p.result.rawValue
-                    if let step = p.axialStep, case .circular(let circle) = p.pattern {
-                        receipt["angleStepDegrees"] = circle.sweep * 180 / .pi
-                        receipt["axialStep"] = step
-                        receipt["count"] = circle.count
-                        receipt["center"] = [circle.center.x, circle.center.y]
+                    if let step = p.axialStep, case .circular(let c) = p.pattern {
+                        receipt.merge(["angleStepDegrees": Self.deg(c.sweep), "axialStep": step, "count": c.count, "center": [c.center.x, c.center.y]]) { _, v in v }
                     }
                 } else if case .pointPattern(let p) = editedFeature.parameters,
-                          case .target(let seed)? = editedFeature.inputs.first,
-                          case .profile(let sketch)? = editedFeature.inputs.last {
-                    receipt["sketch"] = sketch.description
-                    receipt["centers"] = p.centers.map(\.description)
-                    receipt["count"] = p.centers.count
-                    receipt["result"] = p.result.rawValue
-                    // Saved output order can differ after the user reorders the sketch centers.
+                          case .target(let seed)? = editedFeature.inputs.first, case .profile(let sketch)? = editedFeature.inputs.last {
+                    receipt.merge(["sketch": sketch.description, "centers": p.centers.map(\.description),
+                                   "count": p.centers.count, "result": p.result.rawValue]) { _, v in v }
                     let keyed = Dictionary(uniqueKeysWithValues: copies.map { ($0.provenanceKey, $0) })
-                    copies = p.centers.dropFirst().compactMap {
-                        keyed[BodyPointPatternParameters.outputKey(source: seed.bodyId, center: $0)]
-                    }
-                } else if case .pathPattern(let p) = editedFeature.parameters,
-                          case .profile(let sketch)? = editedFeature.inputs.last {
-                    receipt["sketch"] = sketch.description
-                    receipt["entity"] = p.entity.description
-                    receipt["connected"] = !p.continuation.isEmpty
-                    receipt["segments"] = ([p.entity] + p.continuation).map(\.description)
-                    receipt["fit"] = p.pitch == nil
-                    receipt["pitchMM"] = p.pitch
-                    receipt["endPitchMM"] = p.endPitch
-                    receipt["travelMM"] = p.travel
+                    copies = p.centers.dropFirst().compactMap { keyed[BodyPointPatternParameters.outputKey(source: seed.bodyId, center: $0)] }
+                } else if case .pathPattern(let p) = editedFeature.parameters, case .profile(let sketch)? = editedFeature.inputs.last {
+                    receipt.merge(["sketch": sketch.description, "entity": p.entity.description, "connected": !p.continuation.isEmpty,
+                                   "segments": ([p.entity] + p.continuation).map(\.description), "fit": p.pitch == nil, "count": p.count,
+                                   "reverse": p.reverse, "keepOrientation": p.keepOrientation, "omittedInstances": p.omittedInstances.sorted(),
+                                   "result": p.result.rawValue]) { _, v in v }
+                    receipt["pitchMM"] = p.pitch; receipt["endPitchMM"] = p.endPitch; receipt["travelMM"] = p.travel
                     if let draft = part.sketches[sketch]?.solution.sketch {
                         receipt["pathLengthMM"] = try? p.pathLength(in: draft)
                         receipt["closed"] = try? p.isClosed(in: draft)
                         receipt["spacingMM"] = try? p.spacing(in: draft)
                     }
-                    receipt["count"] = p.count
-                    receipt["reverse"] = p.reverse
-                    receipt["keepOrientation"] = p.keepOrientation
-                    receipt["omittedInstances"] = p.omittedInstances.sorted()
-                    receipt["result"] = p.result.rawValue
-                    // Restoring a previously omitted station may append its ID after later positions.
                     copies.sort { $0.provenanceKey.compare($1.provenanceKey, options: .numeric) == .orderedAscending }
                 }
                 receipt["copyBodyIDs"] = copies.map { $0.bodyId.description }
             }
             receipt["inputVersions"] = editedFeature.inputs.compactMap { input -> Object? in
                 switch input {
-                case .target(let v), .tool(let v):
-                    return ["bodyID": v.bodyId.description, "featureID": v.featureId.description]
-                default: return nil
+                case .target(let v), .tool(let v): ["bodyID": v.bodyId.description, "featureID": v.featureId.description]
+                default: nil
                 }
             }
         }
         if command == .shell || command == .editShell, let editedFeature,
            case .shell(let shell) = editedFeature.parameters, let inputs = try? editedFeature.validatedShellInputs() {
-            receipt["method"] = shell.method?.rawValue ?? "enclosure"
-            receipt["thickness"] = shell.thickness
-            receipt["floorThickness"] = shell.floorThickness
-            receipt["outwardThickness"] = shell.outwardThickness
+            receipt.merge(["method": shell.method?.rawValue ?? "enclosure", "thickness": shell.thickness,
+                           "openings": inputs.openings.map { ["body": inputs.target.bodyId.description, "featureID": inputs.target.featureId.description, "reference": $0] }]) { _, v in v }
+            receipt["floorThickness"] = shell.floorThickness; receipt["outwardThickness"] = shell.outwardThickness
             if let mounts = shell.mounts {
-                receipt["mounts"] = try? json(mounts)
-                receipt["bossCount"] = mounts.columns * mounts.rows
-                if mounts.pilotDepth > 0 {
-                    receipt["pilotFloorRemainingMM"] = mounts.height + shell.effectiveFloorThickness - mounts.pilotDepth
-                }
+                receipt["mounts"] = try? json(mounts); receipt["bossCount"] = mounts.columns * mounts.rows
+                if mounts.pilotDepth > 0 { receipt["pilotFloorRemainingMM"] = mounts.height + shell.effectiveFloorThickness - mounts.pilotDepth }
                 if mounts.ribLength > 0 { receipt["ribThicknessMM"] = mounts.ribThickness(wall: shell.thickness) }
             }
-            receipt["openings"] = inputs.openings.map { ["body": inputs.target.bodyId.description,
-                                                          "featureID": inputs.target.featureId.description, "reference": $0] }
         }
         if command == .loft || command == .editLoft, let editedFeature, let inputs = try? editedFeature.validatedLoftInputs() {
-            receipt["sections"] = inputs.profiles.map(\.description)
-            receipt["guideRail"] = inputs.rail?.description
-            receipt["mode"] = editedFeature.parameters.loftMode?.rawValue
+            receipt.merge(["sections": inputs.profiles.map(\.description), "solid": editedFeature.parameters.loftWallThickness == nil]) { _, v in v }
+            receipt["guideRail"] = inputs.rail?.description; receipt["mode"] = editedFeature.parameters.loftMode?.rawValue
             receipt["wallThickness"] = editedFeature.parameters.loftWallThickness
-            receipt["solid"] = editedFeature.parameters.loftWallThickness == nil
         }
         if command == .editSheetMetal, let editedFeature, case .sheetMetal(let sheet) = editedFeature.parameters {
             var table = sheetTable(sheet, revision: part.package.manifest.revision)
@@ -2274,156 +2055,96 @@ struct MacCadMCP {
             receipt.merge(table) { current, _ in current }
         }
         if command == .repeatFeature, let feature = editedFeature, case .repeatFeature(let layout) = feature.parameters {
-            receipt["count"] = layout.count
-            receipt["mode"] = layout.mode.rawValue
-            receipt["arrangement"] = layout.arrangement.rawValue
+            receipt.merge(["count": layout.count, "mode": layout.mode.rawValue, "arrangement": layout.arrangement.rawValue]) { _, v in v }
             if layout.arrangement != .circular { receipt["spacingMM"] = layout.spacing }
             receipt["source"] = feature.repeatSourceID?.description
-            receipt["changes"] = part.repeatResults[feature.id]?.map { change -> Object in
-                ["bodyID": change.target.bodyId.description, "copyIndices": change.positions.sorted(),
-                 "volumeChangeMM3": change.volumeChange]
+            receipt["changes"] = part.repeatResults[feature.id]?.map {
+                ["bodyID": $0.target.bodyId.description, "copyIndices": $0.positions.sorted(), "volumeChangeMM3": $0.volumeChange] as Object
             }
         }
         if command == .fastener, let editedFeature, case .socketHeadFastener(let blank) = editedFeature.parameters {
-            receipt["size"] = blank.size.rawValue
-            receipt["lengthMM"] = blank.length
+            receipt["size"] = blank.size.rawValue; receipt["lengthMM"] = blank.length
             if let alignment = blank.seatAlignment, case .edge(let stock, let key)? = editedFeature.inputs.first {
-                receipt["seat"] = ["body": stock.bodyId.description, "featureID": stock.featureId.description, "reference": key]
-                receipt["gapMM"] = alignment.gap
-                receipt["twistDegrees"] = alignment.twist * 180 / .pi
-                receipt["flip"] = alignment.normalRelation == .same
+                receipt.merge(["seat": ["body": stock.bodyId.description, "featureID": stock.featureId.description, "reference": key],
+                               "gapMM": alignment.gap, "twistDegrees": Self.deg(alignment.twist), "flip": alignment.normalRelation == .same]) { _, v in v }
             }
         }
         if command == .spurGear, let editedFeature, case .spurGear(let gear) = editedFeature.parameters {
-            receipt["style"] = gear.isInternal ? "internal" : "external"
+            let maxHelix = gear.wormStarts != nil ? 0 : Self.deg(SpurGearParameters.maximumHelixAngle(
+                pitchDiameter: gear.pitchDiameter, faceWidth: gear.faceWidth, herringbone: gear.herringbone, apexDistance: gear.apexDistance))
+            receipt.merge([
+                "style": gear.isInternal ? "internal" : "external", "teeth": gear.teeth, "moduleMM": gear.module, "faceWidthMM": gear.faceWidth,
+                "helixAngleDegrees": Self.deg(gear.helixAngle), "herringbone": gear.herringbone,
+                "centerTwistDegrees": Self.deg(gear.centerTwist), "faceTwistDegrees": Self.deg(gear.faceTwist),
+                "maximumHelixAngleDegrees": maxHelix, "pitchDiameterMM": gear.pitchDiameter, "basePitchMM": gear.basePitch,
+                "pitchToothThicknessMM": gear.pitchToothThickness, "toothThinningMM": gear.toothThinning, "phaseDegrees": Self.deg(gear.phase),
+                "tipDiameterMM": gear.tipDiameter, "rootDiameterMM": gear.rootDiameter, "outsideDiameterMM": gear.outsideDiameter,
+                "pressureAngleDegrees": Self.deg(gear.pressureAngleRadians)
+            ]) { _, v in v }
             if let mate = gear.bevelMateTeeth, let angle = gear.pitchConeAngle {
-                receipt["style"] = "bevel"
-                receipt["bevelMateTeeth"] = mate
-                receipt["pitchConeDegrees"] = angle * 180 / .pi
+                receipt.merge(["style": "bevel", "bevelMateTeeth": mate, "pitchConeDegrees": Self.deg(angle),
+                               "endScale": gear.endScale, "smallPitchDiameterMM": gear.pitchDiameter * gear.endScale]) { _, v in v }
                 receipt["apexDistanceMM"] = gear.apexDistance
-                receipt["endScale"] = gear.endScale
-                receipt["smallPitchDiameterMM"] = gear.pitchDiameter * gear.endScale
             }
             if let starts = gear.wormStarts {
-                receipt["style"] = "worm"
-                receipt["wormStarts"] = starts
-                receipt["leadMM"] = Double(starts) * .pi * gear.module
+                receipt.merge(["style": "worm", "wormStarts": starts, "leadMM": Double(starts) * .pi * gear.module]) { _, v in v }
             }
-            receipt["teeth"] = gear.teeth
-            receipt["moduleMM"] = gear.module
-            receipt["faceWidthMM"] = gear.faceWidth
             if let rim = gear.rimThickness {
                 receipt["rimThicknessMM"] = rim
             } else {
-                receipt["boreDiameterMM"] = gear.boreDiameter
+                receipt.merge(["boreDiameterMM": gear.boreDiameter, "maximumBoreDiameterMM": gear.maximumBoreDiameter,
+                               "profileShift": gear.profileShift, "profileShiftMM": gear.profileShiftDistance]) { _, v in v }
                 if let s = gear.spokes {
-                    receipt["spokeCount"] = s.count
-                    receipt["spokeWidthMM"] = s.width
-                    receipt["windowInnerDiameterMM"] = s.innerDiameter
-                    receipt["windowOuterDiameterMM"] = s.outerDiameter
-                    receipt["windowCornerRadiusMM"] = s.cornerRadius
-                    receipt["spokeAngleDegrees"] = s.angle * 180 / .pi
+                    receipt.merge(["spokeCount": s.count, "spokeWidthMM": s.width, "windowInnerDiameterMM": s.innerDiameter,
+                                   "windowOuterDiameterMM": s.outerDiameter, "windowCornerRadiusMM": s.cornerRadius,
+                                   "spokeAngleDegrees": Self.deg(s.angle)]) { _, v in v }
                 }
                 if let hub = gear.hub {
-                    receipt["hubDiameterMM"] = hub.diameter
-                    receipt["hubStartMM"] = hub.start
-                    receipt["hubEndMM"] = hub.end
-                    receipt["overallWidthMM"] = gear.overallWidth
+                    receipt.merge(["hubDiameterMM": hub.diameter, "hubStartMM": hub.start, "hubEndMM": hub.end, "overallWidthMM": gear.overallWidth]) { _, v in v }
                 }
                 if let key = gear.keyway {
-                    receipt["keywayWidthMM"] = key.width
-                    receipt["keywayDepthMM"] = key.depth
-                    receipt["keywayAngleDegrees"] = key.angle * 180 / .pi
+                    receipt.merge(["keywayWidthMM": key.width, "keywayDepthMM": key.depth, "keywayAngleDegrees": Self.deg(key.angle)]) { _, v in v }
                 }
-                receipt["maximumBoreDiameterMM"] = gear.maximumBoreDiameter
-                receipt["profileShift"] = gear.profileShift
-                receipt["profileShiftMM"] = gear.profileShiftDistance
             }
-            receipt["helixAngleDegrees"] = gear.helixAngle * 180 / .pi
-            receipt["herringbone"] = gear.herringbone
-            receipt["centerTwistDegrees"] = gear.centerTwist * 180 / .pi
-            receipt["faceTwistDegrees"] = gear.faceTwist * 180 / .pi
-            receipt["maximumHelixAngleDegrees"] = gear.wormStarts != nil ? 0 : SpurGearParameters.maximumHelixAngle(
-                pitchDiameter: gear.pitchDiameter, faceWidth: gear.faceWidth,
-                herringbone: gear.herringbone, apexDistance: gear.apexDistance) * 180 / .pi
-            receipt["pitchDiameterMM"] = gear.pitchDiameter
-            receipt["basePitchMM"] = gear.basePitch
-            receipt["pitchToothThicknessMM"] = gear.pitchToothThickness
-            receipt["toothThinningMM"] = gear.toothThinning
-            receipt["phaseDegrees"] = gear.phase * 180 / .pi
-            receipt["tipDiameterMM"] = gear.tipDiameter
-            receipt["rootDiameterMM"] = gear.rootDiameter
-            receipt["outsideDiameterMM"] = gear.outsideDiameter
-            receipt["pressureAngleDegrees"] = gear.pressureAngleRadians * 180 / .pi
         }
         if command == .gearRack, let editedFeature, case .gearRack(let rack) = editedFeature.parameters {
-            receipt["teeth"] = rack.teeth
-            receipt["moduleMM"] = rack.module
-            receipt["faceWidthMM"] = rack.faceWidth
-            receipt["baseThicknessMM"] = rack.baseThickness
-            receipt["toothThinningMM"] = rack.toothThinning
-            receipt["travelMM"] = rack.travel
-            receipt["helixAngleDegrees"] = rack.helixAngle * 180 / .pi
-            receipt["herringbone"] = rack.herringbone
-            receipt["spanShiftMM"] = rack.spanShift
-            receipt["circularPitchMM"] = rack.circularPitch
-            receipt["basePitchMM"] = rack.basePitch
-            receipt["pitchToothThicknessMM"] = rack.pitchToothThickness
-            receipt["leftExtensionMM"] = rack.leftExtension
-            receipt["rightExtensionMM"] = rack.rightExtension
-            receipt["toothedLengthMM"] = rack.toothedLength
-            receipt["lengthMM"] = rack.length
-            receipt["leftEndMM"] = rack.leftEnd
-            receipt["rightEndMM"] = rack.rightEnd
-            receipt["overallHeightMM"] = rack.overallHeight
-            receipt["pressureAngleDegrees"] = rack.pressureAngleRadians * 180 / .pi
+            receipt.merge([
+                "teeth": rack.teeth, "moduleMM": rack.module, "faceWidthMM": rack.faceWidth, "baseThicknessMM": rack.baseThickness,
+                "toothThinningMM": rack.toothThinning, "travelMM": rack.travel, "helixAngleDegrees": Self.deg(rack.helixAngle),
+                "herringbone": rack.herringbone, "spanShiftMM": rack.spanShift, "circularPitchMM": rack.circularPitch,
+                "basePitchMM": rack.basePitch, "pitchToothThicknessMM": rack.pitchToothThickness, "leftExtensionMM": rack.leftExtension,
+                "rightExtensionMM": rack.rightExtension, "toothedLengthMM": rack.toothedLength, "lengthMM": rack.length,
+                "leftEndMM": rack.leftEnd, "rightEndMM": rack.rightEnd, "overallHeightMM": rack.overallHeight,
+                "pressureAngleDegrees": Self.deg(rack.pressureAngleRadians)
+            ]) { _, v in v }
         }
         if command == .helicalCoil, let editedFeature, case .helicalCoil(let coil) = editedFeature.parameters {
-            receipt["meanDiameterMM"] = coil.meanDiameter
-            receipt["endMeanDiameterMM"] = coil.endMeanDiameter
-            receipt["wireDiameterMM"] = coil.wireDiameter
-            if let thickness = coil.stripThickness {
-                receipt["section"] = "rectangularStrip"
-                receipt["stripWidthMM"] = coil.wireDiameter
-                receipt["stripThicknessMM"] = thickness
-            } else {
-                receipt["section"] = coil.wallThickness == nil ? "solidWire" : "hollowTube"
-            }
-            receipt["wallThicknessMM"] = coil.wallThickness
-            receipt["tubeInnerDiameterMM"] = coil.tubeInnerDiameter
-            receipt["pitchMM"] = coil.pitch
-            receipt["endPitchMM"] = coil.endPitch
-            receipt["averagePitchMM"] = coil.averagePitch
-            receipt["turns"] = coil.turns
-            receipt["hand"] = coil.hand.rawValue
-            receipt["phaseDegrees"] = coil.phase * 180 / .pi
-            receipt["riseMM"] = coil.rise
-            receipt["wireLengthMM"] = coil.wireLength
-            receipt["innerDiameterMM"] = coil.innerDiameter
-            receipt["outerDiameterMM"] = coil.outerDiameter
-            receipt["overallHeightMM"] = coil.overallHeight
+            receipt.merge([
+                "meanDiameterMM": coil.meanDiameter, "wireDiameterMM": coil.wireDiameter, "pitchMM": coil.pitch,
+                "averagePitchMM": coil.averagePitch, "turns": coil.turns, "hand": coil.hand.rawValue,
+                "phaseDegrees": Self.deg(coil.phase), "riseMM": coil.rise, "wireLengthMM": coil.wireLength,
+                "innerDiameterMM": coil.innerDiameter, "outerDiameterMM": coil.outerDiameter, "overallHeightMM": coil.overallHeight,
+                "section": coil.stripThickness != nil ? "rectangularStrip" : (coil.wallThickness == nil ? "solidWire" : "hollowTube")
+            ]) { _, v in v }
+            receipt["endMeanDiameterMM"] = coil.endMeanDiameter; receipt["wallThicknessMM"] = coil.wallThickness
+            receipt["tubeInnerDiameterMM"] = coil.tubeInnerDiameter; receipt["endPitchMM"] = coil.endPitch
+            if let thickness = coil.stripThickness { receipt["stripWidthMM"] = coil.wireDiameter; receipt["stripThicknessMM"] = thickness }
         }
         if command == .sweep, let editedFeature, case .sweep(let route) = editedFeature.parameters {
-            receipt["segments"] = route.pathEntityIds.map(\.description)
-            receipt["closesAtStation"] = route.closesAtStation
-            receipt["wallPlacement"] = route.wallPlacement.rawValue
-            receipt["wallThickness"] = route.wallThickness
-            receipt["inwardThickness"] = route.inwardThickness
-            receipt["outwardThickness"] = route.outwardThickness
+            receipt.merge(["segments": route.pathEntityIds.map(\.description), "closesAtStation": route.closesAtStation,
+                           "wallPlacement": route.wallPlacement.rawValue]) { _, v in v }
+            receipt["wallThickness"] = route.wallThickness; receipt["inwardThickness"] = route.inwardThickness; receipt["outwardThickness"] = route.outwardThickness
         }
         if command == .fittedPart, let editedFeature, case .fittedPart(let fit) = editedFeature.parameters {
-            receipt["fit"] = ["kind": fit.kind.rawValue, "clearanceMM": fit.clearance, "thicknessMM": fit.thickness,
-                              "followsSource": fit.followsSource] as Object
+            receipt["fit"] = ["kind": fit.kind.rawValue, "clearanceMM": fit.clearance, "thicknessMM": fit.thickness, "followsSource": fit.followsSource] as Object
         }
         if let id = editedFeature?.id {
             if command == .alignBody, let pose = part.resolvedFaceMoves[id] {
                 let q = pose.rotation.vector
-                receipt["translationMM"] = vector(pose.translation)
-                receipt["rotationXYZW"] = [q.x, q.y, q.z, q.w]
+                receipt["translationMM"] = vector(pose.translation); receipt["rotationXYZW"] = [q.x, q.y, q.z, q.w]
             }
             if let scale = part.resolvedBodyScalePivots[id], case .bodyScale(let values) = editedFeature?.parameters {
-                receipt["pivotMM"] = vector(scale)
-                receipt["factor"] = values.factor
+                receipt["pivotMM"] = vector(scale); receipt["factor"] = values.factor
             } else if let move = part.resolvedAxisMoves[id] {
                 receipt["pivotMM"] = vector(move.pivot)
             }
@@ -2431,13 +2152,11 @@ struct MacCadMCP {
         if [.extrude, .revolve, .hole, .captureTargets, .repeatFeature, .linkedInstance, .fittedPart, .thread,
             .moveBody, .scaleBody, .draftFaces, .sweep, .alignBody, .loft, .editLoft, .shell, .editShell].contains(command), let editedFeature {
             receipt["targetVersions"] = editedFeature.inputs.compactMap { input -> Object? in
-                guard case .target(let version) = input else { return nil }
-                return ["bodyID": version.bodyId.description, "featureID": version.featureId.description]
+                guard case .target(let v) = input else { return nil }
+                return ["bodyID": v.bodyId.description, "featureID": v.featureId.description]
             }
         }
-        if !declaredOutputs.isEmpty {
-            receipt["outputIDs"] = Dictionary(uniqueKeysWithValues: declaredOutputs.map { ($0.provenanceKey, $0.bodyId.description) })
-        }
+        if !declaredOutputs.isEmpty { receipt["outputIDs"] = Dictionary(uniqueKeysWithValues: declaredOutputs.map { ($0.provenanceKey, $0.bodyId.description) }) }
         if let id = edit.featureID { receipt["featureID"] = id.description }
         if let id = edit.bodyID ?? (outputs.count == 1 ? outputs.first?.id : nil) { receipt["bodyID"] = id.description }
         if let id = edit.featureID ?? edit.bodyID { receipt["id"] = id.description }
@@ -2487,47 +2206,33 @@ struct MacCadMCP {
     }
 
     func export(_ args: Arguments, from window: DocumentWindow) async throws -> Object {
-        let doc = window.sceneDocument
-        let revision = doc.part.package.manifest.revision
-        if args.values["revision"] != nil { try requireRevision(args, in: doc) }
+        let doc = window.sceneDocument, revision = doc.part.package.manifest.revision
+        if args.has("revision") { try requireRevision(args, in: doc) }
         guard !doc.editing, !doc.saving else { throw MCPFailure("Finish the current operation before exporting.") }
         let format: String = try args.required("format")
         let suffixes: [String]
         switch format {
         case "step": suffixes = ["step", "stp"]
-        case "stepZip":
-            try requireRevision(args, in: doc)
-            suffixes = ["zip"]
+        case "stepZip": try requireRevision(args, in: doc); suffixes = ["zip"]
         case "stl", "glb", "usdz": suffixes = [format]
         default: throw MCPFailure("Choose step, stepZip, stl, glb or usdz.")
         }
         let quality: STLQuality?
-        if format == "stl" {
-            quality = try args.choice("stlQuality", as: STLQuality.self) ?? .standard
-        } else {
-            guard args.values["stlQuality"] == nil else { throw MCPFailure("Only STL exports accept stlQuality.") }
-            quality = nil
-        }
-        let url = try args.path(extensions: suffixes)
-        let overwrite = try args.optional("overwrite") ?? false
-        let scope = doc.exportScope()
-        let selected = try exchangeSelection(args, scope: scope)
-        let bodies = selected.map(\.item)
+        if format == "stl" { quality = try args.choice("stlQuality", as: STLQuality.self) ?? .standard }
+        else { guard !args.has("stlQuality") else { throw MCPFailure("Only STL exports accept stlQuality.") }; quality = nil }
+        let url = try args.path(extensions: suffixes), overwrite = try args.overwrite()
+        let scope = doc.exportScope(), selected = try exchangeSelection(args, scope: scope), bodies = selected.map(\.item)
         try checkExportProblems(scope.problems, args)
         if format == "step", bodies.count > GeometryService.maximumVerifiedSTEPExchangeBodies {
             throw MCPFailure("A single STEP supports 256 bodies. Use stepZip with the current revision and a .zip path.")
         }
-        let plan = format == "stepZip" ? STEPSet(selected) : nil
-        let documentID = doc.part.package.manifest.documentId
-        let review = try ["glb", "usdz"].contains(format) ? ReviewExport(doc, bodies: selected) : nil
-        let geometry = doc.geometry
+        let plan = format == "stepZip" ? STEPSet(selected) : nil, documentID = doc.part.package.manifest.documentId
+        let review = try ["glb", "usdz"].contains(format) ? ReviewExport(doc, bodies: selected) : nil, geometry = doc.geometry
         try await withModelExportTicket(in: window) { ticket in
             try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
                 if let plan {
-                    let prepared = try await plan.prepare(using: geometry, documentID: documentID, revision: revision,
-                                                         problems: scope.problems)
-                    try ticket.validate()
-                    try prepared.write(to: staged)
+                    let prepared = try await plan.prepare(using: geometry, documentID: documentID, revision: revision, problems: scope.problems)
+                    try ticket.validate(); try prepared.write(to: staged)
                 } else if let review { try review.write(to: staged, format: format) }
                 else if let quality { try await geometry.writeSTL(bodies, to: staged, quality: quality) }
                 else { try await geometry.writeVerifiedSTEPExchange(bodies, to: staged) }
@@ -2537,9 +2242,8 @@ struct MacCadMCP {
         if let plan { receipt.merge(stepFilePlan(plan)) { _, value in value } }
         if !scope.problems.isEmpty { receipt["problems"] = scope.problems }
         if let quality {
-            receipt["stlQuality"] = quality.rawValue
-            receipt["linearDeflectionMM"] = quality.linearDeflectionMM
-            receipt["angularDeflectionRadians"] = quality.angularDeflectionRadians
+            receipt.merge(["stlQuality": quality.rawValue, "linearDeflectionMM": quality.linearDeflectionMM,
+                           "angularDeflectionRadians": quality.angularDeflectionRadians]) { _, v in v }
         }
         return receipt
     }
@@ -2549,10 +2253,8 @@ struct MacCadMCP {
         guard !doc.isExporting, doc.displayPart.evaluationID == doc.part.evaluationID else {
             throw MCPFailure("Finish the current export or preview before preparing a print.")
         }
-        let revision = doc.part.package.manifest.revision, evaluationID = doc.part.evaluationID
-        let scope = doc.exportScope()
-        let ids: [CADID]? = try args.optional("bodies")
-        let selected = ids.map { scope.selectedBodies(Set($0)) } ?? scope.visibleBodies
+        let revision = doc.part.package.manifest.revision, evaluationID = doc.part.evaluationID, scope = doc.exportScope()
+        let ids: [CADID]? = try args.optional("bodies"), selected = ids.map { scope.selectedBodies(Set($0)) } ?? scope.visibleBodies
         guard !selected.isEmpty, ids == nil || ids?.count == selected.count else {
             throw MCPFailure("Choose distinct active bodies, or omit bodies to print the visible solids.")
         }
@@ -2561,21 +2263,17 @@ struct MacCadMCP {
         if !scope.problems.isEmpty { result["problems"] = scope.problems }
         let action: String = try args.required("action")
         if action == "inspect" {
-            guard Set(args.values.keys).isSubset(of: ["document", "revision", "bodies", "action"]) else {
-                throw MCPFailure("Use only document, revision and optional bodies with action inspect.")
-            }
+            try args.requireKeys(["document", "revision", "bodies", "action"], "Use only document, revision and optional bodies with action inspect.")
             let report = try await PrintingSTLExport.inspectShells(selected.map(\.printingBody), geometry: doc.geometry)
             try requireRevision(args, in: doc)
             guard doc.part.evaluationID == evaluationID else { throw MCPFailure("The model changed. Inspect again.") }
-            let review = PrintReview(evaluationID: evaluationID, revision: revision, bodyIDs: bodyIDs,
-                                     needsAcknowledgment: report.needsAcknowledgment)
+            let review = PrintReview(evaluationID: evaluationID, revision: revision, bodyIDs: bodyIDs, needsAcknowledgment: report.needsAcknowledgment)
             printReviews.setObject(review, forKey: doc)
-            result["reviewID"] = review.id.uuidString.lowercased()
-            result["needsAcknowledgment"] = report.needsAcknowledgment
-            result["findingCount"] = report.findingCount
-            result["omittedChecks"] = report.omittedChecks
-            result["sample"] = report.sample.map { ["first": $0.first, "second": $0.second, "finding": $0.finding.rawValue] }
-            return result
+            return result.merging([
+                "reviewID": review.id.uuidString.lowercased(), "needsAcknowledgment": report.needsAcknowledgment,
+                "findingCount": report.findingCount, "omittedChecks": report.omittedChecks,
+                "sample": report.sample.map { ["first": $0.first, "second": $0.second, "finding": $0.finding.rawValue] }
+            ]) { _, v in v }
         }
         guard action == "write" else { throw MCPFailure("Choose inspect or write.") }
         try checkExportProblems(scope.problems, args)
@@ -2592,38 +2290,27 @@ struct MacCadMCP {
             guard !review.needsAcknowledgment || acknowledged else {
                 throw MCPFailure("Review the shell warnings and set acknowledgeWarnings to true to continue.")
             }
-        } else if args.values["reviewID"] != nil || args.values["acknowledgeWarnings"] != nil {
+        } else if args.hasAny(["reviewID", "acknowledgeWarnings"]) {
             throw MCPFailure("Shell reviews apply only to multiple bodies in separateShells mode.")
         }
         let receipt = try await doc.writePrintingSTL(selected, evaluationID: evaluationID, revision: revision,
-                                                      mode: mode, quality: quality, to: url,
-                                                      replacingExisting: args.optional("overwrite") ?? false)
-        result["path"] = url.path
-        result["mode"] = mode.rawValue
-        result["stlQuality"] = quality.rawValue
-        result["fileCount"] = receipt.fileCount
-        result["triangleCount"] = receipt.triangleCount
-        result["volumeMM3"] = receipt.volumeMM3
-        return result
+                                                     mode: mode, quality: quality, to: url, replacingExisting: args.overwrite())
+        return result.merging(["path": url.path, "mode": mode.rawValue, "stlQuality": quality.rawValue,
+                               "fileCount": receipt.fileCount, "triangleCount": receipt.triangleCount, "volumeMM3": receipt.volumeMM3]) { _, v in v }
     }
 
     private func exportSketchDXF(_ args: Arguments, from document: SceneDocument) async throws -> Object {
-        let url = try args.path(extensions: ["dxf"])
-        let revision: UInt64 = try args.required("revision")
-        let unitName: String = try args.required("units")
-        guard let unit = SketchDXF.Unit(rawValue: unitName) else { throw MCPFailure("Choose a supported DXF output unit.") }
+        let url = try args.path(extensions: ["dxf"]), revision: UInt64 = try args.required("revision")
+        guard let unit = SketchDXF.Unit(rawValue: try args.required("units")) else { throw MCPFailure("Choose a supported DXF output unit.") }
         let curves = try await document.exportSketchDXF(to: url, unit: unit, sketchID: args.required("sketch"), revision: revision,
-                                                         curveIDs: args.optional("profileCurves"), region: args.optional("profileRegion"),
-                                                         overwrite: args.optional("overwrite") ?? false)
+                                                        curveIDs: args.optional("profileCurves"), region: args.optional("profileRegion"), overwrite: args.overwrite())
         return ["path": url.path, "curves": curves, "revision": revision]
     }
 
     private func insertReusablePart(_ args: Arguments, into doc: SceneDocument) async throws -> Object {
         try requireRevision(args, in: doc)
-        let revision: UInt64 = try args.required("revision")
-        let body: CADID? = try args.optional("body")
-        let bodies: [CADID]? = try args.optional("bodies")
-        let component: CADID? = try args.optional("sourceComponent")
+        let revision: UInt64 = try args.required("revision"), body: CADID? = try args.optional("body")
+        let bodies: [CADID]? = try args.optional("bodies"), component: CADID? = try args.optional("sourceComponent")
         let selection: NativePartInsertion.Selection
         if let component {
             guard body == nil, bodies == nil else { throw MCPFailure("Specify only one of sourceComponent, body, or bodies.") }
@@ -2634,21 +2321,16 @@ struct MacCadMCP {
                 throw MCPFailure("Use a nonempty list of distinct source bodies, or specify one source body separately.")
             }
             selection = .bodies(ids)
-        } else {
-            selection = body.map(NativePartInsertion.Selection.body) ?? .all
-        }
+        } else { selection = body.map(NativePartInsertion.Selection.body) ?? .all }
         let preview: Bool = try args.optional("preview") ?? false
         let package = try await NativePackage.open(args.path(extensions: ["maccad"]))
         try Task.checkCancellation()
         let before = doc.part
-        let result = try await doc.evaluateMCPModel(at: revision, preview: preview) { history in
-            let source = try await history.prepareOpen(package)
-            return try await history.prepareNativeInsertion(source, selection: selection)
+        let result = try await doc.evaluateMCPModel(at: revision, preview: preview) {
+            try await $0.prepareNativeInsertion(try await $0.prepareOpen(package), selection: selection)
         }
-        var response = insertionSummary(before: before, result: result, includeComponents: component != nil)
-        response["revision"] = result.package.manifest.revision
-        response["preview"] = preview
-        return response
+        return insertionSummary(before: before, result: result, includeComponents: component != nil)
+            .merging(["revision": result.package.manifest.revision, "preview": preview]) { _, v in v }
     }
 
     func insertionSummary(before: PartEvaluation, result: PartEvaluation, includeComponents: Bool) -> Object {
@@ -2671,10 +2353,9 @@ struct MacCadMCP {
 
     private func measure(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         let kind: String = try args.required("kind")
-        if args.values["revision"] != nil { try requireRevision(args, in: doc) }
+        if args.has("revision") { try requireRevision(args, in: doc) }
         if kind == "mass" { return try await measureMass(args, in: doc) }
-        guard args.values["bodyIDs"] == nil, args.values["visible"] == nil,
-              args.values["densityKgM3"] == nil, args.values["useBodyDensities"] == nil else {
+        guard !args.hasAny(["bodyIDs", "visible", "densityKgM3", "useBodyDensities"]) else {
             throw MCPFailure("Only mass measurements accept bodyIDs, visible, densityKgM3 or useBodyDensities.")
         }
         let body = try activeBody(args, in: doc), solid = body.scene.solid, geometry = doc.geometry
@@ -2683,35 +2364,28 @@ struct MacCadMCP {
             let second = try activeBody(args, "otherBody", in: doc)
             guard second.id != body.id else { throw MCPFailure("Choose two different bodies.") }
             let c = try await geometry.clearance(between: solid, and: second.scene.solid, includeOverlapMesh: false)
-            return ["distanceMM": c.distance, "overlapMM3": c.overlapVolume,
-                    "firstPointMM": vector(c.firstPoint), "secondPointMM": vector(c.secondPoint)]
+            return ["distanceMM": c.distance, "overlapMM3": c.overlapVolume, "firstPointMM": vector(c.firstPoint), "secondPointMM": vector(c.secondPoint)]
         case "length", "area", "vertex":
             let reference: String = try args.required("reference")
             let type = kind == "length" ? "edge" : kind == "area" ? "face" : "vertex"
-            guard try refs(type, of: body.scene.mesh).values.contains(reference) else {
-                throw MCPFailure("Read the current topology for the requested subshape.")
-            }
+            guard try refs(type, of: body.scene.mesh).values.contains(reference) else { throw MCPFailure("Read the current topology for the requested subshape.") }
             let mode: GeometryService.Measurement = kind == "length" ? .length : kind == "area" ? .area : .vertex
             let (value, point) = try await geometry.measure(solid, key: reference, kind: mode)
-            if kind == "vertex" { return ["positionMM": vector(point)] }
-            return [kind == "area" ? "areaMM2" : "lengthMM": value, "pointMM": vector(point)]
+            return kind == "vertex" ? ["positionMM": vector(point)] : [kind == "area" ? "areaMM2" : "lengthMM": value, "pointMM": vector(point)]
         default: throw MCPFailure("Unknown measurement.")
         }
     }
 
     private func measureSketchPoints(_ args: Arguments, in doc: SceneDocument) throws -> Object {
-        guard !doc.editing, !doc.isWorking else {
-            throw MCPFailure("Finish the current edit before measuring sketch points.")
-        }
+        guard !doc.editing, !doc.isWorking else { throw MCPFailure("Finish the current edit before measuring sketch points.") }
         func reference(_ name: String) throws -> ViewportSketchPath.Reference {
-            let point = Arguments(values: try args.object(name))
+            let point = try args.sub(name)
             return try .init(profile: point.required("sketch"), entity: point.required("point"), isAxis: false)
         }
         guard let reading = try doc.sketchPointDistance(reference("first"), reference("second")), let span = reading.span else {
             throw MCPFailure("Choose two different points on visible, solved sketches.")
         }
-        return ["distanceMM": reading.magnitude, "firstPointMM": vector(span.first), "secondPointMM": vector(span.second),
-                "deltaMM": vector(span.delta)]
+        return ["distanceMM": reading.magnitude, "firstPointMM": vector(span.first), "secondPointMM": vector(span.second), "deltaMM": vector(span.delta)]
     }
 
     private func select(_ args: Arguments, in doc: SceneDocument) throws {
@@ -2719,7 +2393,7 @@ struct MacCadMCP {
         if let id: CADID = try args.optional("feature") {
             guard doc.part.states[id] != nil else { throw MCPFailure("Unknown feature.") }
             doc.selectFeature(id)
-        } else if args.values["body"] != nil {
+        } else if args.has("body") {
             let body = try activeBody(args, in: doc)
             guard let reference: String = try args.optional("reference") else { doc.selectBody(body.id); return }
             let kind: String = try args.required("kind")
@@ -2727,22 +2401,16 @@ struct MacCadMCP {
                   try refs(kind, of: body.scene.mesh).values.contains(reference) else {
                 throw MCPFailure("Read the current topology for the requested subshape.")
             }
-            doc.select(.init(kind: pick, version: body.version, key: reference), additive: try args.optional("additive") ?? false,
-                       generation: doc.viewportGeneration)
-        } else {
-            doc.select(nil, additive: false, generation: doc.viewportGeneration)
-        }
+            doc.select(.init(kind: pick, version: body.version, key: reference), additive: try args.optional("additive") ?? false, generation: doc.viewportGeneration)
+        } else { doc.select(nil, additive: false, generation: doc.viewportGeneration) }
     }
 
-    private func orbitSummary(_ camera: Camera) -> Object {
-        let angles = camera.orbitDegrees
-        return ["azimuth": angles.x, "elevation": angles.y]
-    }
+    private func orbitSummary(_ camera: Camera) -> Object { let a = camera.orbitDegrees; return ["azimuth": a.x, "elevation": a.y] }
 
     func orbitAngles(_ args: Arguments) throws -> SIMD2<Float>? {
-        guard args.values["cameraAngles"] != nil else { return nil }
-        guard args.values["orientation"] == nil else { throw MCPFailure("Choose orientation or cameraAngles.") }
-        let pair = try Arguments(values: args.object("cameraAngles"))
+        guard args.has("cameraAngles") else { return nil }
+        guard !args.has("orientation") else { throw MCPFailure("Choose orientation or cameraAngles.") }
+        let pair = try args.sub("cameraAngles")
         guard let angles = try Camera.orbitAngles(azimuth: pair.required("azimuth"), elevation: pair.required("elevation")) else {
             throw MCPFailure("Use azimuth from −180° to 180° and elevation from −90° to 90°.")
         }
@@ -2750,14 +2418,11 @@ struct MacCadMCP {
     }
 
     private func navigateBodies(_ args: Arguments, in doc: SceneDocument) throws -> Object {
-        let action: String = try args.required("action")
-        let query: String = try args.optional("query") ?? ""
-        let activeOnly: Bool = try args.optional("activeComponentOnly") ?? false
-        let byAssembly: Bool = try args.optional("byAssembly") ?? false
-        let filter = NavigatorFilter(query)
+        let action: String = try args.required("action"), filter = NavigatorFilter(try args.optional("query") ?? "")
+        let activeOnly: Bool = try args.optional("activeComponentOnly") ?? false, byAssembly: Bool = try args.optional("byAssembly") ?? false
         guard !doc.isShowingExplodedView else { throw MCPFailure("Leave Exploded View before navigating bodies.") }
         guard !doc.editing, !doc.commandSearch else { throw MCPFailure("Finish the active operation before navigating bodies.") }
-        if action == "isolate" || args.values["revision"] != nil { try requireRevision(args, in: doc) }
+        if action == "isolate" || args.has("revision") { try requireRevision(args, in: doc) }
         let result = NavigatorBodyResults(doc, filter: filter, activeComponentOnly: activeOnly, byAssembly: byAssembly)
         let eligible = doc.isolationCandidates(in: result.matches).ids
         switch action {
@@ -2771,127 +2436,97 @@ struct MacCadMCP {
             doc.exitBodyIsolation()
         default: throw MCPFailure("Choose search, isolate or restore.")
         }
-        return ["revision": doc.part.package.manifest.revision,
-                "bodyIDs": result.bodies.map { $0.id.description },
+        return ["revision": doc.part.package.manifest.revision, "bodyIDs": result.bodies.map { $0.id.description },
                 "isolatableBodyIDs": result.bodies.compactMap { eligible.contains($0.id) ? $0.id.description : nil },
                 "isolated": doc.showsBodyIsolation, "visibleBodyIDs": doc.visibleGeometry.map { $0.id.description }]
     }
 
     private func setView(_ args: Arguments, in doc: SceneDocument) async throws {
-        let orientation: String? = try args.optional("orientation"), projection: String? = try args.optional("projection")
-        let fit: String? = try args.optional("fit")
+        let orientation: String? = try args.optional("orientation"), projection: String? = try args.optional("projection"), fit: String? = try args.optional("fit")
         let split: Double? = try args.nullable("blueprintSplit")
         if let split, !(0.05...0.95).contains(split) { throw MCPFailure("The Blueprint divider must be between 0.05 and 0.95.") }
-        let detail: Bool? = try args.optional("adaptiveDetail")
-        let lookAtSection = try args.optional("lookAtSection") ?? false
-        let angles = try orbitAngles(args)
-        guard !lookAtSection || (orientation == nil && angles == nil) else {
-            throw MCPFailure("Choose lookAtSection, orientation or cameraAngles.")
-        }
-        var section = args.values["section"] == nil ? doc.viewportSection : nil
-        if args.values["section"] != nil, !(args.values["section"] is NSNull) {
-            let part = doc.part
-            section = try await resolvedSection(args, in: part, geometry: doc.geometry)
+        let detail: Bool? = try args.optional("adaptiveDetail"), lookAtSection = try args.optional("lookAtSection") ?? false, angles = try orbitAngles(args)
+        guard !lookAtSection || (orientation == nil && angles == nil) else { throw MCPFailure("Choose lookAtSection, orientation or cameraAngles.") }
+        var section = !args.has("section") ? doc.viewportSection : nil
+        if args.has("section"), !(args.values["section"] is NSNull) {
+            let part = doc.part; section = try await resolvedSection(args, in: part, geometry: doc.geometry)
             guard doc.part.evaluationID == part.evaluationID else { throw MCPFailure("The model changed. Refresh the section.") }
         }
         guard !lookAtSection || section != nil else { throw MCPFailure("Choose a section before looking at its cut.") }
-        let mark: Bool? = try args.optional("markSectionCentroid")
-        let axes: Bool? = try args.optional("markSectionAxes")
-        let body: CADID? = try args.nullable("sectionBody")
+        let mark: Bool? = try args.optional("markSectionCentroid"), axes: Bool? = try args.optional("markSectionAxes"), body: CADID? = try args.nullable("sectionBody")
         guard section != nil || (mark != true && axes != true && body == nil) else { throw MCPFailure("Choose a section to inspect its centroid or axes.") }
         if let body, let section {
             let evaluation = doc.part.evaluationID
-            guard let target = doc.visibleGeometry.first(where: { $0.id == body }),
-                  section.intersects(target.scene.properties),
-                  try await doc.geometry.section(of: target.scene.solid, origin: section.sampleOrigin(in: target.scene.properties),
-                                                 normal: section.normal) != nil else {
+            guard let target = doc.visibleGeometry.first(where: { $0.id == body }), section.intersects(target.scene.properties),
+                  try await doc.geometry.section(of: target.scene.solid, origin: section.sampleOrigin(in: target.scene.properties), normal: section.normal) != nil else {
                 throw MCPFailure("Choose a visible body cut by this plane.")
             }
             guard doc.part.evaluationID == evaluation, doc.visibleGeometry.contains(where: { $0.version == target.version }) else {
                 throw MCPFailure("The visible model changed. Refresh the section.")
             }
         }
-        if (split != nil || section != nil) && !doc.canInspectViewport {
-            throw MCPFailure("Return to the solid workspace before using Blueprint or Section.")
-        }
+        if (split != nil || section != nil) && !doc.canInspectViewport { throw MCPFailure("Return to the solid workspace before using Blueprint or Section.") }
         if let detail { doc.adaptiveDetail = detail }
         if let orientation = orientation.flatMap(Camera.Orientation.init(rawValue:)) { doc.orient(orientation, animated: false) }
         if let angles { doc.orient(to: angles, animated: false) }
         if let projection = projection.flatMap(Camera.Projection.init(rawValue:)) { doc.setProjection(projection, animated: false) }
-        if args.values["blueprintSplit"] != nil { doc.blueprintSplit = split }
-        if args.values["section"] != nil { doc.viewportSection = section }
-        if args.values["sectionBody"] != nil { doc.sectionFocus = body }
+        if args.has("blueprintSplit") { doc.blueprintSplit = split }
+        if args.has("section") { doc.viewportSection = section }
+        if args.has("sectionBody") { doc.sectionFocus = body }
         if let mark, doc.marksSectionCentroid != mark { doc.marksSectionCentroid = mark }
         if let axes, doc.marksSectionAxes != axes { doc.marksSectionAxes = axes }
         if lookAtSection, let section { doc.lookAtSection(section, animated: false) }
-        if fit == "all" { doc.fit() }
-        if fit == "selection" { doc.fitSelection() }
+        if fit == "all" { doc.fit() }; if fit == "selection" { doc.fitSelection() }
     }
 
     private func studio(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         let action: String = try args.required("action")
-        if action != "show", !Set(args.values.keys).isSubset(of: ["document", "action"]) {
-            throw MCPFailure("Use show to set Photo Studio options.")
-        }
+        if action != "show" { try args.requireKeys(["document", "action"], "Use show to set Photo Studio options.") }
         switch action {
         case "status": break
-        case "present", "nextSlide", "previousSlide", "endPresentation":
-            try await StudioPresentation.perform(action, in: doc)
-        case "model":
-            if doc.showsStudio { doc.toggleStudio() }
+        case "present", "nextSlide", "previousSlide", "endPresentation": try await StudioPresentation.perform(action, in: doc)
+        case "model": if doc.showsStudio { doc.toggleStudio() }
         case "show":
             guard doc.canSwitchStudio else { throw MCPFailure("Finish the current operation and show a solid to open Photo Studio.") }
             let preset = try args.choice("preset", as: StudioSettings.Preset.self)
             let projection = try args.choice("projection", as: Camera.Projection.self)
-            let orientation = try args.choice("orientation", as: Camera.Orientation.self)
-            let angles = try orbitAngles(args)
+            let orientation = try args.choice("orientation", as: Camera.Orientation.self), angles = try orbitAngles(args)
             var settings = preset.map { doc.studioSettings.applying($0) } ?? doc.studioSettings
             if try args.optional("removeDecal") ?? false {
-                guard args.values["decal"] == nil else { throw MCPFailure("Choose either decal or removeDecal.") }
+                guard !args.has("decal") else { throw MCPFailure("Choose either decal or removeDecal.") }
                 settings.decal = nil
             }
-            if args.values["decal"] != nil {
-                let input = try Arguments(values: args.object("decal"))
-                if input.values["path"] != nil {
+            if args.has("decal") {
+                let input = try args.sub("decal")
+                if input.has("path") {
                     settings.decal = try StudioDecal.load(input.path(extensions: ["png"]), body: input.required("body"),
                         reference: input.required("reference"), widthMM: input.required("widthMM"))
-                } else if input.values["body"] != nil || input.values["reference"] != nil {
+                } else if input.hasAny(["body", "reference"]) {
                     throw MCPFailure("Supply a PNG path and widthMM to place the decal on a different face.")
                 }
-                guard var mark = settings.decal,
-                      let body = doc.visibleGeometry.first(where: { $0.id == mark.body }) else {
+                guard var mark = settings.decal, let body = doc.visibleGeometry.first(where: { $0.id == mark.body }) else {
                     throw MCPFailure("Supply a PNG path, visible body, planar reference and widthMM.")
                 }
-                mark.widthMM = try input.optional("widthMM") ?? mark.widthMM
-                mark.angle = try input.optional("angle") ?? mark.angle
+                mark.widthMM = try input.optional("widthMM") ?? mark.widthMM; mark.angle = try input.optional("angle") ?? mark.angle
                 mark.finish = try input.choice("finish", as: StudioDecal.Finish.self) ?? mark.finish
                 mark.opacity = try input.optional("opacity") ?? mark.opacity
-                mark.offsetX = try input.optional("offsetX") ?? mark.offsetX
-                mark.offsetY = try input.optional("offsetY") ?? mark.offsetY
+                mark.offsetX = try input.optional("offsetX") ?? mark.offsetX; mark.offsetY = try input.optional("offsetY") ?? mark.offsetY
                 try mark.validate()
-                guard StudioDecalPlacement(mark, mesh: body.scene.mesh) != nil else {
-                    throw MCPFailure("Select a persistent planar face on the visible body.")
-                }
+                guard StudioDecalPlacement(mark, mesh: body.scene.mesh) != nil else { throw MCPFailure("Select a persistent planar face on the visible body.") }
                 settings.decal = mark
             }
             if let path: String = try args.optional("environmentPath") {
-                let url = try Arguments(values: ["path": path]).path(extensions: ["hdr"])
-                try settings.importEnvironment(url)
+                try settings.importEnvironment(try Arguments(values: ["path": path]).path(extensions: ["hdr"]))
             }
-            if args.values["settings"] != nil {
+            if args.has("settings") {
                 let current = try json(settings.snapshot()) as? Object ?? [:]
                 var overrides = try args.object("settings")
                 guard overrides["decal"] == nil else { throw MCPFailure("Specify decal outside settings.") }
                 guard overrides["environmentMap"] == nil else { throw MCPFailure("Choose an HDR panorama with environmentPath.") }
-                let draft = overrides["draftAnalysis"] as? Bool == true
-                let zebra = overrides["zebraStripes"] as? Bool == true
-                guard !(draft && zebra) else {
-                    throw MCPFailure("Enable only one inspection at a time. Choose Draft Analysis or Zebra Stripes.")
-                }
-                if draft { overrides["zebraStripes"] = false }
-                if zebra { overrides["draftAnalysis"] = false }
-                let updated = current.merging(overrides) { _, override in override }
-                settings = try StudioSettings(saved: Arguments.decode(updated))
+                let draft = overrides["draftAnalysis"] as? Bool == true, zebra = overrides["zebraStripes"] as? Bool == true
+                guard !(draft && zebra) else { throw MCPFailure("Enable only one inspection at a time. Choose Draft Analysis or Zebra Stripes.") }
+                if draft { overrides["zebraStripes"] = false }; if zebra { overrides["draftAnalysis"] = false }
+                settings = try StudioSettings(saved: Arguments.decode(current.merging(overrides) { _, override in override }))
             }
             if settings.explodedPercent > 0 && doc.part.package.manifest.explodedView == nil {
                 throw MCPFailure("Save an exploded layout before separating Studio bodies.")
@@ -2907,50 +2542,37 @@ struct MacCadMCP {
                 guard let pose = doc.studioFrame(orientation: orientation, angles: angles, projection: projection, fill: fill, settings: settings) else {
                     throw MCPFailure("Show a solid inside the section and use a frameFill from 0.50 to 0.96.")
                 }
-                framed = pose
-                settings.framesForHD = true
+                framed = pose; settings.framesForHD = true
             }
             if !doc.showsStudio { doc.toggleStudio() }
             if settings != doc.studioSettings { doc.studioSettings = settings }
-            if let framed {
-                doc.applyStudioFrame(framed)
-            } else {
+            if let framed { doc.applyStudioFrame(framed) }
+            else {
                 if let projection { doc.setProjection(projection, animated: false) }
                 if let orientation { doc.composeStudio(orientation) }
-                if let angles {
-                    doc.orient(to: angles, animated: false)
-                    doc.fit()
-                }
+                if let angles { doc.orient(to: angles, animated: false); doc.fit() }
             }
         default: throw MCPFailure("Choose status, show, model or a presentation action.")
         }
-        let settings = doc.studioSettings
-        let preset = StudioSettings.Preset.allCases.first { settings.applying($0) == settings }?.rawValue ?? "custom"
+        let settings = doc.studioSettings, preset = StudioSettings.Preset.allCases.first { settings.applying($0) == settings }?.rawValue ?? "custom"
         var values = try json(settings.snapshot()) as? Object ?? [:]
         values.removeValue(forKey: "environmentMap")
-        var mark = values.removeValue(forKey: "decal") as? Object
-        mark?.removeValue(forKey: "pixels")
+        var mark = values.removeValue(forKey: "decal") as? Object; mark?.removeValue(forKey: "pixels")
         return ["active": doc.effectiveStudioSettings != nil, "preset": preset, "settings": values,
-                "hasImportedEnvironment": settings.environmentMap != nil,
-                "decal": mark ?? [:], "environmentGain": settings.matchEnvironment && settings.environment == .imported ? settings.exposureGain : 1,
+                "hasImportedEnvironment": settings.environmentMap != nil, "decal": mark ?? [:],
+                "environmentGain": settings.matchEnvironment && settings.environment == .imported ? settings.exposureGain : 1,
                 "rayTracingSupported": StudioSettings.rayTracingSupported, "presentation": StudioPresentation.status(doc),
-                "cameraAngles": orbitSummary(doc.camera),
-                "orientation": doc.camera.standardOrientation?.rawValue ?? "Custom", "projection": doc.camera.projection.rawValue,
-                "revision": doc.part.package.manifest.revision]
+                "cameraAngles": orbitSummary(doc.camera), "orientation": doc.camera.standardOrientation?.rawValue ?? "Custom",
+                "projection": doc.camera.projection.rawValue, "revision": doc.part.package.manifest.revision]
     }
 
     private func savedView(_ args: Arguments, in doc: SceneDocument) throws -> Object {
-        let action: String = try args.required("action")
-        let id: CADID? = try args.optional("viewID")
-        let name: String? = try args.optional("name")
+        let action: String = try args.required("action"), id: CADID? = try args.optional("viewID"), name: String? = try args.optional("name")
         guard (id != nil) == ["update", "rename", "recall", "delete"].contains(action),
-              (name != nil) == ["save", "rename"].contains(action) else {
-            throw MCPFailure("Check the name and viewID required for this saved view action.")
-        }
+              (name != nil) == ["save", "rename"].contains(action) else { throw MCPFailure("Check the name and viewID required for this saved view action.") }
         if action != "list" && action != "recall" { try requireRevision(args, in: doc) }
         if let id {
-            guard doc.canManageSavedCameraViews,
-                  doc.part.package.manifest.savedCameraViews.contains(where: { $0.id == id }) else {
+            guard doc.canManageSavedCameraViews, doc.part.package.manifest.savedCameraViews.contains(where: { $0.id == id }) else {
                 throw MCPFailure("Finish the active operation and choose a current saved view ID.")
             }
             switch action {
@@ -2960,9 +2582,7 @@ struct MacCadMCP {
             case "delete": try doc.removeCameraView(id)
             default: throw MCPFailure("Unknown saved view action.")
             }
-        } else if let name {
-            try doc.saveCameraView(named: name)
-        }
+        } else if let name { try doc.saveCameraView(named: name) }
         let manifest = doc.part.package.manifest
         return try ["views": json(manifest.savedCameraViews), "revision": manifest.revision]
     }
@@ -2971,12 +2591,8 @@ struct MacCadMCP {
     // Attach the Metal viewport on demand for the normal PNG exporter.
     private func prepareBackgroundViewport(in controller: DocumentWindow) async throws {
         guard let window = controller.window else { throw MCPFailure("The document window is closed.") }
-        let doc = controller.sceneDocument
-        let viewport = try doc.solidViewport ?? DrawableViewport(document: doc)
-        if window.contentView !== viewport {
-            window.contentView = viewport
-            viewport.drawableSize = viewport.bounds.size
-        }
+        let doc = controller.sceneDocument, viewport = try doc.solidViewport ?? DrawableViewport(document: doc)
+        if window.contentView !== viewport { window.contentView = viewport; viewport.drawableSize = viewport.bounds.size }
         let generation = doc.viewportGeneration
         let section = doc.isShowingExplodedView || doc.showsStudioExplosion || doc.visibleGeometry.isEmpty ? nil : doc.viewportSection
         var geometry: ViewportSectionGeometry?
@@ -2984,65 +2600,46 @@ struct MacCadMCP {
             var slices: [ViewportSectionGeometry.Slice] = []
             for body in doc.visibleGeometry where section.intersects(body.scene.properties) {
                 try Task.checkCancellation()
-                if let cut = try await doc.geometry.section(of: body.scene.solid,
-                                                          origin: section.sampleOrigin(in: body.scene.properties),
-                                                          normal: section.normal) {
+                if let cut = try await doc.geometry.section(of: body.scene.solid, origin: section.sampleOrigin(in: body.scene.properties), normal: section.normal) {
                     slices.append(.init(body: body.version, surface: cut))
                 }
             }
-            guard generation == doc.viewportGeneration, section == doc.viewportSection else {
-                throw MCPFailure("The model or section changed. Request a new PNG.")
-            }
+            guard generation == doc.viewportGeneration, section == doc.viewportSection else { throw MCPFailure("The model or section changed. Request a new PNG.") }
             geometry = ViewportSectionGeometry(surfaces: slices)
         }
-        viewport.update(increasedContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast,
-                        light: WorkspaceTheme.systemIsLight,
+        viewport.update(increasedContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast, light: WorkspaceTheme.systemIsLight,
                         blueprintSplit: doc.effectiveStudioSettings == nil ? doc.blueprintSplit : nil,
                         section: section, sectionGeometry: geometry,
                         focusedSectionBody: geometry?.surfaces.first { $0.body.bodyId == doc.sectionFocus }?.body)
     }
 
     private func exportImage(_ args: Arguments, from doc: SceneDocument) async throws -> Object {
-        let url = try args.path(extensions: ["png"])
-        let overwrite = try args.optional("overwrite") ?? false
-        let resolution = try args.choice("resolution", as: ViewportPNG.Resolution.self) ?? .viewport
-        let subjectName: String = try args.required("subject")
+        let url = try args.path(extensions: ["png"]), overwrite = try args.overwrite()
+        let resolution = try args.choice("resolution", as: ViewportPNG.Resolution.self) ?? .viewport, subjectName: String = try args.required("subject")
         let subject: SceneDocument.ImageExportSubject
         switch subjectName {
         case "studio": subject = .studio
         case "viewport": subject = .viewport
         case "selectedPart": subject = .selectedPart
-        case "sketch":
-            guard args.values["resolution"] == nil else { throw MCPFailure("Omit resolution for a native sketch PNG.") }
-            subject = .sketch
+        case "sketch": guard !args.has("resolution") else { throw MCPFailure("Omit resolution for a native sketch PNG.") }; subject = .sketch
         default: throw MCPFailure("Choose a supported PNG subject.")
         }
         let sourceID: CADID? = try args.optional("sourceID")
-        if sourceID != nil, subject != .selectedPart, subject != .sketch {
-            throw MCPFailure("Use sourceID only with selectedPart or sketch.")
-        }
-        if sourceID != nil || args.values["revision"] != nil {
-            try requireRevision(args, in: doc)
-        }
+        if sourceID != nil, subject != .selectedPart, subject != .sketch { throw MCPFailure("Use sourceID only with selectedPart or sketch.") }
+        if sourceID != nil || args.has("revision") { try requireRevision(args, in: doc) }
         let evaluation = doc.part.evaluationID, revision = doc.part.package.manifest.revision
         let section = doc.viewportSection, split = doc.blueprintSplit, studio = doc.effectiveStudioSettings
-        let marker = doc.marksSectionCentroid, axes = doc.marksSectionAxes, focus = doc.sectionFocus
-        let camera = doc.camera, selected = doc.selectedBody
+        let marker = doc.marksSectionCentroid, axes = doc.marksSectionAxes, focus = doc.sectionFocus, camera = doc.camera, selected = doc.selectedBody
         // A preceding set_view can return before SwiftUI has published the section mesh to Metal.
-        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-        let request: SceneDocument.ImageExportRequest
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3)), request: SceneDocument.ImageExportRequest
         while true {
             try Task.checkCancellation()
             guard evaluation == doc.part.evaluationID, revision == doc.part.package.manifest.revision,
                   section == doc.viewportSection, split == doc.blueprintSplit, studio == doc.effectiveStudioSettings,
                   marker == doc.marksSectionCentroid, axes == doc.marksSectionAxes, focus == doc.sectionFocus,
-                  camera == doc.camera, selected == doc.selectedBody else {
-                throw MCPFailure("The model or view changed. Request a new PNG.")
-            }
-            do {
-                request = try doc.imageExportRequest(for: subject, sourceID: sourceID)
-                break
-            } catch {
+                  camera == doc.camera, selected == doc.selectedBody else { throw MCPFailure("The model or view changed. Request a new PNG.") }
+            do { request = try doc.imageExportRequest(for: subject, sourceID: sourceID); break }
+            catch {
                 guard subject != .sketch, doc.canExportImage(subject, sourceID: sourceID), ContinuousClock.now < deadline else { throw error }
                 try await Task.sleep(for: .milliseconds(25))
             }
@@ -3053,69 +2650,48 @@ struct MacCadMCP {
         await withTaskCancellationHandler { await operation.value } onCancel: { operation.cancel() }
         guard doc.exportedName == url.path else { throw MCPFailure(doc.error ?? "PNG export was canceled.") }
         var result: Object = ["path": url.path, "subject": subjectName, "revision": revision]
-        if let sourceID { result["sourceID"] = sourceID.description }
+        result["sourceID"] = sourceID?.description
         return result
     }
 
     private func fitReport(_ fit: ShopShaftFit) -> Object {
-        return ["fit": fit.kind.rawValue, "minimumClearanceMM": fit.minimumClearance,
-                "maximumClearanceMM": fit.maximumClearance,
-                "shaft": ["minimumMM": fit.shaft.minimum, "maximumMM": fit.shaft.maximum],
-                "bore": ["minimumMM": fit.bore.minimum, "maximumMM": fit.bore.maximum]]
+        ["fit": fit.kind.rawValue, "minimumClearanceMM": fit.minimumClearance, "maximumClearanceMM": fit.maximumClearance,
+         "shaft": ["minimumMM": fit.shaft.minimum, "maximumMM": fit.shaft.maximum], "bore": ["minimumMM": fit.bore.minimum, "maximumMM": fit.bore.maximum]]
     }
 
     private func drawing(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
-        let doc = window.sceneDocument, part = doc.part
-        let bodyID: CADID = try args.required("body")
-        guard let body = ShopDrawingSheet.drawingBody(bodyID, in: part) else {
-            throw MCPFailure("There is no active body with ID \(bodyID). Read the current model.")
-        }
-        let action: String = try args.required("action")
-        let specified: ShopDrawingSettings? = try args.optional("settings")
-        let saved = part.package.manifest.shopDrawings.first(where: { $0.bodyID == bodyID })
-        let base = try specified ?? saved ?? ShopDrawingSettings(bodyID: bodyID)
+        let doc = window.sceneDocument, part = doc.part, bodyID: CADID = try args.required("body")
+        guard let body = ShopDrawingSheet.drawingBody(bodyID, in: part) else { throw MCPFailure("There is no active body with ID \(bodyID). Read the current model.") }
+        let action: String = try args.required("action"), specified: ShopDrawingSettings? = try args.optional("settings")
+        let base = try specified ?? part.package.manifest.shopDrawings.first { $0.bodyID == bodyID } ?? ShopDrawingSettings(bodyID: bodyID)
         guard base.bodyID == bodyID else { throw MCPFailure("The layout body must match the selected body.") }
-        let useCurrentSection = try args.optional("useCurrentSection") ?? false
-        let section = try useCurrentSection ? doc.currentDrawingSection(for: body.scene.properties) : nil
-        let settings: ShopDrawingSettings
-        if let section {
-            var draft = ShopDrawingLayoutDraft(layout: base)
-            draft.useSection(section)
-            settings = try draft.settings(for: bodyID)
-        } else { settings = base }
+        let section = try (args.optional("useCurrentSection") ?? false) ? doc.currentDrawingSection(for: body.scene.properties) : nil
+        let settings: ShopDrawingSettings = try section.map { var d = ShopDrawingLayoutDraft(layout: base); d.useSection($0); return try d.settings(for: bodyID) } ?? base
         switch action {
         case "show":
             guard !Application.backgroundTests else { throw MCPFailure("Drawing windows are unavailable in background tests. Use export.") }
             guard doc.canShowShopDrawing else { throw MCPFailure("Finish the current operation before opening the drawing.") }
-            doc.selectBody(bodyID)
-            window.showShopDrawing(body: bodyID, section: section)
+            doc.selectBody(bodyID); window.showShopDrawing(body: bodyID, section: section)
             return ["body": bodyID.description, "shown": true]
         case "turningSchedule":
             guard let axis = settings.turningAxis else { throw MCPFailure("Set turningAxis in the shop drawing settings.") }
-            let properties = body.scene.properties
-            let center = properties.minimum + (properties.maximum - properties.minimum) / 2
-            let schedule = try ShopTurningSchedule(axis: axis, mesh: body.scene.mesh, origin: center)
+            let p = body.scene.properties, schedule = try ShopTurningSchedule(axis: axis, mesh: body.scene.mesh, origin: p.minimum + (p.maximum - p.minimum) / 2)
             try schedule.validate(settings.turningTolerances, callouts: settings.rimCallouts)
             let stations: [Object] = try schedule.stations.enumerated().map { index, station in
                 let rims: [Object] = try station.rims.map { rim in
                     var info: Object = ["diameterMM": rim.diameter]
-                    if let reference = rim.reference {
-                        info["reference"] = reference
-                        if let note = settings.rimCallouts[reference] { info["callout"] = try json(note) }
-                        if let tolerance = settings.turningTolerances[reference] {
-                            info["upperMM"] = tolerance.upper
-                            info["lowerMM"] = tolerance.lower
-                            info["minimumMM"] = rim.diameter - tolerance.lower
-                            info["maximumMM"] = rim.diameter + tolerance.upper
+                    if let ref = rim.reference {
+                        info["reference"] = ref
+                        if let note = settings.rimCallouts[ref] { info["callout"] = try json(note) }
+                        if let t = settings.turningTolerances[ref] {
+                            info.merge(["upperMM": t.upper, "lowerMM": t.lower, "minimumMM": rim.diameter - t.lower, "maximumMM": rim.diameter + t.upper]) { _, v in v }
                         }
                     }
                     return info
                 }
-                return ["station": index + 1, "coordinateMM": station.coordinate, "fromDatumMM": station.coordinate - schedule.datum,
-                        "diametersMM": station.diameters, "rims": rims]
+                return ["station": index + 1, "coordinateMM": station.coordinate, "fromDatumMM": station.coordinate - schedule.datum, "diametersMM": station.diameters, "rims": rims]
             }
-            return ["revision": part.package.manifest.revision, "body": bodyID.description,
-                    "turningAxis": axis.rawValue, "datumMM": schedule.datum, "stations": stations]
+            return ["revision": part.package.manifest.revision, "body": bodyID.description, "turningAxis": axis.rawValue, "datumMM": schedule.datum, "stations": stations]
         case "saveLayout":
             try requireRevision(args, in: doc)
             guard doc.saveShopDrawing(settings) else { throw MCPFailure(doc.error ?? "The drawing layout could not be saved.") }
@@ -3124,14 +2700,10 @@ struct MacCadMCP {
             guard !doc.editing else { throw MCPFailure("Finish the current operation before exporting a drawing.") }
             guard let modelWindow = window.window else { throw MCPFailure("The document window is closed.") }
             let url = try args.path(extensions: ShopDrawingExportFormat.allCases.map(\.rawValue))
-            guard let format = ShopDrawingExportFormat(rawValue: url.pathExtension.lowercased()) else {
-                throw MCPFailure("Choose a PDF, SVG, or DXF drawing destination.")
-            }
-            let overwrite = try args.optional("overwrite") ?? false
+            guard let format = ShopDrawingExportFormat(rawValue: url.pathExtension.lowercased()) else { throw MCPFailure("Choose a PDF, SVG, or DXF drawing destination.") }
             let ticket = ShopDrawingExportTicket()
             let partChange = doc.$part.dropFirst().sink { _ in ticket.stop(.drawingChanged) }
-            let windowClose = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: modelWindow)
-                .sink { _ in ticket.stop(.closed) }
+            let windowClose = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: modelWindow).sink { _ in ticket.stop(.closed) }
             defer { partChange.cancel(); windowClose.cancel() }
             let validate: @Sendable () throws -> Void = {
                 try Task.checkCancellation()
@@ -3143,7 +2715,7 @@ struct MacCadMCP {
                 }
             }
             let geometry = doc.geometry
-            try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: validate) { staged in
+            try await STEPDestination.write(to: url, replacingExisting: args.overwrite(), beforeReplacement: validate) { staged in
                 try validate()
                 let sheet = try await ShopDrawingSheet.prepare(forBodyID: bodyID, sectionPosition: settings.sectionPosition,
                                                                sectionAxis: settings.sectionAxis, sectionReversed: settings.sectionReversed,
@@ -3154,28 +2726,25 @@ struct MacCadMCP {
                     return try ShopDrawingPDF.render(sheet, dimensions: settings.dimensions, centerMarks: settings.centerMarks,
                                                      boltCircles: settings.boltCircles, holeDimensionGuides: settings.holeDimensionGuides,
                                                      hiddenEdges: settings.hiddenEdges, isometricView: settings.isometricView,
-                                                     turningAxis: format == .pdf ? settings.turningAxis : nil,
-                                                     turningTolerances: settings.turningTolerances,
+                                                     turningAxis: format == .pdf ? settings.turningAxis : nil, turningTolerances: settings.turningTolerances,
                                                      shaftDimensions: settings.shaftDimensions, rimCallouts: settings.rimCallouts,
-                                                     paperSize: settings.paperSize, printScale: settings.printScale,
-                                                     titleBlock: settings.titleBlock, overallTolerances: settings.overallTolerances,
-                                                     detailView: settings.detailView, pocketDimensions: settings.pocketDimensions,
-                                                     captureVectors: format != .pdf)
+                                                     paperSize: settings.paperSize, printScale: settings.printScale, titleBlock: settings.titleBlock,
+                                                     overallTolerances: settings.overallTolerances, detailView: settings.detailView,
+                                                     pocketDimensions: settings.pocketDimensions, captureVectors: format != .pdf)
                 }
                 try validate()
                 let data = try format.encode(drawing)
-                let isEditing = await doc.editing
-                guard !isEditing else { throw MCPFailure("The document changed while the drawing was being prepared.") }
-                try validate()
-                try data.write(to: staged)
+                guard !(await doc.editing) else { throw MCPFailure("The document changed while the drawing was being prepared.") }
+                try validate(); try data.write(to: staged)
             }
             return ["path": url.path, "revision": part.package.manifest.revision]
         default: throw MCPFailure("Unknown shop drawing action.")
         }
     }
 
-    func json<T: Encodable>(_ value: T) throws -> Any {
-        try JSONSerialization.jsonObject(with: JSONEncoder().encode(value), options: .fragmentsAllowed)
+    func json<T: Encodable>(_ value: T) throws -> Any { try Self.jsonObject(value) }
+    static func jsonObject<T: Encodable>(_ value: T) throws -> Any {
+        try JSONSerialization.jsonObject(with: jsonEncoder.encode(value), options: .fragmentsAllowed)
     }
 
     func vector(_ point: SIMD3<Double>) -> [Double] { [point.x, point.y, point.z] }
@@ -3190,8 +2759,7 @@ struct MacCadMCP {
         }
 
         func optional<T: Decodable>(_ name: String) throws -> T? {
-            guard values[name] != nil else { return nil }
-            return try required(name)
+            values[name] == nil ? nil : try required(name)
         }
 
         func choice<T: RawRepresentable>(_ name: String, as type: T.Type) throws -> T? where T.RawValue == String {
@@ -3201,14 +2769,23 @@ struct MacCadMCP {
         }
 
         func nullable<T: Decodable>(_ name: String) throws -> T? {
-            if values[name] is NSNull { return nil }
-            return try optional(name)
+            values[name] is NSNull ? nil : try optional(name)
         }
 
         func object(_ name: String) throws -> Object {
             guard let value = values[name] as? Object else { throw MCPFailure("Expected an object for \(name).") }
             return value
         }
+
+        func sub(_ name: String) throws -> Arguments { Arguments(values: try object(name)) }
+        func has(_ name: String) -> Bool { values[name] != nil }
+        func hasAny(_ names: [String]) -> Bool { names.contains { values[$0] != nil } }
+        func overwrite() throws -> Bool { try optional("overwrite") ?? false }
+        func requireKeys(_ allowed: Set<String>, _ message: String) throws {
+            guard Set(values.keys).isSubset(of: allowed) else { throw MCPFailure(message) }
+        }
+        func radians(_ name: String) throws -> Double { (try required(name) as Double) * (.pi / 180) }
+        func optionalRadians(_ name: String) throws -> Double? { try (optional(name) as Double?).map { $0 * (.pi / 180) } }
 
         func array(_ name: String) throws -> [Any] {
             guard let value = values[name] as? [Any] else { throw MCPFailure("Expected an array for \(name).") }
@@ -3223,9 +2800,82 @@ struct MacCadMCP {
             return url
         }
 
+        @inline(__always) private static func isBool(_ n: NSNumber) -> Bool { CFGetTypeID(n) == CFBooleanGetTypeID() }
+        private static func badType<T>(_ type: T.Type) -> DecodingError {
+            .typeMismatch(type, .init(codingPath: [], debugDescription: "Expected \(type)."))
+        }
+        @inline(__always) private static func doubleValue(_ v: Any) throws -> Double {
+            guard let n = v as? NSNumber, !isBool(n), n.doubleValue.isFinite else { throw badType(Double.self) }
+            return n.doubleValue
+        }
+        @inline(__always) private static func intValue(_ v: Any) throws -> Int {
+            guard let n = v as? NSNumber, !isBool(n), let i = Int(exactly: n) else { throw badType(Int.self) }
+            return i
+        }
+
         static func decode<T: Decodable>(_ value: Any) throws -> T {
-            if T.self == String.self, let text = value as? T { return text }
-            return try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed))
+            if T.self == String.self {
+                guard let s = value as? T else { throw badType(T.self) }
+                return s
+            }
+            if T.self == Double.self { return try doubleValue(value) as! T }
+            if T.self == Bool.self {
+                guard let n = value as? NSNumber, isBool(n) else { throw badType(T.self) }
+                return n.boolValue as! T
+            }
+            if T.self == Int.self { return try intValue(value) as! T }
+            if T.self == UInt64.self {
+                guard let n = value as? NSNumber, !isBool(n), let u = UInt64(exactly: n) else { throw badType(T.self) }
+                return u as! T
+            }
+            if T.self == Float.self { return Float(try doubleValue(value)) as! T }
+            if T.self == UUID.self {
+                guard let s = value as? String, let u = UUID(uuidString: s) else { throw badType(T.self) }
+                return u as! T
+            }
+            if T.self == CADID.self {
+                guard let s = value as? String else { throw badType(T.self) }
+                return try CADID(from: SingleScalarDecoder(value: .string(s))) as! T
+            }
+            if T.self == [String].self {
+                guard let list = value as? [String] else { throw badType(T.self) }
+                return list as! T
+            }
+            if T.self == [Double].self {
+                guard let list = value as? [Any] else { throw badType(T.self) }
+                return try list.map(doubleValue) as! T
+            }
+            if T.self == [Int].self {
+                guard let list = value as? [Any] else { throw badType(T.self) }
+                return try list.map(intValue) as! T
+            }
+            if T.self == [CADID].self {
+                guard let list = value as? [String] else { throw badType(T.self) }
+                return try list.map { try CADID(from: SingleScalarDecoder(value: .string($0))) } as! T
+            }
+            if T.self == [UUID].self {
+                guard let list = value as? [String] else { throw badType(T.self) }
+                return try list.map { guard let u = UUID(uuidString: $0) else { throw badType(UUID.self) }; return u } as! T
+            }
+            if T.self == [String: String].self {
+                guard let map = value as? [String: String] else { throw badType(T.self) }
+                return map as! T
+            }
+            if T.self == [String: Double].self {
+                guard let map = value as? [String: Any] else { throw badType(T.self) }
+                return try map.mapValues(doubleValue) as! T
+            }
+            if T.self == SIMD3<Double>.self {
+                guard let list = value as? [Any], list.count == 3 else { throw badType(T.self) }
+                return try SIMD3(doubleValue(list[0]), doubleValue(list[1]), doubleValue(list[2])) as! T
+            }
+            if T.self == SIMD2<Double>.self {
+                guard let list = value as? [Any], list.count == 2 else { throw badType(T.self) }
+                return try SIMD2(doubleValue(list[0]), doubleValue(list[1])) as! T
+            }
+            if let text = value as? String { return try T(from: SingleScalarDecoder(value: .string(text))) }
+            if let n = value as? NSNumber, !isBool(n) { return try T(from: SingleScalarDecoder(value: .number(n))) }
+            return try MacCadMCP.jsonDecoder.decode(T.self, from: JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed))
         }
     }
 }

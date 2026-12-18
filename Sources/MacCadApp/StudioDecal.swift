@@ -1,6 +1,6 @@
+import CoreGraphics
 import Foundation
 import ImageIO
-import CoreGraphics
 import MacCadCore
 import MacCadSketch
 import simd
@@ -50,8 +50,7 @@ struct StudioDecalPlacement {
               mesh.planarFaceKeys.contains(ordinal) else { return nil }
         var moment = SIMD3<Double>.zero, normal = SIMD3<Double>.zero, area = 0.0
         for (i, key) in mesh.faceKeys.enumerated() where key == ordinal {
-            let a = mesh.vertices[Int(mesh.indices[i * 3])]
-            let b = mesh.vertices[Int(mesh.indices[i * 3 + 1])]
+            let a = mesh.vertices[Int(mesh.indices[i * 3])], b = mesh.vertices[Int(mesh.indices[i * 3 + 1])]
             let c = mesh.vertices[Int(mesh.indices[i * 3 + 2])]
             let weight = length(cross(b.position - a.position, c.position - a.position))
             normal += SIMD3<Double>(a.normal) * weight
@@ -60,11 +59,9 @@ struct StudioDecalPlacement {
         }
         guard area > 0, length(normal) > 0 else { return nil }
         let z = normalize(normal)
-        let up = abs(z.z) > 0.9999 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(0, 0, 1)
-        let x = normalize(cross(up, z)), y = cross(z, x)
+        let x = normalize(cross(abs(z.z) > 0.9999 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(0, 0, 1), z)), y = cross(z, x)
         let center = moment / area + x * decal.offsetX + y * decal.offsetY
-        let angle = decal.angle * .pi / 180
-        let scale = Double(decal.width - 2) / decal.widthMM
+        let angle = decal.angle * .pi / 180, scale = Double(decal.width - 2) / decal.widthMM
         func plane(_ axis: SIMD3<Double>, _ pixels: Int) -> SIMD4<Float> {
             let vector = axis * (scale / Double(pixels))
             return SIMD4(SIMD3<Float>(vector), Float(0.5 - dot(center, vector)))

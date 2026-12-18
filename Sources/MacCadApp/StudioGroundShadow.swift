@@ -10,16 +10,12 @@ final class StudioGroundShadow {
         let minimum: SIMD3<Double>
         let maximum: SIMD3<Double>
 
-        func translated(by offset: SIMD3<Double>) -> Self {
-            .init(minimum: minimum + offset, maximum: maximum + offset)
-        }
+        func translated(by offset: SIMD3<Double>) -> Self { .init(minimum: minimum + offset, maximum: maximum + offset) }
 
         func canCast(in section: ViewportSection?) -> Bool {
             guard let section else { return true }
-            let direction = -section.cutSide
-            let furthest = SIMD3(direction.x >= 0 ? maximum.x : minimum.x,
-                                 direction.y >= 0 ? maximum.y : minimum.y,
-                                 direction.z >= 0 ? maximum.z : minimum.z)
+            let d = -section.cutSide
+            let furthest = SIMD3(d.x >= 0 ? maximum.x : minimum.x, d.y >= 0 ? maximum.y : minimum.y, d.z >= 0 ? maximum.z : minimum.z)
             return section.retains(furthest, relativeTo: .zero)
         }
     }
@@ -43,10 +39,8 @@ final class StudioGroundShadow {
         fileprivate func facesCamera(_ camera: Camera, projection: simd_float4x4) -> Bool {
             let direction = camera.eyeDirection
             let w = SIMD3(projection.columns.0.w, projection.columns.1.w, projection.columns.2.w)
-            let inverseDistance = -simd_dot(w, direction)
-            // Works during perspective transitions and when the camera is above
-            // the world plane but looking upward at an angle.
-            return Double(direction.z) + (camera.center.z - center.z) * Double(inverseDistance) > 1e-6
+            // Works during perspective transitions and when the camera is above the world plane looking upward.
+            return Double(direction.z) + (camera.center.z - center.z) * Double(-simd_dot(w, direction)) > 1e-6
         }
     }
 
@@ -56,7 +50,6 @@ final class StudioGroundShadow {
             let offset: SIMD3<Double>
             let rotation: ViewportRenderer.BodyRotation?
         }
-
         let parts: [Part]
         let section: ViewportSection?
         let direction: SIMD2<Double>
@@ -70,19 +63,17 @@ final class StudioGroundShadow {
 
     private static let maskSize = 384
 
-    // Approximate the rig with one area light. Weight each source by the
-    // filtered energy reaching a horizontal floor. The ambient term keeps
-    // low rim lights from throwing an unbounded shadow and centers a dark rig.
+    // Approximate the rig with one area light weighted by filtered energy reaching a horizontal floor.
     private func shadowDirection(_ lighting: StudioSettings.Lighting) -> SIMD2<Double> {
         func contribution(_ light: SIMD4<Float>, _ tint: SIMD4<Float>) -> SIMD3<Float> {
-            let luminance = simd_dot(tint, SIMD4<Float>(0.2126, 0.7152, 0.0722, 0))
-            return SIMD3(light.x, light.y, light.z) * (luminance * max(0, light.z))
+            SIMD3(light.x, light.y, light.z) * (simd_dot(tint, SIMD4(0.2126, 0.7152, 0.0722, 0)) * max(0, light.z))
         }
         let sum = contribution(lighting.keyDirection, lighting.keyTint)
                 + contribution(lighting.fillDirection, lighting.fillTint)
                 + contribution(lighting.rimDirection, lighting.rimTint)
         return -SIMD2<Double>(SIMD2(sum.x, sum.y)) / Double(sum.z + lighting.ambient)
     }
+
     private let device: MTLDevice
     private let pipeline: MTLRenderPipelineState
     private let blurPipeline: MTLRenderPipelineState
@@ -100,8 +91,7 @@ final class StudioGroundShadow {
                                                                height: Self.maskSize, mipmapped: false)
         texture.storageMode = .private; texture.usage = [.renderTarget, .shaderRead]
         let depthDescriptor = MTLDepthStencilDescriptor()
-        depthDescriptor.depthCompareFunction = .lessEqual
-        depthDescriptor.isDepthWriteEnabled = false
+        depthDescriptor.depthCompareFunction = .lessEqual; depthDescriptor.isDepthWriteEnabled = false
         func receiver(_ samples: Int) -> MTLRenderPipelineState? {
             try? programs.render("studioShadowReceiverVertex", "studioShadowReceiverFragment",
                                  samples: samples, depth: true, blend: .premultiplied)
@@ -126,53 +116,34 @@ final class StudioGroundShadow {
         if let cached, cached.key == key, cached.completed.withLock({ $0 }) {
             return cached.receiver.facesCamera(camera, projection: projection) ? cached.receiver : nil
         }
-
         let retained = casters.filter { $0.bounds?.canCast(in: section) ?? true }
         guard let receiver = receiver(for: retained, direction: direction), receiver.facesCamera(camera, projection: projection) else { return nil }
-        // Retire the old key before reusing the textures. A dropped or failed command
-        // cannot publish its replacement as reusable on the next frame.
+        // Retire the old key before reusing textures so a failed command cannot publish stale reuse.
         cached = nil
         guard encodeMask(retained, receiver: receiver, direction: direction, section: section, on: command),
               encodeBlur(mask, writingTo: blur, direction: SIMD2(1, 0), on: command),
               encodeBlur(blur, writingTo: mask, direction: SIMD2(0, 1), on: command) else { return nil }
         let completed = OSAllocatedUnfairLock(initialState: false)
-        command.addCompletedHandler { command in
-            let succeeded = command.status == .completed
-            completed.withLock { $0 = succeeded }
-        }
+        command.addCompletedHandler { cmd in completed.withLock { $0 = cmd.status == .completed } }
         cached = Cached(key: key, receiver: receiver, completed: completed)
         maskPassCount += 1
         return receiver
     }
 
     private func receiver(for casters: [Caster], direction: SIMD2<Double>) -> Receiver? {
-        var low = SIMD3<Double>(repeating: .infinity), high = SIMD3<Double>(repeating: -.infinity)
+        var low = SIMD3<Double>(repeating: .infinity), high = -low
         for caster in casters {
-            if let bounds = caster.bounds {
-                low = simd_min(low, bounds.minimum); high = simd_max(high, bounds.maximum)
-            }
+            if let bounds = caster.bounds { low = simd_min(low, bounds.minimum); high = simd_max(high, bounds.maximum) }
         }
-        let span = high - low, diagonal = simd_length(span)
+        let diagonal = simd_length(high - low)
         guard diagonal.isFinite, diagonal > 0 else { return nil }
         let floor = low.z - diagonal * 0.0005
         let near = direction * (low.z - floor), far = direction * (high.z - floor)
-        let lower = SIMD2(low.x, low.y) + simd_min(near, far)
-        let upper = SIMD2(high.x, high.y) + simd_max(near, far)
-        // Square texels keep the penumbra round on long parts. Leave room
-        // for the 30-texel blur kernel on every side, including negative casts.
+        let lower = SIMD2(low.x, low.y) + simd_min(near, far), upper = SIMD2(high.x, high.y) + simd_max(near, far)
+        // Square texels keep the penumbra round and leave margin for the 30-texel blur kernel.
         let side = max(simd_reduce_max(upper - lower), diagonal * 0.25) * 1.25
         guard side.isFinite, side > 0 else { return nil }
-        let size = SIMD2(repeating: side)
-        return Receiver(center: SIMD3((lower + upper) / 2, floor), size: size)
-    }
-
-    private func maskPass(for texture: MTLTexture) -> MTLRenderPassDescriptor {
-        let pass = MTLRenderPassDescriptor()
-        let target = pass.colorAttachments[0]!
-        target.texture = texture
-        target.clearColor = MTLClearColorMake(0, 0, 0, 0)
-        target.loadAction = .clear; target.storeAction = .store
-        return pass
+        return Receiver(center: SIMD3((lower + upper) / 2, floor), size: SIMD2(repeating: side))
     }
 
     private func encodeMask(_ casters: [Caster], receiver: Receiver, direction: SIMD2<Double>,
@@ -191,33 +162,33 @@ final class StudioGroundShadow {
                 origins.append(contentsOf: caster.origins.lazy.map { SIMD4(SIMD3<Float>($0 + translation), 0) })
             }
         }
-        let buffer = origins.withUnsafeBytes { bytes in
-            bytes.baseAddress.flatMap { device.makeBuffer(bytes: $0, length: bytes.count, options: .storageModeShared) }
-        }
-        guard let buffer, let encoder = command.makeRenderCommandEncoder(descriptor: maskPass(for: mask)) else { return false }
+        guard !origins.isEmpty else { return false }
+        let byteCount = origins.count * MemoryLayout<SIMD4<Float>>.stride
+        let originsBuffer: MTLBuffer? = byteCount <= 4_096 ? nil
+            : origins.withUnsafeBytes { $0.baseAddress.flatMap { device.makeBuffer(bytes: $0, length: byteCount, options: .storageModeShared) } }
+        guard byteCount <= 4_096 || originsBuffer != nil else { return false }
+        let pass = MTLRenderPassDescriptor()
+        let target = pass.colorAttachments[0]!
+        target.texture = mask; target.clearColor = MTLClearColorMake(0, 0, 0, 0)
+        target.loadAction = .clear; target.storeAction = .store
+        guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return false }
         encoder.setRenderPipelineState(pipeline)
         encoder.setCullMode(.none)
-        encoder.setVertexBuffer(buffer, offset: 0, index: 1)
-        let footprint = SIMD4<Float>(lowHalf: SIMD2<Float>(2 / receiver.size), highHalf: SIMD2<Float>(direction))
-        encoder.vertexValue(footprint, at: 2)
+        if let originsBuffer { encoder.setVertexBuffer(originsBuffer, offset: 0, index: 1) }
+        else { origins.withUnsafeBytes { encoder.setVertexBytes($0.baseAddress!, length: byteCount, index: 1) } }
+        encoder.vertexValue(SIMD4<Float>(lowHalf: SIMD2<Float>(2 / receiver.size), highHalf: SIMD2<Float>(direction)), at: 2)
         let clipping = section.map { SIMD4<Float>($0.equation(relativeTo: receiver.center)) }
         var previousRotation: SIMD4<Float>?, previousPlane: SIMD4<Float>?
         for (index, caster) in casters.enumerated() {
-            let start = starts[index], plane = caster.bounds == nil ? .zero : (clipping ?? .zero)
+            let plane = caster.bounds == nil ? .zero : (clipping ?? .zero)
             let rotation = caster.rotation.map { SIMD4<Float>($0.quaternion.vector) } ?? .zero
-            if rotation != previousRotation {
-                encoder.vertexValue(rotation, at: 4)
-                previousRotation = rotation
-            }
-            if plane != previousPlane {
-                encoder.fragmentValue(plane, at: 0)
-                previousPlane = plane
-            }
+            if rotation != previousRotation { encoder.vertexValue(rotation, at: 4); previousRotation = rotation }
+            if plane != previousPlane { encoder.fragmentValue(plane, at: 0); previousPlane = plane }
             encoder.setVertexBuffer(caster.vertices, offset: 0, index: 0)
-            encoder.vertexValue(start, at: 3)
+            encoder.vertexValue(starts[index], at: 3)
             if let indices = caster.indices {
-                encoder.drawIndexedPrimitives(type: .triangle, indexCount: caster.count, indexType: .uint32, indexBuffer: indices,
-                                              indexBufferOffset: 0)
+                encoder.drawIndexedPrimitives(type: .triangle, indexCount: caster.count, indexType: .uint32,
+                                              indexBuffer: indices, indexBufferOffset: 0)
             } else {
                 encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: caster.count)
             }
@@ -239,10 +210,8 @@ final class StudioGroundShadow {
         encoder.setRenderPipelineState(pipeline ?? groundPipeline)
         encoder.setDepthStencilState(depth)
         encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
-        let center = SIMD4(SIMD3<Float>(receiver.center - camera.center), 0)
-        let size = SIMD2<Float>(receiver.size)
-        encoder.vertexValue(center, at: 0)
-        encoder.vertexValue(size, at: 1)
+        encoder.vertexValue(SIMD4(SIMD3<Float>(receiver.center - camera.center), 0), at: 0)
+        encoder.vertexValue(SIMD2<Float>(receiver.size), at: 1)
         encoder.vertexValue(projection, at: 2)
         encoder.setFragmentTexture(mask, index: 0)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)

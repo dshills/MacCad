@@ -15,38 +15,25 @@ extension MacCadMCP {
              requiring: ["revision", "neutral", "angleDegrees"])
     }
 
-    private struct DraftWall {
-        let reference: String
-        let cylindrical: Bool
-    }
-
     private func draftSupport(_ args: Arguments, before anchor: CADID?, in part: PartEvaluation,
-                              geometry: GeometryService) async throws -> (ResolvedFace, [DraftWall]) {
-        let stock: PartEvaluation
-        if let anchor {
-            guard let prefix = part.historyPrefix(before: anchor) else {
-                throw MCPFailure("Choose an existing history step for Draft Faces.")
-            }
-            stock = prefix
-        } else {
-            stock = part
-        }
-        let neutral = try planarFace(Arguments(values: args.object("neutral")), in: stock)
-        let scene = neutral.body.scene
-        let ordinals = try await geometry.draftWallOrdinals(of: scene.solid, neutral: neutral.key)
-        let candidates = try ordinals.sorted().map { ordinal -> DraftWall in
+                              geometry: GeometryService) async throws -> (ResolvedFace, [(reference: String, cylindrical: Bool)]) {
+        let stock: PartEvaluation = if let anchor {
+            if let prefix = part.historyPrefix(before: anchor) { prefix }
+            else { throw MCPFailure("Choose an existing history step for Draft Faces.") }
+        } else { part }
+        let neutral = try planarFace(args.sub("neutral"), in: stock), scene = neutral.body.scene
+        let candidates = try await geometry.draftWallOrdinals(of: scene.solid, neutral: neutral.key).sorted().map { ordinal in
             guard let key = scene.mesh.faceReferences[ordinal] else {
                 throw MCPFailure("A wall has no persistent reference. Choose another neutral face.")
             }
-            return DraftWall(reference: key, cylindrical: scene.mesh.cylindricalFaceKeys.contains(ordinal))
+            return (key, scene.mesh.cylindricalFaceKeys.contains(ordinal))
         }
         return (neutral, candidates)
     }
 
     func draftWalls(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Object {
         let (neutral, candidates) = try await draftSupport(args, before: args.optional("beforeFeatureID"), in: part, geometry: geometry)
-        let selector = ["body": neutral.body.id.description, "featureID": neutral.body.version.featureId.description,
-                        "reference": neutral.key]
+        let selector = ["body": neutral.body.id.description, "featureID": neutral.body.version.featureId.description, "reference": neutral.key]
         let items = candidates.map { ["reference": $0.reference, "surface": $0.cylindrical ? "cylindrical" : "planar"] }
         return ["neutral": selector, "items": items, "total": items.count]
     }
@@ -54,37 +41,24 @@ extension MacCadMCP {
     func draftFaces(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Feature {
         let replaceID: CADID? = try args.optional("replace")
         let (neutral, candidates) = try await draftSupport(args, before: replaceID, in: part, geometry: geometry)
-        let eligible = candidates.map(\.reference)
-        let all: Bool = try args.optional("allWalls") ?? false
+        let eligible = candidates.map(\.reference), all: Bool = try args.optional("allWalls") ?? false
         let selected: [String]? = try args.optional("walls")
-        guard all != (selected != nil) else {
-            throw MCPFailure("Choose allWalls true or provide wall references.")
-        }
+        guard all != (selected != nil) else { throw MCPFailure("Choose allWalls true or provide wall references.") }
         let walls = selected ?? eligible
         guard !walls.isEmpty, Set(walls).count == walls.count, Set(walls).isSubset(of: Set(eligible)) else {
             throw MCPFailure("Choose distinct eligible walls from get_draft_walls.")
         }
-        let degrees: Double = try args.required("angleDegrees")
-        let parameters = try DraftParameters(angle: degrees * (.pi / 180))
-        let formula: String? = try args.optional("angleFormula")
-        let expressions: [FeatureExpression] = try formula.map {
-            [.init(field: .amount, formula: try ParameterFormula($0, unit: .mm, locale: Locale(identifier: "en_US_POSIX")))]
-        } ?? []
-        let target = neutral.body.version
-        let inputs: [FeatureInput] = [.target(target), neutral.input] + walls.map { .face(target, $0) }
-        let name: String? = try args.optional("name")
+        let parameters = try DraftParameters(angle: args.radians("angleDegrees")), target = neutral.body.version
+        var prior: Feature?
         if let replaceID {
-            guard var feature = part.package.manifest.features.first(where: { $0.id == replaceID }),
+            guard let feature = part.package.manifest.features.first(where: { $0.id == replaceID }),
                   feature.enabled, case .draft = feature.parameters, feature.inputs.first == .target(target) else {
                 throw MCPFailure("Choose an active Draft Faces feature on its saved input body.")
             }
-            feature.parameters = .draft(parameters)
-            feature.inputs = inputs
-            feature.expressions = expressions
-            if let name { feature.name = name }
-            return feature
+            prior = feature
         }
-        return Feature(.draft(parameters), inputs: inputs, name: name, expressions: expressions,
-                       componentID: part.package.manifest.componentOwner(ofFeature: target.featureId))
+        return try updatedFeature(prior, .draft(parameters), inputs: [.target(target), neutral.input] + walls.map { .face(target, $0) },
+                                  expressions: optionalExpression(args, "angleFormula"), args: args,
+                                  componentID: part.package.manifest.componentOwner(ofFeature: target.featureId))
     }
 }

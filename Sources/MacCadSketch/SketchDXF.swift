@@ -10,14 +10,8 @@ public enum SketchDXF {
 
     public enum Unit: String, CaseIterable, Sendable {
         case mm, cm, m, inch = "in", foot = "ft"
-
-        fileprivate var code: Int {
-            switch self { case .inch: 1; case .foot: 2; case .mm: 4; case .cm: 5; case .m: 6 }
-        }
-
-        fileprivate var millimeters: Double {
-            switch self { case .inch: 25.4; case .foot: 304.8; case .mm: 1; case .cm: 10; case .m: 1000 }
-        }
+        fileprivate var code: Int { switch self { case .inch: 1; case .foot: 2; case .mm: 4; case .cm: 5; case .m: 6 } }
+        fileprivate var millimeters: Double { switch self { case .inch: 25.4; case .foot: 304.8; case .mm: 1; case .cm: 10; case .m: 1000 } }
     }
 
     /// A missing, unitless, unsupported, or repeated $INSUNITS needs an explicit choice.
@@ -28,8 +22,7 @@ public enum SketchDXF {
         guard let unit = override ?? document.unit else {
             throw SketchError.invalid("The DXF has no unambiguous supported units. Choose the source units.")
         }
-        var records = document.entities[...]
-        var entities: [SketchEntity] = []
+        var records = document.entities[...], entities: [SketchEntity] = []
         while let marker = records.popFirst() {
             try Task.checkCancellation()
             guard marker.code == 0, let kind = EntityKind(rawValue: marker.value) else {
@@ -39,8 +32,7 @@ public enum SketchDXF {
             records = records.dropFirst(fields.count)
             let remaining = maximumCurveCount - entities.count
             guard remaining > 0 else { throw curveLimit }
-            let curves = try kind.curves(from: fields, scale: unit.millimeters, remaining: remaining)
-            for curve in curves {
+            for curve in try kind.curves(from: fields, scale: unit.millimeters, remaining: remaining) {
                 try validate(curve)
                 entities.append(SketchEntity(curve))
             }
@@ -49,9 +41,7 @@ public enum SketchDXF {
         return SketchDraft(entities: entities, constraints: joinedEndpoints(in: entities))
     }
 
-    public enum Layer: String, Sendable {
-        case outline = "0", cut = "CUT", up = "BEND_UP", down = "BEND_DOWN"
-    }
+    public enum Layer: String, Sendable { case outline = "0", cut = "CUT", up = "BEND_UP", down = "BEND_DOWN" }
 
     /// Writes the analytic boundary curves of a validated closed profile, including its openings.
     public static func encode(_ curves: [Curve], unit: Unit, layers: [Layer]? = nil) throws -> Data {
@@ -59,13 +49,11 @@ public enum SketchDXF {
     }
 
     /// A developed blank needs four edges, up to eight curves per punch, and one line per bend.
-    /// The fabrication file is independent of the constrained sketch import limit.
     public static func encodeFlatBlank(_ curves: [Curve], layers: [Layer]) throws -> Data {
         try encode(curves, unit: .mm, layers: layers, limit: blankCurveLimit)
     }
 
-    /// Repeat one analytic blank at translated origins, optionally rotating
-    /// counterclockwise around its local origin before applying the offset.
+    /// Repeat one analytic blank at translated origins, optionally rotating counterclockwise.
     public static func encodeSheetNest(_ curves: [Curve], layers: [Layer],
                                        copies: [(offset: Point2, quarterTurn: Bool)]) throws -> Data {
         guard (1...maximumNestedBlanks).contains(copies.count), layers.count == curves.count, curves.count <= blankCurveLimit else {
@@ -75,12 +63,9 @@ public enum SketchDXF {
         for copy in copies {
             try Task.checkCancellation()
             for curve in curves {
-                if copy.quarterTurn {
-                    entities.append(curve.transformed(point: { Point2(-$0.y, $0.x) + copy.offset },
-                                                      arcAngle: { $0 + .pi / 2 }))
-                } else {
-                    entities.append(curve.translated(by: copy.offset))
-                }
+                entities.append(copy.quarterTurn
+                    ? curve.transformed(point: { SketchGeometry2D.perp($0) + copy.offset }, arcAngle: { $0 + .pi / 2 })
+                    : curve.translated(by: copy.offset))
             }
             repeatedLayers += layers
         }
@@ -88,9 +73,7 @@ public enum SketchDXF {
     }
 
     private static func encode(_ curves: [Curve], unit: Unit, layers: [Layer]?, limit: Int) throws -> Data {
-        guard layers == nil || layers?.count == curves.count else {
-            throw SketchError.invalid("Each exported curve needs one layer.")
-        }
+        guard layers == nil || layers?.count == curves.count else { throw SketchError.invalid("Each exported curve needs one layer.") }
         let profile = curves.enumerated().filter { $0.element.isProfileEdge }
         guard !profile.isEmpty else { throw SketchError.invalid("Choose a closed profile to export.") }
         guard profile.count <= limit else {
@@ -111,8 +94,7 @@ public enum SketchDXF {
         func degrees(_ radians: Double) -> String { String(Curve.positiveAngle(radians) * (180 / .pi)) }
         for (index, curve) in profile {
             let layer = layers?[index] ?? .outline
-            try Task.checkCancellation()
-            try validate(curve)
+            try Task.checkCancellation(); try validate(curve)
             switch curve {
             case .point: continue
             case .line(let start, let end):
@@ -120,12 +102,9 @@ public enum SketchDXF {
             case .circle(let center, let radius):
                 output += entity(.circle, subclass: "AcDbCircle", at: center, layer: layer) + ["40", coordinate(radius)]
             case .arc(let center, let radius, let start, let sweep):
-                let end = start + sweep
-                // DXF ARC runs counterclockwise about +Z. Reverse a clockwise trim's endpoints.
-                let angles = sweep > 0 ? (start, end) : (end, start)
-                output += entity(.arc, subclass: "AcDbCircle", at: center, layer: layer) + [
-                    "40", coordinate(radius), "100", "AcDbArc", "50", degrees(angles.0), "51", degrees(angles.1)
-                ]
+                let end = start + sweep, angles = sweep > 0 ? (start, end) : (end, start)
+                output += entity(.arc, subclass: "AcDbCircle", at: center, layer: layer)
+                    + ["40", coordinate(radius), "100", "AcDbArc", "50", degrees(angles.0), "51", degrees(angles.1)]
             case .spline:
                 throw SketchError.invalid("Sketch DXF supports only lines, arcs, and circles. The profile contains a spline.")
             }
@@ -149,18 +128,12 @@ public enum SketchDXF {
     }
 
     private static func joinedEndpoints(in entities: [SketchEntity]) -> [SketchConstraint] {
-        typealias Endpoint = (point: Point2, ref: SketchRef)
-        var junctions: [[Endpoint]] = []
-        var constraints: [SketchConstraint] = []
+        var junctions: [[(point: Point2, ref: SketchRef)]] = [], constraints: [SketchConstraint] = []
         for entity in entities {
             for role in [SketchRef.Role.start, .end] {
                 guard let point = entity.curve.point(role) else { continue }
-                let endpoint = (point, SketchRef(entity.id, role))
-                // Link each endpoint once. Checking the whole junction avoids bridging
-                // a gap through a third point that happens to be near both ends.
-                if let index = junctions.firstIndex(where: { junction in
-                    junction.allSatisfy { simd_distance($0.point, point) <= SketchSolver.linearTolerance }
-                }) {
+                let endpoint = (point, entity.ref(role))
+                if let index = junctions.firstIndex(where: { $0.allSatisfy { SketchGeometry2D.near($0.point, point) } }) {
                     constraints.append(SketchConstraint(.coincident, [junctions[index][0].ref, endpoint.1]))
                     junctions[index].append(endpoint)
                 } else {
@@ -171,14 +144,10 @@ public enum SketchDXF {
         return constraints
     }
 
-    private struct Group {
-        let code: Int
-        let value: String
-    }
+    private struct Group { let code: Int; let value: String }
 
     private struct Document {
-        let entities: ArraySlice<Group>
-        let unit: Unit?
+        let entities: ArraySlice<Group>, unit: Unit?
 
         init(_ data: Data) throws {
             guard data.count <= maximumFileSize else { throw SketchError.invalid("Sketch DXF exceeds 512 KiB.") }
@@ -186,7 +155,6 @@ public enum SketchDXF {
                 throw SketchError.invalid("Choose an ASCII DXF file. Binary DXF is unsupported.")
             }
             if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
-            // Normalize CRLF so a Windows line break never inserts an empty value.
             var lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines)[...]
             while lines.last?.isEmpty == true { lines.removeLast() }
             guard !lines.isEmpty, lines.count % 2 == 0 else {
@@ -195,16 +163,12 @@ public enum SketchDXF {
             var groups: [Group] = []
             for index in stride(from: lines.startIndex, to: lines.endIndex, by: 2) {
                 let literal = lines[index].trimmingCharacters(in: .whitespaces)
-                guard literal.utf8.allSatisfy({ (48...57).contains($0) }),
-                      let code = Int(literal), (0...1071).contains(code) else {
+                guard literal.utf8.allSatisfy({ (48...57).contains($0) }), let code = Int(literal), (0...1071).contains(code) else {
                     throw SketchError.invalid("Invalid DXF group code on line \(index + 1).")
                 }
-                if code != 999 {
-                    groups.append(Group(code: code, value: lines[index + 1].trimmingCharacters(in: .whitespaces)))
-                }
+                if code != 999 { groups.append(Group(code: code, value: lines[index + 1].trimmingCharacters(in: .whitespaces))) }
             }
-            var remaining = groups[...]
-            var sections: [String: ArraySlice<Group>] = [:]
+            var remaining = groups[...], sections: [String: ArraySlice<Group>] = [:]
             let invalid = SketchError.invalid("Sketch DXF requires valid sections, ENTITIES, and a final EOF marker.")
             while let marker = remaining.popFirst(), !(marker.code == 0 && marker.value == "EOF" && remaining.isEmpty) {
                 guard marker.code == 0, marker.value == "SECTION", let name = remaining.popFirst(),
@@ -214,17 +178,13 @@ public enum SketchDXF {
                 sections[name.value] = remaining[..<end]
                 remaining = remaining.dropFirst(end - remaining.startIndex + 1)
             }
-            guard groups.last?.code == 0, groups.last?.value == "EOF", let entities = sections["ENTITIES"] else {
-                throw invalid
-            }
+            guard groups.last?.code == 0, groups.last?.value == "EOF", let entities = sections["ENTITIES"] else { throw invalid }
             self.entities = entities
             let header = sections["HEADER"] ?? []
             let unitKeys = header.indices.filter { header[$0].code == 9 && header[$0].value == "$INSUNITS" }
             if unitKeys.count == 1, let key = unitKeys.first, key + 1 < header.endIndex, header[key + 1].code == 70 {
                 unit = Unit.allCases.first { $0.code == Int(header[key + 1].value) }
-            } else {
-                unit = nil
-            }
+            } else { unit = nil }
         }
     }
 
@@ -244,8 +204,7 @@ public enum SketchDXF {
         }
 
         func number(_ code: Int, default fallback: Double? = nil) throws -> Double {
-            let digits = "0123456789+-.eE".utf8
-            if let raw = groups[code], raw.utf8.allSatisfy(digits.contains), let value = Double(raw), value.isFinite {
+            if let raw = groups[code], raw.utf8.allSatisfy("0123456789+-.eE".utf8.contains), let value = Double(raw), value.isFinite {
                 return value
             }
             if groups[code] == nil, let fallback { return fallback }
@@ -259,9 +218,8 @@ public enum SketchDXF {
         }
 
         func modelPlane() throws {
-            let zero = [30, 31, 38, 39, 67, 210, 220]
             let inModelLayout = groups[410].map { $0.caseInsensitiveCompare("Model") == .orderedSame } ?? true
-            guard try zero.allSatisfy({ try number($0, default: 0) == 0 }),
+            guard try [30, 31, 38, 39, 67, 210, 220].allSatisfy({ try number($0, default: 0) == 0 }),
                   try number(230, default: 1) == 1, inModelLayout else {
                 throw SketchError.invalid("Sketch DXF requires XY model-space geometry with zero elevation and +Z orientation.")
             }
@@ -274,7 +232,6 @@ public enum SketchDXF {
 
     private enum EntityKind: String {
         case line = "LINE", circle = "CIRCLE", arc = "ARC", polyline = "LWPOLYLINE"
-
         private static let planarCodes: Set<Int> = [30, 31, 38, 39, 67, 210, 220, 230, 410]
         private static let vertexCodes: Set<Int> = [10, 20, 40, 41, 42]
 
@@ -289,15 +246,13 @@ public enum SketchDXF {
             if self == .circle { return [.circle(center: origin, radius: radius)] }
             let start = try fields.number(50).truncatingRemainder(dividingBy: 360)
             let end = try fields.number(51).truncatingRemainder(dividingBy: 360)
-            let difference = (end - start).truncatingRemainder(dividingBy: 360)
-            let sweep = Curve.positiveAngle(difference * (.pi / 180))
+            let sweep = Curve.positiveAngle((end - start).truncatingRemainder(dividingBy: 360) * (.pi / 180))
             return [.arc(center: origin, radius: radius, startAngle: Curve.positiveAngle(start * (.pi / 180)), sweep: sweep)]
         }
 
         private func polyline(from groups: ArraySlice<Group>, scale: Double, remaining: Int) throws -> [Curve] {
             let keys = Self.planarCodes.union([43, 70, 90])
-            var header = try Fields(rawValue)
-            var vertices: [Fields] = []
+            var header = try Fields(rawValue), vertices: [Fields] = []
             for group in groups {
                 if group.code == 10 {
                     guard vertices.count <= remaining else { throw curveLimit }
@@ -308,9 +263,7 @@ public enum SketchDXF {
                         throw SketchError.invalid("An LWPOLYLINE vertex must start with an X coordinate.")
                     }
                     try vertices[index].insert(group)
-                } else if keys.contains(group.code) {
-                    try header.insert(group)
-                }
+                } else if keys.contains(group.code) { try header.insert(group) }
             }
             try header.modelPlane()
             let flags = try header.integer(70, default: 0), count = try header.integer(90)
@@ -328,10 +281,9 @@ public enum SketchDXF {
             return (0..<segmentCount).map { index in
                 let start = points[index], end = points[(index + 1) % count], bulge = bulges[index]
                 guard bulge != 0 else { return .line(start, end) }
-                let chord = end - start, left = Point2(-chord.y, chord.x)
-                let center = (start + end) / 2 + left * ((1 / bulge - bulge) / 4)
-                let angle = atan2(start.y - center.y, start.x - center.x)
-                return .arc(center: center, radius: simd_distance(start, center), startAngle: angle, sweep: 4 * atan(bulge))
+                let center = (start + end) / 2 + SketchGeometry2D.perp(end - start) * ((1 / bulge - bulge) / 4)
+                return .arc(center: center, radius: simd_distance(start, center),
+                            startAngle: atan2(start.y - center.y, start.x - center.x), sweep: 4 * atan(bulge))
             }
         }
     }

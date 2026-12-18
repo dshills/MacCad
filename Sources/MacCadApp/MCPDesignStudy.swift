@@ -15,38 +15,20 @@ extension ParameterValue {
 /// never an array of evaluations or a candidate that could bypass preview.
 @MainActor final class DesignStudy {
     typealias Object = MacCadMCP.Object
-    struct Axis: Codable {
-        let name: String
-        let values: [Double]
-    }
+    struct Axis: Codable { let name: String; let values: [Double] }
     enum Direction: String, Codable { case minimize, maximize, target }
-
-    struct Tradeoff: Codable {
-        let metric: DesignChecks.Metric
-        let direction: Direction
-        let target: Double?
-    }
+    struct Tradeoff: Codable { let metric: DesignChecks.Metric; let direction: Direction; let target: Double? }
 
     /// Both values are costs (smaller is better). Keep ties, and only
     /// eliminate a row when one other row is at least as good on both axes.
     struct Score {
         let index: Int
-        let score: Double
-        let secondary: Double
-
-        func dominates(_ other: Score) -> Bool {
-            score <= other.score && secondary <= other.secondary &&
-            (score < other.score || secondary < other.secondary)
-        }
-
-        static func ordered(_ lhs: Score, _ rhs: Score) -> Bool {
-            (lhs.score, lhs.secondary, lhs.index) < (rhs.score, rhs.secondary, rhs.index)
-        }
+        let score, secondary: Double
+        func dominates(_ o: Score) -> Bool { score <= o.score && secondary <= o.secondary && (score < o.score || secondary < o.secondary) }
+        static func ordered(_ a: Score, _ b: Score) -> Bool { (a.score, a.secondary, a.index) < (b.score, b.secondary, b.index) }
     }
 
-    private var frontier: [Score] {
-        ranking.filter { row in !ranking.contains { $0.dominates(row) } }.sorted(by: Score.ordered)
-    }
+    private var frontier: [Score] { ranking.filter { row in !ranking.contains { $0.dominates(row) } }.sorted(by: Score.ordered) }
 
     private static func cost(_ value: Double, direction: Direction, target: Double?) throws -> Double {
         let score = target.map { abs(value - $0) } ?? (direction == .maximize ? -value : value)
@@ -59,9 +41,9 @@ extension ParameterValue {
     private let evaluation: UUID
     private let axes: [Axis]
     private var grid: [[Double]]
-    private let tolerance: Double?
+    private let tolerance, target: Double?
     private let trialLimit: Int
-    private let optimizing: Bool
+    private let optimizing, isCornerStudy: Bool
 
     // Bounded deterministic search. Cover corners, then interleave low-discrepancy
     // global points with a shrinking search around the best verified candidate.
@@ -70,41 +52,31 @@ extension ParameterValue {
         let count: Int
         init(_ axes: [Axis], trials: Int) throws {
             guard (8...512).contains(trials), (1...3).contains(axes.count),
-                  axes.allSatisfy({ $0.values.count == 2 && $0.values[1] > $0.values[0] &&
-                      ($0.values[1] - $0.values[0]).isFinite }) else {
+                  axes.allSatisfy({ $0.values.count == 2 && $0.values[1] > $0.values[0] && ($0.values[1] - $0.values[0]).isFinite }) else {
                 throw MCPFailure("Choose 8–512 trials and two increasing finite bounds for each of 1–3 drivers.")
             }
-            limits = axes
-            count = trials
+            limits = axes; count = trials
         }
-
         private func fraction(_ index: Int, _ base: Int) -> Double {
             var n = index, x = 0.0, scale = 1.0
-            while n > 0 {
-                scale /= Double(base)
-                x += Double(n % base) * scale
-                n /= base
-            }
+            while n > 0 { scale /= Double(base); x += Double(n % base) * scale; n /= base }
             return x
         }
-
         func point(_ index: Int, around best: [Double]? = nil) -> [Double] {
             let corners = 1 << limits.count
             return limits.indices.map { i in
-                let range = limits[i].values
-                if index < corners { return range[(index >> i) & 1] }
-                let lower = range[0], upper = range[1]
-                let u = fraction(index - corners + 1, [2,3,5][i])
+                let r = limits[i].values
+                if index < corners { return r[(index >> i) & 1] }
+                let lo0 = r[0], hi0 = r[1], u = fraction(index - corners + 1, [2, 3, 5][i])
                 if let best {
-                    let radius = (upper - lower) * pow(0.5, 2 + 10 * Double(index) / Double(count))
-                    let lo = max(lower, best[i] - radius), hi = min(upper, best[i] + radius)
+                    let radius = (hi0 - lo0) * pow(0.5, 2 + 10 * Double(index) / Double(count))
+                    let lo = max(lo0, best[i] - radius), hi = min(hi0, best[i] + radius)
                     return lo + (hi - lo) * u
                 }
-                return min(upper, max(lower, lower + (upper - lower) * u))
+                return min(hi0, max(lo0, lo0 + (hi0 - lo0) * u))
             }
         }
     }
-    private let isCornerStudy: Bool
     private let materialLimits: MaterialLimits?
     private let allowedBodyIDs: [CADID]?
     private let repair: RepairSearch?
@@ -112,18 +84,19 @@ extension ParameterValue {
     private var objectiveName: String { repair == nil ? objective.rawValue : "editSteps" }
     private let probes: DesignProbes?
     private let paired: PairedGoal?
-    private var termination: String?
+    private var termination, failure: String?
     private let checks: DesignChecks
     private let requirements: DesignRequirements?
     private let objective: DesignChecks.Metric
     private let direction: Direction
-    private let target: Double?
     private(set) var task: Task<Void, Never>?
     private var state = "running"
     private var baseline: Object?
     private var rows: [Object] = []
     private let tradeoff: Tradeoff?
     private var ranking: [Score] = []
+    private var samples = [Int: Sample]()
+    private var budget = ConfigurationMeshBudget()
 
     init(_ args: MacCadMCP.Arguments, part: PartEvaluation, probing: Bool = false, repairing: Bool = false) throws {
         var m = part.package.manifest
@@ -134,107 +107,86 @@ extension ParameterValue {
             configuration = size
             try m.applyConfiguration(id)
         } else { configuration = nil }
-        revision = m.revision
-        evaluation = part.evaluationID
-        let goal = args.values["parameter"] != nil
+        revision = m.revision; evaluation = part.evaluationID
+        let goal = args.has("parameter")
         let searchTrials: Int? = try args.optional("searchTrials")
         optimizing = searchTrials != nil
-        guard !optimizing || (!goal && !repairing && !probing && args.values["axes"] != nil && args.values["targets"] == nil) else {
+        guard !optimizing || (!goal && !repairing && !probing && args.has("axes") && !args.has("targets")) else {
             throw MCPFailure("Use searchTrials with a design study and bounded axes.")
         }
-        isCornerStudy = args.values["deviations"] != nil && args.values["axes"] == nil
+        isCornerStudy = args.has("deviations") && !args.has("axes")
         probes = probing ? try DesignProbes(args, in: m) : nil
-        paired = args.values["targets"] == nil ? nil : try PairedGoal(args, in: m)
-        requirements = repairing || args.values["requirements"] != nil ? try MacCadMCP.requirements(args, in: m) : nil
+        paired = args.has("targets") ? try PairedGoal(args, in: m) : nil
+        requirements = repairing || args.has("requirements") ? try MacCadMCP.requirements(args, in: m) : nil
         materialLimits = try MaterialLimits(args)
         allowedBodyIDs = try args.optional("allowedBodyIDs")
-        if let allowedBodyIDs {
-            guard Set(allowedBodyIDs).count == allowedBodyIDs.count, Set(allowedBodyIDs).isSubset(of: part.active.keys) else {
-                throw MCPFailure("Use distinct current body IDs for allowedBodyIDs.")
-            }
+        if let allowedBodyIDs, Set(allowedBodyIDs).count != allowedBodyIDs.count || !Set(allowedBodyIDs).isSubset(of: part.active.keys) {
+            throw MCPFailure("Use distinct current body IDs for allowedBodyIDs.")
         }
-        if let materialLimits {
-            guard materialLimits.rules.allSatisfy({ part.active[$0.body] != nil }) else {
-                throw MCPFailure("Use current body IDs for material limits.")
-            }
+        if let materialLimits, !materialLimits.rules.allSatisfy({ part.active[$0.body] != nil }) {
+            throw MCPFailure("Use current body IDs for material limits.")
         }
-        if repairing, let requirements {
-            repair = try RepairSearch(args, in: m, checks: requirements, materialBodies: materialLimits?.rules.count ?? 0)
-        } else { repair = nil }
+        let materialBodyCount = materialLimits?.rules.count ?? 0
+        repair = repairing ? try requirements.map { try RepairSearch(args, in: m, checks: $0, materialBodies: materialBodyCount) } : nil
         if let repair {
             axes = zip(repair.drivers, repair.candidates[0].values).map { Axis(name: $0.name, values: [$1]) }
             _ = try Self.combinations(axes, in: m, maxAxes: 3)
             if let configuration {
                 let captured = Set(configuration.overrides.map(\.parameterID))
-                for axis in axes {
-                    guard let id = m.parameterIdentity(named: axis.name), captured.contains(id) else {
-                        throw MCPFailure("Choose drivers captured in this configuration.")
-                    }
+                guard axes.allSatisfy({ m.parameterIdentity(named: $0.name).map(captured.contains) == true }) else {
+                    throw MCPFailure("Choose drivers captured in this configuration.")
                 }
             }
-            trialLimit = repair.candidates.count
-            tolerance = nil
+            trialLimit = repair.candidates.count; tolerance = nil
         } else if let paired {
             axes = paired.drivers.map { Axis(name: $0.name, values: [$0.lower, $0.upper]) }
             trialLimit = try args.optional("maxTrials") ?? 24
             guard (3...32).contains(trialLimit) else { throw MCPFailure("Use 3–32 paired trials.") }
             tolerance = paired.primary.tolerance
         } else if let probes {
-            axes = probes.axes
-            trialLimit = 32
-            tolerance = nil
+            axes = probes.axes; trialLimit = 32; tolerance = nil
         } else if goal {
-            let low: Double = try args.required("lower")
-            let high: Double = try args.required("upper")
-            let accuracy: Double = try args.required("tolerance")
+            let low: Double = try args.required("lower"), high: Double = try args.required("upper"), accuracy: Double = try args.required("tolerance")
             trialLimit = try args.optional("maxTrials") ?? 24
             guard low < high, (high - low).isFinite, accuracy.isFinite, accuracy > 0, (2...32).contains(trialLimit) else {
                 throw MCPFailure("Supply increasing finite bounds, positive output tolerance and 2–32 trials.")
             }
-            axes = [Axis(name: try args.required("parameter"), values: [low, high])]
-            tolerance = accuracy
+            axes = [Axis(name: try args.required("parameter"), values: [low, high])]; tolerance = accuracy
         } else {
             axes = try isCornerStudy ? Self.cornerAxes(args.required("deviations"), in: m) : args.required("axes")
-            tolerance = nil
-            trialLimit = searchTrials ?? 32
+            tolerance = nil; trialLimit = searchTrials ?? 32
         }
         if let searchTrials {
-            let search = try Search(axes, trials:searchTrials)
-            _ = try Self.combinations(axes, in:m, maxAxes:3)
+            let search = try Search(axes, trials: searchTrials)
+            _ = try Self.combinations(axes, in: m, maxAxes: 3)
             grid = (0..<searchTrials).map { search.point($0) }
-            guard Set(grid).count == grid.count else {
-                throw MCPFailure("These bounds are too narrow to distinguish all requested trials.")
-            }
+            guard Set(grid).count == grid.count else { throw MCPFailure("These bounds are too narrow to distinguish all requested trials.") }
         } else {
             grid = try paired == nil ? repair?.candidates.map(\.values) ?? probes?.grid ?? Self.combinations(axes, in: m, maxAxes: isCornerStudy ? 5 : 3) : []
         }
-        // Repair measures the usual geometry for comparison, but ranks by edit count.
         objective = try repairing ? .volumeMM3 : paired?.primary.metric ?? args.required("objective")
         tradeoff = try args.optional("tradeoff")
         if let tradeoff {
             guard !goal, !isCornerStudy, tradeoff.metric != objective,
-                  (tradeoff.direction == .target) == (tradeoff.target != nil),
-                  tradeoff.target?.isFinite != false else {
+                  (tradeoff.direction == .target) == (tradeoff.target != nil), tradeoff.target?.isFinite != false else {
                 throw MCPFailure("For a design grid, choose a different tradeoff metric and give a target only with direction target.")
             }
         }
         checks = try DesignChecks(args, in: part, objective: objective, secondary: paired?.secondary.metric ?? tradeoff?.metric)
-        // The client explicitly opts into a larger workload with searchTrials.
-        // Keep the original limits on ordinary grids, solves and repairs.
-        let scale = optimizing ? 64 : 1
-        func checkWork(_ perRow: Int, _ cap: Int, _ label: String, rows: Int) throws {
+        let scale = optimizing ? 64 : 1, gridCount = grid.count
+        func checkWork(_ perRow: Int, _ cap: Int, _ label: String) throws {
             let limit = scale * cap
-            guard perRow * rows <= limit else {
-                throw MCPFailure("This study allows up to \(limit) \(label). Reduce the study to \(limit / max(1,perRow)) trials or simplify the checks.")
+            guard perRow * gridCount <= limit else {
+                throw MCPFailure("This study allows up to \(limit) \(label). Reduce the study to \(limit / max(1, perRow)) trials or simplify the checks.")
             }
         }
-        try checkWork(materialLimits?.rules.count ?? 0, 32, "material comparisons", rows:grid.count)
-        try checkWork(requirements?.pinCount ?? 0, 128, "fixture pins", rows:grid.count)
-        try checkWork(requirements?.probeCount ?? 0, 32, "line probes", rows:grid.count)
-        try checkWork(requirements?.assemblyCount ?? 0, 8 * (repair?.solutionLimit ?? 1), "assembly or removal checks", rows:grid.count)
-        try checkWork(requirements?.driveSamples ?? 0, 64, "drive positions", rows:grid.count)
-        try checkWork(requirements?.travelCount ?? 0, 8, "motion checks", rows:grid.count)
-        try checkWork(checks.cornerCount + (requirements?.cornerCount ?? 0), 32, "tolerance corners", rows:grid.count)
+        try checkWork(materialLimits?.rules.count ?? 0, 32, "material comparisons")
+        try checkWork(requirements?.pinCount ?? 0, 128, "fixture pins")
+        try checkWork(requirements?.probeCount ?? 0, 32, "line probes")
+        try checkWork(requirements?.assemblyCount ?? 0, 8 * (repair?.solutionLimit ?? 1), "assembly or removal checks")
+        try checkWork(requirements?.driveSamples ?? 0, 64, "drive positions")
+        try checkWork(requirements?.travelCount ?? 0, 8, "motion checks")
+        try checkWork(checks.cornerCount + (requirements?.cornerCount ?? 0), 32, "tolerance corners")
         direction = goal || paired != nil ? .target : try args.optional("direction") ?? .minimize
         target = try paired?.primary.target ?? args.optional("target")
         guard (direction == .target) == (target != nil), target?.isFinite != false else {
@@ -265,17 +217,12 @@ extension ParameterValue {
 
     /// Each bit chooses the low or high input on one axis. The last axis
     /// varies fastest, so XOR of one bit pairs corners differing only there.
-    struct Deviation: Decodable {
-        let name: String
-        let lower: Double
-        let upper: Double
-    }
+    struct Deviation: Decodable { let name: String; let lower, upper: Double }
 
     fileprivate static func cornerAxes(_ limits: [Deviation], in m: PartManifest) throws -> [Axis] {
         let current = try m.parameterValues()
         return try limits.map { band in
-            guard band.lower <= 0, band.upper >= 0, band.lower < band.upper,
-                  let input = current[band.name] else {
+            guard band.lower <= 0, band.upper >= 0, band.lower < band.upper, let input = current[band.name] else {
                 throw MCPFailure("Use a named driver with signed deviations spanning zero and distinct endpoints.")
             }
             let nominal = input.studyValue
@@ -289,35 +236,23 @@ extension ParameterValue {
         let rejected = rows.indices.filter { rows[$0]["status"] as? String == "rejected" }
         let nominalPassed = (baseline?["problems"] as? [String])?.isEmpty == true
         var result: Object = ["nominalPassed": nominalPassed, "failedIndices": failed, "rejectedIndices": rejected,
-                              "allSamplesPassed": nominalPassed && failed.isEmpty && rejected.isEmpty,
-                              "complete": failed.isEmpty]
-        // Missing geometry must never yield an apparently safe range.
+                              "allSamplesPassed": nominalPassed && failed.isEmpty && rejected.isEmpty, "complete": failed.isEmpty]
         guard failed.isEmpty else { return result }
         let values = measured.compactMap { $0 }
         guard let low = values.min(), let high = values.max(), let first = values.firstIndex(of: low),
               let last = values.firstIndex(of: high) else { return result }
-        result["minimum"] = low
-        result["maximum"] = high
-        result["minimumIndex"] = first
-        result["maximumIndex"] = last
-        var effects = [Object]()
-        for i in axes.indices {
+        result.merge(["minimum": low, "maximum": high, "minimumIndex": first, "maximumIndex": last]) { _, v in v }
+        result["effects"] = axes.indices.compactMap { i -> Object? in
             let mask = 1 << (axes.count - 1 - i)
-            var deltas = [Double]()
-            for j in values.indices where j & mask == 0 {
-                deltas.append(values[j | mask] - values[j])
-            }
-            guard deltas.allSatisfy(\.isFinite), let small = deltas.min(), let large = deltas.max() else { continue }
-            effects.append(["name": axes[i].name, "lowInput": axes[i].values[0], "highInput": axes[i].values[1],
-                            "minimumChange": small, "maximumChange": large])
+            let deltas = values.indices.filter { $0 & mask == 0 }.map { values[$0 | mask] - values[$0] }
+            guard deltas.allSatisfy(\.isFinite), let small = deltas.min(), let large = deltas.max() else { return nil }
+            return ["name": axes[i].name, "lowInput": axes[i].values[0], "highInput": axes[i].values[1],
+                    "minimumChange": small, "maximumChange": large]
         }
-        result["effects"] = effects
         return result
     }
 
-    private func current(_ part: PartEvaluation) -> Bool {
-        part.evaluationID == evaluation && part.package.manifest.revision == revision
-    }
+    private func current(_ part: PartEvaluation) -> Bool { part.evaluationID == evaluation && part.package.manifest.revision == revision }
 
     private func parameters(_ base: PartManifest, at index: Int) throws -> PartManifest {
         if let repair {
@@ -325,23 +260,18 @@ extension ParameterValue {
             let changed = axes.indices.filter { repair.candidates[index].offsets[$0] != 0 }
             return try Self.adjusted(base, axes: changed.map { axes[$0] }, values: changed.map { grid[index][$0] })
         }
-        if probes != nil {
-            let i = index / 2
-            return try Self.adjusted(base, axes: [axes[i]], values: [grid[index][i]])
-        }
+        if probes != nil { let i = index / 2; return try Self.adjusted(base, axes: [axes[i]], values: [grid[index][i]]) }
         return try Self.adjusted(base, axes: axes, values: grid[index])
     }
 
     static func adjusted(_ base: PartManifest, axes: [Axis], values: [Double]) throws -> PartManifest {
         var proposed = base
-        let input = Dictionary(uniqueKeysWithValues: zip(axes.map(\.name), values))
-        let prior = try base.parameterValues()
+        let input = Dictionary(uniqueKeysWithValues: zip(axes.map(\.name), values)), prior = try base.parameterValues()
         let definitions = try (base.parameters ?? []).map { p -> DocumentParameter in
             guard let value = input[p.name] else { return p }
             guard let before = prior[p.name]?.value else { throw MCPFailure("Resolve \(p.name) first.") }
-            let requested = p.kind == .angle ? value * (.pi / 180) : value
-            let formula = try p.formula.adjusted(from: before, to: requested, as: p.kind)
-            return DocumentParameter(name: p.name, kind: p.kind, formula: formula)
+            let requested = p.kind == .angle ? MacCadMCP.rad(value) : value
+            return DocumentParameter(name: p.name, kind: p.kind, formula: try p.formula.adjusted(from: before, to: requested, as: p.kind))
         }
         proposed.setParameters(definitions)
         try proposed.bindParameterReferences()
@@ -352,8 +282,7 @@ extension ParameterValue {
     private func reference(in doc: SceneDocument) async throws -> PartEvaluation {
         guard let configuration else { return doc.part }
         let part = try await PartHistory.evaluateConfiguration(configuration.id, from: doc.part, geometry: doc.geometry)
-        try check(doc)
-        return part
+        try check(doc); return part
     }
 
     func start(in doc: SceneDocument) {
@@ -367,26 +296,21 @@ extension ParameterValue {
                     let initial = try await checks.measure(base, geometry: doc.geometry)
                     baseline = initial.object
                     termination = try await paired.solve(from: initial, limit: trialLimit) { inputs in
-                        try self.check(doc)
-                        self.grid.append(inputs)
+                        try self.check(doc); self.grid.append(inputs)
                         let reading = try await self.trial(self.rows.count, from: base, in: doc)
-                        try self.check(doc)
-                        return reading
+                        try self.check(doc); return reading
                     }
-                    try check(doc)
-                    state = "completed"
-                    return
+                    try check(doc); state = "completed"; return
                 }
                 if repair == nil { baseline = try await checks.measure(base, geometry: doc.geometry).object }
                 let optimizer = optimizing ? try Search(axes, trials: trialLimit) : nil
-                var reserved = Set(grid)
-                var search = Bracket()
+                var reserved = Set(grid), search = Bracket()
                 while rows.count < grid.count {
                     try check(doc)
                     let index = rows.count
                     if let optimizer, index >= max(8, trialLimit / 4), index.isMultiple(of: 2),
                        let best = ranking.min(by: Score.ordered) {
-                        let point = optimizer.point(index, around:grid[best.index])
+                        let point = optimizer.point(index, around: grid[best.index])
                         if reserved.insert(point).inserted { grid[index] = point }
                     }
                     let measurement = try await trial(index, from: base, in: doc)?.values[objective]
@@ -396,19 +320,11 @@ extension ParameterValue {
                             guard measurement != nil else { termination = "baselineFailed"; break }
                             baseline = rows[0]["metrics"] as? Object
                             if rows[0]["status"] as? String == "feasible" { termination = "alreadyPasses"; break }
-                        } else if ranking.count >= repair.solutionLimit {
-                            termination = "verifiedEdit"
-                            break
-                        }
-                        if rows.count == trialLimit {
-                            termination = trialLimit < repair.space ? "trialLimit" : "exhausted"
-                        }
+                        } else if ranking.count >= repair.solutionLimit { termination = "verifiedEdit"; break }
+                        if rows.count == trialLimit { termination = trialLimit < repair.space ? "trialLimit" : "exhausted" }
                     } else if let tolerance, let target {
                         guard let measurement else { termination = "invalidTrial"; break }
-                        if abs(measurement - target) <= tolerance {
-                            termination = ranking.isEmpty ? "constraintConflict" : "converged"
-                            break
-                        }
+                        if abs(measurement - target) <= tolerance { termination = ranking.isEmpty ? "constraintConflict" : "converged"; break }
                         let step = search.record(grid[index][0], below: measurement < target)
                         if index > 0 {
                             guard let step else { termination = "unbracketed"; break }
@@ -419,22 +335,16 @@ extension ParameterValue {
                     }
                     await Task.yield()
                 }
-                try check(doc)
-                state = "completed"
+                try check(doc); state = "completed"
             } catch is CancellationError { state = "canceled" }
-            catch {
-                state = "failed"
-                failure = error.localizedDescription
-            }
+            catch { state = "failed"; failure = error.localizedDescription }
         }
     }
 
     /// Track the side of the target, independent of the sign of the slope.
     /// Never claim a root from an interval width or interpolate across a failure.
     private struct Bracket {
-        var under: Double?
-        var over: Double?
-
+        var under, over: Double?
         mutating func record(_ input: Double, below: Bool) -> Double? {
             if below { under = input } else { over = input }
             guard let under, let over else { return nil }
@@ -447,16 +357,11 @@ extension ParameterValue {
     private struct Sample {
         let bodies: [ViewportPNG.Body]
         let reading: DesignChecks.Reading
-
         init(_ part: PartEvaluation, _ reading: DesignChecks.Reading) {
-            let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
-            bodies = ViewportPNG.comparisonBodies(part.visibleAssembledBodies, records)
+            bodies = ViewportPNG.comparisonBodies(part.visibleAssembledBodies, MacCadMCP.bodyRecords(in: part))
             self.reading = reading
         }
     }
-
-    private var samples = [Int: Sample]()
-    private var budget = ConfigurationMeshBudget()
 
     /// The constraints describe a change from the live revision, not a
     /// property of a manufactured tolerance corner. Check nominal rows only.
@@ -470,16 +375,14 @@ extension ParameterValue {
             report["withinBodyScope"] = extra.isEmpty
             report["unexpectedBodyIDs"] = extra.map { $0.id.description }
             if !extra.isEmpty {
-                let names = extra.prefix(3).map { String($0.name.prefix(64)) }.joined(separator: ", ")
-                let problem = "Body changes outside allowedBodyIDs (\(names))."
+                let problem = "Body changes outside allowedBodyIDs (\(extra.prefix(3).map { String($0.name.prefix(64)) }.joined(separator: ", ")))."
                 if requirePass { throw MCPFailure(problem) }
                 issues.append(problem)
             }
         }
         if let materialLimits {
             let material = try await materialLimits.verify(from: base, to: source, geometry: geometry, requirePass: requirePass)
-            report["materialChecks"] = material.rows
-            report["withinMaterialLimits"] = material.problems.isEmpty
+            report["materialChecks"] = material.rows; report["withinMaterialLimits"] = material.problems.isEmpty
             issues += material.problems
         }
         return (report, issues)
@@ -487,17 +390,13 @@ extension ParameterValue {
 
     private func trial(_ index: Int, from base: PartEvaluation, in doc: SceneDocument) async throws -> DesignChecks.Reading? {
         var row: Object = ["index": index, "values": grid[index]]
-        if let repair {
-            row["edits"] = repair.edits(at: index)
-            row["editSteps"] = repair.candidates[index].steps
-        }
+        if let repair { row["edits"] = repair.edits(at: index); row["editSteps"] = repair.candidates[index].steps }
         do {
             let m = try parameters(base.package.manifest, at: index)
             let part = m == base.package.manifest ? base : try await doc.prepareParameterCandidate(m).result
             try check(doc)
             let outcome = try await checks.assess(in: part, geometry: doc.geometry, requirePass: false) { manifest in
-                try self.check(doc)
-                return try await doc.prepareParameterCandidate(manifest).result
+                try self.check(doc); return try await doc.prepareParameterCandidate(manifest).result
             }
             try check(doc)
             var reading = outcome.nominal
@@ -524,12 +423,9 @@ extension ParameterValue {
             }
             if meetsTarget && !optimizing {
                 let sample = Sample(part, reading)
-                if (try? budget.retain(sample.bodies.map(\.mesh))) != nil {
-                    samples[index] = sample
-                }
+                if (try? budget.retain(sample.bodies.map(\.mesh))) != nil { samples[index] = sample }
             }
-            var metrics = reading.object
-            metrics["editSteps"] = row["editSteps"]
+            var metrics = reading.object; metrics["editSteps"] = row["editSteps"]
             row["metrics"] = metrics
             if target != nil { row["absoluteError"] = score }
             if checks.cornerCount > 0 { row["corners"] = outcome.corners }
@@ -539,30 +435,23 @@ extension ParameterValue {
                 if !isCornerStudy, probes == nil, repair == nil || index > 0 { ranking.append(Score(index: index, score: score, secondary: second)) }
                 row["status"] = "feasible"
             }
-            rows.append(row)
-            return reading
+            rows.append(row); return reading
         } catch is CancellationError { throw CancellationError() }
         catch {
             try check(doc)
-            row["status"] = "failed"
-            row["error"] = String(error.localizedDescription.prefix(512))
-            rows.append(row)
-            return nil
+            row["status"] = "failed"; row["error"] = String(error.localizedDescription.prefix(512))
+            rows.append(row); return nil
         }
     }
 
-    private var failure: String?
     private func check(_ doc: SceneDocument) throws {
         try Task.checkCancellation()
-        guard current(doc.part), !doc.editing, !doc.saving else {
-            throw MCPFailure("The model changed or is busy. Start a new study.")
-        }
+        guard current(doc.part), !doc.editing, !doc.saving else { throw MCPFailure("The model changed or is busy. Start a new study.") }
     }
 
     func cancel() {
         if let task { state = "canceling"; task.cancel() }
-        samples.removeAll()
-        budget = ConfigurationMeshBudget()
+        samples.removeAll(); budget = ConfigurationMeshBudget()
     }
 
     func receipt(in part: PartEvaluation) -> Object {
@@ -570,63 +459,40 @@ extension ParameterValue {
                               "current": current(part), "axes": axes.map(\.name), "total": grid.count,
                               "completed": rows.count, "objective": objectiveName, "direction": direction.rawValue]
         if optimizing {
-            result["mode"] = "optimize"
-            result["feasibleCount"] = ranking.count
-            result["bounds"] = axes.map(\.values)
+            result.merge(["mode": "optimize", "feasibleCount": ranking.count, "bounds": axes.map(\.values)]) { _, v in v }
             if let winner = ranking.min(by: Score.ordered) { result["best"] = rows[winner.index] }
         }
-        if isCornerStudy {
-            result.removeValue(forKey: "direction")
-            result["mode"] = "tolerance"
-        }
-        if probes != nil {
-            result.removeValue(forKey: "direction")
-            result["mode"] = "drivers"
-        }
+        if isCornerStudy { result.removeValue(forKey: "direction"); result["mode"] = "tolerance" }
+        if probes != nil { result.removeValue(forKey: "direction"); result["mode"] = "drivers" }
         if let repair {
-            result["mode"] = "repair"
-            result["configurationID"] = configuration?.id.description
-            result["configurationName"] = configuration?.name
-            result["maxSolutions"] = repair.solutionLimit
-            result["searchSpace"] = repair.space
-            result["maxTrials"] = trialLimit
-            result["termination"] = termination
-            result["total"] = task == nil ? rows.count : nil
-            result["failedIndices"] = rows.indices.filter { rows[$0]["status"] as? String == "failed" }
+            result.merge(["mode": "repair", "maxSolutions": repair.solutionLimit, "searchSpace": repair.space,
+                          "maxTrials": trialLimit, "failedIndices": rows.indices.filter { rows[$0]["status"] as? String == "failed" }]) { _, v in v }
+            result["configurationID"] = configuration?.id.description; result["configurationName"] = configuration?.name
+            result["termination"] = termination; result["total"] = task == nil ? rows.count : nil
             if state == "completed" {
-                result["solutions"] = ranking.map { score -> Object in
-                    ["index": score.index, "edits": repair.edits(at: score.index)]
-                }
+                result["solutions"] = ranking.map { ["index": $0.index, "edits": repair.edits(at: $0.index)] as Object }
                 if let index = ranking.first?.index { result["edits"] = repair.edits(at: index) }
             }
         }
-        result["error"] = failure
-        result["target"] = target
+        result["error"] = failure; result["target"] = target
         if let paired {
             result["mode"] = "paired"
-            result["targets"] = [paired.primary, paired.secondary].map { goal -> Object in
-                ["metric": goal.metric.rawValue, "target": goal.target, "tolerance": goal.tolerance]
+            result["targets"] = [paired.primary, paired.secondary].map {
+                ["metric": $0.metric.rawValue, "target": $0.target, "tolerance": $0.tolerance] as Object
             }
         }
         if let tradeoff {
             var other: Object = ["metric": tradeoff.metric.rawValue, "direction": tradeoff.direction.rawValue]
-            other["target"] = tradeoff.target
-            result["tradeoff"] = other
+            other["target"] = tradeoff.target; result["tradeoff"] = other
         }
         if let tolerance {
-            result["tolerance"] = tolerance
-            result["maxTrials"] = trialLimit
-            result["termination"] = termination
+            result["tolerance"] = tolerance; result["maxTrials"] = trialLimit; result["termination"] = termination
             if task != nil { result.removeValue(forKey: "total") }
         }
-        result["baseline"] = baseline
-        result["requirementNames"] = requirements?.names
+        result["baseline"] = baseline; result["requirementNames"] = requirements?.names
         result["allowedBodyIDs"] = allowedBodyIDs?.map(\.description)
         result["materialBodyIDs"] = materialLimits?.rules.map { $0.body.description }
-        if checks.cornerCount > 0 {
-            result["cornerAxes"] = checks.cornerNames
-            result["cornersPerRow"] = checks.cornerCount
-        }
+        if checks.cornerCount > 0 { result["cornerAxes"] = checks.cornerNames; result["cornersPerRow"] = checks.cornerCount }
         if task == nil {
             result["rows"] = rows
             if state == "completed", let probes {
@@ -638,12 +504,9 @@ extension ParameterValue {
                 if tradeoff != nil {
                     let leaders = frontier
                     result["frontierIndices"] = leaders.map(\.index)
-                    // Keep large search responses linear in row count.
                     if optimizing { return result }
                     var annotated = rows
-                    for row in ranking {
-                        annotated[row.index]["dominatedBy"] = leaders.filter { $0.dominates(row) }.map(\.index)
-                    }
+                    for row in ranking { annotated[row.index]["dominatedBy"] = leaders.filter { $0.dominates(row) }.map(\.index) }
                     result["rows"] = annotated
                 }
             }
@@ -716,18 +579,13 @@ extension ParameterValue {
                 measurement = steps == 0 ? "Current dimensions" : "\(steps) edit \(steps == 1 ? "step" : "steps")"
                 info["metrics"] = rows[index ?? 0]["metrics"] ?? reading.object
             }
-            if let index {
-                info["index"] = index
-                label = "ROW \(index)"
-            }
+            if let index { info["index"] = index; label = "ROW \(index)" }
             if let index = verifiedIndex {
                 let status = rows[index]["status"] as? String ?? "failed"
-                flagged = flagged || status != "feasible"
-                info["status"] = status
+                flagged = flagged || status != "feasible"; info["status"] = status
                 if let corners = rows[index]["corners"] as? [Object] {
                     let passes = corners.filter { $0["passed"] as? Bool == true }.count
-                    info["cornersPassed"] = passes
-                    info["cornersTested"] = corners.count
+                    info["cornersPassed"] = passes; info["cornersTested"] = corners.count
                     dimensions.append("\(passes)/\(corners.count) corners pass")
                 }
                 info["materialChecks"] = rows[index]["materialChecks"]
@@ -743,30 +601,20 @@ extension ParameterValue {
                             dimensions.append(travel != "clear" ? "Nominal travel fails" :
                                 failures == 0 ? "All travel checks pass" : "Travel fails at \(failures) of \(corners.count) corners")
                         } else {
-                            switch travel {
-                            case "clear": dimensions.append("Travel clear")
-                            case "belowMinimum": dimensions.append("Gap below minimum")
-                            case "observedOverlap": dimensions.append("Overlap during travel")
-                            default: dimensions.append("Travel unresolved")
+                            let labels = ["clear": "Travel clear", "belowMinimum": "Gap below minimum", "observedOverlap": "Overlap during travel"]
+                            dimensions.append(labels[travel] ?? "Travel unresolved")
                         }
-                        }
-                    } else {
-                        dimensions.append("\(passed)/\(tests.count) checks pass")
-                    }
+                    } else { dimensions.append("\(passed)/\(tests.count) checks pass") }
                 }
                 if flagged { label += status == "outsideTolerance" ? "   /   OUTSIDE TOLERANCE" : "   /   REJECTED" }
                 else if tradeoff != nil {
-                    info["onFrontier"] = leaders.contains(index)
-                    label += leaders.contains(index) ? "   /   FRONTIER" : "   /   DOMINATED"
+                    let onFront = leaders.contains(index); info["onFrontier"] = onFront
+                    label += onFront ? "   /   FRONTIER" : "   /   DOMINATED"
                 } else if index == best { label += repair == nil ? "   /   FIRST RANKED" : "   /   VERIFIED EDIT" }
-            } else if requirements != nil {
-                label += "   /   REFERENCE ONLY"
-            } else if checks.cornerCount > 0 {
-                label += "   /   NOMINAL ONLY"
-            }
+            } else if requirements != nil { label += "   /   REFERENCE ONLY" }
+            else if checks.cornerCount > 0 { label += "   /   NOMINAL ONLY" }
             metadata.append(info)
-            panels.append(.init(bodies: bodies,
-                                label: label, dimensions: dimensions.joined(separator: "    ·    "),
+            panels.append(.init(bodies: bodies, label: label, dimensions: dimensions.joined(separator: "    ·    "),
                                 measurement: measurement, flagged: flagged))
         }
         return (panels, metadata)
@@ -829,10 +677,8 @@ extension ParameterValue {
         var data: Object = ["title": title, "revision": revision, "objective": objectiveName,
                             "goals": goals.joined(separator: " "), "scope": checks.scope(in: doc.part),
                             "constraints": [paired?.secondary.metric.rawValue].compactMap { $0 } + checks.constraintKeys]
-        data["best"] = ranking.min(by: Score.ordered)?.index
-        data["tradeoff"] = tradeoff?.metric.rawValue
-        data["target"] = target
-        data["secondaryTarget"] = tradeoff?.target
+        data["best"] = ranking.min(by: Score.ordered)?.index; data["tradeoff"] = tradeoff?.metric.rawValue
+        data["target"] = target; data["secondaryTarget"] = tradeoff?.target
         if checks.cornerCount > 0 { data["cornerAxes"] = checks.cornerNames }
         let html = try await StudySheet.explorer(panels, entries: entries, summary: data, view: view, preset: preset)
         try check(doc)
@@ -847,8 +693,7 @@ extension ParameterValue {
         guard state == "completed", rows.indices.contains(index), rows[index]["metrics"] != nil else {
             throw MCPFailure("Choose a measured row in the completed study.")
         }
-        let original = try await reference(in: doc)
-        let base = original.package.manifest
+        let original = try await reference(in: doc), base = original.package.manifest
         var candidate = try parameters(base, at: index)
         if let corner {
             guard let cases = rows[index]["corners"] as? [Object], cases.indices.contains(corner),
@@ -858,8 +703,7 @@ extension ParameterValue {
             candidate = try checks.cornerManifest(candidate, values: values)
         }
         let part = candidate == base ? original : try await doc.prepareParameterCandidate(candidate).result
-        try check(doc)
-        return part
+        try check(doc); return part
     }
 
     /// The study measures a saved size. Its preview edits the configuration
@@ -878,19 +722,15 @@ extension ParameterValue {
                 throw MCPFailure("A selected parameter is missing from this size.")
             }
             edits[id] = formula
-            overrides.append(["parameterID": id.description,
-                              "formula": ["text": formula.text, "lengthUnit": formula.lengthUnit.rawValue]])
+            overrides.append(["parameterID": id.description, "formula": ["text": formula.text, "lengthUnit": formula.lengthUnit.rawValue]])
         }
         var package = doc.part.package
         try package.manifest.editConfiguration(size.id, name: size.name, overriding: edits)
-        let step: Object = ["command": "maccad_edit_configuration",
-                            "arguments": ["configurationID": size.id.description, "overrides": overrides] as Object]
-        let plan = try MacCadModelingPlan(label: "Repair Configuration", objects: [step])
-        let geometry = doc.geometry
+        let step = MacCadMCP.planStep("edit_configuration", ["configurationID": size.id.description, "overrides": overrides])
+        let plan = try MacCadModelingPlan(label: "Repair Configuration", objects: [step]), geometry = doc.geometry
         try doc.beginModelingPlan(plan, revision: revision, repairConfigurationID: size.id) { history, progress in
             let original = try await PartHistory.evaluateConfiguration(size.id, from: history.current, geometry: geometry)
-            let change = try await history.prepareParameterEdit(package)
-            try history.acceptModelingPlanStep(change)
+            try history.acceptModelingPlanStep(try await history.prepareParameterEdit(package))
             let rebuilt = try await PartHistory.evaluateConfiguration(size.id, from: history.current, geometry: geometry)
             let source = MacCadMCP.InspectionSource(part: rebuilt, details: [:]) { try Task.checkCancellation() }
             let result = try await self.checks.assess(source, geometry: geometry, requirePass: true)
@@ -898,12 +738,9 @@ extension ParameterValue {
             let checked = try await requirements.evaluate(source, geometry: geometry, requirePass: true, detail: .study)
             guard checked.failed.isEmpty else { throw MCPFailure("The saved configuration no longer passes its design checks.") }
             var report = result.object.merging(scope) { old, _ in old }
-            report["configurationID"] = size.id.description
-            report["configurationName"] = size.name
-            report["edits"] = repair.edits(at: index)
-            report["requirements"] = checked.rows
-            progress(1)
-            return [report]
+            report.merge(["configurationID": size.id.description, "configurationName": size.name,
+                          "edits": repair.edits(at: index), "requirements": checked.rows]) { _, v in v }
+            progress(1); return [report]
         }
     }
 
@@ -916,19 +753,15 @@ extension ParameterValue {
         if let configuration { return try previewRepair(index, for: configuration, in: doc) }
         let m = try parameters(doc.part.package.manifest, at: index)
         guard m != doc.part.package.manifest else { throw MCPFailure("This row is the current design.") }
-        let step: Object = ["command": "maccad_set_parameters", "arguments": ["parameters": try JSONSerialization.jsonObject(with: JSONEncoder().encode(m.parameters))]]
-        let label = repair == nil ? "Design Study · \(index + 1)" : "Repair Design"
-        let plan = try MacCadModelingPlan(label: label, objects: [step])
+        let step = MacCadMCP.planStep("set_parameters", ["parameters": try MacCadMCP.jsonObject(m.parameters)])
+        let plan = try MacCadModelingPlan(label: repair == nil ? "Design Study · \(index + 1)" : "Repair Design", objects: [step])
         let geometry = doc.geometry
         try doc.beginModelingPlan(plan, revision: revision) { history, progress in
             let original = history.current
-            var package = original.package
-            package.manifest = m
-            let candidate = try await history.prepareParameterEdit(package)
-            try history.acceptModelingPlanStep(candidate)
+            var package = original.package; package.manifest = m
+            try history.acceptModelingPlanStep(try await history.prepareParameterEdit(package))
             let result = try await self.checks.assess(in: history.current, geometry: geometry, requirePass: true) { manifest in
-                var test = history.current.package
-                test.manifest = manifest
+                var test = history.current.package; test.manifest = manifest
                 return try await history.prepareParameterEdit(test).result
             }
             if let tolerance = self.tolerance, let target = self.target {
@@ -946,12 +779,9 @@ extension ParameterValue {
             let (scope, _) = try await self.checkEdits(from: original, to: source, geometry: geometry, requirePass: true)
             report.merge(scope) { old, _ in old }
             if let requirements = self.requirements {
-                let verification = try await requirements.evaluate(source, geometry: geometry, requirePass: true, detail: .study)
-                report["requirements"] = verification.rows
+                report["requirements"] = try await requirements.evaluate(source, geometry: geometry, requirePass: true, detail: .study).rows
             }
-            progress(1)
-            report["index"] = index
-            return [report]
+            progress(1); report["index"] = index; return [report]
         }
     }
 }
@@ -967,27 +797,15 @@ extension ParameterValue {
         case outputTorqueNm, lostMotionDegrees, materialCost
 
         var transmission: Bool {
-            switch self {
-            case .peakDeflectionMM, .equivalentMPa, .runningMarginMM, .retainedPreloadN,
-                 .peakBearingN, .outputTorqueNm, .lostMotionDegrees, .materialCost: true
-            default: false
-            }
+            [.peakDeflectionMM, .equivalentMPa, .runningMarginMM, .retainedPreloadN,
+             .peakBearingN, .outputTorqueNm, .lostMotionDegrees, .materialCost].contains(self)
         }
-
         var needsMoments: Bool {
-            switch self {
-            case .centerXMM, .centerYMM, .centerZMM, .inertiaXXKgM2, .inertiaYYKgM2, .inertiaZZKgM2: true
-            default: false
-            }
+            [.centerXMM, .centerYMM, .centerZMM, .inertiaXXKgM2, .inertiaYYKgM2, .inertiaZZKgM2].contains(self)
         }
     }
-    struct Constraint: Codable {
-        let metric: Metric
-        let minimum: Double?
-        let maximum: Double?
-    }
-    private let bodyIDs: [CADID]?
-    private let pair: [CADID]?
+    struct Constraint: Codable { let metric: Metric; let minimum, maximum: Double? }
+    private let bodyIDs, pair: [CADID]?
     private let constraints: [Constraint]
     private let operating: TransmissionCases?
     private let requested: Set<Metric>
@@ -1022,33 +840,23 @@ extension ParameterValue {
     }
 
     init(_ args: MacCadMCP.Arguments, in part: PartEvaluation, objective: Metric? = nil, secondary: Metric? = nil) throws {
-        if (objective == nil || args.values["axes"] != nil), args.values["deviations"] != nil {
+        if (objective == nil || args.has("axes")), args.has("deviations") {
             deviations = try args.required("deviations")
             let drivers = try DesignStudy.cornerAxes(deviations, in: part.package.manifest)
             _ = try DesignStudy.combinations(drivers, in: part.package.manifest, maxAxes: 5)
-        } else {
-            deviations = []
-        }
-        bodyIDs = try args.optional("bodyIDs")
-        pair = try args.optional("clearancePair")
+        } else { deviations = [] }
+        bodyIDs = try args.optional("bodyIDs"); pair = try args.optional("clearancePair")
         constraints = try args.optional("constraints") ?? []
         requested = Set(constraints.map(\.metric) + [objective, secondary].compactMap { $0 })
         operating = try args.optional("operatingCases")
         if let operating {
             _ = try operating.evaluate(part.package.manifest)
-            if requested.contains(.materialCost), operating.costPerKg == nil {
-                throw MCPFailure("Supply costPerKg for a material cost study.")
-            }
-        } else if requested.contains(where: \.transmission) {
-            throw MCPFailure("Include operatingCases for transmission metrics.")
-        }
+            if requested.contains(.materialCost), operating.costPerKg == nil { throw MCPFailure("Supply costPerKg for a material cost study.") }
+        } else if requested.contains(where: \.transmission) { throw MCPFailure("Include operatingCases for transmission metrics.") }
         guard !requested.isEmpty, deviations.isEmpty || !constraints.isEmpty else { throw MCPFailure("Supply at least one design limit.") }
-        guard constraints.count <= 6, Set(constraints.map(\.metric)).count == constraints.count else {
-            throw MCPFailure("Use at most one interval per metric.")
-        }
+        guard constraints.count <= 6, Set(constraints.map(\.metric)).count == constraints.count else { throw MCPFailure("Use at most one interval per metric.") }
         for check in constraints {
-            guard check.minimum != nil || check.maximum != nil,
-                  (check.minimum ?? -.infinity) <= (check.maximum ?? .infinity) else {
+            guard check.minimum != nil || check.maximum != nil, (check.minimum ?? -.infinity) <= (check.maximum ?? .infinity) else {
                 throw MCPFailure("Supply an ordered minimum or maximum for \(check.metric.rawValue).")
             }
         }
@@ -1062,9 +870,7 @@ extension ParameterValue {
             guard pair.count == 2, pair[0] != pair[1], Set(pair).isSubset(of: active) else {
                 throw MCPFailure("Choose two distinct assembled bodies for clearancePair.")
             }
-        } else if requested.contains(.gapMM) {
-            throw MCPFailure("Supply clearancePair to measure gapMM.")
-        }
+        } else if requested.contains(.gapMM) { throw MCPFailure("Supply clearancePair to measure gapMM.") }
         guard part.rebuildIssues.isEmpty else { throw MCPFailure("Repair the current rebuild before checking the design.") }
     }
 
@@ -1077,10 +883,8 @@ extension ParameterValue {
 
         var object: Object {
             var result: Object = Dictionary(uniqueKeysWithValues: values.map { ($0.key.rawValue, $0.value as Any) })
-            result["clearance"] = clearance
-            result["overlapMM3"] = overlap
-            result["operatingCases"] = loadResults
-            result["problems"] = problems
+            result["clearance"] = clearance; result["overlapMM3"] = overlap
+            result["operatingCases"] = loadResults; result["problems"] = problems
             return result
         }
     }
@@ -1090,33 +894,28 @@ extension ParameterValue {
             throw MCPFailure("\(failed.name) — \(part.states[failed.id]?.message ?? "Failed to rebuild")")
         }
         guard part.rebuildIssues.isEmpty else { throw MCPFailure(part.rebuildIssues.joined(separator: " ")) }
-        let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
+        let records = MacCadMCP.bodyRecords(in: part)
         let bodies: [EvaluatedBody]
         if let bodyIDs {
             bodies = bodyIDs.compactMap { part.active[$0].flatMap(part.assembledBody) }
             guard bodies.count == bodyIDs.count else { throw MCPFailure("A measured body became unavailable.") }
         } else { bodies = part.visibleAssembledBodies }
         guard let totals = DesignMetrics(bodies, records: records) else { throw MCPFailure("No bodies to measure.") }
-        var r = Reading(values: [.volumeMM3: totals.volume, .widthMM: totals.size.x,
-                                 .depthMM: totals.size.y, .heightMM: totals.size.z])
+        var r = Reading(values: [.volumeMM3: totals.volume, .widthMM: totals.size.x, .depthMM: totals.size.y, .heightMM: totals.size.z])
         r.values[.massGrams] = totals.massGrams
         if let operating {
             let cases = try operating.evaluate(part.package.manifest)
-            if let cost = operating.costPerKg, let mass = totals.massGrams {
-                r.values[.materialCost] = mass * cost / 1000
-            }
+            if let cost = operating.costPerKg, let mass = totals.massGrams { r.values[.materialCost] = mass * cost / 1000 }
             let metrics = Metric.allCases.filter { $0.transmission && $0 != .materialCost }
             r.loadResults = cases.map { item in
-                var record: Object = ["name":item.name]
+                var record: Object = ["name": item.name]
                 for key in metrics { record[key.rawValue] = item.results[key.rawValue] }
                 return record
             }
             for key in metrics {
                 let values = cases.compactMap { $0.results[key.rawValue] }
-                switch key {
-                case .retainedPreloadN, .runningMarginMM, .outputTorqueNm: r.values[key] = values.min()
-                default: r.values[key] = values.max()
-                }
+                let lowerBetter = [.retainedPreloadN, .runningMarginMM, .outputTorqueNm].contains(key)
+                r.values[key] = lowerBetter ? values.min() : values.max()
             }
         }
         if requested.contains(where: \.needsMoments) {
@@ -1126,28 +925,20 @@ extension ParameterValue {
                 }
                 return density
             }
-            let moments = try await geometry.physicalMassProperties(of: bodies.map { $0.scene.solid }, densitiesKgM3: densities)
-            r.values[.centerXMM] = moments.centroid.x
-            r.values[.centerYMM] = moments.centroid.y
-            r.values[.centerZMM] = moments.centroid.z
-            r.values[.inertiaXXKgM2] = moments.diagonal.x
-            r.values[.inertiaYYKgM2] = moments.diagonal.y
-            r.values[.inertiaZZKgM2] = moments.diagonal.z
+            let m = try await geometry.physicalMassProperties(of: bodies.map { $0.scene.solid }, densitiesKgM3: densities)
+            r.values.merge([.centerXMM: m.centroid.x, .centerYMM: m.centroid.y, .centerZMM: m.centroid.z,
+                            .inertiaXXKgM2: m.diagonal.x, .inertiaYYKgM2: m.diagonal.y, .inertiaZZKgM2: m.diagonal.z]) { _, v in v }
         }
         var clearance: BodyClearance?
         if let pair {
             let report = try await ClearanceReport.check(pair, against: nil, minimum: 0, part: part, geometry: geometry)
             guard let gap = report.pairs.first else { throw MCPFailure("The pair could not be measured.") }
-            clearance = gap.reading
-            r.values[.gapMM] = gap.reading.distance
-            r.clearance = gap.status.rawValue
-            r.overlap = gap.reading.overlapVolume
+            clearance = gap.reading; r.values[.gapMM] = gap.reading.distance
+            r.clearance = gap.status.rawValue; r.overlap = gap.reading.overlapVolume
             if gap.status != .clear { r.problems.append("Clearance pair has \(gap.status.rawValue).") }
         }
         guard r.values.values.allSatisfy(\.isFinite) else { throw MCPFailure("A measurement is out of range.") }
-        if requested.contains(where: { r.values[$0] == nil }) {
-            throw MCPFailure("Assign physical densities to all measured bodies for a mass study.")
-        }
+        if requested.contains(where: { r.values[$0] == nil }) { throw MCPFailure("Assign physical densities to all measured bodies for a mass study.") }
         for rule in constraints {
             // Objectives aggregate the worst case. For intervals, each individual
             // condition must meet both limits, including the opposite extreme.
@@ -1166,13 +957,11 @@ extension ParameterValue {
             // A nominal 76.5 mm extent may arrive as 76.50000000000001.
             // Gap errors depend on both world points, even for tiny clearances.
             let roundoff = 16 * value.ulp
-            if let low = rule.minimum, rule.metric == .gapMM
-                ? clearance?.fallsBelow(low) == true : low - value > roundoff {
+            if let low = rule.minimum, rule.metric == .gapMM ? clearance?.fallsBelow(low) == true : low - value > roundoff {
                 if rule.metric == .gapMM && value > 0 { r.clearance = "belowMinimum" }
                 r.problems.append("\(rule.metric.rawValue) \(value) below \(low)")
             }
-            if let high = rule.maximum, rule.metric == .gapMM
-                ? clearance?.exceeds(high) == true : value - high > roundoff {
+            if let high = rule.maximum, rule.metric == .gapMM ? clearance?.exceeds(high) == true : value - high > roundoff {
                 if rule.metric == .gapMM && value > 0 { r.clearance = "aboveMaximum" }
                 r.problems.append("\(rule.metric.rawValue) \(value) above \(high)")
             }
@@ -1187,10 +976,7 @@ extension ParameterValue {
         var passed: Bool { nominal.problems.isEmpty && corners.allSatisfy { $0["passed"] as? Bool == true } }
         var object: Object {
             var result: Object = ["passed": passed, "metrics": nominal.object]
-            if !axes.isEmpty {
-                result["axes"] = axes
-                result["corners"] = corners
-            }
+            if !axes.isEmpty { result["axes"] = axes; result["corners"] = corners }
             return result
         }
     }
@@ -1198,8 +984,7 @@ extension ParameterValue {
     func report(in part: PartEvaluation, geometry: GeometryService, requirePass: Bool,
                 rebuild: (PartManifest) async throws -> PartEvaluation) async throws -> Object {
         var result = try await assess(in: part, geometry: geometry, requirePass: requirePass, rebuild: rebuild).object
-        result["revision"] = part.package.manifest.revision
-        return result
+        result["revision"] = part.package.manifest.revision; return result
     }
 
     /// Recenter the endpoints on each proposed nominal, even when an input is
@@ -1207,9 +992,7 @@ extension ParameterValue {
     func assess(in part: PartEvaluation, geometry: GeometryService, requirePass: Bool,
                 rebuild: (PartManifest) async throws -> PartEvaluation) async throws -> Assessment {
         let nominal = try await measure(part, geometry: geometry)
-        if requirePass, !nominal.problems.isEmpty {
-            throw MCPFailure(nominal.problems.joined(separator: " "))
-        }
+        if requirePass, !nominal.problems.isEmpty { throw MCPFailure(nominal.problems.joined(separator: " ")) }
         var result = Assessment(nominal: nominal, axes: cornerNames)
         guard !deviations.isEmpty else { return result }
         result.corners = try await DesignStudy.evaluateCorners(deviations, in: part, requirePass: requirePass, rebuild: rebuild) { candidate in
@@ -1225,11 +1008,9 @@ extension DesignStudy {
     static func evaluateCorners(_ deviations: [Deviation], in part: PartEvaluation, requirePass: Bool,
                                 rebuild: (PartManifest) async throws -> PartEvaluation,
                                 evaluate: (PartEvaluation) async throws -> (Object, [String])) async throws -> [Object] {
-        let base = part.package.manifest
-        let drivers = try cornerAxes(deviations, in: base)
-        let corners = try combinations(drivers, in: base, maxAxes: 5)
+        let base = part.package.manifest, drivers = try cornerAxes(deviations, in: base)
         var results = [Object]()
-        for (index, values) in corners.enumerated() {
+        for (index, values) in try combinations(drivers, in: base, maxAxes: 5).enumerated() {
             try Task.checkCancellation()
             var row: Object = ["index": index, "values": values]
             let issues: [String]
@@ -1238,18 +1019,14 @@ extension DesignStudy {
                 let candidate = m == base ? part : try await rebuild(m)
                 guard candidate.rebuildIssues.isEmpty else { throw MCPFailure(candidate.rebuildIssues.joined(separator: " ")) }
                 let (report, problems) = try await evaluate(candidate)
-                issues = problems
-                row.merge(report) { current, _ in current }
+                issues = problems; row.merge(report) { current, _ in current }
             } catch is CancellationError { throw CancellationError() }
-            catch {
-                issues = [String(error.localizedDescription.prefix(512))]
-                row["error"] = issues[0]
-            }
+            catch { issues = [String(error.localizedDescription.prefix(512))]; row["error"] = issues[0] }
             try Task.checkCancellation()
             row["passed"] = issues.isEmpty
             if !issues.isEmpty, requirePass {
-                let inputs = zip(drivers, values).map { "\($0.name) = \(StudySheet.number($1))" }
-                throw MCPFailure("Tolerance corner \(index) (\(inputs.joined(separator: ", "))) failed. \(issues.joined(separator: " "))")
+                let inputs = zip(drivers, values).map { "\($0.name) = \(StudySheet.number($1))" }.joined(separator: ", ")
+                throw MCPFailure("Tolerance corner \(index) (\(inputs)) failed. \(issues.joined(separator: " "))")
             }
             results.append(row)
         }
@@ -1259,8 +1036,7 @@ extension DesignStudy {
 
 extension MacCadMCP {
     static var variationSchema: Object {
-        let input = modelingObject(["name": string, "value": number], requiring: ["name", "value"])
-        return ["type": "array", "items": input, "minItems": 1, "maxItems": 5]
+        array(modelingObject(["name": string, "value": number], requiring: ["name", "value"]), min: 1, max: 5)
     }
 
     /// The live part, a proposed edit or a study row is the reference for this
@@ -1273,11 +1049,10 @@ extension MacCadMCP {
             }
             source = try await Self.inspecting(size, from: source, geometry: doc.geometry)
         }
-        guard args.values["variation"] != nil else { return source }
+        guard args.has("variation") else { return source }
         struct Input: Decodable { let name: String; let value: Double }
-        let inputs: [Input] = try args.required("variation")
+        let inputs: [Input] = try args.required("variation"), base = source.part.package.manifest
         let axes = inputs.map { DesignStudy.Axis(name: $0.name, values: [$0.value]) }
-        let base = source.part.package.manifest
         _ = try DesignStudy.combinations(axes, in: base, maxAxes: 5)
         let manifest = try DesignStudy.adjusted(base, axes: axes, values: inputs.map(\.value))
         let candidate = manifest == base ? source.part :
@@ -1296,74 +1071,54 @@ extension MacCadMCP {
 
     static var designStudyTools: [Tool] {
         let metric = choice(DesignChecks.Metric.allCases.filter { !$0.transmission }.map(\.rawValue))
-        let operatingMetric = choice(DesignChecks.Metric.allCases.map(\.rawValue))
-        let operatingInterval = modelingObject(["metric": operatingMetric, "minimum": number, "maximum": number], requiring: ["metric"])
-        let axis = modelingObject(["name": string, "values": ["type": "array", "items": number,
-            "minItems": 1, "maxItems": 32] as Object], requiring: ["name", "values"])
+        let operatingMetric = choice(DesignChecks.Metric.self)
         let interval = modelingObject(["metric": metric, "minimum": number, "maximum": number], requiring: ["metric"])
+        let operatingInterval = modelingObject(["metric": operatingMetric, "minimum": number, "maximum": number], requiring: ["metric"])
+        let axis = modelingObject(["name": string, "values": array(number, min: 1, max: 32)], requiring: ["name", "values"])
         let direction = choice(["minimize", "maximize", "target"])
         let tradeoff = modelingObject(["metric": operatingMetric, "direction": direction, "target": number], requiring: ["metric", "direction"])
         let probe = modelingObject(["name": string, "step": number], requiring: ["name", "step"])
         let driver = modelingObject(["name": string, "lower": number, "upper": number], requiring: ["name", "lower", "upper"])
-        let count: Object = ["type": "integer", "minimum": 0.0, "maximum": 16.0]
-        let change = modelingObject(["name": string, "step": number, "decrease": count, "increase": count], requiring: ["name", "step"])
+        let change = modelingObject(["name": string, "step": number, "decrease": intRange(0...16), "increase": intRange(0...16)], requiring: ["name", "step"])
         let goal = modelingObject(["metric": metric, "target": number, "tolerance": number], requiring: ["metric", "target", "tolerance"])
+        let pair = array(string, min: 2, max: 2), limits = array(interval, max: 6)
+        let deviations = array(deviationSchema, min: 1, max: 5), preset = choice(StudioSettings.Preset.self)
         return [
             tool("repair_design", "Find up to maxSolutions verified edits (1–3, default 1) for saved or supplied requirements. Inspect solutions even when search limits stop the study early. Try the current design then 1–3 independent unlocked drivers in order of total steps, fewer changed inputs, earlier drivers and decreases first. Give positive step in mm, degrees or numbers and permitted decrease/increase counts (each 0–16, default 1). Up to maxTrials including baseline (default 16, capped by study budgets). Poll study_status for termination and edits. Optional allowedBodyIDs and materialLimits as in review_changes restrict nominal edits and preview. Supply configurationID to search one saved size and preview only its captured overrides. Active values stay unchanged. No document changes. Use preview_study before applying.",
                  ["revision": integer, "requirements": requirementSource, "configurationID": string, "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema,
-                  "maxSolutions": ["type": "integer", "minimum": 1, "maximum": 3] as Object,
-                  "drivers": ["type": "array", "items": change, "minItems": 1, "maxItems": 3] as Object,
-                  "maxTrials": ["type": "integer", "minimum": 2.0, "maximum": 32.0] as Object],
+                  "maxSolutions": intRange(1...3), "drivers": array(change, min: 1, max: 3), "maxTrials": intRange(2...32)],
                  requiring: ["revision", "drivers", "requirements"]),
             tool("solve_pair", "Solve two measured goals together by varying two independent unlocked inputs from their current values within bounds (mm, degrees or numbers). Goals use the same bodyIDs and optional clearancePair. Positive absolute tolerances. Poll study_status for termination. Only a measured result satisfying both targets and constraints can be previewed. Local search may not converge.",
-                 ["revision": integer, "bodyIDs": strings,
-                  "drivers": ["type": "array", "items": driver, "minItems": 2, "maxItems": 2] as Object,
-                  "targets": ["type": "array", "items": goal, "minItems": 2, "maxItems": 2] as Object,
-                  "maxTrials": ["type": "integer", "minimum": 3.0, "maximum": 32.0] as Object,
-                  "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
-                  "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object],
+                 ["revision": integer, "bodyIDs": strings, "drivers": array(driver, min: 2, max: 2),
+                  "targets": array(goal, min: 2, max: 2), "maxTrials": intRange(3...32), "clearancePair": pair, "constraints": limits],
                  requiring: ["revision", "drivers", "targets"]),
             tool("probe_drivers", "Find which dimensions affect a measured objective. Rebuild both sides of each unlocked independent length separately, using stepMM (default 0.01). Or supply explicit probes with a positive step in mm, degrees or numbers. 1–16 drivers. Poll study_status for signed local effects and slopes. Diagnostic samples only.",
-                 ["revision": integer, "objective": metric, "bodyIDs": strings, "stepMM": number,
-                  "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
-                  "probes": ["type": "array", "items": probe, "minItems": 1, "maxItems": 16] as Object],
+                 ["revision": integer, "objective": metric, "bodyIDs": strings, "stepMM": number, "clearancePair": pair, "probes": array(probe, min: 1, max: 16)],
                  requiring: ["revision", "objective"]),
             tool("check_design", "Optional operatingCases binds transmission inputs to named parameters. Supply other fields from engineering calculation transmission per case. Evaluates worst case (minimum output torque, running margin and retained preload, maxima otherwise). Check 1–6 inclusive metric intervals against assembled bodyIDs (default visible). Use saved densities for mass, center and inertia. A clearancePair must be separated. Optional signed deviations also check all endpoint combinations after edits, up to 32 corners per plan. Reports failures by default when called directly. As a plan step it blocks application on violation unless requirePass is false. Put it after the edits to verify.",
-                 checkProperties.merging(["revision": integer, "requirePass": boolean, "operatingCases": transmissionSchema, "constraints": ["type":"array", "items":operatingInterval, "minItems":1, "maxItems":6] as Object]) { _, new in new },
+                 checkProperties.merging(["revision": integer, "requirePass": boolean, "operatingCases": transmissionSchema, "constraints": array(operatingInterval, min: 1, max: 6)]) { _, new in new },
                  requiring: ["revision", "constraints"], readOnly: true),
             tool("tolerance_study", "Rebuild nominal and all 2–32 limit combinations of 1–5 unlocked inputs. Supply signed deviations lower ≤ 0 ≤ upper relative to each current value in mm, degrees or numbers. Poll study_status for corners, measured objective range and effects. Endpoint samples do not bound nonlinear interiors. Diagnostic only.",
-                 ["revision": integer, "objective": metric, "bodyIDs": strings,
-                  "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 5] as Object,
-                  "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
-                  "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object],
+                 ["revision": integer, "objective": metric, "bodyIDs": strings, "deviations": deviations, "clearancePair": pair, "constraints": limits],
                  requiring: ["revision", "deviations", "objective"]),
             tool("design_study", "Include operatingCases for 1–8 transmission conditions as in check_design, binding fields to parameter names and supplying remaining engineering inputs per condition. materialCost uses selected mass in kg times costPerKg. Rank 1–32 combinations of unlocked drivers in mm, degrees or numbers. Or supply searchTrials (8–512) and exactly [lower,upper] for each axis. A repeatable bounded search refines the best feasible candidate while continuing global exploration. Sampled optimum only. Explicit searchTrials raises the following workload limits by 64× (512 assembly checks, 4096 drive positions). Optional tradeoff selects a second goal for a Pareto frontier. allowedBodyIDs and materialLimits as in review_changes restrict nominal edits and preview (up to 32 material comparisons). Optional verify_design requirements (list or string saved) must pass on each ranked row and again in preview. At most 8 motion checks and 32 tolerance corners across rows. Signed deviations require constraints at every endpoint combination around each row, up to 32 corners total. Uses visible bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires separation. Use saved densities for mass. Poll study_status. No changes.",
-                 ["revision": integer, "operatingCases": transmissionSchema, "searchTrials": ["type":"integer","minimum":8,"maximum":512] as Object,
-                  "axes": ["type": "array", "items": axis, "minItems": 1, "maxItems": 3] as Object,
-                  "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 5] as Object,
-                  "bodyIDs": strings, "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
-                  "constraints": ["type": "array", "items": operatingInterval, "maxItems": 6] as Object,
-                  "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema,
+                 ["revision": integer, "operatingCases": transmissionSchema, "searchTrials": intRange(8...512),
+                  "axes": array(axis, min: 1, max: 3), "deviations": deviations, "bodyIDs": strings, "clearancePair": pair,
+                  "constraints": array(operatingInterval, max: 6), "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema,
                   "objective": operatingMetric, "direction": direction, "target": number, "tradeoff": tradeoff, "requirements": requirementSource],
                  requiring: ["revision", "axes", "objective"]),
             tool("goal_seek", "Solve for one continuous unlocked input by bracketed bisection. Specify parameter, lower and upper in mm, degrees or numbers. Supply target and positive tolerance in objective units. Center and inertia use saved densities. Poll study_status. Only a measured feasible result within tolerance may be previewed.",
                  ["revision": integer, "parameter": string, "lower": number, "upper": number, "objective": metric,
-                  "target": number, "tolerance": number, "maxTrials": ["type": "integer", "minimum": 2.0, "maximum": 32.0] as Object,
-                  "bodyIDs": strings, "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
-                  "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object],
+                  "target": number, "tolerance": number, "maxTrials": intRange(2...32), "bodyIDs": strings, "clearancePair": pair, "constraints": limits],
                  requiring: ["revision", "parameter", "lower", "upper", "objective", "target", "tolerance"]),
             tool("render_study", "Return one native Studio comparison PNG plus panel measurements in reading order. Choose 2–4 panels total. Baseline first by default, then distinct measured row indices, even rejected ones. Uses visible assembled bodies and current camera direction with common framing. No writes.",
-                 ["revision": integer, "studyID": string, "includeBaseline": boolean,
-                  "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
-                  "indices": ["type": "array", "items": integer, "minItems": 1, "maxItems": 4] as Object],
+                 ["revision": integer, "studyID": string, "includeBaseline": boolean, "preset": preset, "indices": array(integer, min: 1, max: 4)],
                  requiring: ["revision", "studyID", "indices"], readOnly: true),
             tool("export_study", "Save one offline interactive .html review with the baseline, 1–12 measured study rows, native Studio images, body labels, measurements and sampled tolerance results. Uses visible assembly and current view direction. No model edits. Supply an absolute path.",
-                 ["revision": integer, "studyID": string, "title": string, "path": string, "overwrite": boolean,
-                  "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
-                  "indices": ["type": "array", "items": integer, "minItems": 1, "maxItems": 12] as Object],
+                 ["revision": integer, "studyID": string, "title": string, "path": string, "overwrite": boolean, "preset": preset, "indices": array(integer, min: 1, max: 12)],
                  requiring: ["revision", "studyID", "indices", "path"]),
             tool("study_status", "Read progress, then rankings or diagnostic effects. Values follow axis order. Set includeRows false for just the summary. Check current before preview. Optional offset and limit page the rows, retaining original indices.",
-                 ["studyID": string, "includeRows": boolean, "offset":integer, "limit":integer], requiring: ["studyID"], readOnly: true),
+                 ["studyID": string, "includeRows": boolean, "offset": integer, "limit": integer], requiring: ["studyID"], readOnly: true),
             tool("cancel_study", "Cancel the current study without changing the document.", ["studyID": string], requiring: ["studyID"]),
             tool("preview_study", "Rebuild one feasible row by its zero-based index in a native plan preview. Inspect plan_status, then apply_plan or cancel_plan.",
                  ["revision": integer, "studyID": string, "index": integer], requiring: ["revision", "studyID", "index"])

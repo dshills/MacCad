@@ -18,8 +18,7 @@ struct StudioShots: Sendable {
 
     @MainActor
     static func prepare(_ document: SceneDocument, views: [CADID], variants: [CADID]) async throws -> Self {
-        let part = document.part
-        let manifest = part.package.manifest
+        let part = document.part, manifest = part.package.manifest
         guard document.canStartFeature, !document.isExporting, !document.saving,
               !views.isEmpty, Set(views).count == views.count, Set(variants).count == variants.count,
               variants.count <= 8, views.count * max(1, variants.count) <= 32 else {
@@ -45,22 +44,23 @@ struct StudioShots: Sendable {
               document.part.package.manifest.revision == manifest.revision else {
             throw SketchError.invalid("The model changed. Prepare the shots again.")
         }
+        let light = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua
         var entries: [Entry] = [], frames: [ViewportPNG.Snapshot] = []
         for (configurationID, name, result) in rows {
-            let issues = result.rebuildIssues
-            guard issues.isEmpty else {
-                throw SketchError.invalid("Cannot render \(name ?? "the current model"). " + issues.joined(separator: " "))
+            guard result.rebuildIssues.isEmpty else {
+                throw SketchError.invalid("Cannot render \(name ?? "the current model"). " + result.rebuildIssues.joined(separator: " "))
             }
             let records = result.package.manifest
             let presets = Dictionary(uniqueKeysWithValues: records.bodies.map { ($0.id, $0.appearance) })
             let bodies = result.visibleAssembledBodies
             guard !bodies.isEmpty else { throw ViewportPNG.Failure.invalidScene }
+            let offsets = records.explodedView?.offsets ?? [:]
+            let flexible = FlexibleScene(result)
             for (view, settings) in cameras {
                 if let decal = settings.decal, let target = bodies.first(where: { $0.id == decal.body }),
                    StudioDecalPlacement(decal, mesh: target.scene.mesh) == nil {
                     throw SketchError.invalid("Replace or remove the unavailable decal in “\(view.name)” before rendering.")
                 }
-                let offsets = records.explodedView?.offsets ?? [:]
                 let meshes = bodies.map { body in
                     ViewportPNG.Body(mesh: body.scene.mesh,
                         color: body.rgba.flatMap { $0.count < 3 ? nil : SIMD3(Float($0[0]), Float($0[1]), Float($0[2])) },
@@ -68,9 +68,8 @@ struct StudioShots: Sendable {
                         offset: (offsets[body.id] ?? .zero) * (settings.explodedPercent / 100), id: body.id)
                 }
                 frames.append(.init(bodies: meshes, camera: Camera(savedPose: view.pose),
-                                    viewportSize: CGSize(width: 1920, height: 1080),
-                                    light: NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua,
-                                    preservesViewportFraming: false, studio: settings, flexibleScene: FlexibleScene(result)))
+                                    viewportSize: CGSize(width: 1920, height: 1080), light: light,
+                                    preservesViewportFraming: false, studio: settings, flexibleScene: flexible))
                 entries.append(.init(file: String(format: "shot-%02d.png", frames.count), viewID: view.id,
                                      view: view.name, configurationID: configurationID, configuration: name))
             }
@@ -85,14 +84,10 @@ struct StudioShots: Sendable {
                 try await ViewportPNG.image(snapshots[1], resolution: resolution))
     }
 
-    // Only a split export retains the two source images. Use those exact pixels
-    // for the composite, so even camera noise or a new lighting seed cannot
-    // introduce differences between the split and its source files.
+    // Retain the exact two rendered source images for split comparison so noise/seeds match identically.
     private actor Comparison {
         var frames: [CGImage] = []
-
         func retain(_ image: CGImage) { frames.append(image) }
-
         func images() throws -> (CGImage, CGImage) {
             guard frames.count == 2 else { throw ViewportPNG.Failure.encode }
             return (frames[0], frames[1])
@@ -151,10 +146,7 @@ final class StudioBatchJob {
     var task: Task<Void, Never>?
     var state = "running"
     var result: MacCadMCP.Object = [:]
-
-    var receipt: MacCadMCP.Object {
-        result.merging(["jobID": id.uuidString, "state": state]) { _, value in value }
-    }
+    var receipt: MacCadMCP.Object { result.merging(["jobID": id.uuidString, "state": state]) { _, value in value } }
 }
 
 extension MacCadMCP {
@@ -169,10 +161,7 @@ extension MacCadMCP {
     func studioBatchJob(_ args: Arguments, in doc: SceneDocument) throws -> Object {
         let id: UUID = try args.required("jobID")
         guard let job = doc.studioBatchJob, job.id == id else { throw MCPFailure("No matching shot list for this document.") }
-        if try args.required("action") as String == "cancel", let task = job.task {
-            job.state = "canceling"
-            task.cancel()
-        }
+        if try args.required("action") as String == "cancel", let task = job.task { job.state = "canceling"; task.cancel() }
         return job.receipt
     }
 
@@ -239,21 +228,20 @@ struct StudioShotSheet: View {
                 GroupBox("Studio views") {
                     ScrollView {
                         if views.isEmpty { Text("Save a view in Photo Studio first.").foregroundStyle(.secondary) }
-                        ForEach(views) { view in item(view.name, view.id, $selectedViews) }
+                        ForEach(views) { item($0.name, $0.id, $selectedViews) }
                     }
                 }
                 GroupBox("Configurations") {
                     ScrollView {
                         if document.productConfigurations.isEmpty { Text("Current model").foregroundStyle(.secondary) }
-                        ForEach(document.productConfigurations) { variant in item(variant.name, variant.id, $configurations) }
+                        ForEach(document.productConfigurations) { item($0.name, $0.id, $configurations) }
                     }
                 }
             }.frame(height: preview == nil ? 160 : 96).disabled(task != nil)
             if let (a, b) = preview {
                 ZStack(alignment: .leading) {
                     Image(decorative: b, scale: 1).resizable()
-                    Image(decorative: a, scale: 1).resizable()
-                        .mask(alignment: .leading) { Rectangle().frame(width: 448 * divider) }
+                    Image(decorative: a, scale: 1).resizable().mask(alignment: .leading) { Rectangle().frame(width: 448 * divider) }
                     Rectangle().fill(.white).frame(width: 1).shadow(radius: 1).offset(x: 448 * divider)
                 }.frame(width: 448, height: 252).contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0).onChanged { divider = min(1, max(0, $0.location.x / 448)) })
@@ -263,8 +251,7 @@ struct StudioShotSheet: View {
             }
             HStack {
                 Picker("Resolution", selection: $resolution) {
-                    Text("HD").tag(ViewportPNG.Resolution.hd)
-                    Text("4K").tag(ViewportPNG.Resolution.uhd)
+                    Text("HD").tag(ViewportPNG.Resolution.hd); Text("4K").tag(ViewportPNG.Resolution.uhd)
                 }.pickerStyle(.segmented).fixedSize()
                 Spacer()
                 Button("Compare Two") { run(to: nil) }.disabled(count != 2 || task != nil)
@@ -277,8 +264,7 @@ struct StudioShotSheet: View {
                 Spacer()
                 Button("Export \(count) Shots…") {
                     let panel = NSSavePanel()
-                    panel.allowedContentTypes = [.zip]
-                    panel.nameFieldStringValue = "Studio Shots.zip"
+                    panel.allowedContentTypes = [.zip]; panel.nameFieldStringValue = "Studio Shots.zip"
                     if panel.runModal() == .OK, let url = panel.url { run(to: url) }
                 }.buttonStyle(.borderedProminent).disabled(task != nil || !(1...32).contains(count) || configurations.count > 8)
             }

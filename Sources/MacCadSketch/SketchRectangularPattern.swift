@@ -42,39 +42,32 @@ public struct SketchRectangularPattern: Codable, Equatable, Identifiable, Sendab
                 throw SketchError.invalid("Enter a signed spacing of 0.001 to 200,000 mm for each repeated direction.")
             }
         }
-        guard Self.angleRange.contains(angle) else {
-            throw SketchError.invalid("Enter a grid angle from −360° to 360°.")
-        }
+        guard Self.angleRange.contains(angle) else { throw SketchError.invalid("Enter a grid angle from −360° to 360°.") }
         self.id = id; self.sourceIDs = sourceIDs; self.columns = columns; self.rows = rows
-        self.columnSpacing = columnSpacing; self.rowSpacing = rowSpacing
-        self.angle = angle
+        self.columnSpacing = columnSpacing; self.rowSpacing = rowSpacing; self.angle = angle
         var copies: [Copy] = []
         copies.reserveCapacity(copyCount * sourceIDs.count)
         for row in 0..<rows {
             for column in 0..<columns where row != 0 || column != 0 {
                 for sourceID in sourceIDs {
-                    let key = "org.maccad.sketch-rectangular-pattern/\(id)/\(row)/\(column)/\(sourceID)"
-                    copies.append(Copy(id: .derived(from: key), sourceID: sourceID, row: row, column: column))
+                    copies.append(Copy(id: .derived(from: "org.maccad.sketch-rectangular-pattern/\(id)/\(row)/\(column)/\(sourceID)"),
+                                       sourceID: sourceID, row: row, column: column))
                 }
             }
         }
-        self.copies = copies
-        outputIDs = Set(copies.map(\.id))
+        self.copies = copies; outputIDs = Set(copies.map(\.id))
     }
 
     public func outputID(sourceID: CADID, row: Int, column: Int) -> CADID? {
         copies.first { $0.sourceID == sourceID && $0.row == row && $0.column == column }?.id
     }
 
-    /// Unit axes of a sketch-plane grid. Exact quarter turns preserve
-    /// horizontal and vertical placement even at large grid spacings.
     public static func axes(angle: Double) -> (column: Point2, row: Point2) {
         guard angle.isFinite else { return (.init(repeating: .nan), .init(repeating: .nan)) }
         let rotation = SketchRotation(angle: angle, pivot: .zero)
         return (rotation.x, rotation.y)
     }
 
-    /// Translation relative to the source at row zero, column zero.
     public func offset(row: Int, column: Int) -> Point2 {
         let step = Point2(Double(column) * columnSpacing, Double(row) * rowSpacing)
         guard angle != 0 else { return step }
@@ -96,12 +89,9 @@ public struct SketchRectangularPattern: Codable, Equatable, Identifiable, Sendab
 
     public func encode(to encoder: Encoder) throws {
         var object = encoder.container(keyedBy: CodingKeys.self)
-        try object.encode(id, forKey: .id)
-        try object.encode(sourceIDs, forKey: .sourceIDs)
-        try object.encode(columns, forKey: .columns)
-        try object.encode(rows, forKey: .rows)
-        try object.encode(columnSpacing, forKey: .columnSpacing)
-        try object.encode(rowSpacing, forKey: .rowSpacing)
+        try object.encode(id, forKey: .id); try object.encode(sourceIDs, forKey: .sourceIDs)
+        try object.encode(columns, forKey: .columns); try object.encode(rows, forKey: .rows)
+        try object.encode(columnSpacing, forKey: .columnSpacing); try object.encode(rowSpacing, forKey: .rowSpacing)
         if angle != 0 { try object.encode(angle, forKey: .angle) }
     }
 }
@@ -146,7 +136,6 @@ public struct SketchCircularPattern: Codable, Equatable, Identifiable, Sendable,
         copies.first { $0.sourceID == sourceID && $0.instance == instance }?.id
     }
 
-    /// A signed angle from the source, with the end of a partial sweep included.
     func angle(at instance: Int) -> Double {
         let fullTurn = abs(sweep) == 2 * .pi
         if !fullTurn && instance == count - 1 { return sweep }
@@ -215,8 +204,7 @@ protocol SketchCopyLink {
 
 private func replacing<T: Identifiable>(_ item: T, in list: [T]) -> [T] {
     var updated = list
-    if let index = updated.firstIndex(where: { $0.id == item.id }) { updated[index] = item }
-    else { updated.append(item) }
+    if let index = updated.firstIndex(where: { $0.id == item.id }) { updated[index] = item } else { updated.append(item) }
     return updated
 }
 
@@ -344,12 +332,19 @@ extension SketchDraft {
     }
 
     private mutating func materializeLinkedSketchCopies() throws {
+        func anchor(of curve: Curve) -> Point2 {
+            switch curve {
+            case .point(let p): p
+            case .line(let a, let b), .spline(let a, _, _, let b): (a + b) * 0.5
+            case .circle(let c, _), .arc(let c, _, _, _): c
+            }
+        }
         let sources = Dictionary(uniqueKeysWithValues: entities.map { ($0.id, $0) })
         let outlineIDs = linkedOutlineEntities
         let outlines = entities.filter { outlineIDs.contains($0.id) && $0.contributesToProfile }.map(\.curve)
-        var nearby: [CurveCell: [Curve]] = [:]
+        var nearby = SpatialGrid2D<Curve>(cellSize: 0.001)
         for entity in entities where entity.curve.isValid(in: coordinateSpace) {
-            nearby[CurveCell(entity.curve), default: []].append(entity.curve)
+            nearby.insert(entity.curve, at: anchor(of: entity.curve))
         }
         func appendCopy(_ id: CADID, of sourceID: CADID, named copy: String, applying transform: (Curve) -> Curve) throws {
             try Task.checkCancellation()
@@ -358,12 +353,12 @@ extension SketchDraft {
             guard curve.isValid(in: coordinateSpace), curve.offsetFits(in: coordinateSpace) else {
                 throw SketchError.invalid("\(copy) exceeds the sketch coordinate or size limits.")
             }
-            let cell = CurveCell(curve)
-            guard !cell.neighbors.contains(where: { nearby[$0]?.contains(where: curve.coincidesWithWholeCurve) == true }) else {
+            let cell = nearby.cell(for: anchor(of: curve))
+            guard !nearby.containsNear(cell: cell, where: curve.coincidesWithWholeCurve) else {
                 throw SketchError.invalid("\(copy) coincides with an existing curve.")
             }
             if source.contributesToProfile && !outlines.isEmpty { try curve.requireClearOfLinkedOutlines(outlines, for: copy) }
-            nearby[cell, default: []].append(curve)
+            nearby.insert(curve, in: cell)
             entities.append(SketchEntity(curve, construction: source.construction, id: id))
         }
         for pattern in rectangularPatterns {
@@ -400,30 +395,11 @@ extension SketchDraft {
     }
 }
 
-// Bucket candidate duplicates by a reversal-invariant anchor. The exact
-// comparison still runs against adjacent cells to cover rounding at a boundary.
-private struct CurveCell: Hashable {
-    let x: Int, y: Int
-
-    init(_ curve: Curve) {
-        let anchor: Point2
-        switch curve {
-        case .point(let position): anchor = position
-        case .line(let start, let end), .spline(let start, _, _, let end): anchor = (start + end) * 0.5
-        case .circle(let center, _), .arc(let center, _, _, _): anchor = center
-        }
-        x = Int(floor(anchor.x * 1_000)); y = Int(floor(anchor.y * 1_000))
-    }
-
-    private init(x: Int, y: Int) { self.x = x; self.y = y }
-    var neighbors: [Self] { (-1...1).flatMap { dx in (-1...1).map { dy in Self(x: x + dx, y: y + dy) } } }
-}
-
 extension CADID {
     public static func derived(from key: String) -> Self {
         var bytes = Array(SHA256.hash(data: Data(key.utf8)).prefix(16))
         bytes[6] = (bytes[6] & 0x0f) | 0x80; bytes[8] = (bytes[8] & 0x3f) | 0x80
         return Self(uuid: UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-                                     bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15])))
+                                      bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15])))
     }
 }

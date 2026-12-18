@@ -13,14 +13,12 @@ extension MacCadMCP {
     }
 
     static var threadTool: Tool {
-        let support = modelingObject(["body": string, "featureID": string, "wall": string, "rim": string],
-                                     requiring: ["body", "featureID", "wall", "rim"])
-        return tool("thread", "Preview a modeled internal or external thread. Use a selector from get_thread_rims, length in mm, and either a catalog size or custom nominalDiameter and pitch. Catalog or left-hand threads use entry relief. Supply startOffset (even zero) to enable relief on custom right-hand threads. Pass replace with a thread feature ID to edit at that history step.",
-                    ["revision": integer, "support": support, "name": string, "replace": string,
-                     "length": number, "size": choice(HolePreset.Size.allCases.map(\.rawValue)),
-                     "nominalDiameter": number, "pitch": number, "hand": choice(ThreadParameters.Hand.allCases.map(\.rawValue)),
-                     "startOffset": number, "formulas": modelingObject(threadDimensions.mapValues { _ in string }, requiring: [])],
-                    requiring: ["revision", "support", "length"])
+        tool("thread", "Preview a modeled internal or external thread. Use a selector from get_thread_rims, length in mm, and either a catalog size or custom nominalDiameter and pitch. Catalog or left-hand threads use entry relief. Supply startOffset (even zero) to enable relief on custom right-hand threads. Pass replace with a thread feature ID to edit at that history step.",
+             ["revision": integer, "support": uniformObject(["body", "featureID", "wall", "rim"], type: string),
+              "name": string, "replace": string, "length": number, "size": choice(HolePreset.Size.self),
+              "nominalDiameter": number, "pitch": number, "hand": choice(ThreadParameters.Hand.self),
+              "startOffset": number, "formulas": formulaObject(threadDimensions)],
+             requiring: ["revision", "support", "length"])
     }
 
     private func threadStock(_ selection: Arguments, before anchor: CADID?, in part: PartEvaluation) throws -> EvaluatedBody {
@@ -36,75 +34,56 @@ extension MacCadMCP {
     }
 
     func threadRims(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Object {
-        let wall = Arguments(values: try args.object("wall"))
-        let body = try threadStock(wall, before: args.optional("beforeFeatureID"), in: part)
-        let key: String = try wall.required("reference")
-        let mesh = body.scene.mesh
+        let wall = try args.sub("wall"), body = try threadStock(wall, before: args.optional("beforeFeatureID"), in: part)
+        let key: String = try wall.required("reference"), mesh = body.scene.mesh
         guard mesh.cylindricalFaceKeys.contains(where: { mesh.faceReferences[$0] == key }) else {
             throw MCPFailure("Choose a cylindrical wall on the selected body.")
         }
-        let solid = body.scene.solid
-        let ordinals = try await geometry.threadRims(solid, wall: key)
         var items: [Object] = []
-        for ordinal in ordinals.sorted() {
+        for ordinal in try await geometry.threadRims(body.scene.solid, wall: key).sorted() {
             try Task.checkCancellation()
             guard let rim = mesh.edgeReferences[ordinal] else { continue }
-            let support = try await geometry.threadSupport(solid, wall: key, start: rim)
-            let selector = ["body": body.id.description, "featureID": body.version.featureId.description, "wall": key, "rim": rim]
-            let matches = HolePreset.Size.allCases.filter { size in
-                let diameter = support.isInternal ? HolePreset(size: size, kind: .tapDrill).diameter : size.nominalDiameter
-                return abs(diameter - support.stockDiameter) < 1e-6
+            let support = try await geometry.threadSupport(body.scene.solid, wall: key, start: rim)
+            let matches = HolePreset.Size.allCases.filter {
+                abs((support.isInternal ? HolePreset(size: $0, kind: .tapDrill).diameter : $0.nominalDiameter) - support.stockDiameter) < 1e-6
             }
-            items.append(["selector": selector, "centerMM": vector(support.startCenter), "inward": vector(support.inward),
-                          "isInternal": support.isInternal, "stockDiameterMM": support.stockDiameter,
-                          "availableLengthMM": support.availableLength, "matchingSizes": matches.map(\.rawValue)])
+            items.append(["selector": ["body": body.id.description, "featureID": body.version.featureId.description, "wall": key, "rim": rim],
+                          "centerMM": vector(support.startCenter), "inward": vector(support.inward), "isInternal": support.isInternal,
+                          "stockDiameterMM": support.stockDiameter, "availableLengthMM": support.availableLength,
+                          "matchingSizes": matches.map(\.rawValue)])
         }
         return ["items": items, "total": items.count]
     }
 
     func threadFeature(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
-        let selection = Arguments(values: try args.object("support"))
-        let replaceID: CADID? = try args.optional("replace")
+        let selection = try args.sub("support"), replaceID: CADID? = try args.optional("replace")
         let body = try threadStock(selection, before: replaceID, in: part)
         let wall: String = try selection.required("wall"), rim: String = try selection.required("rim")
         let hand: ThreadParameters.Hand = try args.optional("hand") ?? .right
-        let offset: Double? = try args.optional("startOffset")
-        let length: Double = try args.required("length")
+        let offset: Double? = try args.optional("startOffset"), length: Double = try args.required("length")
         let parameters: ThreadParameters
         if let size: HolePreset.Size = try args.optional("size") {
-            guard args.values["nominalDiameter"] == nil, args.values["pitch"] == nil else {
-                throw MCPFailure("Choose a catalog size or custom dimensions.")
-            }
+            guard !args.hasAny(["nominalDiameter", "pitch"]) else { throw MCPFailure("Choose a catalog size or custom dimensions.") }
             parameters = try .init(size: size, length: length, hand: hand, startOffset: offset ?? 0)
         } else {
             parameters = try .init(nominalDiameter: args.required("nominalDiameter"), pitch: args.required("pitch"),
                                    length: length, hand: hand, startOffset: offset ?? (hand == .left ? 0 : nil))
         }
         let definition = Feature.Parameters.thread(parameters)
-        let formulas: [String: String] = try args.optional("formulas") ?? [:]
-        let active = Set(definition.expressionFields.map(\.0))
-        let expressions = try formulas.sorted { $0.key < $1.key }.map { key, value -> FeatureExpression in
-            guard let field = Self.threadDimensions[key], active.contains(field) else {
-                throw MCPFailure("The \(key) formula needs an editable thread dimension.")
-            }
-            return .init(field: field, formula: try ParameterFormula(value, unit: .mm, locale: Locale(identifier: "en_US_POSIX")))
+        let expressions = try parseFormulas(args, fields: Self.threadDimensions, active: Set(definition.expressionFields.map(\.0))) {
+            "The \($0) formula needs an editable thread dimension."
         }
-        var feature: Feature
+        var prior: Feature?
         if let replaceID {
-            guard let prior = part.package.manifest.features.first(where: { $0.id == replaceID }),
-                  prior.enabled, case .thread = prior.parameters, case .target(let target)? = prior.inputs.first,
+            guard let existing = part.package.manifest.features.first(where: { $0.id == replaceID }),
+                  existing.enabled, case .thread = existing.parameters, case .target(let target)? = existing.inputs.first,
                   target.bodyId == body.id else { throw MCPFailure("Choose an enabled Thread on this body.") }
-            guard prior.expressions.isEmpty || args.values["formulas"] != nil else {
+            guard existing.expressions.isEmpty || args.has("formulas") else {
                 throw MCPFailure("Resend the formulas to keep or pass an empty formulas object to clear them.")
             }
-            feature = prior
-        } else {
-            feature = Feature(definition, inputs: [], componentID: part.package.manifest.componentOwner(ofBody: body.id))
+            prior = existing
         }
-        feature.inputs = [.target(body.version), .face(body.version, wall), .edge(body.version, rim)]
-        feature.parameters = definition
-        feature.expressions = expressions
-        if let name: String = try args.optional("name") { feature.name = name }
-        return feature
+        return try updatedFeature(prior, definition, inputs: [.target(body.version), .face(body.version, wall), .edge(body.version, rim)],
+                                  expressions: expressions, args: args, componentID: part.package.manifest.componentOwner(ofBody: body.id))
     }
 }
