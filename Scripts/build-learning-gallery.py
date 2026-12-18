@@ -23,7 +23,7 @@ FEATURES = {
     "localFace": "Direct modeling", "importSTEP": "STEP",
 }
 DOCUMENT = {
-    "compoundMotion": "Motion", "motorDrive": "Motion", "mechanism": "Mechanisms", "assemblyJoints": "Joints",
+    "flexibleComponents": "Flexible components", "compoundMotion": "Motion", "motorDrive": "Motion", "mechanism": "Mechanisms", "assemblyJoints": "Joints",
     "components": "Assembly", "dimensionLinks": "Linked dimensions", "suspension": "Suspension",
     "explodedView": "Exploded view", "configurations": "Configurations", "assemblyDrawing": "Drawings",
     "shopDrawings": "Drawings", "designRequirements": "Design checks", "screwDrives": "Motion",
@@ -91,8 +91,10 @@ def metadata(model, lesson, document_ids, linked_sources):
         tags.add("Linked designs")
     for feature in features:
         if feature["type"] == "spatial":
-            tags.update(tag for key, tag in (("path", "3D sketch"), ("loft", "Loft"), ("surface", "Freeform"))
+            tags.update(tag for key, tag in (("member", "Frame"), ("path", "3D sketch"), ("loft", "Loft"), ("surface", "Freeform"))
                         if key in feature["parameters"])
+    if design.get("mechanism", {}).get("study"):
+        tags.add("Motion")
     if not level:
         if len(features) >= 70 or len(bodies) >= 65 or tags.intersection(("Motion", "Freeform", "Suspension", "Linked designs")):
             level = "Advanced"

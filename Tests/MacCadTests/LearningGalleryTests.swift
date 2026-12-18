@@ -6,7 +6,7 @@ import XCTest
 final class LearningGalleryTests: XCTestCase {
     func testOfflineGalleryResourcesAndCombinedSearch() throws {
         let gallery = LearningGallery.shared
-        XCTAssertTrue(Set(1...276).isSubset(of: Set(gallery.examples.map(\.id))))
+        XCTAssertTrue(Set(1...277).isSubset(of: Set(gallery.examples.map(\.id))))
         for item in gallery.examples {
             XCTAssertTrue(FileManager.default.isReadableFile(atPath: gallery.thumbnailURL(item).path), item.fileName)
             XCTAssertTrue(FileManager.default.isReadableFile(atPath: gallery.modelURL(item).appendingPathComponent("manifest.json").path), item.fileName)

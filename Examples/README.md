@@ -3634,3 +3634,11 @@ Choose **Model → Drive Engineering…** and increase pair preload from **250 N
 [![Leonardo’s cambered linen wings, timber frame and exposed brass flywheel](screenshots/276-leonardo.png)](screenshots/276-leonardo.png)
 
 Choose **Run Linkage**, pause and scrub to **180°**. The crosshead drops 52 mm, both wrists fold and the return springs extend. Open **Results** to track the tip and joint forces. Choose **Done**. On a copy, change **wing_span** from **1360 to 1440 mm**. Both tips move out by 40 mm and the linen follows the longer frame. Recall **Planform** to compare the outline.
+
+### 277 Vinci Rocker
+
+[Open Vinci](277%20Vinci%20Rocker.maccad) · [Design a linkage from its stroke](../docs/leonardo.md#design-a-linkage-from-its-stroke)
+
+[![A synthesized crank-rocker with a red crank, brass coupler and blue rocker](screenshots/277-vinci.png)](screenshots/277-vinci.png)
+
+Recall **Stroke**, then choose **Run Linkage**. The red crank drives a **65°** rocker swing. Pause at **105°** to match this view. Choose **Done → Edit Study…**, change **rpm** from **30** to **15** and choose **Preview**. One turn takes four seconds and the swing stays the same. In an empty part, use **Model → Synthesize Linkage…** to design another stroke.
