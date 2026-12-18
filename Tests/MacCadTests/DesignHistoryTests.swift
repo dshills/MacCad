@@ -8,6 +8,24 @@ import XCTest
 @testable import MacCad
 
 final class DesignHistoryTests: XCTestCase {
+    func testCopiedEvaluationsKeepIndependentManifestCachesBeforeFirstRead() throws {
+        func revision(_ evaluation: PartEvaluation) throws -> UInt64 {
+            try JSONDecoder().decode(PartManifest.self, from: evaluation.encodedManifestJSON()).revision
+        }
+        for readEditedFirst in [false, true] {
+            let original = PartEvaluation(package: PartPackage(manifest: PartManifest(occt: geometry.version)))
+            let initial = original.package.manifest.revision
+            var edited = original
+            edited.setRevision(initial + 1)
+            if readEditedFirst { XCTAssertEqual(try revision(edited), initial + 1) }
+            XCTAssertEqual(try revision(original), initial)
+            XCTAssertEqual(try revision(edited), initial + 1)
+            edited.setRevision(initial + 2)
+            XCTAssertEqual(try revision(edited), initial + 2)
+            XCTAssertEqual(try revision(original), initial)
+        }
+    }
+
     @MainActor func testExternalWorkshopFiltersRestrictEveryRankAndRetainPlanetaryPatterns() throws {
         var request: MacCadMCP.Object = ["layout":"reverted","reduction":9,"moduleMM":1.5,"faceWidthMM":7,
                                          "boreDiameterMM":8,"objective":"mass","maxGearPatterns":2]

@@ -244,7 +244,9 @@ class DocSession:
         target = shutil.copytree(source, Path(directory) / (name or source.name), symlinks=symlinks)
         return cls.open(client, target, compact=compact)
 
-    _NO_TRACK = frozenset({"restore_snapshot_copy", "plan_status", "study_status", "compare_snapshot"})
+    # Plans opened in a new document report that document's revision.
+    _NEW_DOCUMENT = frozenset({"restore_snapshot_copy", "recover_turning", "recover_plate", "design_adapter"})
+    _NO_TRACK = _NEW_DOCUMENT | {"plan_status", "study_status", "compare_snapshot"}
 
     def _track(self, tool, args, result):
         if args.get("error") or args.get("schema_error") or args.get("preview") or not isinstance(result, dict):
@@ -273,8 +275,9 @@ class DocSession:
             args["revision"] = prev
         result = self.call(tool, **args)
         if args.get("preview") and not args.get("error") and not args.get("schema_error") and isinstance(result, dict):
-            if "revision" in result and result["revision"] != prev:
-                raise AssertionError(f"{tool} preview changed revision {prev} -> {result['revision']}")
+            key = "sourceRevision" if tool in self._NEW_DOCUMENT and "sourceRevision" in result else "revision"
+            if key in result and result[key] != prev:
+                raise AssertionError(f"{tool} preview changed revision {prev} -> {result[key]}")
         return result
 
     def wait_plan(self, plan, expected="ready", *, timeout=120, interval=0.05, compact=False):

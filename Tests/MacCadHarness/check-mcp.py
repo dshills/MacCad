@@ -754,7 +754,7 @@ def check_thin_extrude(client, scratch):
                     pattern=dict(type="rectangular", columns=1, rows=2, rowSpacing=5),
                     formulas=dict(thinWallThickness="kerf", rows="vents"))
         def stage(status="ready", **changes):
-            steps = [step("create_sketch_geometry", "path", **path), step("extrude", **args, **changes)]
+            steps = [step("create_sketch_geometry", "path", **path), step("extrude", **{**args, **changes})]
             return s.preview("preview_plan", status, steps=steps)
 
         stage("failed", formulas=dict(draftAngle="10 deg"))
@@ -803,7 +803,7 @@ def check_thin_revolve(client, scratch):
                         thinWallThickness=1, formulas=dict(thinWallThickness="wall"))
 
         def stage(status="ready", **changes):
-            steps = [step("create_sketch_geometry", "path", **path), step("revolve", **settings, **changes)]
+            steps = [step("create_sketch_geometry", "path", **path), step("revolve", **{**settings, **changes})]
             return s.steps(steps, status)
 
         stage("failed", thinWallThickness=0, formulas={})
@@ -878,7 +878,7 @@ def check_two_sides_revolve(client, scratch):
                         dict(reverseAngleDegrees=0.00001), dict(angleDegrees=-300, reverseAngleDegrees=61),
                         dict(formulas={"reverseAngle": "30 deg"}),
                         dict(reverseAngleDegrees=30, formulas={"reverseAngle": "271 deg"})):
-            assert s.steps([step("revolve", **args, **invalid)], "failed")["completedSteps"] == 0
+            assert s.steps([step("revolve", **{**args, **invalid})], "failed")["completedSteps"] == 0
         volume = 8 * math.pi * (11**2 - 9**2)
         ring = s.preview("revolve", **args, reverseAngleDegrees=270)
         assert math.isclose(ring["bodies"][0]["volumeMM3"], volume)
@@ -2588,7 +2588,7 @@ def check_sketch_copy(client, scratch):
             dict(id="size", type="radius", references=[dict(entity="bore", role="entity")], value=2, formula="core_r")])
         operations = [
             step("set_parameters", parameters=params(8, 2)),
-            step("create_sketch_geometry", "source", **profile, plane="XZ"),
+            step("create_sketch_geometry", "source", **dict(profile, plane="XZ")),
             step("create_sketch", "plate", plane="XY", shape="rectangle", width=40, height=20),
             step("edit_sketch_geometry", sketch="$plate", edits=[
                 dict(type="copyGeometry", sourceSketch="$source", entities=["$source.entityIDs.bore"], translationMM=[0, 10])]),
@@ -3920,7 +3920,7 @@ def check_helical_ring_gear(client, scratch):
             step("spur_gear", "ring", **ring),
             step("spur_gear", "planet", **common, teeth=18, boreDiameter=9, phaseDegrees=10),
             step("move_body", body="$planet.bodyID", translationMM=[36, 0, 0]),
-            step("spur_gear", "sun", **common, teeth=18, boreDiameter=10, formulas={"helixAngleDegrees": "-helix"}),
+            step("spur_gear", "sun", **dict(common, teeth=18, boreDiameter=10, formulas={"helixAngleDegrees": "-helix"})),
         ]
         plan = s.steps(steps)
         _, rim, planet, _, sun = plan["results"]
@@ -5462,7 +5462,7 @@ def check_component_placement(client, scratch):
         ]
         for invalid in ({"rotationDegrees": [0, 0, 361]}, {"translationMM": [1, 2]}, {"componentID": str(uuid4())}):
             failed = preview("preview_plan", "failed", steps=steps[:3] + [
-                step("place_component", componentID="$arm", translationMM=[1, 0, 0], **invalid)])
+                step("place_component", **{"componentID": "$arm", "translationMM": [1, 0, 0], **invalid})])
             assert "Step 4" in failed["message"], failed
             assert s.call("list_components") == original and not s.features()
         ready = preview("preview_plan", steps=steps)
@@ -8178,7 +8178,7 @@ def check_thread(client, scratch):
     for bad in (dict(size="m8", length=3), dict(size="m10", length=6),
                 dict(size="m10", length=3, pitch=1.5), dict(size="m10", length=3, formulas=dict(pitch="1.5 mm")),
                 dict(support=dict(support, featureID=profile["feature"]["id"]), size="m10", length=3)):
-        s.preview("thread", "failed", **dict(support=support, **bad))
+        s.preview("thread", "failed", **{"support": support, **bad})
     s.cancel(s.preview("thread", support=support, size="m10", length=3, hand="left", startOffset=0.5))
     assert s.model()["document"]["revision"] == stock["revision"]
     ready, result = s.run_steps([
@@ -9608,6 +9608,8 @@ def check_motor(client, scratch):
         for stage, ratio in zip(initial["stages"], [1, -2 / 3, 0.5], strict=True):
             assert stage["unit"] == "turn/turn" and math.isclose(stage["ratio"], ratio)
         assert motor("show", fraction=0.125)["fraction"] == 0.125
+        assert math.isclose(motor("step", frames=-6, fps=24)["fraction"], 1 / 12)
+        assert math.isclose(motor("step", frames=6, fps=24)["fraction"], 0.125)
         assert math.isclose(motor("turn", angleDegrees=90)["fraction"], 0.25) and motor("turn", angleDegrees=-360)["fraction"] == 0
         motor("turn", error=True)
         motor("show", angleDegrees=30, error=True)

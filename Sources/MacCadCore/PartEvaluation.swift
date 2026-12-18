@@ -134,22 +134,32 @@ public struct PartEvaluation: Sendable {
         private let state = OSAllocatedUnfairLock<State>(initialState: State())
         var isPopulated: Bool { state.withLock { $0.assembledBodies != nil || $0.encodedManifest != nil } }
 
-        private func cached<T>(_ keyPath: WritableKeyPath<State, T?>, _ build: () throws -> T) rethrows -> T {
-            if let existing = state.withLock({ $0[keyPath: keyPath] }) { return existing }
+        private func cached<T: Sendable>(_ build: () throws -> T,
+                                         read: @Sendable (State) -> T?,
+                                         store: @Sendable (inout State, T) -> Void) rethrows -> T {
+            if let existing = state.withLock({ read($0) }) { return existing }
             let built = try build()
             return state.withLock { s in
-                if let existing = s[keyPath: keyPath] { return existing }
-                s[keyPath: keyPath] = built
+                if let existing = read(s) { return existing }
+                store(&s, built)
                 return built
             }
         }
-        func assembledBodies(_ build: () -> [EvaluatedBody]) -> [EvaluatedBody] { cached(\.assembledBodies, build) }
-        func encodedManifest(_ build: () throws -> Data) throws -> Data { try cached(\.encodedManifest, build) }
+        func assembledBodies(_ build: () -> [EvaluatedBody]) -> [EvaluatedBody] {
+            cached(build, read: { $0.assembledBodies }, store: { $0.assembledBodies = $1 })
+        }
+        func encodedManifest(_ build: () throws -> Data) throws -> Data {
+            try cached(build, read: { $0.encodedManifest }, store: { $0.encodedManifest = $1 })
+        }
     }
 
     private var derivedCache = DerivedCache()
     private mutating func invalidateDerivedCache() {
-        if derivedCache.isPopulated { derivedCache = DerivedCache() }
+        // Even an empty cache can be filled later by another snapshot.
+        // Only reuse it while this evaluation is its sole owner.
+        if !isKnownUniquelyReferenced(&derivedCache) || derivedCache.isPopulated {
+            derivedCache = DerivedCache()
+        }
     }
 
     /// Shared by metadata-only commits that keep the resolved model and feature results.
