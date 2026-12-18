@@ -142,7 +142,7 @@ final class ViewportRenderer {
     }
 
     private enum OriginBatch: Int, CaseIterable {
-        case world, bodies, sketches, selection, section, holeGuide, interference, planes, referenceRepair, directComparison
+        case world, bodies, sketches, selection, section, holeGuide, interference, planes, referenceRepair, directComparison, flexible
     }
 
     private struct GridOrigins {
@@ -153,7 +153,7 @@ final class ViewportRenderer {
         private var lastIndex = 0
 
         mutating func vertex(_ position: SIMD3<Double>, relativeTo origin: SIMD3<Double>,
-                             normal: SIMD3<Float> = .zero, color: SIMD3<Float>) -> Vertex {
+                             normal: SIMD3<Float> = .zero, color: SIMD3<Float>, opacity: Float = 1) -> Vertex {
             // Center vertices in nearby 64mm cells before narrowing to Float32.
             let cell: SIMD3<Double> = simd_reduce_max(simd_abs(position)) <= Self.cellWidth / 2
                 ? .zero : (position / Self.cellWidth).rounded(.toNearestOrEven) * Self.cellWidth
@@ -165,7 +165,7 @@ final class ViewportRenderer {
             }
             // Compute brush direction before rebasing so a triangle spanning grid cells has continuous grain.
             let grain = normal == .zero ? 0 : Float(simd_dot(position, SIMD3(0.018, 1, 0.78)))
-            return Vertex(SIMD3<Float>(position - cell), normal: normal, color: color, originIndex: lastIndex,
+            return Vertex(SIMD3<Float>(position - cell), normal: normal, color: color, opacity: opacity, originIndex: lastIndex,
                           grainCoordinate: grain)
         }
     }
@@ -651,6 +651,57 @@ final class ViewportRenderer {
     private var originBuffers: [MTLBuffer?] = [nil, nil, nil]
     private var originBufferSlot = 0
     var bodyAppearance = BodyAppearance()
+    var flexibleScene: FlexibleScene?
+    private var flexibleInputs = [FlexibleComponent]()
+    private var flexibleDraws: [(vertices: MTLBuffer, indices: MTLBuffer, count: Int, preset: BodyAppearancePreset)] = []
+
+    private func prepareFlexibleSurfaces() -> Bool {
+        guard let flexibleScene else {
+            if !flexibleDraws.isEmpty || !flexibleInputs.isEmpty {
+                flexibleDraws = []; flexibleInputs = []; origins[OriginBatch.flexible.rawValue] = []
+            }
+            return true
+        }
+        var transforms = [CADID: AssemblyRigidPose]()
+        for (i, source) in bodyAppearance.sources.enumerated() {
+            guard let id = source.0 else { continue }
+            let r = bodyRotations[i], pivot = r?.pivot ?? .zero
+            let q = r?.quaternion ?? AssemblyRigidPose.identity.rotation
+            let delta = bodyOffsets.indices.contains(i) ? bodyOffsets[i] : .zero
+            transforms[id] = .init(rotation: q, translation: pivot - q.act(pivot) + delta)
+        }
+        let items = flexibleScene.posed(transforms)
+        guard items != flexibleInputs else { return true }
+        var grid = GridOrigins()
+        var draws = flexibleDraws
+        draws.removeAll(keepingCapacity: true)
+        for kind in FlexibleComponent.Kind.allCases {
+            var surface = FlexibleSurface()
+            for item in items where item.kind == kind {
+                // During dragging the route may briefly become impossible, e.g.
+                // overlapping pulleys. Never leave stale geometry at the old pose.
+                if let shape = try? item.evaluate() { surface.append(item, shape) }
+            }
+            guard !surface.indices.isEmpty else { continue }
+            let preset: BodyAppearancePreset = switch kind {
+            case .belt: .leather
+            case .spring: .polishedSteel
+            case .cable: .agedBrass
+            case .membrane: .wovenLinen
+            }
+            let vertices = surface.vertices.map {
+                grid.vertex($0.position, relativeTo: .zero, normal: SIMD3<Float>($0.normal),
+                            color: SIMD3<Float>($0.position), opacity: kind == .membrane ? 0.82 : 1)
+            }
+            guard let vb = Self.buffer(device, values: vertices),
+                  let ib = Self.buffer(device, values: surface.indices) else { return false }
+            draws.append((vb, ib, surface.indices.count, preset))
+        }
+        flexibleInputs = items
+        flexibleDraws = draws
+        origins[OriginBatch.flexible.rawValue] = grid.origins
+        return true
+    }
     private var selectedFaces: [Int: [Range<Int>]] = [:]
     private var selectionTint = SIMD3<Float>.zero
     private var sketchLines: Overlay?
@@ -1927,7 +1978,7 @@ final class ViewportRenderer {
         } else { nil }
         let contourDepth: MTLTexture? = if targets == nil, divider != nil, section == nil, hasSurfaces,
                                            let depth = pass.depthAttachment.texture, depth.usage.contains(.shaderRead) { depth } else { nil }
-        guard let frame = prepareFrameOrigins(center: camera.center) else { return false }
+        guard prepareFlexibleSurfaces(), let frame = prepareFrameOrigins(center: camera.center) else { return false }
         let sectionEquation = section.map { SIMD4<Float>($0.equation(relativeTo: camera.center)) }
         func projectionMatrix(_ projection: Camera.Projection? = nil) -> simd_float4x4 {
             let matrix = camera.matrix(aspect: framing?.sourceAspect ?? aspect, projection: projection, relativeTo: camera.center)
@@ -2371,6 +2422,20 @@ final class ViewportRenderer {
                 batchDrawCount += 1
             }
             if blending || trace != nil || packed != nil { encoder.setRenderPipelineState(pipelines.surface) }
+            if !flexibleDraws.isEmpty {
+                setRotation()
+                setOriginStart(originStarts[OriginBatch.flexible.rawValue])
+                for draw in flexibleDraws {
+                    let finish = SurfaceFinish(draw.preset)
+                    let panel = draw.preset == .wovenLinen
+                    if panel, faceColor.w == 0 { encoder.setRenderPipelineState(pipelines.datum) }
+                    color(faceColor.w > 0 ? faceColor : SIMD4(finish?.color ?? neutral, panel ? -2 : -1), finish: finish)
+                    encoder.setVertexBuffer(draw.vertices, offset: 0, index: 0)
+                    encoder.drawIndexedPrimitives(type: .triangle, indexCount: draw.count, indexType: .uint32,
+                                                  indexBuffer: draw.indices, indexBufferOffset: 0)
+                }
+                encoder.setRenderPipelineState(pipelines.surface)
+            }
             if studio?.showsModelEdges ?? true {
                 if style.showsTangentEdges {
                     let tangentColor: SIMD4<Float> = edgeColor.w > 0

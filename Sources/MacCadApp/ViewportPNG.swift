@@ -147,12 +147,15 @@ enum ViewportPNG {
         let backingScale: Int
         let preservesViewportFraming: Bool
         let studio: StudioSettings?
+        let flexibleScene: FlexibleScene?
 
         init(bodies: [Body], camera: Camera, viewportSize: CGSize, blueprintSplit: Double? = nil,
              section: ViewportSection? = nil, sectionGeometry: ViewportSectionGeometry? = nil, centroidMarker: SIMD3<Double>? = nil,
              principalMarker: ViewportSectionGeometry.PrincipalMarker? = nil,
              light: Bool = false, increasedContrast: Bool = false, showsTangentEdges: Bool = false,
-             backingScale: Int = 1, preservesViewportFraming: Bool = true, studio: StudioSettings? = nil) {
+             backingScale: Int = 1, preservesViewportFraming: Bool = true, studio: StudioSettings? = nil,
+             flexibleScene: FlexibleScene? = nil) {
+            self.flexibleScene = flexibleScene
             self.bodies = bodies; self.camera = camera; self.viewportSize = viewportSize; self.blueprintSplit = blueprintSplit
             self.section = section; self.sectionGeometry = sectionGeometry; self.centroidMarker = centroidMarker
             self.principalMarker = principalMarker
@@ -196,6 +199,7 @@ enum ViewportPNG {
                 rotations[index] = .init(pivot: pose.pivot, axis: pose.axis, angle: pose.angle)
             }
         }
+        renderer.flexibleScene = snapshot.flexibleScene
         renderer.setBodyTransforms(offsets: snapshot.bodies.map(\.offset), rotations: rotations)
         if snapshot.section != nil { try renderer.setSection(snapshot.sectionGeometry) }
         let presets = Dictionary(uniqueKeysWithValues: snapshot.bodies.enumerated().map { ($0.offset, $0.element.preset) })

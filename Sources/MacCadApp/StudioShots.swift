@@ -70,7 +70,7 @@ struct StudioShots: Sendable {
                 frames.append(.init(bodies: meshes, camera: Camera(savedPose: view.pose),
                                     viewportSize: CGSize(width: 1920, height: 1080),
                                     light: NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua,
-                                    preservesViewportFraming: false, studio: settings))
+                                    preservesViewportFraming: false, studio: settings, flexibleScene: FlexibleScene(result)))
                 entries.append(.init(file: String(format: "shot-%02d.png", frames.count), viewID: view.id,
                                      view: view.name, configurationID: configurationID, configuration: name))
             }

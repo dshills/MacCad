@@ -358,7 +358,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                      principalMarker: document.marksSectionAxes ? sectionGeometry?.principalMarker(focusing: document.sectionFocus) : nil,
                      light: outputLight, increasedContrast: increasedContrast,
                      showsTangentEdges: document.viewportShowsTangentEdges, backingScale: scale,
-                     preservesViewportFraming: studio?.framesForHD != true, studio: studio)
+                     preservesViewportFraming: studio?.framesForHD != true, studio: studio, flexibleScene: FlexibleScene(document.part))
     }
 
     func placementHandles(camera: Camera, size: CGSize) -> BodyPlacementHandles? {
@@ -753,6 +753,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 rotatedBodies.contains(body.id) ? (index, rotation) : nil
             })
         } else { [:] }
+        renderer.flexibleScene = FlexibleScene(document.part)
         renderer.setBodyTransforms(offsets: displayedBodyTranslations, rotations: bodyRotations)
         renderer.bodyAppearance.showsTangentEdges = document.viewportShowsTangentEdges
         let holeCommand = !exploded && document.showsModelInputs && document.command?.hole != nil ? document.command : nil

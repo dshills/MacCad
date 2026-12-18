@@ -510,6 +510,8 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
     if (dot(v.normal, v.normal) == 0.0) { return float4(color, v.color.a); }
 
     float3 normal = normalize(v.normal);
+    // Two-sided cloth sheets carry a -2 tint marker; illuminate either face.
+    if (overrideColor.a == -2.0 && dot(normal, eye.xyz - v.cameraRelative * eye.w) < 0) normal = -normal;
     if (lighting.draft.w > 0.0) { return float4(draftColor(normal, lighting.draft), v.color.a); }
     if (lighting.zebra.w > 0.0) {
         const float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);

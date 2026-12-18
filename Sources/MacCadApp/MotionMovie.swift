@@ -135,6 +135,7 @@ struct MotionMovie {
         let viewport = try ViewportRenderer()
         light = WorkspaceTheme.systemIsLight
         renderer = viewport
+        renderer.flexibleScene = FlexibleScene(document.part)
         var presets = document.viewportAppearancePresets
         for id in ghosts { presets[id] = .glass }
         try load(bodies, presets: presets, tangents: document.viewportShowsTangentEdges)
