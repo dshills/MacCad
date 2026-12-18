@@ -4,11 +4,27 @@ import argparse
 import math
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import time
 
 from maccad_mcp import Client
+
+
+def set_length(client, document, revision, name, length, **fields):
+    plan = client.call("edit_parameter", document=document, revision=revision, name=name,
+                       formula=dict(text=f"{length} mm", lengthUnit="mm"), **fields)
+    until = time.monotonic() + 30
+    while time.monotonic() < until:
+        state = client.call("plan_status", document=document)
+        assert state["planId"] == plan["planId"]
+        if state["status"] != "preparing":
+            assert state["status"] == "ready", state
+            revision = client.call("apply_plan", document=document, planId=plan["planId"])["revision"]
+            return revision
+        time.sleep(.03)
+    raise TimeoutError("Parameter preview took too long")
 
 
 def exercise(client, path):
@@ -23,22 +39,7 @@ def exercise(client, path):
         revision = result["revision"]
         return result
 
-    def span(length, **fields):
-        nonlocal revision
-        plan = client.call("edit_parameter", document=document, revision=revision, name="span",
-                           formula=dict(text=f"{length} mm", lengthUnit="mm"), **fields)
-        until = time.monotonic() + 30
-        while time.monotonic() < until:
-            state = client.call("plan_status", document=document)
-            assert state["planId"] == plan["planId"]
-            if state["status"] != "preparing":
-                assert state["status"] == "ready", state
-                revision = client.call("apply_plan", document=document, planId=plan["planId"])["revision"]
-                return
-            time.sleep(.03)
-        raise TimeoutError("Parameter preview took too long")
-
-    span(90, action="create", kind="length")
+    revision = set_length(client, document, revision, "span", 90, action="create", kind="length")
     master = call("sketch_3d", smooth=False, closed=True, name="Master",
                   stations=[dict(point=p) for p in [[0, 0, 0], [90, 0, 0], [90, 60, 0], [0, 60, 0]]],
                   coordinates=[dict(station=n, axis="x", formula="span") for n in (2, 3)])["featureID"]
@@ -68,7 +69,7 @@ def exercise(client, path):
         assert "renumber" in str(error), error
     else:
         raise AssertionError("Referenced station removed")
-    span(120, action="set")
+    revision = set_length(client, document, revision, "span", 120, action="set")
     client.call("save_document", document=document, path=str(path))
     client.call("close_document", document=document)
     opened = client.call("open_document", path=str(path), compact=True)
@@ -83,12 +84,43 @@ def exercise(client, path):
     print("Master span 90 → 120 mm, four mitered blanks 340 → 400 mm, stable IDs and pinned sweep after reopen")
 
 
+def leonardo(client, directory):
+    source, = (Path(__file__).resolve().parents[1] / "Examples").glob("276 Leonardo*.maccad")
+    path = shutil.copytree(source, directory / source.name)
+    doc = client.call("open_document", path=str(path), compact=True)
+    assert not doc["rebuildIssues"], doc["rebuildIssues"]
+
+    def inspect(half_span):
+        args = dict(document=doc["id"], revision=doc["revision"])
+        rows = client.call("frame", **args)
+        assert len(rows["members"]) == 164
+        masters = {r["source"] for r in rows["members"]}
+        tips = sorted(client.call("sketch_3d", featureID=master, **args)["stationsMM"][-1][0]
+                      for master in masters)
+        assert tips == [-half_span, half_span], tips
+        return [r["bodyID"] for r in rows["members"]], rows["totalBlankMM"]
+
+    initial, old_total = inspect(680)
+    doc["revision"] = set_length(client, doc["id"], doc["revision"], "wing_span", 1440, action="set")
+    changed, new_total = inspect(720)
+    assert changed == initial and new_total > old_total
+    client.call("save_document", document=doc["id"])
+    client.call("close_document", document=doc["id"])
+    doc = client.call("open_document", path=str(path), compact=True)
+    assert not doc["rebuildIssues"] and inspect(720) == (initial, new_total)
+    client.call("close_document", document=doc["id"])
+    print(f"Leonardo tips ±680 → ±720 mm, 164 blanks {old_total:.3f} → {new_total:.3f} mm after reopen")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
+    parser.add_argument("--leonardo", action="store_true", help="Also verify the wing span on a disposable Leonardo copy")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         env = dict(os.environ, HOME=directory, CFFIXED_USER_HOME=directory, MACCAD_BACKGROUND_TESTS="1")
         with Client(str(args.executable.resolve()), sys.stderr, "--mcp-tools", "spatial,studies", env=env) as session:
             session.initialize("Frame exercise")
             exercise(session, Path(directory) / "Test frame.maccad")
+            if args.leonardo:
+                leonardo(session, Path(directory))

@@ -257,7 +257,8 @@ struct FrameDesigner: View {
                         Picker("Skeleton",selection:$source) {
                             ForEach(paths) { Text("\($0.name) · \($0.id.description.prefix(6))").tag(Optional($0.id)) }
                         }.onChange(of:source) { _,_ in reset() }
-                        FrameDiagram(points:points,existing:pieces.map(\.cut),proposed:cuts)
+                        FrameDiagram(points:points,existing:pieces.map(\.cut),proposed:cuts,
+                                     focus:chain ? [] : member.references)
                         if case .failure(let problem) = checks {
                             Text(problem.localizedDescription).foregroundStyle(.orange)
                         } else {
@@ -387,30 +388,72 @@ struct FrameDesigner: View {
 private struct FrameDiagram: View {
     let points: [SIMD3<Double>]
     let existing, proposed: [FrameMember.Cut]
+    let focus: [Int]
+    @State private var angle = SIMD2<Double>(-.pi/4, .pi/6)
+    @GestureState private var delta = SIMD2<Double>.zero
+
     var body: some View {
-        Canvas { context,size in
-            func project(_ p:SIMD3<Double>) -> SIMD2<Double> { [0.86*(p.x-p.y),0.5*(p.x+p.y)-p.z] }
+        let view = angle + delta
+        let u = SIMD3<Double>(cos(view.x),sin(view.x),0)
+        let v = SIMD3<Double>(-u.y*sin(view.y),u.x*sin(view.y),-cos(view.y))
+        return Canvas { context,size in
+            func project(_ p:SIMD3<Double>) -> SIMD2<Double> { [simd_dot(u,p),simd_dot(v,p)] }
             let q = points.map(project)
             guard var low = q.first else { return }
             var high = low
             for p in q { low = simd_min(low,p); high = simd_max(high,p) }
-            let scale = min((size.width-65)/max(1,high.x-low.x),(size.height-65)/max(1,high.y-low.y))
+            let scale = min((size.width-65)/max(1,high.x-low.x),(size.height-70)/max(1,high.y-low.y))
             func map(_ p:SIMD3<Double>) -> CGPoint {
-                let v = (project(p)-(low+high)*0.5)*scale
-                return CGPoint(x:size.width*0.5+v.x,y:size.height*0.5+v.y)
+                let r = (project(p)-(low+high)*0.5)*scale
+                return CGPoint(x:size.width*0.5+r.x,y:size.height*0.5+r.y)
             }
-            for cut in existing + proposed {
+            func render(_ cuts:[FrameMember.Cut], _ color:Color, _ width:CGFloat) {
                 var line = Path()
-                line.move(to:map(cut.start.centerMM)); line.addLine(to:map(cut.end.centerMM))
-                context.stroke(line,with:.color(proposed.contains(cut) ? .orange : .cyan.opacity(0.65)),lineWidth:5)
+                for cut in cuts {
+                    line.move(to:map(cut.start.centerMM)); line.addLine(to:map(cut.end.centerMM))
+                }
+                context.stroke(line,with:.color(color),lineWidth:width)
             }
-            for (i,p) in points.enumerated() {
-                let c = map(p)
-                context.fill(Path(ellipseIn:CGRect(x:c.x-4,y:c.y-4,width:8,height:8)),with:.color(.white))
-                context.draw(Text("\(i+1)").font(.caption.bold()).foregroundStyle(.white),
-                             at:CGPoint(x:c.x+10,y:c.y-10))
+            render(existing,.cyan.opacity(0.72),3)
+            render(proposed,.orange,5)
+            let ink = Color(red:0.055,green:0.09,blue:0.13)
+            let radius = points.count > 24 ? 2.8 : 4.0
+            let centers = points.map(map)
+            var taken = centers.map { CGRect(x:$0.x-4,y:$0.y-4,width:8,height:8) }
+            for (i,c) in centers.enumerated() {
+                let node = Path(ellipseIn:CGRect(x:c.x-radius,y:c.y-radius,width:radius*2,height:radius*2))
+                context.fill(node,with:.color(focus.contains(i+1) ? .orange : .white))
+                context.stroke(node,with:.color(ink),lineWidth:1)
             }
-        }.background(Color(red:0.06,green:0.10,blue:0.15),in:RoundedRectangle(cornerRadius:10))
-            .accessibilityLabel("Skeleton with \(points.count) stations and \(proposed.count) proposed members")
+            // Label the current span first. Leave out crowded background labels
+            // until the user rotates the view or selects the corresponding row.
+            for selected in [true,false] {
+                for (i,c) in centers.enumerated() where focus.contains(i+1) == selected {
+                    let label = Text("\(i+1)").font(.caption.bold()).foregroundStyle(selected ? Color.orange : .white)
+                    let offsets = [CGPoint(x:12,y:-11),CGPoint(x:12,y:11),CGPoint(x:-12,y:-11),CGPoint(x:-12,y:11)]
+                    for (j,offset) in offsets.enumerated() {
+                        let a = CGPoint(x:c.x+offset.x,y:c.y+offset.y)
+                        let rect = CGRect(x:a.x-10,y:a.y-7,width:20,height:14)
+                        if (!selected || j<3) && taken.contains(where:{ $0.intersects(rect) }) { continue }
+                        context.fill(Path(roundedRect:rect,cornerRadius:4),with:.color(ink.opacity(0.9)))
+                        context.draw(label,at:a)
+                        taken.append(rect)
+                        break
+                    }
+                }
+            }
+        }
+        .background(LinearGradient(colors:[Color(red:0.055,green:0.09,blue:0.13),Color(red:0.09,green:0.16,blue:0.22)],
+                                   startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:10))
+        .overlay(alignment:.bottomLeading) {
+            Label("Drag to orbit",systemImage:"rotate.3d").font(.caption).foregroundStyle(.white.opacity(0.8)).padding(8)
+        }
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance:2).updating($delta) { drag,value,_ in
+            value = [drag.translation.width*0.009,drag.translation.height*0.009]
+        }.onEnded { drag in
+            angle += SIMD2<Double>(drag.translation.width*0.009,drag.translation.height*0.009)
+        })
+        .accessibilityLabel("Skeleton with \(points.count) stations and \(proposed.count) proposed members")
     }
 }

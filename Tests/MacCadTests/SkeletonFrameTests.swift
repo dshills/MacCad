@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import simd
 import MacCadSketch
 @testable import MacCadCore
@@ -81,9 +82,47 @@ extension SkeletonFrameTests {
         let changed = try FramePiece.list(rebuilt)
         XCTAssertEqual(changed.map(\.bodyID),rows.map(\.bodyID))
         XCTAssertEqual(changed[0].cut.blankMM,144,accuracy:1e-7)
+        if let file = ProcessInfo.processInfo.environment["MACCAD_FRAME_SHOT"] {
+            let item = SpatialEdit(.member(a),sources:[root.id],editing:changed[0].featureID)
+            let view = FrameDesigner(document:document,edit:item,member:a)
+            let host = NSHostingView(rootView:view.environment(\.colorScheme,.dark))
+            let panel = NSPanel(contentRect:NSRect(origin:.zero,size:host.fittingSize),
+                                styleMask:[.titled],backing:.buffered,defer:false)
+            panel.contentView = host
+            panel.appearance = NSAppearance(named:.darkAqua)
+            panel.alphaValue = 0
+            panel.ignoresMouseEvents = true
+            panel.orderBack(nil)
+            defer { panel.orderOut(nil) }
+            try await Task.sleep(for:.milliseconds(350))
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in:host.bounds))
+            host.cacheDisplay(in:host.bounds,to:bitmap)
+            try XCTUnwrap(bitmap.representation(using:.png,properties:[:])).write(to:URL(fileURLWithPath:file))
+        }
         document.undo()
         XCTAssertEqual(try FramePiece.list(document.part).map(\.cut),rows.map(\.cut))
         document.undo()
         XCTAssertTrue(document.part.bodies.isEmpty)
+    }
+}
+
+extension SkeletonFrameTests {
+    @MainActor func testColdFrameRebuildKeepsRibNamesAndLengths() async throws {
+        let history = PartHistory(evaluator:PartEvaluator(geometry:geometry))
+        var package = history.current.package
+        let path = SpatialSketch((0...8).map { .init([Double($0*10),0,0]) },smooth:false)
+        let master = Feature(.spatial(.path(path)),inputs:[])
+        package.manifest.features = [master]
+        for n in 1...8 {
+            let m = FrameMember(from:n,to:n+1,width:3,height:4)
+            let rib = Feature(.spatial(.member(m)),inputs:[.featureSource(master.id)],name:"Rib \(n)")
+            package.manifest.features.append(rib)
+        }
+        let cold = try await history.prepareOpen(package)
+        let rows = try FramePiece.list(cold)
+        XCTAssertEqual(rows.count,8)
+        XCTAssertEqual(rows.map(\.name),cold.package.manifest.bodies.map(\.name))
+        for body in cold.bodies { XCTAssertEqual(body.scene.properties.volume,120,accuracy:1e-5) }
     }
 }

@@ -6,7 +6,7 @@ Make a hollow rectangular frame that grows with one dimension. A master 3D sketc
 
 ## Stretch Leonardo’s wings
 
-On a copy of **Leonardo**, use **Model → Parameters…** to change `wing_span` from **1360 to 1440 mm**. In the authored pose each tip moves 40 mm outward while the shoulder and wrist stations stay in place. Open **Model → Frame Designer…**, choose either wing skeleton and inspect the spar and rib lengths. Select **Copy CSV** to compare the blanks before and after the edit.
+On a copy of [Leonardo](../Examples/276%20Leonardo%20Ornithopter.maccad), use **Model → Parameters…** to change `wing_span` from **1360 to 1440 mm**. In the authored pose each tip moves 40 mm outward while the shoulder and wrist stations stay in place. Open **Model → Frame Designer…**, choose either wing skeleton and inspect the spar and rib lengths. Drag to orbit the skeleton and separate overlapping labels. Select **Copy CSV** to compare the blanks before and after the edit. Across both wings, 164 blanks grow from **10,320.17 to 10,542.37 mm** total.
 
 ## Drive several parts from one sketch
 
@@ -84,7 +84,7 @@ Pass a member's `featureID` with its complete revised definition to replace it. 
 
 For a separate route in `maccad_sketch_3d`, use a constraint like `{"kind":"fixed","stations":[1],"pin":{"source":"MASTER","station":1,"translation":[0,0,10]}}`. Omit `coordinates` on edit to keep current expressions, or pass an empty array to remove them.
 
-The [native workflow check](../Scripts/verify-frames.py) creates a disposable document, verifies the cut list and pinned route, edits one member and the parameter, then checks body identities after save and reopen.
+The [native workflow check](../Scripts/verify-frames.py) creates a disposable document, verifies the cut list and pinned route, edits one member and the parameter, then checks body identities after save and reopen. Add `--leonardo` to check the wing exercise on a disposable copy as well.
 
 ```sh
 python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-frames.py /Applications/MacCad.app/Contents/MacOS/MacCad
