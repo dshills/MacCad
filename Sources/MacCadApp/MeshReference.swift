@@ -150,15 +150,15 @@ struct MeshReference: Sendable {
 
     // Count a ridge once from either side. A patch in the plane contributes
     // only its perimeter, never the diagonals used to triangulate it.
-    func section(z: Double) -> [InspectionLine] {
+    func section(z: Double, axis: Int = 2) -> [InspectionLine] {
         var result: [InspectionLine] = []
         var coplanar = [Edge: Int]()
         for t in triangles {
-            let onPlane = (0..<3).reduce(0) { $0 + (points[t[$1]].z == z ? 1 : 0) }
+            let onPlane = (0..<3).reduce(0) { $0 + (points[t[$1]][axis] == z ? 1 : 0) }
             if onPlane >= 2 {
                 for i in 0..<3 {
                     let a = t[i], b = t[(i + 1) % 3]
-                    if points[a].z == z, points[b].z == z {
+                    if points[a][axis] == z, points[b][axis] == z {
                         coplanar[Edge(a, b), default: 0] += onPlane == 3 ? 1 : 0
                     }
                 }
@@ -166,9 +166,11 @@ struct MeshReference: Sendable {
             }
             var first: Point?
             for i in 0..<3 {
-                let a = points[t[i]], b = points[t[(i+1) % 3]]
-                guard (a.z < z) != (b.z < z) else { continue }
-                let p = a.z == z ? a : b.z == z ? b : a + (b - a) * ((z - a.z) / (b.z - a.z))
+                // Interpolate the same edge in the same order on both facets.
+                let edge = Edge(t[i], t[(i+1) % 3])
+                let a = points[edge.a], b = points[edge.b]
+                guard (a[axis] < z) != (b[axis] < z) else { continue }
+                let p = a[axis] == z ? a : b[axis] == z ? b : a + (b - a) * ((z - a[axis]) / (b[axis] - a[axis]))
                 if let first {
                     if first != p { result.append(InspectionLine(first, p)) }
                 } else { first = p }
@@ -237,7 +239,9 @@ struct MeshInspection: Identifiable {
 
 struct MeshReferencePanel: View {
     let request: MeshInspection
+    let document: SceneDocument
     @Environment(\.dismiss) private var dismiss
+    @State private var reverse = false
     @State private var scale = "1"
     @State private var x = "0"
     @State private var y = "0"
@@ -258,6 +262,15 @@ struct MeshReferencePanel: View {
         VStack(alignment: .leading, spacing: 12) {
             Label("STL Reference", systemImage: "cube.transparent").font(.title2.bold())
             Text(request.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+            if reverse, let mesh {
+                ScanPanel(mesh:mesh,document:document) { reverse = false }
+            } else {
+                inspection
+            }
+        }.padding(20).frame(width:720).onDisappear { job?.cancel() }
+    }
+
+    @ViewBuilder private var inspection: some View {
             Text("STL has no units. Set millimeters per file unit and the translation in mm. This inspection leaves the model unchanged.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -305,10 +318,11 @@ struct MeshReferencePanel: View {
             if !error.isEmpty { Text(error).foregroundStyle(.red) }
             HStack {
                 if job != nil { ProgressView().controlSize(.small) }
+                if mesh != nil { Button("Reverse Engineer…") { reverse = true } }
                 Spacer()
                 Button("Close") { job?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.padding(20).frame(width: 720).onDisappear { job?.cancel() }
+
     }
 
     private func inspect() {
