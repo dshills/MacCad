@@ -136,7 +136,10 @@ struct LinkagePanel: View {
           Button("Done") { document.closeLinkage() }
         }
         if let stop = s.report.stop { Text(stop).foregroundStyle(.orange) }
-        if details { LinkageResults(state: s) }
+        if details {
+          LinkageResults(state: s)
+          camAngles(s)
+        }
       }.font(.callout).padding(.horizontal, 14).padding(.vertical, 8).background(style.ledger).tint(
         style.controlTint)
       Divider()
@@ -161,6 +164,21 @@ struct LinkagePanel: View {
       }.padding(.horizontal, 14).padding(.vertical, 6).background(style.ledger).tint(
         style.controlTint)
       Divider()
+    }
+  }
+
+  @ViewBuilder
+  private func camAngles(_ state: LinkagePlayback) -> some View {
+    let cams = state.study.drivers.filter { $0.cam != nil }
+    if !cams.isEmpty {
+      ScrollView(.horizontal) {
+        HStack(spacing: 16) {
+          ForEach(cams, id: \.constraint) { drive in
+            let angle = drive.angleDegrees(at: state.frame.degrees)
+            Text("Cam #\(drive.constraint) · \(angle, specifier: "%.1f")°")
+          }
+        }.font(.caption.monospacedDigit())
+      }.fixedSize(horizontal: false, vertical: true)
     }
   }
 }
@@ -266,10 +284,73 @@ struct LinkageEditor: View {
     }
   }
 
+  private func drive(_ i: Int) -> some View {
+    let driver = $study.drivers[i]
+    return VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        Picker("Hinge", selection: driver.constraint) {
+          ForEach(graph.constraints.indices, id: \.self) { n in
+            let rule = graph.constraints[n]
+            if rule.kind == .hinge {
+              let name =
+                graph.groups.first { $0.bodies.contains(where: { $0 == rule.b.body }) }?.name
+                ?? "Ground"
+              Text("#\(n+1) · \(name)").tag(n + 1)
+            }
+          }
+        }
+        number("Ratio", driver.ratio).frame(width: 116)
+        Toggle("Cam", isOn: Binding(
+          get: { driver.wrappedValue.cam != nil },
+          set: { driver.wrappedValue.cam = $0 ? .init(startDegrees: 180, durationDegrees: 180, liftDegrees: 25) : nil }
+        )).toggleStyle(.checkbox)
+          .help("Lift and return once per cam turn. The ratio sets cam turns per input turn.")
+        Button("Remove") { study.drivers.remove(at: i) }
+      }
+      if let cam = Binding(driver.cam) {
+        HStack {
+          number("Start (°)", cam.startDegrees)
+          number("Duration (°)", cam.durationDegrees)
+          number("Lift (°)", cam.liftDegrees)
+        }
+        HStack {
+          camProfile(study.drivers[i])
+          Text("The hinge peaks halfway through the lift and return. The ratio sets cam turns per input turn.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+      }
+    }
+  }
+
+  private func camProfile(_ drive: LinkageStudy.Driver) -> some View {
+    let sweep = study.sweepDegrees
+    let steps = study.steps
+    return Canvas { context, size in
+      guard let cam = drive.cam, (1...360).contains(cam.durationDegrees),
+            (-180...180).contains(cam.liftDegrees), (1...720).contains(steps) else { return }
+      let values = (0...steps).map { drive.angleDegrees(at: sweep * Double($0) / Double(steps)) }
+      guard values.allSatisfy(\.isFinite) else { return }
+      let mid = size.height / 2
+      let scale = (mid - 2) / max(1, abs(cam.liftDegrees))
+      var line = Path()
+      line.move(to: CGPoint(x: 0, y: mid))
+      line.addLine(to: CGPoint(x: size.width, y: mid))
+      context.stroke(line, with: .color(.secondary.opacity(0.5)), lineWidth: 1)
+      var plot = Path()
+      for (i, angle) in values.enumerated() {
+        let point = CGPoint(x: size.width * Double(i) / Double(steps), y: mid - scale * angle)
+        if i == 0 { plot.move(to: point) } else { plot.addLine(to: point) }
+      }
+      context.stroke(plot, with: .color(.accentColor), lineWidth: 1.6)
+    }.frame(width: 132, height: 32)
+      .accessibilityLabel("Cam displacement over the sampled sweep")
+      .help("Relative hinge angle at each study step. Increase steps to resolve short lifts.")
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       Label("Linkage Study", systemImage: "waveform.path.ecg").font(.title2.bold())
-      Text("Drive one hinge per independent motion. A positive ratio turns B around A’s axis.")
+      Text("Drive one hinge per independent motion. Positive angles turn B around A’s axis.")
         .foregroundStyle(.secondary)
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
@@ -278,23 +359,7 @@ struct LinkageEditor: View {
             number("rpm", $study.rpm)
             Stepper("\(study.steps) steps", value: $study.steps, in: 1...720)
           }
-          ForEach(study.drivers.indices, id: \.self) { i in
-            HStack {
-              Picker("Hinge", selection: $study.drivers[i].constraint) {
-                ForEach(graph.constraints.indices, id: \.self) { n in
-                  let rule = graph.constraints[n]
-                  if rule.kind == .hinge {
-                    let name =
-                      graph.groups.first { $0.bodies.contains(where: { $0 == rule.b.body }) }?.name
-                      ?? "Ground"
-                    Text("#\(n+1) · \(name)").tag(n + 1)
-                  }
-                }
-              }
-              number("Ratio", $study.drivers[i].ratio)
-              Button("Remove") { study.drivers.remove(at: i) }
-            }
-          }
+          ForEach(study.drivers.indices, id: \.self) { i in drive(i) }
           Button("Add drive") {
             if let i = graph.constraints.indices.first(where: { n in
               graph.constraints[n].kind == .hinge

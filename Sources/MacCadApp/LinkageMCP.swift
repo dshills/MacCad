@@ -3,7 +3,12 @@ import MacCadCore
 
 extension MacCadMCP {
     static let linkageSchema: Object = {
-        let motor = modelingObject(["constraint": integer, "ratio": number], requiring: ["constraint","ratio"])
+        let cam = modelingObject([
+            "startDegrees": ["type":"number", "minimum":0, "exclusiveMaximum":360],
+            "durationDegrees": range(1...360), "liftDegrees": range(-180...180)
+        ], requiring: ["startDegrees", "durationDegrees", "liftDegrees"])
+        let motor = modelingObject(["constraint": integer, "ratio": number, "cam": cam],
+                                   requiring: ["constraint","ratio"])
         let trace = modelingObject(["body": string, "point": spatialPoint], requiring: ["body","point"])
         let load = modelingObject(["body": string, "center": spatialPoint, "massKG": number,
                                    "inertiaKGMM2": spatialPoint, "forceN": spatialPoint, "point": spatialPoint],
@@ -18,7 +23,11 @@ extension MacCadMCP {
     static let linkageTool = tool("linkage", """
         Solve a motor-driven assembly_mechanism through a full or partial cycle. Supply study or use its
         saved settings. For each independent hinge, choose a one-based constraint number and signed ratio.
-        Positive rotates B relative to A about A's axis from the current pose. Defaults 360 degrees, 72 steps,
+        Positive rotates B relative to A about A's axis from the current pose. Optional driver.cam uses
+        ratio × input as cam phase. After startDegrees each turn, the hinge rises and returns over
+        durationDegrees following liftDegrees × sin⁴(π × fraction), holding outside that interval.
+        Motion is relative to the initial phase. With cams, frames include driverDegrees in driver order.
+        Defaults 360 degrees, 72 steps,
         30 RPM, 25 mm input radius, Earth gravity along -Z. Tracer, mass center and force point are authored
         mm on a member body. Loads sum. Unspecified links are massless. Gravity in m/s², forceN in fixed world
         coordinates at point (default center), principal inertiaKGMM2 along authored XYZ at center. Constant
@@ -85,9 +94,11 @@ extension MacCadMCP {
         if let step = preview ?? apply, !report.frames.indices.contains(step) {
             throw MCPFailure("Use a solved step in 0–\(report.frames.count-1). \(report.stop ?? "")")
         }
+        let hasCam = study.drivers.contains { $0.cam != nil }
         var frames = [Object]()
         for (step,frame) in report.frames.enumerated() {
             var row: Object = ["step":step, "degrees":frame.degrees]
+            if hasCam { row["driverDegrees"] = study.drivers.map { $0.angleDegrees(at: frame.degrees) } }
             if let p = frame.trace { row["trace"] = vector(p) }
             if poses || step == preview || step == apply { row["poses"] = try json(frame.poses) }
             if let d = frame.dynamics {
@@ -108,8 +119,8 @@ extension MacCadMCP {
             if play == true { doc.playLinkage() }
         }
         if save || apply != nil {
-            if let apply { graph = graph.at(report.frames[apply]) }
             if save { graph.study = study }
+            if let apply { graph = graph.at(report.frames[apply], drivenBy: study) }
             try await doc.setMechanism(graph, at:manifest.revision, preview:false)
         }
         var response: Object = ["revision":doc.part.package.manifest.revision, "configured":graph.study != nil,

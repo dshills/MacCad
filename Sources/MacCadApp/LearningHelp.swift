@@ -270,11 +270,11 @@ enum LearningHelp {
                 "Drag the toe graph to +25 mm. Compare the two wheels with the rack held still."
               ], ["Reset before comparing runs so the starting wheel and rack positions agree."]),
         .init("leonardo", "Drive Leonardo’s wings", "Assemblies",
-              "Follow a linkage through a full turn and compare torque at different wing positions.",
-              "276-leonardo.png", 276, "leonardo ornithopter da vinci linkage study inverse dynamics wing span crank reaction hinge dead center", [
+              "Follow the crank and see how two cams turn the outer wings as they rise.",
+              "276-leonardo.png", 276, "leonardo ornithopter da vinci linkage study inverse dynamics wing span crank reaction hinge dead center cam lift pitch", [
                 "Open Leonardo, recall Stroke and choose Run Linkage. Watch the wing tips through one crank turn.",
-                "Choose Pause, then Results. Scrub to 180°. The crosshead drops 52 mm. Compare torque and the trace coordinates with 90°.",
-                "Choose Done, then Edit Study… to inspect the drive ratios. Cancel to keep them.",
+                "Choose Pause, then Results. Compare the outer wings at 90° and 270°. The cams hold on the downstroke and turn the wings by 25° on the way up.",
+                "Choose Done, then Edit Study… to inspect the cam profiles. Set both lifts to 0° and choose Preview to compare a stroke with no pitch change. Choose Done to discard the preview.",
                 "In Parameters, preview wing_span at 1,440 mm instead of 1,360 mm. Recall Planform after applying the edit."
               ], ["If the sweep stops at dead center, shorten the sweep or start from a different pose. Use one independent driven hinge per freedom."]),
         .init("nautilus", "Steer a working thruster", "Assemblies",

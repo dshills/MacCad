@@ -174,7 +174,7 @@ struct CommandSearch: View {
             }) { $0.beginMotor() }
             case .frameDesigner: Spec("Frame Designer", "skeleton truss miter beam member cut list") { $0.startFrameDesigner() }
             case .flexibleComponents: Spec("Flexible Components", "spring belt pulley cable membrane linen") { $0.flexibleOpen = true }
-            case .linkageStudy: Spec("Linkage Study", "leonardo crank torque reactions dynamics sweep", {
+            case .linkageStudy: Spec("Linkage Study", "leonardo crank torque reactions dynamics sweep cam lift follower", {
                 $0.canRunLinkage ? nil : "Define assembly constraints and close other edits"
             }) { $0.linkageOpen = true }
             case .synthesis: Spec("Synthesize Linkage", "inverse rocker stroke design crank") { $0.synthesisOpen = true }
