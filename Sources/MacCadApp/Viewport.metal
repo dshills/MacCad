@@ -187,7 +187,7 @@ static float3 studioRadiance(float3 color, float3 normal, float3 eye, float4 res
             environment += polish * (fresnel * room * visibility.w - shaded * (0.94 - metalFill));
         }
         shaded += lighting.reflections * mix(environment, reflectedScene.rgb * fresnel - shaded, reflectedScene.a * gloss);
-        if (response.w == 5.0 || response.w == 29.0 || floor(response.w) == 24.0) {
+        if (response.w == 5.0 || response.w == 29.0 || response.w == 37.0 || floor(response.w) == 24.0) {
             shaded = clearcoat(shaded, ray, grazing, local, lighting, visibility, reflectedScene);
         }
     }
@@ -635,7 +635,7 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
         surface.y += 0.09 * forging;
         normal = relief(v.color.rgb, normal, 0.016 * forging);
     }
-    if (style.response.w == 31.0 || style.response.w == 32.0) {
+    if (style.response.w == 31.0 || style.response.w == 32.0 || style.response.w == 36.0 || style.response.w == 37.0) {
         // Growth rings cut through a gently wandering log. Filter the two
         // frequencies independently so the grain settles on a wide view.
         const float3 p = style.response.z == -2 ? grainPoint.zxy
@@ -646,16 +646,28 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
         const float ring = sin(t) * (1 - smoothstep(0.8, 3.0, fwidth(t)));
         const float pore = volumeGrain(p * float3(0.08, 1.2, 1.2));
         color *= 1 + 0.15 * ring + 0.19 * pore + 0.24 * wander;
-        surface.y += 0.04 * pore;
+        if (style.response.w >= 36.0) {
+            const float ribbon = volumeGrain(p * float3(0.005, 0.14, 0.20));
+            color *= 1 + float3(0.28, 0.48, 0.52) * ribbon;
+        }
+        surface.y += (style.response.w == 37.0 ? 0.009 : 0.04) * pore;
     } else if (style.response.w == 33.0) {
         const float oxide = smoothstep(0.06, 0.47, volumeGrain(grainPoint * 0.080)
                                      + 0.37 * volumeGrain(grainPoint * 1.1));
         color = mix(color, float3(0.18, 0.33, 0.26), oxide * 0.72);
         surface = mix(surface, float2(0.26, 0.75), oxide);
-    } else if (style.response.w == 34.0) {
+    } else if (style.response.w == 34.0 || style.response.w == 38.0) {
         const float pores = volumeGrain(grainPoint * 1.3);
         color *= 1 + 0.22 * pores + 0.16 * volumeGrain(grainPoint * 0.09);
         normal = relief(v.color.rgb, normal, 0.085 * pores);
+        if (style.response.w == 38.0) {
+            // Twin rows of saddle stitching. Fade the thread below pixel scale.
+            const float2 uv = abs(normal.z) > abs(normal.x) ? grainPoint.xy : grainPoint.yz;
+            const float seam = abs(fract(uv.x / 24.0) - 0.5) * 24.0;
+            const float stitch = length(float2(abs(seam - 1.5), max(abs(fract(uv.y / 4.2) - 0.5)*4.2 - 1.1, 0.0)));
+            const float visible = 1.0 - smoothstep(0.35, 1.9, max(fwidth(uv.x), fwidth(uv.y)));
+            color *= 1.0 - visible * (0.36 * exp(-seam*seam) + 0.44 * (1.0 - smoothstep(0.18, 0.53, stitch)));
+        }
     } else if (style.response.w == 35.0) {
         const float3 t = grainPoint * 8.5;
         const float3 weave = sin(t) * (1 - smoothstep(0.7, 3.0, fwidth(t)));

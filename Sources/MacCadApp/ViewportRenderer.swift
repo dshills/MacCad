@@ -433,6 +433,11 @@ final class ViewportRenderer {
             case .forgedMagnesium: 28
             case .auroraPearl: 29
             case .milledAluminum: 30
+            case .mahogany: 36
+            case .marineVarnish: 37
+            case .polishedChrome: 16
+            case .stitchedLeather: 38
+            case .brushedBronze: 2
             case .walnut: 31
             case .oak: 32
             case .agedBrass: 33
@@ -2289,7 +2294,7 @@ final class ViewportRenderer {
             let turnedAxis = mesh?.turnedAxis ?? 2
             var response = finish?.response ?? .zero
             if response.w == 4 && turnedAxis != 2 { response.w = turnedAxis == 0 ? 6 : 7 }
-            if (response.w == 31 || response.w == 32), let bounds = mesh?.shadowBounds {
+            if (response.w == 31 || response.w == 32 || response.w == 36 || response.w == 37), let bounds = mesh?.shadowBounds {
                 // Let the fibers run down the long dimension of each timber.
                 // Nonpositive values leave the shader's frequency at 1/mm.
                 let size = bounds.maximum - bounds.minimum

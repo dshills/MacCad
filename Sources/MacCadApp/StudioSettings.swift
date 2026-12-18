@@ -596,6 +596,10 @@ extension BodyAppearancePreset {
         case .milledAluminum: "Milled Aluminum"
         case .agedBrass: "Aged Brass"
         case .wovenLinen: "Woven Linen"
+        case .marineVarnish: "Marine Varnish"
+        case .polishedChrome: "Polished Chrome"
+        case .stitchedLeather: "Stitched Leather"
+        case .brushedBronze: "Brushed Bronze"
         case .rossoMetallic: "Rosso Metallic"
         case .knurledSteel: "Knurled Steel"
         case .knurledBrass: "Knurled Brass"
@@ -656,6 +660,11 @@ extension BodyAppearancePreset {
         case .forgedMagnesium: (OpaqueSRGB(171, 142, 86).rgb, 0.83, 0.44)
         case .auroraPearl: (OpaqueSRGB(15, 128, 138).rgb, 0.49, 0.3)
         case .milledAluminum: (OpaqueSRGB(190, 202, 214).rgb, 0.95, 0.34)
+        case .mahogany: (OpaqueSRGB(151, 59, 30).rgb, 0.015, 0.33)
+        case .marineVarnish: (OpaqueSRGB(189, 85, 35).rgb, 0.02, 0.19)
+        case .polishedChrome: (OpaqueSRGB(218, 228, 239).rgb, 0.99, 0.075)
+        case .stitchedLeather: (OpaqueSRGB(247, 224, 183).rgb, 0, 0.57)
+        case .brushedBronze: (OpaqueSRGB(197, 133, 74).rgb, 0.89, 0.33)
         case .walnut: (OpaqueSRGB(134, 70, 36).rgb, 0.03, 0.44)
         case .oak: (OpaqueSRGB(205, 148, 79).rgb, 0.01, 0.57)
         case .agedBrass: (OpaqueSRGB(198, 142, 59).rgb, 0.83, 0.41)
