@@ -183,6 +183,34 @@ enum LearningHelp {
                 "Use Pick Walls or Select All Walls. Enter a signed draft angle.",
                 "Preview from the side and reverse the angle if the opening narrows in the wrong direction."
               ], ["Include walls that meet the neutral face. Try a smaller angle to avoid collapsing a corner."]),
+        .init("portofino", "Compare curves in Shape Study", "Part design",
+              "Rank five foredeck shapes while holding the edge of the panel still.",
+              "278-portofino.png", 278, "fairness optimize curvature mass beam control poles dimensions portofino", [
+                "Open Portofino and choose Model → Shape Study. Select Foredeck crown and move along Z.",
+                "Choose Curvature variation, five variants and 4 mm travel. Click Find shapes, then compare the first two results in XZ.",
+                "Apply a shape. In Parameters, change beam to 580 mm. The deck widens and keeps the new profile."
+              ], ["Use an independent NURBS wall with at least three rows and columns. Check the locked poles and limits if all trials are rejected."]),
+        .init("seabird", "Match two surface sheets", "Part design",
+              "Share position, tangent or curvature across a NURBS seam.",
+              "279-seabird.png", 279, "seabird sew trim untrim coons boundary G0 G1 G2 through points continuity", [
+                "In Seabird, edit West sail. Raise column 4, row 2 from 79 to 82 mm in Z. Preview, then apply.",
+                "Edit East sail. Inspect column 1, row 2 and the two rows of neighboring controls. The G2 match keeps the panels aligned.",
+                "Use Zebra to follow a reflection across the join."
+              ], ["Choose compatible untrimmed rims. Detach the match before changing the shared control points independently."]),
+        .init("levante", "Sculpt and twist a blade", "Part design",
+              "Shape a subdivision solid and adjust a deformation in its history.",
+              "280-levante.png", 280, "levante subdivide crease cage loop mirror stretch taper lattice path bend bulge", [
+                "In Levante, edit Starboard blade. Find Twist and change 34° to 12°.",
+                "Choose Check solid, then Apply. Recall Pitch to compare both tips.",
+                "To start your own part, choose Model → Sculpt. Pick an edge and use Insert loop to add controls."
+              ], ["If the surface folds, reduce the movement or add a control loop near the affected area."]),
+        .init("brezza", "Reverse engineer an STL scan", "Part design",
+              "Fit a surface to a mesh and measure the difference.",
+              "281-brezza.png", 281, "brezza reverse engineering reconstruction deviation inspect scan patch cylinder sphere cone", [
+                "In Brezza, edit Surface. Increase Depth from 3 to 5 mm. Inspect the back of the panel.",
+                "For a new scan, choose File → Inspect STL Reference. Confirm units and choose Inspect.",
+                "Choose Reverse Engineer, then Patch. Select the direction facing the skin and choose Analyze. Review the deviations before creating the surface."
+              ], ["Use a view without undercuts. For primitive recognition, isolate one feature with the selection box."]),
         .init("freeform", "Reshape a freeform wing", "Part design",
               "Move both tips of a racing wing while the center stays fixed.",
               "269-freeform.png", 269, "surface freeform curvature wing panel sculpt control points", [
@@ -410,7 +438,10 @@ enum LearningHelp {
         func topicID() -> String {
             if let command = d.command { return topic(for: command.kind) }
             if d.spatialEditor != nil { return "spatial" }
-            if d.surfaceEditor != nil { return "freeform" }
+            if d.shapeStudyOpen { return "portofino" }
+            if d.sculptEditor != nil { return "levante" }
+            if d.meshInspection != nil { return "brezza" }
+            if let panel = d.surfaceEditor { return panel.design.depth == 0 ? "seabird" : "freeform" }
             if d.sketchRelation != nil { return "constraints" }
             if d.sketch != nil { return "sketch" }
             if d.faceRepair != nil { return "repair" }

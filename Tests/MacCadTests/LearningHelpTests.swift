@@ -8,6 +8,7 @@ final class LearningHelpTests: XCTestCase {
             ("How do I hollow out a solid?", "shell"), ("BOLT CIRC", "hole"), ("round corners", "round"),
             ("How do I cut holes in a plate?", "hole"), ("change color", "appearance"),
             ("see inside", "section"), ("3D sketch", "spatial"), ("play a drive", "motion"),
+            ("shape study", "portofino"), ("G2", "seabird"), ("sculpt", "levante"), ("reverse engineer", "brezza"),
             ("linkage study", "leonardo"), ("ornithopter", "leonardo"),
             ("shop drawing pdf", "drawing"), ("keyboard shortcuts", "shortcuts")
         ] {

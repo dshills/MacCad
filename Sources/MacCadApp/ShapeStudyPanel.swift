@@ -133,10 +133,14 @@ struct ShapeStudyPanel:View {
     @State private var showOriginal=true
     @State private var viewAxis=0
     @State private var fixed=""
+    private var canOptimize: Bool {
+        guard let design = session?.design, let net = design.cage else { return false }
+        return net.rows >= 3 && net.columns >= 3 && design.depth > 0 && design.region == nil
+    }
     private var walls:[Feature] {
         document.part.package.manifest.features.filter {
             guard $0.enabled, case .spatial(.surface(let p))=$0.parameters else {return false}
-            return p.cage != nil && p.surfaceSources.isEmpty && p.depth > 0 && p.region == nil
+            return p.cage != nil && p.surfaceSources.isEmpty && document.part.states[$0.id] == .valid
         }
     }
     private var parameters:[String] {
@@ -157,40 +161,45 @@ struct ShapeStudyPanel:View {
     private var controls:some View {
         Form {
             Picker("Surface",selection:$id) {
-                ForEach(walls,id:\.id){ wall in
-                    Text(wall.name).tag(Optional(wall.id))
+                if id == nil { Text("Choose a surface").tag(nil as CADID?) }
+                ForEach(Array(walls.enumerated()),id:\.element.id){ number, wall in
+                    Text("\(wall.name) · \(number+1)").tag(Optional(wall.id))
                 }
             }
             Picker("Move along",selection:$options.axis) {
                 Text("X").tag(0); Text("Y").tag(1); Text("Z").tag(2)
             }.pickerStyle(.segmented)
-            Picker("Minimize",selection:$options.goal) {
-                Text("Curvature variation").tag(ShapeStudy.Goal.fairness)
-                Text("Total area").tag(ShapeStudy.Goal.area)
-                Text("Mass").tag(ShapeStudy.Goal.mass)
-                Text("Volume loss").tag(ShapeStudy.Goal.volume)
-            }
-            Stepper("Variants  \(options.count)",value:$options.count,in:1...12)
-            TextField("Travel · mm",value:$options.travelMM,format:.number)
-            TextField("Density · kg/m³",value:$options.densityKgM3,format:.number)
-            TextField("Min volume · mm³",value:$options.minVolumeMM3,format:.number)
-            TextField("Size change · mm",value:$options.maxExtentChangeMM,format:.number)
-            TextField("Max bend · 1/mm",value:$options.maximumBendPerMM,format:.number)
-            TextField("Lock poles",text:$fixed,prompt:Text("6, 7, 11"))
-            Text("Rim poles stay fixed. Count poles down each column from 1. Zero disables a limit.").font(.caption).foregroundStyle(.secondary)
-            Button("Find shapes",systemImage:"waveform.path.ecg") {
-                guard let session else {return}
-                let tokens=fixed.split { $0 == "," || $0.isWhitespace }
-                let numbers=tokens.compactMap {Int($0)}
-                guard tokens.count==numbers.count else { message="Enter pole numbers separated by commas."; return }
-                options.fixedPoles=numbers
-                message="Measuring the solids…"
-                perform {
-                    let report=try await session.run(options)
-                    result=report; chosen=report.rankedIndices.first
-                    message="\(report.rankedIndices.count) accepted · material volume and mass of the wall · sampled curvature"
+            if canOptimize {
+                Picker("Minimize",selection:$options.goal) {
+                    Text("Curvature variation").tag(ShapeStudy.Goal.fairness)
+                    Text("Total area").tag(ShapeStudy.Goal.area)
+                    Text("Mass").tag(ShapeStudy.Goal.mass)
+                    Text("Volume loss").tag(ShapeStudy.Goal.volume)
                 }
-            }.buttonStyle(.borderedProminent)
+                Stepper("Variants  \(options.count)",value:$options.count,in:1...12)
+                TextField("Travel · mm",value:$options.travelMM,format:.number)
+                TextField("Density · kg/m³",value:$options.densityKgM3,format:.number)
+                TextField("Min volume · mm³",value:$options.minVolumeMM3,format:.number)
+                TextField("Size change · mm",value:$options.maxExtentChangeMM,format:.number)
+                TextField("Max bend · 1/mm",value:$options.maximumBendPerMM,format:.number)
+                TextField("Lock poles",text:$fixed,prompt:Text("6, 7, 11"))
+                Text("Rim poles stay fixed. Count poles down each column from 1. Zero disables a limit.").font(.caption).foregroundStyle(.secondary)
+                Button("Find shapes",systemImage:"waveform.path.ecg") {
+                    guard let session else {return}
+                    let tokens=fixed.split { $0 == "," || $0.isWhitespace }
+                    let numbers=tokens.compactMap {Int($0)}
+                    guard tokens.count==numbers.count else { message="Enter pole numbers separated by commas."; return }
+                    options.fixedPoles=numbers
+                    message="Measuring the solids…"
+                    perform {
+                        let report=try await session.run(options)
+                        result=report; chosen=report.rankedIndices.first
+                        message="\(report.rankedIndices.count) accepted · material volume and mass of the wall · sampled curvature"
+                    }
+                }.buttonStyle(.borderedProminent)
+            } else {
+                Text("Use a wall with at least 3 × 3 poles and no intersection trim to compare shapes. You can still link coordinates on this surface.").font(.callout)
+            }
             Divider()
             DisclosureGroup("Drive this axis from a length") {
                 Picker("Scale with",selection:$parameter) {
@@ -233,6 +242,11 @@ struct ShapeStudyPanel:View {
                 .frame(minHeight:190)
             if let result {
                 Text("Original   "+metrics(result.baseline)).foregroundStyle(.secondary)
+                if let chosen, let m=result.trials[chosen-1].metrics {
+                    Text(String(format:"%.2f × %.2f × %.2f mm   ·   Peak bend %.5f /mm",
+                                m.extentMM.x,m.extentMM.y,m.extentMM.z,m.maximumBendPerMM))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 ScrollView {
                     let indices=result.rankedIndices + result.trials.filter{$0.rejection != nil}.map(\.index)
                     ForEach(indices,id:\.self) { i in

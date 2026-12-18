@@ -62,6 +62,10 @@ final class ShapeStudyTests: XCTestCase {
         let below = try await ShapeStudy.solve(crown,options:options,geometry:service)
         XCTAssertTrue(below.rankedIndices.isEmpty)
         XCTAssertTrue(try XCTUnwrap(below.trials.first?.rejection).contains("volume"))
+        options.minVolumeMM3 = 0
+        options.maxExtentChangeMM = 0.005
+        let constrained = try await ShapeStudy.solve(crown,options:options,geometry:service)
+        XCTAssertTrue(try XCTUnwrap(constrained.trials.first?.rejection).contains("dimensions"))
         options.fixedPoles = [6,7,10,11]
         let locked = try await ShapeStudy.solve(crown,options:options,geometry:service)
         XCTAssertNil(locked.trials.first?.metrics)
