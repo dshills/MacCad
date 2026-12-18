@@ -48,7 +48,7 @@ extension LinkageSynthesisTests {
     let graph = try XCTUnwrap(original.mechanism)
     var study = try XCTUnwrap(graph.study)
     study.steps = 12
-    let result = try await Task.detached { try graph.run(study) }.value
+    let result = try await Task.detached { [study] in try graph.run(study) }.value
     XCTAssertNil(result.stop)
     guard result.frames.count == 13 else { return XCTFail("Incomplete crank revolution") }
     let anchor = try XCTUnwrap(study.tracer)

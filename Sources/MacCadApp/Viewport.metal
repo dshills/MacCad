@@ -638,7 +638,8 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
     if (style.response.w == 31.0 || style.response.w == 32.0) {
         // Growth rings cut through a gently wandering log. Filter the two
         // frequencies independently so the grain settles on a wide view.
-        const float3 p = grainPoint;
+        const float3 p = style.response.z == -2 ? grainPoint.zxy
+                       : style.response.z == -1 ? grainPoint.yzx : grainPoint;
         const float wander = volumeGrain(p * float3(0.007, 0.023, 0.021));
         const float r = length(p.yz + float2(12.0, 39.0)) + 4.2 * wander;
         const float t = r * (style.response.w == 31.0 ? 1.65 : 2.5);

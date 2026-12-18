@@ -128,7 +128,7 @@ final class AssemblyGPU: XCTestCase {
             return
         }
         guard let path = ProcessInfo.processInfo.environment["MACCAD_GPU_REPORT"] else {
-            throw XCTSkip("Set MACCAD_GPU_REPORT to benchmark the two complete assemblies.")
+            throw XCTSkip("Set MACCAD_GPU_REPORT to benchmark the complete assemblies.")
         }
         if let path = ProcessInfo.processInfo.environment["MACCAD_INSTANCE_REPORT"] {
             let report = try await repeatedRingBenchmark()
@@ -136,18 +136,21 @@ final class AssemblyGPU: XCTestCase {
                 .write(to: URL(fileURLWithPath: path), options: .atomic)
         }
         var results = [[String: Any]]()
-        for name in ["204 Monarch Toolroom Lathe", "218 Aurelia Chronograph", "247 Regent Automatic"] {
+        for name in ["204 Monarch Toolroom Lathe", "218 Aurelia Chronograph", "247 Regent Automatic",
+                     "273 Maranello Grand Prix", "275 Nautilus Azimuth Thruster"] {
             let file = name + ".maccad"
             let url = try temporaryFolder().appendingPathComponent(file)
             try FileManager.default.copyItem(at: fixtures.deletingLastPathComponent().deletingLastPathComponent()
                 .appendingPathComponent("Examples").appendingPathComponent(file), to: url)
+            let openStart = ContinuousClock.now
             let doc = try await openDocument(at: url)
+            let openMS = milliseconds(openStart.duration(to: .now))
             let bodies = doc.part.visibleBodies
             XCTAssertFalse(bodies.isEmpty)
             let meshes = bodies.map(\.scene.mesh)
             let renderer = try ViewportRenderer()
             let clock = ContinuousClock()
-            var report: [String: Any] = ["assembly": name, "bodies": bodies.count,
+            var report: [String: Any] = ["assembly": name, "bodies": bodies.count, "openMS": openMS,
                                         "vertices": meshes.reduce(0) { $0 + $1.vertices.count }]
             let start = clock.now
             try renderer.setMeshes(meshes)

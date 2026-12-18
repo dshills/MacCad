@@ -2289,6 +2289,12 @@ final class ViewportRenderer {
             let turnedAxis = mesh?.turnedAxis ?? 2
             var response = finish?.response ?? .zero
             if response.w == 4 && turnedAxis != 2 { response.w = turnedAxis == 0 ? 6 : 7 }
+            if (response.w == 31 || response.w == 32), let bounds = mesh?.shadowBounds {
+                // Let the fibers run down the long dimension of each timber.
+                // Nonpositive values leave the shader's frequency at 1/mm.
+                let size = bounds.maximum - bounds.minimum
+                response.z = size.z > max(size.x, size.y) ? -2 : (size.y > size.x ? -1 : 0)
+            }
             if response.w == 9, let bounds = mesh?.shadowBounds {
                 // A fixed whole number of turns keeps both sides of the seam
                 // aligned even where a taper changes radius along the shaft.
