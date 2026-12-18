@@ -959,6 +959,15 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func surfaceArea(of solid: Solid) async throws -> Double {
+        try await run {
+            if let cached = solid.geometricMoments { return cached.surfaceArea }
+            var area = 0.0
+            try Self.check(mcg_surface_area(solid.pointer, &area))
+            return area
+        }
+    }
+
     public func massProperties(of solid: Solid) async throws -> BodyMassProperties {
         try await run { try Self.measureMassProperties(solid) }
     }

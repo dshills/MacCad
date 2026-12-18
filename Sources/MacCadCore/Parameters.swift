@@ -764,6 +764,11 @@ extension Feature.Parameters {
             return fields + p.constraints.flatMap { constraint in
                 SketchDimensionField.fields(of: constraint).map { (.sketchDimension($0), constraint.kind == .angle ? .angle : .length) }
             }
+        case .spatial(.surface(let panel)):
+            guard let cage = panel.cage else { return [] }
+            return cage.poles.indices.flatMap { i in
+                (0..<3).map { (ModelInputError.Field.stationCoordinate(i+1, $0), ParameterKind.length) }
+            }
         case .spatial(.path(let path)):
             return path.stations.indices.flatMap { i in
                 (0..<3).map { (ModelInputError.Field.stationCoordinate(i+1, $0), ParameterKind.length) }
@@ -1109,6 +1114,16 @@ extension Feature.Parameters {
                 omittedPositions: p.omittedPositions, drillPointAngle: p.drillPointAngle.map { value(.drillPointAngle, $0) },
                 sketchCenters: p.sketchCenters, endOffset: p.endOffset.map { value(.endOffset, $0) },
                 preset: p.preset, multipleTargets: p.multipleTargets, sketchDirection: p.sketchDirection).preservingLegacyPlacement(from: p))
+        case .spatial(.surface(var panel)):
+            guard var cage = panel.cage else { return self }
+            for (field, coordinate) in values {
+                if case .stationCoordinate(let station, let axis) = field {
+                    cage.poles[station - 1][axis] = coordinate
+                }
+            }
+            panel.cage = cage
+            try panel.validate()
+            return .spatial(.surface(panel))
         case .spatial(.path(var path)):
             for i in path.stations.indices {
                 for axis in 0..<3 {

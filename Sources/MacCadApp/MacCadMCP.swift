@@ -397,7 +397,7 @@ struct MacCadMCP {
               "blueprintSplit": ["type": ["number", "null"], "minimum": 0.05, "maximum": 0.95],
               "adaptiveDetail": boolean, "lookAtSection": boolean, "markSectionCentroid": boolean, "markSectionAxes": boolean, "sectionBody": ["type": ["string", "null"]],
               "section": sectionSelector.merging(["type": ["object", "null"]]) { _, nullable in nullable }]),
-        studioTool, shotTool, shotJobTool, surfaceTool, engravingTool, wrapTool, localFaceTool, meshTool,
+        studioTool, shotTool, shotJobTool, surfaceTool, shapeStudyTool, sculptTool, scanTool, engravingTool, wrapTool, localFaceTool, meshTool,
         tool("saved_view", "List, save, update, rename, recall or delete native camera views. Changes require revision. Save takes a name. Update, rename, recall and delete take viewID. Rename also takes a name.",
              ["action": choice(["list", "save", "update", "rename", "recall", "delete"]),
               "viewID": string, "name": string, "revision": integer], requiring: ["action"]),
@@ -893,6 +893,9 @@ struct MacCadMCP {
         case "maccad_optimize_loads": return try await optimizeLoads(args, in: doc, pngs: &pngs)
         case "maccad_suspension": return try await suspension(args, in: doc)
         case "maccad_sketch_3d": return try await sketch3D(args, in: doc)
+        case "maccad_shape_study": return try await shapeStudy(args, in: doc)
+        case "maccad_sculpt": return try await sculpt(args, in: doc)
+        case "maccad_reverse_engineer": return try await reverseEngineer(args, in: doc)
         case "maccad_surface": return try await surface(args, in: doc)
         case "maccad_edit_face": return try await editFace(args, in: doc)
         case "maccad_wrap": return try await wrap(args, in: doc)

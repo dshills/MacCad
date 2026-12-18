@@ -30,11 +30,11 @@ extension MacCadMCP {
             case .spatial:
                 return editable.union(["preview_plan", "plan_status", "apply_plan", "cancel_plan",
                                        "new_document", "import_step", "create_sketch_geometry", "get_sketch",
-                                       "edit_parameter", "set_parameters", "sketch_3d", "frame", "flexible_components", "spatial_loft", "surface", "wrap", "edit_face", "engrave",
+                                       "edit_parameter", "set_parameters", "sketch_3d", "frame", "flexible_components", "spatial_loft", "surface", "shape_study", "sculpt", "reverse_engineer", "inspect_stl", "wrap", "edit_face", "engrave",
                                        "extrude", "get_topology", "measure", "set_body", "check_design", "export_model",
                                        "exploded_view", "studio"])
             case .studies:
-                return plans.union(["structural", "optimize_loads", "set_requirements", "probe_drivers", "repair_design", "design_study", "tolerance_study", "tolerance_budget", "goal_seek", "solve_pair", "study_status",
+                return plans.union(["shape_study", "surface", "structural", "optimize_loads", "set_requirements", "probe_drivers", "repair_design", "design_study", "tolerance_study", "tolerance_budget", "goal_seek", "solve_pair", "study_status",
                                     "cancel_study", "preview_study", "render_study", "export_study", "check_design",
                                     "edit_parameter", "set_body", "visual_pick", "probe_stack", "recognize_turning", "measure", "check_clearances",
                                     "inspect_clearance", "inspect_fixture", "material_difference", "list_motions", "check_travel", "check_drive", "check_assembly", "plan_removal", "inspect_pull", "motion_envelope", "drive_envelope", "shaft_fit", "iso_fit", "tolerance_stack", "trace_dependencies"])

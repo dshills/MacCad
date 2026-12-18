@@ -1525,6 +1525,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func showAllBodies() { current?.sceneDocument.setAllBodiesVisible(true) }
     @objc private func hideAllBodies() { current?.sceneDocument.setAllBodiesVisible(false) }
     @objc private func toggleTangentEdges() { current?.sceneDocument.toggleTangentEdges() }
+    @objc private func shapeStudy() { current?.sceneDocument.shapeStudyOpen = true }
+    @objc private func sculptSurface() { current?.sceneDocument.sculptEditor = SculptEditorItem() }
     @objc private func makeSurface() { current?.sceneDocument.surfaceEditor = .starter }
     @objc private func spatialLoft() { current?.sceneDocument.beginSpatialLoft() }
     @objc private func sketch3D() { current?.sceneDocument.startSpatialSketch() }
@@ -1565,7 +1567,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(linkedDimensions): return doc?.canLinkDimensions == true && current?.window?.attachedSheet == nil
         case #selector(showDesignChecks): return doc?.canReviewChecks == true && current?.window?.attachedSheet == nil
         case #selector(showDesignHistory): return doc?.canReviewDesign == true && current?.window?.attachedSheet == nil
-        case #selector(makeSurface): return doc?.canStartFeature == true && current?.window?.attachedSheet == nil
+        case #selector(shapeStudy), #selector(makeSurface), #selector(sculptSurface): return doc?.canStartFeature == true && current?.window?.attachedSheet == nil
         case #selector(editLocalFace):
             let edit = doc?.localFaceSelection
             menuItem.title = edit?.menuTitle ?? "Edit Faces…"
@@ -1768,7 +1770,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Modeling Workflows…", #selector(showModelingWorkflows), ""),
                   ("Product Configurations…", #selector(editProductConfigurations), ""),
                   ("New Sketch", #selector(newSketch), ""), ("3D Sketch…", #selector(sketch3D), ""),
-                  ("Spatial Sweep & Loft…", #selector(spatialLoft), ""), ("Surface…", #selector(makeSurface), ""), ("Engrave Text…", #selector(engraveText), ""),
+                  ("Spatial Sweep & Loft…", #selector(spatialLoft), ""), ("Surface…", #selector(makeSurface), ""),
+                  ("Sculpt…", #selector(sculptSurface), ""), ("Shape Study…", #selector(shapeStudy), ""), ("Engrave Text…", #selector(engraveText), ""),
                   ("Wrap on Cylinder or Cone…", #selector(wrapOnCylinder), ""),
                   ("Edit Faces…", #selector(editLocalFace), ""), nil], to: modeling)
         for (index, kind) in ModelCommand.Kind.allCases.enumerated() {

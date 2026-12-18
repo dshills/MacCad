@@ -745,6 +745,7 @@ MCGStatus mcg_rotated_bounds(const MCGShape *shape, MCGPoint pivot, MCGPoint axi
 MCGStatus mcg_rotation_samples(const MCGShape *shape, MCGPoint pivot, MCGPoint axis, const double *angles,
                                size_t count, MCGPoint *minima, MCGPoint *maxima, MCGShouldCancel cancel, const void *context);
 MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out);
+MCGStatus mcg_surface_area(const MCGShape *shape, double *area);
 MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out);
 MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, MCGMesh **out);
 // A positive triangle budget caps the packed display mesh. The optional thread-safe cancellation

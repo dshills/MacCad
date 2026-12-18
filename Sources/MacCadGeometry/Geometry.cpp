@@ -1735,6 +1735,22 @@ MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out) {
     return guarded([&] { return properties(*shape, *out, MCG_INVALID_SHAPE); });
 }
 
+// Shape studies already have the validated volume from the solid builder.
+// Avoid integrating the full inertia tensor for every candidate.
+MCGStatus mcg_surface_area(const MCGShape *shape, double *area) {
+    if (!area || !shape || shape->solid.IsNull()) { return status(MCG_INVALID_INPUT, "Select a shape to measure."); }
+    *area = 0;
+    return guarded([&] {
+        GProp_GProps props;
+        BRepGProp::SurfaceProperties(shape->solid, props, 1e-10, true);
+        if (!std::isfinite(props.Mass()) || props.Mass() <= 0) {
+            return status(MCG_INVALID_SHAPE, "The surface area could not be measured.");
+        }
+        *area = props.Mass();
+        return status();
+    });
+}
+
 MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A mass property output is required."); }
     *out = {};

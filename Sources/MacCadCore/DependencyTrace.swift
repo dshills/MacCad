@@ -526,6 +526,9 @@ private extension ModelInputError.Field {
             }
             return "Punch \(dimension)"
         case .stationCoordinate(let station, let axis):
+            if case .spatial(.surface) = feature.parameters {
+                return "Surface pole \(station) " + ([0:"X", 1:"Y", 2:"Z"][axis] ?? "?")
+            }
             return "Station \(station) " + ([0:"X", 1:"Y", 2:"Z"][axis] ?? "?")
         case .sheetWidth: return "Sheet width"
         case .sheetRadius: return "Inside bend radius"

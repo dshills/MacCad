@@ -676,8 +676,10 @@ struct WorkspaceView: View {
                 AccessibilityNotification.Announcement("Preview ready. " + action).post()
             }
         }
-        .sheet(item: $document.meshInspection) { MeshReferencePanel(request: $0) }
+        .sheet(item: $document.meshInspection) { MeshReferencePanel(request: $0, document: document) }
         .sheet(item: $document.localFaceEditor) { LocalFaceEditor(document: document, item: $0) }
+        .sheet(isPresented: $document.shapeStudyOpen) { ShapeStudyPanel(document: document) }
+        .sheet(item: $document.sculptEditor) { SculptEditor(document: document, item: $0) }
         .sheet(item: $document.surfaceEditor) { SurfaceEditor(document: document, item: $0) }
         .sheet(isPresented: $document.flexibleOpen) { FlexibleEditor(document: document) }
         .sheet(isPresented: $document.linkageOpen) { LinkageEditor(document: document) }
@@ -3136,6 +3138,7 @@ enum BodyFinishPalette {
         Family(id: "Knurled Metals", presets: [.knurledSteel, .knurledBrass]),
         Family(id: "Transparent", presets: [.glass, .acrylic, .frostedGlass, .amberGrease]),
         Family(id: "Clearcoat Paint", presets: [.cobaltMetallic, .garnetMetallic, .pearlWhite]),
+        Family(id: "Marine", presets: [.mahogany, .marineVarnish, .polishedChrome, .stitchedLeather, .brushedBronze]),
         Family(id: "Workshop", presets: [.walnut, .oak, .agedBrass, .leather, .wovenLinen]),
         Family(id: "Motorsport", presets: [.carbonTwill, .slickRubber, .anodizedTitanium, .forgedMagnesium, .auroraPearl, .milledAluminum, .rossoMetallic]),
         Family(id: "Anodized", presets: [.anodizedBlack, .anodizedBlue, .anodizedRed]),
