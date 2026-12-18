@@ -77,18 +77,35 @@ def verify(client, folder, images, animate):
             frame(view["name"].lower())
     recall(m["savedCameraViews"][0])
     start = perf_counter()
-    study = call("linkage", previewStep=0)
+    study = call("linkage", previewStep=0, includePoses=True)
     frames = study["frames"]
     assert study["complete"] and len(frames) == 121
     assert math.dist(frames[0]["trace"],frames[-1]["trace"]) < 1e-5
     assert math.isclose(frames[60]["trace"][2],-137.552,abs_tol=.01)
     print(len(frames),"poses in",round(perf_counter()-start,3),"s. Peak",round(max(abs(f["dynamics"]["torqueNM"]) for f in frames),4),"Nm")
+    groups = [g["name"] for g in m["mechanism"]["groups"]]
     for f in frames:
         theta = f["degrees"]
         lift = 25 * math.sin(math.radians(theta - 180))**4 if theta > 180 else 0
-        assert math.dist(f["driverDegrees"], [theta,-3*theta,-lift,lift]) < 1e-6
+        steer = 8 * math.sin(math.radians(theta/2))**4
+        pedal = 3*theta
+        angles = [theta,-pedal,-lift,lift,pedal,-pedal,-pedal,steer]
+        assert math.dist(f["driverDegrees"], angles) < 1e-6
+        # Read the solved transforms, independent of the requested drive angles.
+        def pose(name):
+            return f["poses"][groups.index(name)]
+        for sign,name in ((1,"Starboard treadle"),(-1,"Port treadle")):
+            treadle = pose(name)
+            assert math.dist(treadle["rotation"][:3],[0,0,0]) < 1e-6
+            a = math.radians(pedal)
+            delta = [0, -sign*20*math.sin(a), sign*20*(math.cos(a)-1)]
+            assert math.dist(treadle["translation"],delta) < 1e-4
+        for name in ("Tiller","Rudder"):
+            x,y,z,w = pose(name)["rotation"]
+            assert abs(math.degrees(2*math.atan2(z,w))-steer) < 1e-5
+    print("Three pedal turns with level treadles, matching tiller and rudder through 8 degrees")
     travel = math.dist(frames[90]["trace"],frames[30]["trace"])
-    assert math.isclose(travel, 2*math.hypot(139,21)*math.sin(math.radians(12.5)),abs_tol=.001)
+    assert math.isclose(travel, 2*math.hypot(153,21)*math.sin(math.radians(12.5)),abs_tol=.001)
     print("Feathering moves tracer", round(travel,3), "mm at matching crank height")
     def supports():
         flex = call("flexible_components", displayed=True)
@@ -99,6 +116,10 @@ def verify(client, folder, images, animate):
     call("linkage",previewStep=60)
     lowered = supports()
     assert math.isclose(lowered["Port return"]["lengthMM"]-raised["Port return"]["lengthMM"],52,abs_tol=1e-4)
+    for side in ("1","-1"):
+        key = "Steering line " + side
+        for report in (raised,lowered):
+            assert math.isclose(report[key]["lengthMM"],math.hypot(304,80),abs_tol=1e-4)
     if images:
         frame("down")
         for step, name in ((30,"drive"), (90,"return")):
@@ -116,7 +137,7 @@ def verify(client, folder, images, animate):
     # Hold both wrists at neutral pitch. Only the return stroke should change.
     held = json.loads(json.dumps(study["study"]))
     for drive in held["drivers"]:
-        if "cam" in drive:
+        if drive["constraint"] in (18,19):
             drive["cam"]["liftDegrees"] = 0
     fixed = call("linkage",study=held)
     assert fixed["complete"]
@@ -148,5 +169,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.images:
         args.images.mkdir(parents=True,exist_ok=True)
-    with TemporaryDirectory() as folder, Client(str(args.app),sys.stderr,timeout=180) as client:
+    with TemporaryDirectory() as folder, Client(str(args.app),sys.stderr,timeout=600) as client:
         verify(client,Path(folder),args.images,args.animate)

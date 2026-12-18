@@ -4,6 +4,8 @@
 
 [Get the source ZIP matching your version](https://github.com/dshills/MacCad/releases) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
+**New in 0.22.0** · [Follow the pedal drive in Leonardo](#276-leonardo-ornithopter) or [design a rocker from its stroke](#277-vinci-rocker). Open examples **276–277** from **Help → Example Gallery** in MacCad 0.22.0 or later.
+
 **New in 0.21.0** · [Steer Nautilus](#275-nautilus-azimuth-thruster), trace the power through two spiral bevel pairs and inspect the propeller. Example **275** requires MacCad 0.21.0 or later.
 
 **New in 0.19.0** · [Load the wing spar on Maranello](#273-maranello-grand-prix) or [trim a blade on Lesmo](#274-lesmo-aero-cascade). Examples **273–274** require MacCad 0.19.0 or later. [Follow the spar study](../docs/user-guide.md#lighten-maranellos-rear-wing).
@@ -3633,7 +3635,7 @@ Choose **Model → Drive Engineering…** and increase pair preload from **250 N
 
 [![Leonardo’s cambered linen wings, timber frame and exposed brass flywheel](screenshots/276-leonardo.png)](screenshots/276-leonardo.png)
 
-Choose **Run Linkage**, pause and scrub to **180°**. The crosshead drops 52 mm, both wrists fold and the return springs extend. In **Results**, compare **90°** and **270°**. The crosshead returns to the same height, but the two outer wings turn **25°** on the upstroke. Choose **Done**. On a copy, change **wing_span** from **1360 to 1440 mm**. Both tips move out by 40 mm and the linen follows the longer frame. Recall **Planform** to compare the outline.
+Recall **Pilot** to see the cradle and hand controls. In **Pedals**, choose **Run Linkage**. The level treadles make three turns per wingbeat. Pause and scrub to **180°**. The rudder turns 8°, the crosshead drops 52 mm, both wrists fold and the return springs extend. In **Results**, compare **90°** and **270°**. The crosshead returns to the same height, but the two outer wings turn **25°** on the upstroke. Choose **Done**. On a copy, change **wing_span** from **1360 to 1440 mm**. Both tips move out by 40 mm and the linen follows the longer frame. Recall **Planform** to compare the outline.
 
 ### 277 Vinci Rocker
 

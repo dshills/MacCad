@@ -32,7 +32,7 @@
   </picture>
 </a>
 
-**[Leonardo · 0.22.0 development preview](docs/leonardo.md)**. Follow the crank through a turn, pause to read the forces, then stretch the wings. A single dimension reshapes the spars and linen. Or [ask your AI to design a linkage](docs/mcp.md#drive-leonardo-through-mcp) from the motion you want.
+**[Fly Leonardo in MacCad 0.22.0](docs/leonardo.md)**. Follow three turns of the pedals through the brass gears to one wingbeat. Pause on the upstroke to see the outer wings tilt, then widen both wings with a single dimension. Or [ask your AI to design a linkage](docs/mcp.md#drive-leonardo-through-mcp) from the motion you want.
 
 [Drive a linkage](docs/linkage-studies.md) · [Build a frame](docs/skeleton-frames.md) · [Rig cables and linen](docs/flexible-components.md)
 

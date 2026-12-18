@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load all 244 tools in MacCad 0.21.0 (236 in 0.19.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load all 248 tools in MacCad 0.22.0. For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -48,7 +48,7 @@ These presets control the tools offered to the client. They do not isolate files
 
 ## Drive Leonardo through MCP
 
-Use the local 0.22 development build with the full catalog or `--mcp-tools motion,spatial,studio`. Give each modeling call the current `document` and `revision`. Use an editable copy of [Leonardo](leonardo.md). To start a guided practice copy, call `maccad_tour` with `{"action":"start","tour":"leonardo"}`.
+Use MacCad 0.22.0 with the full catalog or `--mcp-tools motion,spatial,studio`. Give each modeling call the current `document` and `revision`. Use an editable copy of [Leonardo](leonardo.md). To start a guided practice copy, call `maccad_tour` with `{"action":"start","tour":"leonardo"}`.
 
 1. Inspect the rigid groups and saved drive with `maccad_assembly_mechanism`. Call `maccad_linkage` with `{"previewStep":0}`. Verify `complete` and check all 121 frames. Inspect `frames[30].dynamics` for the 90° point. Request `includeReactions:true` for per-joint results at every frame. [Load model and units](linkage-studies.md).
 2. Set `previewStep` to **60**. Read `maccad_flexible_components` with `{"displayed":true}`. The **Port return** spring measures **96 mm** at this point and **44 mm** at the start. [Edit the linen and cable routing](flexible-components.md).
@@ -57,13 +57,15 @@ Use the local 0.22 development build with the full catalog or `--mcp-tools motio
 
 ### Compare the two wing pitches
 
-The last two entries of Leonardo’s `study.drivers` use a [return cam](linkage-studies.md#give-a-hinge-a-rise-return-and-dwell). This is the starboard entry.
+The third and fourth entries of Leonardo’s `study.drivers` use a [return cam](linkage-studies.md#give-a-hinge-a-rise-return-and-dwell). This is the starboard entry.
 
 ```json
 {"constraint":18,"ratio":1,"cam":{"startDegrees":180,"durationDegrees":180,"liftDegrees":-25}}
 ```
 
-For a study with cams, `frames[].driverDegrees` lists relative hinge angles in driver order. At `previewStep: 30` both pitch angles are zero. At step **90**, the last two angles are **−25°** and **+25°**. To compare, copy the entire returned `study`, set both `cam.liftDegrees` values to 0 and send it with `previewStep: 90`. Close with `previewStep: -1` to leave the saved setup intact.
+For a study with cams, `frames[].driverDegrees` lists relative hinge angles in driver order. At `previewStep: 30` both pitch angles are zero. At step **90**, the third and fourth angles are **−25°** and **+25°**. To compare, copy the entire returned `study`, set `cam.liftDegrees` to 0 for constraints 18 and 19 and send it with `previewStep: 90`. Close with `previewStep: -1` to leave the saved setup intact.
+
+For the pedal and steering exercise, request `includePoses: true` and read the poses in mechanism group order. At step **40** the **Pedal crank** has made a full turn while the flywheel has turned 120°. The **Port treadle** and **Starboard treadle** rotate back relative to the crank so they stay level. The last driver, **#23**, steers the tiller. Check that **Rudder** follows it to **8°** at step **60**. For straight travel, preview a copy of the study with only the tiller lift set to zero.
 
 On a disposable copy, send `applyStep: 90` using the saved study. Read the updated revision, then call `maccad_linkage` again. The applied pose is now step 0. MacCad shifts the saved cam starts to continue the same cycle when the applied drives match the saved drives. If changing the drivers at the same time, include `saveStudy: true` to store the new ones.
 
@@ -83,7 +85,7 @@ Compare up to three candidates. Alternatives for `objective` are `compact` and `
 
 ## Learn with MacCad
 
-All catalogs in 0.21.0 include three learning tools. The **inspect** catalog limits these tools to reading the articles, examples, tours and progress. Use the full catalog to run every modeling, drawing and export operation referenced in a tour.
+All catalogs in 0.22.0 include three learning tools. The **inspect** catalog limits these tools to reading the articles, examples, tours and progress. Use the full catalog to run every modeling, drawing and export operation referenced in a tour.
 
 1. Call `maccad_help` with `{"action":"search","query":"hollow out a solid"}`, then `{"action":"read","article":"shell","image":true}`. The response includes steps, recovery tips and a PNG. For the current tool, use `{"action":"context","document":"<id>"}`.
 2. Call `maccad_examples` with `{"action":"list","query":"Maranello","difficulty":"Advanced","tag":"Suspension"}`. Page through results with `offset` and `limit`. Use `{"action":"read","example":273,"image":true}` to inspect the exercise. **open** and **teach** take a numeric `example` and return a new practice document in `model.id`. **copy** takes an existing absolute `directory` and writes a new project folder including linked designs.
@@ -108,7 +110,7 @@ The full, motion and studio catalogs also include `maccad_compound_motion`. Read
 
 ## Design experiments
 
-Use [MacCad 0.21.0](https://github.com/dshills/MacCad/releases) and the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.21.0.zip). Unzip the examples to open the interactive HTML studies in your browser. Start with a copy of the model and keep the original open separately if needed.
+Use [MacCad 0.22.0](https://github.com/dshills/MacCad/releases) and the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.22.0.zip). Unzip the examples to open the interactive HTML studies in your browser. Start with a copy of the model and keep the original open separately if needed.
 
 | Ask your client to… | Try it on |
 | --- | --- |
@@ -539,7 +541,7 @@ On a copy of Hyperion, run [these requirements](../Examples/requirements/229-hyp
 
 ### Generate a two-stage helical reducer
 
-Run [compound-reducer.py](../Scripts/compound-reducer.py) with the path to the MacCad 0.21.0 executable. It lists up to ten alternatives. Add `--rank 1 --output /tmp/Reducer.maccad` with an unused path to build one. The sample requests **12:1**, a 20 mm shaft and 6 mm pins. At 1.6 mm module, 25° pressure angle and 12° sun helix, the first compact candidate uses 18/15/48 and 22/14/50 teeth (sun/planet/ring). Its largest ring is **93.6 mm** across. At 90 rpm the final carrier turns at **7.5 rpm**.
+Run [compound-reducer.py](../Scripts/compound-reducer.py) with the path to the MacCad 0.22.0 executable. It lists up to ten alternatives. Add `--rank 1 --output /tmp/Reducer.maccad` with an unused path to build one. The sample requests **12:1**, a 20 mm shaft and 6 mm pins. At 1.6 mm module, 25° pressure angle and 12° sun helix, the first compact candidate uses 18/15/48 and 22/14/50 teeth (sun/planet/ring). Its largest ring is **93.6 mm** across. At 90 rpm the final carrier turns at **7.5 rpm**.
 
 To compare alternatives side by side, give the script a new folder name. From the root of a Debug checkout, run
 
@@ -560,7 +562,7 @@ Run `inputSteps` then `outputSteps` as separate previews in one fresh document. 
 
 ### Rank a gearbox by weight
 
-[Lyra](../Examples/README.md#242-lyra-lightweight-reducer) needs a 20 mm shaft and room for a 96.8 mm ring. To build it with two alternatives, run the following with MacCad 0.21.0 and a fresh destination.
+[Lyra](../Examples/README.md#242-lyra-lightweight-reducer) needs a 20 mm shaft and room for a 96.8 mm ring. To build it with two alternatives, run the following with MacCad 0.22.0 and a fresh destination.
 
 ```sh
 python3 Scripts/compound-reducer.py /Applications/MacCad.app/Contents/MacOS/MacCad \
@@ -2610,7 +2612,7 @@ Send `detachProjections` with the same IDs to release the whole outline in one p
 
 ### Build a spatial sweep
 
-Use the full catalog or launch MacCad 0.21.0 with `--mcp --mcp-tools spatial`. Call `maccad_new_document`. Supply the open `document` and current `revision` alongside the fields in each example. These are individual tool calls. To check a result first, add `preview: true`. A preview leaves the revision unchanged. Use the committed response’s revision for the next edit.
+Use the full catalog or launch MacCad 0.22.0 with `--mcp --mcp-tools spatial`. Call `maccad_new_document`. Supply the open `document` and current `revision` alongside the fields in each example. These are individual tool calls. To check a result first, add `preview: true`. A preview leaves the revision unchanged. Use the committed response’s revision for the next edit.
 
 Call `maccad_sketch_3d` with the [Lira supply route](../Examples/README.md#253-lira-spatial-routes).
 
@@ -5838,7 +5840,7 @@ Call `maccad_new_document` with an optional `template` matching the **File → N
 
 ## Refresh the Imperial through MCP
 
-Use MacCad 0.21.0 and its matching examples for the contact-driven turret. Open disposable copies of [the turret and its cartridge](assembly-motion.md#link-all-six-imperial-cartridges) with `maccad_open_document`. Keep both open. The document handles below are session specific.
+Use MacCad 0.22.0 and its matching examples for the contact-driven turret. Open disposable copies of [the turret and its cartridge](assembly-motion.md#link-all-six-imperial-cartridges) with `maccad_open_document`. Keep both open. The document handles below are session specific.
 
 1. Call `maccad_list_assembly_links` on the turret. Keep the six `items`, their feature IDs, body IDs and placements. Each item reports `current`, `changed`, `closed` or `ambiguous`. On the cartridge, `parents` lists open designs that use it.
 2. Read the cartridge manifest using `maccad_get_model`. Change the formula text of `cap_height` to `7.6 mm`, preserving the other definitions. Pass the complete parameter array to `maccad_set_parameters` with the cartridge handle and revision. Save it. Read the links again.

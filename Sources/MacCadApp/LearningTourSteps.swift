@@ -47,12 +47,12 @@ enum LearningTour: String, CaseIterable, Codable, Sendable {
             TutorialStep.allCases.map { .init($0.title, $0.instruction, .plate($0)) }
         case .leonardo: [
             .init("Sight along the wings", "Recall Stroke. Find the two shoulder pivots and follow each spar to the tip. Which joints do you expect to fold?", .view("Stroke")),
-            .init("Turn the crank", "Choose Run Linkage. Watch the shoulders lift and the outer wings fold. At the saved 15 rpm, one turn takes four seconds.", .runLinkage,
+            .init("Turn the crank", "Choose Run Linkage. Watch the shoulders lift and the outer wings fold. At 15 rpm the flywheel turns once for every three pedal turns.", .runLinkage,
                   prompt: "Use maccad_linkage on this practice copy with the current revision, previewStep 0 and play true. Report whether the whole stroke closes."),
             .init("Compare the strokes", "Choose Pause, then Results. Drag to 90°, then 270°. Watch the outer wings turn as they rise. Compare the cam angles and input torque.", .pauseLinkage,
                   prompt: "With maccad_linkage, pause at previewStep 30, then 90. Compare cam driverDegrees and torque at 90° and 270°. Find the largest absolute torque over the cycle."),
             .init("Return to the start", "Choose Done to leave playback. Watch the wings return to their starting pose. The saved study remains available.", .closeLinkage),
-            .init("Inspect the drives", "Choose Edit Study… and compare the cam profiles. Each starts at 180°, reaches peak lift at 270° and returns to rest at 360°. Cancel to keep the settings.", .editLinkage,
+            .init("Inspect the drives", "Choose Edit Study… and compare wing cams #18 and #19. Each starts at 180°, reaches peak lift at 270° and returns to rest at 360°. Cancel to keep the settings.", .editLinkage,
                   prompt: "Read the saved study with maccad_linkage. Explain the pinion ratio and how the two signed cam lifts mirror one another. Keep the model unchanged."),
             .init("Stretch the spars", "Open Parameters. Change wing_span from 1,360 to 1,440 mm. Preview and apply the change. Each tip moves out 40 mm.", .parameters,
                   prompt: "Preview a change to wing_span from 1360 to 1440 mm with maccad_edit_parameter. Show the affected features and wait for approval before applying."),

@@ -4,7 +4,9 @@
 
 ## MacCad 0.22.0
 
-**Local development build** · [Leonardo Ornithopter](leonardo.md) · [Drive it through MCP](mcp.md#drive-leonardo-through-mcp)
+**Leonardo Ornithopter** · [Watch the film](assets/leonardo-film.mp4) · [Explore the mechanism](leonardo.md) · [Drive it through MCP](mcp.md#drive-leonardo-through-mcp)
+
+Choose **Help → Guided Tours → Leonardo · Spread the wings**. Recall **Pedals** and start **Run Linkage**. Follow three turns of the pedals through the miter gears to one complete wingbeat. Compare **90°** with **270°** to see the outer wings tilt **25°** on the return stroke.
 
 [![The folding wings seen from above](../Examples/screenshots/276-planform.png)](leonardo.md)
 
@@ -12,7 +14,8 @@
 - [Drive a master sketch](skeleton-frames.md) with named dimensions. Pin other routes to it, place structural members and export miter and butt cuts.
 - [Route a cable or belt](flexible-components.md), measure a spring and stretch a cambered panel between moving supports.
 - [Synthesize a crank-rocker](leonardo.md#design-a-linkage-from-its-stroke) from travel and loading requirements. Inspect the resulting eight solids in [Vinci](../Examples/README.md#277-vinci-rocker).
-- Try the seven-step **Leonardo · Spread the wings** tour and five **Workshop** finishes.
+- Recall **Feathers** in Leonardo to inspect the linen. Try Walnut, Oak, Aged Brass, Leather and Woven Linen in the **Workshop** finishes.
+- Open any of **277 editable examples** from the gallery. The [MCP server](mcp.md#connect-a-client) offers **248 tools**, including linkage synthesis, playback, frames and flexible components.
 
 ## MacCad 0.21.0
 

@@ -6,7 +6,7 @@ Make a hollow rectangular frame that grows with one dimension. A master 3D sketc
 
 ## Stretch Leonardo’s wings
 
-On a copy of [Leonardo](../Examples/276%20Leonardo%20Ornithopter.maccad), use **Model → Parameters…** to change `wing_span` from **1360 to 1440 mm**. In the authored pose each tip moves 40 mm outward while the shoulder and wrist stations stay in place. Open **Model → Frame Designer…**, choose either wing skeleton and inspect the spar and rib lengths. Drag to orbit the skeleton and separate overlapping labels. Select **Copy CSV** to compare the blanks before and after the edit. Across both wings, 164 blanks grow from **10,710.04 to 10,875.30 mm** total.
+On a copy of [Leonardo](../Examples/276%20Leonardo%20Ornithopter.maccad), use **Model → Parameters…** to change `wing_span` from **1360 to 1440 mm**. In the authored pose each tip moves 40 mm outward while the shoulder and wrist stations stay in place. Open **Model → Frame Designer…**, choose either wing skeleton and inspect the spar and rib lengths. Drag to orbit the skeleton and separate overlapping labels. Select **Copy CSV** to compare the blanks before and after the edit. Across both wings, 164 blanks grow from **10,544.27 to 10,703.60 mm** total.
 
 [![Leonardo in Planform showing the mirrored spars and rib stations](../Examples/screenshots/276-planform.png)](leonardo.md)
 

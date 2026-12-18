@@ -34,7 +34,7 @@ Try [Leonardo](leonardo.md) in **Stroke**. Pause **Run Linkage** and compare **9
 | Duration | 180° | Rise and return combined, from 1° to 360° |
 | Lift | −25° starboard, +25° port | Signed rotation about the hinge axis at mid-duration, from −180° to 180° |
 
-For a comparison, change **both lifts to 0°** and preview again. Leave **Cam** checked. Unchecking it switches to continuous rotation. Choose **Done** to discard the preview.
+For a comparison, change **Lift** on wing drives **#18** and **#19** to **0°** and preview again. Leave **Cam** checked. Unchecking it switches to continuous rotation. Choose **Done** to discard the preview.
 
 MacCad prescribes the motion of an ideal follower. During the active interval its angle is lift × sin⁴(πu), where u goes from 0 to 1. Outside the interval the follower rests. MacCad subtracts the initial lift to keep the authored pose, including for intervals that cross 0°. The solver checks the reversal between frames. Use enough steps to capture short events in graphs and sampled peaks. The law does not generate a physical cam surface or check follower contact.
 
