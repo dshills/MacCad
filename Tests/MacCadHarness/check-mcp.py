@@ -25,8 +25,13 @@ from maccad_mcp import Client as MCPClient
 
 
 class Client(MCPClient):
-    def call(self, tool_name, *, error=False, **arguments):
+    def call(self, tool_name, *, error=False, schema_error=False, **arguments):
         response = self.request("tools/call", name="maccad_" + tool_name, arguments=arguments)
+        if schema_error:
+            assert not error and "result" not in response and response["error"]["code"] == -32602, response
+            assert "input schema" in response["error"]["message"], response
+            return
+        assert "result" in response, response
         result = response["result"]
         assert bool(result.get("isError", False)) == error, response
         return result["content"][0]["text"] if error else result["structuredContent"]
@@ -1116,7 +1121,7 @@ def check_dependencies(client, scratch):
     assert curve["root"]["selector"] == dict(feature=sketch["id"])
     inspect(dict(parameter="unknown"), error=True)
     inspect(dict(parameter="wall", body=sleeve["bodyID"]), error=True)
-    inspect(root, offset=-1, error=True)
+    inspect(root, offset=-1, schema_error=True)
     assert not edit("history", action="undo")["bodies"]
     edit("history", action="redo")
     path = str(scratch / "Traced sleeve.maccad")
@@ -2185,7 +2190,8 @@ def check_solved_sketch(client, scratch):
     data = call("get_sketch", sketch=sketch)
     assert data["items"] == [item] and data["degreesOfFreedom"] == 0 and data["constraintCount"] == 2
     assert data["revision"] == baseline["document"]["revision"]
-    for options in (dict(offset=-1), dict(limit=101), dict(expectedDegreesOfFreedom=1), dict(entity=sketch)):
+    call("get_sketch", sketch=sketch, offset=-1, schema_error=True)
+    for options in (dict(limit=101), dict(expectedDegreesOfFreedom=1), dict(entity=sketch)):
         call("get_sketch", sketch=sketch, error=True, **options)
     page = call("get_sketch", sketch=sketch, list="constraints", entity=item["id"], offset=1, limit=1)
     assert page["total"] == 2 and len(page["items"]) == 1
@@ -5933,9 +5939,10 @@ def check_assembly_mass(client, scratch):
     assert selected["bodyIDs"] == [b, a] and "massKg" not in selected
     assert math.dist(selected["centroidMM"], pair["centroidMM"]) < 1e-8
     for invalid in [{}, dict(visible=False), dict(body=a, visible=True), dict(visible=True, bodyIDs=[a]),
-                    dict(bodyIDs=[a, a]), dict(bodyIDs=[a, str(uuid4())]), dict(body=a, densityKgM3=0),
-                    dict(visible=True, densityKgM3=-1), dict(visible=True, revision=revision)]:
+                    dict(bodyIDs=[a, a]), dict(bodyIDs=[a, str(uuid4())]), dict(visible=True, revision=revision)]:
         mass(error=True, **invalid)
+    mass(body=a, densityKgM3=0, schema_error=True)
+    mass(visible=True, densityKgM3=-1, schema_error=True)
     call("measure", kind="clearance", body=a, otherBody=b, densityKgM3=2700, error=True)
     call("save_document", path=str(scratch / "Assembly mass.maccad"))
     call("close_document")
@@ -5963,8 +5970,9 @@ def check_saved_densities(client, scratch):
     revision = call("apply_plan", planId=plan["planId"])["revision"]
     assert b in saved(visible=True, error=True)
     assert math.isclose(saved(body=a)["massKg"], 0.001)
-    for invalid in [dict(densityKgM3=0), dict(densityKgM3=-1), dict(densityKgM3=3000, clearDensity=True)]:
-        call("set_body", body=b, revision=revision, error=True, **invalid)
+    for density in (0, -1):
+        call("set_body", body=b, revision=revision, densityKgM3=density, schema_error=True)
+    call("set_body", body=b, revision=revision, densityKgM3=3000, clearDensity=True, error=True)
     revision = call("set_body", body=b, revision=revision, densityKgM3=3000)["revision"]
     saved(visible=True, densityKgM3=2700, error=True)
     result = saved(visible=True)
@@ -6705,7 +6713,7 @@ def check_exploded_view(client, scratch):
     paused = view("pause")
     assert not paused["playing"] and 0.5 <= paused["fraction"] <= 1
     assert paused["revision"] == restored["revision"]
-    view("show", fraction=1.2, error=True)
+    view("show", fraction=1.2, schema_error=True)
     shown = view("show")
     assert shown["groups"] == saved["groups"] and shown["shown"] and shown["fraction"] == 1
     for style in ["engineering", "presentation", "partsList"]:
@@ -8128,7 +8136,7 @@ def check_feature_repeat(client, scratch):
     volume(parameters(6, 4), 5400 - 216)
     line = dict(source=source, replace=repeat, arrangement="linearX", count=3, spacing=-12)
     preview("repeat_feature", "failed", **line)
-    preview("repeat_feature", "failed", **line, angleDegrees=-361, formulas={})
+    edit("repeat_feature", **line, angleDegrees=-361, formulas={}, schema_error=True)
     preview("repeat_feature", "failed", **line, formulas={"gridAngle": "bore"})
     linear = preview("repeat_feature", **line, formulas={})
     assert linear["results"][0]["featureID"] == repeat
@@ -11372,7 +11380,8 @@ def check_solid_grid_angle(client, scratch):
         plan = call("edit_body_pattern", revision=changed["revision"], featureID=pattern["featureID"], **args)
         return wait_for_plan(client, doc, plan, expected)
 
-    edit("failed", pattern=dict(grid, angleDegrees=361))
+    call("edit_body_pattern", revision=changed["revision"], featureID=pattern["featureID"],
+         pattern=dict(grid, angleDegrees=361), schema_error=True)
     edit("failed", formulas=dict(gridAngle="1 mm"))
     edit("failed", pattern=dict(type="circular", count=3, center=[0, 0], sweepDegrees=360),
          formulas=dict(gridAngle="rake"))
