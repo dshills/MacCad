@@ -3626,3 +3626,11 @@ Recall **Cascade** on a copy. In Model, edit **Blade 1** in History. Under **Fre
 Choose **Run Compound Motion**. Set **Speed** to **6 rpm**, **Steer** to **90°** and **Pitch** to **−45°**. The lower pod swings around the vertical shaft while all five blades twist together. Pause, drag **Drive**, then choose **Done**. Recall **Sun gear** in Studio to see the four planets beneath the lifted crown.
 
 Choose **Model → Drive Engineering…** and increase pair preload from **250 N** to **1,000 N**. The lighter bearing regains about **262 N** of axial contact. In **Model → Precision Inspection…**, check **Hub race 3**, then compare indexed and tilted cutter access to **Blade 1 · swept foil**. [Repeat through MCP](../docs/nautilus.md).
+
+### 276 Leonardo Ornithopter
+
+[Open Leonardo](276%20Leonardo%20Ornithopter.maccad) · [Fly the mechanism](../docs/leonardo.md) · [Linkage studies](../docs/linkage-studies.md) · [Frames](../docs/skeleton-frames.md) · [Flexible components](../docs/flexible-components.md)
+
+[![Leonardo’s cambered linen wings, timber frame and exposed brass flywheel](screenshots/276-leonardo.png)](screenshots/276-leonardo.png)
+
+Choose **Run Linkage**, pause and scrub to **180°**. The crosshead drops 52 mm, both wrists fold and the return springs extend. Open **Results** to track the tip and joint forces. Choose **Done**. On a copy, change **wing_span** from **1360 to 1440 mm**. Both tips move out by 40 mm and the linen follows the longer frame. Recall **Planform** to compare the outline.

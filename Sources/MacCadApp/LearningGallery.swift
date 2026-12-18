@@ -11,7 +11,7 @@ struct LearningExample: Identifiable, Codable, Hashable, Sendable {
 
 struct LearningGallery: Sendable {
     static let shared = LearningGallery()
-    static let featured = [275, 273, 258, 218]
+    static let featured = [276, 275, 273, 258]
     static let difficulties = ["Beginner", "Intermediate", "Advanced"]
 
     private let root: URL

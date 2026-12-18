@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Verify the inverse designer and Leonardo against a disposable native MCP host."""
+import argparse
+import json
+import math
+from pathlib import Path
+import shutil
+import sys
+from tempfile import TemporaryDirectory
+from time import perf_counter
+
+from maccad_mcp import Client
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / ".build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad"
+SOURCE = ROOT / "Examples/276 Leonardo Ornithopter.maccad"
+
+
+def synthesize(client, folder):
+    doc = client.call("new_document")
+    ref = dict(document=doc["id"], revision=doc["revision"])
+    spec = dict(strokeDegrees=65, groundMM=150, maxCrankMM=100, minTransmissionDegrees=28, resistingNM=4)
+    def search(**options):
+        return client.call("synthesize_linkage", **ref, **spec, **options)
+    found = search()["candidates"]
+    assert len(found) == 3 and found[0]["peakTorqueNM"] <= found[1]["peakTorqueNM"]
+    assert search(buildRank=1, preview=True)["revision"] == ref["revision"]
+    ref["revision"] = search(buildRank=1)["revision"]
+    motion = client.call("linkage", **ref)
+    assert motion["complete"]
+    angles = [math.degrees(math.atan2(y, x-spec["groundMM"])) for x, y, _ in (f["trace"] for f in motion["frames"])]
+    assert math.isclose(max(angles)-min(angles), 65, abs_tol=.12)
+    client.call("save_document", document=doc["id"], path=str(folder/"Rocker.maccad"))
+    client.call("close_document", document=doc["id"])
+    print("Inverse search, preview, build and solved swing", round(max(angles)-min(angles), 3), "degrees")
+
+
+def verify(client, folder, images, animate):
+    original = (SOURCE/"manifest.json").read_bytes()
+    m = json.loads(original)
+    path = shutil.copytree(SOURCE, folder/SOURCE.name)
+    client.initialize("Leonardo study")
+    started = perf_counter()
+    doc = client.call("open_document", path=str(path), compact=True)
+    assert doc["activeBodyCount"] == len(m["bodies"]) and not doc["rebuildIssues"], str(doc)[:500]
+    print("Opened", doc["activeBodyCount"], "bodies in", round(perf_counter()-started, 3), "s")
+    ref = dict(document=doc["id"], revision=doc["revision"])
+    def call(name, **args):
+        return client.call(name, **ref, **args)
+    def frame(name):
+        file = folder/(name+".png")
+        client.call("export_image", document=doc["id"], subject="studio", resolution="hd", path=str(file))
+        shutil.copy2(file, images)
+    def recall(view):
+        client.call("saved_view", document=doc["id"], action="recall", viewID=view["id"])
+    members = call("frame")["members"]
+    assert len(members) == 164
+    if images:
+        for view in m["savedCameraViews"]:
+            recall(view)
+            frame(view["name"].lower())
+    recall(m["savedCameraViews"][0])
+    start = perf_counter()
+    study = call("linkage", previewStep=0)
+    frames = study["frames"]
+    assert study["complete"] and len(frames) == 121
+    assert math.dist(frames[0]["trace"],frames[-1]["trace"]) < 1e-5
+    assert math.isclose(frames[60]["trace"][2],-137.552,abs_tol=.01)
+    print(len(frames),"poses in",round(perf_counter()-start,3),"s. Peak",round(max(abs(f["dynamics"]["torqueNM"]) for f in frames),4),"Nm")
+    def supports():
+        flex = call("flexible_components", displayed=True)
+        assert "problem" not in flex, flex.get("problem")
+        assert len(flex["reports"]) == len(m["flexibleComponents"])
+        return {r["name"]:r for r in flex["reports"]}
+    raised = supports()
+    call("linkage",previewStep=60)
+    lowered = supports()
+    assert math.isclose(lowered["Port return"]["lengthMM"]-raised["Port return"]["lengthMM"],52,abs_tol=1e-4)
+    if images:
+        frame("down")
+        if animate:
+            for i in range(60):
+                call("linkage",previewStep=2*i)
+                frame(f"pose-{i:02}")
+                if i%10 == 0:
+                    supports()
+                    print("Frame",i)
+    call("linkage",previewStep=-1)
+    client.call("close_document",document=doc["id"])
+    assert original == (SOURCE/"manifest.json").read_bytes()
+    synthesize(client, folder)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--app",type=Path,default=APP)
+    parser.add_argument("--images",type=Path)
+    parser.add_argument("--animate",action="store_true")
+    args = parser.parse_args()
+    if args.images:
+        args.images.mkdir(parents=True,exist_ok=True)
+    with TemporaryDirectory() as folder, Client(str(args.app),sys.stderr,timeout=180) as client:
+        verify(client,Path(folder),args.images,args.animate)
