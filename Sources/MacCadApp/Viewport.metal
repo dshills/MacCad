@@ -601,6 +601,33 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
         surface.y += 0.09 * forging;
         normal = relief(v.color.rgb, normal, 0.016 * forging);
     }
+    if (style.response.w == 31.0 || style.response.w == 32.0) {
+        // Growth rings cut through a gently wandering log. Filter the two
+        // frequencies independently so the grain settles on a wide view.
+        const float3 p = grainPoint;
+        const float wander = volumeGrain(p * float3(0.007, 0.023, 0.021));
+        const float r = length(p.yz + float2(12.0, 39.0)) + 4.2 * wander;
+        const float t = r * (style.response.w == 31.0 ? 1.65 : 2.5);
+        const float ring = sin(t) * (1 - smoothstep(0.8, 3.0, fwidth(t)));
+        const float pore = volumeGrain(p * float3(0.08, 1.2, 1.2));
+        color *= 1 + 0.15 * ring + 0.19 * pore + 0.24 * wander;
+        surface.y += 0.04 * pore;
+    } else if (style.response.w == 33.0) {
+        const float oxide = smoothstep(0.06, 0.47, volumeGrain(grainPoint * 0.080)
+                                     + 0.37 * volumeGrain(grainPoint * 1.1));
+        color = mix(color, float3(0.18, 0.33, 0.26), oxide * 0.72);
+        surface = mix(surface, float2(0.26, 0.75), oxide);
+    } else if (style.response.w == 34.0) {
+        const float pores = volumeGrain(grainPoint * 1.3);
+        color *= 1 + 0.22 * pores + 0.16 * volumeGrain(grainPoint * 0.09);
+        normal = relief(v.color.rgb, normal, 0.085 * pores);
+    } else if (style.response.w == 35.0) {
+        const float3 t = grainPoint * 8.5;
+        const float3 weave = sin(t) * (1 - smoothstep(0.7, 3.0, fwidth(t)));
+        const float weaveHeight = dot(weave, weave.yzx);
+        normal = relief(v.color.rgb, normal, 0.014 * weaveHeight);
+        color *= 1 + 0.078 * weaveHeight + 0.07 * volumeGrain(grainPoint * 0.61);
+    }
     if (style.response.w == 14.0) {
         // A weathered oxide layer interrupts the conductive substrate.
         const float fine = volumeGrain(grainPoint * 3.7);

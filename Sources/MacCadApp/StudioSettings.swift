@@ -594,6 +594,8 @@ extension BodyAppearancePreset {
         case .forgedMagnesium: "Forged Magnesium"
         case .auroraPearl: "Aurora Pearl"
         case .milledAluminum: "Milled Aluminum"
+        case .agedBrass: "Aged Brass"
+        case .wovenLinen: "Woven Linen"
         case .rossoMetallic: "Rosso Metallic"
         case .knurledSteel: "Knurled Steel"
         case .knurledBrass: "Knurled Brass"
@@ -654,6 +656,11 @@ extension BodyAppearancePreset {
         case .forgedMagnesium: (OpaqueSRGB(171, 142, 86).rgb, 0.83, 0.44)
         case .auroraPearl: (OpaqueSRGB(15, 128, 138).rgb, 0.49, 0.3)
         case .milledAluminum: (OpaqueSRGB(190, 202, 214).rgb, 0.95, 0.34)
+        case .walnut: (OpaqueSRGB(134, 70, 36).rgb, 0.03, 0.44)
+        case .oak: (OpaqueSRGB(205, 148, 79).rgb, 0.01, 0.57)
+        case .agedBrass: (OpaqueSRGB(198, 142, 59).rgb, 0.83, 0.41)
+        case .leather: (OpaqueSRGB(104, 42, 24).rgb, 0.02, 0.64)
+        case .wovenLinen: (OpaqueSRGB(240, 214, 160).rgb, 0, 0.88)
         case .rossoMetallic: (OpaqueSRGB(209, 17, 27).rgb, 0.57, 0.31)
         case .custom(let finish): (finish.rgb, Float(finish.metallic), Float(finish.roughness))
         }

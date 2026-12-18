@@ -433,6 +433,11 @@ final class ViewportRenderer {
             case .forgedMagnesium: 28
             case .auroraPearl: 29
             case .milledAluminum: 30
+            case .walnut: 31
+            case .oak: 32
+            case .agedBrass: 33
+            case .leather: 34
+            case .wovenLinen: 35
             case .rossoMetallic: 5
             case .custom(let finish):
                 switch finish.texture {
