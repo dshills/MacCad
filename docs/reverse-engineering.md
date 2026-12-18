@@ -23,7 +23,11 @@ Sections use planes normal to X, Y or Z. The longest contour is number 1. Move t
 
 ## Measure a simple shape
 
-Choose **Recognize → Analyze** for a ranked list of plane, sphere, cylinder and cone candidates on the complete reference. Use a mesh of a single feature for this operation. Curved fits require at least eight vertices. For a cylinder or cone the origin lies on the estimated axis, and the radius applies at that point. The cone axis points toward the wider end. Measurements from the plane use its normal. The routine tries the coordinate axes and directions inferred from triangle normals. It omits cap-only points from axial fits and uses up to 8,192 vertices per candidate. A low RMS can describe several surfaces on a sparse mesh. Check the peak error and dimensions before using a candidate. Recognition reports measurements only.
+Choose **Recognize → Analyze** for a ranked list of plane, sphere, cylinder and cone candidates on the complete reference. For a shaft with two diameters, turn on **Isolate a region** and set the XYZ minimum and maximum around one cylindrical section. Watch the gold box and leave the shoulders outside it. Choose **Analyze** and check the number of included facets. A triangle contributes only when all three vertices lie inside or on the box. Enlarge it if no complete triangle fits. **Full bounds** restores the original box.
+
+For practice, use Brezza at its original scale and position. Set X to **−60 … 60**, Y to **−30 … 30** and Z to **−100 … 100 mm**. The box should include **288 facets** and **169 vertices**. The curved fairing is a poor match for a simple primitive. Compare the top fit’s RMS error to the reconstructed patch.
+
+Curved fits require at least eight vertices. For a cylinder or cone the origin lies on the estimated axis, and the radius applies at that point. The cone axis points toward the wider end. Measurements from the plane use its normal. The routine tries the coordinate axes and directions inferred from triangle normals. It omits cap-only points from axial fits and uses up to 8,192 vertices per candidate. A low RMS can describe several surfaces on a sparse mesh. Check the peak error and dimensions before using a candidate. Recognition reports measurements only.
 
 ## Repeat through MCP
 
@@ -39,8 +43,8 @@ Inspect `design`, `deviation` and `gridMM`. Grid values run across U first. Null
 | --- | --- | --- |
 | `compare` | `axis:"z"`, `featureID` from the patch | Deviation from the current surface |
 | `section` | `axis:"y"`, `offsetMM:-54`, `contour:1`, `stations:10`, `smooth:true` | Contour count, length, sketch and sampled points |
-| `recognize` | None | Ranked `fits` and residuals |
+| `recognize` | Optionally supply both `regionMinMM:[-60,-30,-100]` and `regionMaxMM:[60,30,100]` | Ranked `fits`, residuals, `fittedFacets` and `fittedVertices` |
 
-Patch and section preview by default. Compare and recognize leave the document unchanged. Supply `translationMM` as three values if needed. The existing STL limits of 100,000 facets and 32 MB apply.
+Patch and section preview by default. Compare and recognize leave the document unchanged. Supply `translationMM` as three values if needed. Region coordinates refer to the translated, scaled mesh. The existing STL limits of 100,000 facets and 32 MB apply.
 
 From a checkout run [verify-scan.py](../Scripts/verify-scan.py) with the path to the MacCad executable. It rebuilds the shell and rail sweeps in a temporary document, reopens a copy of the example and checks both the wall edit and the change in deviation after moving one control.

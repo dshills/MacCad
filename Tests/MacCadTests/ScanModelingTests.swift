@@ -38,7 +38,7 @@ final class ScanModelingTests: XCTestCase {
         shifted.origin.x += 0.1
         XCTAssertThrowsError(try ScanModeling.patch(skin,axis:.z,depth:3,compare:shifted))
         XCTAssertThrowsError(try ScanModeling.patch(skin,axis:.z,depth:0))
-        let plane = try XCTUnwrap(ScanModeling.primitives(skin).first { $0.kind == "plane" })
+        let plane = try XCTUnwrap(ScanModeling.recognize(skin).fits.first { $0.kind == "plane" })
         XCTAssertLessThan(plane.deviation.rmsMM,1e-7)
     }
 
@@ -71,7 +71,7 @@ final class ScanModelingTests: XCTestCase {
                 let t = Double(i)*Double.pi/16, z = Double(j)*8-20, r = 10+slope*z
                 return rot.act(Point(r*cos(t),r*sin(t),z)) + Point(301,210,-170)
             }
-            let fit = try XCTUnwrap(ScanModeling.primitives(tube).first)
+            let fit = try XCTUnwrap(ScanModeling.recognize(tube).fits.first)
             XCTAssertEqual(fit.kind,slope == 0 ? "cylinder" : "cone")
             XCTAssertEqual(try XCTUnwrap(fit.radiusMM),10,accuracy:1e-5)
             XCTAssertLessThan(fit.deviation.maxAbsMM,1e-5)
@@ -81,8 +81,28 @@ final class ScanModelingTests: XCTestCase {
             let t = Double(i)*Double.pi/12, z = Double(j)-4, r = sqrt(25-z*z)
             return Point(r*cos(t),r*sin(t),z)
         }
-        let fit = try XCTUnwrap(ScanModeling.primitives(sphere).first)
+        let fit = try XCTUnwrap(ScanModeling.recognize(sphere).fits.first)
         XCTAssertEqual(fit.kind,"sphere")
         XCTAssertEqual(try XCTUnwrap(fit.radiusMM),5,accuracy:1e-5)
+    }
+
+    func testLocalFitSeparatesTwoCoaxialRadiiAndRejectsEmptyOrInvertedBox() throws {
+        let stepped = try skin(24,5,closed:true) { i,j in
+            let t = Double(i)*Double.pi/12
+            let radius = j < 3 ? 5.0 : 10.0
+            return Point(100+radius*cos(t),-20+radius*sin(t),Double(j)*7)
+        }
+        let full = try ScanModeling.recognize(stepped)
+        XCTAssertGreaterThan(try XCTUnwrap(full.fits.first).deviation.rmsMM, 0.1)
+        var box = ScanModeling.Region(minimum:[95,-25,0], maximum:[105,-15,14])
+        let fit = try ScanModeling.recognize(stepped,region:box)
+        XCTAssertEqual(fit.facets,96)
+        XCTAssertEqual(fit.vertices,72)
+        XCTAssertEqual(fit.fits.first?.kind,"cylinder")
+        XCTAssertEqual(try XCTUnwrap(fit.fits.first?.radiusMM),5,accuracy:1e-6)
+        box.maximum.z = 6.9
+        XCTAssertThrowsError(try ScanModeling.recognize(stepped,region:box))
+        box.maximum = [94,-10,35]
+        XCTAssertThrowsError(try ScanModeling.recognize(stepped,region:box))
     }
 }

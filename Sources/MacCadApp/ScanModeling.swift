@@ -145,10 +145,72 @@ enum ScanModeling {
         return basis[(0..<3).min { a[$0][$0] < a[$1][$1] }!]
     }
 
-    static func primitives(_ mesh: MeshReference) throws -> [Primitive] {
-        let span = simd_length(mesh.maximum - mesh.minimum)
+    struct Region: Sendable, Equatable {
+        var minimum, maximum: Point
+
+        func contains(_ p: Point) -> Bool {
+            (p-minimum).min() >= 0 && (maximum-p).min() >= 0
+        }
+
+        var outline: [InspectionLine] {
+            var edges: [InspectionLine] = []
+            for axis in Axis.allCases {
+                for u in [minimum[axis.u], maximum[axis.u]] {
+                    for v in [minimum[axis.v], maximum[axis.v]] {
+                        var p = minimum
+                        p[axis.u] = u
+                        p[axis.v] = v
+                        var q = p
+                        q[axis.index] = maximum[axis.index]
+                        edges.append(InspectionLine(p,q))
+                    }
+                }
+            }
+            return edges
+        }
+    }
+
+    struct Recognition: Sendable {
+        let fits: [Primitive]
+        let facets, vertices: Int
+    }
+
+    /// Keep only complete triangles. A cut across a cap or fillet must not add
+    /// synthetic boundary vertices that bias the primitive fit.
+    static func recognize(_ mesh: MeshReference, region: Region? = nil) throws -> Recognition {
+        let triangles: [SIMD3<Int>]
+        let vertices: [Point]
+        if let region {
+            guard (0..<3).allSatisfy({ region.minimum[$0].isFinite && region.maximum[$0].isFinite &&
+                                        region.minimum[$0] <= region.maximum[$0] }) else {
+                throw MCPFailure("Choose finite region bounds with each minimum at or below its maximum.")
+            }
+            var selected = Set<Int>()
+            triangles = try mesh.triangles.filter { t in
+                try Task.checkCancellation()
+                guard region.contains(mesh.points[t.x]), region.contains(mesh.points[t.y]),
+                      region.contains(mesh.points[t.z]) else { return false }
+                selected.insert(t.x); selected.insert(t.y); selected.insert(t.z)
+                return true
+            }
+            guard !triangles.isEmpty else {
+                throw MCPFailure("No complete triangles inside the selected box. Expand the region.")
+            }
+            vertices = selected.sorted().map { mesh.points[$0] }
+        } else {
+            triangles = mesh.triangles
+            vertices = mesh.points
+        }
+        let fits = try primitives(mesh, triangles:triangles, vertices:vertices)
+        return Recognition(fits:fits, facets:triangles.count, vertices:vertices.count)
+    }
+
+    private static func primitives(_ mesh: MeshReference, triangles: [SIMD3<Int>], vertices: [Point]) throws -> [Primitive] {
+        let low = vertices.reduce(vertices[0],simd_min)
+        let high = vertices.reduce(vertices[0],simd_max)
+        let span = simd_length(high-low)
         guard span > 1e-6 else { throw MCPFailure("Check the mesh scale.") }
-        let sample = stride(from:0,to:mesh.points.count,by:max(1,(mesh.points.count+8191)/8192)).map { mesh.points[$0] }
+        let sample = stride(from:0,to:vertices.count,by:max(1,(vertices.count+8191)/8192)).map { vertices[$0] }
         let mean = sample.reduce(.zero,+) / Double(sample.count)
         let pts = sample.map { ($0-mean)/span }
         let n = leastAxis(pts)
@@ -166,8 +228,8 @@ enum ScanModeling {
             }
         }
         var normals: [Point] = []
-        for i in stride(from:0,to:mesh.triangles.count,by:max(1,(mesh.triangles.count+4095)/4096)) {
-            let t = mesh.triangles[i], a = mesh.points[t.x]
+        for i in stride(from:0,to:triangles.count,by:max(1,(triangles.count+4095)/4096)) {
+            let t = triangles[i], a = mesh.points[t.x]
             normals.append(simd_normalize(simd_cross(mesh.points[t.y]-a,mesh.points[t.z]-a)))
         }
         var axes = Axis.allCases.map(\.normal)
@@ -189,7 +251,7 @@ enum ScanModeling {
             let u = simd_normalize(simd_cross(axis,abs(axis.x)<0.8 ? Point(1,0,0) : Point(0,1,0)))
             let v = simd_cross(axis,u)
             var sides = Set<Int>()
-            for t in mesh.triangles {
+            for t in triangles {
                 let a = mesh.points[t.x]
                 let normal = simd_normalize(simd_cross(mesh.points[t.y]-a,mesh.points[t.z]-a))
                 if abs(simd_dot(normal,axis)) < 0.99999 {
@@ -234,7 +296,7 @@ enum ScanModeling {
         }
         results += best.values
         return results.sorted { a,b in
-            if abs(a.deviation.rmsMM-b.deviation.rmsMM) < 1e-8 { return a.kind < b.kind }
+            if a.deviation.rmsMM == b.deviation.rmsMM { return a.kind < b.kind }
             return a.deviation.rmsMM < b.deviation.rmsMM
         }
     }
@@ -331,12 +393,13 @@ enum ScanModeling {
         var smooth = true
         var depth: Double = 3
         var comparison: SurfaceDesign?
+        var region: Region?
 
         func analyze(_ mesh: MeshReference) async throws -> Output {
             let job = Task.detached(priority:.userInitiated) { () throws -> Output in
                 try Task.checkCancellation()
                 switch action {
-                case .recognize: return .primitives(try primitives(mesh))
+                case .recognize: return .primitives(try recognize(mesh,region:region))
                 case .section:
                     let paths = try contours(mesh,axis:axis,offset:offset)
                     guard (1...paths.count).contains(contour) else {
@@ -358,7 +421,7 @@ enum ScanModeling {
 
     enum Output: Sendable {
         case section(Contour, Int, SpatialSketch, [Point])
-        case primitives([Primitive])
+        case primitives(Recognition)
         case patch(Patch, comparing: Bool)
 
         @MainActor func create(in doc: SceneDocument, revision: UInt64, preview: Bool) async throws -> (String,Double?) {

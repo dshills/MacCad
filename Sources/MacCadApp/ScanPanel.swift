@@ -9,6 +9,8 @@ struct ScanPanel: View {
     let close: () -> Void
     @State private var request = ScanModeling.Request()
     @State private var compare: CADID?
+    @State private var isolate = false
+    @State private var region = ScanModeling.Region(minimum:.zero,maximum:.zero)
     @State private var report: ScanModeling.Output?
     @State private var revision: UInt64?
     @State private var error = ""
@@ -65,12 +67,32 @@ struct ScanPanel: View {
                     ForEach(candidates) { f in Text(f.name).tag(Optional(f.id)) }
                 }.onChange(of:compare) { reset() }
             case .recognize:
-                Text("Best fits to the whole scan. Check the errors before using a dimension.")
-                    .font(.callout).foregroundStyle(.secondary)
+                Toggle("Isolate a region",isOn:$isolate)
+                if isolate {
+                    Button("Full bounds") { fullBounds() }
+                } else {
+                    Text("Whole scan · check errors before using a dimension.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             }
             Spacer()
             Button("Analyze") { analyze() }.buttonStyle(.borderedProminent)
                 .disabled(request.action == .compare && compare == nil)
+        }
+        if request.action == .recognize && isolate {
+            HStack {
+                ForEach(ScanModeling.Axis.allCases,id:\.self) { axis in
+                    let key = axis.rawValue.uppercased()
+                    let i = axis.index
+                    Text(key).bold()
+                    TextField("Min",value:$region.minimum[i],format:.number)
+                        .accessibilityLabel("Minimum \(key)")
+                    Text("to").foregroundStyle(.secondary)
+                    TextField("Max",value:$region.maximum[i],format:.number)
+                        .accessibilityLabel("Maximum \(key)")
+                }
+                Text("mm")
+            }.monospacedDigit()
         }
         if request.action == .section {
             HStack {
@@ -90,9 +112,14 @@ struct ScanPanel: View {
                 if let report, revision == document.part.package.manifest.revision {
                     result(report)
                 } else {
-                    ReferencePlot(lines:mesh.outlines)
-                    Text("Analyze the scaled STL first. Create adds an editable copy to the active component.")
-                        .foregroundStyle(.secondary)
+                    if request.action == .recognize && isolate {
+                        ReferencePlot(lines:mesh.outlines, overlay:region.outline)
+                        Text("Only complete facets inside the gold box contribute to the fit.").foregroundStyle(.secondary)
+                    } else {
+                        ReferencePlot(lines:mesh.outlines)
+                        Text("Analyze the scaled STL first. Create adds an editable copy to the active component.")
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             if !error.isEmpty { Text(error).foregroundStyle(.red).lineLimit(3) }
@@ -111,7 +138,9 @@ struct ScanPanel: View {
             }
         }
         .frame(height:422)
-        .onAppear { center() }
+        .onAppear { center(); fullBounds() }
+        .onChange(of:region) { reset() }
+        .onChange(of:isolate) { reset() }
         .onDisappear { job?.cancel() }
         .onChange(of:request.offset) { reset() }
         .onChange(of:request.depth) { reset() }
@@ -127,7 +156,10 @@ struct ScanPanel: View {
             ReferencePlot(lines:edges(path.points), overlay:edges(samples),top:true)
             Text("Gold is the fitted path. Cyan is the mesh cut. \(count) contours · selected length \(mm(path.length)) mm · \(path.closed ? "closed" : "open")")
                 .font(.callout)
-        case .primitives(let fits):
+        case .primitives(let scan):
+            let fits = scan.fits
+            Text("Fitting \(scan.facets) of \(mesh.triangles.count) facets · \(scan.vertices) vertices")
+                .font(.callout).foregroundStyle(.secondary)
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
                     ForEach(fits.indices,id:\.self) { i in
@@ -168,9 +200,14 @@ struct ScanPanel: View {
         let flat = points.map { SIMD3($0[axis.u],$0[axis.v],0) }
         return zip(flat,flat.dropFirst()).map { InspectionLine($0,$1) }
     }
+    private func fullBounds() {
+        region = ScanModeling.Region(minimum:mesh.minimum, maximum:mesh.maximum)
+    }
+
     private func analyze() {
         reset()
         var input = request
+        if input.action == .recognize && isolate { input.region = region }
         if input.action == .compare, let compare { input.comparison = SurfaceEdit.existing(compare,in:document.part)?.design }
         revision = document.part.package.manifest.revision
         job = Task {

@@ -34,6 +34,10 @@ def verify(client, directory, model, image):
 
     fits = recover("recognize")["fits"]
     assert any(f["kind"] == "plane" for f in fits)
+    local = recover("recognize", translationMM=[100,0,0], regionMinMM=[40,-30,-100], regionMaxMM=[160,30,100])
+    assert local["fittedFacets"] == 288 and local["fittedVertices"] == 169
+    assert local["revision"] == doc["revision"]
+    print("Selected region", local["fittedFacets"], "facets,", local["fittedVertices"], "vertices")
     preview = recover("patch", axis="z", depthMM=3)
     assert preview["preview"] and revision == doc["revision"]
     assert len(preview["gridMM"]) == 625 and preview["deviation"]["maxAbsMM"] < 0.25
