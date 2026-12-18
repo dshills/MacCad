@@ -247,13 +247,23 @@ extension InteractiveMotion {
         let points = multipleTurns ? window(start, start + stride) + window(end - stride, end) : window(start, end)
         let angles = points.map { ($0 - saved).remainder(dividingBy: 2 * .pi) }
         let offset = axialPosition(saved)
+        var rotatingIndices = [Int]()
+        var rotatingQueries = [(solid: Solid, axis: AssemblyAxis, angles: [Double])]()
+        var rotatingSlot = Array<Int?>(repeating: nil, count: bodies.count)
+        for (index, body) in bodies.enumerated() where rotating.contains(body.id) {
+            rotatingSlot[index] = rotatingQueries.count
+            rotatingIndices.append(index)
+            rotatingQueries.append((body.scene.solid, axis, angles))
+        }
+        let allRotated = rotatingQueries.isEmpty ? [] : try await geometry.rotatedBoundsBatch(rotatingQueries)
         var result = [Occupancy]()
-        for body in bodies {
+        result.reserveCapacity(bodies.count)
+        for (index, body) in bodies.enumerated() {
             try Task.checkCancellation()
-            let turns = rotating.contains(body.id)
+            let turns = rotatingSlot[index] != nil
             let props = body.scene.properties
             let initial = Box(minimum: props.minimum, maximum: props.maximum)
-            let bounds = turns ? try await geometry.rotatedBounds(of: body.scene.solid, around: axis, angles: angles) : [initial, initial]
+            let bounds = rotatingSlot[index].map { allRotated[$0] } ?? [initial, initial]
             let positions = turns ? points : [start, end]
             let samples = zip(bounds, positions).map { box, position in
                 let advance = kind == .screw && turns ? 0 : axialPosition(position) - offset

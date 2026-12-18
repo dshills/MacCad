@@ -430,8 +430,12 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
     /// Points are the theoretical sharp intersections. Trim both neighboring
     /// legs back to the tangent points of a true circular centerline arc.
     public func schedule() throws -> BendSchedule {
+        try schedule(points: try solved())
+    }
+
+    func schedule(points p: [Point]) throws -> BendSchedule {
         guard !smooth else { throw SketchError.invalid("Use straight legs for a bend schedule.") }
-        let p = try solved(), n = p.count
+        let n = p.count
         var bends = [Bend?](repeating: nil, count: n)
         for i in p.indices {
             guard let radius = stations[i].bendRadius else { continue }
@@ -518,7 +522,7 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
         return try tangents(pts)
     }
 
-    private func tangents(_ pts:[Point]) throws -> [Point] {
+    func tangents(_ pts:[Point]) throws -> [Point] {
         let n = pts.count
         func tangent(_ i: Int) -> Point {
             if let t = stations[i].tangent { return t }
@@ -534,12 +538,31 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
         return values
     }
 
+    /// Validate solvability and tangents/bends without allocating a sampled polyline.
+    func validatePath() throws {
+        _ = try validatePathPoints()
+    }
+
+    func validatePathPoints() throws -> [Point] {
+        let pts = try solved()
+        if !smooth {
+            if hasBends { _ = try schedule(points: pts) }
+        } else {
+            _ = try tangents(pts)
+        }
+        return pts
+    }
+
     /// Cubic Hermite interpolation with chord-length weighted tangent handles.
     public func samples(subdivisions: Int = 12) throws -> [Point] {
-        let pts = try solved(), n = pts.count
+        try samples(subdivisions: subdivisions, solvedPoints: nil)
+    }
+
+    func samples(subdivisions: Int = 12, solvedPoints: [Point]?) throws -> [Point] {
+        let pts = try solvedPoints ?? solved(), n = pts.count
         if !smooth {
             guard hasBends else { return closed ? pts + [pts[0]] : pts }
-            let route = try schedule()
+            let route = try schedule(points: pts)
             var path = [route.legs[0].start]
             for leg in route.legs {
                 path.append(leg.end)
@@ -554,6 +577,7 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
         let handles = try tangents(pts)
         let steps = max(1,min(64,subdivisions))
         var path = [pts[0]]
+        path.reserveCapacity(1 + (closed ? n : n - 1) * steps)
         for i in 0..<(closed ? n : n-1) {
             let j = (i+1)%n, a = handles[i], b = handles[j]
             for k in 1...steps {
@@ -596,7 +620,7 @@ public enum SpatialFeature: Codable, Equatable, Sendable {
             guard inputs == sketch.pinSources.map(FeatureInput.featureSource) else {
                 throw SketchError.invalid("3D sketch inputs must match the pinned sketches or surfaces in first-use order.")
             }
-            _ = try sketch.samples()
+            try sketch.validatePath()
         case .sculpt(let design):
             try design.validate(inputs: inputs)
         case .surface(let design):

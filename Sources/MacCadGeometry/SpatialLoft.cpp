@@ -53,12 +53,10 @@ static TopoDS_Shape cubicSkin(const MCGPoint *points, size_t count, size_t strid
         if (!cap.IsDone()) throw std::invalid_argument("The loft needs planar end caps.");
         sewing.Add(cap.Face());
     }
-    sewing.Perform();
-    const auto &shell = sewing.SewedShape();
-    if (shell.IsNull() || shell.ShapeType() != TopAbs_SHELL || sewing.NbFreeEdges() ||
-        sewing.NbMultipleEdges() || sewing.NbDeletedFaces())
+    TopoDS_Solid solid;
+    if (!sewClosedSolid(sewing, solid, false))
         throw std::invalid_argument("Cubic loft did not close. Check the sections and rails.");
-    return BRepBuilderAPI_MakeSolid(TopoDS::Shell(shell)).Solid();
+    return solid;
 }
 
 // Sections use the authored vertex order as correspondence. Never auto-rotate
@@ -132,14 +130,9 @@ MCGStatus mcg_spatial_loft(const MCGPoint *points, size_t count, size_t stride, 
         if (check.code != MCG_OK) return check;
         if (profile == 4 && !BRepAlgoAPI_Check(solid,false,true).IsValid())
             return status(MCG_INVALID_SHAPE,"The cubic skin intersects itself. Reduce the handles or align the sections.");
-        auto body=std::make_unique<MCGShape>();
-        body->solid=solid;
-        body->remember(props);
         const std::string key=std::string("spatial/")+seed+"/"+std::to_string(stride)+"/"+
             std::to_string(profile)+"/"+std::to_string(boreWall>0)+"/"+std::to_string(ruled || profile == 4 ? count:0);
-        tagImportedShape(*body,reinterpret_cast<const uint8_t *>(key.data()),key.size());
-        *out=body.release();
-        return status();
+        return publishTaggedSolid(solid, key, out, &props);
     });
 }
 
@@ -202,13 +195,8 @@ MCGStatus mcg_routed_pipe(const MCGRouteEdge *legs, size_t count, double radius,
         if (std::abs(props.volume-area*length) > 1.e-5*area*length ||
             !BRepAlgoAPI_Check(solid,false,true).IsValid())
             return status(MCG_INVALID_SHAPE,"The pipe overlaps itself or loses material. Widen the bends or separate the runs.");
-        auto body=std::make_unique<MCGShape>();
-        body->solid=solid;
-        body->remember(props);
         const std::string key=std::string("tube/")+seed+"/"+std::to_string(count)+"/"+
             std::to_string(wall>0)+"/"+std::to_string(wire.Wire().Closed());
-        tagImportedShape(*body,reinterpret_cast<const uint8_t *>(key.data()),key.size());
-        *out=body.release();
-        return status();
+        return publishTaggedSolid(solid, key, out, &props);
     });
 }

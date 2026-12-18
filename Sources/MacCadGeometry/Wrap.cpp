@@ -125,13 +125,8 @@ TopoDS_Shape island(gp_Ax3 frame, double r, double taper, double radial, double 
         if (layer) { sewing.Add(cap.Face()); }
         else { sewing.Add(cap.Face().Reversed()); }
     }
-    sewing.Perform();
-    if (sewing.SewedShape().IsNull() || sewing.NbFreeEdges() || sewing.NbMultipleEdges() || sewing.NbDeletedFaces()) { return {}; }
-    const auto shells = mapShapes(sewing.SewedShape(), TopAbs_SHELL);
-    if (shells.Extent() != 1) { return {}; }
-    auto solid = BRepBuilderAPI_MakeSolid(TopoDS::Shell(shells(1))).Solid();
-    if (!BRepLib::OrientClosedSolid(solid)) { return {}; }
-    return solid;
+    TopoDS_Solid solid;
+    return sewClosedSolid(sewing, solid, true, 0, false) ? TopoDS_Shape(solid) : TopoDS_Shape{};
 }
 }
 

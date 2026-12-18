@@ -39,8 +39,10 @@ public struct SketchFrame: Codable, Equatable, Sendable {
                   yDirection: plane == .xy ? SIMD3(0, 1, 0) : SIMD3(0, 0, 1))
     }
 
+    private static let allowedKeys: Set<String> = ["origin", "xDirection", "yDirection"]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["origin", "xDirection", "yDirection"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         self.init(origin: try object.get("origin"), xDirection: try object.get("xDirection"), yDirection: try object.get("yDirection"))
         guard isValid else { throw SketchError.invalid("Invalid sketch frame.") }
     }
@@ -569,31 +571,35 @@ public enum FeatureInput: Equatable, Codable, Sendable {
         return false
     }
 
+    private static let datumKeys: Set<String> = ["role", "kind", "plane"]
+    private static let pathNormalKeys: Set<String> = ["role", "kind", "featureId", "entityId", "endpoint"]
+    private static let featureKeys: Set<String> = ["role", "kind", "featureId"]
+    private static let bodyKeys: Set<String> = ["role", "kind", "featureId", "bodyId"]
+    private static let subshapeKeys: Set<String> = ["role", "kind", "featureId", "bodyId", "subshapeType", "provenanceKey"]
+    private static let projectionKeys: Set<String> = ["role", "kind", "featureId", "bodyId", "subshapeType", "provenanceKey", "entityId"]
+
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
         let role: String = try object.get("role"), kind: String = try object.get("kind")
-        let base: Set<String> = ["role", "kind"]
         switch (role, kind) {
         case ("support", "datum"):
-            try object.requireKeys(base.union(["plane"]))
+            try object.requireKeys(Self.datumKeys)
             self = .datum(try object.get("plane"))
         case ("support", "pathNormal"):
-            try object.requireKeys(base.union(["featureId", "entityId", "endpoint"]))
+            try object.requireKeys(Self.pathNormalKeys)
             self = .pathNormal(try object.get("featureId"), try object.get("entityId"), try object.get("endpoint"))
         case ("profile", "feature"):
-            try object.requireKeys(base.union(["featureId"]))
+            try object.requireKeys(Self.featureKeys)
             self = .profile(try object.get("featureId"))
         case ("source", "feature"):
-            try object.requireKeys(base.union(["featureId"]))
+            try object.requireKeys(Self.featureKeys)
             self = .featureSource(try object.get("featureId"))
         case ("target", "body"), ("tool", "body"):
-            try object.requireKeys(base.union(["featureId", "bodyId"]))
+            try object.requireKeys(Self.bodyKeys)
             let body = BodyVersion(try object.get("bodyId"), try object.get("featureId"))
             self = role == "target" ? .target(body) : .tool(body)
         case ("support", "subshape"), ("edge", "subshape"), ("vertex", "subshape"), ("projection", "subshape"):
-            var keys = base.union(["featureId", "bodyId", "subshapeType", "provenanceKey"])
-            if role == "projection" { keys.insert("entityId") }
-            try object.requireKeys(keys)
+            try object.requireKeys(role == "projection" ? Self.projectionKeys : Self.subshapeKeys)
             let type: String = try object.get("subshapeType"), key: String = try object.get("provenanceKey")
             let expectedType = switch role { case "support": "face"; case "vertex": "vertex"; default: "edge" }
             guard type == expectedType, key.isProvenanceKey else { throw SketchError.invalid("Invalid subshape reference.") }
@@ -703,10 +709,14 @@ public struct SketchParameters: Codable, Equatable, Sendable {
         self.usesPlacedFaceSupport = usesPlacedFaceSupport
     }
 
+    private static let allowedKeys: Set<String> = [
+        "frame", "entities", "constraints", "outlineOffsets", "rectangularPatterns",
+        "circularPatterns", "mirrorLinks", "planeOffset", "planeAngle", "pathAngle", "pathDistance",
+        "worldProjectedEdgeIDs", "usesPlacedFaceSupport", "engraving"
+    ]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["frame", "entities", "constraints", "outlineOffsets", "rectangularPatterns",
-                                                           "circularPatterns", "mirrorLinks", "planeOffset", "planeAngle", "pathAngle", "pathDistance",
-                                                           "worldProjectedEdgeIDs", "usesPlacedFaceSupport", "engraving"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         let entities: [SketchEntity] = try object.get("entities")
         let rectangular: [SketchRectangularPattern] = try object.getIfPresent("rectangularPatterns") ?? []
         let circular: [SketchCircularPattern] = try object.getIfPresent("circularPatterns") ?? []
@@ -811,8 +821,10 @@ public struct RectangularCutPattern: Codable, Equatable, Sendable {
         return step.x * frame.xDirection + step.y * frame.yDirection
     }
 
+    private static let allowedKeys: Set<String> = ["columns", "rows", "columnSpacing", "rowSpacing", "angle"]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["columns", "rows", "columnSpacing", "rowSpacing", "angle"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         try self.init(columns: object.get("columns"), rows: object.get("rows"),
                       columnSpacing: object.get("columnSpacing"), rowSpacing: object.get("rowSpacing"),
                       angle: object.getPresent("angle") ?? 0)
@@ -880,13 +892,16 @@ public enum HolePatternPosition: Codable, Hashable, Sendable {
         }
     }
 
+    private static let circularKeys: Set<String> = ["instance"]
+    private static let rectangularKeys: Set<String> = ["row", "column"]
+
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
         if object.contains("instance") {
-            try object.requireKeys(["instance"])
+            try object.requireKeys(Self.circularKeys)
             self = .circular(instance: try object.get("instance"))
         } else {
-            try object.requireKeys(["row", "column"])
+            try object.requireKeys(Self.rectangularKeys)
             self = .rectangular(row: try object.get("row"), column: try object.get("column"))
         }
     }
@@ -914,11 +929,13 @@ public enum CutPattern: Codable, Equatable, Sendable {
         }
     }
 
+    private static let circularKeys: Set<String> = ["kind", "count", "center", "sweep"]
+
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
         if !object.contains("kind") { self = .rectangular(try RectangularCutPattern(from: decoder)); return }
         guard try object.get("kind") as String == "circular" else { throw SketchError.invalid("Unsupported pattern type.") }
-        try object.requireKeys(["kind", "count", "center", "sweep"])
+        try object.requireKeys(Self.circularKeys)
         self = .circular(try CircularCutPattern(count: object.get("count"), center: object.get("center"), sweep: object.get("sweep")))
     }
 
@@ -1023,11 +1040,13 @@ public struct FeatureRepeatParameters: Codable, Equatable, Sendable {
         }
     }
 
+    private static let circularKeys: Set<String> = ["mode", "arrangement", "count", "center", "sweep"]
+    private static let linearKeys: Set<String> = ["mode", "arrangement", "count", "spacing", "gridAngle"]
+
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
         let arrangement: Arrangement = try object.get("arrangement")
-        let keys: Set<String> = ["mode", "arrangement", "count"]
-        try object.requireKeys(arrangement == .circular ? keys.union(["center", "sweep"]) : keys.union(["spacing", "gridAngle"]))
+        try object.requireKeys(arrangement == .circular ? Self.circularKeys : Self.linearKeys)
         if arrangement == .circular {
             try self.init(mode: object.get("mode"), arrangement: arrangement, count: object.get("count"),
                           center: object.get("center"), sweep: object.get("sweep"))
@@ -1102,8 +1121,10 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
         self.plane = plane; self.faceFrame = faceFrame; self.pattern = pattern; self.result = result
     }
 
+    private static let allowedKeys: Set<String> = ["plane", "faceFrame", "pattern", "result", "keepOrientation", "axialStep", "omittedPositions"]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["plane", "faceFrame", "pattern", "result", "keepOrientation", "axialStep", "omittedPositions"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         let omissions: [HolePatternPosition] = try object.getPresent("omittedPositions") ?? []
         guard Set(omissions).count == omissions.count else { throw SketchError.invalid("Duplicate body pattern omission.") }
         try self.init(plane: object.getPresent("plane"), faceFrame: object.getPresent("faceFrame"), pattern: object.get("pattern"),
@@ -1215,8 +1236,10 @@ public struct BodyMirrorParameters: Codable, Equatable, Sendable {
         self.result = result
     }
 
+    private static let allowedKeys: Set<String> = ["offset", "result"]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["offset", "result"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         try self.init(offset: object.get("offset"), result: object.getPresent("result") ?? .newBody)
     }
 
@@ -1248,8 +1271,9 @@ public struct BodySplitParameters: Codable, Equatable, Sendable {
         self.offset = try requireInRange(offset, Self.offsetRange, "Enter a split plane offset from −100,000 to 100,000 mm.", fields: .amount)
         self.result = result
     }
+    private static let allowedKeys: Set<String> = ["offset", "result"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["offset", "result"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         try self.init(offset: object.get("offset"), result: object.getPresent("result") ?? .both)
     }
 
@@ -1312,8 +1336,10 @@ public struct ShellParameters: Codable, Equatable, Sendable {
         try mounts?.validate(floor: floorThickness ?? thickness)
     }
 
+    private static let allowedKeys: Set<String> = ["thickness", "floorThickness", "method", "outwardThickness", "mounts"]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["thickness", "floorThickness", "method", "outwardThickness", "mounts"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         try self.init(thickness: object.get("thickness"), floorThickness: object.getIfPresent("floorThickness"),
                       method: object.getPresent("method"), outwardThickness: object.getPresent("outwardThickness"),
                       mounts: object.getPresent("mounts"))
@@ -1340,9 +1366,12 @@ extension ShellParameters {
             self.pilotDepth = pilotDepth
         }
 
+        private static let allowedKeys: Set<String> = [
+            "columns", "rows", "pitchX", "pitchY", "diameter", "height", "ribLength", "pilotDiameter", "pilotDepth"
+        ]
+
         public init(from decoder: Decoder) throws {
-            let c = try decoder.wireContainer(requiring: ["columns", "rows", "pitchX", "pitchY", "diameter",
-                                                           "height", "ribLength", "pilotDiameter", "pilotDepth"])
+            let c = try decoder.wireContainer(requiring: Self.allowedKeys)
             try self.init(columns: c.get("columns"), rows: c.get("rows"), pitchX: c.get("pitchX"), pitchY: c.get("pitchY"),
                           diameter: c.get("diameter"), height: c.get("height"), ribLength: c.get("ribLength"),
                           pilotDiameter: c.get("pilotDiameter"), pilotDepth: c.get("pilotDepth"))
@@ -1469,8 +1498,9 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
         self.operation = operation
         self.distance = distance
     }
+    private static let allowedKeys: Set<String> = ["operation", "distance", "relief", "diameter", "tilt", "bore"]
     public init(from decoder: Decoder) throws {
-        let input = try decoder.wireContainer(requiring: ["operation", "distance", "relief", "diameter", "tilt", "bore"])
+        let input = try decoder.wireContainer(requiring: Self.allowedKeys)
         try self.init(operation: input.get("operation"), distance: input.getPresent("distance"), relief: input.getPresent("relief"),
                       diameter: input.getPresent("diameter"), tilt: input.getPresent("tilt"), bore: input.getPresent("bore"))
     }
@@ -1485,8 +1515,9 @@ public struct DraftParameters: Codable, Equatable, Sendable {
         try requireInRange(abs(angle), Self.angleMagnitude, "Enter a draft angle with a magnitude from 0.0000573° to 30°.", fields: .amount)
         self.angle = angle
     }
+    private static let allowedKeys: Set<String> = ["angle"]
     public init(from decoder: Decoder) throws {
-        try self.init(angle: decoder.wireContainer(requiring: ["angle"]).get("angle"))
+        try self.init(angle: decoder.wireContainer(requiring: Self.allowedKeys).get("angle"))
     }
 }
 
@@ -1550,8 +1581,10 @@ public struct SweepParameters: Codable, Equatable, Sendable {
         self.pathEntityIds = pathEntityIds; self.wallThickness = wallThickness; self.mode = mode; self.closesAtStation = closesAtStation
     }
 
+    private static let allowedKeys: Set<String> = ["pathEntityIds", "wallThickness", "mode", "closesAtStation", "wallPlacement"]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["pathEntityIds", "wallThickness", "mode", "closesAtStation", "wallPlacement"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         try self.init(pathEntityIds: object.get("pathEntityIds"), wallThickness: object.getIfPresent("wallThickness"),
                       mode: object.getPresent("mode") ?? .newBody,
                       closesAtStation: object.getIfPresent("closesAtStation") ?? false,
@@ -1800,8 +1833,10 @@ public struct HoleParameters: Codable, Equatable, Sendable {
             self.seedAngle = try requireInRange(seedAngle, Self.seedAngleRange, "Enter a seed angle from −360° to 360°.", fields: .seedAngle)
         }
 
+        private static let allowedKeys: Set<String> = ["diameter", "seedAngle"]
+
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["diameter", "seedAngle"])
+            let object = try decoder.wireContainer(requiring: Self.allowedKeys)
             try self.init(diameter: object.get("diameter"), seedAngle: object.get("seedAngle"))
         }
 
@@ -2154,8 +2189,10 @@ public struct ThreadParameters: Codable, Equatable, Sendable {
                       hand: hand, startOffset: startOffset)
     }
 
+    private static let allowedKeys: Set<String> = ["nominalDiameter", "pitch", "length", "size", "hand", "startOffset"]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["nominalDiameter", "pitch", "length", "size", "hand", "startOffset"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         try self.init(nominalDiameter: object.get("nominalDiameter"), pitch: object.get("pitch"), length: object.get("length"),
                       size: object.getPresent("size"), hand: object.getPresent("hand") ?? .right,
                       startOffset: object.getPresent("startOffset"))
@@ -2336,10 +2373,14 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         return frame
     }
 
+    private static let allowedKeys: Set<String> = [
+        "distance", "direction", "mode", "extent", "pattern",
+        "thinWallThickness", "startOffset", "reverseDistance", "profileCurveIDs", "draftAngle",
+        "endOffset", "multipleTargets", "profileRegion", "requiresEndFaceCoverage", "thinWallPlacement", "thinWallAnchor"
+    ]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["distance", "direction", "mode", "extent", "pattern",
-                                                           "thinWallThickness", "startOffset", "reverseDistance", "profileCurveIDs", "draftAngle",
-                                                           "endOffset", "multipleTargets", "profileRegion", "requiresEndFaceCoverage", "thinWallPlacement", "thinWallAnchor"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         self.init(distance: try object.get("distance"), direction: try object.get("direction"),
                   mode: try object.get("mode"), extent: try object.getIfPresent("extent") ?? .distance,
                   pattern: try object.getIfPresent("pattern"), thinWallThickness: try object.getPresent("thinWallThickness"),
@@ -2557,8 +2598,13 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
         }
     }
 
+    private static let allowedKeys: Set<String> = [
+        "angle", "mode", "axisEntityId", "axis", "profileCurveIDs", "pattern", "multipleTargets",
+        "profileRegion", "thinWallThickness", "thinWallPlacement", "thinWallAnchor", "symmetric", "reverseAngle"
+    ]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["angle", "mode", "axisEntityId", "axis", "profileCurveIDs", "pattern", "multipleTargets", "profileRegion", "thinWallThickness", "thinWallPlacement", "thinWallAnchor", "symmetric", "reverseAngle"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         let axis: Axis
         if object.contains("axis") {
             guard !object.contains("axisEntityId") else { throw SketchError.invalid("A Revolve must have exactly one axis source.") }
@@ -2619,9 +2665,11 @@ public struct VariableFilletParameters: Equatable, Sendable {
             self.percent = percent
         }
 
+        private static let allowedKeys: Set<String> = ["radius", "percent"]
+
         public init(from decoder: Decoder) throws {
             let row = try decoder.container(keyedBy: WireKey.self)
-            try row.requireKeys(["radius", "percent"])
+            try row.requireKeys(Self.allowedKeys)
             self.init(radius: try row.get("radius"), percent: try row.get("percent"))
         }
     }
@@ -2697,8 +2745,10 @@ public struct RigidTransform: Codable, Equatable, Sendable {
 
         private enum Kind: String, Codable { case bodyCentroid, custom }
 
+        private static let allowedKeys: Set<String> = ["kind", "point"]
+
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["kind", "point"])
+            let object = try decoder.wireContainer(requiring: Self.allowedKeys)
             let kind: Kind = try object.get("kind")
             switch kind {
             case .bodyCentroid:
@@ -2740,8 +2790,10 @@ public struct RigidTransform: Codable, Equatable, Sendable {
             self.normalRelation = normalRelation; self.referenceKind = referenceKind
         }
 
+        private static let allowedKeys: Set<String> = ["gap", "twist", "normalRelation", "referenceKind"]
+
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["gap", "twist", "normalRelation", "referenceKind"])
+            let object = try decoder.wireContainer(requiring: Self.allowedKeys)
             try self.init(gap: object.get("gap"), twist: object.get("twist"),
                           normalRelation: object.get("normalRelation"),
                           referenceKind: object.getPresent("referenceKind") ?? .planarFace)
@@ -2768,8 +2820,10 @@ public struct RigidTransform: Codable, Equatable, Sendable {
         rotation = .zero; translation = .zero; pivot = nil; self.faceAlignment = faceAlignment
     }
 
+    private static let allowedKeys: Set<String> = ["rotation", "translation", "faceAlignment", "pivot"]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["rotation", "translation", "faceAlignment", "pivot"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         rotation = try object.get("rotation"); translation = try object.get("translation")
         faceAlignment = try object.getIfPresent("faceAlignment")
         pivot = try object.getPresent("pivot")
@@ -2804,8 +2858,10 @@ public struct BodyScaleParameters: Codable, Equatable, Sendable {
         self.pivot = pivot
     }
 
+    private static let allowedKeys: Set<String> = ["factor", "pivot"]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["factor", "pivot"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         try self.init(factor: object.get("factor"), pivot: object.getPresent("pivot"))
     }
 }
@@ -2834,9 +2890,13 @@ public struct ImportedPart: Codable, Equatable, Sendable {
              bodySlot: bodySlot, sourceUnit: sourceUnit, millimetersPerSourceUnit: millimetersPerSourceUnit, rgba: rgba)
     }
 
+    private static let allowedKeys: Set<String> = [
+        "bodyId", "partKey", "instancePath", "instanceNames", "bodySlot",
+        "sourceUnit", "millimetersPerSourceUnit", "rgba", "payloadPath"
+    ]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["bodyId", "partKey", "instancePath", "instanceNames", "bodySlot",
-                                                           "sourceUnit", "millimetersPerSourceUnit", "rgba", "payloadPath"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         bodyId = try object.get("bodyId"); partKey = try object.get("partKey")
         let path: [String] = try object.get("instancePath"); instancePath = path
         let names: [String]? = try object.getIfPresent("instanceNames")
@@ -2868,8 +2928,10 @@ struct SweepCapKeys: Codable, Equatable, Sendable {
     let start: String, end: String
     init(start: String, end: String) { self.start = start; self.end = end }
 
+    private static let allowedKeys: Set<String> = ["start", "end"]
+
     init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["start", "end"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         self.init(start: try object.get("start"), end: try object.get("end"))
         guard start != end, [start, end].allSatisfy({ $0.hasPrefix("shape/") && $0.dropFirst(6).isLowercaseSHA256Hex }) else {
             throw SketchError.invalid("Invalid sweep cap provenance keys.")
@@ -2886,8 +2948,9 @@ public struct FeatureOutput: Codable, Equatable, Sendable {
         bodyId = id; self.disposition = disposition; provenanceKey = key; self.sweepCaps = sweepCaps
     }
     static func updating(_ id: CADID) -> Self { .init(id, .update, "target/\(id)") }
+    private static let allowedKeys: Set<String> = ["bodyId", "disposition", "provenanceKey", "sweepCaps"]
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["bodyId", "disposition", "provenanceKey", "sweepCaps"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         self.init(try object.get("bodyId"), try object.get("disposition"), try object.get("provenanceKey"),
                   sweepCaps: try object.getIfPresent("sweepCaps"))
         guard provenanceKey.isProvenanceKey else { throw SketchError.invalid("Invalid body provenance key.") }
@@ -2944,8 +3007,10 @@ public struct FittedPartParameters: Codable, Equatable, Sendable {
         self.fixedPlacement = fixedPlacement
     }
 
+    private static let allowedKeys: Set<String> = ["kind", "clearance", "thickness", "followsSource", "fixedPlacement"]
+
     public init(from decoder: Decoder) throws {
-        let values = try decoder.wireContainer(requiring: ["kind", "clearance", "thickness", "followsSource", "fixedPlacement"])
+        let values = try decoder.wireContainer(requiring: Self.allowedKeys)
         try self.init(kind: values.get("kind"), clearance: values.get("clearance"), thickness: values.get("thickness"),
                       followsSource: values.get("followsSource"), fixedPlacement: values.getPresent("fixedPlacement"))
     }
@@ -3525,9 +3590,23 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         return (moving, movingKey, fixed, fixedKey)
     }
 
+    private static let allowedKeys: Set<String> = [
+        "id", "type", "name", "enabled", "inputs", "parameters", "outputs", "expressions", "componentId"
+    ]
+    private static let loftKeys: Set<String> = ["mode", "wallThickness"]
+    private static let booleanKeys: Set<String> = ["operation", "keepTool"]
+    private static let chamferKeys: Set<String> = ["distance", "explicitTangentEdges", "otherDistance", "angle"]
+    private static let filletKeys: Set<String> = [
+        "radius", "explicitTangentEdges", "endRadius", "startVertexKey", "endVertexKey",
+        "middleRadius", "middlePercent", "stations"
+    ]
+    private static let variableFilletKeys: [WireKey] = [
+        "endRadius", "startVertexKey", "endVertexKey", "middleRadius", "middlePercent", "stations"
+    ]
+    private static let importSTEPKeys: Set<String> = ["sourceName", "solids", "assemblySource"]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["id", "type", "name", "enabled", "inputs", "parameters", "outputs",
-                                                           "expressions", "componentId"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         id = try object.get("id"); name = try object.get("name"); enabled = try object.get("enabled")
         inputs = try object.get("inputs"); outputs = try object.get("outputs")
         expressions = try object.getIfPresent("expressions") ?? []
@@ -3539,7 +3618,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "extrude": parameters = .extrude(try object.get("parameters"))
         case "revolve": parameters = .revolve(try object.get("parameters"))
         case "loft":
-            try body.requireKeys(["mode", "wallThickness"])
+            try body.requireKeys(Self.loftKeys)
             let thickness: Double? = try body.getPresent("wallThickness")
             if let mode: ExtrudeParameters.Mode = try body.getPresent("mode") {
                 parameters = .loftOnBody(try .init(mode: mode, wallThickness: thickness))
@@ -3572,14 +3651,11 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "bodyInstance": parameters = .bodyInstance(try object.get("parameters"))
         case "fittedPart": parameters = .fittedPart(try object.get("parameters"))
         case "boolean":
-            try body.requireKeys(["operation", "keepTool"])
+            try body.requireKeys(Self.booleanKeys)
             parameters = .boolean(try body.get("operation"), keepTool: try body.getPresent("keepTool") ?? false)
         case "chamfer", "fillet":
             let amountKey: WireKey = type == "fillet" ? "radius" : "distance"
-            let variableFilletKeys: [WireKey] = ["endRadius", "startVertexKey", "endVertexKey", "middleRadius", "middlePercent", "stations"]
-            var keys: Set<String> = [amountKey.stringValue, "explicitTangentEdges"]
-            keys.formUnion(type == "chamfer" ? ["otherDistance", "angle"] : variableFilletKeys.map(\.stringValue))
-            try body.requireKeys(keys)
+            try body.requireKeys(type == "chamfer" ? Self.chamferKeys : Self.filletKeys)
             let amount: Double = try body.get(amountKey)
             guard ModelLimits.positiveLength.contains(amount) else {
                 throw SketchError.invalid("Invalid \(type) \(amountKey.stringValue).")
@@ -3588,7 +3664,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             if requiresExplicitTangentEdges, try !(body.get("explicitTangentEdges") as Bool) {
                 throw SketchError.invalid("The explicit tangent edge marker must be true.")
             }
-            if type == "fillet", variableFilletKeys.contains(where: body.contains) {
+            if type == "fillet", Self.variableFilletKeys.contains(where: body.contains) {
                 let end: Double = try body.get("endRadius")
                 let startKey: String = try body.get("startVertexKey"), endKey: String = try body.get("endVertexKey")
                 if let stations: [VariableFilletParameters.Middle] = try body.getPresent("stations") {
@@ -3615,7 +3691,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case (false, false): parameters = type == "fillet" ? .fillet(amount) : .chamfer(amount)
             }
         case "importSTEP":
-            try body.requireKeys(["sourceName", "solids", "assemblySource"])
+            try body.requireKeys(Self.importSTEPKeys)
             assemblySource = try body.getPresent("assemblySource")
             parameters = .importSTEP(try body.get("sourceName"), try body.get("solids"))
         default: throw SketchError.invalid("Unsupported feature type in version 1 package.")
@@ -3774,8 +3850,10 @@ public struct BodyFinish: Hashable, Codable, Sendable {
         self.roughness = roughness
     }
 
+    private static let allowedKeys: Set<String> = ["hex", "metallic", "roughness", "texture", "grainScale", "grainAngleDegrees"]
+
     public init(from decoder: Decoder) throws {
-        let values = try decoder.wireContainer(requiring: ["hex", "metallic", "roughness", "texture", "grainScale", "grainAngleDegrees"])
+        let values = try decoder.wireContainer(requiring: Self.allowedKeys)
         try self.init(hex: values.get("hex"), metallic: values.get("metallic"), roughness: values.get("roughness"),
                       texture: values.getPresent("texture"), grainScale: values.getPresent("grainScale"),
                       grainAngleDegrees: values.getPresent("grainAngleDegrees"))
@@ -3872,10 +3950,12 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
         }
     }
 
+    private static let presetsByName: [String: Self] = Dictionary(uniqueKeysWithValues: allCases.map { ($0.rawValue, $0) })
+
     public init(from decoder: Decoder) throws {
         let value = try decoder.singleValueContainer()
         if let name = try? value.decode(String.self) {
-            guard let preset = Self.allCases.first(where: { $0.rawValue == name }) else {
+            guard let preset = Self.presetsByName[name] else {
                 throw SketchError.invalid("Choose a known appearance or supply a custom finish.")
             }
             self = preset
@@ -3909,8 +3989,10 @@ public struct BodyRecord: Identifiable, Codable, Equatable, Sendable {
         }
     }
 
+    private static let allowedKeys: Set<String> = ["id", "name", "visible", "appearance", "densityKgM3"]
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["id", "name", "visible", "appearance", "densityKgM3"])
+        let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         self.init(id: try object.get("id"), name: try object.get("name"), visible: try object.get("visible"),
                   appearance: try object.getPresent("appearance") ?? .default, densityKgM3: try object.getPresent("densityKgM3"))
         try Self.validateDensity(densityKgM3)

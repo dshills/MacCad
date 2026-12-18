@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import zlib
 
 /// Writes regular files to an uncompressed ZIP archive in a private staging directory.
 final class StoredZIPWriter {
@@ -183,25 +184,16 @@ final class StoredZIPWriter {
         paths[node].isFile = true
     }
 
-    private static let crcTable: [UInt32] = (0..<256).map { value in
-        var crc = UInt32(value)
-        for _ in 0..<8 {
-            crc = (crc >> 1) ^ (crc & 1 == 1 ? 0xedb88320 : 0)
-        }
-        return crc
-    }
-
     private static func checksum(_ data: Data) throws -> UInt32 {
         try data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
-            var crc = UInt32.max
+            guard let base = bytes.bindMemory(to: UInt8.self).baseAddress, !bytes.isEmpty else { return 0 }
+            var crc = zlib.crc32(0, nil, 0)
             for start in stride(from: 0, to: bytes.count, by: chunkSize) {
                 try Task.checkCancellation()
-                let end = start + min(chunkSize, bytes.count - start)
-                for byte in bytes[start..<end] {
-                    crc = (crc >> 8) ^ crcTable[Int((crc ^ UInt32(byte)) & 0xff)]
-                }
+                let count = min(chunkSize, bytes.count - start)
+                crc = zlib.crc32(crc, base.advanced(by: start), uInt(count))
             }
-            return crc ^ UInt32.max
+            return UInt32(truncatingIfNeeded: crc)
         }
     }
 

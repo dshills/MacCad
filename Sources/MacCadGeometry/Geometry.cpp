@@ -4,14 +4,14 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Common.hxx>
-#include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepBuilderAPI_MakeSolid.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepCheck_Shell.hxx>
-#include <BRepGProp.hxx>
 #include <BRepLib.hxx>
 #include <BRepLib_ToolTriangulatedShape.hxx>
 #include <BRepMesh_Context.hxx>
@@ -23,9 +23,6 @@
 #include <BRepMesh_MeshAlgoFactory.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepTools.hxx>
-#include <BRep_Builder.hxx>
-#include <BRep_Tool.hxx>
-#include <Bnd_Box.hxx>
 #include <DESTEP_Parameters.hxx>
 #include <ElCLib.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
@@ -55,7 +52,6 @@
 #include <Interface_Graph.hxx>
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
-#include <Message_ProgressIndicator.hxx>
 #include <NCollection_DataMap.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <NCollection_IndexedDataMap.hxx>
@@ -444,12 +440,16 @@ Bnd_Box solidGeometryBounds(const TopoDS_Shape &solid) {
     for (TopExp_Explorer faces(solid, TopAbs_FACE); faces.More(); faces.Next()) {
         const auto &face = TopoDS::Face(faces.Current());
         TopLoc_Location location;
-        bezier = bezier || !occ::down_cast<Geom_BezierSurface>(BRep_Tool::Surface(face, location)).IsNull();
-        auto exact = exactRuledCircleBounds(face);
-        if (!exact) { exact = guidedCircleBounds(face); }
-        if (exact) {
-            bounds.Add(*exact);
-            exactFaces.Add(face);
+        const auto &support = BRep_Tool::Surface(face, location);
+        if (!occ::down_cast<Geom_BezierSurface>(support).IsNull()) {
+            bezier = true;
+        } else if (!occ::down_cast<Geom_BSplineSurface>(support).IsNull()) {
+            auto exact = exactRuledCircleBounds(face);
+            if (!exact) { exact = guidedCircleBounds(face); }
+            if (exact) {
+                bounds.Add(*exact);
+                exactFaces.Add(face);
+            }
         }
     }
     if (exactFaces.IsEmpty()) {
@@ -781,21 +781,24 @@ TopoDS_Shape volumeIntegrationShape(const TopoDS_Shape &solid, gp_Pln &reference
         const auto &face = TopoDS::Face(faces.Current());
         if (replacements.IsBound(face)) { continue; }
         TopLoc_Location location;
-        RuledSectionRims rims;
-        if (const auto surface = naturalRoundLoftSurface(face, location, rims, true); !surface.IsNull()) {
-            useGauss |= surface->VDegree() == 3;
-            if (replacements.IsEmpty()) { sectionRims = rims; }
-            replacements.Bind(face, {surface, location, BRep_Tool::Tolerance(face)});
+        const auto &support = BRep_Tool::Surface(face, location);
+        if (const auto spline = occ::down_cast<Geom_BSplineSurface>(support); !spline.IsNull()) {
+            RuledSectionRims rims;
+            TopLoc_Location naturalLocation;
+            if (const auto surface = naturalRoundLoftSurface(face, naturalLocation, rims, true); !surface.IsNull()) {
+                useGauss |= surface->VDegree() == 3;
+                if (replacements.IsEmpty()) { sectionRims = rims; }
+                replacements.Bind(face, {surface, naturalLocation, BRep_Tool::Tolerance(face)});
+            } else if (!useGauss) {
+                useGauss = guidedLoftPatch(*spline) || gearRotationPatch(*spline);
+            }
         } else if (!useGauss) {
             // Straight and quarter-rim guide patches can have zero projected flux
             // along an entire side. Relative Kronrod refinement may never
             // converge there. Use the same 2D Gauss path as circular guides,
             // retaining the original trims, including on STEP reimport.
-            const auto &support = BRep_Tool::Surface(face, location);
             if (const auto bezier = occ::down_cast<Geom_BezierSurface>(support); !bezier.IsNull()) {
                 useGauss = guidedLoftPatch(*bezier) || gearRotationPatch(*bezier);
-            } else if (const auto spline = occ::down_cast<Geom_BSplineSurface>(support); !spline.IsNull()) {
-                useGauss = guidedLoftPatch(*spline) || gearRotationPatch(*spline);
             } else if (const auto offset = occ::down_cast<Geom_OffsetSurface>(support); !offset.IsNull()) {
                 useGauss = axialOffset(*offset, reference.Axis().Direction().Transformed(location.Transformation().Inverted()));
             }
@@ -1006,7 +1009,7 @@ MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double co
 // inherit validation. Recompute the exact world bounds and enforce the
 // modeling envelope even for translations. A rebuilt shape needs properties().
 MCGStatus locateVerifiedSolid(const MCGShape &source, const TopLoc_Location &location,
-                              MCGShape &placed, MCGProperties &result) {
+                              MCGShape &placed, MCGProperties &result, bool exactBounds) {
     const auto &transform = location.Transformation();
     if (!source.verified || !source.verified->shape.IsEqual(source.solid) || source.verified->value.solidCount != 1
         || transform.IsNegative() || transform.ScaleFactor() != 1) {
@@ -1017,7 +1020,7 @@ MCGStatus locateVerifiedSolid(const MCGShape &source, const TopLoc_Location &loc
     // the conservative tooth cylinder instead of solving extrema on hundreds
     // of Bezier walls at every angle. Keep the exact axial extent, and use
     // the normal bounds near the modeling limit to avoid false rejections.
-    if (source.gear && source.gear->source.IsEqual(source.solid) &&
+    if (!exactBounds && source.gear && source.gear->source.IsEqual(source.solid) &&
         transform.Value(3,1) == 0 && transform.Value(3,2) == 0 && transform.Value(3,3) == 1) {
         const auto t = transform * source.gear->placement;
         if (t.Value(3,1) == 0 && t.Value(3,2) == 0 && t.Value(3,3) == 1) {
@@ -1068,6 +1071,30 @@ MCGStatus publish(TopoDS_Shape shape, MCGShape **out) {
         (*out)->remember(result);
     }
     return check;
+}
+
+bool sewClosedSolid(BRepBuilderAPI_Sewing &sewing, TopoDS_Solid &solid, bool orient, int expectedFaceCount,
+                    bool requireShellRoot) {
+    sewing.Perform();
+    const auto &sewed = sewing.SewedShape();
+    if (sewed.IsNull() || sewing.NbFreeEdges() || sewing.NbMultipleEdges() || sewing.NbDeletedFaces()) { return false; }
+    const auto shells = requireShellRoot ? ShapeMap{} : mapShapes(sewed, TopAbs_SHELL);
+    if (requireShellRoot ? sewed.ShapeType() != TopAbs_SHELL : shells.Extent() != 1) { return false; }
+    const auto shell = TopoDS::Shell(requireShellRoot ? sewed : shells(1));
+    if (expectedFaceCount > 0 && mapShapes(shell, TopAbs_FACE).Extent() != expectedFaceCount) { return false; }
+    solid = BRepBuilderAPI_MakeSolid(shell).Solid();
+    return !orient || BRepLib::OrientClosedSolid(solid);
+}
+
+MCGStatus publishTaggedSolid(const TopoDS_Shape &solid, std::string_view tagSeed, MCGShape **out,
+                             const MCGProperties *known) {
+    MCGProperties props = known ? *known : MCGProperties{};
+    if (!known) { if (const auto checked = properties(solid, props); checked.code != MCG_OK) { return checked; } }
+    auto shape = std::make_unique<MCGShape>();
+    shape->solid = solid; shape->remember(props);
+    tagImportedShape(*shape, reinterpret_cast<const uint8_t *>(tagSeed.data()), tagSeed.size());
+    *out = shape.release();
+    return status();
 }
 
 std::array<int, 3> facetNodes(const Poly_Triangle &triangle, bool reverse) {
@@ -1263,37 +1290,32 @@ MCGStatus stlNativeShellVolumes(const ShapeMap &shells, double expectedVolume, s
 }
 
 bool hasCurvedEdgeBelowDeflection(const TopoDS_Shape &shape, double deflection) {
+    const double thresholdSq = deflection * deflection;
     const auto edges = mapShapes(shape, TopAbs_EDGE);
     for (int index = 1; index <= edges.Extent(); ++index) {
         const auto edge = TopoDS::Edge(edges(index));
-        if (!isGeometricEdge(edge) || BRepAdaptor_Curve(edge).GetType() == GeomAbs_Line) { continue; }
+        if (!isGeometricEdge(edge)) { continue; }
+        const BRepAdaptor_Curve curve(edge);
+        if (curve.GetType() == GeomAbs_Line) { continue; }
+        const double first = curve.FirstParameter(), last = curve.LastParameter();
+        if (std::isfinite(first) && std::isfinite(last)) {
+            const auto a = curve.Value(first), m = curve.Value(0.5 * (first + last)), b = curve.Value(last);
+            if (a.SquareDistance(b) > thresholdSq || a.SquareDistance(m) > thresholdSq || m.SquareDistance(b) > thresholdSq) {
+                continue;
+            }
+        }
         Bnd_Box bounds;
         BRepBndLib::AddOptimal(edge, bounds, false, false);
-        if (!bounds.IsVoid() && !bounds.IsOpen() && bounds.SquareExtent() <= deflection * deflection) { return true; }
+        if (!bounds.IsVoid() && !bounds.IsOpen() && bounds.SquareExtent() <= thresholdSq) { return true; }
     }
     return false;
 }
 
-class DisplayMeshProgress : public Message_ProgressIndicator {
-public:
-    DisplayMeshProgress(MCGShouldCancel shouldCancel, const void *context)
-        : shouldCancel(shouldCancel), context(context) {}
-
-    bool UserBreak() override { return shouldCancel(context) != 0; }
-
-protected:
-    void Show(const Message_ProgressScope &, bool) override {}
-
-private:
-    const MCGShouldCancel shouldCancel;
-    const void *const context;
-};
-
 struct DisplayMeshLimit {
     size_t maximumTriangleCount = 0;
-    occ::handle<DisplayMeshProgress> progress;
+    occ::handle<CancelProgress> progress;
 
-    bool cancelled() const { return !progress.IsNull() && progress->UserBreak(); }
+    bool cancelled() const { return isCancelled(progress); }
 };
 
 MCGStatus cancelledTessellation() { return status(MCG_CANCELLED, "The display tessellation was canceled."); }
@@ -1391,6 +1413,7 @@ MCGStatus meshFaces(const MCGShape &shape, BRepBuilderAPI_Copy &copy, const IMes
     mesher.SetShape(copy.Shape());
     auto &meshParameters = mesher.ChangeParameters();
     meshParameters = parameters;
+    meshParameters.InParallel = true;
     if (meshParameters.MinSize < Precision::Confusion()) {
         const double interior = parameters.DeflectionInterior < Precision::Confusion()
             ? parameters.Deflection : parameters.DeflectionInterior;
@@ -1416,8 +1439,9 @@ template <typename Append>
 MCGStatus tessellateFaces(const MCGShape &shape, const IMeshTools_Parameters &parameters, Append append,
                           const DisplayMeshLimit &limit = {}) {
     if (limit.cancelled()) { return cancelledTessellation(); }
-    // OCCT stores triangulations on the shape. Mesh a private topological copy.
-    BRepBuilderAPI_Copy copy(shape.solid, true, false);
+    // OCCT stores triangulations on the shape. Mesh a private topological copy
+    // sharing immutable geometry handles so NURBS/curves are not deep-cloned.
+    BRepBuilderAPI_Copy copy(shape.solid, false, false);
     const auto faces = mapShapes(shape.solid, TopAbs_FACE);
     const auto result = shape.coilGrid ? meshCoil(*shape.coilGrid, faces, copy, parameters, limit)
                                        : meshFaces(shape, copy, parameters, limit);
@@ -1583,19 +1607,28 @@ bool appendEdge(MCGMesh &mesh, const TopoDS_Edge &edge, uint32_t key, MCGEdgeRol
                 const IMeshTools_Parameters &parameters, bool classifyEdges) {
     if (BRep_Tool::Degenerated(edge)) { return true; }
     BRepAdaptor_Curve curve(edge);
-    // Keep the outline and its pick segments accurate as the user zooms into
-    // a curved edge whose entire diameter can fit within the linear tolerance.
-    GCPnts_TangentialDeflection samples(curve, std::max(parameters.Angle, Precision::Angular()),
-                                       std::max(parameters.Deflection, Precision::Confusion()));
-    if (samples.NbPoints() < 2) { return false; }
-    const size_t first = mesh.edgePoints.size();
-    mesh.edgePoints.reserve(first + static_cast<size_t>(samples.NbPoints()));
-    for (int index = 1; index <= samples.NbPoints(); ++index) {
-        const auto vertex = toPoint(samples.Value(index));
-        if (!inEnvelope(vertex)) { return false; }
-        mesh.edgePoints.push_back(relativePoint(vertex, mesh.origin));
-    }
     const auto type = curve.GetType();
+    const size_t first = mesh.edgePoints.size();
+    if (type == GeomAbs_Line) {
+        const double u0 = curve.FirstParameter(), u1 = curve.LastParameter();
+        if (!std::isfinite(u0) || !std::isfinite(u1)) { return false; }
+        const auto start = toPoint(curve.Value(u0)), end = toPoint(curve.Value(u1));
+        if (!inEnvelope(start) || !inEnvelope(end)) { return false; }
+        mesh.edgePoints.push_back(relativePoint(start, mesh.origin));
+        mesh.edgePoints.push_back(relativePoint(end, mesh.origin));
+    } else {
+        // Keep the outline and its pick segments accurate as the user zooms into
+        // a curved edge whose entire diameter can fit within the linear tolerance.
+        GCPnts_TangentialDeflection samples(curve, std::max(parameters.Angle, Precision::Angular()),
+                                           std::max(parameters.Deflection, Precision::Confusion()));
+        if (samples.NbPoints() < 2) { return false; }
+        mesh.edgePoints.reserve(first + static_cast<size_t>(samples.NbPoints()));
+        for (int index = 1; index <= samples.NbPoints(); ++index) {
+            const auto vertex = toPoint(samples.Value(index));
+            if (!inEnvelope(vertex)) { return false; }
+            mesh.edgePoints.push_back(relativePoint(vertex, mesh.origin));
+        }
+    }
     mesh.edges.push_back({first, mesh.edgePoints.size() - first, key, role, display.first, display.count,
                           classifyEdges && type == GeomAbs_Line, classifyEdges && type == GeomAbs_Circle,
                           classifyEdges && splineEdgePoles(curve).has_value()});
@@ -1646,8 +1679,7 @@ MCGStatus mcg_configure_resources(const char *directory) {
 const char *mcg_version(void) { return OCC_VERSION_COMPLETE; }
 
 MCGStatus mcg_make_box(double width, double depth, double height, MCGShape **out) {
-    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
-    *out = nullptr;
+    if (const auto r = initOut(out); r.code != MCG_OK) { return r; }
     if (!dimension(width) || !dimension(depth) || !dimension(height)) {
         return status(MCG_INVALID_INPUT, "Box dimensions must be between 0.001 and 100,000 mm.");
     }
@@ -1665,11 +1697,10 @@ MCGStatus mcg_rotated_bounds(const MCGShape *shape, MCGPoint pivot, MCGPoint axi
     return guarded([&] {
         gp_Trsf rotation;
         rotation.SetRotation(gp_Ax1(toPnt(pivot), gp_Dir(toVec(axis))), radians);
-        Bnd_Box box;
-        BRepBndLib::AddOptimal(shape->solid.Moved(TopLoc_Location(rotation)), box, false, false);
-        if (box.IsVoid() || box.IsOpen()) { return status(MCG_INVALID_SHAPE, "Unbounded motion geometry."); }
-        *minimum = toPoint(box.CornerMin());
-        *maximum = toPoint(box.CornerMax());
+        const auto box = boundedBox(shape->solid.Moved(TopLoc_Location(rotation)));
+        if (!box) { return status(MCG_INVALID_SHAPE, "Unbounded motion geometry."); }
+        *minimum = toPoint(box->CornerMin());
+        *maximum = toPoint(box->CornerMax());
         if (!isFinite(*minimum) || !isFinite(*maximum)) { return status(MCG_INVALID_SHAPE, "Invalid motion bounds."); }
         return status();
     });
@@ -1688,7 +1719,7 @@ MCGStatus mcg_rotation_samples(const MCGShape *shape, MCGPoint pivot, MCGPoint a
         const auto first = mcg_rotated_bounds(shape, pivot, axis, angles[0], minima, maxima);
         if (first.code != MCG_OK || count == 1) { return first; }
         const auto estimate = (std::chrono::steady_clock::now() - start) * (count - 1);
-        const size_t lanes = std::min<size_t>({6, 1 + (count - 2) / 6, 1 + estimate / std::chrono::milliseconds(2)});
+        const size_t lanes = std::min<size_t>({8, 1 + (count - 2) / 5, 1 + estimate / std::chrono::milliseconds(4)});
         std::vector<MCGShape> copies(lanes - 1);
         for (auto &copy : copies) {
             if (cancel && cancel(context)) { return status(MCG_CANCELLED); }
@@ -1752,8 +1783,7 @@ MCGStatus mcg_surface_area(const MCGShape *shape, double *area) {
 }
 
 MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out) {
-    if (!out) { return status(MCG_INVALID_INPUT, "A mass property output is required."); }
-    *out = {};
+    if (const auto r = initOut(out, "A mass property output is required."); r.code != MCG_OK) { return r; }
     if (!shape) { return status(MCG_MISSING_INPUT, "Select a solid body."); }
     return guarded([&] {
         const auto solids = shape->solid.IsNull() ? ShapeMap{} : mapShapes(shape->solid, TopAbs_SOLID);
@@ -1786,21 +1816,26 @@ static MCGStatus tessellateDisplay(const MCGShape &shape, const IMeshTools_Param
     return guarded([&] {
         if (limit.cancelled()) { return cancelledTessellation(); }
         auto mesh = std::make_unique<MCGMesh>();
-        Bnd_Box bounds;
-        BRepBndLib::AddOptimal(shape.solid, bounds, false, false);
-        if (!bounds.IsVoid()) {
-            if (bounds.IsOpen()) { return status(MCG_INVALID_SHAPE, "The display geometry is unbounded."); }
-            const auto minimum = bounds.CornerMin(), maximum = bounds.CornerMax();
-            mesh->origin = toPoint(gp_Pnt((minimum.XYZ() + maximum.XYZ()) * 0.5));
+        if (shape.verified && shape.verified->shape.IsEqual(shape.solid)) {
+            const auto &lo = shape.verified->value.minimum, &hi = shape.verified->value.maximum;
+            mesh->origin = {(lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5, (lo.z + hi.z) * 0.5};
+        } else {
+            Bnd_Box bounds;
+            BRepBndLib::AddOptimal(shape.solid, bounds, false, false);
+            if (!bounds.IsVoid()) {
+                if (bounds.IsOpen()) { return status(MCG_INVALID_SHAPE, "The display geometry is unbounded."); }
+                const auto minimum = bounds.CornerMin(), maximum = bounds.CornerMax();
+                mesh->origin = toPoint(gp_Pnt((minimum.XYZ() + maximum.XYZ()) * 0.5));
+            }
         }
         const auto edges = mapShapes(shape.solid, TopAbs_EDGE);
         const auto corners = mapShapes(shape.solid, TopAbs_VERTEX);
         std::vector<MCGEdgeRole> roles(edges.Extent(), MCG_EDGE_FEATURE);
         std::vector<EdgeDisplayRange> displayRanges(edges.Extent());
         std::vector<std::optional<MCGEdgeRole>> cornerRoles;
+        FaceSurfaceCache surfaces;
         if (classifyEdges) {
             const auto incidence = edgeFaceMap(shape.solid);
-            FaceSurfaceCache surfaces;
             for (int index = 1; index <= edges.Extent(); ++index) {
                 if (limit.cancelled()) { return cancelledTessellation(); }
                 roles[index - 1] = displayEdgeRole(TopoDS::Edge(edges(index)), incidence, surfaces);
@@ -1816,14 +1851,15 @@ static MCGStatus tessellateDisplay(const MCGShape &shape, const IMeshTools_Param
             // The renderer and faces must use the same chords to avoid dotted
             // outlines when an analytic pick polyline passes behind the facets.
             if (classifyEdges) { appendDisplayPolygons(*mesh, source, face, copy, firstVertex, edges, roles, displayRanges); }
-            const BRepAdaptor_Surface surface(face);
+            const auto &sourceFace = TopoDS::Face(source);
+            const auto &surface = surfaces.get(sourceFace);
             const auto type = surface.GetType();
             gp_Pln plane;
             if (type == GeomAbs_Cylinder) { mesh->cylindricalFaceKeys.push_back(key); }
             else if (type == GeomAbs_Cone) { mesh->conicalFaceKeys.push_back(key); }
             else if (type == GeomAbs_Torus) { mesh->toroidalFaceKeys.push_back(key); }
             else if (type == GeomAbs_Sphere) { mesh->sphericalFaceKeys.push_back(key); }
-            else if (supportPlaneFromAdaptor(face, surface, type, plane)) { mesh->planarFaceKeys.push_back(key); }
+            else if (supportPlaneFromAdaptor(sourceFace, surface, type, plane)) { mesh->planarFaceKeys.push_back(key); }
             else if (type == GeomAbs_BezierSurface || type == GeomAbs_BSplineSurface) { mesh->freeformFaceKeys.push_back(key); }
             return status();
         }, limit);
@@ -1867,8 +1903,7 @@ static MCGStatus tessellateDisplay(const MCGShape &shape, const IMeshTools_Param
 
 static MCGStatus tessellateDisplayWithTolerances(const MCGShape *shape, double linear, double angular,
                                                  const DisplayMeshLimit &limit, MCGMesh **out) {
-    if (!out) { return status(MCG_INVALID_INPUT, "A mesh output is required."); }
-    *out = nullptr;
+    if (const auto r = initOut(out, "A mesh output is required."); r.code != MCG_OK) { return r; }
     if (!shape || !std::isfinite(linear) || linear <= 0 || !std::isfinite(angular) || angular <= 0) {
         return status(MCG_INVALID_INPUT, "A shape and positive meshing tolerances are required.");
     }
@@ -1884,15 +1919,10 @@ MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, M
 MCGStatus mcg_tessellate_with_budget(const MCGShape *shape, double linear, double angular,
                                      size_t maximumTriangleCount, MCGShouldCancel shouldCancel,
                                      const void *context, MCGMesh **out) {
-    if (!out) { return status(MCG_INVALID_INPUT, "A mesh output is required."); }
-    *out = nullptr;
-    if (maximumTriangleCount == 0) {
-        return status(MCG_INVALID_INPUT, "The display mesh requires a positive triangle budget.");
-    }
+    if (const auto r = initOut(out, "A mesh output is required."); r.code != MCG_OK) { return r; }
+    if (maximumTriangleCount == 0) { return status(MCG_INVALID_INPUT, "The display mesh requires a positive triangle budget."); }
     return guarded([&] {
-        DisplayMeshLimit limit{maximumTriangleCount, {}};
-        if (shouldCancel) { limit.progress = new DisplayMeshProgress(shouldCancel, context); }
-        return tessellateDisplayWithTolerances(shape, linear, angular, limit, out);
+        return tessellateDisplayWithTolerances(shape, linear, angular, {maximumTriangleCount, makeProgress(shouldCancel, context)}, out);
     });
 }
 
@@ -1900,8 +1930,7 @@ double mcg_stl_linear_deflection(MCGSTLQuality quality) { return stlDeflections(
 double mcg_stl_angular_deflection(MCGSTLQuality quality) { return stlDeflections(quality).angular; }
 
 MCGStatus mcg_tessellate_stl(const MCGShape *shape, MCGSTLQuality quality, MCGSTLMesh **out) {
-    if (!out) { return status(MCG_INVALID_INPUT, "An STL mesh output is required."); }
-    *out = nullptr;
+    if (const auto r = initOut(out, "An STL mesh output is required."); r.code != MCG_OK) { return r; }
     if (!shape) { return status(MCG_MISSING_INPUT, "An STL export requires a solid."); }
     return guarded([&] {
         IMeshTools_Parameters parameters;
@@ -1944,8 +1973,7 @@ MCGStatus mcg_tessellate_stl_verified(const MCGShape *shape, MCGSTLQuality quali
         STLBoundaries boundaries;
         stl::Coordinates coordinates;
         std::vector<uint32_t> facetShells;
-        DisplayMeshLimit limit{stl::maximumTriangles, {}};
-        if (shouldCancel) { limit.progress = new DisplayMeshProgress(shouldCancel, context); }
+        DisplayMeshLimit limit{stl::maximumTriangles, makeProgress(shouldCancel, context)};
         const auto meshed = tessellateFaces(*shape, parameters, [&](const TopoDS_Shape &source, const TopoDS_Face &face,
                                                                   const BRepBuilderAPI_Copy &, uint32_t) {
             const auto &ancestors = faceShells.FindFromKey(source);
@@ -2479,7 +2507,7 @@ TopoDS_Shape booleanSection(const TopoDS_Shape &shape, const gp_Pln &plane) {
     // the Boolean is non-destructive. Keep section topology private.
     BRepBuilderAPI_Copy input(shape, false, false);
     BRepAlgoAPI_Common intersection;
-    if (!runBoolean(intersection, input.Shape(), face.Face())) {
+    if (!runBoolean(intersection, input.Shape(), face.Face(), false)) {
         throw std::runtime_error("OCCT could not compute the section.");
     }
     return intersection.Shape();
@@ -2846,9 +2874,9 @@ MCGStatus prepareDrawingMesh(const TopoDS_Shape &shape, double diagonal, MCGDraw
     if (!std::isfinite(diagonal) || diagonal <= Precision::Confusion()) {
         return status(MCG_INVALID_SHAPE, "The drawing body needs finite bounds.");
     }
-    // Work on a private triangulation. The drawing neither replaces the display
-    // mesh nor changes the exact B-rep used for modeling and export.
-    BRepBuilderAPI_Copy copy(shape, true, false);
+    // Work on a private triangulation sharing immutable geometry handles.
+    // The drawing neither replaces the display mesh nor changes the exact B-rep.
+    BRepBuilderAPI_Copy copy(shape, false, false);
     drawingMesh.input = copy.Shape();
     drawingMesh.diagonal = diagonal;
     auto &input = drawingMesh.input;
@@ -2874,7 +2902,7 @@ MCGStatus prepareDrawingMesh(const TopoDS_Shape &shape, double diagonal, MCGDraw
     double angle = 0.18;
     const auto faces = mapShapes(input, TopAbs_FACE);
     for (int attempt = 0; ; ++attempt) {
-        BRepMesh_IncrementalMesh mesh(input, deflection, false, angle, assembly && faces.Extent() >= 1000);
+        BRepMesh_IncrementalMesh mesh(input, deflection, false, angle, faces.Extent() >= 16);
         if (!mesh.IsDone()) { return status(MCG_KERNEL_ERROR, "OCCT could not tessellate the drawing body."); }
         // Preserve the existing detail choices for assemblies that already fit.
         // Only the final mesh can use the reserve for dense assemblies (Maranello
@@ -3012,6 +3040,16 @@ MCGStatus projectDrawingMesh(const MCGDrawingMesh &mesh, const gp_Ax2 &frame, bo
     *out = drawing.release();
     return status();
 }
+MCGStatus parseDrawingFrame(MCGPoint origin, MCGPoint right, MCGPoint towardViewer, double envelope,
+                            const char *invalidMessage, gp_Ax2 &frame) {
+    const auto rl = std::hypot(right.x, right.y, right.z), nl = std::hypot(towardViewer.x, towardViewer.y, towardViewer.z);
+    if (!inEnvelope(origin, envelope) || !std::isfinite(rl) || !std::isfinite(nl)
+        || rl <= Precision::Confusion() || nl <= Precision::Confusion()) { return status(MCG_INVALID_INPUT, invalidMessage); }
+    const gp_Dir x(right.x / rl, right.y / rl, right.z / rl), n(towardViewer.x / nl, towardViewer.y / nl, towardViewer.z / nl);
+    if (std::abs(x.Dot(n)) > 1e-8) { return status(MCG_INVALID_INPUT, "A drawing view requires perpendicular right and viewing directions."); }
+    frame = gp_Ax2(toPnt(origin), n, x);
+    return status();
+}
 }
 
 MCGStatus mcg_rectangular_pocket_witness(const MCGShape *shape, const MCGPoint entryCorners[4],
@@ -3116,21 +3154,13 @@ MCGStatus mcg_rectangular_pocket_witness(const MCGShape *shape, const MCGPoint e
 
 MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint right,
                             MCGPoint towardViewer, int32_t includesHiddenEdges, int32_t usesFacetedVisibility, MCGDrawing **out) {
-    if (!out) { return status(MCG_INVALID_INPUT, "A drawing output is required."); }
-    *out = nullptr;
-    const auto rightLength = std::hypot(right.x, right.y, right.z);
-    const auto normalLength = std::hypot(towardViewer.x, towardViewer.y, towardViewer.z);
-    if (!shape || shape->solid.IsNull() || !inEnvelope(origin) || !std::isfinite(rightLength)
-        || !std::isfinite(normalLength) || rightLength <= Precision::Confusion()
-        || normalLength <= Precision::Confusion()) {
-        return status(MCG_INVALID_INPUT, "A solid and a valid drawing view are required.");
-    }
+    if (const auto r = initOut(out, "A drawing output is required."); r.code != MCG_OK) { return r; }
+    if (!shape || shape->solid.IsNull()) { return status(MCG_INVALID_INPUT, "A solid and a valid drawing view are required."); }
     return guarded([&] {
-        const gp_Dir x(right.x / rightLength, right.y / rightLength, right.z / rightLength);
-        const gp_Dir normal(towardViewer.x / normalLength, towardViewer.y / normalLength, towardViewer.z / normalLength);
-        if (std::abs(x.Dot(normal)) > 1e-8) {
-            return status(MCG_INVALID_INPUT, "A drawing view requires perpendicular right and viewing directions.");
-        }
+        gp_Ax2 frame;
+        if (const auto view = parseDrawingFrame(origin, right, towardViewer, kEnvelopeLimit,
+                                                "A solid and a valid drawing view are required.", frame);
+            view.code != MCG_OK) { return view; }
 
         // Exact hidden-line removal compares edges with faces. Bound that work
         // before constructing visibility data on the shared geometry worker.
@@ -3146,7 +3176,6 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
         BRepBndLib::Add(shape->solid, bounds);
         const auto span = bounds.CornerMin().Distance(bounds.CornerMax());
         const auto deflection = std::max(Precision::Confusion(), span * 0.00005);
-        const gp_Ax2 frame(toPnt(origin), normal, x);
         if (usesFacetedVisibility || hasComplexDrawingSurfaces(faces)) {
             MCGDrawingMesh mesh;
             const auto prepared = prepareDrawingMesh(shape->solid, span, mesh);
@@ -3245,8 +3274,7 @@ MCGDrawingView mcg_drawing_view(const MCGDrawing *drawing) {
 
 MCGStatus mcg_prepare_assembly_drawing(const MCGShape *const *shapes, const MCGPoint *offsets, size_t count,
                                        MCGDrawingMesh **out) {
-    if (!out) { return status(MCG_INVALID_INPUT, "A mesh output is required."); }
-    *out = nullptr;
+    if (const auto r = initOut(out, "A mesh output is required."); r.code != MCG_OK) { return r; }
     if (!shapes || !offsets || count == 0) { return status(MCG_INVALID_INPUT, "Visible solids are required."); }
     if (count > MCG_MAX_ASSEMBLY_BODIES) {
         const auto message = "An assembly drawing can show up to " + std::to_string(MCG_MAX_ASSEMBLY_BODIES) + " visible bodies.";
@@ -3280,32 +3308,25 @@ void mcg_release_drawing_mesh(MCGDrawingMesh *mesh) { delete mesh; }
 MCGStatus mcg_assembly_drawing_lines(const MCGDrawingMesh *mesh, size_t count,
                                      MCGPoint origin, MCGPoint right, MCGPoint towardViewer,
                                      MCGPoint2 *visibleAnchors, MCGDrawing **out) {
-    if (!out) { return status(MCG_INVALID_INPUT, "A drawing output is required."); }
-    *out = nullptr;
-    const auto rightLength = std::hypot(right.x, right.y, right.z);
-    const auto normalLength = std::hypot(towardViewer.x, towardViewer.y, towardViewer.z);
-    if (!mesh || mesh->bodyCount != count || !visibleAnchors || count == 0 || !inEnvelope(origin, 2 * kEnvelopeLimit) || !std::isfinite(rightLength)
-        || !std::isfinite(normalLength) || rightLength <= Precision::Confusion()
-        || normalLength <= Precision::Confusion()) {
+    if (const auto r = initOut(out, "A drawing output is required."); r.code != MCG_OK) { return r; }
+    if (!mesh || mesh->bodyCount != count || !visibleAnchors || count == 0) {
         return status(MCG_INVALID_INPUT, "Visible solids and a valid assembly drawing view are required.");
     }
     return guarded([&] {
-        const gp_Dir x(right.x / rightLength, right.y / rightLength, right.z / rightLength);
-        const gp_Dir normal(towardViewer.x / normalLength, towardViewer.y / normalLength, towardViewer.z / normalLength);
-        if (std::abs(x.Dot(normal)) > 1e-8) {
-            return status(MCG_INVALID_INPUT, "A drawing view requires perpendicular right and viewing directions.");
-        }
+        gp_Ax2 frame;
+        if (const auto view = parseDrawingFrame(origin, right, towardViewer, 2 * kEnvelopeLimit,
+                                                "Visible solids and a valid assembly drawing view are required.", frame);
+            view.code != MCG_OK) { return view; }
         const auto missingAnchor = std::numeric_limits<double>::quiet_NaN();
         std::fill_n(visibleAnchors, count, MCGPoint2{missingAnchor, missingAnchor});
-        return projectDrawingMesh(*mesh, gp_Ax2(toPnt(origin), normal, x), false, out, visibleAnchors);
+        return projectDrawingMesh(*mesh, frame, false, out, visibleAnchors);
     });
 }
 
 void mcg_release_drawing(MCGDrawing *drawing) { delete drawing; }
 
 MCGStatus mcg_encode_brep(const MCGShape *shape, MCGBytes **out) {
-    if (!out) { return status(MCG_INVALID_INPUT, "A byte output is required."); }
-    *out = nullptr;
+    if (const auto r = initOut(out, "A byte output is required."); r.code != MCG_OK) { return r; }
     if (!shape) { return status(MCG_INVALID_INPUT, "A shape is required."); }
     return guarded([&] {
         std::ostringstream stream;
@@ -3338,8 +3359,7 @@ static TopoDS_Shape singlePayloadSolid(TopoDS_Shape shape) {
 }
 
 static MCGStatus decodeBRep(const uint8_t *data, size_t count, MCGShape **out, bool requiringSingleSolid) {
-    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
-    *out = nullptr;
+    if (const auto r = initOut(out); r.code != MCG_OK) { return r; }
     if (!data || count == 0 || count > 256 * 1024 * 1024) {
         return status(MCG_INVALID_INPUT, "B-rep payload must be between 1 byte and 256 MiB.");
     }
@@ -3420,11 +3440,10 @@ public:
 };
 
 bool requiresSTEPBoundaryPrecision(const TopoDS_Shape &shape) {
-    Bnd_Box bounds;
-    BRepBndLib::AddOptimal(shape, bounds, false, false);
-    if (bounds.IsVoid() || bounds.IsOpen()) { return false; }
+    const auto bounds = boundedBox(shape);
+    if (!bounds) { return false; }
     const auto innerLimit = kEnvelopeLimit - Precision::Confusion();
-    return !inEnvelope(toPoint(bounds.CornerMin()), innerLimit) || !inEnvelope(toPoint(bounds.CornerMax()), innerLimit);
+    return !inEnvelope(toPoint(bounds->CornerMin()), innerLimit) || !inEnvelope(toPoint(bounds->CornerMax()), innerLimit);
 }
 
 bool writeSTEPWithBodyNames(STEPCAFControl_Writer &writer, std::ostream &output, STEPBodyNames &names,
@@ -3551,8 +3570,7 @@ MCGStatus mcg_export_step(const MCGExportItem *items, size_t count, const char *
 }
 
 MCGStatus mcg_read_step(const uint8_t *data, size_t count, MCGShape **out) {
-    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
-    *out = nullptr;
+    if (const auto r = initOut(out); r.code != MCG_OK) { return r; }
     return guarded([&] {
         STEPCAFControl_Reader reader;
         if (const auto check = readSTEPSource(data, count, reader); check.code != MCG_OK) { return check; }
@@ -3935,7 +3953,9 @@ void collectSolids(const TopoDS_Shape &shape, const std::string &name, const std
                     throw UnresolvedSTEPUnit("Could not resolve the STEP source length unit for " +
                                              (name.empty() ? "an imported solid." : name + "."));
                 }
-                result.items.push_back({std::make_unique<MCGShape>(MCGShape{evaluated}), name, partKey, path,
+                auto imported = std::make_unique<MCGShape>(MCGShape{evaluated});
+                imported->remember(measured);
+                result.items.push_back({std::move(imported), name, partKey, path,
                                         colors.forSolid(shape), current, **unit});
                 return;
             }
@@ -4192,8 +4212,7 @@ MCGStatus stepImportFailure(MCGCode code, const char *message, std::string_view 
 }
 
 MCGStatus mcg_import_step(const uint8_t *data, size_t count, MCGImport **out) {
-    if (!out) { return status(MCG_INVALID_INPUT, "An import output is required."); }
-    *out = nullptr;
+    if (const auto r = initOut(out, "An import output is required."); r.code != MCG_OK) { return r; }
     return guarded([&] {
         STEPCAFControl_Reader reader;
         if (const auto check = readSTEPSource(data, count, reader); check.code != MCG_OK) { return check; }
@@ -4374,7 +4393,9 @@ MCGStatus proveSTEPOccurrence(const MCGExportItem &item, const TopoDS_Shape &sha
                              STEPVerificationProgress &progress, MCGSTEPProof &proof, bool checkCommon) {
     const auto authored = singlePayloadSolid(item.shape->solid), restored = singlePayloadSolid(shape);
     MCGProperties original{}, imported{};
-    if (authored.IsNull() || restored.IsNull() || properties(authored, original).code != MCG_OK
+    const auto originalCheck = !authored.IsNull() && authored.IsEqual(item.shape->solid)
+        ? properties(*item.shape, original, MCG_INVALID_SHAPE) : properties(authored, original);
+    if (authored.IsNull() || restored.IsNull() || originalCheck.code != MCG_OK
         || properties(restored, imported).code != MCG_OK || original.solidCount != 1 || imported.solidCount != 1) {
         return stepProofFailure(item.name, "round trip did not preserve one valid closed solid.");
     }
@@ -4400,18 +4421,13 @@ MCGStatus proveSTEPOccurrence(const MCGExportItem &item, const TopoDS_Shape &sha
     // actual intersection in a common nearby frame, and require both operands
     // to occupy that entire volume. Native Boolean warnings cannot certify it.
     const auto recenter = localCenterLocation(roundedCenter(original.minimum, original.maximum));
-    NCollection_List<TopoDS_Shape> arguments, tools;
-    arguments.Append(BRepBuilderAPI_Copy(authored.Moved(recenter), false, false).Shape());
-    tools.Append(BRepBuilderAPI_Copy(restored.Moved(recenter), false, false).Shape());
     BRepAlgoAPI_Common common;
-    common.SetArguments(arguments);
-    common.SetTools(tools);
-    common.SetNonDestructive(true);
-    common.SetRunParallel(false);
-    common.Build(progress.Start());
+    const bool ok = runBoolean(common, BRepBuilderAPI_Copy(authored.Moved(recenter), false, false).Shape(),
+                               BRepBuilderAPI_Copy(restored.Moved(recenter), false, false).Shape(),
+                               false, progress.Start());
     if (progress.UserBreak()) { return progress.result(); }
     MCGProperties shared{};
-    if (!common.IsDone() || common.HasErrors() || common.HasWarnings() || common.Shape().IsNull()
+    if (!ok || common.HasWarnings() || common.Shape().IsNull()
         || properties(common.Shape(), shared, 2 * kEnvelopeLimit).code != MCG_OK || shared.solidCount != 1
         || std::abs(original.volume - shared.volume) > volumeTolerance
         || std::abs(imported.volume - shared.volume) > volumeTolerance) {

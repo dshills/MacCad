@@ -1,6 +1,7 @@
 import OSLog
 import Foundation
 import MacCadSketch
+import os
 import simd
 
 public enum ModelDiagnostics {
@@ -134,9 +135,43 @@ public struct ResolvedFaceMove: Sendable {
 }
 
 public struct PartEvaluation: Sendable {
+    private final class DerivedCache: @unchecked Sendable {
+        struct State: Sendable {
+            var assembledBodies: [EvaluatedBody]?
+            var encodedManifest: Data?
+        }
+        private let state = OSAllocatedUnfairLock<State>(initialState: State())
+        var isPopulated: Bool { state.withLock { $0.assembledBodies != nil || $0.encodedManifest != nil } }
+
+        func assembledBodies(_ build: () -> [EvaluatedBody]) -> [EvaluatedBody] {
+            if let cached = state.withLock({ $0.assembledBodies }) { return cached }
+            let built = build()
+            return state.withLock { s in
+                if let existing = s.assembledBodies { return existing }
+                s.assembledBodies = built
+                return built
+            }
+        }
+
+        func encodedManifest(_ build: () throws -> Data) throws -> Data {
+            if let cached = state.withLock({ $0.encodedManifest }) { return cached }
+            let built = try build()
+            return state.withLock { s in
+                if let existing = s.encodedManifest { return existing }
+                s.encodedManifest = built
+                return built
+            }
+        }
+    }
+
+    private var derivedCache = DerivedCache()
+    private mutating func invalidateDerivedCache() {
+        if derivedCache.isPopulated { derivedCache = DerivedCache() }
+    }
+
     /// Shared by metadata-only commits that keep the resolved model and feature results.
     public fileprivate(set) var evaluationID = UUID()
-    public fileprivate(set) var package: PartPackage
+    public fileprivate(set) var package: PartPackage { didSet { invalidateDerivedCache() } }
     public fileprivate(set) var states: [CADID: FeatureState] = [:]
     public fileprivate(set) var parameterBlockedFeatures: Set<CADID> = []
     public fileprivate(set) var sketches: [CADID: EvaluatedSketch] = [:]
@@ -159,12 +194,12 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var resolvedFaceMoves: [CADID: ResolvedFaceMove] = [:]
     public fileprivate(set) var resolvedAxisMoves: [CADID: ResolvedAxisMove] = [:]
     public fileprivate(set) var resolvedBodyScalePivots: [CADID: SIMD3<Double>] = [:]
-    public fileprivate(set) var active: [CADID: BodyVersion] = [:]
-    public fileprivate(set) var versions: [BodyVersion: EvaluatedBody] = [:]
-    public fileprivate(set) var assembly = AssemblyPose.empty
+    public fileprivate(set) var active: [CADID: BodyVersion] = [:] { didSet { invalidateDerivedCache() } }
+    public fileprivate(set) var versions: [BodyVersion: EvaluatedBody] = [:] { didSet { invalidateDerivedCache() } }
+    public fileprivate(set) var assembly = AssemblyPose.empty { didSet { invalidateDerivedCache() } }
     private var authoredPlacements: [BodyVersion: AssemblyRigidPose] = [:]
-    private var componentWorldBodies: [BodyVersion: EvaluatedBody] = [:]
-    private var fittedPartFeatures: [CADID] = []
+    private var componentWorldBodies: [BodyVersion: EvaluatedBody] = [:] { didSet { invalidateDerivedCache() } }
+    private var fittedPartFeatures: [CADID] = [] { didSet { invalidateDerivedCache() } }
     fileprivate(set) var geometryFailures: [CADID: GeometryFailure] = [:]
     private var consumers: [BodyVersion: CADID] = [:]
     private var featureIndices: [CADID: Int]
@@ -349,7 +384,14 @@ public struct PartEvaluation: Sendable {
     }
 
     public var assembledBodies: [EvaluatedBody] {
-        package.manifest.bodies.compactMap { active[$0.id].flatMap(assembledBody) }
+        derivedCache.assembledBodies {
+            package.manifest.bodies.compactMap { active[$0.id].flatMap(assembledBody) }
+        }
+    }
+
+    /// Cached JSON bytes of `package.manifest` for read-only inspection calls.
+    public func encodedManifestJSON() throws -> Data {
+        try derivedCache.encodedManifest { try JSONEncoder().encode(package.manifest) }
     }
 
     /// A failed edit can leave the last valid solid visible. Reports about the
@@ -1250,54 +1292,75 @@ public struct PartEvaluator: Sendable {
         for (id, message) in result.assembly.fittedDiagnostics { result.states[id] = .blocked(message) }
     }
 
-    /// A cold rebuild often has long runs of independent sketch/body pairs.
-    /// Solve independent sketches and paths first. Keep body publication in file order,
-    /// with a barrier before projections, updates, patterns and other dependencies.
+    /// A cold rebuild often has long runs of independent sketch/body pairs
+    /// interleaved with patterns or transforms. Hoist independent datum sketches
+    /// and unpinned paths, batch all independent bodies across cores, and keep
+    /// every body publication and dependent feature in exact file order.
     private struct BuildPlan {
         var order: [Int] = []
         var batches: [Int: [Int]] = [:]
 
         init(_ features: [Feature], batch: Bool) {
             guard batch, features.count >= 8 else { order = Array(features.indices); return }
+            var pre: [Int] = []
+            var seq: [Int] = []
             var bodies: [Int] = []
             var earlierPaths = Set<CADID>()
-            var pendingSurfaces = Set<CADID>()
+            var pendingSeqIDs = Set<CADID>()
+            var pendingReferencedIDs = Set<CADID>()
+            func recordSeq(_ index: Int) {
+                seq.append(index)
+                let feature = features[index]
+                pendingSeqIDs.insert(feature.id)
+                for input in feature.inputs {
+                    if let producer = input.producer { pendingReferencedIDs.insert(producer) }
+                }
+            }
             func flush() {
+                order.append(contentsOf: pre)
                 if bodies.count >= 2 { batches[bodies[0]] = bodies }
-                order.append(contentsOf: bodies)
+                order.append(contentsOf: seq)
+                pre.removeAll(keepingCapacity: true)
+                seq.removeAll(keepingCapacity: true)
                 bodies.removeAll(keepingCapacity: true)
-                pendingSurfaces.removeAll(keepingCapacity: true)
+                pendingSeqIDs.removeAll(keepingCapacity: true)
+                pendingReferencedIDs.removeAll(keepingCapacity: true)
             }
             var i = 0
             while i < features.count {
                 let source = features[i]
                 if bodies.count >= 1024 { flush() }
                 switch source.parameters {
-                case .spatial(.surface) where source.inputs.isEmpty:
-                    pendingSurfaces.insert(source.id)
+                case .spatial(.surface(let design)) where source.inputs.isEmpty && design.sew == nil:
+                    recordSeq(i)
                     bodies.append(i)
                 case .spurGear where source.inputs.isEmpty:
+                    recordSeq(i)
                     bodies.append(i)
                 case .spatial(.path(let path)):
-                    // A pin must see the final state of its supporting surface.
-                    if !pendingSurfaces.isDisjoint(with: path.pinSources) { flush() }
+                    // A pin must see the final state of its supporting surface or sketch,
+                    // and a later path must never jump ahead of an earlier consumer that referenced it.
+                    if !pendingSeqIDs.isDisjoint(with: path.pinSources) || pendingReferencedIDs.contains(source.id) { flush() }
                     earlierPaths.insert(source.id)
-                    order.append(i)
+                    pre.append(i)
                 case .spatial(.member) where source.inputs.count == 1 && source.inputs[0].producer.map(earlierPaths.contains) == true:
+                    recordSeq(i)
                     bodies.append(i)
                 case .spatial(.loft) where !source.inputs.isEmpty && source.inputs.allSatisfy({
                     guard case .featureSource(let id) = $0 else { return false }
                     return earlierPaths.contains(id)
                 }):
+                    recordSeq(i)
                     bodies.append(i)
                 default:
                     if i + 1 < features.count, Self.isPair(source, features[i+1]) {
-                        order.append(i)
+                        if pendingReferencedIDs.contains(source.id) { flush() }
+                        pre.append(i)
                         i += 1
+                        recordSeq(i)
                         bodies.append(i)
                     } else {
-                        flush()
-                        order.append(i)
+                        recordSeq(i)
                     }
                 }
                 i += 1
@@ -1321,17 +1384,24 @@ public struct PartEvaluator: Sendable {
         }
     }
 
-    private func loftPaths(for feature: Feature, in result: PartEvaluation) throws -> [SpatialSketch] {
-        try feature.inputs.map { input -> SpatialSketch in
+    private func loftPaths(for feature: Feature, in result: PartEvaluation,
+                           pathPoints: [CADID: [SpatialSketch.Point]] = [:]) throws -> (paths: [SpatialSketch], solved: [[SpatialSketch.Point]?]) {
+        var paths = [SpatialSketch](), solved = [[SpatialSketch.Point]?]()
+        paths.reserveCapacity(feature.inputs.count)
+        solved.reserveCapacity(feature.inputs.count)
+        for input in feature.inputs {
             guard case .featureSource(let id) = input, result.states[id] == .valid,
                   case .spatial(.path(let path)) = result.feature(id: id)?.parameters else {
                 throw GeometryFailure(.reference, "Select an available earlier 3D sketch.", fields: .path)
             }
-            return path
+            paths.append(path)
+            solved.append(pathPoints[id])
         }
+        return (paths, solved)
     }
 
-    private func independentJob(_ feature: Feature, in result: PartEvaluation) async throws -> GeometryService.BodyJob? {
+    private func independentJob(_ feature: Feature, in result: PartEvaluation,
+                                pathPoints: [CADID: [SpatialSketch.Point]]) async throws -> GeometryService.BodyJob? {
         switch feature.parameters {
         case .extrude(let p):
             let (draft, frame) = try extrudeProfile(for: feature, parameters: p, in: result)
@@ -1343,16 +1413,25 @@ public struct PartEvaluator: Sendable {
         case .revolve(let p):
             return try await revolveProfileJob(for: feature, parameters: p, in: result).job
         case .spatial(.member(let member)):
-            guard let key = feature.parameters.generatedBodyKey(for:feature.id),
-                  let master = try loftPaths(for:feature,in:result).first else { return nil }
-            return try geometry.frameJob(member,on:master,id:feature.id,key:key)
+            guard let key = feature.parameters.generatedBodyKey(for:feature.id) else { return nil }
+            let resolved = try loftPaths(for: feature, in: result, pathPoints: pathPoints)
+            guard let master = resolved.paths.first else { return nil }
+            return try geometry.frameJob(member, on: master, solvedPoints: resolved.solved.first ?? nil, id: feature.id, key: key)
         case .spatial(.loft(let design)):
             guard let key = feature.parameters.generatedBodyKey(for: feature.id) else { return nil }
-            let paths = try loftPaths(for: feature, in: result)
-            return try geometry.generatedJob(key: key, make: geometry.loftBuilder(design, paths: paths, id: feature.id))
+            let resolved = try loftPaths(for: feature, in: result, pathPoints: pathPoints)
+            let geometry = self.geometry
+            let featureID = feature.id
+            return geometry.deferredGeneratedJob(key: key) {
+                try geometry.loftBuilder(design, paths: resolved.paths, solvedPoints: resolved.solved, id: featureID)
+            }
         case .spatial(.surface(let design)):
-            guard let key = feature.parameters.generatedBodyKey(for: feature.id) else { return nil }
-            return try geometry.generatedJob(key: key, make: geometry.surfaceBuilder(design, id: feature.id))
+            guard design.sew == nil, let key = feature.parameters.generatedBodyKey(for: feature.id) else { return nil }
+            let geometry = self.geometry
+            let featureID = feature.id
+            return geometry.deferredGeneratedJob(key: key) {
+                try geometry.surfaceBuilder(design, id: featureID)
+            }
         default: return nil
         }
     }
@@ -1394,6 +1473,7 @@ public struct PartEvaluator: Sendable {
             }
         }
         var reused: Set<CADID> = [], result = PartEvaluation(package: package)
+        var pathPoints: [CADID: [SpatialSketch.Point]] = [:]
         let plan = BuildPlan(package.manifest.features, batch: previous == nil)
         var prepared: [Int: GeometryService.BuildResult] = [:]
         for index in plan.order {
@@ -1426,7 +1506,7 @@ public struct PartEvaluator: Sendable {
                     try Task.checkCancellation()
                     let body = result.package.manifest.features[i]
                     guard body.enabled, parameterBlocks[body.id] == nil,
-                          let job = try? await independentJob(body, in: result) else { continue }
+                          let job = try? await independentJob(body, in: result, pathPoints: pathPoints) else { continue }
                     jobs.append(job)
                     slots.append(i)
                 }
@@ -1468,7 +1548,8 @@ public struct PartEvaluator: Sendable {
                     else { name = feature.parameters.generatedBodyKey(for: feature.id) == nil ? nil : feature.parameters.title }
                     try publishBodies(built.get(), initialName: name, for: feature, at: index, result: &result)
                 } else {
-                    try await evaluate(feature, index: index, result: &result, decodedImports: decodedImports, importedScenes: &importedScenes)
+                    try await evaluate(feature, index: index, result: &result, decodedImports: decodedImports,
+                                       importedScenes: &importedScenes, pathPoints: &pathPoints)
                 }
                 result.states[feature.id] = .valid
                 result.recordAuthoredPlacements(for: feature.id)
@@ -1512,7 +1593,8 @@ public struct PartEvaluator: Sendable {
     }
 
     private func evaluate(_ feature: Feature, index: Int, result: inout PartEvaluation,
-                          decodedImports: [String: Solid], importedScenes: inout [String: SolidScene]) async throws {
+                          decodedImports: [String: Solid], importedScenes: inout [String: SolidScene],
+                          pathPoints: inout [CADID: [SpatialSketch.Point]]) async throws {
         switch feature.parameters {
         case .sketch(let sketch):
             let supportFrame = try await sketchSupportFrame(of: feature, in: result)
@@ -1870,7 +1952,7 @@ public struct PartEvaluator: Sendable {
             try await publishGeneratedBody(geometry.gearRack(parameters, id: feature.id), feature, index, &result)
         case .spatial(.path(let sketch)):
             let driven = try sketch.resolvingPins(in:result,owner:feature.componentID)
-            _ = try driven.samples()
+            pathPoints[feature.id] = try driven.validatePathPoints()
             if driven != sketch {
                 result.package.manifest.features[index].parameters = .spatial(.path(driven))
             }
@@ -1881,14 +1963,16 @@ public struct PartEvaluator: Sendable {
             }
             try await publishGeneratedBody(geometry.sculpt(design, source:source, id:feature.id), feature, index, &result)
         case .spatial(.member(let member)):
-            guard let master = try loftPaths(for: feature, in: result).first else {
+            let resolved = try loftPaths(for: feature, in: result, pathPoints: pathPoints)
+            guard let master = resolved.paths.first else {
                 throw SketchError.invalid("The frame member needs a master sketch.")
             }
             try await publishGeneratedBody(geometry.frameMember(member,on:master,id:feature.id),
                                            feature,index,&result,name:feature.name)
         case .spatial(.loft(let design)):
-            let paths = try loftPaths(for: feature, in: result)
-            try await publishGeneratedBody(geometry.spatialLoft(design, paths:paths, id:feature.id), feature, index, &result)
+            let resolved = try loftPaths(for: feature, in: result, pathPoints: pathPoints)
+            try await publishGeneratedBody(geometry.spatialLoft(design, paths: resolved.paths, solvedPoints: resolved.solved, id: feature.id),
+                                           feature, index, &result)
         case .spatial(.surface(let design)):
             try await evaluateSurface(design, feature, index, &result)
         case .helicalCoil(let parameters):

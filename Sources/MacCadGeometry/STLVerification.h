@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -70,29 +71,32 @@ class Coordinates {
     // OCCT can emit seam or shared-edge nodes that differ by roundoff. Snap
     // those nodes in the bytes themselves so the proof uses exact incidences.
     static constexpr double weldTolerance = 1e-7;
+    static constexpr double cellStep = 2.0 * weldTolerance;
     std::unordered_map<Cell, std::vector<Vertex>, ArrayHash<int64_t, 3>> grid;
     Bounds unrounded, written;
     Vector displacement{};
 
 public:
+    void reserve(size_t count) { grid.reserve(count); }
+
     MCGSTLPoint weld(MCGSTLPoint point) {
         const auto initial = vertex(point);
         const auto position = vector(initial);
-        const Cell cell{static_cast<int64_t>(std::floor(position[0] / weldTolerance)),
-                        static_cast<int64_t>(std::floor(position[1] / weldTolerance)),
-                        static_cast<int64_t>(std::floor(position[2] / weldTolerance))};
+        const Cell cell{static_cast<int64_t>(std::floor(position[0] / cellStep)),
+                        static_cast<int64_t>(std::floor(position[1] / cellStep)),
+                        static_cast<int64_t>(std::floor(position[2] / cellStep))};
         const auto same = [&](const Vertex &candidate) {
-            const auto delta = subtract(vector(candidate), position);
-            return dot(delta, delta) <= weldTolerance * weldTolerance;
+            const auto d = subtract(vector(candidate), position);
+            return dot(d, d) <= weldTolerance * weldTolerance;
         };
-        for (int dx : {-1, 0, 1}) {
-            for (int dy : {-1, 0, 1}) {
-                for (int dz : {-1, 0, 1}) {
-                    const auto found = grid.find({cell[0] + dx, cell[1] + dy, cell[2] + dz});
-                    if (found == grid.end()) { continue; }
-                    const auto match = std::find_if(found->second.begin(), found->second.end(), same);
-                    if (match != found->second.end()) { return {(*match)[0], (*match)[1], (*match)[2]}; }
-                }
+        const std::array<int, 3> step{(position[0] - cell[0] * cellStep) < weldTolerance ? -1 : 1,
+                                      (position[1] - cell[1] * cellStep) < weldTolerance ? -1 : 1,
+                                      (position[2] - cell[2] * cellStep) < weldTolerance ? -1 : 1};
+        for (int dx : {0, step[0]}) for (int dy : {0, step[1]}) for (int dz : {0, step[2]}) {
+            const auto found = grid.find({cell[0] + dx, cell[1] + dy, cell[2] + dz});
+            if (found == grid.end()) { continue; }
+            if (const auto m = std::find_if(found->second.begin(), found->second.end(), same); m != found->second.end()) {
+                return {(*m)[0], (*m)[1], (*m)[2]};
             }
         }
         grid[cell].push_back(initial);
@@ -271,28 +275,41 @@ inline bool sharesVertex(const Triangle &a, const Triangle &b) {
 inline MCGStatus screenIntersections(const std::vector<Triangle> &triangles, const std::vector<Vector> &vertices,
                                      Cancellation cancel) {
     const BoundsTree tree(triangles);
-    size_t boundsTests = 0, pairs = 0;
-    const auto countBounds = [&] {
-        return ++boundsTests <= maximumBoundsTests && (boundsTests % 256 != 0 || !cancel.cancelled());
-    };
-    for (size_t index = 0; index < triangles.size(); ++index) {
-        if (index % 256 == 0 && cancel.cancelled()) { return cancelledProof(); }
-        const auto &triangle = triangles[index];
-        const auto coordinates = points(triangle, vertices);
-        const bool finished = tree.visit(index, countBounds, [&](size_t candidate) {
-            // Count every overlapping candidate, including adjacent pairs, so
-            // heavily overlapping boxes cannot escape the work budget.
-            if (++pairs > maximumIntersectionPairs || (pairs % 256 == 0 && cancel.cancelled())) { return false; }
-            return sharesVertex(triangle, triangles[candidate]) || provenDisjoint(coordinates, points(triangles[candidate], vertices));
-        });
-        if (!finished) {
-            if (cancel.cancelled()) { return cancelledProof(); }
-            if (pairs > maximumIntersectionPairs || boundsTests > maximumBoundsTests) {
-                return status(MCG_MESH_BUDGET_EXCEEDED, "STL intersection validation is incomplete because it "
-                              "exceeds the geometry check budget. Simplify the part and retry.");
+    std::atomic<size_t> nextIndex{0}, totalBounds{0}, totalPairs{0};
+    std::atomic<int> outcome{0};
+    const size_t lanes = triangles.size() < 1024 ? 1 : std::min<size_t>(8, (triangles.size() + 255) / 256);
+    parallelLanes(lanes, [&](size_t) {
+        size_t localBounds = 0, localPairs = 0;
+        const auto record = [&](int reason) { int z = 0; outcome.compare_exchange_strong(z, reason, std::memory_order_relaxed); return false; };
+        const auto flush = [&](size_t &local, std::atomic<size_t> &total, size_t limit) {
+            const size_t n = std::exchange(local, 0);
+            if (n && total.fetch_add(n, std::memory_order_relaxed) + n > limit) { return record(2); }
+            return cancel.cancelled() ? record(1) : outcome.load(std::memory_order_relaxed) == 0;
+        };
+        const auto countBounds = [&] { return ++localBounds < 256 || flush(localBounds, totalBounds, maximumBoundsTests); };
+        while (outcome.load(std::memory_order_relaxed) == 0) {
+            const size_t start = nextIndex.fetch_add(64, std::memory_order_relaxed);
+            if (start >= triangles.size()) { break; }
+            for (size_t index = start, stop = std::min(start + 64, triangles.size()); index < stop && outcome.load(std::memory_order_relaxed) == 0; ++index) {
+                if (index % 256 == 0 && cancel.cancelled()) { record(1); break; }
+                const auto &triangle = triangles[index];
+                const auto coordinates = points(triangle, vertices);
+                if (!tree.visit(index, countBounds, [&](size_t candidate) {
+                    if (++localPairs >= 64 && !flush(localPairs, totalPairs, maximumIntersectionPairs)) { return false; }
+                    return sharesVertex(triangle, triangles[candidate]) || provenDisjoint(coordinates, points(triangles[candidate], vertices)) || record(3);
+                })) { break; }
             }
-            return status(MCG_INVALID_SHAPE, "STL has intersecting or numerically inseparable non-adjacent facets.");
         }
+        if (localBounds) { totalBounds.fetch_add(localBounds, std::memory_order_relaxed); }
+        if (localPairs) { totalPairs.fetch_add(localPairs, std::memory_order_relaxed); }
+    });
+    if (cancel.cancelled() || outcome.load() == 1) { return cancelledProof(); }
+    if (outcome.load() == 3) {
+        return status(MCG_INVALID_SHAPE, "STL has intersecting or numerically inseparable non-adjacent facets.");
+    }
+    if (outcome.load() == 2 || totalPairs.load() > maximumIntersectionPairs || totalBounds.load() > maximumBoundsTests) {
+        return status(MCG_MESH_BUDGET_EXCEEDED, "STL intersection validation is incomplete because it "
+                      "exceeds the geometry check budget. Simplify the part and retry.");
     }
     return status();
 }
@@ -313,6 +330,10 @@ inline MCGStatus verifySurface(const std::vector<MCGSTLFacet> &facets, const std
     std::vector<Vector> vertices;
     std::vector<Triangle> triangles;
     const auto count = static_cast<uint32_t>(facets.size());
+    edges.reserve(facets.size() * 3 / 2 + 16);
+    vertexIDs.reserve(facets.size() / 2 + 16);
+    vertices.reserve(facets.size() / 2 + 16);
+    triangles.reserve(facets.size());
     DisjointSets fans(3 * count), shells(count);
     size_t unpairedEdges = 0;
     for (uint32_t face = 0; face < count; ++face) {

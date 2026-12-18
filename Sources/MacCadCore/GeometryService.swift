@@ -422,38 +422,121 @@ public final class Solid: @unchecked Sendable {
     // Accessed only on GeometryService.worker. The shape is immutable and
     // its unit-density moments are independent of material and assembly use.
     fileprivate var geometricMoments: BodyMassProperties?
-    // Worker-only motion data. Retain one placement (shared topology), one
-    // angular grid and bounded scalar measurements, never peer bodies.
-    fileprivate var lastPose: (motion: MotorDrive.Motion, solid: Solid, properties: SolidProperties)?
+    fileprivate struct AxisKey: Equatable, Sendable {
+        let origin: SIMD3<Double>
+        let direction: SIMD3<Double>
+        init(_ axis: AssemblyAxis) { origin = axis.origin; direction = axis.direction }
+    }
+    fileprivate struct PosedEntry {
+        let motion: MotorDrive.Motion
+        let solid: Solid
+        let properties: SolidProperties
+    }
+    // Worker-only motion data. Retain up to four placements (shared topology),
+    // one angular grid, and bounded scalar measurements, never peer bodies.
+    fileprivate var poseCache: [PosedEntry] = []
     fileprivate weak var poseSource: Solid?
+    fileprivate var poseMotion: MotorDrive.Motion?
+    fileprivate var hingeRadiiCache: [(axis: AxisKey, range: ClosedRange<Double>?)] = []
+    fileprivate var rotationInvariantCache: [(axis: AxisKey, value: Bool)] = []
     fileprivate var lastGrid: (axis: AssemblyAxis, angles: [Double], boxes: [InteractiveMotion.Box])?
     fileprivate struct Overlap {
         weak var other: Solid?
         let volume: Double
+        let stamp: UInt32
     }
     private var overlaps = [ObjectIdentifier: Overlap]()
+    private var overlapClock: UInt32 = 0
+
+    fileprivate func cachedPose(for motion: MotorDrive.Motion) -> PosedEntry? {
+        guard let index = poseCache.firstIndex(where: { $0.motion == motion }) else { return nil }
+        let entry = poseCache[index]
+        if index != poseCache.count - 1 {
+            poseCache.remove(at: index)
+            poseCache.append(entry)
+        }
+        return entry
+    }
+
+    fileprivate func rememberPose(_ entry: PosedEntry) {
+        if let index = poseCache.firstIndex(where: { $0.motion == entry.motion }) {
+            poseCache.remove(at: index)
+        } else if poseCache.count >= 4 {
+            poseCache.removeFirst()
+        }
+        poseCache.append(entry)
+    }
+
+    fileprivate func cachedHingeRadii(about key: AxisKey) -> ClosedRange<Double>?? {
+        guard let index = hingeRadiiCache.firstIndex(where: { $0.axis == key }) else { return nil }
+        let entry = hingeRadiiCache[index]
+        if index != hingeRadiiCache.count - 1 {
+            hingeRadiiCache.remove(at: index)
+            hingeRadiiCache.append(entry)
+        }
+        return .some(entry.range)
+    }
+
+    fileprivate func rememberHingeRadii(_ range: ClosedRange<Double>?, about key: AxisKey) {
+        if let index = hingeRadiiCache.firstIndex(where: { $0.axis == key }) {
+            hingeRadiiCache.remove(at: index)
+        } else if hingeRadiiCache.count >= 8 {
+            hingeRadiiCache.removeFirst()
+        }
+        hingeRadiiCache.append((key, range))
+    }
+
+    fileprivate func cachedRotationInvariant(about key: AxisKey) -> Bool? {
+        guard let index = rotationInvariantCache.firstIndex(where: { $0.axis == key }) else { return nil }
+        let entry = rotationInvariantCache[index]
+        if index != rotationInvariantCache.count - 1 {
+            rotationInvariantCache.remove(at: index)
+            rotationInvariantCache.append(entry)
+        }
+        return entry.value
+    }
+
+    fileprivate func rememberRotationInvariant(_ value: Bool, about key: AxisKey) {
+        if let index = rotationInvariantCache.firstIndex(where: { $0.axis == key }) {
+            rotationInvariantCache.remove(at: index)
+        } else if rotationInvariantCache.count >= 8 {
+            rotationInvariantCache.removeFirst()
+        }
+        rotationInvariantCache.append((key, value))
+    }
 
     // Identical rigid motion preserves separation. Reuse only successful
     // zero-volume results across poses. Positive volumes stay pose-specific
     // so the reported value is the one measured at that world location.
     private func commonFrame(with other: Solid) -> (Solid, Solid)? {
         guard let a = poseSource, let b = other.poseSource,
-              let left = a.lastPose, let right = b.lastPose,
-              left.solid === self, right.solid === other, left.motion == right.motion else { return nil }
+              let left = poseMotion, let right = other.poseMotion,
+              left == right else { return nil }
         return (a, b)
     }
 
     fileprivate func cachedOverlap(with other: Solid) -> Double? {
         if let value = overlaps[ObjectIdentifier(other)], value.other === other { return value.volume }
-        if let (a, b) = commonFrame(with: other),
-           let value = a.overlaps[ObjectIdentifier(b)], value.other === b, value.volume == 0 { return 0 }
+        if let value = other.overlaps[ObjectIdentifier(self)], value.other === self { return value.volume }
+        if let (a, b) = commonFrame(with: other) {
+            if let value = a.overlaps[ObjectIdentifier(b)], value.other === b, value.volume == 0 { return 0 }
+            if let value = b.overlaps[ObjectIdentifier(a)], value.other === a, value.volume == 0 { return 0 }
+        }
         return nil
     }
 
     fileprivate func rememberOverlap(_ volume: Double, with other: Solid) {
         let (a, b) = volume == 0 ? commonFrame(with: other) ?? (self, other) : (self, other)
-        if a.overlaps.count >= 128 { a.overlaps.removeAll(keepingCapacity: true) }
-        a.overlaps[ObjectIdentifier(b)] = .init(other: b, volume: volume)
+        if a.overlaps.count >= 1024 {
+            a.overlaps = a.overlaps.filter { $0.value.other != nil }
+            if a.overlaps.count >= 1024 {
+                let stamps = a.overlaps.values.map(\.stamp).sorted()
+                let cutoff = stamps[stamps.count / 2]
+                a.overlaps = a.overlaps.filter { $0.value.stamp >= cutoff }
+            }
+        }
+        a.overlapClock &+= 1
+        a.overlaps[ObjectIdentifier(b)] = .init(other: b, volume: volume, stamp: a.overlapClock)
     }
     private let didRelease: (@Sendable () -> Void)?
 
@@ -551,8 +634,46 @@ public struct DisplayMesh: Sendable {
     /// Presentation roles in the same order as `corners`.
     public let cornerRoles: [Edge.Role]
     public let vertexReferences: [UInt32: String]
+    private final class PickIndexStorage: @unchecked Sendable {
+        private enum State: Sendable {
+            case built(MeshPickIndex)
+            case pending(@Sendable () -> MeshPickIndex)
+        }
+        private let state: OSAllocatedUnfairLock<State>
+
+        init(_ existing: MeshPickIndex) {
+            state = OSAllocatedUnfairLock(initialState: .built(existing))
+        }
+
+        init(_ build: @escaping @Sendable () -> MeshPickIndex) {
+            state = OSAllocatedUnfairLock(initialState: .pending(build))
+        }
+
+        var value: MeshPickIndex {
+            switch state.withLock({ $0 }) {
+            case .built(let index):
+                return index
+            case .pending(let build):
+                let built = build()
+                return state.withLock { current in
+                    if case .built(let existing) = current { return existing }
+                    current = .built(built)
+                    return built
+                }
+            }
+        }
+
+        var cachedBytes: Int {
+            state.withLock {
+                if case .built(let index) = $0 { return index.storageBytes }
+                return 0
+            }
+        }
+    }
+
+    private let pickIndexStorage: PickIndexStorage
     /// Spatial index in the same local coordinates as the mesh geometry.
-    public let pickIndex: MeshPickIndex
+    public var pickIndex: MeshPickIndex { pickIndexStorage.value }
 
     /// Render buffers and picking hierarchy in local coordinates.
     var bufferStorageBytes: Int {
@@ -562,7 +683,7 @@ public struct DisplayMesh: Sendable {
         let classificationBytes = faceSets.reduce(0) { $0 + $1.count * 2 * MemoryLayout<UInt32>.stride }
         let buffers = buffer(vertices) + buffer(indices) + buffer(faceKeys) + buffer(edgePoints) + buffer(edgeDisplayIndices)
             + buffer(edges) + buffer(circularEdges) + buffer(corners) + buffer(cornerRoles)
-        return buffers + classificationBytes + pickIndex.storageBytes
+        return buffers + classificationBytes + pickIndexStorage.cachedBytes
     }
 
     var referenceStorageBytes: Int {
@@ -639,10 +760,14 @@ public struct DisplayMesh: Sendable {
         corners = slice(view.corners, view.cornerCount).map(\.vector)
         cornerRoles = view.cornerRoles.map { slice($0, view.cornerCount).map(Edge.Role.init) }
             ?? Array(repeating: .feature, count: view.cornerCount)
-        pickIndex = buildPickIndex
-            ? MeshPickIndex(faces: vertices, indices: indices, edges: edges, edgePoints: edgePoints,
-                            edgeDisplayIndices: edgeDisplayIndices, corners: corners)
-            : .empty
+        if buildPickIndex {
+            let v = vertices, idx = indices, e = edges, ep = edgePoints, edi = edgeDisplayIndices, c = corners
+            pickIndexStorage = PickIndexStorage {
+                MeshPickIndex(faces: v, indices: idx, edges: e, edgePoints: ep, edgeDisplayIndices: edi, corners: c)
+            }
+        } else {
+            pickIndexStorage = PickIndexStorage(.empty)
+        }
         guard let shape else {
             faceReferences = [:]; edgeReferences = [:]; legacyFaceReferences = [:]; legacyEdgeReferences = [:]; vertexReferences = [:]
             return
@@ -679,7 +804,7 @@ public struct DisplayMesh: Sendable {
             edgePoints = source.edgePoints
             circularEdges = source.circularEdges
             corners = source.corners
-            pickIndex = source.pickIndex
+            pickIndexStorage = source.pickIndexStorage
         } else {
             vertices = source.vertices.map {
                 Vertex(position: rotation * $0.position, normal: SIMD3<Float>(rotation * SIMD3<Double>($0.normal)))
@@ -689,8 +814,10 @@ public struct DisplayMesh: Sendable {
                 CircularEdge(key: $0.key, center: rotation * $0.center, normal: rotation * $0.normal, radius: $0.radius)
             }
             corners = source.corners.map { rotation * $0 }
-            pickIndex = MeshPickIndex(faces: vertices, indices: indices, edges: edges, edgePoints: edgePoints,
-                                      edgeDisplayIndices: edgeDisplayIndices, corners: corners)
+            let v = vertices, idx = indices, e = edges, ep = edgePoints, edi = edgeDisplayIndices, c = corners
+            pickIndexStorage = PickIndexStorage {
+                MeshPickIndex(faces: v, indices: idx, edges: e, edgePoints: ep, edgeDisplayIndices: edi, corners: c)
+            }
         }
         (faceReferences, legacyFaceReferences) = Self.faces(on: shape, ordinals: Set(faceKeys))
         (edgeReferences, legacyEdgeReferences) = Self.edges(on: shape, edges: edges)
@@ -941,21 +1068,152 @@ public final class GeometryService: Sendable {
 
     func rotatedBounds(of solid: Solid, around axis: AssemblyAxis, angles: [Double]) async throws -> [InteractiveMotion.Box] {
         if angles.isEmpty { return [] }
+        return try await rotatedBoundsBatch([(solid: solid, axis: axis, angles: angles)])[0]
+    }
+
+    func rotatedBoundsBatch(_ queries: [(solid: Solid, axis: AssemblyAxis, angles: [Double])]) async throws -> [[InteractiveMotion.Box]] {
+        if queries.isEmpty { return [] }
         return try await runCancellable { cancellation in
-            if let cached = solid.lastGrid, cached.axis.origin == axis.origin,
-               cached.axis.direction == axis.direction, cached.angles == angles {
-                return cached.boxes
+            var results = Array<[InteractiveMotion.Box]?>(repeating: nil, count: queries.count)
+            var groupOrder = [ObjectIdentifier]()
+            var groups = [ObjectIdentifier: [Int]]()
+            for (index, query) in queries.enumerated() {
+                if query.angles.isEmpty {
+                    results[index] = []
+                } else if let cached = query.solid.lastGrid,
+                          cached.axis.origin == query.axis.origin,
+                          cached.axis.direction == query.axis.direction,
+                          cached.angles == query.angles {
+                    results[index] = cached.boxes
+                } else {
+                    let id = ObjectIdentifier(query.solid)
+                    if groups[id] == nil { groupOrder.append(id) }
+                    groups[id, default: []].append(index)
+                }
             }
-            var low = Array(repeating: MCGPoint(), count: angles.count), high = low
-            let status = withUnsafePointer(to: cancellation) { context in
-                mcg_rotation_samples(solid.pointer, MCGPoint(axis.origin), MCGPoint(axis.direction),
-                                     angles, angles.count, &low, &high, WorkerCancellation.nativeCheck, context)
+            if !groupOrder.isEmpty {
+                let buckets = groupOrder.map { groups[$0]! }
+                var map = [Int: Result<[InteractiveMotion.Box], Error>]()
+                map.reserveCapacity(queries.count)
+                if buckets.count == 1 {
+                    for index in buckets[0] {
+                        if cancellation.isCancelled { break }
+                        let query = queries[index]
+                        map[index] = Result {
+                            var low = Array(repeating: MCGPoint(), count: query.angles.count), high = low
+                            let status = withUnsafePointer(to: cancellation) { context in
+                                mcg_rotation_samples(query.solid.pointer, MCGPoint(query.axis.origin),
+                                                     MCGPoint(query.axis.direction), query.angles, query.angles.count,
+                                                     &low, &high, WorkerCancellation.nativeCheck, context)
+                            }
+                            try cancellation()
+                            try Self.check(status)
+                            return zip(low, high).map { InteractiveMotion.Box(minimum: $0.vector, maximum: $1.vector) }
+                        }
+                    }
+                } else {
+                    // Phase 1: probe angle[0] in parallel across distinct solids (zero B-rep clones).
+                    let probes: [Int: Result<(box: InteractiveMotion.Box, elapsedNs: UInt64), Error>] = Self.runParallelGroups(
+                        buckets, maxLanes: 10, cancellation: cancellation
+                    ) { indices, record in
+                        for index in indices {
+                            if cancellation.isCancelled { return }
+                            let query = queries[index]
+                            record(index, Result {
+                                let start = DispatchTime.now().uptimeNanoseconds
+                                var low = MCGPoint(), high = MCGPoint()
+                                try Self.check(mcg_rotated_bounds(query.solid.pointer, MCGPoint(query.axis.origin),
+                                                                  MCGPoint(query.axis.direction), query.angles[0], &low, &high))
+                                let elapsed = DispatchTime.now().uptimeNanoseconds &- start
+                                return (InteractiveMotion.Box(minimum: low.vector, maximum: high.vector), elapsed)
+                            })
+                        }
+                    }
+                    try cancellation()
+                    var firstBoxes = [Int: InteractiveMotion.Box]()
+                    firstBoxes.reserveCapacity(probes.count)
+                    var lightBuckets = [[Int]]()
+                    var heavyIndices = [Int]()
+                    for bucket in buckets {
+                        var light = [Int]()
+                        for index in bucket {
+                            switch probes[index]! {
+                            case .failure(let error):
+                                map[index] = .failure(error)
+                            case .success(let probe):
+                                firstBoxes[index] = probe.box
+                                let remaining = queries[index].angles.count - 1
+                                if remaining == 0 {
+                                    map[index] = .success([probe.box])
+                                } else if probe.elapsedNs * UInt64(remaining) >= 120_000_000 {
+                                    heavyIndices.append(index)
+                                } else {
+                                    light.append(index)
+                                }
+                            }
+                        }
+                        if !light.isEmpty { lightBuckets.append(light) }
+                    }
+                    // Phase 2a: finish light bodies in parallel across distinct solids (zero B-rep clones).
+                    if !lightBuckets.isEmpty {
+                        let lightResults: [Int: Result<[InteractiveMotion.Box], Error>] = Self.runParallelGroups(
+                            lightBuckets, maxLanes: 10, cancellation: cancellation
+                        ) { indices, record in
+                            for index in indices {
+                                if cancellation.isCancelled { return }
+                                let query = queries[index]
+                                let firstBox = firstBoxes[index]!
+                                record(index, Result {
+                                    let pivot = MCGPoint(query.axis.origin), axis = MCGPoint(query.axis.direction)
+                                    var boxes = [InteractiveMotion.Box]()
+                                    boxes.reserveCapacity(query.angles.count)
+                                    boxes.append(firstBox)
+                                    for angle in query.angles.dropFirst() {
+                                        try cancellation()
+                                        var low = MCGPoint(), high = MCGPoint()
+                                        try Self.check(mcg_rotated_bounds(query.solid.pointer, pivot, axis, angle, &low, &high))
+                                        boxes.append(InteractiveMotion.Box(minimum: low.vector, maximum: high.vector))
+                                    }
+                                    return boxes
+                                })
+                            }
+                        }
+                        for (index, result) in lightResults { map[index] = result }
+                    }
+                    // Phase 2b: run heavy bodies with full intra-body angle parallelism and zero outer contention.
+                    for index in heavyIndices {
+                        if cancellation.isCancelled { break }
+                        let query = queries[index]
+                        let firstBox = firstBoxes[index]!
+                        let rest = Array(query.angles.dropFirst())
+                        map[index] = Result {
+                            var low = Array(repeating: MCGPoint(), count: rest.count), high = low
+                            let status = withUnsafePointer(to: cancellation) { context in
+                                mcg_rotation_samples(query.solid.pointer, MCGPoint(query.axis.origin),
+                                                     MCGPoint(query.axis.direction), rest, rest.count,
+                                                     &low, &high, WorkerCancellation.nativeCheck, context)
+                            }
+                            try cancellation()
+                            try Self.check(status)
+                            var boxes = [InteractiveMotion.Box]()
+                            boxes.reserveCapacity(query.angles.count)
+                            boxes.append(firstBox)
+                            for (a, b) in zip(low, high) {
+                                boxes.append(InteractiveMotion.Box(minimum: a.vector, maximum: b.vector))
+                            }
+                            return boxes
+                        }
+                    }
+                }
+                try cancellation()
+                for index in queries.indices where results[index] == nil {
+                    let boxes = try map[index]!.get()
+                    let query = queries[index]
+                    query.solid.lastGrid = (query.axis, query.angles, boxes)
+                    results[index] = boxes
+                }
             }
-            try cancellation()
-            try Self.check(status)
-            let boxes = zip(low, high).map { InteractiveMotion.Box(minimum: $0.vector, maximum: $1.vector) }
-            solid.lastGrid = (axis, angles, boxes)
-            return boxes
+            return results.map { $0! }
         }
     }
 
@@ -2049,22 +2307,73 @@ public final class GeometryService: Sendable {
     }
 
     func interferencePose(_ body: EvaluatedBody, motion: MotorDrive.Motion) async throws -> AssemblyInterference.ProbeBody {
-        let transform = motion.transform
-        try transform.validatePivot()
-        return try await run {
-            let source = body.scene.solid
-            if let cached = source.lastPose, cached.motion == motion {
-                return .init(id: body.id, solid: cached.solid, properties: cached.properties)
+        try await interferencePoses([(body: body, motion: motion)])[0]
+    }
+
+    func interferencePoses(_ requests: [(body: EvaluatedBody, motion: MotorDrive.Motion?)]) async throws -> [AssemblyInterference.ProbeBody] {
+        if requests.isEmpty { return [] }
+        var parsedTransforms = [RigidTransform?](repeating: nil, count: requests.count)
+        for (index, request) in requests.enumerated() {
+            if let motion = request.motion {
+                let transform = motion.transform
+                try transform.validatePivot()
+                parsedTransforms[index] = transform
             }
-            var measured = MCGProperties()
-            let solid = try self.makeSolid {
-                mcg_interference_pose(source.pointer, MCGPoint(transform.rotation), MCGPoint(transform.translation),
-                                      MCGPoint(motion.pivot), &measured, $0)
+        }
+        let transforms = parsedTransforms
+        return try await runCancellable { cancellation in
+            var results = [AssemblyInterference.ProbeBody?](repeating: nil, count: requests.count)
+            var groupOrder = [ObjectIdentifier]()
+            var groups = [ObjectIdentifier: [Int]]()
+            for (index, request) in requests.enumerated() {
+                guard let motion = request.motion else {
+                    results[index] = .init(request.body)
+                    continue
+                }
+                let source = request.body.scene.solid
+                if let cached = source.cachedPose(for: motion) {
+                    results[index] = .init(id: request.body.id, solid: cached.solid, properties: cached.properties)
+                } else {
+                    let id = ObjectIdentifier(source)
+                    if groups[id] == nil { groupOrder.append(id) }
+                    groups[id, default: []].append(index)
+                }
             }
-            let properties = SolidProperties(measured)
-            solid.poseSource = source
-            source.lastPose = (motion, solid, properties)
-            return .init(id: body.id, solid: solid, properties: properties)
+            if !groupOrder.isEmpty {
+                let buckets = groupOrder.map { groups[$0]! }
+                let map: [Int: Result<(Solid, SolidProperties), Error>] = Self.runParallelGroups(
+                    buckets, maxLanes: 12, cancellation: cancellation
+                ) { indices, record in
+                    for index in indices {
+                        if cancellation.isCancelled { return }
+                        let request = requests[index]
+                        let motion = request.motion!
+                        let transform = transforms[index]!
+                        let source = request.body.scene.solid
+                        record(index, Result {
+                            var measured = MCGProperties()
+                            let solid = try self.makeSolid {
+                                mcg_interference_pose(source.pointer, MCGPoint(transform.rotation),
+                                                      MCGPoint(transform.translation), MCGPoint(motion.pivot),
+                                                      &measured, $0)
+                            }
+                            return (solid, SolidProperties(measured))
+                        })
+                    }
+                }
+                try cancellation()
+                for index in requests.indices where results[index] == nil {
+                    let (solid, properties) = try map[index]!.get()
+                    let request = requests[index]
+                    let motion = request.motion!
+                    let source = request.body.scene.solid
+                    solid.poseSource = source
+                    solid.poseMotion = motion
+                    source.rememberPose(.init(motion: motion, solid: solid, properties: properties))
+                    results[index] = .init(id: request.body.id, solid: solid, properties: properties)
+                }
+            }
+            return results.map { $0! }
         }
     }
 
@@ -2154,22 +2463,71 @@ public final class GeometryService: Sendable {
     func patternScenes(of source: SolidScene, placements: [BodyPatternParameters.Placement]) async throws
         -> [(key: String, scene: SolidScene)] {
         try await runCancellable { checkCancelled in
-            try placements.map { copy in
-                try checkCancelled()
-                var instance = MCGRigidInstance()
-                let solid = try self.placeCopy(copy, of: source.solid, instance: &instance)
-                return (copy.provenanceKey, try self.placedScene(source, solid: solid, instance: instance))
+            if placements.count < 4 {
+                return try placements.map { copy in
+                    try checkCancelled()
+                    var instance = MCGRigidInstance()
+                    let solid = try self.placeCopy(copy, of: source.solid, instance: &instance)
+                    return (copy.provenanceKey, try self.placedScene(source, solid: solid, instance: instance))
+                }
             }
+            // Populate the immutable verified-properties cache on the source once serially.
+            var warmed = MCGProperties()
+            _ = mcg_properties(source.solid.pointer, &warmed)
+            let next = OSAllocatedUnfairLock(initialState: 0)
+            let completed = OSAllocatedUnfairLock(initialState: [Int: Result<(String, SolidScene), Error>]())
+            let processors = ProcessInfo.processInfo.activeProcessorCount
+            let lanes = min(placements.count, 8, max(1, processors - 2))
+            DispatchQueue.concurrentPerform(iterations: lanes) { _ in
+                while !checkCancelled.isCancelled {
+                    let index = next.withLock { i -> Int in defer { i += 1 }; return i }
+                    guard index < placements.count else { return }
+                    let copy = placements[index]
+                    let outcome = Result<(String, SolidScene), Error> {
+                        try checkCancelled()
+                        var instance = MCGRigidInstance()
+                        let solid = try self.placeCopy(copy, of: source.solid, instance: &instance)
+                        return (copy.provenanceKey, try self.placedScene(source, solid: solid, instance: instance))
+                    }
+                    completed.withLock { $0[index] = outcome }
+                }
+            }
+            try checkCancelled()
+            let map = completed.withLock { $0 }
+            return try placements.indices.map { try map[$0]!.get() }
         }
     }
 
     func patternSolids(of source: Solid, placements: [BodyPatternParameters.Placement]) async throws
         -> [(key: String, solid: Solid)] {
         try await runCancellable { checkCancelled in
-            try placements.map { copy in
-                try checkCancelled()
-                return (copy.provenanceKey, try self.placeCopy(copy, of: source))
+            if placements.count < 4 {
+                return try placements.map { copy in
+                    try checkCancelled()
+                    return (copy.provenanceKey, try self.placeCopy(copy, of: source))
+                }
             }
+            var warmed = MCGProperties()
+            _ = mcg_properties(source.pointer, &warmed)
+            let next = OSAllocatedUnfairLock(initialState: 0)
+            let completed = OSAllocatedUnfairLock(initialState: [Int: Result<(String, Solid), Error>]())
+            let processors = ProcessInfo.processInfo.activeProcessorCount
+            let lanes = min(placements.count, 8, max(1, processors - 2))
+            DispatchQueue.concurrentPerform(iterations: lanes) { _ in
+                while !checkCancelled.isCancelled {
+                    let index = next.withLock { i -> Int in defer { i += 1 }; return i }
+                    guard index < placements.count else { return }
+                    let copy = placements[index]
+                    let outcome = Result<(String, Solid), Error> {
+                        try checkCancelled()
+                        return (copy.provenanceKey, try self.placeCopy(copy, of: source))
+                    }
+                    completed.withLock { $0[index] = outcome }
+                }
+            }
+            try checkCancelled()
+            let map = completed.withLock { $0 }
+            return try placements.indices.map { try map[$0]!.get() }
         }
     }
 
@@ -2839,17 +3197,114 @@ public final class GeometryService: Sendable {
 
     func hingeRadii(_ body: Solid, about axis: AssemblyAxis) async throws -> ClosedRange<Double>? {
         try await run {
+            let key = Solid.AxisKey(axis)
+            if let cached = body.cachedHingeRadii(about: key) { return cached }
             var inner = 0.0, outer = -1.0
             try Self.check(mcg_hinge_radii(body.pointer, MCGPoint(axis.origin), MCGPoint(axis.direction), &inner, &outer))
-            return outer >= inner && outer.isFinite ? inner...outer : nil
+            let range = outer >= inner && outer.isFinite ? inner...outer : nil
+            body.rememberHingeRadii(range, about: key)
+            return range
+        }
+    }
+
+    func hingeRadiiBatch(_ queries: [(solid: Solid, axis: AssemblyAxis)]) async throws -> [ClosedRange<Double>?] {
+        if queries.isEmpty { return [] }
+        return try await runCancellable { cancellation in
+            var results = Array<ClosedRange<Double>?>(repeating: nil, count: queries.count)
+            var resolved = Array(repeating: false, count: queries.count)
+            var groupOrder = [ObjectIdentifier]()
+            var groups = [ObjectIdentifier: [Int]]()
+            for (index, query) in queries.enumerated() {
+                let key = Solid.AxisKey(query.axis)
+                if let cached = query.solid.cachedHingeRadii(about: key) {
+                    results[index] = cached
+                    resolved[index] = true
+                } else {
+                    let id = ObjectIdentifier(query.solid)
+                    if groups[id] == nil { groupOrder.append(id) }
+                    groups[id, default: []].append(index)
+                }
+            }
+            if !groupOrder.isEmpty {
+                let buckets = groupOrder.map { groups[$0]! }
+                let map: [Int: (ok: Bool, range: ClosedRange<Double>?)] = Self.runParallelGroups(
+                    buckets, maxLanes: 12, cancellation: cancellation
+                ) { indices, record in
+                    var local = [(axis: Solid.AxisKey, ok: Bool, range: ClosedRange<Double>?)]()
+                    for index in indices {
+                        if cancellation.isCancelled { return }
+                        let query = queries[index]
+                        let key = Solid.AxisKey(query.axis)
+                        if let prior = local.first(where: { $0.axis == key }) {
+                            record(index, (prior.ok, prior.range))
+                            continue
+                        }
+                        var inner = 0.0, outer = -1.0
+                        let status = mcg_hinge_radii(query.solid.pointer, MCGPoint(query.axis.origin),
+                                                     MCGPoint(query.axis.direction), &inner, &outer)
+                        let ok = status.code == MCG_OK
+                        let range = ok && outer >= inner && outer.isFinite ? inner...outer : nil
+                        local.append((key, ok, range))
+                        record(index, (ok, range))
+                    }
+                }
+                try cancellation()
+                for index in queries.indices where !resolved[index] {
+                    guard let entry = map[index] else { continue }
+                    if entry.ok {
+                        queries[index].solid.rememberHingeRadii(entry.range, about: Solid.AxisKey(queries[index].axis))
+                    }
+                    results[index] = entry.range
+                }
+            }
+            return results
         }
     }
 
     func isRotationInvariant(_ body: Solid, about axis: AssemblyAxis) async throws -> Bool {
-        try await run {
-            var invariant: Int32 = 0
-            try Self.check(mcg_rotation_invariant(body.pointer, MCGPoint(axis.origin), MCGPoint(axis.direction), &invariant))
-            return invariant != 0
+        try await rotationInvarianceBatch([(solid: body, axis: axis)])[0]
+    }
+
+    func rotationInvarianceBatch(_ queries: [(solid: Solid, axis: AssemblyAxis)]) async throws -> [Bool] {
+        if queries.isEmpty { return [] }
+        return try await runCancellable { cancellation in
+            var results = Array<Bool?>(repeating: nil, count: queries.count)
+            var groupOrder = [ObjectIdentifier]()
+            var groups = [ObjectIdentifier: [Int]]()
+            for (index, query) in queries.enumerated() {
+                let key = Solid.AxisKey(query.axis)
+                if let cached = query.solid.cachedRotationInvariant(about: key) {
+                    results[index] = cached
+                } else {
+                    let id = ObjectIdentifier(query.solid)
+                    if groups[id] == nil { groupOrder.append(id) }
+                    groups[id, default: []].append(index)
+                }
+            }
+            if !groupOrder.isEmpty {
+                let buckets = groupOrder.map { groups[$0]! }
+                let map: [Int: Result<Bool, Error>] = Self.runParallelGroups(
+                    buckets, maxLanes: 12, cancellation: cancellation
+                ) { indices, record in
+                    for index in indices {
+                        if cancellation.isCancelled { return }
+                        let query = queries[index]
+                        record(index, Result {
+                            var invariant: Int32 = 0
+                            try Self.check(mcg_rotation_invariant(query.solid.pointer, MCGPoint(query.axis.origin),
+                                                                  MCGPoint(query.axis.direction), &invariant))
+                            return invariant != 0
+                        })
+                    }
+                }
+                try cancellation()
+                for index in queries.indices where results[index] == nil {
+                    let value = try map[index]!.get()
+                    queries[index].solid.rememberRotationInvariant(value, about: Solid.AxisKey(queries[index].axis))
+                    results[index] = value
+                }
+            }
+            return results.map { $0! }
         }
     }
 
@@ -2885,9 +3340,9 @@ public final class GeometryService: Sendable {
                     missing.append(index)
                 }
             }
-            for start in stride(from: 0, to: missing.count, by: 16) {
+            for start in stride(from: 0, to: missing.count, by: 512) {
                 try cancellation()
-                let indices = missing[start..<min(start + 16, missing.count)]
+                let indices = missing[start..<min(start + 512, missing.count)]
                 let solids = indices.flatMap { [pairs[$0].0, pairs[$0].1] }
                 var measured = Array(repeating: MCGOverlapResult(), count: indices.count)
                 let status = try Self.withSolidPointers(solids) { pointers in
@@ -3878,6 +4333,35 @@ public final class GeometryService: Sendable {
         { [self] in [ExtrudedBody(profileKey: key, solid: try makeSolid(make), sweepCaps: nil)] }
     }
 
+    private static func runParallelGroups<Value: Sendable>(
+        _ buckets: [[Int]], maxLanes: Int, cancellation: WorkerCancellation,
+        work: @escaping @Sendable ([Int], @Sendable (Int, Value) -> Void) -> Void
+    ) -> [Int: Value] {
+        let next = OSAllocatedUnfairLock(initialState: 0)
+        let computed = OSAllocatedUnfairLock(initialState: [Int: Value]())
+        let record: @Sendable (Int, Value) -> Void = { index, value in
+            computed.withLock { $0[index] = value }
+        }
+        let processors = ProcessInfo.processInfo.activeProcessorCount
+        let lanes = min(buckets.count, maxLanes, max(1, processors - 2))
+        if lanes == 1 {
+            for bucket in buckets { work(bucket, record) }
+        } else {
+            DispatchQueue.concurrentPerform(iterations: lanes) { _ in
+                while !cancellation.isCancelled {
+                    let b = next.withLock { i -> Int in defer { i += 1 }; return i }
+                    guard b < buckets.count else { return }
+                    work(buckets[b], record)
+                }
+            }
+        }
+        return computed.withLock { $0 }
+    }
+
+    func deferredGeneratedJob(key: String, prepare: @escaping @Sendable () throws -> SolidBuilder) -> BodyJob {
+        { [self] in [ExtrudedBody(profileKey: key, solid: try makeSolid(try prepare()), sweepCaps: nil)] }
+    }
+
     /// Only fresh, independent solids. The parent queue holds the resource configuration
     /// stable and joins every lane before any handle is published or released.
     func buildIndependent(_ jobs: [BodyJob]) async throws -> [BuildResult] {
@@ -3887,7 +4371,7 @@ public final class GeometryService: Sendable {
             // Large assemblies can keep more workers busy. Bound concurrent kernel
             // scratch space and leave CPU headroom for the rest of the application.
             let processors = ProcessInfo.processInfo.activeProcessorCount
-            let lanes = min(jobs.count, jobs.count >= 64 ? 12 : 4, max(1, processors - 2))
+            let lanes = min(jobs.count, 12, max(1, processors - 2))
             DispatchQueue.concurrentPerform(iterations: lanes) { _ in
                 while !cancellation.isCancelled {
                     let index = next.withLock { i in

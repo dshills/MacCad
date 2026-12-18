@@ -259,26 +259,19 @@ public enum ConfigurationFabricationPackage {
         guard remaining > 0 else { throw Limit.projectTooLarge }
     }
 
-    private static func appendNativeModel(_ package: PartPackage, to archive: StoredZIPWriter, beside file: URL,
+    private static func appendNativeModel(_ package: PartPackage, to archive: StoredZIPWriter, beside _: URL,
                                           deadline: ContinuousClock.Instant) async throws {
         try check(deadline)
-        let project = file.deletingLastPathComponent().appendingPathComponent("native-\(UUID().uuidString).maccad", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: project) }
-        _ = try await NativePackage.save(package, to: project, expecting: .absent)
+        // NativePackage validates the manifest and every required payload in memory.
+        // Derived caches are deliberately absent from this copy.
+        let encoded = try NativePackage.encodeForArchive(package)
         try check(deadline)
-        // NativePackage validates the manifest and every required payload before
-        // installation. Derived caches are deliberately absent from this copy.
-        let index = project.appendingPathComponent("manifest.json")
-        let manifest = try Data(contentsOf: index, options: .mappedIfSafe)
-        guard manifest.count <= PartManifest.maximumManifestBytes else { throw Limit.projectTooLarge }
-        try archive.append(path: "project.maccad/manifest.json", data: manifest)
+        guard encoded.manifest.count <= PartManifest.maximumManifestBytes else { throw Limit.projectTooLarge }
+        try archive.append(path: "project.maccad/manifest.json", data: encoded.manifest)
 
-        for payload in package.manifest.payloads where payload.purpose == .importedBRep {
+        for payload in encoded.payloads {
             try check(deadline)
-            guard let bytes = package.geometry[payload.path], bytes.count == payload.lengthBytes else {
-                throw SketchError.invalid("A required native geometry payload is missing from the fabrication package.")
-            }
-            try archive.append(path: "project.maccad/\(payload.path)", data: bytes)
+            try archive.append(path: "project.maccad/\(payload.path)", data: payload.data)
         }
     }
 

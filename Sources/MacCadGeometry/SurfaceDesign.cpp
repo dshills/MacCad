@@ -3,7 +3,6 @@
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepLib.hxx>
-#include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <Geom_BezierSurface.hxx>
@@ -57,28 +56,14 @@ MCGStatus mcg_surface_design(const MCGPoint *net, const MCGPoint *rear, size_t c
             if (base % stride == 0) { skirt(0,1); }
             if ((base + 16) % stride == 0) { skirt(12,1); }
         }
-        sewing.Perform();
-        const auto &shell = sewing.SewedShape();
-        if (shell.IsNull() || shell.ShapeType() != TopAbs_SHELL || sewing.NbFreeEdges() != 0 ||
-            sewing.NbMultipleEdges() != 0 || sewing.NbDeletedFaces() != 0) {
+        TopoDS_Solid solid;
+        if (!sewClosedSolid(sewing, solid)) {
             return status(MCG_INVALID_SHAPE, "The trimmed spans did not stitch into one closed shell.");
         }
-        auto solid = BRepBuilderAPI_MakeSolid(TopoDS::Shell(shell)).Solid();
-        if (!BRepLib::OrientClosedSolid(solid)) {
-            return status(MCG_INVALID_SHAPE, "Cannot orient the stitched surface.");
-        }
-        MCGProperties props{};
-        const auto checked = properties(solid, props);
-        if (checked.code != MCG_OK) { return checked; }
-        auto shape = std::make_unique<MCGShape>();
-        shape->solid = solid;
-        shape->remember(props);
         // Changing span count changes topology. Do not reuse old face IDs.
         auto key = std::string("surface/") + seed + "/" + std::to_string(count);
         if (count != 16 * columns) { key += "/" + std::to_string(columns); }
-        tagImportedShape(*shape, reinterpret_cast<const uint8_t *>(key.data()), key.size());
-        *result = shape.release();
-        return status();
+        return publishTaggedSolid(solid, key, result);
     });
 }
 
@@ -198,30 +183,17 @@ MCGStatus mcg_sew_faces(const MCGShape *const *faces, size_t count, const char *
             if (!faces[i] || faces[i]->solid.IsNull() || faces[i]->solid.ShapeType() != TopAbs_FACE)
                 return status(MCG_INVALID_INPUT,"Sew accepts only zero-thickness NURBS sheets.");
             // Sewing may update edge tolerances. Keep the source faces immutable.
-            sew.Add(BRepBuilderAPI_Copy(faces[i]->solid,true,false).Shape());
+            sew.Add(BRepBuilderAPI_Copy(faces[i]->solid,false,false).Shape());
         }
-        sew.Perform();
-        const auto &shell=sew.SewedShape();
-        if (shell.IsNull() || shell.ShapeType()!=TopAbs_SHELL || sew.NbFreeEdges() ||
-            sew.NbMultipleEdges() || sew.NbDeletedFaces() ||
-            mapShapes(shell,TopAbs_FACE).Extent()!=static_cast<int>(count)) {
+        TopoDS_Solid solid;
+        if (!sewClosedSolid(sew, solid, false, static_cast<int>(count))) {
             return status(MCG_INVALID_SHAPE, ("Sew requires one closed shell. Free edges: " +
                 std::to_string(sew.NbFreeEdges()) + ", non-manifold edges: " + std::to_string(sew.NbMultipleEdges()) + ".").c_str());
         }
-        auto solid = BRepBuilderAPI_MakeSolid(TopoDS::Shell(shell)).Solid();
         if (!BRepLib::OrientClosedSolid(solid) || !BRepAlgoAPI_Check(solid,false,true).IsValid()) {
             return status(MCG_INVALID_SHAPE,"The sewn shell folds through itself.");
         }
-        MCGProperties props{};
-        const auto checked = properties(solid,props);
-        if (checked.code != MCG_OK) return checked;
-        auto shape = std::make_unique<MCGShape>();
-        shape->solid = solid;
-        shape->remember(props);
-        auto key = std::string("sewn/") + seed;
-        tagImportedShape(*shape,reinterpret_cast<const uint8_t *>(key.data()),key.size());
-        *result = shape.release();
-        return status();
+        return publishTaggedSolid(solid, std::string("sewn/") + seed, result);
     });
 }
 
@@ -235,19 +207,13 @@ MCGStatus mcg_nurbs_solid(MCGTrimmedNurbs cage, double distance, const char *see
         int selected = 0;
         auto face=region(cage,&selected);
         if (distance == 0) {
-            Bnd_Box bounds;
-            BRepBndLib::AddOptimal(face, bounds, false, false);
-            if (!BRepCheck_Analyzer(face).IsValid() || bounds.IsVoid() || bounds.IsOpen() ||
-                !inEnvelope(toPoint(bounds.CornerMin())) || !inEnvelope(toPoint(bounds.CornerMax()))) {
+            const auto bounds = boundedBox(face);
+            if (!BRepCheck_Analyzer(face).IsValid() || !bounds ||
+                !inEnvelope(toPoint(bounds->CornerMin())) || !inEnvelope(toPoint(bounds->CornerMax()))) {
                 return status(MCG_INVALID_SHAPE,"Surface sheet is invalid or outside the modeling envelope.");
             }
-            auto shape = std::make_unique<MCGShape>();
-            shape->solid = face;
-            shape->remember({0,0,toPoint(bounds.CornerMin()),toPoint(bounds.CornerMax())});
-            auto key = std::string("sheet/") + seed + "/" + std::to_string(selected);
-            tagImportedShape(*shape,reinterpret_cast<const uint8_t *>(key.data()),key.size());
-            *result = shape.release();
-            return status();
+            const MCGProperties sheetProps{0,0,toPoint(bounds->CornerMin()),toPoint(bounds->CornerMax())};
+            return publishTaggedSolid(face, std::string("sheet/") + seed + "/" + std::to_string(selected), result, &sheetProps);
         }
         offset.MakeThickSolidBySimple(face, -distance);
         if (!offset.IsDone() || offset.Shape().IsNull()) {
@@ -259,17 +225,9 @@ MCGStatus mcg_nurbs_solid(MCGTrimmedNurbs cage, double distance, const char *see
         if (!BRepLib::OrientClosedSolid(solid) || !BRepAlgoAPI_Check(solid,false,true).IsValid()) {
             return status(MCG_INVALID_SHAPE,"The thickened surface crosses itself. Check the cage and depth.");
         }
-        MCGProperties props{};
-        const auto checked = properties(solid,props);
-        if (checked.code != MCG_OK) return checked;
-        auto shape = std::make_unique<MCGShape>();
-        shape->solid = solid;
-        shape->remember(props);
         auto key = std::string("nurbs/") + seed;
         if (selected) key += "/region/" + std::to_string(selected) + "/" + std::to_string(mapShapes(solid,TopAbs_EDGE).Extent());
-        tagImportedShape(*shape,reinterpret_cast<const uint8_t *>(key.data()),key.size());
-        *result = shape.release();
-        return status();
+        return publishTaggedSolid(solid, key, result);
     });
 }
 
@@ -298,8 +256,11 @@ MCGStatus mcg_nurbs_project(MCGTrimmedNurbs spec, const MCGPoint *points, size_t
         if (spec.cutter) {
             auto face = region(spec);
             ShapeAnalysis_Surface analysis(s);
+            BRepExtrema_DistShapeShape dist;
+            dist.LoadS2(face);
             for (size_t i = 0; i < count; ++i) {
-                BRepExtrema_DistShapeShape dist(BRepBuilderAPI_MakeVertex(toPnt(points[i])).Vertex(), face);
+                dist.LoadS1(BRepBuilderAPI_MakeVertex(toPnt(points[i])).Vertex());
+                dist.Perform();
                 if (!dist.IsDone() || dist.NbSolution() < 1) {
                     return status(MCG_INVALID_SHAPE,"Could not project onto the retained surface.");
                 }
@@ -314,28 +275,40 @@ MCGStatus mcg_nurbs_project(MCGTrimmedNurbs spec, const MCGPoint *points, size_t
             }
             return status();
         }
+        if (count == 0) { return status(); }
+        GeomAPI_ProjectPointOnSurf proj;
+        proj.Init(s, cage.u0, cage.u1, cage.v0, cage.v1, 1e-8);
+        const std::array<double, 2> us{cage.u0, cage.u1}, vs{cage.v0, cage.v1};
+        std::array<GeomAPI_ProjectPointOnCurve, 2> uEdges, vEdges;
+        std::array<std::array<gp_Pnt, 2>, 2> corners;
+        for (size_t k = 0; k < 2; ++k) {
+            uEdges[k].Init(s->UIso(us[k]), cage.v0, cage.v1);
+            vEdges[k].Init(s->VIso(vs[k]), cage.u0, cage.u1);
+            for (size_t j = 0; j < 2; ++j) { corners[k][j] = s->Value(us[k], vs[j]); }
+        }
         for (size_t i = 0; i < count; ++i) {
             const auto p = toPnt(points[i]);
             // The closest point may lie on a trim edge, or even a corner.
             double distance = RealLast();
-            auto test = [&](double u, double v) {
-                double d = s->Value(u,v).SquareDistance(p);
-                if (d < distance) { distance=d; uv[2*i]=u; uv[2*i+1]=v; }
+            auto testPoint = [&](double u, double v, const gp_Pnt &q) {
+                const double d = q.SquareDistance(p);
+                if (d < distance) { distance = d; uv[2*i] = u; uv[2*i+1] = v; }
             };
-            GeomAPI_ProjectPointOnSurf proj(p,s,cage.u0,cage.u1,cage.v0,cage.v1,1e-8);
+            auto test = [&](double u, double v) { testPoint(u, v, s->Value(u, v)); };
+            proj.Perform(p);
             if (proj.NbPoints()) {
-                double u,v;
-                proj.LowerDistanceParameters(u,v);
-                test(u,v);
+                double u, v;
+                proj.LowerDistanceParameters(u, v);
+                test(u, v);
             }
-            for (double u:{cage.u0,cage.u1}) {
-                GeomAPI_ProjectPointOnCurve edge(p,s->UIso(u),cage.v0,cage.v1);
-                if (edge.NbPoints()) test(u,edge.LowerDistanceParameter());
-                for (double v:{cage.v0,cage.v1}) test(u,v);
+            for (size_t k = 0; k < 2; ++k) {
+                uEdges[k].Perform(p);
+                if (uEdges[k].NbPoints()) { test(us[k], uEdges[k].LowerDistanceParameter()); }
+                for (size_t j = 0; j < 2; ++j) { testPoint(us[k], vs[j], corners[k][j]); }
             }
-            for (double v:{cage.v0,cage.v1}) {
-                GeomAPI_ProjectPointOnCurve edge(p,s->VIso(v),cage.u0,cage.u1);
-                if (edge.NbPoints()) test(edge.LowerDistanceParameter(),v);
+            for (size_t k = 0; k < 2; ++k) {
+                vEdges[k].Perform(p);
+                if (vEdges[k].NbPoints()) { test(vEdges[k].LowerDistanceParameter(), vs[k]); }
             }
         }
         return status();

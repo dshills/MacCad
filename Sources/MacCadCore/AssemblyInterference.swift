@@ -139,15 +139,14 @@ public enum AssemblyInterference {
             }
             poses = try drive.resolve(in: part).pose(at: motorFraction)
         }
-        var bodies = [ProbeBody]()
-        for body in part.assembledBodies {
-            try Task.checkCancellation()
+        let assembled = part.assembledBodies
+        let requests = assembled.map { body -> (body: EvaluatedBody, motion: MotorDrive.Motion?) in
             if let pose = poses[body.id], pose.transform.rotation != .zero || pose.translation != .zero {
-                bodies.append(try await geometry.interferencePose(body, motion: pose))
-            } else {
-                bodies.append(.init(body))
+                return (body, pose)
             }
+            return (body, nil)
         }
+        let bodies = try await geometry.interferencePoses(requests)
         return try await scan(bodies, moving: ids, gapRule: GapRule(minimum: 0, bodyID: nil), verifiedStages: [:],
                               limit: assemblyProbeLimit, using: geometry)
     }
@@ -169,7 +168,6 @@ public enum AssemblyInterference {
         }
         var issues = unavailable.sorted().map(Issue.unavailableBody)
         var overlaps: [Overlap] = [], shortfalls: [Shortfall] = []
-        var radial = RadialScreen()
         let active = eligible.map { moving.contains($0.id) }
         let allActive = active.allSatisfy { $0 }
         let stages = eligible.map { verifiedStages[$0.id] }
@@ -177,69 +175,121 @@ public enum AssemblyInterference {
         let activeCount = active.count(where: { $0 })
         let mask = try await broadPhase(boxes, moving: activeCount, minimum: gapRule.minimum, budget: .shared)
         let useRadial = eligible.count * (eligible.count - 1) / 2 > maximumPairProbes
-        var pairs = [(first: Int, second: Int, minimum: Double)]()
+        var candidates = [(movingIdx: Int, otherIdx: Int, first: Int, second: Int, minimum: Double)]()
         var truncated = false
-        scan: for index in eligible.indices where active[index] {
-            try Task.checkCancellation()
-            let movingBody = eligible[index]
-            let (low, high) = boxes[index]
-            let start = allActive ? index + 1 : 0
-            var row = CandidateRow(start: start, count: boxes.count, index: index, mask: mask)
-            while let otherIndex = row.next() {
-                if otherIndex <= index && active[otherIndex] { continue }
-                let (a, b) = boxes[otherIndex]
-                // Recheck every candidate in Double, preserving the original survey and probe budget.
-                guard needsProbe(low, high, a, b, gapRule.minimum) else { continue }
-                if let stage = stages[index], stages[otherIndex] == stage { continue }
-                let otherBody = eligible[otherIndex]
-                guard otherBody.id != movingBody.id else { continue }
-                let minimum = gapRule.threshold(movingBody.id, otherBody.id)
-                if minimum != gapRule.minimum && !needsProbe(low, high, a, b, minimum) { continue }
-                if useRadial, try await radial.separated(movingBody, otherBody, by: minimum, using: geometry) { continue }
-                guard pairs.count < limit else { truncated = true; break scan }
-                pairs.append((min(index, otherIndex), max(index, otherIndex), minimum))
+        if mask == nil && eligible.count >= 32 {
+            // O(N log N) 1D sweep-and-prune along the widest axis, then sort into exact survey order.
+            var minCorner = boxes[0].0, maxCorner = boxes[0].1
+            for box in boxes.dropFirst() {
+                minCorner = simd_min(minCorner, box.0)
+                maxCorner = simd_max(maxCorner, box.1)
+            }
+            let span = maxCorner - minCorner
+            let axis = span.x >= span.y ? (span.x >= span.z ? 0 : 2) : (span.y >= span.z ? 1 : 2)
+            let order = boxes.indices.sorted { a, b in
+                let la = boxes[a].0[axis], lb = boxes[b].0[axis]
+                return la != lb ? la < lb : a < b
+            }
+            let pad = gapRule.minimum > 0 ? gapRule.minimum + 1e-9 : 0.0
+            for p in order.indices {
+                let i = order[p]
+                let (lowI, highI) = boxes[i]
+                let limitCoord = highI[axis] + pad
+                var q = p + 1
+                while q < order.count {
+                    let j = order[q]
+                    let (lowJ, highJ) = boxes[j]
+                    if pad == 0 ? lowJ[axis] >= limitCoord : lowJ[axis] > limitCoord { break }
+                    q += 1
+                    guard active[i] || active[j] else { continue }
+                    guard needsProbe(lowI, highI, lowJ, highJ, gapRule.minimum) else { continue }
+                    if let stage = stages[i], stages[j] == stage { continue }
+                    guard eligible[i].id != eligible[j].id else { continue }
+                    let outer: Int, inner: Int
+                    if active[i] && active[j] { outer = min(i, j); inner = max(i, j) }
+                    else if active[i] { outer = i; inner = j }
+                    else { outer = j; inner = i }
+                    let minimum = gapRule.threshold(eligible[outer].id, eligible[inner].id)
+                    if minimum != gapRule.minimum && !needsProbe(lowI, highI, lowJ, highJ, minimum) { continue }
+                    candidates.append((outer, inner, min(i, j), max(i, j), minimum))
+                }
+            }
+            candidates.sort {
+                $0.movingIdx != $1.movingIdx ? $0.movingIdx < $1.movingIdx : $0.otherIdx < $1.otherIdx
+            }
+        } else {
+            scan: for index in eligible.indices where active[index] {
+                try Task.checkCancellation()
+                let movingBody = eligible[index]
+                let (low, high) = boxes[index]
+                let start = allActive ? index + 1 : 0
+                var row = CandidateRow(start: start, count: boxes.count, index: index, mask: mask)
+                while let otherIndex = row.next() {
+                    if otherIndex <= index && active[otherIndex] { continue }
+                    let (a, b) = boxes[otherIndex]
+                    // Recheck every candidate in Double, preserving the original survey and probe budget.
+                    guard needsProbe(low, high, a, b, gapRule.minimum) else { continue }
+                    if let stage = stages[index], stages[otherIndex] == stage { continue }
+                    let otherBody = eligible[otherIndex]
+                    guard otherBody.id != movingBody.id else { continue }
+                    let minimum = gapRule.threshold(movingBody.id, otherBody.id)
+                    if minimum != gapRule.minimum && !needsProbe(low, high, a, b, minimum) { continue }
+                    if !useRadial && candidates.count >= limit { truncated = true; break scan }
+                    candidates.append((index, otherIndex, min(index, otherIndex), max(index, otherIndex), minimum))
+                }
             }
         }
 
-        // Bound worker occupancy and replay results in survey order, including
-        // mixed gap/overlap checks and the issue at the probe limit.
-        for start in stride(from: 0, to: pairs.count, by: 16) {
-            let batch = pairs[start..<min(start + 16, pairs.count)]
-            let solids = batch.filter { $0.minimum == 0 }.map { (eligible[$0.first].solid, eligible[$0.second].solid) }
-            var measured = try await geometry.overlapVolumes(solids).makeIterator()
-            for pair in batch {
-                let first = eligible[pair.first], second = eligible[pair.second], minimumClearance = pair.minimum
-                do {
-                    let volume: Double
-                    if minimumClearance > 0 {
-                        let gap = try await geometry.clearance(between: first.solid, and: second.solid,
-                                                               includeOverlapMesh: false)
-                        guard gap.distance.isFinite, gap.distance >= 0 else {
-                            issues.append(.pairUnverified(first: first.id, second: second.id, reason: "Invalid clearance."))
-                            continue
-                        }
-                        volume = gap.overlapVolume
-                        if volume == 0, gap.fallsBelow(minimumClearance) {
-                            shortfalls.append(.init(firstBodyID: first.id, secondBodyID: second.id, distance: gap.distance))
-                        }
-                    } else {
-                        guard let result = measured.next() else {
-                            throw GeometryFailure(.kernel, "Missing overlap measurement.")
-                        }
-                        volume = try result.get()
-                    }
-                    try Task.checkCancellation()
-                    guard volume.isFinite, volume >= 0 else {
-                        issues.append(.pairUnverified(first: first.id, second: second.id, reason: "OCCT returned an invalid overlap volume."))
+        var pairs = [(first: Int, second: Int, minimum: Double)]()
+        if useRadial && !candidates.isEmpty {
+            let filtered = try await RadialScreen.filter(candidates, eligible: eligible, limit: limit, using: geometry)
+            pairs = filtered.pairs
+            truncated = filtered.truncated
+        } else {
+            if candidates.count > limit {
+                truncated = true
+                pairs = candidates.prefix(limit).map { ($0.first, $0.second, $0.minimum) }
+            } else {
+                pairs = candidates.map { ($0.first, $0.second, $0.minimum) }
+            }
+        }
+
+        // Submit all zero-gap pairs in one worker hop (overlapVolumes filters
+        // cache hits first and runs misses in full 16-pair parallel batches).
+        let zeroGapSolids = pairs.filter { $0.minimum == 0 }.map { (eligible[$0.first].solid, eligible[$0.second].solid) }
+        var measured = try await geometry.overlapVolumes(zeroGapSolids).makeIterator()
+        for pair in pairs {
+            let first = eligible[pair.first], second = eligible[pair.second], minimumClearance = pair.minimum
+            do {
+                let volume: Double
+                if minimumClearance > 0 {
+                    let gap = try await geometry.clearance(between: first.solid, and: second.solid,
+                                                           includeOverlapMesh: false)
+                    guard gap.distance.isFinite, gap.distance >= 0 else {
+                        issues.append(.pairUnverified(first: first.id, second: second.id, reason: "Invalid clearance."))
                         continue
                     }
-                    if volume > 0 { overlaps.append(Overlap(firstBodyID: first.id, secondBodyID: second.id, volume: volume)) }
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    try Task.checkCancellation()
-                    issues.append(.pairUnverified(first: first.id, second: second.id, reason: error.localizedDescription))
+                    volume = gap.overlapVolume
+                    if volume == 0, gap.fallsBelow(minimumClearance) {
+                        shortfalls.append(.init(firstBodyID: first.id, secondBodyID: second.id, distance: gap.distance))
+                    }
+                } else {
+                    guard let result = measured.next() else {
+                        throw GeometryFailure(.kernel, "Missing overlap measurement.")
+                    }
+                    volume = try result.get()
                 }
+                try Task.checkCancellation()
+                guard volume.isFinite, volume >= 0 else {
+                    issues.append(.pairUnverified(first: first.id, second: second.id, reason: "OCCT returned an invalid overlap volume."))
+                    continue
+                }
+                if volume > 0 { overlaps.append(Overlap(firstBodyID: first.id, secondBodyID: second.id, volume: volume)) }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+                issues.append(.pairUnverified(first: first.id, second: second.id, reason: error.localizedDescription))
             }
         }
         try Task.checkCancellation()
@@ -248,35 +298,25 @@ public enum AssemblyInterference {
     }
 
     /// For a pin in a bore, or one ring inside another, the boxes can overlap
-    /// even when the solids have disjoint radial ranges. Cache by pose-local
-    /// body and axis. Bound the extra work independently of pair comparisons.
-    private struct RadialScreen {
+    /// even when the solids have disjoint radial ranges. Batch unique outer and
+    /// inner queries in parallel, then replay the exact bounded budget in order.
+    private enum RadialScreen {
         private struct Key: Hashable {
             let body: CADID
             let origin: SIMD3<Double>
             let axis: Int
         }
-        private var ranges: [Key: ClosedRange<Double>] = [:]
 
-        private mutating func radii(_ body: ProbeBody, origin: SIMD3<Double>, axis: Int,
-                                    using geometry: GeometryService) async throws -> ClosedRange<Double> {
-            let key = Key(body: body.id, origin: origin, axis: axis)
-            if let range = ranges[key] { return range }
-            let unknown = 0...Double.infinity
-            guard ranges.count < 2 * maximumPairProbes else { return unknown }
-            var direction = SIMD3<Double>.zero
-            direction[axis] = 1
-            let line = AssemblyAxis(origin: origin, direction: direction)
-            let range = (try? await geometry.hingeRadii(body.solid, about: line)) ?? unknown
-            try Task.checkCancellation()
-            ranges[key] = range
-            return range
+        private struct Probe {
+            let inner: ProbeBody
+            let outer: ProbeBody
+            let origin: SIMD3<Double>
+            let axis: Int
+            var outerKey: Key { Key(body: outer.id, origin: origin, axis: axis) }
+            var innerKey: Key { Key(body: inner.id, origin: origin, axis: axis) }
         }
 
-        mutating func separated(_ a: ProbeBody, _ b: ProbeBody, by gap: Double,
-                                using geometry: GeometryService) async throws -> Bool {
-            // Try the projection in which one box most clearly fits inside
-            // the other. Only the padded native bounds can certify separation.
+        private static func probeGeometry(_ a: ProbeBody, _ b: ProbeBody) -> Probe? {
             let p = a.properties, q = b.properties
             let ratio = (p.maximum - p.minimum) / (q.maximum - q.minimum)
             var best = 1.0, axis = 0, firstInside = true
@@ -285,15 +325,83 @@ public enum AssemblyInterference {
                 if min(x, y) > best { best = min(x, y); axis = i; firstInside = false }
                 if 1 / max(x, y) > best { best = 1 / max(x, y); axis = i; firstInside = true }
             }
-            guard best > 1 else { return false }
+            guard best > 1 else { return nil }
             let (inner, outer) = firstInside ? (a, b) : (b, a)
             let bounds = inner.properties
             var origin = (bounds.minimum + bounds.maximum) * 0.5
             origin[axis] = 0
-            let hole = try await radii(outer, origin: origin, axis: axis, using: geometry)
-            guard hole.lowerBound > gap else { return false }
-            let stock = try await radii(inner, origin: origin, axis: axis, using: geometry)
-            return hole.lowerBound > stock.upperBound + gap
+            return Probe(inner: inner, outer: outer, origin: origin, axis: axis)
+        }
+
+        private static func axisLine(origin: SIMD3<Double>, axis: Int) -> AssemblyAxis {
+            var direction = SIMD3<Double>.zero
+            direction[axis] = 1
+            return AssemblyAxis(origin: origin, direction: direction)
+        }
+
+        static func filter(_ candidates: [(movingIdx: Int, otherIdx: Int, first: Int, second: Int, minimum: Double)],
+                           eligible: [ProbeBody], limit: Int, using geometry: GeometryService) async throws
+            -> (pairs: [(first: Int, second: Int, minimum: Double)], truncated: Bool) {
+            let budget = 2 * maximumPairProbes
+            let unknown = 0...Double.infinity
+            let probes = candidates.map { probeGeometry(eligible[$0.movingIdx], eligible[$0.otherIdx]) }
+
+            var outerKeys = [Key](), outerQueries = [(solid: Solid, axis: AssemblyAxis)]()
+            var seenOuter = Set<Key>()
+            for probe in probes {
+                guard let probe, seenOuter.count < budget else { continue }
+                let key = probe.outerKey
+                if seenOuter.insert(key).inserted {
+                    outerKeys.append(key)
+                    outerQueries.append((probe.outer.solid, axisLine(origin: probe.origin, axis: probe.axis)))
+                }
+            }
+            var fetched = [Key: ClosedRange<Double>](minimumCapacity: outerKeys.count)
+            if !outerQueries.isEmpty {
+                let results = try await geometry.hingeRadiiBatch(outerQueries)
+                for (key, range) in zip(outerKeys, results) { fetched[key] = range ?? unknown }
+            }
+
+            var innerKeys = [Key](), innerQueries = [(solid: Solid, axis: AssemblyAxis)]()
+            var seenInner = Set<Key>()
+            for (candidate, probe) in zip(candidates, probes) {
+                guard let probe, seenInner.count < budget else { continue }
+                let hole = fetched[probe.outerKey] ?? unknown
+                guard hole.lowerBound > candidate.minimum else { continue }
+                let key = probe.innerKey
+                if fetched[key] == nil && seenInner.insert(key).inserted {
+                    innerKeys.append(key)
+                    innerQueries.append((probe.inner.solid, axisLine(origin: probe.origin, axis: probe.axis)))
+                }
+            }
+            if !innerQueries.isEmpty {
+                let results = try await geometry.hingeRadiiBatch(innerQueries)
+                for (key, range) in zip(innerKeys, results) { fetched[key] = range ?? unknown }
+            }
+
+            // Replay exact sequential budget semantics and probe limit.
+            var ranges = [Key: ClosedRange<Double>]()
+            func radii(_ key: Key) -> ClosedRange<Double> {
+                if let range = ranges[key] { return range }
+                guard ranges.count < budget else { return unknown }
+                let range = fetched[key] ?? unknown
+                ranges[key] = range
+                return range
+            }
+            var pairs = [(first: Int, second: Int, minimum: Double)]()
+            var truncated = false
+            for (candidate, probe) in zip(candidates, probes) {
+                if let probe {
+                    let hole = radii(probe.outerKey)
+                    if hole.lowerBound > candidate.minimum {
+                        let stock = radii(probe.innerKey)
+                        if hole.lowerBound > stock.upperBound + candidate.minimum { continue }
+                    }
+                }
+                guard pairs.count < limit else { truncated = true; break }
+                pairs.append((candidate.first, candidate.second, candidate.minimum))
+            }
+            return (pairs, truncated)
         }
     }
 

@@ -125,16 +125,55 @@ public enum NativePackage {
 
     public static func open(_ url: URL) async throws -> PartPackage { try await load(url).package }
 
+    private struct ManifestSnapshot {
+        let device: dev_t
+        let inode: ino_t
+        let size: off_t
+        let mtimeSec: Int
+        let mtimeNsec: Int
+        let ctimeSec: Int
+        let ctimeNsec: Int
+
+        init(_ info: stat) {
+            device = info.st_dev
+            inode = info.st_ino
+            size = info.st_size
+            mtimeSec = info.st_mtimespec.tv_sec
+            mtimeNsec = info.st_mtimespec.tv_nsec
+            ctimeSec = info.st_ctimespec.tv_sec
+            ctimeNsec = info.st_ctimespec.tv_nsec
+        }
+
+        func matches(_ info: stat) -> Bool {
+            info.st_mode & S_IFMT == S_IFREG && info.st_dev == device && info.st_ino == inode
+                && info.st_size == size
+                && info.st_mtimespec.tv_sec == mtimeSec && info.st_mtimespec.tv_nsec == mtimeNsec
+                && info.st_ctimespec.tv_sec == ctimeSec && info.st_ctimespec.tv_nsec == ctimeNsec
+        }
+    }
+
     public static func load(_ url: URL) async throws -> (package: PartPackage, generation: Generation) {
         try await Task.detached(priority: .userInitiated) {
             let span = Self.performance.beginInterval("Native package read", id: Self.performance.makeSignpostID())
             defer { Self.performance.endInterval("Native package read", span) }
             return try coordinate(url, writing: false) { access in
-                let (package, before) = try read(access)
-                guard try generation(access) == before else { throw Conflict() }
+                let (package, before, snapshot) = try readWithSnapshot(access)
+                if !matchesManifestSnapshot(snapshot, packageDevice: before.device, packageInode: before.inode, at: access) {
+                    guard try generation(access) == before else { throw Conflict() }
+                }
                 return (package, before)
             }
         }.value
+    }
+
+    private static func matchesManifestSnapshot(_ snapshot: ManifestSnapshot, packageDevice: Int32,
+                                                packageInode: UInt64, at url: URL) -> Bool {
+        guard let directory = try? fileDescriptor(url, flags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW) else { return false }
+        defer { close(directory) }
+        var info = stat(), manifest = stat()
+        guard fstat(directory, &info) == 0, info.st_dev == packageDevice, info.st_ino == packageInode,
+              fstatat(directory, "manifest.json", &manifest, AT_SYMLINK_NOFOLLOW) == 0 else { return false }
+        return snapshot.matches(manifest)
     }
 
     public static func observedGeneration(at url: URL) async throws -> Generation? {
@@ -185,8 +224,16 @@ public enum NativePackage {
                           seconds: manifest.st_mtimespec.tv_sec, nanoseconds: manifest.st_mtimespec.tv_nsec)
     }
 
+    private static let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
+
     private static func hexDigest(_ digest: SHA256.Digest) -> String {
-        digest.map { String(format: "%02x", $0) }.joined()
+        var out = [UInt8]()
+        out.reserveCapacity(64)
+        for byte in digest {
+            out.append(hexDigits[Int(byte >> 4)])
+            out.append(hexDigits[Int(byte & 0x0f)])
+        }
+        return String(decoding: out, as: UTF8.self)
     }
 
     private static func generationIfPresent(_ url: URL) throws -> Generation? {
@@ -198,7 +245,7 @@ public enum NativePackage {
         return try generation(url)
     }
 
-    private static func read(_ url: URL) throws -> (package: PartPackage, generation: Generation) {
+    private static func readWithSnapshot(_ url: URL) throws -> (package: PartPackage, generation: Generation, snapshot: ManifestSnapshot) {
         let directory = try fileDescriptor(url, flags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
         defer { close(directory) }
         var info = stat()
@@ -211,7 +258,32 @@ public enum NativePackage {
         let required = manifest.payloads.filter { $0.purpose == .importedBRep }
         let geometry = try readRequiredGeometry(required, from: directory)
         // Derived geometry is disposable. This reader always recomputes it from the manifest.
-        return (PartPackage(manifest: manifest, geometry: geometry), before)
+        return (PartPackage(manifest: manifest, geometry: geometry), before, ManifestSnapshot(manifestInfo))
+    }
+
+    /// Validates and serializes a package in memory for archive embedding without disk round-trips.
+    static func encodeForArchive(_ snapshot: PartPackage) throws -> (manifest: Data, payloads: [(path: String, data: Data)]) {
+        try Task.checkCancellation()
+        var manifest = snapshot.manifest
+        manifest.payloads.removeAll { $0.purpose == .derivedBRep }
+        try manifest.validate()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(manifest)
+        guard data.count <= manifestLimit else { throw SketchError.invalid("Manifest exceeds 32 MiB.") }
+        var payloads = [(path: String, data: Data)]()
+        payloads.reserveCapacity(manifest.payloads.count)
+        for payload in manifest.payloads {
+            try Task.checkCancellation()
+            guard let bytes = snapshot.geometry[payload.path], bytes.count == payload.lengthBytes else {
+                throw SketchError.invalid("The document is missing an imported geometry payload.")
+            }
+            guard hexDigest(SHA256.hash(data: bytes)) == payload.sha256 else {
+                throw SketchError.invalid("An imported geometry digest does not match the manifest.")
+            }
+            payloads.append((payload.path, bytes))
+        }
+        return (data, payloads)
     }
 
     private static func readManifestWithMetadata(from directory: Int32) throws -> (manifest: PartManifest, data: Data, info: stat) {
@@ -499,11 +571,21 @@ public enum NativePackage {
 
 /// Foundation's decoder handles the wire schema. This pass rejects duplicate decoded object keys.
 struct JSONKeyScanner {
+    private struct KeySlot {
+        let start: Int
+        let count: Int
+        let hash: UInt64
+    }
+
     let bytes: UnsafeBufferPointer<UInt8>
     private var index = 0
     private var escapeDecoder: JSONDecoder?
+    private var keySlots: [KeySlot] = []
 
-    init(bytes: UnsafeBufferPointer<UInt8>) { self.bytes = bytes }
+    init(bytes: UnsafeBufferPointer<UInt8>) {
+        self.bytes = bytes
+        keySlots.reserveCapacity(64)
+    }
 
     static func validate(_ data: Data) throws {
         try data.withUnsafeBytes { raw in
@@ -521,27 +603,37 @@ struct JSONKeyScanner {
     private var invalid: SketchError { .invalid("Malformed native document JSON.") }
     private var current: UInt8? { index < bytes.count ? bytes[index] : nil }
     private mutating func whitespace() {
-        while let byte = current, byte == 32 || byte == 9 || byte == 13 || byte == 10 { index += 1 }
+        while index < bytes.count {
+            let byte = bytes[index]
+            if byte == 32 || byte == 9 || byte == 13 || byte == 10 { index += 1 } else { break }
+        }
     }
     private mutating func consume(_ byte: UInt8) -> Bool {
         whitespace()
-        guard current == byte else { return false }
+        guard index < bytes.count, bytes[index] == byte else { return false }
         index += 1
         return true
     }
-    private mutating func string() throws -> (range: Range<Int>, hasEscape: Bool) {
+    private mutating func string(hash: Bool = false) throws -> (range: Range<Int>, hasEscape: Bool, digest: UInt64) {
         let start = index
-        guard current == 34 else { throw invalid }
+        guard index < bytes.count, bytes[index] == 34 else { throw invalid }
         index += 1
         var hasEscape = false
-        while let byte = current {
+        var digest: UInt64 = 14695981039346656037
+        let count = bytes.count
+        while index < count {
+            let byte = bytes[index]
             index += 1
-            if byte == 34 { return (start..<index, hasEscape) }
+            if byte == 34 { return (start..<index, hasEscape, digest) }
             if byte == 92 {
                 hasEscape = true
-                guard index < bytes.count else { throw invalid }
+                guard index < count else { throw invalid }
                 index += 1
-            } else if byte < 32 { throw invalid }
+            } else if byte < 32 {
+                throw invalid
+            } else if hash && !hasEscape {
+                digest = (digest ^ UInt64(byte)) &* 1099511628211
+            }
         }
         throw invalid
     }
@@ -563,16 +655,46 @@ struct JSONKeyScanner {
     private mutating func value(depth: Int) throws {
         guard depth < 64 else { throw invalid }
         whitespace()
-        switch current {
+        guard index < bytes.count else { throw invalid }
+        switch bytes[index] {
         case 123:
             index += 1
             if consume(125) { return }
-            var keys: Set<String> = []
+            let base = keySlots.count
+            defer {
+                let extra = keySlots.count - base
+                if extra > 0 { keySlots.removeLast(extra) }
+            }
+            var escapedKeys: Set<String>?
             repeat {
                 whitespace()
-                let (range, hasEscape) = try string()
-                let key = try decodeKey(range, hasEscape: hasEscape)
-                guard keys.insert(key).inserted else { throw SketchError.invalid("Duplicate manifest field.") }
+                let (range, hasEscape, digest) = try string(hash: true)
+                if !hasEscape && escapedKeys == nil && keySlots.count - base < 24 {
+                    let keyStart = range.lowerBound + 1
+                    let keyLen = range.count - 2
+                    let ptr = bytes.baseAddress!
+                    for k in base..<keySlots.count {
+                        let slot = keySlots[k]
+                        if slot.hash == digest && slot.count == keyLen &&
+                            (keyLen == 0 || memcmp(ptr + slot.start, ptr + keyStart, keyLen) == 0) {
+                            throw SketchError.invalid("Duplicate manifest field.")
+                        }
+                    }
+                    keySlots.append(KeySlot(start: keyStart, count: keyLen, hash: digest))
+                } else {
+                    if escapedKeys == nil {
+                        var promoted = Set<String>(minimumCapacity: (keySlots.count - base) + 8)
+                        for k in base..<keySlots.count {
+                            let slot = keySlots[k]
+                            promoted.insert(String(decoding: bytes[slot.start..<(slot.start + slot.count)], as: UTF8.self))
+                        }
+                        escapedKeys = promoted
+                    }
+                    let key = try decodeKey(range, hasEscape: hasEscape)
+                    guard escapedKeys!.insert(key).inserted else {
+                        throw SketchError.invalid("Duplicate manifest field.")
+                    }
+                }
                 guard consume(58) else { throw invalid }
                 try value(depth: depth + 1)
             } while consume(44)
@@ -586,7 +708,10 @@ struct JSONKeyScanner {
             _ = try string()
         default:
             let start = index
-            while let byte = current, byte > 32, ![44, 93, 125].contains(byte) { index += 1 }
+            while index < bytes.count {
+                let byte = bytes[index]
+                if byte > 32 && byte != 44 && byte != 93 && byte != 125 { index += 1 } else { break }
+            }
             guard start != index else { throw invalid }
         }
     }

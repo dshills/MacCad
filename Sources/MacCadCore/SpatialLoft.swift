@@ -134,15 +134,19 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
     }
 
     public func sections(_ paths: [SpatialSketch]) throws -> [[Point]] {
+        try sections(paths, solvedPoints: nil)
+    }
+
+    func sections(_ paths: [SpatialSketch], solvedPoints: [[Point]?]?) throws -> [[Point]] {
         try validate(count:paths.count)
-        if profile == .sections { return try skin(paths) }
+        if profile == .sections { return try skin(paths, solvedPoints: solvedPoints) }
         guard profile != .pipe else { throw SketchError.invalid("A pipe follows the bend schedule directly.") }
         let path = paths[0]
         guard !path.closed, !path.hasBends else { throw SketchError.invalid("For a closed or radiused route, select Pipe.") }
         // Sample cubic spans even on long routes. A midpoint alone misses
         // the two lobes of an S curve with matching endpoint tangents.
         let spans = max(1, path.stations.count - 1)
-        let samples = try path.samples(subdivisions: max(3, min(6, 108 / spans)))
+        let samples = try path.samples(subdivisions: max(3, min(6, 108 / spans)), solvedPoints: solvedPoints?.first ?? nil)
         let chords = zip(samples, samples.dropFirst()).map { simd_distance($0, $1) }
         guard chords.allSatisfy({ $0 > 1e-6 }) else { throw SketchError.invalid("A path segment collapses.") }
         let total = chords.reduce(0, +)
@@ -257,11 +261,11 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
         return result
     }
 
-    private static func planarSection(_ path: SpatialSketch) throws -> (vertices:[Point], points:[SIMD2<Double>], normal:Point) {
+    private static func planarSection(_ path: SpatialSketch, solvedPoints: [Point]? = nil) throws -> (vertices:[Point], points:[SIMD2<Double>], normal:Point) {
         guard path.closed, !path.smooth, !path.hasBends else {
             throw SketchError.invalid("Use closed straight-sided sketches for the sections.")
         }
-        let pts = try path.solved()
+        let pts = try solvedPoints ?? path.solved()
         let axis = pts[1]-pts[0]
         guard let normal = pts.dropFirst(2).map({simd_cross(axis,$0-pts[0])}).first(where:{simd_length($0)>1e-7}),
               pts.allSatisfy({abs(simd_dot(simd_normalize(normal),$0-pts[0])) < 1e-6}) else {
@@ -276,7 +280,7 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
     // Convert per-corner Hermite derivatives to cubic Bezier poles. A rail
     // overrides the derivative at that vertex, including its authored handles.
     // The shared derivative at each interior ring gives C1 joins along a strip.
-    private func cubicPoles(_ profiles:[[Point]], normals:[Point], anchors:[Int], rails:[SpatialSketch]) throws -> [[Point]] {
+    private func cubicPoles(_ profiles:[[Point]], normals:[Point], anchors:[Int], rails:[SpatialSketch], railKnots:[[Point]]) throws -> [[Point]] {
         let count = profiles.count, corners = profiles[0].count
         var derivatives = Array(repeating:[Point](),count:count)
         for j in 0..<corners {
@@ -293,8 +297,8 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
                 derivatives[i].append(direction)
             }
         }
-        for (j,rail) in zip(anchors,rails) {
-            let directions = try rail.hermiteTangents()
+        for (index, (j, rail)) in zip(anchors, rails).enumerated() {
+            let directions = try rail.tangents(railKnots[index])
             for i in profiles.indices { derivatives[i][j] = directions[i] }
         }
         var poles = [profiles[0]]
@@ -307,13 +311,13 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
         return poles
     }
 
-    private func skin(_ paths:[SpatialSketch]) throws -> [[Point]] {
-        let loops = paths.dropLast(railCount)
+    private func skin(_ paths:[SpatialSketch], solvedPoints: [[Point]?]? = nil) throws -> [[Point]] {
+        let loopCount = paths.count - railCount
         var normals = [Point]()
         var previousNormal: Point?
         var raw = [[Point]]()
-        for path in loops {
-            let section = try Self.planarSection(path)
+        for idx in 0..<loopCount {
+            let section = try Self.planarSection(paths[idx], solvedPoints: solvedPoints?[idx])
             if let previous = previousNormal, simd_dot(section.normal,previous) < -1e-8 {
                 guard matchCorners == true else {
                     throw SketchError.invalid("Reverse the section winding or enable Match corners.")
@@ -329,19 +333,22 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
         let profiles = try aligned(raw)
         if railCount==0 && cubic != true { return profiles }
         let steps=6
-        var anchors=[Int](), guides=[[Point]]()
-        for rail in paths.suffix(railCount) {
-            let knots=try rail.solved()
+        var anchors=[Int](), guides=[[Point]](), railKnots=[[Point]]()
+        for offset in 0..<railCount {
+            let idx = loopCount + offset
+            let rail = paths[idx]
+            let knots = try solvedPoints?[idx] ?? rail.solved()
             guard rail.smooth, !rail.closed, knots.count==profiles.count,
                   let j=profiles[0].firstIndex(where:{simd_distance($0,knots[0])<1e-5}), !anchors.contains(j),
                   profiles.indices.allSatisfy({simd_distance(profiles[$0][j],knots[$0])<1e-5}) else {
                 throw SketchError.invalid("Each smooth rail needs a station on the same distinct corner of every section.")
             }
             anchors.append(j)
-            if cubic != true { guides.append(try rail.samples(subdivisions:steps)) }
+            railKnots.append(knots)
+            if cubic != true { guides.append(try rail.samples(subdivisions:steps, solvedPoints: knots)) }
         }
         if cubic == true {
-            return try cubicPoles(profiles,normals:normals,anchors:anchors,rails:Array(paths.suffix(railCount)))
+            return try cubicPoles(profiles,normals:normals,anchors:anchors,rails:Array(paths.suffix(railCount)),railKnots:railKnots)
         }
         // Interpolate rail offsets across the section, preserving both rail
         // contacts exactly at sampled stations and every original profile.
@@ -377,16 +384,16 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
 }
 
 extension GeometryService {
-    func spatialLoft(_ p:SpatialLoft, paths:[SpatialSketch], id:CADID) async throws -> Solid {
-        try await runSolid(loftBuilder(p, paths: paths, id: id))
+    func spatialLoft(_ p:SpatialLoft, paths:[SpatialSketch], solvedPoints: [[SpatialSketch.Point]?]? = nil, id:CADID) async throws -> Solid {
+        try await runSolid(loftBuilder(p, paths: paths, solvedPoints: solvedPoints, id: id))
     }
 
-    func loftBuilder(_ p: SpatialLoft, paths: [SpatialSketch], id: CADID) throws -> SolidBuilder {
+    func loftBuilder(_ p: SpatialLoft, paths: [SpatialSketch], solvedPoints: [[SpatialSketch.Point]?]? = nil, id: CADID) throws -> SolidBuilder {
         if p.profile == .pipe {
             try p.validate(count:paths.count)
             return try routedPipe(p,sketch:paths[0],id:id)
         }
-        let rings=try p.sections(paths)
+        let rings=try p.sections(paths, solvedPoints: solvedPoints)
         let points=rings.flatMap { $0 }
         let kind: Int32 = p.cubic == true ? 4 : p.profile == .circle ? 1 : p.profile == .ellipse ? 2 : p.profile == .rectangle && p.wall>0 ? 3 : 0
         return { result in

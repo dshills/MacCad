@@ -1,5 +1,6 @@
 import Foundation
 import MacCadSketch
+import os
 import simd
 
 /// A kinematic study relative to the saved assembly. Stages are in transmission order.
@@ -463,23 +464,33 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             issues += unavailable.sorted().map(AssemblyInterference.Issue.unavailableBody)
             guard issues.isEmpty else { return .init(issues: issues) }
             let poses = pose(at: fraction)
-            var bodies = [AssemblyInterference.ProbeBody]()
-            bodies.reserveCapacity(assembled.count)
-            for body in assembled {
-                try Task.checkCancellation()
+            let requests = assembled.map { body -> (body: EvaluatedBody, motion: MotorDrive.Motion?) in
                 guard let pose = poses[body.id], pose.angle.remainder(dividingBy: 2 * .pi) != 0 || pose.translation != .zero else {
-                    bodies.append(.init(body))
-                    continue
+                    return (body, nil)
                 }
-                bodies.append(try await geometry.interferencePose(body, motion: pose))
+                return (body, pose)
             }
+            let bodies = try await geometry.interferencePoses(requests)
             return try await AssemblyInterference.check(solids: bodies, moving: Set(poses.keys),
                                                         gapRule: .init(minimum: 0, bodyID: nil),
                                                         verifiedStages: verifiedStages, using: geometry)
         }
     }
 
+    private static let resolvedCache = OSAllocatedUnfairLock<[(evaluationID: UUID, drive: MotorDrive, resolved: Resolved)]>(initialState: [])
+
     public func resolve(in part: PartEvaluation) throws -> Resolved {
+        if let cached = Self.resolvedCache.withLock({ entries -> Resolved? in
+            guard let index = entries.firstIndex(where: { $0.evaluationID == part.evaluationID && $0.drive == self }) else { return nil }
+            let entry = entries[index]
+            if index != entries.count - 1 {
+                entries.remove(at: index)
+                entries.append(entry)
+            }
+            return entry.resolved
+        }) {
+            return cached
+        }
         try validate()
         let bodies = Dictionary(uniqueKeysWithValues: part.assembledBodies.map { ($0.id, $0) })
         var screws = [CADID: LeadScrewParameters]()
@@ -717,6 +728,14 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             }
             result.envelopeMM = (hi - lo).max()
         }
+        Self.resolvedCache.withLock { entries in
+            if let index = entries.firstIndex(where: { $0.evaluationID == part.evaluationID && $0.drive == self }) {
+                entries.remove(at: index)
+            } else if entries.count >= 4 {
+                entries.removeFirst()
+            }
+            entries.append((part.evaluationID, self, result))
+        }
         return result
     }
 }
@@ -741,18 +760,75 @@ extension MotorDrive.Resolved {
         }
         typealias Box = InteractiveMotion.Box
         let finish = pose(at: 1)
-        var rows = [InteractiveMotion.Occupancy]()
-        for body in bodies {
-            try Task.checkCancellation()
+        let resolvedBodies = try bodies.map { body -> (body: EvaluatedBody, step: Step, final: MotorDrive.Motion) in
             guard let step = stages[body.id], let final = finish[body.id] else {
                 throw SketchError.invalid("The selected body has no final motor pose.")
             }
+            return (body, step, final)
+        }
+
+        // Batch rotation-invariance checks across all fixed-pivot spinning bodies in one parallel hop.
+        var invarianceIndices = [Int]()
+        var invarianceQueries = [(solid: Solid, axis: AssemblyAxis)]()
+        if !drive.clock.stalled {
+            for (index, item) in resolvedBodies.enumerated() where !item.step.stage.kind.linear && item.step.carrier == nil {
+                invarianceIndices.append(index)
+                invarianceQueries.append((item.body.scene.solid, AssemblyAxis(origin: item.step.pivot, direction: item.step.stage.axis.vector)))
+            }
+        }
+        var isInvariant = Array(repeating: false, count: resolvedBodies.count)
+        if !invarianceQueries.isEmpty {
+            let flags = try await geometry.rotationInvarianceBatch(invarianceQueries)
+            for (index, flag) in zip(invarianceIndices, flags) { isInvariant[index] = flag }
+        }
+
+        // Batch rotated-bounds sampling across all non-invariant spinning bodies in one parallel hop.
+        struct SpinPlan {
+            let bodyIndex: Int
+            let positions: [Double]
+            let span: Double
+            let offset: SIMD3<Double>
+            let carrierAngle: Double
+        }
+        let positions = (0...count).map { Double($0) / Double(count) }
+        var spinPlans = [SpinPlan]()
+        var boundsQueries = [(solid: Solid, axis: AssemblyAxis, angles: [Double])]()
+        var spinSlot = Array<Int?>(repeating: nil, count: resolvedBodies.count)
+        if !drive.clock.stalled {
+            for (index, item) in resolvedBodies.enumerated()
+                where !item.step.stage.kind.linear && !isInvariant[index] {
+                let step = item.step, final = item.final
+                let axis = step.stage.axis.vector
+                let angles = step.stage.track?.keys.map { $0.value * step.ratio * .pi / 180 } ?? [0, final.angle]
+                let low = angles.min() ?? 0, high = angles.max() ?? 0
+                // A fixed pivot repeats after one turn. For a moving pivot keep orbital
+                // phase and absolute spin synchronized, including counter-rotation.
+                let orbit = step.carrier.map { steps[$0] }
+                let origin = orbit?.pivot ?? step.pivot
+                let offset = step.pivot - origin
+                let carrierAngle = (orbit?.ratio ?? 0) * (drive.rpm < 0 ? -1 : 1) * drive.turns * 2 * .pi
+                let span = orbit == nil ? min(high - low, 2 * .pi) : final.angle
+                let start = orbit == nil ? low : 0
+                let rotations = positions.map { start + span * $0 } + [final.angle]
+                spinSlot[index] = spinPlans.count
+                spinPlans.append(SpinPlan(bodyIndex: index, positions: positions, span: span,
+                                          offset: offset, carrierAngle: carrierAngle))
+                boundsQueries.append((item.body.scene.solid, AssemblyAxis(origin: step.pivot, direction: axis),
+                                      rotations.map { $0.remainder(dividingBy: 2 * .pi) }))
+            }
+        }
+        let allBoxes = boundsQueries.isEmpty ? [] : try await geometry.rotatedBoundsBatch(boundsQueries)
+
+        var rows = [InteractiveMotion.Occupancy]()
+        rows.reserveCapacity(resolvedBodies.count)
+        func shifted(_ box: Box, by offset: SIMD3<Double>) -> Box {
+            Box(minimum: box.minimum + offset, maximum: box.maximum + offset)
+        }
+        for (index, item) in resolvedBodies.enumerated() {
+            let body = item.body, step = item.step, final = item.final
             let props = body.scene.properties
             let initial = Box(minimum: props.minimum, maximum: props.maximum)
             let axis = step.stage.axis.vector
-            func shifted(_ box: Box, by offset: SIMD3<Double>) -> Box {
-                Box(minimum: box.minimum + offset, maximum: box.maximum + offset)
-            }
             if drive.clock.stalled {
                 rows.append(.init(id: body.id, start: initial, end: initial, sampled: initial, envelope: initial, curvatureAllowance: .zero, intervals: 1))
                 continue
@@ -773,31 +849,18 @@ extension MotorDrive.Resolved {
             }
             // A turned solid stays put only when the axis itself stays put.
             // A circular planet still sweeps its full orbit around the carrier.
-            if step.carrier == nil, try await geometry.isRotationInvariant(body.scene.solid,
-                about: AssemblyAxis(origin: step.pivot, direction: axis)) {
+            if isInvariant[index] {
                 rows.append(.init(id: body.id, start: initial, end: initial, sampled: initial,
                                   envelope: initial, curvatureAllowance: .zero, intervals: 1))
                 continue
             }
-            let angles = step.stage.track?.keys.map { $0.value * step.ratio * .pi / 180 } ?? [0, final.angle]
-            let low = angles.min() ?? 0, high = angles.max() ?? 0
-            // A fixed pivot repeats after one turn. For a moving pivot keep orbital
-            // phase and absolute spin synchronized, including counter-rotation.
-            let orbit = step.carrier.map { steps[$0] }
-            let origin = orbit?.pivot ?? step.pivot
-            let offset = step.pivot - origin
-            let carrierAngle = (orbit?.ratio ?? 0) * (drive.rpm < 0 ? -1 : 1) * drive.turns * 2 * .pi
-            let span = orbit == nil ? min(high - low, 2 * .pi) : final.angle
-            let start = orbit == nil ? low : 0
-            let positions = (0...count).map { Double($0) / Double(count) }
-            let rotations = positions.map { start + span * $0 } + [final.angle]
-            let boxes = try await geometry.rotatedBounds(of: body.scene.solid,
-                around: AssemblyAxis(origin: step.pivot, direction: axis),
-                angles: rotations.map { $0.remainder(dividingBy: 2 * .pi) })
+            let slot = spinSlot[index]!
+            let plan = spinPlans[slot]
+            let boxes = allBoxes[slot]
             let end = shifted(boxes[count + 1], by: final.translation)
             var sampled = initial.including(end)
-            for (box, t) in zip(boxes, positions) {
-                let delta = simd_quatd(angle: carrierAngle * t, axis: axis).act(offset) - offset
+            for (box, t) in zip(boxes, plan.positions) {
+                let delta = simd_quatd(angle: plan.carrierAngle * t, axis: axis).act(plan.offset) - plan.offset
                 sampled = sampled.including(shifted(box, by: delta))
             }
             // The maximum coordinate error from the chord is bounded by |x''|h²/8.
@@ -807,7 +870,7 @@ extension MotorDrive.Resolved {
                 let h = angle / Double(count)
                 return simd_length(simd_cross(vector, axis)) * min(2, h * h / 8)
             }
-            let pad = (SIMD3<Double>(repeating: 1) - axis) * (allowance(extent, span) + allowance(offset, carrierAngle))
+            let pad = (SIMD3<Double>(repeating: 1) - axis) * (allowance(extent, plan.span) + allowance(plan.offset, plan.carrierAngle))
             rows.append(.init(id: body.id, start: initial, end: end, sampled: sampled, envelope: sampled.expanded(by: pad),
                               curvatureAllowance: pad, intervals: count))
         }

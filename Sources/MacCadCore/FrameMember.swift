@@ -101,8 +101,8 @@ public struct FrameMember: Equatable, Codable, Sendable {
 }
 
 extension GeometryService {
-    func frameJob(_ member:FrameMember, on master:SpatialSketch, id:CADID, key:String) throws -> BodyJob? {
-        let cut = try member.cut(on:master.solved())
+    func frameJob(_ member:FrameMember, on master:SpatialSketch, solvedPoints: [SpatialSketch.Point]? = nil, id:CADID, key:String) throws -> BodyJob? {
+        let cut = try member.cut(on: try solvedPoints ?? master.solved())
         guard cut.start.extensionMM <= 1e-8, cut.end.extensionMM <= 1e-8 else { return nil }
         return try generatedJob(key:key,make:frameBlank(member,cut:cut,id:id))
     }

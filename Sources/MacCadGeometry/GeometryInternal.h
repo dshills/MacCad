@@ -2,10 +2,13 @@
 
 #include "MacCadGeometry.h"
 
+#include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
+#include <Message_ProgressIndicator.hxx>
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <NCollection_List.hxx>
@@ -38,8 +41,10 @@
 #include <vector>
 
 class BRepAdaptor_Curve;
+class BRepBuilderAPI_Sewing;
 class gp_Pln;
 class TopoDS_Face;
+class TopoDS_Solid;
 
 struct ShapeTag {
     TopoDS_Shape shape;
@@ -143,7 +148,11 @@ void parallelLanes(size_t count, Work work) {
 }
 
 MCGStatus locateVerifiedSolid(const MCGShape &source, const TopLoc_Location &location,
-                              MCGShape &placed, MCGProperties &result);
+                              MCGShape &placed, MCGProperties &result, bool exactBounds = false);
+bool sewClosedSolid(BRepBuilderAPI_Sewing &sewing, TopoDS_Solid &solid, bool orient = true,
+                    int expectedFaceCount = 0, bool requireShellRoot = true);
+MCGStatus publishTaggedSolid(const TopoDS_Shape &solid, std::string_view tagSeed, MCGShape **out,
+                             const MCGProperties *known = nullptr);
 MCGStatus wrapTools(const TopoDS_Face &face, const MCGPoint2 *points, size_t count,
                     const uint32_t *lengths, size_t loopCount, double angle, double offset, double rotation,
                     double depth, MCGWrapLayout layout, ShapeMap &solids, double &volume);
@@ -216,6 +225,8 @@ inline TopLoc_Location translationLocation(const gp_Vec &delta) {
     gp_Trsf shift; shift.SetTranslation(delta); return TopLoc_Location(shift);
 }
 inline TopLoc_Location localCenterLocation(const gp_Vec &center) { return translationLocation(-center); }
+inline TopLoc_Location localCenterLocation(const MCGProperties &p) { return localCenterLocation(roundedCenter(p.minimum, p.maximum)); }
+inline TopLoc_Location localCenterLocation(const Bnd_Box &b) { return localCenterLocation(roundedCenter(toPoint(b.CornerMin()), toPoint(b.CornerMax()))); }
 
 template <typename Map, typename Key>
 auto &upsertMap(Map &map, const Key &key) {
@@ -245,6 +256,33 @@ inline TopoDS_Compound makeCompound(const ShapeMap &shapes) {
     return compound;
 }
 
+inline TopoDS_Shape solidsShape(const TopoDS_Shape &shape) {
+    const auto solids = mapShapes(shape, TopAbs_SOLID);
+    if (solids.IsEmpty()) { return {}; }
+    return solids.Extent() > 1 ? TopoDS_Shape(makeCompound(solids)) : solids(1);
+}
+
+inline bool boxesOverlap(const MCGProperties &a, const MCGProperties &b, bool strict = false) {
+    const auto ov = [strict](double al, double ah, double bl, double bh) { return strict ? (ah > bl && bh > al) : (al <= bh && bl <= ah); };
+    return ov(a.minimum.x, a.maximum.x, b.minimum.x, b.maximum.x) && ov(a.minimum.y, a.maximum.y, b.minimum.y, b.maximum.y)
+        && ov(a.minimum.z, a.maximum.z, b.minimum.z, b.maximum.z);
+}
+
+class CancelProgress final : public Message_ProgressIndicator {
+public:
+    CancelProgress(MCGShouldCancel shouldCancel, const void *context) : shouldCancel(shouldCancel), context(context) {}
+    bool UserBreak() override { return shouldCancel(context) != 0; }
+private:
+    void Show(const Message_ProgressScope &, bool) override {}
+    MCGShouldCancel shouldCancel;
+    const void *context;
+};
+
+inline occ::handle<CancelProgress> makeProgress(MCGShouldCancel cancel, const void *context) {
+    return cancel ? occ::handle<CancelProgress>(new CancelProgress(cancel, context)) : occ::handle<CancelProgress>{};
+}
+inline bool isCancelled(const occ::handle<CancelProgress> &progress) { return !progress.IsNull() && progress->UserBreak(); }
+
 inline double surfaceArea(const TopoDS_Shape &shape, double eps = 0) {
     GProp_GProps props;
     if (eps > 0) { BRepGProp::SurfaceProperties(shape, props, eps); } else { BRepGProp::SurfaceProperties(shape, props); }
@@ -253,18 +291,25 @@ inline double surfaceArea(const TopoDS_Shape &shape, double eps = 0) {
 
 template <typename Op>
 bool runBoolean(Op &op, const NCollection_List<TopoDS_Shape> &arguments,
-                const NCollection_List<TopoDS_Shape> &tools, bool fillHistory = false) {
+                const NCollection_List<TopoDS_Shape> &tools, bool fillHistory = true,
+                const Message_ProgressRange &progress = Message_ProgressRange()) {
     op.SetArguments(arguments); op.SetTools(tools); op.SetNonDestructive(true); op.SetRunParallel(false);
-    if (fillHistory) { op.SetToFillHistory(true); }
-    op.Build();
+    op.SetToFillHistory(fillHistory);
+    op.Build(progress);
     return op.IsDone() && !op.HasErrors();
 }
 
 template <typename Op>
-bool runBoolean(Op &op, const TopoDS_Shape &argument, const TopoDS_Shape &tool, bool fillHistory = false) {
-    NCollection_List<TopoDS_Shape> arguments, tools;
-    arguments.Append(argument); tools.Append(tool);
-    return runBoolean(op, arguments, tools, fillHistory);
+bool runBoolean(Op &op, const TopoDS_Shape &argument, const TopoDS_Shape &tool, bool fillHistory = true,
+                const Message_ProgressRange &progress = Message_ProgressRange()) {
+    return runBoolean(op, NCollection_List<TopoDS_Shape>{argument}, NCollection_List<TopoDS_Shape>{tool}, fillHistory, progress);
+}
+
+template <typename Op>
+std::optional<TopoDS_Shape> evalBoolean(const TopoDS_Shape &a, const TopoDS_Shape &b, bool rejectWarnings = true) {
+    Op op;
+    if (!runBoolean(op, a, b, false) || (rejectWarnings && op.HasWarnings()) || op.Shape().IsNull()) { return std::nullopt; }
+    return op.Shape();
 }
 
 class MemoryStreamBuf final : public std::streambuf {
@@ -286,6 +331,20 @@ protected:
         return seekoff(off_type(pos), std::ios_base::beg, which);
     }
 };
+
+inline std::optional<Bnd_Box> boundedBox(const TopoDS_Shape &shape, bool useTriangulation = false) {
+    Bnd_Box box; BRepBndLib::AddOptimal(shape, box, useTriangulation, false);
+    return box.IsVoid() || box.IsOpen() ? std::nullopt : std::optional<Bnd_Box>(box);
+}
+inline Bnd_Box boxFromProperties(const MCGProperties &p) {
+    Bnd_Box box; box.Update(p.minimum.x, p.minimum.y, p.minimum.z, p.maximum.x, p.maximum.y, p.maximum.z); return box;
+}
+template <typename T>
+inline MCGStatus initOut(T *out, const char *missing = "A shape output is required.") {
+    if (!out) { return status(MCG_INVALID_INPUT, missing); }
+    *out = {};
+    return status();
+}
 
 template <typename Action>
 MCGStatus guarded(Action action) noexcept {
