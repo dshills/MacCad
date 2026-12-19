@@ -1676,6 +1676,8 @@ Try [Elara Heat Exchanger](../Examples/README.md#140-elara-heat-exchanger) to co
 
 ## Round a complete end
 
+![First Plate from Photo Studio with a 6 mm full round](screenshots/first-plate-full-round.png)
+
 Turn a rectangular end into a semicylinder tangent to the two opposing walls. The radius automatically tracks half their spacing.
 
 1. Open a copy of [01 First Plate](../Examples/01%20First%20Plate.maccad). Select the **40 × 8 mm** end at X = 60. Shift-click the **top** face to choose the thickness direction.
@@ -1685,6 +1687,8 @@ Turn a rectangular end into a semicylinder tangent to the two opposing walls. Th
 Use a rectangular planar end with four straight edges and perpendicular planar neighbors on the same solid. Leave enough solid behind the end for the radius. Do the round before cutting nearby details that interrupt it.
 
 In MCP, pass the current revision to `maccad_edit_face` with `operation: "fullRound"`, `support` for the end and `tangentFace` for the adjacent wall. Use authored face selectors from `maccad_get_topology`. Omit radius and distance. Set `preview: true` to inspect the result before committing.
+
+Run [verify-full-round.py](../Scripts/verify-full-round.py) with the path to the MacCad executable to replay the exercise on a temporary copy.
 
 ## Fillet with two endpoint radii
 
