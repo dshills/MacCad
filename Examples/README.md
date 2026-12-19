@@ -4,7 +4,7 @@
 
 [Get the source ZIP matching your version](https://github.com/dshills/MacCad/releases) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**Local 0.25.0 preview** · [Index 37 teeth](#283-universal-dividing-head), [edit an Imperial cartridge in context](#245-imperial-turret) or [compare a loose and tensioned belt](#247-regent-automatic).
+**New in 0.25.0** · [Index 37 teeth](#283-universal-dividing-head), [edit an Imperial cartridge in context](#245-imperial-turret) or [compare a loose and tensioned belt](#247-regent-automatic).
 
 **New in 0.24.0** · [Run the Astronomical Regulator](#282-astronomical-regulator), [drive a sketch from a shaft](#205-monarch-change-gear-train) or [test a bonded plate](#precision-exercises). Example **282** requires MacCad 0.24.0 or later.
 

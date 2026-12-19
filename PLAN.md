@@ -610,3 +610,9 @@ Run the four native exercises in `Scripts/verify-{portofino,seabird,sculpt,scan}
 The [Astronomical Regulator](docs/astronomical-regulator.md) exercises stepped motion, oscillation, Gregorian registers, two configurations and six Studio views. Use [the precision exercises](Examples/README.md#precision-exercises) to check the other modeling changes. Compare linked profiles after refreshing the source, check both surface rims after reopening, and verify a STEP bore edit against an unchanged neighbor.
 
 Run the integrated Xcode suite, then use the project scratch wrapper with the release executable for the MCP harness and the seven native scripts named `Scripts/verify-{context,full-round,seabird,recognition,table,structural,regulator}.py`. Verify the packaged gallery has 282 models and the full MCP catalog exposes 252 tools. Treat thermal and modal results as mesh-dependent estimates.
+
+## v0.25.0 · Project engineering
+
+Use the [Universal Dividing Head](docs/project-engineering.md) to verify 37 unique stops, wrap, tilt, quill travel and a 20 mm spindle extension through a save and reopen. Check the [project workflow](docs/mcp.md#review-a-project-with-mcp) on Imperial, including rollback, a stale source, a damaged checkpoint and a linked stack drill. Chertan and Kraz should reject a 76 mm pitch circle and accept 77.8 mm.
+
+Run the integrated suite, the full MCP harness and the six native scripts named `Scripts/verify-{project,dividing-head,assembly-context,reference-repair,sketch-definition,rotor}.py` against disposable copies. Verify 283 examples in the signed bundle, 254 tools in the full catalog and the printable guide’s 44 chapter links.
