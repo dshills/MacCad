@@ -1,4 +1,6 @@
 import AppKit
+import Combine
+import simd
 import MacCadCore
 import MacCadSketch
 import SwiftUI
@@ -77,6 +79,14 @@ import UniformTypeIdentifiers
                     Divider()
                     if let saved = entry?.assemblySource {
                         if peer?.sceneDocument.part.package.manifest.documentId == saved.documentID {
+                            Button("Edit in Context", systemImage: "square.on.square.dashed") {
+                                guard let entry, let peer else { return }
+                                do {
+                                    try client.beginAssemblyContext(parent: document, featureID: entry.id, source: peer)
+                                    close()
+                                    peer.window?.makeKeyAndOrderFront(nil)
+                                } catch { self.error = error.localizedDescription }
+                            }.help("Work on the source with its neighbors visible. Review changes in each assembly before applying.")
                             Toggle("Refresh every occurrence of this source", isOn: $all)
                             Text("Review the updated solids, drawing references and clearance before applying.").foregroundStyle(.secondary)
                         } else {
@@ -179,5 +189,231 @@ struct LinkedAssemblyImpact: View {
             Text("Review machining on \(bodies) solids and \(sheets) part sheets.")
             if report["reviewAssemblyDrawing"] as? Bool == true { Text("Review the assembly drawing.") }
         }.font(.callout)
+    }
+}
+
+/// Parent geometry lives only in the source window's display layer. It cannot be
+/// picked as native history, create a reverse document link or enter a solid export.
+@MainActor final class AssemblyEditingContext {
+    weak var parent: DocumentWindow?
+    let name: String, featureID: CADID, sourceID: CADID, parentEvaluation: UUID, previousCamera: Camera
+    var neighbors: [EvaluatedBody] = []
+    var picking: SceneDocument.Pick.Kind?
+    var picked: SceneDocument.Pick?
+    var visible = true, failure: String?
+    var task: Task<Void, Never>?
+    private var subscriptions = Set<AnyCancellable>()
+
+    init(parent: DocumentWindow, feature: Feature, source: SceneDocument) {
+        self.parent = parent
+        let part = parent.sceneDocument.part
+        parentEvaluation = part.evaluationID
+        name = part.package.manifest.components.first { $0.id == feature.componentID }?.name ?? feature.name
+        featureID = feature.id
+        sourceID = source.part.package.manifest.documentId
+        previousCamera = source.camera
+    }
+
+    static func placement(of feature: Feature, in part: PartEvaluation) throws -> AssemblyRigidPose {
+        let poses = feature.outputs.compactMap { part.active[$0.bodyId] }.map { part.placementFromComponentLocal(for: $0) }
+        guard let pose = poses.first, poses.count == feature.outputs.count, poses.allSatisfy({
+            simd_distance($0.translation, pose.translation) < 1e-7 &&
+                abs(simd_dot($0.rotation.vector, pose.rotation.vector)) > 1 - 1e-12
+        }) else { throw MCPFailure("Use an unsuppressed occurrence whose solids move together.") }
+        return pose
+    }
+
+    func load(_ bodies: [EvaluatedBody], by transform: AssemblyRigidPose, in source: SceneDocument) {
+        guard let parent else { return }
+        let invalidated: () -> Void = { [weak source, weak self] in
+            guard let self, let source, source.assemblyEditingContext === self else { return }
+            task?.cancel(); task = nil; neighbors = []
+            failure = "Assembly changed or closed. Reopen Edit in Context."
+            source.assemblyEditingContext = self
+        }
+        parent.sceneDocument.$part.dropFirst().first { [parentEvaluation] in $0.evaluationID != parentEvaluation }
+            .sink { _ in invalidated() }.store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: parent.window)
+            .sink { _ in invalidated() }.store(in: &subscriptions)
+
+        let geometry = source.geometry
+        task = Task { [weak self, weak source] in
+            var placed: [EvaluatedBody] = []
+            do {
+                for body in bodies {
+                    try Task.checkCancellation()
+                    placed.append(try await transform.placed(body, using: geometry))
+                }
+            } catch { self?.failure = error.localizedDescription }
+            guard !Task.isCancelled, let self, let source, source.assemblyEditingContext === self else { return }
+            neighbors = placed; task = nil
+            source.assemblyEditingContext = self
+        }
+    }
+}
+
+extension SceneDocument {
+    var assemblyContextMeshes: [DisplayMesh] {
+        guard let context = assemblyEditingContext, context.visible, context.failure == nil,
+              context.sourceID == part.package.manifest.documentId, canDisplayAssemblyContext else { return [] }
+        return context.neighbors.map(\.scene.mesh)
+    }
+
+    func beginLinkedEdit(on bodyID: CADID) -> Bool {
+        guard canReviewDesign, let feature = part.package.manifest.linkedAssemblies.first(where: {
+            $0.outputs.contains { $0.bodyId == bodyID }
+        }), let link = feature.assemblySource, let app = NSApp.delegate as? Application else { return false }
+        do {
+            let sources = app.mcpWindows.filter { $0.sceneDocument.part.package.manifest.documentId == link.documentID }
+            guard sources.count == 1, let source = sources.first else {
+                throw MCPFailure("Open the source design and choose it in Linked Assemblies → Edit in Context.")
+            }
+            try MacCadMCP(application: app).beginAssemblyContext(parent: self, featureID: feature.id, source: source)
+            source.window?.makeKeyAndOrderFront(nil)
+        } catch { report(error) }
+        return true
+    }
+
+    func focusAssemblyContext() {
+        let bodies = visibleGeometry
+        guard let first = bodies.first else { return }
+        let low = bodies.reduce(first.scene.properties.minimum) { simd_min($0, $1.scene.properties.minimum) }
+        let high = bodies.reduce(first.scene.properties.maximum) { simd_max($0, $1.scene.properties.maximum) }
+        stopCameraTurn()
+        camera.fit(minimum: low - (high - low), maximum: high + (high - low))
+    }
+
+    func finishAssemblyContext() {
+        guard let context = assemblyEditingContext else { return }
+        context.task?.cancel()
+        stopCameraTurn()
+        camera = context.previousCamera
+        assemblyEditingContext = nil
+    }
+}
+
+@MainActor struct AssemblyContextBar: View {
+    @ObservedObject var document: SceneDocument
+    let context: AssemblyEditingContext
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Label(context.name, systemImage: "square.on.square.dashed").font(.headline).lineLimit(1)
+            if let failure = context.failure {
+                Text(failure).foregroundStyle(.orange)
+            } else if context.task != nil {
+                ProgressView().controlSize(.small)
+            } else if !document.canDisplayAssemblyContext {
+                Text("Neighbors hidden outside Model").foregroundStyle(.secondary)
+            } else if let kind = context.picking, document.canReviewDesign {
+                Text(kind == .face ? "Pick a planar neighbor face" : "Pick a neighbor edge")
+                Button("Cancel") { pick(nil) }
+            } else {
+                Button {
+                    context.visible.toggle()
+                    document.assemblyEditingContext = context
+                } label: {
+                    Label("\(context.neighbors.count) neighbors", systemImage: context.visible ? "eye" : "eye.slash")
+                }.help("Show or hide the assembly around this source")
+                Button("Focus", systemImage: "viewfinder") { document.focusAssemblyContext() }
+                    .help("Frame the active source with room for its immediate neighbors")
+                Menu("Reference") {
+                    Button("Use Planar Face…") { pick(.face) }
+                    Button("Project Edge…") { pick(.edge) }
+                }.fixedSize().disabled(context.neighbors.isEmpty || !document.canReviewDesign)
+            }
+            Spacer()
+            Button("Review in Assemblies…", action: review)
+                .disabled(!document.canReviewDesign || context.failure != nil || context.task != nil)
+                .help("Preview changes in every open parent. Apply each separately.")
+            Button("Done") {
+                document.finishAssemblyContext()
+                context.parent?.window?.makeKeyAndOrderFront(nil)
+            }.help("Keep source edits and leave all assemblies unchanged.").disabled(!document.canReviewDesign)
+        }.controlSize(.small).padding(.vertical, 7).padding(.horizontal, 12).background(Color.accentColor.opacity(0.08))
+        .sheet(isPresented: Binding(get: { context.picked != nil && context.failure == nil }, set: { if !$0 { pick(nil) } })) {
+            if let selection = context.picked {
+                AssemblyReferenceSheet(document: document, context: context, pick: selection) { pick(nil) }
+            }
+        }
+    }
+
+    private func pick(_ kind: SceneDocument.Pick.Kind?) {
+        context.picked = nil; context.picking = kind
+        if kind != nil { context.visible = true }
+        document.assemblyEditingContext = context
+    }
+
+    private func review() {
+        guard let app = NSApp.delegate as? Application else { return }
+        let client = MacCadMCP(application: app), manifest = document.part.package.manifest
+        do {
+            guard !client.assemblyParents(of: manifest, changedOnly: true).isEmpty else {
+                throw MCPFailure("No changed occurrences. Choose Done to return to the assembly.")
+            }
+            _ = try client.editAssemblyLink(.init(values: ["action": "refreshParents", "revision": manifest.revision]), in: document)
+            document.finishAssemblyContext()
+            context.parent?.window?.makeKeyAndOrderFront(nil)
+        } catch { document.report(error) }
+    }
+}
+
+@MainActor private struct AssemblyReferenceSheet: View {
+    let document: SceneDocument, context: AssemblyEditingContext, pick: SceneDocument.Pick
+    let close: () -> Void
+    @State private var extrude = false
+    @State private var plane = DatumPlane.xy
+    @State private var profile: CADID?
+    @State private var distance = 0.0
+    @State private var error: String?
+
+    private var sketches: [Feature] {
+        document.part.package.manifest.features.filter { document.part.sketches[$0.id] != nil }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            let name = context.parent?.sceneDocument.part.package.manifest.bodies.first { $0.id == pick.version.bodyId }?.name
+            Label(name ?? "Assembly Reference", systemImage: "square.on.square.dashed").font(.title3.bold())
+            if pick.kind == .face && !sketches.isEmpty {
+                Picker("Action", selection: $extrude) {
+                    Text("Project Boundary").tag(false)
+                    Text("Extrude to Face Plane").tag(true)
+                }.pickerStyle(.segmented).labelsHidden()
+            }
+            if extrude {
+                Picker("Source profile", selection: $profile) {
+                    ForEach(sketches) { sketch in Text(sketch.name).tag(Optional(sketch.id)) }
+                }
+                Text("Create a new solid ending at the face’s plane, less the clearance.")
+            } else {
+                Picker("New sketch", selection: $plane) {
+                    ForEach(DatumPlane.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented)
+            }
+            TextField(extrude ? "Clearance (mm)" : "Plane offset (mm)", value: $distance, format: .number)
+            Text("This captures the current geometry. Later changes to the neighbor won’t move the new feature.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let error { Text(error).foregroundStyle(.red) }
+            HStack {
+                Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Preview", action: preview).keyboardShortcut(.defaultAction)
+            }
+        }.frame(width: 390).padding(20).onAppear { profile = sketches.first?.id }
+    }
+
+    private func preview() {
+        guard let key = pick.meshOrdinal, let app = NSApp.delegate as? Application else { return }
+        let reference: ContextReference
+        if extrude, let profile {
+            reference = .extrude(sketch: profile, face: key, clearance: distance)
+        } else {
+            reference = .project(plane: plane, face: pick.kind == .face ? key : nil, edge: pick.kind == .edge ? key : nil, offset: distance)
+        }
+        do {
+            _ = try MacCadMCP(application: app).previewContext(reference, body: pick.version.bodyId, in: document, context: context)
+            close()
+        } catch { self.error = error.localizedDescription }
     }
 }

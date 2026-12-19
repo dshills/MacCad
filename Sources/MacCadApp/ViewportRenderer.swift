@@ -644,12 +644,15 @@ final class ViewportRenderer {
     var focusedSectionBody: BodyVersion?
     private var comparisonIDs: [UUID] = []
     private var comparisonMeshes: [CachedMesh] = []
+    private var contextCount = 0
 
-    func setDirectComparison(_ meshes: [DisplayMesh]) {
-        let ids = meshes.map(\.id)
-        guard ids != comparisonIDs else { return }
+    func setDirectComparison(_ meshes: [DisplayMesh], context: [DisplayMesh] = []) {
+        let ids = (context + meshes).map(\.id)
+        guard ids != comparisonIDs || contextCount != context.count else { return }
         comparisonIDs = ids
-        comparisonMeshes = meshes.compactMap { try? cachedMesh(for: $0) }
+        comparisonMeshes = context.compactMap { try? cachedMesh(for: $0) }
+        contextCount = comparisonMeshes.count
+        comparisonMeshes += meshes.compactMap { try? cachedMesh(for: $0) }
         origins[OriginBatch.directComparison.rawValue] = comparisonMeshes.flatMap(\.origins)
     }
 
@@ -2008,6 +2011,29 @@ final class ViewportRenderer {
         }
         encoder.setRenderPipelineState(pipelines.surface)
         sectionPlane(section ?? .zero); lineDepthOffset(0)
+        var comparisonOffset = originStarts[OriginBatch.directComparison.rawValue]
+        func drawGhosts(_ models: ArraySlice<CachedMesh>, tint: SIMD3<Float>, fill: Float, line: Float) {
+            encoder.setRenderPipelineState(pipelines.datum); encoder.setDepthStencilState(diagnosticDepth)
+            encoder.setDepthBias(0, slopeScale: 0, clamp: 0); setRotation()
+            for ghost in models {
+                setOriginStart(comparisonOffset)
+                encoder.setVertexBuffer(ghost.vertices, offset: 0, index: 0); color(SIMD4(tint, fill))
+                encoder.drawIndexedPrimitives(type: .triangle, indexCount: ghost.indexCount, indexType: .uint32,
+                                              indexBuffer: ghost.indices, indexBufferOffset: 0)
+                if let edges = ghost.edges {
+                    encoder.setVertexBuffer(edges.buffer, offset: 0, index: 0); color(SIMD4(tint, line))
+                    encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: edges.count)
+                }
+                comparisonOffset += UInt32(ghost.origins.count)
+            }
+            encoder.setRenderPipelineState(pipelines.surface); color(.zero)
+        }
+        // Render neighbors first without writing depth. The active source then
+        // stays fully opaque, even when it sits inside a housing.
+        if contextCount > 0, section == nil, studio == nil {
+            let blue = style.light ? SIMD3<Float>(0.10, 0.32, 0.48) : SIMD3<Float>(0.31, 0.71, 0.95)
+            drawGhosts(comparisonMeshes.prefix(contextCount), tint: blue, fill: 0.022, line: 0.19)
+        }
         encoder.setDepthBias(0, slopeScale: 0, clamp: 0); encoder.setDepthStencilState(faceDepth)
         if !activeBodies.isEmpty {
             let skipFinish = usesVertexColor || faceColor.w > 0 || studio?.inspectingSurface == true
@@ -2180,23 +2206,9 @@ final class ViewportRenderer {
             sectionPlane(section ?? .zero)
         }
         if studio != nil { return }
-        if !comparisonMeshes.isEmpty, section == nil {
-            encoder.setRenderPipelineState(pipelines.datum); encoder.setDepthStencilState(diagnosticDepth)
-            encoder.setDepthBias(0, slopeScale: 0, clamp: 0); setRotation()
+        if comparisonMeshes.count > contextCount, section == nil {
             let amber = style.light ? SIMD3<Float>(0.74, 0.30, 0.03) : SIMD3<Float>(1, 0.68, 0.24)
-            var offset = originStarts[OriginBatch.directComparison.rawValue]
-            for ghost in comparisonMeshes {
-                setOriginStart(offset)
-                encoder.setVertexBuffer(ghost.vertices, offset: 0, index: 0); color(SIMD4(amber, 0.085))
-                encoder.drawIndexedPrimitives(type: .triangle, indexCount: ghost.indexCount, indexType: .uint32,
-                                              indexBuffer: ghost.indices, indexBufferOffset: 0)
-                if let edges = ghost.edges {
-                    encoder.setVertexBuffer(edges.buffer, offset: 0, index: 0); color(SIMD4(amber, 0.66))
-                    encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: edges.count)
-                }
-                offset += UInt32(ghost.origins.count)
-            }
-            encoder.setRenderPipelineState(pipelines.surface); color(.zero)
+            drawGhosts(comparisonMeshes.dropFirst(contextCount), tint: amber, fill: 0.085, line: 0.66)
         }
         if !datums.isEmpty || !interiorPlane.isEmpty {
             encoder.setRenderPipelineState(pipelines.datum); sectionPlane(.zero); color(.zero)

@@ -613,6 +613,10 @@ struct WorkspaceView: View {
                 Divider()
             }
             GettingStartedTutorial(document: document)
+            if let context = document.assemblyEditingContext {
+                AssemblyContextBar(document: document, context: context)
+                Divider()
+            }
             CompoundMotionPanel(document: document)
             LinkagePanel(document: document)
             if let insertion = document.featureInsertion {

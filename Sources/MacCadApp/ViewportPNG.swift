@@ -112,6 +112,7 @@ enum ViewportPNG {
     }
 
     struct Snapshot: Sendable {
+        let contextMeshes: [DisplayMesh]
         let bodies: [Body], camera: Camera, viewportSize: CGSize, blueprintSplit: Double?
         let section: ViewportSection?, sectionGeometry: ViewportSectionGeometry?
         let centroidMarker: SIMD3<Double>?, principalMarker: ViewportSectionGeometry.PrincipalMarker?
@@ -123,7 +124,8 @@ enum ViewportPNG {
              principalMarker: ViewportSectionGeometry.PrincipalMarker? = nil,
              light: Bool = false, increasedContrast: Bool = false, showsTangentEdges: Bool = false,
              backingScale: Int = 1, preservesViewportFraming: Bool = true, studio: StudioSettings? = nil,
-             flexibleScene: FlexibleScene? = nil) {
+             flexibleScene: FlexibleScene? = nil, contextMeshes: [DisplayMesh] = []) {
+            self.contextMeshes = contextMeshes
             self.flexibleScene = flexibleScene; self.bodies = bodies; self.camera = camera; self.viewportSize = viewportSize
             self.blueprintSplit = blueprintSplit; self.section = section; self.sectionGeometry = sectionGeometry
             self.centroidMarker = centroidMarker; self.principalMarker = principalMarker
@@ -160,6 +162,7 @@ enum ViewportPNG {
 
         let renderer = try ViewportRenderer()
         try renderer.setMeshes(snapshot.bodies.map(\.mesh), colors: snapshot.bodies.map(\.color), light: snapshot.light)
+        renderer.setDirectComparison([], context: snapshot.contextMeshes)
         let rotations: [Int: ViewportRenderer.BodyRotation] = Dictionary(uniqueKeysWithValues: snapshot.bodies.enumerated().compactMap { i, b in
             b.motion.flatMap { $0.angle != 0 ? (i, .init(pivot: $0.pivot, axis: $0.axis, angle: $0.angle)) : nil }
         })

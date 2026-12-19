@@ -558,6 +558,13 @@ final class SceneDocument: ObservableObject {
     @Published private var sketchSolidPreviewReturnCamera: Camera?
     private var projectionSourceAfterReview: CADID?
     @Published private var sketchSubEditor: SketchSubEditor?
+    @Published var assemblyEditingContext: AssemblyEditingContext? {
+        didSet { viewportGeneration = UUID() }
+    }
+    var canDisplayAssemblyContext: Bool {
+        componentViewport == nil && blueprintSplit == nil && viewportSection == nil && !showsStudio &&
+            !isShowingExplodedView && playbackDrive == nil
+    }
     @Published private(set) var part: PartEvaluation { didSet { manifestCache = ManifestCache() } }
     @Published private(set) var activeComponentID: CADID?
     @Published private(set) var componentCreationRequest: UUID?
@@ -4169,6 +4176,7 @@ final class SceneDocument: ObservableObject {
     var studioBatchJob: StudioBatchJob?
 
     func cancelOperations() {
+        assemblyEditingContext?.task?.cancel(); assemblyEditingContext = nil
         closeLinkage(); closeCompound(); designStudy?.cancel(); studioBatchJob?.task?.cancel(); closeMotor()
         movieTicket?.stop(.closed); movieTask?.cancel(); stopExplosion(); timelineBuildStory.reset()
         saveOrExportRequest = nil; pendingSaveOrExport = false
@@ -12136,4 +12144,9 @@ extension SceneDocument {
         guard !fileFinalizing, !commandSearch else { throw MCPFailure("Finish the active dialog before canceling the repair.") }
         cancelEditing()
     }
+}
+
+extension SceneDocument {
+    var projectHistory: PartHistory { history }
+    func didCommitProject() { closeEditor(); refresh() }
 }

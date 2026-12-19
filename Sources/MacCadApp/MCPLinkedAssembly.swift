@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import MacCadCore
 import MacCadPersistence
 import MacCadSketch
@@ -9,8 +10,10 @@ extension MacCadMCP {
     static var assemblyLinkTools: [Tool] {
         [
             tool("list_assembly_links", "Inspect accepted placements, source revisions, open source handles and upstream document IDs. Never opens files.", readOnly: true),
-            tool("edit_assembly_link", "Preview a linked assembly. insert needs an open source and unique name. refresh needs the original open source and updates all its occurrences unless featureID is supplied. refreshParents runs on the source with no featureID or source argument and starts a separate review in each changed open parent. Inspect and apply each returned plan independently. replace needs featureID and a compatible source. detach needs featureID only and retains accepted solids. Use plan_status, review_changes, apply_plan or cancel_plan. Keep source open until Apply. Check impacts and clearance before applying.",
-                 ["action": choice(["insert", "refresh", "refreshParents", "replace", "detach"]), "source": peerSourceSchema, "revision": integer,
+            tool("edit_assembly_link", "Preview a linked assembly. insert needs an open source and unique name. refresh needs the original open source and updates all its occurrences unless featureID is supplied. refreshParents runs on the source with no featureID or source argument and starts a separate review in each changed open parent. Inspect and apply each returned plan independently. replace needs featureID and a compatible source. detach needs featureID only and retains accepted solids. Use plan_status, review_changes, apply_plan or cancel_plan. Keep source open until Apply. Check impacts and clearance before applying. beginContext on the parent needs featureID and source. On the source, inspectContext until ready, edit normally with read-only neighbors, showContext with visible and optional focus, closeContext to restore the camera, then refreshParents. inspectContext with bodyID lists neighbor ordinals. Preview projectContext with bodyID, face or edge, plane and optional offsetMM, or extrudeToContext with bodyID, face, sketchID and optional clearanceMM. These capture source-local geometry without reverse links.",
+                 ["action": choice(["insert", "refresh", "refreshParents", "replace", "detach", "beginContext", "inspectContext", "showContext", "closeContext", "projectContext", "extrudeToContext"]),
+                  "visible": boolean, "focus": boolean, "bodyID": string, "face": integer, "edge": integer, "plane": choice(DatumPlane.self),
+                  "offsetMM": number, "clearanceMM": number, "sketchID": string, "source": peerSourceSchema, "revision": integer,
                   "featureID": string, "name": string, "translationMM": xyz, "rotationDegrees": xyz, "minimumMM": number], requiring: ["action", "revision"]),
             tool("export_assembly_project", "Write a ZIP of the accepted native assembly and every linked open design, recursively. All source revisions must match. Use an absolute .zip path.",
                  ["path": string, "overwrite": boolean, "revision": integer], requiring: ["path", "revision"])
@@ -88,6 +91,7 @@ extension MacCadMCP {
         if action != "insert", args.hasAny(["name", "translationMM", "rotationDegrees"]) {
             throw MCPFailure("Set the placement on insert or use Place Component afterwards.")
         }
+        if action.hasSuffix("Context") { return try editContext(action, args, in: doc) }
         if action == "refreshParents" {
             guard id == nil, !args.has("source") else { throw MCPFailure("Run refreshParents on the open source without a feature ID or a second source.") }
             return try previewParents(of: doc, gap: gap)
@@ -186,5 +190,175 @@ extension MacCadMCP {
         }
         let snapshots = buffers
         try await StudioArchive.write(to: url, replacingExisting: overwrite, files: files, validate: { try Task.checkCancellation() }, data: { snapshots[$0] })
+    }
+}
+
+extension MacCadMCP {
+    func beginAssemblyContext(parent: SceneDocument, featureID: CADID, source: DocumentWindow) throws {
+        let doc = source.sceneDocument, model = doc.part.package.manifest
+        guard parent !== doc, parent.canReviewDesign, doc.canReviewDesign, parent.canDisplayAssemblyContext, doc.canDisplayAssemblyContext,
+              parent.assemblyEditingContext == nil, doc.assemblyEditingContext == nil else {
+            throw MCPFailure("Finish active edits and return both designs to Model before opening an assembly context.")
+        }
+        guard let owner = application.mcpWindows.first(where: { $0.sceneDocument === parent }),
+              let feature = parent.part.package.manifest.linkedAssemblies.first(where: { $0.id == featureID }),
+              let link = feature.assemblySource, link.documentID == model.documentId else {
+            throw MCPFailure("Select a linked occurrence and its accepted source document.")
+        }
+        guard link.revision == model.revision else {
+            throw MCPFailure("Refresh this occurrence to the open source revision first.")
+        }
+        let transform = try AssemblyEditingContext.placement(of: feature, in: parent.part).inverse
+        let ids = Set(feature.outputs.map(\.bodyId))
+        let neighbors = parent.visibleGeometry.filter { !ids.contains($0.id) }
+        let context = AssemblyEditingContext(parent: owner, feature: feature, source: doc)
+        doc.assemblyEditingContext = context
+        doc.stopCameraTurn()
+        var camera = parent.camera
+        camera.rebase(by: transform)
+        doc.camera = camera
+        context.load(neighbors, by: transform, in: doc)
+    }
+
+    func previewContext(_ reference: ContextReference, body: CADID, in doc: SceneDocument,
+                        context: AssemblyEditingContext) throws -> Object {
+        guard context === doc.assemblyEditingContext, context.task == nil, context.failure == nil,
+              let neighbor = context.neighbors.first(where: { $0.id == body }) else {
+            throw MCPFailure("Choose a loaded assembly neighbor.")
+        }
+        let geometry = doc.geometry
+        let validate: @MainActor () throws -> Void = { [weak application, weak doc, weak context] in
+            guard let doc, let context, doc.assemblyEditingContext === context, context.failure == nil,
+                  let owner = context.parent, application?.mcpWindows.contains(where: { $0 === owner }) == true,
+                  owner.sceneDocument.part.evaluationID == context.parentEvaluation else {
+                throw MCPFailure("The parent changed. Reopen Edit in Context before using an assembly reference.")
+            }
+        }
+        try validate()
+        try doc.beginModelingReview(label: "Use Assembly Reference", commands: [],
+                                    revision: doc.part.package.manifest.revision, sourceCheck: validate) { history, progress in
+            let feature = try await reference.feature(using: neighbor, in: history.current, geometry: geometry)
+            var package = history.current.package
+            package.manifest.features.append(feature)
+            let candidate = try await history.prepare(package, editing: feature.id)
+            guard candidate.result.rebuildIssues.isEmpty else { throw MCPFailure("Cannot rebuild this assembly reference.") }
+            try history.acceptModelingPlanStep(candidate)
+            progress(1)
+            return [["featureID": feature.id.description, "name": feature.name,
+                     "neighbor": neighbor.id.description, "associative": false]]
+        }
+        return planStatus(in: doc, compact: true)
+    }
+
+    private func editContext(_ action: String, _ args: Arguments, in doc: SceneDocument) throws -> Object {
+        if action == "beginContext" {
+            let (source, _) = try openPeerSource(args, missing: "Open the accepted source first.", changed: "Source changed.")
+            try beginAssemblyContext(parent: doc, featureID: args.required("featureID"), source: source)
+            return ["revision": doc.part.package.manifest.revision, "source": ["document": source.automationID,
+                    "revision": source.sceneDocument.part.package.manifest.revision] as Object, "status": "loading"]
+        }
+        let model = doc.part.package.manifest
+        guard let context = doc.assemblyEditingContext else { throw MCPFailure("Begin an assembly context from a linked occurrence first.") }
+        if action == "closeContext" {
+            guard doc.canReviewDesign else { throw MCPFailure("Finish editing the source first.") }
+            doc.finishAssemblyContext()
+            return ["revision": model.revision, "status": "closed"]
+        }
+        guard let owner = context.parent, application.mcpWindows.contains(where: { $0 === owner }),
+              context.parentEvaluation == owner.sceneDocument.part.evaluationID, context.sourceID == model.documentId else {
+            throw MCPFailure("Assembly context changed. Use closeContext and start again.")
+        }
+        if let failure = context.failure { throw MCPFailure(failure) }
+        if action == "projectContext" || action == "extrudeToContext" {
+            let reference: ContextReference
+            if action == "projectContext" {
+                reference = try .project(plane: args.required("plane"), face: args.optional("face"),
+                                         edge: args.optional("edge"), offset: args.optional("offsetMM") ?? 0)
+            } else {
+                reference = try .extrude(sketch: args.required("sketchID"), face: args.required("face"),
+                                         clearance: args.optional("clearanceMM") ?? 0)
+            }
+            return try previewContext(reference, body: args.required("bodyID"), in: doc, context: context)
+        }
+        if action == "inspectContext", let id: CADID = try args.optional("bodyID") {
+            guard let body = context.neighbors.first(where: { $0.id == id }) else { throw MCPFailure("Choose a loaded neighbor.") }
+            let mesh = body.scene.mesh
+            return ["revision": model.revision, "status": "ready", "bodyID": id.description,
+                    "planarFaces": mesh.planarFaceKeys.filter { mesh.faceReferences[$0] != nil }.sorted().map(Int.init),
+                    "projectableEdges": mesh.edges.filter { $0.isProjectable && mesh.edgeReferences[$0.key] != nil }.map { Int($0.key) }]
+        }
+        if action == "showContext" {
+            context.visible = try args.required("visible")
+            if try args.optional("focus") ?? false { doc.focusAssemblyContext() }
+            doc.assemblyEditingContext = context
+        } else if action != "inspectContext" { throw MCPFailure("Unknown assembly context action.") }
+        let names = Dictionary(uniqueKeysWithValues: owner.sceneDocument.part.package.manifest.bodies.map { ($0.id, $0.name) })
+        let neighbors: [Object] = context.neighbors.map {
+            ["bodyID": $0.id.description, "name": names[$0.id] ?? "", "faces": $0.scene.mesh.faceReferences.count,
+             "edges": $0.scene.mesh.edgeReferences.count]
+        }
+        return ["revision": model.revision, "name": context.name, "parent": owner.automationID,
+                "featureID": context.featureID.description, "status": context.task == nil ? "ready" : "loading",
+                "visible": context.visible && doc.canDisplayAssemblyContext, "neighbors": neighbors]
+    }
+}
+
+/// Neighbor ordinals are scoped to this parent evaluation. Freeze the measured
+/// source-local geometry to keep the assembly dependency graph acyclic.
+enum ContextReference {
+    case project(plane: DatumPlane, face: UInt32?, edge: UInt32?, offset: Double)
+    case extrude(sketch: CADID, face: UInt32, clearance: Double)
+
+    func feature(using body: EvaluatedBody, in part: PartEvaluation, geometry: GeometryService) async throws -> Feature {
+        let mesh = body.scene.mesh, solid = body.scene.solid
+        func parallelPlane(_ face: UInt32, normal: SIMD3<Double>) async throws -> (String, SIMD3<Double>) {
+            guard let key = mesh.faceReferences[face], mesh.planarFaceKeys.contains(face) else {
+                throw MCPFailure("Choose a persistent planar face on a neighbor.")
+            }
+            let support = try await geometry.plane(ofFace: key, on: solid, meshOrdinal: face)
+            guard simd_length(simd_cross(normal, support.normal)) <= sin(SketchSolver.angularTolerance) else {
+                throw MCPFailure("Choose a neighbor face parallel to the sketch.")
+            }
+            return (key, support.origin)
+        }
+
+        switch self {
+        case let .project(plane, face, edge, offset):
+            let frame = SketchFrame(plane)
+            let edges: [UInt32]
+            switch (face, edge) {
+            case (let face?, nil):
+                let (key, _) = try await parallelPlane(face, normal: frame.normal)
+                edges = try await geometry.projectionBoundaryEdges(ofFace: key, on: solid)
+            case (nil, let edge?): edges = [edge]
+            default: throw MCPFailure("Choose exactly one face or edge from the context.")
+            }
+            guard !edges.isEmpty, Set(edges).count == edges.count, offset.isFinite else {
+                throw MCPFailure("Choose an unambiguous boundary and a finite sketch offset.")
+            }
+            var draft = SketchDraft()
+            for ordinal in edges {
+                try Task.checkCancellation()
+                guard let key = mesh.edgeReferences[ordinal] else { throw MCPFailure("This edge has no persistent reference.") }
+                let edge = try await geometry.projectionGeometry(ofEdge: key, on: solid, meshOrdinal: ordinal)
+                let curve = try SketchProjection.curve(edge, in: frame, coordinateSpace: draft.coordinateSpace)
+                try SketchProjection.add(curve, id: CADID(), to: &draft, construction: false)
+            }
+            return Feature(.sketch(.init(frame: frame, draft: draft, planeOffset: offset)), inputs: [.datum(plane)],
+                           name: "Context \(face != nil ? "Boundary" : "Edge")")
+        case let .extrude(id, face, clearance):
+            guard let frame = part.sketches[id]?.frame, let sketch = part.package.manifest.features.first(where: { $0.id == id }) else {
+                throw MCPFailure("Choose a solved source sketch.")
+            }
+            let pose = part.package.manifest.componentPlacement(sketch.componentID).rigidPose
+            let normal = pose.rotation.act(frame.normal)
+            let (_, point) = try await parallelPlane(face, normal: normal)
+            let travel = simd_dot(point - pose.point(frame.origin), normal)
+            guard clearance.isFinite, clearance >= 0, abs(travel) - clearance >= 0.001 else {
+                throw MCPFailure("Allow at least 0.001 mm of travel after subtracting nonnegative clearance.")
+            }
+            return Feature(.extrude(.init(distance: abs(travel) - clearance, direction: travel > 0 ? .normal : .reverse)),
+                           inputs: [.profile(id)], name: "Extrude to Context", componentID: sketch.componentID)
+        }
     }
 }

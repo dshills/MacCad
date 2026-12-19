@@ -326,7 +326,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                      principalMarker: document.marksSectionAxes ? sectionGeometry?.principalMarker(focusing: document.sectionFocus) : nil,
                      light: outputLight, increasedContrast: increasedContrast,
                      showsTangentEdges: document.viewportShowsTangentEdges, backingScale: scale,
-                     preservesViewportFraming: studio?.framesForHD != true, studio: studio, flexibleScene: FlexibleScene(document.part))
+                     preservesViewportFraming: studio?.framesForHD != true, studio: studio, flexibleScene: FlexibleScene(document.part),
+                     contextMeshes: document.assemblyContextMeshes)
     }
 
     func placementHandles(camera: Camera, size: CGSize) -> BodyPlacementHandles? {
@@ -602,7 +603,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             }
             displayedGeneration = document.viewportGeneration; displayedRefinements = refinementIDs
         }
-        renderer.setDirectComparison(document.inlineComparisonMeshes(in: displayedBodies))
+        renderer.setDirectComparison(document.inlineComparisonMeshes(in: displayedBodies), context: document.assemblyContextMeshes)
         // Slider edits only affect shading. Avoid rebuilding geometry or the sketch paths.
         if let draft = document.finishPreview {
             if rebuild || previewedBody != draft.body { renderer.bodyAppearance.presets = committedFinishes }
@@ -915,7 +916,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let point = convert(event.locationInWindow, from: nil), cursor = viewportPoint(point)
         crankDragPoint = nil; faceDrag = nil
         let plainPointer = !ViewportNavigation.spaceHeld && Self.hasNoModifiers(event)
-        if let document, plainPointer {
+        if let document, plainPointer, document.assemblyEditingContext?.picking == nil {
             if !renderingFailed, document.suspensionOpen, !document.suspensionControls.staged,
                let face = faceAtCursor(cursor), let hit = face.location,
                let side = document.part.package.manifest.suspension?.bindings.first(where: {
@@ -1085,6 +1086,20 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             return
         }
         guard document.canPickInViewport else { return }
+        if let context = document.assemblyEditingContext, let kind = context.picking,
+           document.canReviewDesign, document.canDisplayAssemblyContext, context.failure == nil {
+            if case .solid(let pick)? = ViewportPick.findSelection(
+                point: pickPoint(cursor), size: bounds.size, camera: document.camera, bodies: context.neighbors, kind: kind,
+                planarFacesOnly: true, persistentEdgesOnly: true, projectableEdgesOnly: true, persistentFacesOnly: true,
+                drawableSize: drawableSize
+            ), pick.meshOrdinal != nil {
+                context.picking = nil; context.picked = pick
+                document.assemblyEditingContext = context
+            } else {
+                document.report(MCPFailure("Choose a supported edge or planar face on a translucent neighbor."))
+            }
+            return
+        }
         if let frame = document.pickedProfileRegionFrame {
             guard sectionAllowsPicking(atX: point.x), let proj = projectionContext(atX: cursor.x, camera: document.camera) else { return }
             if let picked = document.camera.point(onPlaneAt: frame.origin, normal: frame.normal, under: cursor,
@@ -1105,6 +1120,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         guard sectionAllowsPicking(atX: point.x) else { return }
         if !document.measuresSketchPoints, event.clickCount == 2, Self.hasNoModifiers(event) {
             // Opening the inspector after the first click can resize the viewport.
+            if let firstClickFace, document.picks == [firstClickFace],
+               document.beginLinkedEdit(on: firstClickFace.version.bodyId) { return }
             if let firstClickFace, document.picks == [firstClickFace], let selected = document.selectedCanvasPartTarget {
                 if selected.face != nil { if document.runCanvasPartAction(.editBaseFeature, on: selected) { return } }
                 else if document.resolveFaceEdit(open: true) != nil { return }

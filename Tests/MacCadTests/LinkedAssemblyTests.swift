@@ -3,6 +3,7 @@ import MacCadCore
 import MacCadPersistence
 import MacCadSketch
 import XCTest
+@testable import MacCad
 
 final class LinkedAssemblyTests: XCTestCase {
     @MainActor
@@ -11,6 +12,61 @@ final class LinkedAssemblyTests: XCTestCase {
         let candidate = try await history.prepare(changed)
         XCTAssertTrue(candidate.result.rebuildIssues.isEmpty)
         try history.commit(candidate)
+    }
+
+    @MainActor func testContextReturnsRotatedOccurrenceToSourceFrameAndKeepsNeighborsSeparate() async throws {
+        let (stock, _, _) = try await makeStockHistory(thickness: 8)
+        let history = makeHistory()
+        let p = SIMD3<Double>(42, 16, 5)
+        try await apply(.insert(name: "Head", placement: .init(translation: p, rotation: SIMD3(0, 0, .pi / 2))), stock, to: history)
+        try await apply(.insert(name: "Cover", placement: .init(translation: p + SIMD3(0, 80, 10))), stock, to: history)
+        let part = history.current, link = try XCTUnwrap(part.package.manifest.linkedAssemblies.first)
+        let inverse = try AssemblyEditingContext.placement(of: link, in: part).inverse
+        let local = try await inverse.placed(part.assembledBodies[0], using: geometry)
+        let neighbor = try await inverse.placed(part.assembledBodies[1], using: geometry)
+        XCTAssertEqual(local.scene.properties.minimum.x, stock.current.bodies[0].scene.properties.minimum.x, accuracy: 1e-6)
+        XCTAssertEqual(local.scene.properties.minimum.y, stock.current.bodies[0].scene.properties.minimum.y, accuracy: 1e-6)
+        XCTAssertEqual(neighbor.scene.properties.minimum.z - local.scene.properties.minimum.z, 10, accuracy: 1e-6)
+        XCTAssertEqual(inverse.point(p + SIMD3(0, 80, 10)).x, 80, accuracy: 1e-6)
+        XCTAssertEqual(stock.current.bodies.count, 1)
+    }
+
+    @MainActor func testContextProjectsBoundaryAndEdgeThenExtrudesInReverseToTheNeighborWithClearance() async throws {
+        let (source, _, _) = try await makeStockHistory(thickness: 4)
+        let (_, plate, _) = try await makeStockHistory(origin: Point2(72, 0), thickness: 12)
+        let mesh = plate.scene.mesh
+        var top: UInt32?
+        for ordinal in mesh.planarFaceKeys {
+            let key = try XCTUnwrap(mesh.faceReferences[ordinal])
+            let plane = try await geometry.plane(ofFace: key, on: plate.scene.solid)
+            if abs(plane.normal.z) > 0.999, abs(plane.origin.z - 12) < 0.0001 { top = ordinal; break }
+        }
+        let face = try XCTUnwrap(top)
+        let boundary = ContextReference.project(plane: .xy, face: face, edge: nil, offset: 21)
+        let sketch = try await boundary.feature(using: plate, in: source.current, geometry: geometry)
+        guard case .sketch(let parameters) = sketch.parameters else { return XCTFail("Expected projected sketch.") }
+        XCTAssertEqual(parameters.draft.entities.count, 4)
+        XCTAssertEqual(sketch.inputs, [.datum(.xy)])
+        let keys = try await geometry.projectionBoundaryEdges(ofFace: XCTUnwrap(mesh.faceReferences[face]), on: plate.scene.solid)
+        let edge = ContextReference.project(plane: .xy, face: nil, edge: try XCTUnwrap(keys.first), offset: 21)
+        let single = try await edge.feature(using: plate, in: source.current, geometry: geometry)
+        guard case .sketch(let one) = single.parameters else { return XCTFail("Expected edge projection.") }
+        XCTAssertEqual(one.draft.entities.count, 1)
+        try await edit(source, editing: sketch.id) { $0.manifest.features.append(sketch) }
+        let extent = ContextReference.extrude(sketch: sketch.id, face: face, clearance: 0.25)
+        let extrude = try await extent.feature(using: plate, in: source.current, geometry: geometry)
+        try await edit(source, editing: extrude.id) { $0.manifest.features.append(extrude) }
+        let created = try bodyFor(extrude.id, in: source.current)
+        XCTAssertEqual(created.scene.properties.minimum.z, 12.25, accuracy: 1e-5)
+        XCTAssertEqual(created.scene.properties.maximum.z, 21, accuracy: 1e-5)
+        XCTAssertEqual(created.scene.properties.volume, 60 * 40 * 8.75, accuracy: 1e-5)
+        for invalid in [ContextReference.project(plane: .xz, face: face, edge: nil, offset: 0),
+                        .extrude(sketch: sketch.id, face: face, clearance: 9)] {
+            do {
+                _ = try await invalid.feature(using: plate, in: source.current, geometry: geometry)
+                XCTFail("Expected a plane or distance error.")
+            } catch is MCPFailure {}
+        }
     }
 
     @MainActor func testTwoOccurrencesSurviveRefreshSaveOfflineReopenAndDetach() async throws {
