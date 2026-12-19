@@ -238,6 +238,12 @@ In [Monarch](../Examples/README.md#204-monarch-toolroom-lathe), compare **32 mm 
 
 After each selected configuration compares successfully, choose **Export STL Archive…** to save a ZIP. Each variant includes a separate binary STL for every active solid, including hidden bodies, in its modeled position. The manifest records the variant formulas and native and STL measurements in millimeters. Export keeps the current design and comparison available. If a distant part loses too much coordinate precision in STL, move it closer to the origin and compare again, or use STEP for that geometry. Archives are limited to 64 MiB.
 
+### Edit a design table
+
+Open **Product Configurations → Design Table…** on a copy of First Plate. Add two rows named Light and Heavy. Set `plate_thickness` to **8 mm** and **12 mm**. Choose Finish and use **Add Column** for Plate. Pick Turned Aluminum for Light and Turned Brass for Heavy. Add density values of 2700 and 8500 kg/m³ if you want mass to change with the finish. Save the table, compare both variants and apply Heavy. Reopen to see the thicker brass plate.
+
+Each row can also turn features or components on or off. An empty choice inherits the current model, so explicitly set both states when switching between variants. Keep dependent features together. The table validates the definitions as a batch. Compare to rebuild the solids and diagnose incompatible geometry before applying a row.
+
 ### Export one configuration for fabrication
 
 1. Compare the configurations and choose **Preview** on the variant you want to send.

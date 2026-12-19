@@ -71,7 +71,37 @@ public struct ModelConfiguration: Codable, Equatable, Identifiable, Sendable {
     public let name: String
     public let overrides: [Override]
 
-    init(id: CADID, name: String, overrides: [Override]) throws {
+    /// Optional columns are sparse, so older documents retain their original wire format.
+    public struct Option: Codable, Equatable, Sendable {
+        public enum Kind: String, Codable, Sendable, CaseIterable { case feature, component, finish, density }
+        public let kind: Kind
+        public let target: CADID
+        public let value: String
+        public init(kind: Kind, target: CADID, value: String) {
+            self.kind = kind; self.target = target; self.value = value
+        }
+        public init(from decoder: Decoder) throws {
+            let o = try decoder.wireContainer(requiring: ["kind", "target", "value"])
+            try self.init(kind: o.get("kind"), target: o.get("target"), value: o.get("value"))
+        }
+        func validate() throws {
+            switch kind {
+            case .component, .feature:
+                guard ["on", "off"].contains(value) else { throw SketchError.invalid("Choose on or off.") }
+            case .finish:
+                guard BodyAppearancePreset.allCases.contains(where: { $0.rawValue == value }) else {
+                    throw SketchError.invalid("Choose a built-in body finish.")
+                }
+            case .density:
+                guard let density = Double(value) else { throw SketchError.invalid("Enter density in kg/m³.") }
+                try BodyRecord.validateDensity(density)
+            }
+        }
+    }
+    public let options: [Option]?
+    public var choices: [Option] { options ?? [] }
+
+    init(id: CADID, name: String, overrides: [Override], options: [Option] = []) throws {
         guard Self.isValidName(name) else {
             throw SketchError.invalid("Enter a configuration name from 1 to \(Self.maximumNameLength) characters.")
         }
@@ -79,13 +109,18 @@ public struct ModelConfiguration: Codable, Equatable, Identifiable, Sendable {
               Set(overrides.map(\.parameterID)).count == overrides.count else {
             throw SketchError.invalid("A configuration needs 1 to \(Self.maximumOverrides) distinct parameter expressions.")
         }
+        guard options.count <= 128, Set(options.map { $0.kind.rawValue + $0.target.description }).count == options.count else {
+            throw SketchError.invalid("Choose at most 128 distinct option columns.")
+        }
+        for option in options { try option.validate() }
+        self.options = options.isEmpty ? nil : options
         self.id = id; self.name = name; self.overrides = overrides
     }
 
-    private static let allowedKeys: Set<String> = ["id", "name", "overrides"]
+    private static let allowedKeys: Set<String> = ["id", "name", "overrides", "options"]
     public init(from decoder: Decoder) throws {
         let o = try decoder.wireContainer(requiring: Self.allowedKeys)
-        try self.init(id: o.get("id"), name: o.get("name"), overrides: o.get("overrides"))
+        try self.init(id: o.get("id"), name: o.get("name"), overrides: o.get("overrides"), options: o.get("options", default: []))
     }
 
     static func isValidName(_ name: String) -> Bool {
@@ -159,5 +194,51 @@ public struct ConfigurationRule: Codable, Equatable, Sendable {
             let unit = first.kind == .length ? " mm" : first.kind == .angle ? " rad" : ""
             throw SketchError.invalid("Incompatible options. \(rule). Got \(x)\(unit) and \(y)\(unit).")
         }
+    }
+}
+
+/// One design-table transaction can add and modify multiple product variants.
+/// Each named input is resolved once to the existing stable parameter identity.
+public struct DesignTableRow: Decodable, Sendable {
+    public struct Cell: Decodable, Sendable {
+        public let parameter: String
+        public let formula: ParameterFormula
+        public init(parameter: String, formula: ParameterFormula) { self.parameter = parameter; self.formula = formula }
+    }
+    public let configurationID: CADID?
+    public let name: String
+    public let values: [Cell]
+    public let options: [ModelConfiguration.Option]?
+    public init(configurationID: CADID?, name: String, values: [Cell], options: [ModelConfiguration.Option]?) {
+        self.configurationID = configurationID; self.name = name; self.values = values; self.options = options
+    }
+}
+
+extension PartManifest {
+    public mutating func updateDesignTable(_ rows: [DesignTableRow]) throws {
+        guard (1...ModelConfiguration.maximumCount).contains(rows.count) else {
+            throw SketchError.invalid("Choose 1–16 design table rows.")
+        }
+        var next = self, changed = Set<CADID>()
+        for row in rows {
+            do {
+                let id: CADID
+                if let existing = row.configurationID { id = existing }
+                else { id = try next.captureConfiguration(name: row.name).id }
+                guard changed.insert(id).inserted else { throw SketchError.invalid("Use one row per configuration.") }
+                var edits: [CADID: ParameterFormula] = [:]
+                for cell in row.values {
+                    guard let target = next.parameterIdentity(named: cell.parameter),
+                          edits.updateValue(cell.formula, forKey: target) == nil else {
+                        throw SketchError.invalid("Unknown or repeated parameter “\(cell.parameter)”.")
+                    }
+                }
+                try next.editConfiguration(id, name: row.name, overriding: edits, options: row.options)
+                var check = next
+                try check.applyConfiguration(id)
+                _ = try check.parameterValues()
+            } catch { throw SketchError.invalid("“\(row.name)” — \(error.localizedDescription)") }
+        }
+        self = next
     }
 }

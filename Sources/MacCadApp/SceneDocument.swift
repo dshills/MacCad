@@ -1661,6 +1661,9 @@ final class SceneDocument: ObservableObject {
     func editProductConfiguration(_ id: CADID, name: String, overriding: [CADID: ParameterFormula]) {
         changeProductConfigurations { try $0.editConfiguration(id, name: name, overriding: overriding) }
     }
+    func updateDesignTable(_ rows: [DesignTableRow]) {
+        changeProductConfigurations { try $0.updateDesignTable(rows) }
+    }
     func updateConfigurationRules(_ rules: [ConfigurationRule]) { changeProductConfigurations { try $0.setConfigurationRules(rules) } }
     func removeProductConfiguration(_ id: CADID) { changeProductConfigurations { try $0.removeConfiguration(id) } }
 

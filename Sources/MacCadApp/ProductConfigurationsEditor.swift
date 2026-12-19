@@ -48,6 +48,7 @@ struct ProductConfigurationsEditor: View {
     @ObservedObject var document: SceneDocument
     let chooseSTLArchive: (UUID) -> Void
     let chooseFabricationPackage: (SceneDocument.ConfigurationFabricationSelection) -> Void
+    @State private var editingTable = false
     @State private var editingRules = false; @State private var selected: Set<CADID> = []
     @State private var draft: Draft?; @State private var originalDraft: Draft?
     @State private var draftError: String?; @State private var pendingAction: PendingAction?
@@ -74,6 +75,16 @@ struct ProductConfigurationsEditor: View {
                 editForm(binding)
             } else {
                 comparisonControls
+                Button("Design Table…", systemImage: "tablecells") {
+                    document.showCurrentProductGeometry()
+                    editingTable = true
+                }
+                .disabled(isBusy || !hasUnlockedParameters)
+                .sheet(isPresented: $editingTable) {
+                    FamilyTable(manifest: document.part.package.manifest) {
+                        document.updateDesignTable($0)
+                    }
+                }
                 Button("Compatibility Rules (\(document.part.package.manifest.configurationRules.count))", systemImage: "checklist") {
                     document.showCurrentProductGeometry()
                     editingRules = true
@@ -423,5 +434,169 @@ private struct CompatibilityEditor: View {
         var trial = manifest
         do { try trial.applyConfiguration(variant.id); return nil }
         catch { return error.localizedDescription }
+    }
+}
+
+private struct FamilyTable: View {
+    typealias Option = ModelConfiguration.Option
+    struct Column: Hashable {
+        let kind: Option.Kind
+        let id: CADID
+    }
+    struct Row: Identifiable {
+        let id = UUID()
+        var saved: CADID?
+        var name: String
+        var formulas: [String: String]
+        var units: [String: LengthUnit]
+        var options: [Column: String]
+    }
+    let manifest: PartManifest
+    let apply: ([DesignTableRow]) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var rows: [Row]
+    @State private var columns: [Column]
+    @State private var error: String?
+    @State private var kind = Option.Kind.feature
+    @State private var query = ""
+    private var parameters: [String] { (manifest.parameters ?? []).map(\.name).filter { !manifest.isParameterLocked($0) } }
+
+    init(manifest: PartManifest, apply: @escaping ([DesignTableRow]) -> Void) {
+        self.manifest = manifest; self.apply = apply
+        var list: [Column] = []
+        let drafts = manifest.configurations.map { configuration in
+            var row = Row(saved: configuration.id, name: configuration.name, formulas: [:], units: [:], options: [:])
+            for entry in configuration.overrides {
+                if let name = manifest.parameterName(for: entry.parameterID),
+                   let formula = try? entry.resolvedFormula(in: manifest) {
+                    row.formulas[name] = formula.localized()
+                    row.units[name] = formula.lengthUnit
+                }
+            }
+            for option in configuration.choices {
+                let col = Column(kind: option.kind, id: option.target)
+                if !list.contains(col) { list.append(col) }
+                row.options[col] = option.value
+            }
+            return row
+        }
+        _columns = State(initialValue: list)
+        _rows = State(initialValue: drafts)
+    }
+
+    private func targets(_ kind: Option.Kind) -> [(id: CADID, name: String)] {
+        switch kind {
+        case .feature: manifest.features.map { ($0.id, $0.name) }
+        case .component: manifest.components.filter { $0.id != manifest.documentId }.map { ($0.id, $0.name) }
+        case .density, .finish: manifest.bodies.map { ($0.id, $0.name) }
+        }
+    }
+
+    private func addRow() {
+        var row = Row(saved: nil, name: "Variant \(rows.count + 1)", formulas: [:], units: [:], options: [:])
+        for p in manifest.parameters ?? [] {
+            row.formulas[p.name] = p.formula.localized()
+            row.units[p.name] = p.formula.lengthUnit
+        }
+        rows.append(row)
+    }
+
+    private func submit() {
+        do {
+            let changes = try rows.map { row in
+                let values = try parameters.compactMap { name -> DesignTableRow.Cell? in
+                    guard let text = row.formulas[name], let unit = row.units[name] else { return nil }
+                    return .init(parameter: name, formula: try ParameterFormula(text, unit: unit))
+                }
+                let options = columns.compactMap { col -> Option? in
+                    guard let value = row.options[col], !value.isEmpty else { return nil }
+                    return Option(kind: col.kind, target: col.id, value: value)
+                }
+                return DesignTableRow(configurationID: row.saved, name: row.name, values: values, options: options)
+            }
+            var trial = manifest
+            try trial.updateDesignTable(changes)
+            apply(changes)
+            dismiss()
+        } catch { self.error = error.localizedDescription }
+    }
+
+    @ViewBuilder private func option(_ col: Column, value: Binding<String>) -> some View {
+        if col.kind == .density { TextField("kg/m³", text: value) }
+        else {
+            Picker("", selection: value) {
+                Text("Keep current").tag("")
+                if col.kind == .finish {
+                    ForEach(BodyAppearancePreset.allCases, id: \.self) { Text($0.rawValue).tag($0.rawValue) }
+                } else {
+                    Text("Enabled").tag("on")
+                    Text("Suppressed").tag("off")
+                }
+            }.labelsHidden()
+        }
+    }
+
+    private var grid: some View {
+        ScrollView([.vertical, .horizontal]) {
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                GridRow {
+                    Text("Configuration").frame(width: 165, alignment: .leading)
+                    ForEach(parameters, id: \.self) { Text($0).frame(width: 138, alignment: .leading) }
+                    ForEach(columns, id: \.self) { col in
+                        VStack(alignment: .leading) {
+                            Text(col.kind.rawValue.capitalized).foregroundStyle(.secondary)
+                            Text(targets(col.kind).first { $0.id == col.id }?.name ?? "Missing target")
+                        }.frame(width: 158, alignment: .leading).lineLimit(1).help(col.id.description)
+                    }
+                }.font(.caption.weight(.semibold))
+                Divider()
+                ForEach($rows) { $row in
+                    GridRow {
+                        TextField("Name", text: $row.name).frame(width: 165)
+                        ForEach(parameters, id: \.self) { name in
+                            TextField("Unbound", text: Binding(get: { row.formulas[name] ?? "" }, set: { row.formulas[name] = $0 }))
+                                .disabled(row.units[name] == nil).frame(width: 138)
+                                .help(row.units[name]?.rawValue ?? "Recapture this configuration to bind the parameter")
+                        }
+                        ForEach(columns, id: \.self) { col in
+                            option(col, value: Binding(get: { row.options[col] ?? "" }, set: { row.options[col] = $0 })).frame(width: 158)
+                        }
+                        if row.saved == nil {
+                            Button("Remove", systemImage: "minus.circle") { rows.removeAll { $0.id == row.id } }.labelStyle(.iconOnly)
+                        }
+                    }.monospacedDigit()
+                }
+            }.padding(12)
+        }.background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Design Table", systemImage: "tablecells").font(.title2.weight(.semibold))
+            Text("Edit formulas and options together. Compare the saved rows to rebuild their geometry.").foregroundStyle(.secondary)
+            HStack {
+                Button("Add Row", systemImage: "plus", action: addRow).disabled(rows.count >= ModelConfiguration.maximumCount)
+                Spacer()
+                Picker("Column", selection: $kind) {
+                    ForEach(Option.Kind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }.fixedSize()
+                TextField("Find by name", text: $query).frame(width: 140)
+                Menu("Add Column") {
+                    ForEach(Array(targets(kind).filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }.prefix(60)), id: \.id) { item in
+                        let col = Column(kind: kind, id: item.id)
+                        Button(item.name + " · " + item.id.description.prefix(6)) { columns.append(col) }.disabled(columns.contains(col))
+                    }
+                }.fixedSize()
+            }
+            grid
+            if let error { Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                Text("Empty options keep the current model value.").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save Table", action: submit).keyboardShortcut(.defaultAction).disabled(rows.isEmpty)
+            }
+        }.padding(22).frame(minWidth: 760, idealWidth: 860, minHeight: 360, idealHeight: 480)
+        .onAppear { if rows.isEmpty { addRow() } }
     }
 }

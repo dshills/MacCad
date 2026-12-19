@@ -1189,7 +1189,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         staged.ensureParameterIdentities(for: Set(definitions.map(\.name)))
         var occupied = staged.configurationIdentityReservations()
         let captured = try ModelConfiguration(id: id ?? Self.allocateConfigurationIdentity(reserving: &occupied), name: name,
-                                              overrides: editable.map { try .init(parameter: $0, formula: $0.formula, in: staged) })
+                                              overrides: editable.map { try .init(parameter: $0, formula: $0.formula, in: staged) },
+                                              options: index.map { configurations[$0].choices } ?? [])
         var variants = configurations
         if let index { variants[index] = captured }
         else { variants.append(captured) }
@@ -1198,7 +1199,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         return captured
     }
 
-    public mutating func editConfiguration(_ id: CADID, name: String, overriding edits: [CADID: ParameterFormula]) throws {
+    public mutating func editConfiguration(_ id: CADID, name: String, overriding edits: [CADID: ParameterFormula],
+                                           options: [ModelConfiguration.Option]? = nil) throws {
         let index = try configurationIndex(id)
         let name = try checkedConfigurationName(name, excluding: id)
         var variants = configurations
@@ -1218,7 +1220,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
             }
             return try ModelConfiguration.Override(parameter: definition, formula: formula, in: staged)
         }
-        variants[index] = try ModelConfiguration(id: id, name: name, overrides: revised)
+        variants[index] = try ModelConfiguration(id: id, name: name, overrides: revised, options: options ?? original.choices)
         staged.savedConfigurations = variants
         self = staged
     }
@@ -1270,6 +1272,31 @@ public struct PartManifest: Codable, Equatable, Sendable {
         staged.setParameters(updated)
         try staged.bindParameterReferences()
         try staged.validateConfigurationRules()
+        var switches = Set<CADID>()
+        for option in variant.choices {
+            let id = option.target
+            switch option.kind {
+            case .feature, .component:
+                let indices = staged.features.indices.filter {
+                    option.kind == .feature ? staged.features[$0].id == id : staged.features[$0].componentID == id
+                }
+                guard !indices.isEmpty else { throw SketchError.invalid("Missing or empty configuration target \(id).") }
+                for i in indices {
+                    guard switches.insert(staged.features[i].id).inserted else {
+                        throw SketchError.invalid("Configure a feature or its component, not both.")
+                    }
+                    staged.features[i].enabled = option.value == "on"
+                }
+            case .finish, .density:
+                guard let i = staged.bodies.firstIndex(where: { $0.id == id }) else {
+                    throw SketchError.invalid("The configured body \(id) is missing.")
+                }
+                if option.kind == .density { staged.bodies[i].densityKgM3 = Double(option.value) }
+                else if let preset = BodyAppearancePreset.allCases.first(where: { $0.rawValue == option.value }) {
+                    staged.bodies[i].appearance = preset
+                }
+            }
+        }
         self = staged
     }
 

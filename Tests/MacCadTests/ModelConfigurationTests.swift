@@ -6,6 +6,32 @@ import XCTest
 @testable import MacCadCore
 
 final class ModelConfigurationTests: XCTestCase {
+    @MainActor func testDesignTableOptionsSurviveReopenAndRejectPartialUpdates() async throws {
+        let history = makeHistory()
+        try await setParameters([parameter("depth", "4 mm")], in: history)
+        let plate = try await addPlate(to: history, drivenBy: "depth")
+        let original = history.current.package.manifest
+        var m = original
+        let row = DesignTableRow(configurationID: nil, name: "Bronze", values: [
+            .init(parameter: "depth", formula: try ParameterFormula("6 mm", unit: .mm))], options: [
+            .init(kind: .finish, target: plate.id, value: "satinBronze"),
+            .init(kind: .density, target: plate.id, value: "8700")])
+        let invalid = DesignTableRow(configurationID: nil, name: "Missing", values: [],
+            options: [.init(kind: .feature, target: CADID(), value: "off")])
+        XCTAssertThrowsError(try m.updateDesignTable([row, invalid]))
+        XCTAssertEqual(m, original)
+        try m.updateDesignTable([row, .init(configurationID: nil, name: "Blank", values: [],
+            options: [.init(kind: .feature, target: plate.version.featureId, value: "off")])])
+        m = try JSONDecoder().decode(PartManifest.self, from: JSONEncoder().encode(m))
+        XCTAssertEqual(m.bodies, original.bodies)
+        try m.applyConfiguration(m.configurations[0].id)
+        XCTAssertEqual(m.bodies.first?.appearance, .satinBronze)
+        XCTAssertEqual(m.bodies.first?.densityKgM3, 8700)
+        XCTAssertEqual(try m.parameterValues()["depth"]?.value, 6)
+        try m.applyConfiguration(m.configurations[1].id)
+        XCTAssertEqual(m.features.last?.enabled, false)
+    }
+
     @MainActor func testCompatibilityRulesFollowIdentityAndRejectOptionsBeforeRebuilding() async throws {
         let history = makeHistory()
         try await setParameters([parameter("pin", "8 mm"), parameter("slot", "9 mm"),

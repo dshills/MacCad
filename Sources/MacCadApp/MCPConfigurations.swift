@@ -7,6 +7,10 @@ extension MacCadMCP {
 
     static let configurationTools: [Tool] = {
         let change = modelingObject(["parameterID": string, "formula": formulaSchema], requiring: ["parameterID", "formula"])
+        let option = modelingObject(["kind": choice(ModelConfiguration.Option.Kind.self), "target": string, "value": string], requiring: ["kind", "target", "value"])
+        let cell = modelingObject(["parameter": string, "formula": formulaSchema], requiring: ["parameter", "formula"])
+        let row = modelingObject(["name": string, "configurationID": string, "values": array(cell, max: 128),
+                                  "options": array(option, max: 128)], requiring: ["name", "values"])
         let rule = modelingObject(["left": string, "right": string, "relation": choice(ConfigurationRule.Relation.self)], requiring: ["left", "relation", "right"])
         let selection: Object = ["revision": integer, "configurationID": string]
         return [
@@ -21,15 +25,15 @@ extension MacCadMCP {
                  ["revision": integer, "configurationID": string, "drawingBodyID": string, "path": string, "overwrite": boolean], requiring: ["revision", "configurationID", "path"]),
             tool("capture_configuration", "Preview saving all unlocked parameter formulas. Supply configurationID to recapture in place. Apply or cancel the plan.",
                  ["revision": integer, "name": string, "configurationID": string], requiring: ["revision", "name"]),
-            tool("edit_configuration", "Preview renaming or changing saved formulas by parameterID. Omitted overrides are preserved. Compare to check the resulting solids. Apply or cancel the plan.",
-                 ["revision": integer, "configurationID": string, "name": string, "overrides": array(change)], requiring: ["revision", "configurationID"]),
+            tool("edit_configuration", "Preview edits by configurationID and parameterID, or pass rows alone to update a design table atomically. Each row needs name and values (parameter name and formula). Omit configurationID for a new row based on current unlocked formulas. Optional options replace the row choices. Target a feature or component ID with on/off, or a body ID with finish preset or density in kg/m³ as a string. Compare the saved rows to check the solids.",
+                 ["revision": integer, "configurationID": string, "name": string, "overrides": array(change), "rows": array(row, min: 1, max: 16)], requiring: ["revision"]),
             tool("remove_configuration", "Preview deleting a saved configuration without changing active parameter values. Apply or cancel the plan.", selection, requiring: ["revision", "configurationID"]),
             tool("preview_configuration", "Rebuild a saved configuration and stage the verified geometry. Review plan_status, then apply_plan or cancel_plan.", selection, requiring: ["revision", "configurationID"])
         ]
     }()
 
     private func configurationSummary(_ configuration: ModelConfiguration, in manifest: PartManifest) -> Object {
-        ["id": configuration.id.description, "name": configuration.name, "overrides": configuration.overrides.map { entry -> Object in
+        var result: Object = ["id": configuration.id.description, "name": configuration.name, "overrides": configuration.overrides.map { entry -> Object in
             let name = manifest.parameterName(for: entry.parameterID)
             var formula = entry.formula, diagnostic: String?
             do { formula = try entry.resolvedFormula(in: manifest) } catch { diagnostic = error.localizedDescription }
@@ -38,6 +42,10 @@ extension MacCadMCP {
                                  "locked": name.map { manifest.isParameterLocked($0) }, "diagnostic": diagnostic,
                                  "formula": ["text": formula.text, "lengthUnit": formula.lengthUnit.rawValue] as Object])
         }]
+        if let options = configuration.options {
+            result["options"] = options.map { ["kind": $0.kind.rawValue, "target": $0.target.description, "value": $0.value] }
+        }
+        return result
     }
 
     func configurationList(in manifest: PartManifest) -> Object {
@@ -92,6 +100,12 @@ extension MacCadMCP {
             switch command {
             case .setConfigurationRules: id = nil; try package.manifest.setConfigurationRules(args.required("rules"))
             case .captureConfiguration: id = try package.manifest.captureConfiguration(name: args.required("name"), replacing: args.optional("configurationID")).id
+            case .editConfiguration where args.has("rows"):
+                guard !args.hasAny(["configurationID", "overrides", "name"]) else {
+                    throw MCPFailure("Pass rows alone for a design table update.")
+                }
+                id = nil
+                try package.manifest.updateDesignTable(args.required("rows"))
             case .editConfiguration:
                 let selected: CADID = try args.required("configurationID"); id = selected
                 guard let saved = package.manifest.configurations.first(where: { $0.id == id }) else {
