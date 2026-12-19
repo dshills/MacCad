@@ -1324,3 +1324,37 @@ extension AssemblyRigidPose {
         return RigidTransform(rotation: SIMD3(roll, pitch, yaw), translation: translation)
     }
 }
+
+extension PartHistory {
+    /// Project parents must see the revision the child will actually have after commit.
+    public func projectResult(_ candidate: Candidate) throws -> PartEvaluation {
+        guard generation == candidate.generation,
+              candidate.result.package.manifest.documentId == current.package.manifest.documentId,
+              current.package.manifest.revision < UInt64.max else {
+            throw SketchError.invalid("Project input changed. Preview the complete project again.")
+        }
+        var result = candidate.result
+        guard result.rebuildIssues.isEmpty else {
+            throw SketchError.invalid("Repair the project before applying. " + result.rebuildIssues.prefix(3).joined(separator: " "))
+        }
+        try result.package.manifest.validateResolved()
+        result.setRevision(current.package.manifest.revision + 1)
+        return result
+    }
+
+    /// Validate every generation and every solid before mutating any history.
+    /// This synchronous main-actor boundary never yields between documents.
+    public static func commitProject(_ members: [(PartHistory, Candidate)]) throws {
+        guard Set(members.map { $0.0.sessionId }).count == members.count, !members.isEmpty else {
+            throw SketchError.invalid("Choose one change per project document.")
+        }
+        let staged = try members.map { try $0.0.projectResult($0.1) }
+        try Task.checkCancellation()
+        for ((history, _), value) in zip(members, staged) {
+            history.past.append(history.current)
+            if history.past.count > 100 { history.past.removeFirst() }
+            history.future.removeAll()
+            history.advance(to: value)
+        }
+    }
+}
