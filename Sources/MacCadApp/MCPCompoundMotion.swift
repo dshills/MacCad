@@ -14,9 +14,11 @@ extension MacCadMCP {
             zero ratios and a rotary axis. Calendar epoch is 2000-01-01 UTC plus angleDegrees/3110400 days,
             steeringDegrees days and pitchDegrees Gregorian years. Moon age and equation of time are illustrative.
             Optional stepDegrees rounds continuous rotary travel to the nearest increment for an indexed drive.
+            Index pauses and moves the drive to station × 360 / divisions. Station is zero-based.
             Save and clear accept preview. Show and play set controls. Pause freezes the current preview. Close restores
             assembly. Inspect with detail returns world transforms for the current pose. RPM controls the drive input.
-            """, ["revision": integer, "action": choice(["inspect", "save", "clear", "show", "play", "pause", "close"]),
+            """, ["revision": integer, "action": choice(["inspect", "save", "clear", "show", "play", "pause", "close", "index"]),
+                  "divisions": integer, "station": integer,
                   "joints": array(joint, min: 1, max: 256), "angleDegrees": number, "steeringDegrees": range(-180...180),
                   "pitchDegrees": range(-65...45), "rpm": range(-30...30), "preview": boolean, "detail": boolean],
                   requiring: ["revision", "action"])
@@ -25,6 +27,9 @@ extension MacCadMCP {
     func compoundMotion(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         let revision: UInt64 = try args.required("revision"), action: String = try args.required("action")
         guard revision == doc.part.package.manifest.revision, !doc.saving else { throw MCPFailure("Finish saving and read the current revision.") }
+        guard action == "index" || !args.hasAny(["divisions", "station"]) else {
+            throw MCPFailure("Use divisions and station with index.")
+        }
         guard !args.has("joints") || action == "save", !args.has("preview") || ["clear", "save"].contains(action),
               ["play", "show"].contains(action) || !args.hasAny(["angleDegrees", "steeringDegrees", "pitchDegrees", "rpm"]) else {
             throw MCPFailure("Use joints with save, preview with save or clear, and controls with show or play.")
@@ -42,6 +47,11 @@ extension MacCadMCP {
                 _ = try await doc.evaluateMCPModel(at: revision, preview: preview) { try await $0.prepare(package) }
             }
             reply["preview"] = preview
+        case "index":
+            guard doc.compoundState != nil || doc.canOpenCompound else { throw MCPFailure("Choose an available motion rig.") }
+            var state = doc.compoundState ?? CompoundControls()
+            try state.index(to: args.required("station"), divisions: args.required("divisions"))
+            doc.showCompound(state)
         case "play", "show", "pause":
             guard doc.compoundState != nil || (action != "pause" && doc.canOpenCompound) else {
                 throw MCPFailure("Check the saved joints, active bodies and current editor before starting playback.")

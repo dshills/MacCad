@@ -1,0 +1,48 @@
+# Index a gear and review a linked project
+
+[MacCad](../README.md) · [Open the Universal Dividing Head](../Examples/283%20Universal%20Dividing%20Head.maccad) · [Run the MCP workflow](mcp.md#review-a-project-with-mcp)
+
+![The dividing head with a 37-tooth workpiece and a matching tailstock](../Examples/screenshots/283-universal-dividing-head.png)
+
+## Set up the dividing head
+
+Open **283 Universal Dividing Head**. Recall **Between centers** to see the scroll chuck holding the work arbor and the live center supporting the other end. **Service** separates the worm, wheel and spindle. **Attachments** shows the slotted faceplate, collet and drive dog.
+
+1. Recall **Thirty seven**. Choose **Model → Drive Engineering… → Dividing Head**. Set the ratio to **40**, divisions to **37**, and circles to **27, 33, 37, 39**. The four editable circular Hole patterns contain 136 holes.
+2. The crank needs 40/37 turns per cut. That means **one full turn plus three spaces** on the 37-hole circle. Count four pin positions including both ends. Advance to cut 13 to see the move wrap from 37 to 3.
+3. Close the calculator. Choose **Run Compound Motion**, then **Reset** to pause at the start. Enter **37** in **Divisions** and select **Next cut**. The spindle advances by 360/37 degrees, about 9.72973°. The crank moves three spaces past its starting point. **Previous** steps back. Play at low speed to watch the full crank rotation.
+4. Reset before exploring the other axes. **Steer** tilts this rig from horizontal at 0° to vertical at 90°. **Pitch** translates the tailstock quill by −0.5 mm per input degree. Try −12° for a 6 mm retraction. **Done** exits the preview.
+5. Choose **Model → Engineering Project… → Configuration → Long drawbar**. Review the proposed spindle and apply. Its left end moves from X = −124 to −144 mm. The gear train stays in place. **Roll Back…** stages a return to the prior geometry. Use **Apply Project** to accept.
+
+| Count spaces | See inside |
+| --- | --- |
+| ![Sector diagram showing three spaces](screenshots/dividing-head-index.png) | ![Exploded head, spindle and workpiece](../Examples/screenshots/283-service.png) |
+
+The example uses a prescribed motion rig. It illustrates indexing and setup. The calculator checks ratios independently of the model. It does not move the sectors, verify gear mounting, retract the pin or test for collisions. The tailstock and loose tooling stay on the bench when the head tilts. [Compare equivalent circles or plan differential indexing](drive-engineering.md#index-a-universal-dividing-head).
+
+## Change a source and all its occurrences together
+
+Work on disposable copies of [245 Imperial Turret](../Examples/245%20Imperial%20Turret.maccad) and [246 Imperial Cartridge](../Examples/246%20Imperial%20Cartridge.maccad). Open both in the same MacCad instance. Use the original packages or Finder copies so their saved document identities still match.
+
+1. In the turret, choose **Model → Engineering Project…**. The left column shows build order. Choose the cartridge and follow **Used by** to find its parent. If you see a missing or duplicate source, open the missing member or close the extra copy and reload.
+2. Choose the cartridge again. Select **cap_height**, enter **7.6 mm | 8.6 mm** and click **Preview**. MacCad tries both without editing either document. It checks the saved requirements and ranks passing changes by the sum of the root assembly’s solid volumes. Overlapping solids count separately. Volume is not mass.
+3. The 7.6 mm choice wins. Inspect the two assembly images and expand the turret row. All six cap screws should rise **2 mm**. Use the optional clearance field to check the whole root at its current pose. Empty skips that extra check. A value of zero still checks for overlaps.
+4. Choose **Apply Project**. The source and the turret advance together. If either changes while you review, reload and preview again. Existing drawing layouts remain associated. Reopen the drawing and export a new PDF to replace a previously exported sheet.
+5. For a consistent reversal, choose **Roll Back…** in the same unchanged root and review the reverse proposal. Ordinary Undo remains specific to one document. The latest project transaction is reversible while all participating documents stay open and unchanged.
+
+To change every matching independent parameter, enable **Match this parameter across designs**. The name and parameter kind must match. A locked target must be changed at its source. To refresh stale links after an ordinary source edit, preview with an empty formula.
+
+[Edit the cartridge in context](assembly-motion.md#edit-a-cartridge-in-context) to see neighboring geometry. [Drill a stack](assembly-motion.md#drill-one-axis-through-linked-designs) to add coaxial through-holes in source coordinates. [Repair lost references](assembly-motion.md#repair-lost-solid-references) to map a replacement explicitly.
+
+## Test a change against physical limits
+
+![Engineering Project showing Chertan as the source of the Kraz adapter](screenshots/engineering-project.png)
+
+Open copies of **233 Chertan Fixture Plate** and **234 Kraz Adapter**. In the adapter’s project sheet, select the fixture and change **pitch_diameter_1** from 78 mm to **76 mm**. The solids can rebuild but both saved pin checks fail. Try **77.8 mm**. The adapter’s linked **front_pitch** follows, and both designs pass. Inspect the change before applying. A saved requirement is only as comprehensive as the checks you authored.
+
+## Keep a local branch
+
+- **Checkpoint…** writes the current state to a new `.maccadproject` directory. Give the branch a name and keep the directory together. It contains a project index and a native `.maccad` package for each member. All sources must be open, rebuilt and current.
+- Save **baseline** before a change and **tall caps** after it. **Compare…** reads a checkpoint of the same project, previews the differences and offers a checked restore. A changed membership or incompatible dependency order requires opening that project separately.
+- **File → Open Project…** loads clean working copies from the directory. Close other copies of its members first. Checkpoints are independent snapshots. They do not track subsequent edits or merge branches automatically.
+- Applying a proposal only changes open documents. Save them individually or make another checkpoint. Closing a project without saving loses unsaved work. A checkpoint preserves the original document IDs and revisions. It supports up to 128 documents.

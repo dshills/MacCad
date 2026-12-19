@@ -6,6 +6,14 @@ import simd
 struct CompoundControls {
     var angle = 0.0, steering = 0.0, pitch = 0.0, rpm = 6.0
     var playing = false
+    mutating func index(to station: Int, divisions: Int) throws {
+        guard (2...3600).contains(divisions), (0...divisions).contains(station) else {
+            throw MCPFailure("Choose 2–3600 divisions and a station from zero through that count.")
+        }
+        playing = false
+        angle = 360 * Double(station) / Double(divisions)
+    }
+
     var channels: SIMD3<Double> { .init(angle, steering, pitch) }
 }
 
@@ -44,6 +52,27 @@ extension SceneDocument {
 struct CompoundMotionPanel: View {
     @CurrentWorkspaceStyle private var style
     @ObservedObject var document: SceneDocument
+    @State private var divisions = 37
+
+    private func indexRow(_ current: CompoundControls) -> some View {
+        let count = min(max(divisions, 2), 3600)
+        let step = Int((current.angle.truncatingRemainder(dividingBy: 360) * Double(count) / 360).rounded())
+        let position = (step + count) % count
+        func move(_ direction: Int) {
+            var state = current
+            let station = (position + direction + count) % count
+            guard (try? state.index(to: station, divisions: divisions)) != nil else { return }
+            document.showCompound(state)
+        }
+        return HStack {
+            Text("Divisions")
+            TextField("Count", value: $divisions, format: .number.grouping(.never)).frame(width: 55)
+            Button("Previous", systemImage: "chevron.left") { move(-1) }
+            Button("Next cut", systemImage: "chevron.right") { move(1) }
+            Text(String(format: "Pitch %.5f°", 360 / Double(count))).monospacedDigit()
+            Spacer()
+        }.disabled(current.playing)
+    }
 
     private func value(_ key: WritableKeyPath<CompoundControls, Double>) -> Binding<Double> {
         Binding(get: {
@@ -97,6 +126,7 @@ struct CompoundMotionPanel: View {
                         control("Pitch", \.pitch, -65...45)
                     }
                 }
+                if !isClock && !current.playing { indexRow(current) }
                 if isClock {
                     let a = CompoundMotion.Almanac(current.channels)
                     Text(String(format: "%04d-%02d-%02d UTC   ·   Moon age %.1f d   ·   Equation of time %+.1f min",

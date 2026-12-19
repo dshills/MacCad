@@ -4,6 +4,8 @@
 
 [Get the source ZIP matching your version](https://github.com/dshills/MacCad/releases) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
+**Local 0.25.0 preview** · [Index 37 teeth](#283-universal-dividing-head), [edit an Imperial cartridge in context](#245-imperial-turret) or [compare a loose and tensioned belt](#247-regent-automatic).
+
 **New in 0.24.0** · [Run the Astronomical Regulator](#282-astronomical-regulator), [drive a sketch from a shaft](#205-monarch-change-gear-train) or [test a bonded plate](#precision-exercises). Example **282** requires MacCad 0.24.0 or later.
 
 **New in 0.23.0** · [Fair Portofino’s deck](#278-portofino-runabout), [match two canopy panels](#279-seabird-canopy), [twist a propeller blade](#280-levante-propeller) or [reshape a reconstructed scan](#281-brezza-fairing). Examples **278–281** require MacCad 0.23.0 or later.
@@ -3365,6 +3367,8 @@ Recall **Royal** and choose **Motion → Play Drive**. Watch the throw move the 
 | --- | --- |
 | [![The six indexed seats from above](screenshots/245-imperial-index.webp)](screenshots/245-imperial-index.webp) | [![Exploded brass star, crank and six toolholders](screenshots/245-imperial-exploded.webp)](screenshots/245-imperial-exploded.webp) |
 
+[Edit a cartridge in context](../docs/assembly-motion.md#edit-a-cartridge-in-context). With **246 Imperial Cartridge** open, select **Cartridge 1** and choose **Edit in Context**. Try **Focus**, then change `cap_height` from 5.6 to 7.6 mm. Use **Review in Assemblies** to check all six caps. [See the highlighted cartridge](../docs/screenshots/imperial-edit-in-context.png).
+
 **Change the tooling.** Open [the cartridge](#246-imperial-cartridge) alongside the turret. [Preview all six replacements](../docs/assembly-motion.md#link-all-six-imperial-cartridges) or turn off **Refresh every occurrence of this source** to update one seat at a time.
 
 ### 246 Imperial Cartridge
@@ -3386,6 +3390,8 @@ In **Model → Parameters…**, change `cap_height` from **5.6 mm** to **7.6 mm*
 [![Regent automatic screw machine with emerald standards, a brass headstock, two camshafts and a linked six-station turret](screenshots/247-regent.png)](videos/247-regent.mp4)
 
 Recall **Regent** and choose **Motion → Play Drive**. The four collet fingers open, the bar advances 22 mm, the spindle accelerates and Imperial indexes one station. Watch the cutoff slide, the falling part and the right-hand counter drum at the end.
+
+[Simulate the belt](../docs/drive-engineering.md#simulate-a-belt-driven-spindle) with **Quill · ground spindle** and a 25 mm pitch radius. Raise pretension from 10 to 25 N. The belt stays taut, and peak bearing A load rises from 13.60 to 31.11 N. [View the graph](screenshots/247-rotor.png).
 
 Choose **Edit Drive → Simulate**, open **Motor load and requirements**, lower available torque from **1.5** to **0.4 N·m** and press Play. The drive stalls against **0.42 N·m** of load. Restore **1.5** or close without saving. [Explore the linked turret](#245-imperial-turret).
 
@@ -3699,10 +3705,23 @@ Recall **Celestial**, choose **Run Compound Motion** and watch the red hand tick
 
 [![Complete regulator in its walnut case](screenshots/282-regulator.png)](screenshots/282-regulator.png)
 
+### 283 Universal Dividing Head
+
+[Open the dividing head](283%20Universal%20Dividing%20Head.maccad) · [Set the sectors](../docs/project-engineering.md) · [Verify with MCP](../docs/mcp.md#review-a-project-with-mcp)
+
+[![Green dividing head and matching tailstock supporting a brass gear](screenshots/283-universal-dividing-head.png)](screenshots/283-universal-dividing-head.png)
+
+Recall **Thirty seven**. In **Model → Drive Engineering…**, choose **Dividing Head** and enter **37** divisions with a **40** to 1 worm. Advance one turn and three spaces on the 37-hole circle. In **Run Compound Motion**, press **Reset**, set **Divisions** to **37** and choose **Next cut** for **9.72973°**. The crank advances three spaces beyond a complete turn. End motion, preview **Long drawbar** in **Model → Engineering Project…** and apply it. The hollow spindle extends 20 mm toward the change gears.
+
+| Set the sectors | Separate the drive |
+| --- | --- |
+| [![Four drilled circles and brass sector arms](screenshots/283-index-plate.png)](screenshots/283-index-plate.png) | [![Worm and wheel separated from the trunnion and scroll chuck](screenshots/283-service.png)](screenshots/283-service.png) |
+
 ## Precision exercises
 
 Start each exercise with a fresh copy of [01 First Plate](01%20First%20Plate.maccad).
 
+- [Fully define a sketch](../docs/sketching.md#fully-define-a-sketch). Remove both Length constraints in **Dimensioned Rectangle**. Use **Constrain → Fully Define… → Apply Dimensions** and set the width to 72 mm. [View the freedom preview](../docs/screenshots/sketch-definition.png).
 - [Round the whole end](../docs/solid-modeling.md#round-a-complete-end). Increase thickness from 8 to 12 mm. The nose radius follows from 4 to 6 mm.
 - [Build a design table](../docs/solid-modeling.md#edit-a-design-table). Compare 8 mm aluminum and 12 mm brass versions of the same plate. Apply Heavy and reopen to see the thicker brass variant.
 - [Heat two bonded layers](../docs/inspection-and-exchange.md#bend-a-bonded-plate-with-heat). Fix X Min, clear the forces and use equal aluminum and steel layers along Z. With tetrahedra and 16 divisions, a 20 °C increase gives about 0.066 mm peak travel. A 20 °C decrease reverses the bend.
@@ -3711,3 +3730,5 @@ Start each exercise with a fresh copy of [01 First Plate](01%20First%20Plate.mac
 | Full round | Bonded plate | First mode |
 | --- | --- | --- |
 | ![Rounded nose](../docs/screenshots/first-plate-full-round.png) | ![Thermal deflection](screenshots/01-bonded-plate.png) | ![First mode shape](screenshots/01-bonded-mode.png) |
+
+For a reference repair exercise, insert [16 Spindle Cartridge](16%20Spindle%20Cartridge.maccad) as a link in a blank assembly. Export the cartridge to STEP and import it into another document. Use [Repair References](../docs/assembly-motion.md#repair-lost-solid-references) to pair the spindle and housing by size and center. Preview the replacements, then apply and check that both local solid IDs survived. [View the comparison](../docs/screenshots/reference-repair.png).
