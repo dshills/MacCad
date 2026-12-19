@@ -12,6 +12,7 @@ struct SheetMetalDraft: Equatable {
         var radius = "", kFactor = "", allowance = "", deduction = ""
         let degrees, length: Double
         var savedIndex: Int?
+        var unfolded = false
 
         init(degrees: Double, length: Double, unit: LengthUnit) {
             self.degrees = degrees
@@ -95,9 +96,11 @@ struct SheetMetalDraft: Equatable {
     var tray: Bool
     var flanges: [SheetMetalParameters.Flange]
     var flangeInputs: [Field: String] = [:]
+    var unfoldedEdges = Set<SheetMetalParameters.Edge>()
 
     init(_ source: SheetMetalParameters? = nil, unit: LengthUnit = .mm) {
         tray = source?.flanges != nil
+        unfoldedEdges = Set(source?.unfoldedEdges ?? [])
         flanges = source?.flanges ?? SheetMetalParameters.Edge.allCases.map { .init(edge: $0, height: 16, relief: 1.5) }
         original = source
         punches = (source?.punchSeeds ?? []).map { Punch($0, unit: unit) }
@@ -116,6 +119,7 @@ struct SheetMetalDraft: Equatable {
             if let allowance = source?.bendAllowances[index] { bend.method = .allowance; bend.allowance = text(allowance) }
             if let deduction = source?.bendDeductions[index] { bend.method = .deduction; bend.deduction = text(deduction) }
             bend.savedIndex = index
+            bend.unfolded = source?.unfoldedBends.contains(index + 1) ?? false
             return bend
         }
     }
@@ -256,7 +260,9 @@ struct SheetMetalDraft: Equatable {
         return (try SheetMetalParameters(width: w, thickness: thickness, insideRadius: r, kFactor: k,
                                          runs: runs, bendDegrees: angles, flat: flat, punches: cuts, bendRadii: radii,
                                          bendKFactors: factors, bendAllowances: allowances, bendDeductions: deductions, runBasis: tray ? .tangent : runBasis,
-                                         flanges: tray ? sides : nil), expressions)
+                                         flanges: tray ? sides : nil,
+                                         unfoldedBends: tray ? [] : bends.indices.filter { bends[$0].unfolded }.map { $0 + 1 },
+                                         unfoldedEdges: sides.map(\.edge).filter(unfoldedEdges.contains)), expressions)
     }
 }
 
@@ -370,13 +376,16 @@ struct SheetMetalEditor: View {
             .pickerStyle(.segmented)
             .disabled(!draft.tray && draft.punches.contains { $0.run != 1 || $0.kind != .round })
             .help("Edge Flanges accepts round base punches on the first run.")
-        Picker("Form", selection: $draft.flat) { Text("Folded").tag(false); Text("Flat").tag(true) }
-            .pickerStyle(.segmented)
+        Picker("Form", selection: $draft.flat) {
+            Text(openCount > 0 ? "Staged" : "Folded").tag(false)
+            Text("Flat").tag(true)
+        }.pickerStyle(.segmented)
+        if draft.tray || !draft.bends.isEmpty { unfoldMenu }
         HStack {
             if draft.tray {
                 Button("Edges (\(draft.flanges.count))…", systemImage: "square.dashed") { showsFlanges = true }
                     .popover(isPresented: $showsFlanges, arrowEdge: .leading) {
-                        FlangeEditor(flanges: $draft.flanges, inputs: $draft.flangeInputs, unit: unit, sheet: sheet)
+                        FlangeEditor(flanges: $draft.flanges, inputs: $draft.flangeInputs, unfolded: $draft.unfoldedEdges, unit: unit, sheet: sheet)
                     }
             } else if !draft.bends.isEmpty {
                 Button("Bend Table…", systemImage: "tablecells") { showsTable = true }
@@ -469,6 +478,36 @@ struct SheetMetalEditor: View {
         }
         Button("Add Bend", systemImage: "plus") { draft.bends.append(.init(degrees: 90, length: 20, unit: unit)) }
             .disabled(draft.bends.count >= SheetMetalParameters.maxBends)
+    }
+
+    private var openCount: Int {
+        draft.tray ? draft.unfoldedEdges.count : draft.bends.filter(\.unfolded).count
+    }
+
+    private var unfoldMenu: some View {
+        HStack {
+            Menu {
+                if draft.tray {
+                    ForEach(draft.flanges) { side in
+                        Toggle(side.edge.rawValue.capitalized, isOn: .contains(side.edge, in: $draft.unfoldedEdges))
+                    }
+                } else {
+                    ForEach($draft.bends) { $bend in
+                        let position = draft.bends.firstIndex { $0.id == bend.id } ?? 0
+                        Toggle("Bend \(position + 1)   ·   \(bend.angle)", isOn: $bend.unfolded)
+                    }
+                }
+            } label: {
+                Label(openCount == 0 ? "Unfold…" : "\(openCount) unfolded", systemImage: "rectangle.expand.vertical")
+            }
+            .help("Open individual bends while keeping the base or first run fixed. Flat always shows the full blank.")
+            if openCount > 0 {
+                Button("Refold All") {
+                    if draft.tray { draft.unfoldedEdges.removeAll() }
+                    else { for i in draft.bends.indices { draft.bends[i].unfolded = false } }
+                }
+            }
+        }.disabled(draft.flat)
     }
 
     private var punchHelp: String {
@@ -796,6 +835,7 @@ private struct FlangeEditor: View {
     typealias Flange = SheetMetalParameters.Flange
     @Binding var flanges: [Flange]
     @Binding var inputs: [ModelInputError.Field: String]
+    @Binding var unfolded: Set<SheetMetalParameters.Edge>
     let unit: LengthUnit
     let sheet: SheetMetalParameters?
     @Environment(\.dismiss) private var dismiss
@@ -813,6 +853,7 @@ private struct FlangeEditor: View {
                     Button {
                         if selected {
                             flanges.removeAll { $0.edge == edge }
+                            unfolded.remove(edge)
                             for key in Flange.Dimension.allCases { inputs[.flange(edge, key)] = nil }
                         }
                         else { flanges.append(.init(edge: edge, height: 16, relief: 1.5)) }

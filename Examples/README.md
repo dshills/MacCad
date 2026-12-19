@@ -3729,6 +3729,10 @@ Recall **Thirty seven**. In **Model → Drive Engineering…**, choose **Dividin
 
 Recall **Front panel**. In **Model → Parameters…**, increase `fold` from **55° to 80°**. The front leg follows `-fold`. Edit **Sonora • Folded baffle** and choose **Flat**. The blank grows from **152.794 to 154.383 mm** across. Its length stays **236.394 mm**. Switch back to **Folded** to see the row of eight openings turn with the front panel.
 
+On a fresh copy, [unfold just the front](../docs/solid-modeling.md#unfold-selected-bends). Check all eight front openings in the base plane. **Refold All** restores the original shape.
+
+[![Sonora with the perforated front opened flat and the other three walls still formed](screenshots/284-staged.webp)](screenshots/284-staged.webp)
+
 ## Precision exercises
 
 Start each exercise with a fresh copy of [01 First Plate](01%20First%20Plate.maccad).

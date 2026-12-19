@@ -1231,6 +1231,67 @@ extension SheetMetalPartBTests {
         XCTAssertEqual(String(decoding: try edited.flatDXF(includeBends: true), as: UTF8.self).components(separatedBy: "CIRCLE").count, 6)
     }
 
+    @MainActor func testSelectiveUnfoldUsesMeasuredAllowanceAndMovesDownstreamPunches() async throws {
+        let service = geometry
+        typealias Sheet = SheetMetalParameters
+        let punch = Sheet.Punch(run: 3, along: 8, across: 10, diameter: 4)
+        func make(_ open: [Int], flat: Bool = false) throws -> Sheet {
+            try Sheet(width: 24, thickness: 2, insideRadius: 2, kFactor: 0.5, runs: [16, 36, 16],
+                      bendDegrees: [90, 90], flat: flat, punches: [punch], bendAllowances: [5, nil], unfoldedBends: open)
+        }
+        for invalid in [[0], [3], [1, 1]] { XCTAssertThrowsError(try make(invalid)) }
+        let firstOpen = try make([1])
+        let reopened = try JSONDecoder().decode(Sheet.self, from: JSONEncoder().encode(firstOpen))
+        XCTAssertEqual(firstOpen, reopened)
+        XCTAssertEqual(try firstOpen.flatDXF(includeBends: true), try make([]).flatDXF(includeBends: true))
+        let equivalent = try Sheet(width: 24, thickness: 2, insideRadius: 2, kFactor: 0.5, runs: [57, 16],
+                                   bendDegrees: [90], punches: [.init(run: 2, along: 8, across: 10, diameter: 4)])
+        for (a, b) in [(reopened, equivalent), (try make([2, 1]), try make([], flat: true))] {
+            let s = try await a.makeSolid(id: CADID(), using: service)
+            let t = try await b.makeSolid(id: CADID(), using: service)
+            let forward = try await service.materialDifference(s, minus: t, includeMesh: false)
+            let reverse = try await service.materialDifference(t, minus: s, includeMesh: false)
+            XCTAssertEqual(forward.volume + reverse.volume, 0, accuracy: 1e-6)
+        }
+        var draft = SheetMetalDraft(try make([2]), unit: .mm)
+        draft.removeBend(draft.bends[0].id)
+        let shifted = try draft.parameters(thickness: 2, unit: .mm)
+        XCTAssertEqual(shifted.unfoldedBends, [1])
+        XCTAssertEqual(shifted.punchSeeds.first?.run, 2)
+    }
+
+    @MainActor func testUnfoldedTrayKeepsBaseAndOtherWallsFixedWithoutChangingBlank() async throws {
+        typealias Sheet = SheetMetalParameters
+        func tray(_ open: [Sheet.Edge], flat: Bool = false) throws -> Sheet {
+            try Sheet(width: 50, thickness: 2, insideRadius: 2, kFactor: 0.5, runs: [100], bendDegrees: [],
+                      flat: flat, flanges: [
+                       .init(edge: .front, height: 16, relief: 5, holes: [.init(along: 30, rise: 7, diameter: 4)],
+                             degrees: -60, endRelief: 15),
+                       .init(edge: .right, height: 20, relief: 2)], unfoldedEdges: open)
+        }
+        XCTAssertThrowsError(try tray([.front, .front]))
+        XCTAssertThrowsError(try tray([.left]))
+        let staged = try tray([.front])
+        let service = geometry
+        let original = try tray([])
+        XCTAssertEqual(staged.flatSVG(includeBends: true), original.flatSVG(includeBends: true))
+        XCTAssertEqual(staged.punchCSV(), original.punchCSV())
+        XCTAssertEqual(staged.bendCSV(), original.bendCSV())
+        for (form, minimum, height) in [(staged, -16 - Double.pi, 24.0),
+                                        (try tray([.front, .right]), -16 - Double.pi, 2.0),
+                                        (try tray([.front], flat: true), 0.0, 2.0)] {
+            let solid = try await form.makeSolid(id: CADID(), using: service)
+            let p = try await service.properties(of: solid)
+            XCTAssertEqual(p.minimum.y, minimum, accuracy: 1e-7)
+            XCTAssertEqual(p.maximum.z, height, accuracy: 1e-7)
+            let expected = 5000 + 80 * (16 + Double.pi) + 46 * (20 + 1.5 * Double.pi) - 4 * Double.pi
+            XCTAssertEqual(p.volume, expected * 2, accuracy: 1e-5)
+        }
+        var draft = SheetMetalDraft(try tray([.front], flat: true), unit: .mm)
+        draft.flat = false
+        XCTAssertEqual(try draft.parameters(thickness: 2, unit: .mm), staged)
+    }
+
     @MainActor func testFlangeFormulasStayOnTheirEdgesThroughUnitChangesDeletionAndRebuild() async throws {
         let document = try makeDocument(geometry: geometry)
         defer { document.cancelOperations() }

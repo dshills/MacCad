@@ -932,7 +932,7 @@ extension Feature.Parameters {
                 bendKFactors: indexed(p.bendKFactors, ModelInputError.Field.sheetBendKFactor),
                 bendAllowances: indexed(p.bendAllowances, ModelInputError.Field.sheetBendAllowance),
                 bendDeductions: indexed(p.bendDeductions, ModelInputError.Field.sheetBendDeduction),
-                runBasis: p.runBasis, flanges: sides))
+                runBasis: p.runBasis, flanges: sides, unfoldedBends: p.unfoldedBends, unfoldedEdges: p.unfoldedEdges))
         case .helicalCoil(let p):
             return .helicalCoil(try HelicalCoilParameters(meanDiameter: value(.coilDiameter, p.meanDiameter),
                 wireDiameter: value(.coilWire, p.wireDiameter), pitch: value(.coilPitch, p.pitch), turns: value(.coilTurns, p.turns),

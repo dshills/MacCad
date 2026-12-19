@@ -9506,7 +9506,15 @@ def check_sheet_metal(client, scratch):
         assert text.count("BEND_UP") == text.count("BEND_DOWN") == 1 and text.count("CUT") == 4
         s.edit("export_flat_dxf", error=True, **export)
         assert path.read_text() == text
-        s.save(scratch / "strip.maccad")
+        fid = made["feature"]["id"]
+        s.run("edit_sheet_metal", featureID=fid, unfoldedBends=[1], flat=False)
+        assert not s.reopen(scratch / "strip.maccad", compact=True)["rebuildIssues"]
+        assert s.call("get_sheet_metal", featureID=fid)["unfoldedBends"] == [1]
+        s.edit("export_flat_dxf", includeBends=True, overwrite=True, **export)
+        assert path.read_text() == text
+        s.run("edit_sheet_metal", featureID=fid, unfoldedBends=[])
+        assert not s.call("get_sheet_metal", featureID=fid)["unfoldedBends"]
+        s.save()
     drivers = lambda span, angle: [param("span", span), param("turn", angle, "angle"),
                                    param("neutral", "0.4", "number"), param("stock", "2 mm")]
     linked = dict(width="span * 2", thickness="stock", insideRadius="stock + 1 mm",

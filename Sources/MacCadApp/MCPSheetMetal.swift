@@ -35,9 +35,11 @@ extension MacCadMCP {
                             "grid": punchGrid, "ring": punchRing, "skip": punchSkip,
                             "alongFrom": punchAlongFrom, "acrossFrom": punchAcrossFrom],
                            requiring: ["action"], limit: SheetMetalParameters.maxPunches)
-        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Use flangeEdits by edge to edit existing walls without losing other bindings. Set useStartRelief, useDefaultRadius or useDefaultKFactor true to clear an override. Wall dimensions accept formulas, hole arrays use numeric mm. Alternatively replace flanges as a set with edge, height, relief, optional endRelief, signed degrees (1–179 up or negative down), insideRadius, kFactor and holes (along, rise along the straight leg, diameter) in mm. Omit to preserve or send [] to remove. Set flat, runBasis (tangent or outside), stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Changing runBasis reinterprets the entered lengths and formulas. Set alongFrom (start, end, outsideStart, outsideEnd) and acrossFrom (near, far) to reinterpret the seed and ring center without changing grid and rotation signs. Set degrees, insideRadius and one of kFactor, allowance or deduction per bend. Setting one clears the other overrides. Set useDefaultRadius or useDefaultKFactor true to restore a sheet default. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter (zero for square corners), or round for a hole. For keyhole use along and across at the head center, diameter for the head, neckWidth and centerDistance to the round end. Zero rotation points along the run. For hexagon, diameter is across flats. For notch set across to zero, windowLength along the edge, windowWidth for depth and diameter for corner arcs (zero for square, equal to length for a U-slot). For vNotch use the same length and depth with diameter and across both zero. Select acrossFrom near or far. Use ±180 degrees for an open hem with openHemGap twice the inside radius. Turn farther up to ±359 degrees for a curl. Keep the legs apart. Outside lengths for hems and curls reach the nose. Read curlOpeningDegrees for the remaining arc. For cornerClip use zero along, across and diameter, no pattern, and the first start or last end with near or far. windowLength sets the across setback and windowWidth the along setback. For endNotch or endVNotch set along to zero and alongFrom to start on the first run or end on the last. Place across the edge with across. Window length spans the mouth and width sets depth. Use one column with no row offset. Set rotationDegrees for hexagons, slots, keyholes or windows. Edit a pattern by seedID. Set skip to a list of positions from 2 onward or [] to restore all. Replacing a pattern clears skip unless included. Omit grid and ring to retain it. Supply a replacement grid or ring with optional signed sweepDegrees and rotateCopies. Set grid columns and rows to 1 to keep only the seed. Review the native plan before applying.",
+        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Use unfoldedBends (one-based strip indices) or unfoldedEdges (tray side names) with flat:false to open just those bends. Clear with []. Omit to preserve. Use flangeEdits by edge to edit existing walls without losing other bindings. Set useStartRelief, useDefaultRadius or useDefaultKFactor true to clear an override. Wall dimensions accept formulas, hole arrays use numeric mm. Alternatively replace flanges as a set with edge, height, relief, optional endRelief, signed degrees (1–179 up or negative down), insideRadius, kFactor and holes (along, rise along the straight leg, diameter) in mm. Omit to preserve or send [] to remove. Set flat, runBasis (tangent or outside), stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Changing runBasis reinterprets the entered lengths and formulas. Set alongFrom (start, end, outsideStart, outsideEnd) and acrossFrom (near, far) to reinterpret the seed and ring center without changing grid and rotation signs. Set degrees, insideRadius and one of kFactor, allowance or deduction per bend. Setting one clears the other overrides. Set useDefaultRadius or useDefaultKFactor true to restore a sheet default. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter (zero for square corners), or round for a hole. For keyhole use along and across at the head center, diameter for the head, neckWidth and centerDistance to the round end. Zero rotation points along the run. For hexagon, diameter is across flats. For notch set across to zero, windowLength along the edge, windowWidth for depth and diameter for corner arcs (zero for square, equal to length for a U-slot). For vNotch use the same length and depth with diameter and across both zero. Select acrossFrom near or far. Use ±180 degrees for an open hem with openHemGap twice the inside radius. Turn farther up to ±359 degrees for a curl. Keep the legs apart. Outside lengths for hems and curls reach the nose. Read curlOpeningDegrees for the remaining arc. For cornerClip use zero along, across and diameter, no pattern, and the first start or last end with near or far. windowLength sets the across setback and windowWidth the along setback. For endNotch or endVNotch set along to zero and alongFrom to start on the first run or end on the last. Place across the edge with across. Window length spans the mouth and width sets depth. Use one column with no row offset. Set rotationDegrees for hexagons, slots, keyholes or windows. Edit a pattern by seedID. Set skip to a list of positions from 2 onward or [] to restore all. Replacing a pattern clears skip unless included. Omit grid and ring to retain it. Supply a replacement grid or ring with optional signed sweepDegrees and rotateCopies. Set grid columns and rows to 1 to keep only the seed. Review the native plan before applying.",
                     ["featureID": string, "revision": integer, "flat": boolean, "width": modelDimension,
                      "thickness": modelDimension, "insideRadius": modelDimension, "kFactor": modelDimension,
+                     "unfoldedBends": array(index, max: SheetMetalParameters.maxBends, unique: true),
+                     "unfoldedEdges": array(choice(SheetMetalParameters.Edge.self), max: 4, unique: true),
                      "flanges": flangeArray, "flangeEdits": edges, "runBasis": choice(["tangent", "outside"]), "runEdits": runs,
                      "bendEdits": bends, "punchEdits": punches], requiring: ["featureID", "revision"])
     }
@@ -87,6 +89,8 @@ extension MacCadMCP {
         var dimensions: Object = ["flatLength": sheet.flatLength, "width": sheet.width, "blankWidth": sheet.blankWidth,
                                   "bendCount": sheet.bendCount, "punchCount": sheet.punchCount,
                                   "bendCenters": sheet.bendCenters, "allowances": sheet.allowances]
+        dimensions["unfoldedBends"] = sheet.unfoldedBends
+        dimensions["unfoldedEdges"] = sheet.unfoldedEdges.map(\.rawValue)
         if let flanges = sheet.flanges {
             dimensions["flanges"] = flanges.map { f -> Object in
                 var row: Object = ["edge": f.edge.rawValue, "height": f.height, "relief": f.relief, "degrees": f.degrees,
@@ -294,7 +298,8 @@ extension MacCadMCP {
             bendDegrees: angles.enumerated().map { try dimension($1, .sheetBend($0), .angle) },
             flat: args.optional("flat") ?? false, punches: punches, bendRadii: radii, bendKFactors: factors,
             bendAllowances: allowances, bendDeductions: deductions, runBasis: args.optional("runBasis") ?? .tangent,
-            flanges: sheetFlanges(args, dimension: { try dimension($0, $1, $2) }))
+            flanges: sheetFlanges(args, dimension: { try dimension($0, $1, $2) }),
+            unfoldedBends: args.optional("unfoldedBends") ?? [], unfoldedEdges: args.optional("unfoldedEdges") ?? [])
         return (try Feature(.sheetMetal(sheet), inputs: [], name: args.optional("name"), expressions: expressions), sheet)
     }
 
@@ -421,6 +426,7 @@ extension MacCadMCP {
         }
         let flanges = try sheetFlanges(args, saved: original.flanges, dimension: { try dimension($0, $1, nil, $2) },
                                        remove: { clear([$0]) })
+        let edges = Set((flanges ?? []).map(\.edge))
         let edited = try SheetMetalParameters(
             width: dimension(args.values["width"], .sheetWidth, original.width),
             thickness: dimension(args.values["thickness"], .amount, original.thickness),
@@ -428,7 +434,9 @@ extension MacCadMCP {
             kFactor: dimension(args.values["kFactor"], .sheetKFactor, original.kFactor, .number),
             runs: runs, bendDegrees: angles, flat: args.optional("flat") ?? original.flat, punches: punches,
             bendRadii: radii, bendKFactors: factors, bendAllowances: allowances, bendDeductions: deductions,
-            runBasis: args.optional("runBasis") ?? original.runBasis, flanges: flanges == [] ? nil : flanges)
+            runBasis: args.optional("runBasis") ?? original.runBasis, flanges: flanges == [] ? nil : flanges,
+            unfoldedBends: args.optional("unfoldedBends") ?? original.unfoldedBends,
+            unfoldedEdges: args.optional("unfoldedEdges") ?? original.unfoldedEdges.filter(edges.contains))
         guard edited != original || expressions != feature.expressions else { throw MCPFailure("Choose a change to the sheet.") }
         feature.parameters = .sheetMetal(edited); feature.expressions = expressions
         package.manifest.features[index] = feature

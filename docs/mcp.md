@@ -5368,6 +5368,8 @@ To drive just the front relief, pass `"flangeEdits":[{"edge":"front","endRelief"
 
 The signed `degrees` field accepts 1 through 179 in magnitude. Positive bends go up. Optional `endRelief` defaults to the starting `relief`. Optional `insideRadius` and `kFactor` follow the sheet when omitted. `height` and each hole’s `rise` run along the straight leg. Read effective values in `flangeLayout`. The bend CSV separates direction from the angle magnitude and lists both end reliefs. Sonora has two BEND_DOWN lines and two BEND_UP lines.
 
+For a [partially unfolded shape](solid-modeling.md#unfold-selected-bends), use `flat:false` with `unfoldedEdges:["front"]` on Sonora or `unfoldedBends:[1]` on a strip. Bend numbers start at 1. Each list replaces the current selection. An empty list refolds everything. These fields work on both creation and edit. Check them with `maccad_get_sheet_metal`. The `flat:true` setting temporarily shows the whole blank and preserves the selection.
+
 Export the Grus sample with `maccad_export_flat_dxf` or `maccad_export_flat_svg` and `includeBends: true` for four BEND_UP lines. Use `maccad_export_bend_csv` and `maccad_export_punch_csv` for the bend and hole positions. Each export needs the latest revision, document, featureID and an absolute output path.
 
 ### Make an open hem

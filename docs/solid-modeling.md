@@ -1358,6 +1358,15 @@ The [Sonora monitor baffle](../Examples/README.md#284-sonora-monitor-baffle) use
 
 The wall check covers the final folded shape. Check tooling clearance and the bending sequence separately. [Automate this exercise through MCP](mcp.md#automate-edge-flanges).
 
+### Unfold selected bends
+
+Open a single flange to inspect the holes that cross your work surface. For the [Sonora baffle](../Examples/README.md#284-sonora-monitor-baffle), start with the original 55° control panel.
+
+1. Edit **Sonora • Folded baffle**. With **Form** set to **Folded**, choose **Unfold… → Front**. The base stays put. The front panel and its eight holes lie flat while the two side walls and rear lip stay formed. The front edge now extends 27.494 mm beyond the base.
+2. Choose a second edge from the same menu to open it too. On strips, choose individual numbered bends. The first run stays fixed. The following runs and their punches move by the developed bend allowance and turn with the remaining bends.
+3. Select **Flat** to inspect the entire blank. Select **Staged** to return to the open bends. **Apply** stores the current form in the part. To close every bend, choose **Refold All** and **Apply**.
+4. Compare the **Blank Layout…** and exported DXF from both forms. Both use the fully developed design with every bend centerline. The partial state is useful for inspecting geometry and planning a sequence. It does not predict press-brake motion, tool clearance or springback.
+
 ### Nest blanks on stock
 
 Make seven [Grus instrument trays](../Examples/README.md#221-grus-instrument-tray) from one 600 × 350 mm sheet. Start with the original 1.6 mm model.

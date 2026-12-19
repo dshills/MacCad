@@ -393,6 +393,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     public let cutouts: [Punch]
     private enum CodingKeys: String, CodingKey {
         case width, thickness, insideRadius, kFactor, bendDegrees, flat, punches, flanges
+        case openedBends = "unfoldedBends", openedEdges = "unfoldedEdges"
         case radiusOverrides, kFactorOverrides, allowanceOverrides, deductionOverrides
         case runDimensions = "runs", dimensionBasis = "runBasis"
     }
@@ -533,11 +534,18 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     public var bendRadii: [Double?] { radiusOverrides ?? Array(repeating: nil, count: bendDegrees.count) }
     private func radius(at index: Int) -> Double { radiusOverrides?[index] ?? insideRadius }
     public let flat: Bool; public let flanges: [Flange]?
+    private let openedBends: [Int]?
+    private let openedEdges: [Edge]?
+    /// Partial forming keeps the first strip run or tray base fixed. Flat still
+    /// produces the complete blank with the original selection kept for refolding.
+    public var unfoldedBends: [Int] { openedBends ?? [] }
+    public var unfoldedEdges: [Edge] { openedEdges ?? [] }
 
     public init(width: Double, thickness: Double, insideRadius: Double, kFactor: Double,
                 runs: [Double], bendDegrees: [Double], flat: Bool = false, punches: [Punch] = [],
                 bendRadii: [Double?]? = nil, bendKFactors: [Double?]? = nil, bendAllowances: [Double?]? = nil,
-                bendDeductions: [Double?]? = nil, runBasis: RunBasis = .tangent, flanges: [Flange]? = nil) throws {
+                bendDeductions: [Double?]? = nil, runBasis: RunBasis = .tangent, flanges: [Flange]? = nil,
+                unfoldedBends: [Int] = [], unfoldedEdges: [Edge] = []) throws {
         guard (0.01...100_000).contains(width), (0.01...1000).contains(thickness),
               (0.01...10_000).contains(insideRadius) else {
             throw ModelInputError("Enter a positive sheet width, thickness and inside radius of at least 0.01 mm.", fields: .amount)
@@ -695,6 +703,14 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         }
         self.punches = punches.isEmpty ? nil : punches
         self.width = width; self.thickness = thickness; self.insideRadius = insideRadius; self.kFactor = kFactor
+        guard Set(unfoldedBends).count == unfoldedBends.count,
+              unfoldedBends.allSatisfy({ $0 > 0 && $0 <= bendDegrees.count }),
+              Set(unfoldedEdges).count == unfoldedEdges.count,
+              Set(unfoldedEdges).isSubset(of: Set((flanges ?? []).map(\.edge))) else {
+            throw ModelInputError("Choose each existing strip bend or tray edge only once. Bend numbers start at 1.", fields: .profile)
+        }
+        openedBends = unfoldedBends.isEmpty ? nil : unfoldedBends.sorted()
+        openedEdges = unfoldedEdges.isEmpty ? nil : Edge.allCases.filter(unfoldedEdges.contains)
         self.runs = tangents; self.bendDegrees = bendDegrees; self.flat = flat; self.flanges = flanges
         try validateFlanges()
         guard flatLength <= 100_000 else {
@@ -704,7 +720,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
 
     private static let allowedKeys: Set<String> = [
         "width", "thickness", "insideRadius", "kFactor", "runs", "bendDegrees", "flat", "punches",
-        "radiusOverrides", "kFactorOverrides", "allowanceOverrides", "deductionOverrides", "runBasis", "flanges"
+        "radiusOverrides", "kFactorOverrides", "allowanceOverrides", "deductionOverrides", "runBasis", "flanges", "unfoldedBends", "unfoldedEdges"
     ]
     public init(from decoder: Decoder) throws {
         let c = try decoder.wireContainer(requiring: Self.allowedKeys)
@@ -713,7 +729,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                       punches: c.get("punches", default: []), bendRadii: c.getPresent("radiusOverrides"),
                       bendKFactors: c.getPresent("kFactorOverrides"), bendAllowances: c.getPresent("allowanceOverrides"),
                       bendDeductions: c.getPresent("deductionOverrides"), runBasis: c.get("runBasis", default: .tangent),
-                      flanges: c.getPresent("flanges"))
+                      flanges: c.getPresent("flanges"), unfoldedBends: c.get("unfoldedBends", default: []),
+                      unfoldedEdges: c.get("unfoldedEdges", default: []))
     }
 
     public var allowances: [Double] {
@@ -819,6 +836,15 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             add(.line(foot, foot + delta), "a/\(i)"); add(.line(top + delta, top), "b/\(i)")
             foot += delta; top += delta
             guard i < turns.count else { break }
+            if unfoldedBends.contains(i + 1) {
+                // Keep the two run frames separate for punches, even when they
+                // become coplanar. The developed web replaces the annular sector.
+                let web = Point2(cos(heading), sin(heading)) * allowances[i]
+                add(.line(foot, foot + web), "openedA/\(i)")
+                add(.line(top + web, top), "openedB/\(i)")
+                foot += web; top += web
+                continue
+            }
             let angle = turns[i] * .pi / 180, start = heading + (angle > 0 ? -Double.pi / 2 : Double.pi / 2)
             let insideRadius = radius(at: i)
             let a = insideRadius + (angle > 0 ? thickness : 0), b = insideRadius + (angle > 0 ? 0 : thickness)
@@ -1209,7 +1235,7 @@ extension SheetMetalParameters {
         for edge in Edge.allCases {
             let start = corner(edge) + (developed ? blankOrigin : .zero)
             points.append(start)
-            guard developed, let f = flanges?.first(where: { $0.edge == edge }) else { continue }
+            guard developed || unfoldedEdges.contains(edge), let f = flanges?.first(where: { $0.edge == edge }) else { continue }
             let a = start + edge.direction * f.relief
             let b = start + edge.direction * (span(edge) - f.trailingRelief)
             let extensionVector = edge.outward * (flangeAllowance(f) + f.height)
@@ -1234,11 +1260,9 @@ extension SheetMetalParameters {
         for h in cutouts {
             outline.append(.circle(center: Point2(h.along, h.across) + (flat ? blankOrigin : .zero), radius: h.diameter / 2))
         }
-        if flat {
-            for row in flangeLayout {
-                for (hole, point) in zip(row.flange.holes ?? [], row.holes) {
-                    outline.append(.circle(center: point, radius: hole.diameter / 2))
-                }
+        for row in flangeLayout where flat || unfoldedEdges.contains(row.flange.edge) {
+            for (hole, point) in zip(row.flange.holes ?? [], row.holes) {
+                outline.append(.circle(center: flat ? point : point - blankOrigin, radius: hole.diameter / 2))
             }
         }
         let base = try await extrude(outline, key: flat ? "blank" : "base", frame: SketchFrame(.xy), depth: thickness)
@@ -1250,7 +1274,7 @@ extension SheetMetalParameters {
         }
         var walls: [(Flange, Solid)] = []
         for f in sides {
-            if flat && !sides.contains(where: { needsCheck($0, f) }) { continue }
+            if (flat || unfoldedEdges.contains(f.edge)) && !sides.contains(where: { needsCheck($0, f) }) { continue }
             try Task.checkCancellation()
             let edge = f.edge, origin = corner(edge), length = span(edge)
             let axis = vector(edge.outward), up = SIMD3<Double>(0, 0, 1)
@@ -1294,6 +1318,8 @@ extension SheetMetalParameters {
             walls.append((f, wall))
         }
         if flat { return base }
-        return try await geometry.joinProfile(stocks: [base], tools: walls.map(\.1)).solid
+        let formed = walls.filter { !unfoldedEdges.contains($0.0.edge) }.map(\.1)
+        if formed.isEmpty { return base }
+        return try await geometry.joinProfile(stocks: [base], tools: formed).solid
     }
 }

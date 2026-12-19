@@ -69,15 +69,31 @@ def exercise(s, root, output):
             assert all(layer in file.read_text() for layer in ("BEND_UP", "BEND_DOWN"))
         if output:
             shutil.copyfile(file, output / file.name)
+    # Opening a leg releases its allowance in the base plane. Other legs and full
+    # cutting output stay fixed. Saving and reopening must preserve the selection.
+    s.run("edit_sheet_metal", featureID=feature_id, unfoldedEdges=["front"])
+    assert not s.reopen(compact=True)["rebuildIssues"]
+    assert sheet()["unfoldedEdges"] == ["front"]
+    body, = s.model()["document"]["bodies"]
+    near(body["minimumMM"][1], -24 - math.radians(55) * 3.64)
+    near(body["maximumMM"][2], 27.6)
+    staged = root / "staged.dxf"
+    s.call("export_flat_dxf", featureID=feature_id, revision=s.revision, path=str(staged), includeBends=True)
+    assert staged.read_bytes() == (root / "284-flat_dxf.dxf").read_bytes()
+    if output:
+        s.call("studio", action="show", preset="interactive", frameFill=0.87,
+               cameraAngles=dict(azimuth=-57, elevation=45), settings=dict(exposure=0.05, lightRotation=13, rimIntensity=210))
+        s.call("export_image", subject="studio", resolution="hd", path=str(output / "284-staged.png"), overwrite=True)
     s.run("edit_parameter", action="set", name="fold", formula=formula("80 deg"))
     s.run("edit_sheet_metal", featureID=feature_id, flat=True)
     assert not s.reopen(compact=True)["rebuildIssues"]
     changed = sheet()
     near(changed["blankWidth"] - data["blankWidth"], math.radians(25) * 3.64)
+    assert changed["unfoldedEdges"] == ["front"]
     near(changed["flangeLayout"][0]["flatCenters"][0][1], 12)
     near(changed["flatLength"], data["flatLength"])
     print("New blank (mm)", changed["flatLength"], changed["blankWidth"], flush=True)
-    s.run("edit_sheet_metal", featureID=feature_id, flat=False)
+    s.run("edit_sheet_metal", featureID=feature_id, flat=False, unfoldedEdges=[])
     assert not s.reopen(compact=True)["rebuildIssues"]
     near(sheet()["flanges"][0]["degrees"], -80)
     s.run("edit_sheet_metal", featureID=feature_id, flangeEdits=[dict(edge="front", endRelief="panel_height / 2")])
