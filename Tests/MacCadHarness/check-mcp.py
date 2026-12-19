@@ -8139,6 +8139,8 @@ def check_export_print(client, scratch):
         a, b, c = [result["bodyID"] for result in plan["results"][1::2]]
         model = s.apply(plan)
         s.edit("set_body", body=c, visible=False)
+        label = 'Porte & axe <Ø10> "A"'
+        s.edit("set_body", body=a, name=label, appearance="anodizedBlue")
         revision = s.save(scratch / "Print cubes.maccad")["revision"]
 
         def export(action, **args):
@@ -8186,10 +8188,43 @@ def check_export_print(client, scratch):
             export("write", error=True, **dict(shells, **fields))
             assert target.read_bytes() == b"keep"
         write(target.name, 2000, mode="separateShells", overwrite=True, **approval)
+        package = scratch / "Fixture.3mf"
+        package.write_bytes(b"keep")
+        export("write", mode="3mf", path=str(target), error=True, **approval)
+        for fields in [{}, dict(reviewID=review["reviewID"]), dict(approval, bodies=[a, c])]:
+            export("write", mode="3mf", path=str(package), overwrite=True, error=True, **fields)
+            assert package.read_bytes() == b"keep"
         write("Fused cubes.stl", 1500, mode="nativeUnion")
         clean = export("inspect", bodies=[a, c])
         assert not clean["needsAcknowledgment"] and not clean["findingCount"] and not clean["omittedChecks"]
         write("Separated cubes.stl", 2000, mode="separateShells", bodies=[a, c], reviewID=clean["reviewID"])
+        job = dict(mode="3mf", path=str(package), bodies=[a, c], reviewID=clean["reviewID"])
+        export("write", error=True, **job)
+        receipt = export("write", overwrite=True, **job)
+        assert receipt["fileCount"] == 1 and receipt["triangleCount"] == 24 and math.isclose(receipt["volumeMM3"], 2000)
+        with ZipFile(package) as archive:
+            assert archive.testzip() is None
+            rel, = ElementTree.fromstring(archive.read("_rels/.rels"))
+            assert rel.get("Type").endswith("/3dmodel") and rel.get("Target") == "/3D/3dmodel.model"
+            types = ElementTree.fromstring(archive.read("[Content_Types].xml"))
+            assert {e.get("Extension") for e in types} == {"rels", "model"}
+            model = ElementTree.fromstring(archive.read(rel.get("Target")[1:]))
+        ns = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
+        assert model.tag == ns + "model" and model.get("unit") == "millimeter"
+        objects = model.findall(".//" + ns + "object")
+        colors = model.find(".//" + ns + "basematerials")
+        assert [o.get("partnumber") for o in objects] == [a, c]
+        assert objects[0].get("name") == label and objects[0].get("pid") == colors.get("id")
+        assert colors[int(objects[0].get("pindex"))].get("displaycolor") == "#1761C2FF"
+        assert [e.get("objectid") for e in model.find(ns + "build")] == [o.get("id") for o in objects]
+        for part, x in zip(objects, [0, 30]):
+            vertices = part.findall(".//" + ns + "vertex")
+            assert len(vertices) == 8 and {float(v.get("x")) for v in vertices} == {x, x + 10}
+            assert len(part.findall(".//" + ns + "triangle")) == 12
+        single = export("write", mode="3mf", path=str(package), overwrite=True, bodies=[c])
+        assert single["triangleCount"] == 12 and single["bodyIDs"] == [c]
+        with ZipFile(package) as archive:
+            assert len(ElementTree.fromstring(archive.read("3D/3dmodel.model")).find(ns + "build")) == 1
         # Even the same body IDs require a fresh review after an edit.
         review = export("inspect")
         renamed = s.edit("set_body", body=a, name="Renamed cube")

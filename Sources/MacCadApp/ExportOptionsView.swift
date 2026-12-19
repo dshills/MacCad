@@ -32,11 +32,11 @@ struct SaveOrExportPanel: View {
             }
             Divider()
             outputRow("3D Printing", icon: "printer",
-                      detail: request.exchangeUnavailable ?? "Choose mesh quality and how to group STL files.") {
-                Button("STL…") { choose(.stl) }.disabled(!request.allows(.stl)).accessibilityIdentifier("file-output-stl")
+                      detail: request.exchangeUnavailable ?? "Choose mesh quality and how to group bodies.") {
+                Button("STL or 3MF…") { choose(.stl) }.disabled(!request.allows(.stl)).accessibilityIdentifier("file-output-stl")
             }
             if request.includesRebuildIssues {
-                Label("STEP and STL options list the bodies available to export and any rebuild issues.",
+                Label("Export options list the bodies available to export and any rebuild issues.",
                       systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
             }
             Divider()
@@ -112,6 +112,7 @@ struct ExportOptionsView: View {
     let chooseFile: (SceneDocument.ExchangeSaveJob) -> Void; let cancel: () -> Void
     @CurrentWorkspaceStyle private var style
     @State private var mode: Mode; @State private var checklist: ExportBodyChecklist
+    @State private var threeMF = false
     @State private var stlMode: PrintingSTLExport.Mode = .perBody; @State private var stlQuality: STLQuality = .standard
     @State private var review: SceneDocument.STLShellReview?; @State private var reviewError: String?
     @State private var acknowledged = false; @State private var attempt = 0; @State private var prefersSTEPSet = false
@@ -135,18 +136,24 @@ struct ExportOptionsView: View {
         let ids = items.map(\.id)
         let needsZIP = items.count > GeometryService.maximumVerifiedSTEPExchangeBodies
         let stepZIP = request.format == .step && (needsZIP || prefersSTEPSet)
-        let job = SceneDocument.ExchangeSaveJob(request: request, bodyIDs: ids, stlMode: stlMode, stlQuality: stlQuality,
+        let job = SceneDocument.ExchangeSaveJob(request: request, bodyIDs: ids, stlMode: threeMF ? .threeMF : stlMode, stlQuality: stlQuality,
                                                 review: review, acknowledged: acknowledged, stepPreparation: verifiedSTEP, stepZIP: stepZIP)
-        let check = request.format == .stl && stlMode == .separateShells && items.count > 1
+        let check = request.format == .stl && job.stlMode.checksShells && items.count > 1
             ? ShellCheck(bodyIDs: ids, attempt: attempt) : nil
-        let unionTooLarge = request.format == .stl && stlMode == .nativeUnion
+        let unionTooLarge = request.format == .stl && job.stlMode == .nativeUnion
             && items.count > PrintingSTLExport.maximumUnionBodies
         return VStack(alignment: .leading, spacing: 12) {
-            Text("Export \(request.format.rawValue)").font(.headline)
+            Text(request.format == .step ? "Export STEP" : "Export STL or 3MF").font(.headline)
             if request.format == .stl {
-                Text("STL coordinates are written in millimeters.").font(.callout).foregroundStyle(.secondary)
+                Picker("Format", selection: $threeMF) {
+                    Text("STL").tag(false)
+                    Text("3MF").tag(true)
+                }.pickerStyle(.segmented).accessibilityIdentifier("print-format")
+                Text(threeMF ? "One file with named objects, display colors and assembled positions in millimeters."
+                     : "STL coordinates are written in millimeters.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 meshQuality
-                if items.count > 1 { printingModes }
+                if !threeMF && items.count > 1 { printingModes }
             }
             Picker("Export scope", selection: $mode) {
                 Text("All Visible (\(visible.count))").tag(Mode.visible)
@@ -239,7 +246,7 @@ struct ExportOptionsView: View {
 
     private var saveTitle: String {
         if !request.scope.problems.isEmpty { return "Export Valid Bodies…" }
-        return request.format == .step ? "Save STEP…" : "Choose File…"
+        return request.format == .step ? "Save STEP…" : threeMF ? "Save 3MF…" : "Choose File…"
     }
 
     @ViewBuilder private func stepReview(for job: SceneDocument.ExchangeSaveJob) -> some View {
@@ -272,6 +279,7 @@ struct ExportOptionsView: View {
 
     private var printingModes: some View {
         let description = switch stlMode {
+        case .threeMF: "One 3MF with a separate object for each body."
         case .perBody: "One STL per body in a ZIP archive."
         case .separateShells: "One STL containing all selected bodies as separate shells."
         case .nativeUnion: "One STL after joining connected material. Disconnected solids stay separate."

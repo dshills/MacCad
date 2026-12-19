@@ -2916,7 +2916,7 @@ struct WorkspaceView: View {
             Button("Open STEP", action: openSTEP).disabled(document.featureInsertion != nil)
             Menu("Export") {
                 Button("STEP…") { document.chooseExport(.step) }
-                Button("STL…") { document.chooseExport(.stl) }
+                Button("STL or 3MF…") { document.chooseExport(.stl) }
             }.disabled(!document.canChooseExport)
         }
         Text("OCCT \(document.geometry.version)").font(.caption).foregroundStyle(.secondary)

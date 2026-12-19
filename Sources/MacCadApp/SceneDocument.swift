@@ -3024,8 +3024,14 @@ final class SceneDocument: ObservableObject {
             var componentID: CADID? = nil
             var componentName: String? = nil
 
+            var appearance: BodyAppearancePreset = .default
+            var displayRGB: SIMD3<Float> {
+                if let finish = appearance.surface { return finish.color }
+                if let rgba = item.rgba, rgba.count >= 3 { return SIMD3(Float(rgba[0]), Float(rgba[1]), Float(rgba[2])) }
+                return SIMD3(0.68, 0.74, 0.79)
+            }
             var printingBody: PrintingSTLExport.SelectedBody {
-                .init(id: id, name: label, solid: item.solid, properties: properties)
+                .init(id: id, name: label, solid: item.solid, properties: properties, displayRGB: displayRGB)
             }
         }
         let bodies: [Body], initialSelection: Set<CADID>, isolatedBodyIDs: Set<CADID>, problems: [String]
@@ -3065,15 +3071,15 @@ final class SceneDocument: ObservableObject {
         var stepPreparation: STEPPreparation? = nil, stepZIP = false
 
         var fileExtension: String {
-            if request.format == .step, stepZIP { return "zip" }
-            if request.format == .stl, stlMode == .perBody, bodyIDs.count > 1 { return "zip" }
-            return request.format.rawValue.lowercased()
+            if request.format == .step { return stepZIP ? "zip" : "step" }
+            return stlMode.fileExtension(bodyCount: bodyIDs.count)
         }
         var fileName: String {
-            fileExtension == "zip" ? (request.fileName as NSString).deletingPathExtension + "-" + request.format.rawValue + ".zip" : request.fileName
+            let stem = (request.fileName as NSString).deletingPathExtension
+            return fileExtension == "zip" ? stem + "-" + request.format.rawValue + ".zip" : stem + "." + fileExtension
         }
         var hasCurrentShellReview: Bool {
-            guard request.format == .stl, stlMode == .separateShells, bodyIDs.count > 1 else { return true }
+            guard request.format == .stl, stlMode.checksShells, bodyIDs.count > 1 else { return true }
             guard let review, review.requestID == request.id, review.bodyIDs == bodyIDs else { return false }
             return !review.report.needsAcknowledgment || acknowledged
         }
@@ -3444,7 +3450,7 @@ final class SceneDocument: ObservableObject {
                                     assemblyPath: assemblyPaths[record.id] ?? [], visible: record.visible,
                                     item: .init(solid: body.scene.solid, name: record.name, rgba: body.rgba),
                                     properties: body.scene.properties, componentID: component,
-                                    componentName: component.flatMap { namesByComponent[$0] })
+                                    componentName: component.flatMap { namesByComponent[$0] }, appearance: record.appearance)
         }
         if bodies.isEmpty, manifest.features.isEmpty, let entry {
             bodies.append(.init(id: CADID(), label: entry.name, assemblyPath: [], visible: true,
@@ -3502,9 +3508,9 @@ final class SceneDocument: ObservableObject {
     }
 
     func inspectExportShells(_ request: ExportRequest, bodyIDs: [CADID]) async throws -> STLShellReview {
-        let stale = "The model changed. Reopen STL export to check its current bodies."
+        let stale = "The model changed. Reopen print export to check its current bodies."
         let bodies = try validateExportRequest(request, format: .stl, bodyIDs: bodyIDs, requireNonEmpty: false,
-            staleMessage: stale, invalidMessage: "Choose current bodies for the STL shell check.")
+            staleMessage: stale, invalidMessage: "Choose current bodies for the shell check.")
         let report = try await PrintingSTLExport.inspectShells(bodies.map(\.printingBody), geometry: geometry)
         try Task.checkCancellation()
         guard request.id == exportRequest?.id, exportRevisionMatches(request) else { throw SketchError.invalid(stale) }
@@ -3636,6 +3642,7 @@ final class SceneDocument: ObservableObject {
         guard job.hasPreparedSTEP else { report(SketchError.invalid("Verify the current STEP selection before saving it.")); return nil }
         let geometry = geometry, printing = bodies.map(\.printingBody)
         let activity = job.request.format == .step ? "Saving verified STEP…"
+            : job.stlMode == .threeMF ? "Verifying 3MF objects…"
             : job.stlMode == .nativeUnion && printing.count > 1 ? "Union and STL verification…" : "Verifying STL meshes…"
         return startExchangeExport(evaluationID: job.request.evaluationID, revision: job.request.modelRevision,
                                    to: url, replacingExisting: true, activity: activity) { stage in
@@ -3655,7 +3662,7 @@ final class SceneDocument: ObservableObject {
                           replacingExisting: Bool) async throws -> PrintingSTLExport.Receipt {
         try Task.checkCancellation()
         guard canShowSaveOrExport, !fileFinalizing else {
-            throw SketchError.invalid("Finish the current operation before exporting STL.")
+            throw SketchError.invalid("Finish the current operation before exporting meshes.")
         }
         guard part.evaluationID == evaluationID, part.package.manifest.revision == revision,
               bodies.allSatisfy({ body in
@@ -3664,18 +3671,18 @@ final class SceneDocument: ObservableObject {
                   }
                   return part.package.manifest.features.isEmpty && entry?.scene.solid === body.item.solid
               }) else {
-            throw SketchError.invalid("The model changed. Select the current bodies and retry STL export.")
+            throw SketchError.invalid("The model changed. Select the current bodies and retry print export.")
         }
         let geometry = geometry, printing = bodies.map(\.printingBody)
         let staged = OSAllocatedUnfairLock<PrintingSTLExport.Receipt?>(initialState: nil)
         var failure: Error?
         try await awaitFileExport(startExchangeExport(evaluationID: evaluationID, revision: revision, to: url,
-            replacingExisting: replacingExisting, activity: "Verifying STL meshes…", onFailure: { failure = $0 }, using: { stage in
+            replacingExisting: replacingExisting, activity: mode == .threeMF ? "Verifying 3MF objects…" : "Verifying STL meshes…", onFailure: { failure = $0 }, using: { stage in
                 let receipt = try await PrintingSTLExport.write(printing, mode: mode, to: stage, geometry: geometry, quality: quality)
                 staged.withLock { $0 = receipt }
             })) { failure }
         // The writer finishes before the destination coordinator installs the staged file.
-        guard let receipt = staged.withLock({ $0 }) else { throw SketchError.invalid("Missing STL verification receipt.") }
+        guard let receipt = staged.withLock({ $0 }) else { throw SketchError.invalid("Missing print verification receipt.") }
         return receipt
     }
 

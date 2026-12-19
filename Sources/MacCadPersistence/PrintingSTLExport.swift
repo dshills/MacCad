@@ -3,17 +3,28 @@ import MacCadCore
 import MacCadSketch
 
 public enum PrintingSTLExport {
-    public enum Mode: String, CaseIterable, Sendable { case perBody, separateShells, nativeUnion }
+    public enum Mode: String, CaseIterable, Sendable {
+        case perBody, separateShells, nativeUnion, threeMF = "3mf"
+
+        public var checksShells: Bool { self == .separateShells || self == .threeMF }
+        public func fileExtension(bodyCount: Int) -> String {
+            if self == .threeMF { return "3mf" }
+            return self == .perBody && bodyCount > 1 ? "zip" : "stl"
+        }
+    }
 
     /// Totals from the verified Float32 meshes written to the destination.
     public struct Receipt: Sendable {
-        /// Number of STL files, counting ZIP members individually. Separate shells contribute full volumes.
+        /// Number of output files, counting ZIP members individually. Separate shells contribute full volumes.
         public let fileCount, triangleCount: Int; public let volumeMM3: Double
     }
 
     public struct SelectedBody: Sendable {
         public let id: CADID; public let name: String; public let solid: Solid; public let properties: SolidProperties
-        public init(id: CADID, name: String, solid: Solid, properties: SolidProperties) {
+        public let displayRGB: SIMD3<Float>
+        public init(id: CADID, name: String, solid: Solid, properties: SolidProperties,
+                    displayRGB: SIMD3<Float> = SIMD3(0.68, 0.74, 0.79)) {
+            self.displayRGB = displayRGB
             self.id = id; self.name = name; self.solid = solid; self.properties = properties
         }
     }
@@ -81,7 +92,7 @@ public enum PrintingSTLExport {
     public static func write(_ bodies: [SelectedBody], mode: Mode, to staging: URL, geometry: GeometryService,
                              quality: STLQuality = .standard) async throws -> Receipt {
         try validate(bodies)
-        if bodies.count == 1 {
+        if bodies.count == 1 && mode != .threeMF {
             let stl = try await verified(bodies[0], geometry: geometry, quality: quality)
             try stl.bytes.write(to: staging)
             return Receipt(fileCount: 1, triangleCount: stl.triangleCount, volumeMM3: stl.volume)
@@ -99,6 +110,8 @@ public enum PrintingSTLExport {
             }
             try archive.finish()
             return Receipt(fileCount: bodies.count, triangleCount: triangles, volumeMM3: volume)
+        case .threeMF:
+            return try await write3MF(bodies, to: staging, geometry: geometry, quality: quality)
         case .separateShells:
             return try await writeShells(bodies, to: staging, geometry: geometry, quality: quality)
         case .nativeUnion:
@@ -113,7 +126,7 @@ public enum PrintingSTLExport {
         }
     }
 
-    private static func verified(_ body: SelectedBody, geometry: GeometryService, quality: STLQuality) async throws -> VerifiedSTL {
+    static func verified(_ body: SelectedBody, geometry: GeometryService, quality: STLQuality) async throws -> VerifiedSTL {
         do { return try await geometry.verifiedSTL(for: body.solid, quality: quality) }
         catch is CancellationError { throw CancellationError() }
         catch { throw SketchError.invalid("\(body.name)\n\(error.localizedDescription)") }

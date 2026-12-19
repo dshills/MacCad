@@ -114,6 +114,17 @@ final class PrintingSTLExportTests: XCTestCase {
                     let part = try BinarySTL(data: unzip(["-p", url.path, String(name)]))
                     XCTAssertEqual(part.facets.count, fine.facets.count)
                 }
+            } else if mode == .threeMF {
+                XCTAssertEqual(job.fileExtension, "3mf")
+                XCTAssertTrue(job.fileName.hasSuffix(".3mf"))
+                let xml = try XMLDocument(data: unzip(["-p", url.path, "3D/3dmodel.model"]))
+                XCTAssertEqual(xml.rootElement()?.attribute(forName: "unit")?.stringValue, "millimeter")
+                let objects = try xml.nodes(forXPath: "//*[local-name()='object']")
+                XCTAssertEqual(objects.count, 2)
+                for (object, id) in zip(objects, ids) {
+                    XCTAssertEqual((object as? XMLElement)?.attribute(forName: "partnumber")?.stringValue, id.description)
+                    XCTAssertEqual(try object.nodes(forXPath: ".//*[local-name()='triangle']").count, fine.facets.count)
+                }
             } else {
                 let combined = try BinarySTL(contentsOf: url)
                 XCTAssertEqual(combined.facets.count, 2 * fine.facets.count, mode.rawValue)
@@ -121,7 +132,7 @@ final class PrintingSTLExportTests: XCTestCase {
         }
     }
 
-    @MainActor func testNativeExportWritesEachVerifiedSTLAndKeepsWorldPosesInAllThreeModes() async throws {
+    @MainActor func testNativeExportWritesEachVerifiedSTLAndKeepsWorldPoses() async throws {
         let geometry = geometry, history = makeHistory(geometry: geometry)
         let farBlank = try await geometry.box(width: 6, depth: 4, height: 5)
         let far = try await geometry.transform(farBlank, by: .init(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(32, 3, 0)))
@@ -163,6 +174,10 @@ final class PrintingSTLExportTests: XCTestCase {
         document.exportRequest = nil
         let unacknowledged = saveJob(shellsRequest, ids: ids, mode: .separateShells, review: review)
         XCTAssertFalse(unacknowledged.hasCurrentShellReview)
+        XCTAssertFalse(saveJob(shellsRequest, ids: ids, mode: .threeMF, review: review).hasCurrentShellReview)
+        XCTAssertFalse(saveJob(shellsRequest, ids: ids, mode: .threeMF, acknowledged: true).hasCurrentShellReview)
+        XCTAssertTrue(saveJob(shellsRequest, ids: ids, mode: .threeMF, review: review, acknowledged: true).hasCurrentShellReview)
+        XCTAssertTrue(saveJob(shellsRequest, ids: [ids[0]], mode: .threeMF).hasCurrentShellReview)
         XCTAssertNil(document.exportSelection(unacknowledged, to: shellsURL))
         XCTAssertEqual(try Data(contentsOf: shellsURL), sentinel)
         let mismatched = saveJob(shellsRequest, ids: Array(ids.dropFirst()), mode: .separateShells, review: review, acknowledged: true)

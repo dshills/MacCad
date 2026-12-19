@@ -1890,6 +1890,7 @@ Use `maccad_export_print` for the [print export options in MacCad](inspection-an
 | --- | --- | --- |
 | `perBody` (default) | One body uses `.stl`, multiple bodies use `.zip` | Each body gets a separate STL in its assembly position. |
 | `separateShells` | `.stl` | One file keeps each mesh intact. Overlapping material counts toward both volumes. Inspect multiple bodies first. |
+| `3mf` | `.3mf` | One millimeter package with a named object for each body, its assembled position and a display color. Inspect multiple bodies first. |
 | `nativeUnion` | `.stl` | MacCad fuses connected solids before meshing. Disconnected solids stay separate. Select up to 64 bodies. |
 
 Open a copy of [Zaurak Flow Bridge](../Examples/README.md#185-zaurak-flow-bridge) and apply the [8 mm `bow` edit](#guide-a-polygon-to-a-circle). Find **Bridge** and **Body 77** under `manifest.bodies` in `maccad_get_model`. Substitute their IDs, the document handle, the current revision in place of `12`, and writable absolute paths in these calls.
@@ -1918,7 +1919,24 @@ Pass the returned `reviewID` even when there are no warnings. A new inspection r
  "mode":"separateShells","reviewID":"REVIEW_ID","stlQuality":"fine","path":"/Users/you/Documents/Zaurak-shells.stl"}
 ```
 
-Expect `fileCount: 1` and the same total triangle count as the ZIP. Use `reviewID` and `acknowledgeWarnings` only for multiple bodies in `separateShells` mode.
+Expect `fileCount: 1` and the same total triangle count as the ZIP. Use `reviewID` and `acknowledgeWarnings` only for multiple bodies in `separateShells` or `3mf` mode.
+
+#### Export a 3MF assembly
+
+Open [06 Modular Pin Fixture](../Examples/06%20Modular%20Pin%20Fixture.maccad) and set `column_pitch` to `25 mm`. Call `maccad_export_print` twice with the new revision. Omit `bodies` on both calls for all visible parts.
+
+```json
+{"document":"DOCUMENT_ID","revision":13,"action":"inspect"}
+```
+
+Review the result as above. If the selection is clear, use its `reviewID` in the write request.
+
+```json
+{"document":"DOCUMENT_ID","revision":13,"action":"write","mode":"3mf",
+ "reviewID":"REVIEW_ID","path":"/Users/you/Documents/Fixture.3mf"}
+```
+
+Expect one file, 13 body IDs and [four columns of pins at 25 mm pitch](inspection-and-exchange.md#send-a-fixture-to-a-slicer). Each object's `partnumber` is the MacCad body ID. For one body, pass its ID in `bodies` and omit the review. The file contains no machine instructions.
 
 ### Compare a feature
 

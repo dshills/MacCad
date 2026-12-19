@@ -19,16 +19,14 @@ struct ReviewExport: Sendable {
     let parts: [Part]
 
     @MainActor init(_ doc: SceneDocument, bodies: [SceneDocument.ExportScope.Body]) throws {
-        let presets = Dictionary(uniqueKeysWithValues: doc.part.package.manifest.bodies.map { ($0.id, $0.appearance) })
         let mark = doc.effectiveStudioSettings?.decal
         parts = try bodies.map { item in
             guard let version = doc.part.active[item.id], let body = doc.part.assembledBody(version) else {
                 throw SketchError.invalid("Rebuild the assembly before exporting.")
             }
-            let preset = presets[item.id] ?? .default
+            let preset = item.appearance
             let finish = preset.surface
-            let tint = body.rgba.flatMap { $0.count >= 3 ? SIMD3(Float($0[0]), Float($0[1]), Float($0[2])) : nil }
-            return Part(label: item.label, mesh: body.scene.mesh, color: finish?.color ?? tint ?? SIMD3(0.68, 0.74, 0.79),
+            return Part(label: item.label, mesh: body.scene.mesh, color: item.displayRGB,
                         metallic: finish?.metallic ?? 0, roughness: finish?.roughness ?? 0.5,
                         opacity: preset.studioOpacity,
                         decal: mark?.body == item.id ? mark : nil)

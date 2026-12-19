@@ -360,7 +360,7 @@ Save the editable document first. In **File → Save or Export…**, choose the 
 | --- | --- |
 | Editable dimensions, assembly relationships and saved views | The entire **.maccad** package. Include linked sources separately if they will refresh them. |
 | Solid geometry in another CAD system | **STEP**. Reopen the export and check body count, scale and critical dimensions. |
-| A mesh for slicing | **STL**. Check the intended bodies and verify a known dimension in the slicer. |
+| A mesh for slicing | **STL** for individual meshes or [**3MF**](inspection-and-exchange.md#send-a-fixture-to-a-slicer) to keep part names and positions. Verify a known dimension in the slicer. |
 | A dimensioned part or assembly | A **PDF** from Drawing. Check units, sheet scale, section arrows, title block and revision. |
 | A full-size flat blank | **Export Flat DXF…** in Sheet Metal. Confirm units and separate bend lines from cuts. |
 | An illustration or a moving demonstration | **PNG** from the viewport or Studio, or **Motion → Export Animation…** for an MP4. |

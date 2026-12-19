@@ -197,6 +197,7 @@
 		30167596A70DCDABCB1D9D11 /* STEPDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */; };
 		57A100010000000000000002 /* ConfigurationSTLArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A100010000000000000001 /* ConfigurationSTLArchive.swift */; };
 		51A74C170000000000000292 /* PrintingSTLExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000291 /* PrintingSTLExport.swift */; };
+		0E45EB20A9254C4E9428A3C5 /* ThreeMFExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F1782BA62DE4630B1C09D76 /* ThreeMFExport.swift */; };
 		57A100010000000000000008 /* ConfigurationFabricationPackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A10001000000000000000B /* ConfigurationFabricationPackage.swift */; };
 		57A100010000000000000004 /* StoredZIPWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A100010000000000000003 /* StoredZIPWriter.swift */; };
 		305459D58F6D432E825A1C68 /* PartEvaluation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 759D7682E13042903F26C1CF /* PartEvaluation.swift */; };
@@ -799,6 +800,7 @@
 		8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = STEPDestination.swift; sourceTree = "<group>"; };
 		57A100010000000000000001 /* ConfigurationSTLArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationSTLArchive.swift; sourceTree = "<group>"; };
 		51A74C170000000000000291 /* PrintingSTLExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingSTLExport.swift; sourceTree = "<group>"; };
+		4F1782BA62DE4630B1C09D76 /* ThreeMFExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreeMFExport.swift; sourceTree = "<group>"; };
 		57A10001000000000000000B /* ConfigurationFabricationPackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationFabricationPackage.swift; sourceTree = "<group>"; };
 		57A100010000000000000003 /* StoredZIPWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoredZIPWriter.swift; sourceTree = "<group>"; };
 		8D824E4493C43D64EF1A8ADD /* SolidViewportWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolidViewportWorkspace.swift; sourceTree = "<group>"; };
@@ -1051,6 +1053,7 @@
 				8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */,
 				57A100010000000000000001 /* ConfigurationSTLArchive.swift */,
 				51A74C170000000000000291 /* PrintingSTLExport.swift */,
+				4F1782BA62DE4630B1C09D76 /* ThreeMFExport.swift */,
 				57A10001000000000000000B /* ConfigurationFabricationPackage.swift */,
 				57A100010000000000000003 /* StoredZIPWriter.swift */,
 			);
@@ -2376,6 +2379,7 @@
 				30167596A70DCDABCB1D9D11 /* STEPDestination.swift in Sources */,
 				57A100010000000000000002 /* ConfigurationSTLArchive.swift in Sources */,
 				51A74C170000000000000292 /* PrintingSTLExport.swift in Sources */,
+				0E45EB20A9254C4E9428A3C5 /* ThreeMFExport.swift in Sources */,
 				57A100010000000000000008 /* ConfigurationFabricationPackage.swift in Sources */,
 				57A100010000000000000004 /* StoredZIPWriter.swift in Sources */,
 			);

@@ -461,10 +461,10 @@ struct MacCadMCP {
              requiring: ["revision", "path"]),
         tool("plan_step_export", "Preview component-aware STEP file membership and rebuild issues for the current selection. Omit bodies for all visible. No file is written. Use export_model with format stepZip and the returned revision for a verified ZIP.",
              ["bodies": strings], readOnly: true),
-        tool("export_model", "Export visible or specified active bodies to STEP, STEP ZIP, STL, GLB or USDZ. Use stepZip with revision and a .zip path for multiple verified STEP files with a body manifest. Ordinary step supports at most 256 bodies. GLB and USDZ use assembled meshes in meters with body finishes and the active Studio decal. Supply revision to require a particular model revision. If features or assembly relationships failed, review the problems before opting into allowPartial with the current revision. For STL only, choose stlQuality standard (default) or fine for smoother curves and larger files. Set overwrite explicitly to replace a file.",
+        tool("export_model", "Export visible or specified active bodies to STEP, STEP ZIP, STL, GLB or USDZ. For 3MF use maccad_export_print. Use stepZip with revision and a .zip path for multiple verified STEP files with a body manifest. Ordinary step supports at most 256 bodies. GLB and USDZ use assembled meshes in meters with body finishes and the active Studio decal. Supply revision to require a particular model revision. If features or assembly relationships failed, review the problems before opting into allowPartial with the current revision. For STL only, choose stlQuality standard (default) or fine for smoother curves and larger files. Set overwrite explicitly to replace a file.",
              ["format": choice(["step", "stepZip", "stl", "glb", "usdz"]), "path": string, "bodies": strings, "overwrite": boolean,
               "revision": integer, "allowPartial": boolean, "stlQuality": choice(STLQuality.self)], requiring: ["format", "path"]),
-        tool("export_print", "Verify and export printable STL meshes at the current revision. Choose bodies or omit for all visible. Use action write with an absolute path. Review unresolved model problems before setting allowPartial:true on write. perBody writes one .stl or a .zip for multiple bodies. nativeUnion writes a fused .stl. For separateShells with multiple bodies, first call action inspect with the same selection and revision, then pass its reviewID and, if needed, acknowledgeWarnings:true to write. A new inspection replaces this document’s previous review.",
+        tool("export_print", "Verify and export STL or 3MF at the current revision. Mode 3mf writes one .3mf package with millimeter units, named objects, display colors and assembly positions. Choose bodies or omit for all visible. Use action write with an absolute path. Review unresolved model problems before setting allowPartial:true on write. perBody writes one .stl or a .zip for multiple bodies. nativeUnion writes a fused .stl. For 3mf or separateShells with multiple bodies, first call action inspect with the same selection and revision, then pass its reviewID and, if needed, acknowledgeWarnings:true to write. A new inspection replaces this document’s previous review.",
              ["revision": integer, "action": choice(["inspect", "write"]), "bodies": strings, "mode": choice(PrintingSTLExport.Mode.self),
               "path": string, "overwrite": boolean, "allowPartial": boolean, "stlQuality": choice(STLQuality.self),
               "reviewID": string, "acknowledgeWarnings": boolean], requiring: ["revision", "action"]),
@@ -2284,8 +2284,8 @@ struct MacCadMCP {
         try checkExportProblems(scope.problems, args)
         let mode = try args.choice("mode", as: PrintingSTLExport.Mode.self) ?? .perBody
         let quality = try args.choice("stlQuality", as: STLQuality.self) ?? .standard
-        let url = try args.path(extensions: [mode == .perBody && selected.count > 1 ? "zip" : "stl"])
-        if mode == .separateShells && selected.count > 1 {
+        let url = try args.path(extensions: [mode.fileExtension(bodyCount: selected.count)])
+        if mode.checksShells && selected.count > 1 {
             let reviewID: UUID = try args.required("reviewID")
             guard let review = printReviews.object(forKey: doc), review.id == reviewID,
                   review.revision == revision, review.evaluationID == evaluationID, review.bodyIDs == bodyIDs else {
@@ -2296,7 +2296,7 @@ struct MacCadMCP {
                 throw MCPFailure("Review the shell warnings and set acknowledgeWarnings to true to continue.")
             }
         } else if args.hasAny(["reviewID", "acknowledgeWarnings"]) {
-            throw MCPFailure("Shell reviews apply only to multiple bodies in separateShells mode.")
+            throw MCPFailure("Shell reviews apply only to multiple bodies in 3mf or separateShells mode.")
         }
         let receipt = try await doc.writePrintingSTL(selected, evaluationID: evaluationID, revision: revision,
                                                      mode: mode, quality: quality, to: url, replacingExisting: args.overwrite())

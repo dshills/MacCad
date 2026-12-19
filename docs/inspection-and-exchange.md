@@ -2,7 +2,7 @@
 
 [MacCad README](../README.md)
 
-[Blueprint detail](#inspect-small-features-in-blueprint) · [Section properties](#blueprint-and-section) · [Exploded views](#exploded-views) · [Structural study](#solve-a-static-load) · [Measurements](#measure-and-check-interference) · [Clearance groups](#compare-groups-of-bodies) · [Studio presentations](#illustrate-and-present-a-bearing) · [Studio lighting](#reflections-and-shadows) · [Image framing](#frame-a-studio-image) · [STEP and STL](#open-export-and-recover-files)
+[Blueprint detail](#inspect-small-features-in-blueprint) · [Section properties](#blueprint-and-section) · [Exploded views](#exploded-views) · [Structural study](#solve-a-static-load) · [Measurements](#measure-and-check-interference) · [Clearance groups](#compare-groups-of-bodies) · [Studio presentations](#illustrate-and-present-a-bearing) · [Studio lighting](#reflections-and-shadows) · [Image framing](#frame-a-studio-image) · [STEP, STL and 3MF](#open-export-and-recover-files)
 
 ## Inspect the same part three ways
 
@@ -487,7 +487,7 @@ Choose **Export Studio PNG…** for the current render at viewport pixels, 1920 
 
 ## Save or Export
 
-Choose **File → Save or Export…** or find **Save or Export** with Command-K. Use **Save** to keep an editable `.maccad` document, **STEP** for other CAD applications, or **STL** to prepare bodies for printing. **Image Source** lets you choose the viewport, a selected part, a solved sketch, or Photo Studio for a PNG. **Open Library** takes you to the Part Library, where **Export Library Pack** backs up all saved library parts.
+Choose **File → Save or Export…** or find **Save or Export** with Command-K. Use **Save** to keep an editable `.maccad` document, **STEP** for other CAD applications, or **STL or 3MF** to prepare bodies for printing. **Image Source** lets you choose the viewport, a selected part, a solved sketch, or Photo Studio for a PNG. **Open Library** takes you to the Part Library, where **Export Library Pack** backs up all saved library parts.
 
 Each choice opens its usual options or save panel. If MacCad reports that the document or selection changed, reopen **Save or Export** to use the current model.
 
@@ -496,7 +496,7 @@ Each choice opens its usual options or save panel. If MacCad reports that the do
 - Drag one `.maccad` package from Finder into a MacCad document window. MacCad follows your [tab and window preference](getting-started.md#work-with-multiple-models). If the model is already open, MacCad selects its tab or window. Unsaved changes in the current document stay open.
 - **File → Open** (**Command-O**) accepts both `.maccad` packages and STEP files. **File → Open STEP** and Finder **Open With → MacCad** also open STEP in a new untitled document. **Import STEP** adds solids to the current document as one undoable feature. **Cancel Import** stops a pending import. Partial imports require confirmation and name the skipped items, including external references and unresolved solids within a product. For a repeated part, use the assembly path in the list to locate the affected placement.
 - If another application is making a coordinated change to a STEP file, MacCad waits for access. You can cancel while it waits. If the file changes during the read, MacCad keeps the current document intact. Reopen or import the current file after the other application finishes writing it.
-- In the export dialog, choose **All Visible**, choose **Isolated Bodies** when isolation is active, or use **Choose Bodies** to check individual bodies, including hidden ones. Filter the checklist by body name, assembly branch, or visibility. Use **Select Shown** or **Clear Shown** to change matching rows and **Selected only** to review the checklist. The summary shows the export count, hidden count, and B-rep volume. STEP preserves supported names and uniform colors. STL records coordinates in millimeters.
+- In the export dialog, choose **All Visible**, choose **Isolated Bodies** when isolation is active, or use **Choose Bodies** to check individual bodies, including hidden ones. Filter the checklist by body name, assembly branch, or visibility. Use **Select Shown** or **Clear Shown** to change matching rows and **Selected only** to review the checklist. The summary shows the export count, hidden count, and B-rep volume. STEP preserves supported names and uniform colors. STL records coordinates in millimeters. 3MF also declares its units in the file.
 - The checklist keeps occurrence numbers visible for long, repeated body names. Hover over a row to read its full name and assembly path. The checklist shows how many selected bodies are outside the current filter. **Review Selection** clears the filter and shows every checked body before you choose a file.
 - If an export is waiting to replace a file another application has open for coordinated access, choose **Cancel Export** to stop the wait. The existing file stays available for a later retry.
 - If the saved file changes externally, MacCad offers **Save a Copy**, **Reload**, or **Cancel**. The **Recover Unsaved Documents** menu offers committed snapshots from interrupted sessions. If removal of a discarded snapshot was interrupted, the next recovery scan finishes removing that snapshot and preserves any newer saved recovery point.
@@ -571,15 +571,27 @@ Each STEP name ends with the source body ID. Match it to `stepName` in `manifest
 
 ### Export bodies for printing
 
-Choose **File → Export STL**, select the bodies to print and [choose a mesh quality](#choose-stl-mesh-quality). MacCad starts with your current body selection when you have one. For a single body, save a binary STL. For multiple bodies, choose **Output Files**.
+Choose **File → Export STL or 3MF**, select the bodies to print and [choose a mesh quality](#choose-stl-mesh-quality). MacCad starts with your current body selection when you have one. Choose **3MF** to keep several named parts together in [one file](#send-a-fixture-to-a-slicer). Choose **STL** for a single binary mesh or, with multiple bodies, choose **Output Files**.
 
 - **Per-body ZIP** writes one verified STL per body. Each file keeps its world position and includes an ordered, filesystem-safe name.
 - **Separate shells** puts all selected bodies in one STL. MacCad checks nearby pairs for overlap, containment, and contact or near contact. It names any warnings and asks you to acknowledge them before saving. Choose **Per-body ZIP** if the slicer should handle the parts independently.
 - **Native union** fuses connected material before meshing and retains disconnected solids. Choose up to 64 bodies. If the union cannot be verified, select fewer bodies or export separate files.
 
-All three modes verify the exported float32 surface and use millimeters. Each verified mesh is limited to 100,000 triangles. The ZIP and separate-shell file have a 64 MiB limit. Cancel an export from the progress row. MacCad checks the current revision before writing over an existing destination.
+Both formats verify the exported float32 surface and use millimeters. Each verified mesh is limited to 100,000 triangles. The ZIP, 3MF and separate-shell files have a 64 MiB limit. Cancel an export from the progress row. MacCad checks the current revision before writing over an existing destination.
 
-To automate the same print checks, use [Export verified STL files through MCP](mcp.md#export-verified-stl-files). The receipt reports the number of STL files, triangle count and volume of the written meshes. Overlapping shells count shared material twice. Use **Native union** to count it once.
+To automate the same print checks, use [Export STL or 3MF through MCP](mcp.md#export-verified-stl-files). The receipt reports the number of output files, triangle count and volume of the written meshes. Overlapping shells count shared material twice. Use **Native union** to count it once.
+
+### Send a fixture to a slicer
+
+Open a copy of [06 Modular Pin Fixture](../Examples/06%20Modular%20Pin%20Fixture.maccad). Change `column_pitch` from 23 to 25 mm. Choose **File → Export STL or 3MF → 3MF**, then **All Visible** and **Standard**. Review the shell check and choose **Save 3MF**.
+
+[![Fixture base with twelve independent locating pins](../Examples/screenshots/06-modular-pin-fixture.png)](../Examples/06%20Modular%20Pin%20Fixture.maccad)
+
+Open the file in your slicer. Before auto-arranging, check the 110 × 75 × 10 mm base and twelve 22 mm tall pins. The first and last pins in each row now sit 75 mm apart, center to center. The example produces 13 objects and 4,908 triangles at Standard quality. To export only the pins, use **Choose Bodies** and clear **Fixture Base**.
+
+MacCad writes the committed assembly positions and a display color per object. Slicers can recenter objects, hide colors or combine parts on import. Assign materials and check clearances, supports and print orientation in the slicer. The file carries no printer profile, toolpaths or Studio textures. For touching parts, review the named pairs before accepting the warning. For a single joined mesh, use **STL → Native union** instead.
+
+[Run the same export through MCP](mcp.md#export-a-3mf-assembly)
 
 ### Choose STL mesh quality
 
