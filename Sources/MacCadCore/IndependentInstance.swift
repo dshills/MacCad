@@ -236,7 +236,11 @@ struct IndependentInstance {
 
     private func updateDrawings(in manifest: inout PartManifest, affectedBodies: Set<CADID>) throws {
         for drawing in manifest.shopDrawings where affectedBodies.contains(drawing.bodyID) {
-            let anchors = drawing.dimensions.flatMap { [$0.first, $0.second].compactMap { $0 } }
+            var anchors = drawing.dimensions.flatMap { [$0.first, $0.second].compactMap { $0 } }
+            if let table = drawing.holeTable {
+                anchors.append(contentsOf: table.anchors)
+                if let datum = table.reference { anchors.append(datum) }
+            }
             guard !drawing.pocketDimensions.contains(where: { featureIDs[$0.cutID] != nil }),
                   drawing.bodyID == occurrence.bodyId || !anchors.contains(where: { featureIDs[$0.featureID] != nil }) else {
                 throw cannotReplay(link, "A saved drawing on an affected body refers to the linked features. Remove those dimensions before making the instance independent.")
@@ -262,7 +266,11 @@ struct IndependentInstance {
             try manifest.setShopDrawing(ShopDrawingSettings(bodyID: drawing.bodyID, sectionPosition: drawing.sectionPosition,
                 sectionAxis: drawing.sectionAxis, sectionReversed: drawing.sectionReversed, centerMarks: drawing.centerMarks,
                 boltCircles: drawing.boltCircles, holeDimensionGuides: drawing.holeDimensionGuides, hiddenEdges: drawing.hiddenEdges,
-                isometricView: drawing.isometricView, turningAxis: drawing.turningAxis, turningTolerances: drawing.turningTolerances,
+                isometricView: drawing.isometricView, turningAxis: drawing.turningAxis,
+                holeTable: drawing.holeTable.map {
+                    try .init(view: $0.view, datum: $0.datum, reference: $0.reference.map(center), order: $0.order,
+                              anchors: $0.anchors.map(center))
+                }, turningTolerances: drawing.turningTolerances,
                 shaftDimensions: drawing.shaftDimensions, rimCallouts: drawing.rimCallouts,
                 paperSize: drawing.paperSize, printScale: drawing.printScale,
                 dimensions: dimensions, titleBlock: drawing.titleBlock, overallTolerances: drawing.overallTolerances,

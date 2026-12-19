@@ -298,6 +298,10 @@ Trace **Affected Outputs** for `mounting_pcd`. The first stop is **Flange Mounti
 
 On a copy, [rename the parameter](../docs/mcp.md#edit-a-single-parameter) to `mount_circle`, set it to **90 mm** and lock it. Reopen the copy and trace its outputs. The same four items follow the new name. The thread length remains **15 mm**. [Dimensions and parameters](../docs/solid-modeling.md#dimensions-and-parameters)
 
+[![Two rings of counterbored and countersunk holes with persistent tags in MacCad](screenshots/16-hole-table.webp)](drawings/16-hole-table.pdf)
+
+On another copy, [add a Top hole table](../docs/shop-drawings.md#locate-holes-from-one-origin) with **Bounds center** as the origin. Save the layout and increase `mounting_pcd` from **88 to 90 mm**. H01 moves from X 44 to 45 mm. The inner ring stays put. Compare the [original two-sheet PDF](drawings/16-hole-table.pdf) or [read all 14 centers through MCP](../docs/mcp.md#read-a-hole-table).
+
 ### Try the Meridian Screw Lift
 
 Open a copy of [18 Meridian Screw Lift](18%20Meridian%20Screw%20Lift.maccad) and switch to **Front**. Watch the teal guard and the plate beneath it. One turn of the handwheel exposes more of the screw above the guard.

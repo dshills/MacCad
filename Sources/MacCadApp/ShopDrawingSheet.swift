@@ -988,6 +988,7 @@ struct ShopDrawingPDF: Sendable {
     static func render(_ sheet: ShopDrawingSheet, dimensions: [ShopDrawingDimension] = [],
                        centerMarks: Bool = false, boltCircles: Bool = false, holeDimensionGuides: Bool = false, hiddenEdges: Bool = false,
                        isometricView: Bool = false, turningAxis: ShopDrawingSettings.SectionAxis? = nil,
+                       holeTable: ShopDrawingSettings.HoleTable? = nil,
                        turningTolerances: [String: ShopDrawingSettings.DimensionTolerance] = [:], shaftDimensions: Bool = false,
                        rimCallouts: [String: ShopDrawingSettings.RimCallout] = [:],
                        paperSize: ShopDrawingSettings.PaperSize = .a3,
@@ -1015,7 +1016,9 @@ struct ShopDrawingPDF: Sendable {
         case .letter: CGSize(width: 11 * 72, height: 8.5 * 72)
         case .tabloid: CGSize(width: 17 * 72, height: 11 * 72)
         }
-        let pageCount = 1 + ranges.count + profiles.count
+        let table = try holeTable.map { try ShopHoleTable($0, sheet: sheet) }
+        let groups = table?.ranges(on: paperSize) ?? []
+        let pageCount = 1 + ranges.count + profiles.count + groups.count
         let (data, outcome) = try DrawingPDFPainter.makePDF(
             size: sheetSize,
             title: sheet.bodyName + " - Shop Drawing",
@@ -1046,6 +1049,15 @@ struct ShopDrawingPDF: Sendable {
                         try pages.drawProfiles(sheet, schedule: schedule, indices: stations, tolerances: turningTolerances,
                                                callouts: rimCallouts, page: page, pageNumber: ranges.count + index + 2,
                                                pageCount: pageCount)
+                    }
+                }
+            }
+            if let table {
+                let pages = Designer(context: ShopDrawingCanvas(pdf: context, captureVectors: false))
+                for (index, range) in groups.enumerated() {
+                    try DrawingPDFPainter.page(context) {
+                        try pages.drawHoleTable(sheet, table: table, rows: range, page: page,
+                                                pageNumber: pageCount - groups.count + index + 1, pageCount: pageCount)
                     }
                 }
             }
@@ -1343,6 +1355,87 @@ struct ShopDrawingPDF: Sendable {
                 line([CGPoint(x: start, y: y), CGPoint(x: start + 5, y: y - 8),
                       CGPoint(x: start + 14, y: y + 8), CGPoint(x: right, y: y + 8)], color: ink)
                 text("Ra " + Dimensions.formatMeasurement(ra, fractionDigits: 6, grouped: false), x: start + 16, y: y - 4, size: 9)
+            }
+        }
+
+        func drawHoleTable(_ sheet: ShopDrawingSheet, table: ShopHoleTable, rows: Range<Int>,
+                           page: CGRect, pageNumber: Int, pageCount: Int) throws {
+            let margin = 28.0, top = page.height - margin, right = page.width - margin
+            let start = page.width * 0.49, width = right - start
+            let unit = sheet.unit
+            let white = DrawingPDFPainter.white
+            let blue = CGColor(red: 0.02, green: 0.34, blue: 0.56, alpha: 1)
+            let datum = CGColor(red: 0.67, green: 0.25, blue: 0.06, alpha: 1)
+            let pale = CGColor(red: 0.94, green: 0.96, blue: 0.98, alpha: 1)
+            let baseline = top - 102
+            let pitch = min(47.0, (baseline - margin - 36) / Double(rows.count))
+            let size = min(11.0, width / 41)
+            fillRect(page, color: white)
+            text("HOLE TABLE    /    \(table.view.title.uppercased()) VIEW", x: margin, y: top - 9, size: 12, bold: true, color: accent)
+            text(sheet.bodyName, x: margin, y: top - 37, size: 22, bold: true, maxWidth: right - margin - 225)
+            text("MODEL REVISION \(sheet.revision)", x: right - 185, y: top - 9, size: 10, bold: true, color: secondary)
+            text("Sheet \(pageNumber) of \(pageCount)    /    \(unit.rawValue)    /    NTS", x: right - 185, y: top - 34, size: 11, color: secondary)
+            line([CGPoint(x: margin, y: top - 51), CGPoint(x: right, y: top - 51)], color: rule)
+            text("Origin    /    " + table.datumTitle, x: margin, y: top - 76, size: 12, bold: true, color: datum)
+            text("Rows \(rows.lowerBound + 1)–\(rows.upperBound) of \(table.rows.count)", x: start, y: top - 76, size: 11, bold: true, color: accent)
+            let frame = CGRect(x: margin + 52, y: margin + 72, width: start - margin - 120, height: baseline - margin - 105)
+            let extents = table.view.extents(of: sheet.size)
+            let scale = min(frame.width / extents.x, frame.height / extents.y)
+            let mid = CGPoint(x: frame.midX, y: frame.midY)
+            try drawRotatedOutlines(sheet.outlines[table.view] ?? [], center: mid, vertical: false,
+                                    scale: scale, color: secondary, width: 0.75)
+            let zero = CGPoint(x: mid.x + scale * table.offset.x, y: mid.y + scale * table.offset.y)
+            func axis(_ x: Double, _ y: Double, _ label: String) {
+                func p(_ along: Double, _ across: Double) -> CGPoint {
+                    CGPoint(x: zero.x + along * x - across * y, y: zero.y + along * y + across * x)
+                }
+                let points = [p(-5, 0), p(23, 0), p(18, 2.5), p(23, 0), p(18, -2.5)]
+                line(points, color: white, width: 3)
+                line(points, color: datum, width: 1.4)
+                let a = p(32, 0)
+                fillRect(CGRect(x: a.x - 8, y: a.y - 6, width: 16, height: 12), color: white)
+                text(label, x: a.x - 6, y: a.y - 3, size: 9, bold: true, color: datum)
+            }
+            axis(1, 0, "+X"); axis(0, 1, "+Y")
+
+            let columns = [0.0, 0.135, 0.355, 0.575, 0.79, 1.0]
+            func cells(_ values: [String], y: Double, header: Bool) {
+                for (i, value) in values.enumerated() {
+                    let room = width * (columns[i + 1] - columns[i]) - 10
+                    let color = header ? white : (i == 0 ? blue : ink)
+                    let bold = header || i == 0
+                    let fitted = size * min(1, room / max(1, textLine(value, size: size, bold: bold, color: color).width))
+                    text(value, x: start + width * columns[i] + 5, y: y, size: fitted, bold: bold, color: color)
+                }
+            }
+            fillRect(CGRect(x: start, y: baseline, width: width, height: 20), color: accent)
+            cells(["TAG", "X", "Y", "BORE Ø", "ENTRY Ø"], y: baseline + 6, header: true)
+            for (index, row) in table.rows[rows].enumerated() {
+                let y = baseline - Double(index + 1) * pitch
+                if index.isMultiple(of: 2) { fillRect(CGRect(x: start, y: y, width: width, height: pitch), color: pale) }
+                func n(_ mm: Double) -> String { ShopHoleTable.number(mm, unit) }
+                cells([row.tag, n(row.xMM), n(row.yMM), row.cut.map { n($0.diameterMM) } ?? "—", n(row.entryMM)],
+                      y: y + 0.60 * pitch, header: false)
+                text(row.detail(unit: unit), x: start + width * columns[1] + 5, y: y + 0.17 * pitch,
+                     size: size - 0.5, color: secondary)
+                line([CGPoint(x: start, y: y), CGPoint(x: right, y: y)], color: rule, width: 0.45)
+            }
+            let leaders = table.leaders(in: frame, scale: scale, zero: zero, rows: rows, left: margin + 33, right: start - 49)
+            for leader in leaders {
+                let point = leader.point
+                let x = point.x < mid.x ? margin : start - 49
+                line(leader.path, color: white, width: 2.4)
+                line(leader.path, color: blue, width: 0.8)
+                fillRect(CGRect(x: point.x - 1.7, y: point.y - 1.7, width: 3.4, height: 3.4), color: blue)
+                let box = CGRect(x: x, y: leader.y - 8, width: 33, height: 16)
+                drawBadgeBox(box, stroke: blue)
+                let run = textLine(leader.tag, size: 9, bold: true, color: blue)
+                drawText(run, x: box.midX - run.width / 2, y: leader.y - 3)
+            }
+            line([CGPoint(x: margin, y: margin + 20), CGPoint(x: right, y: margin + 20)], color: rule)
+            text("Visible entry centers only    /    +X right    /    +Y up    /    See sheet 1 for hole callouts", x: margin, y: margin, size: 10, color: secondary)
+            if !table.missing.isEmpty {
+                text("\(table.missing.count) tags reserved • not visible", x: right - 172, y: margin, size: 10, bold: true, color: datum)
             }
         }
 

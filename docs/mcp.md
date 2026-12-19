@@ -5241,6 +5241,21 @@ Adaptive returns one entry per consecutive pair of samples in `intervals`, with 
 
 For linked movements, put several `maccad_set_motion` steps in one `maccad_preview_plan`. A later `maccad_list_motions` step sees the staged positions. A separate call still reads the committed pose until Apply. One Undo restores all the previous positions together.
 
+### Read a hole table
+
+On [example 16](../Examples/README.md#trace-the-bolt-circle-on-example-16), read the saved layout for the housing. Add this field to that layout and pass it as `settings` to `maccad_shop_drawing` with `document`, `body` and `action: "holeTable"`.
+
+```json
+{"holeTable":{"view":"top","datum":"center","order":"tag"}}
+```
+
+Check for 14 rows. H01 has `xMM:44`, `yMM:0`, `entryMM:12`, `cut.diameterMM:6.6` and `cut.counterboreDepthMM:5`. Rows without `cut` report only a verified opening. To measure from H01, set `datum` to `hole` and copy that row’s complete `center` into `reference`. H05 should now read X −88 mm. Remove `reference` when changing back to `center`.
+
+- Choose `top`, `front` or `right` for the view. Other origins are `lowerLeft` (default), `lowerRight`, `upperLeft` and `upperRight`.
+- Use `tag`, `xThenY`, `yThenX` or `diameter` for row order. Preserve the returned `settings.holeTable.anchors` array, including slots for `reservedTags`. Removing the array renumbers the map.
+- Send the returned complete `settings` with `action: "saveLayout"` and the current `revision`. Save the document. After a parameter edit, repeat `holeTable` without settings to read updated rows and save the layout again to pin any new tags.
+- Use `action: "export"` with an absolute `.csv` path for the table alone, or `.pdf` for the [drawing and tagged maps](shop-drawings.md#locate-holes-from-one-origin). CSV lengths are always in mm. Set `overwrite:true` only to replace a file intentionally.
+
 ### Export a shop drawing
 
 Call `maccad_shop_drawing` with `action: "export"`, the active solid's ID as `body`, and an absolute `path` ending in `.pdf`, `.svg`, or `.dxf`. Omit `settings` to use the saved drawing layout, or pass a complete layout with the same `bodyId`. Set `useCurrentSection: true` on `show`, `saveLayout`, or `export` to copy the current viewport section onto the drawing. The section must be aligned to a world axis and pass inside the body’s bounds. All three formats use the current verified sheet. The tool returns the destination and model revision. Set `overwrite: true` to replace an existing file. See the [shop drawing guide](shop-drawings.md) for format details.

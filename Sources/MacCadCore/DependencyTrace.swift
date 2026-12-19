@@ -271,6 +271,18 @@ private struct DependencyCatalog {
                 }
             }
         }
+        if let table = drawing.holeTable {
+            var centers = table.anchors
+            if let datum = table.reference { centers.append(datum) }
+            for center in centers {
+                let seed = featureNode(center.featureID)
+                connect(seed, to: destination, as: center == table.reference ? "Hole table datum" : "Hole table")
+                for copy in center.copies {
+                    let source = featureNode(copy.featureID)
+                    connect(source, to: destination, as: "Hole table copy")
+                }
+            }
+        }
         for dimension in drawing.pocketDimensions {
             let cut = featureNode(dimension.cutID)
             connect(cut, to: destination, as: dimension.kind.title)

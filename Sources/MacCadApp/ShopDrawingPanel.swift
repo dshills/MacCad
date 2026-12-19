@@ -121,6 +121,7 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
     private var pausedWorldPosition: ShopDrawingSettings.SectionPosition?
     var centerMarks, boltCircles, holeDimensionGuides, hiddenEdges, isometricView, shaftDimensions: Bool
     var turningAxis: ShopDrawingSettings.SectionAxis?
+    var holeTable: ShopDrawingSettings.HoleTable?
     var turningTolerances: [String: ShopDrawingSettings.DimensionTolerance]
     var rimCallouts: [String: ShopDrawingSettings.RimCallout]
     var detail: Detail
@@ -135,7 +136,7 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
         section = Section(layout: layout)
         centerMarks = layout?.centerMarks ?? false; boltCircles = layout?.boltCircles ?? false
         holeDimensionGuides = layout?.holeDimensionGuides ?? false; hiddenEdges = layout?.hiddenEdges ?? false
-        isometricView = layout?.isometricView ?? false; turningAxis = layout?.turningAxis
+        isometricView = layout?.isometricView ?? false; turningAxis = layout?.turningAxis; holeTable = layout?.holeTable
         turningTolerances = layout?.turningTolerances ?? [:]; shaftDimensions = layout?.shaftDimensions ?? false
         rimCallouts = layout?.rimCallouts ?? [:]; detail = Detail(layout?.detailView)
         paperSize = layout?.paperSize ?? .a3; printScale = layout?.printScale ?? .automatic
@@ -148,7 +149,7 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
                                 sectionAxis: section.axis, sectionReversed: section.reversed,
                                 centerMarks: centerMarks, boltCircles: boltCircles,
                                 holeDimensionGuides: holeDimensionGuides, hiddenEdges: hiddenEdges,
-                                isometricView: isometricView, turningAxis: turningAxis,
+                                isometricView: isometricView, turningAxis: turningAxis, holeTable: holeTable,
                                 turningTolerances: turningTolerances, shaftDimensions: shaftDimensions,
                                 rimCallouts: rimCallouts, paperSize: paperSize, printScale: printScale,
                                 dimensions: dimensions, titleBlock: titleBlock, overallTolerances: overallTolerances,
@@ -246,7 +247,7 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
             }
         }
         update(\.section.reversed); update(\.centerMarks); update(\.boltCircles); update(\.holeDimensionGuides)
-        update(\.hiddenEdges); update(\.isometricView); update(\.turningAxis); update(\.turningTolerances)
+        update(\.hiddenEdges); update(\.isometricView); update(\.turningAxis); update(\.holeTable); update(\.turningTolerances)
         update(\.shaftDimensions); update(\.rimCallouts)
         if detail.setting == old.detail.setting, old.detail.setting != saved.detail.setting { detail = saved.detail }
         update(\.paperSize); update(\.printScale); update(\.dimensions); update(\.pocketDimensions); update(\.titleBlock)
@@ -347,6 +348,7 @@ struct ShopDrawingPanel: View {
         let source: ShopDrawingSheet.Source?, section: Section
         let centerMarks, boltCircles, holeDimensionGuides, hiddenEdges, isometricView, shaftDimensions: Bool
         let turningAxis: ShopDrawingSettings.SectionAxis?
+        let holeTable: ShopDrawingSettings.HoleTable?
         let turningTolerances: [String: ShopDrawingSettings.DimensionTolerance]
         let rimCallouts: [String: ShopDrawingSettings.RimCallout]
         let paperSize: ShopDrawingSettings.PaperSize, printScale: ShopDrawingSettings.PrintScale
@@ -358,7 +360,7 @@ struct ShopDrawingPanel: View {
             try ShopDrawingPDF.render(sheet, dimensions: dimensions, centerMarks: centerMarks,
                                       boltCircles: boltCircles, holeDimensionGuides: holeDimensionGuides,
                                       hiddenEdges: hiddenEdges, isometricView: isometricView,
-                                      turningAxis: captureVectors ? nil : turningAxis,
+                                      turningAxis: captureVectors ? nil : turningAxis, holeTable: captureVectors ? nil : holeTable,
                                       turningTolerances: turningTolerances, shaftDimensions: shaftDimensions,
                                       rimCallouts: rimCallouts, paperSize: paperSize, printScale: printScale, titleBlock: titleBlock,
                                       overallTolerances: overallTolerances, detailView: detailView,
@@ -394,6 +396,8 @@ struct ShopDrawingPanel: View {
     @State private var showsTitleBlockEditor = false
     @State private var showsToleranceEditor = false
     @State private var showsTurningEditor = false
+    @State private var showsHoleTable = false
+    @State private var tableSource: ShopDrawingSheet?
     @State private var showsShaftFit = false
     @State private var showsDetailControls = false
     @State private var preview: Preview?
@@ -431,7 +435,7 @@ struct ShopDrawingPanel: View {
                        section: draft.section, centerMarks: draft.centerMarks, boltCircles: draft.boltCircles,
                        holeDimensionGuides: draft.holeDimensionGuides, hiddenEdges: draft.hiddenEdges,
                        isometricView: draft.isometricView, shaftDimensions: draft.shaftDimensions,
-                       turningAxis: draft.turningAxis, turningTolerances: draft.turningTolerances,
+                       turningAxis: draft.turningAxis, holeTable: draft.holeTable, turningTolerances: draft.turningTolerances,
                        rimCallouts: draft.rimCallouts, paperSize: draft.paperSize, printScale: draft.printScale,
                        dimensions: draft.dimensions, pocketDimensions: draft.pocketDimensions,
                        titleBlock: draft.titleBlock, overallTolerances: draft.overallTolerances,
@@ -490,13 +494,20 @@ struct ShopDrawingPanel: View {
         var activeDraft = draft
         activeDraft.discardPausedWorldPosition()
         if !activeDraft.detail.isEnabled { activeDraft.detail = .init(nil) }
+        if let table = draft.holeTable, let current,
+           let resolved = try? ShopHoleTable(table, sheet: current.sheet), resolved.layout != table { return true }
         return activeDraft != ShopDrawingLayoutDraft(layout: layout)
     }
-    private var hasLayoutEditor: Bool { dimensionEditor != nil || showsTitleBlockEditor || showsToleranceEditor || showsTurningEditor || showsShaftFit }
+    private var hasLayoutEditor: Bool { dimensionEditor != nil || showsTitleBlockEditor || showsToleranceEditor || showsHoleTable || showsTurningEditor || showsShaftFit }
+
+    private var currentTableSource: ShopDrawingSheet? {
+        guard let source = request?.source, let tableSource, tableSource.source == source else { return nil }
+        return tableSource
+    }
 
     private var canSaveLayout: Bool {
         export == nil && !document.editing && !document.saving && !hasLayoutEditor
-            && !coordinatePending && selectedBounds != nil && hasLayoutChanges
+            && !coordinatePending && selectedBounds != nil && hasLayoutChanges && (draft.holeTable == nil || current != nil)
     }
 
     var body: some View {
@@ -576,6 +587,11 @@ struct ShopDrawingPanel: View {
         .sheet(isPresented: $showsShaftFit) {
             ShopShaftFitCalculator(schedule: turningSchedule, tolerances: draft.turningTolerances, unit: document.unit).id(request?.source?.meshID)
         }
+        .sheet(isPresented: $showsHoleTable) {
+            if let sheet = currentTableSource {
+                ShopHoleTableEditor(sheet: sheet, layout: $draft.holeTable)
+            } else { Button("Close") { showsHoleTable = false }.padding() }
+        }
         .sheet(isPresented: $showsTurningEditor) {
             if let schedule = turningSchedule {
                 ShopDrawingTurningEditor(schedule: schedule, unit: document.unit, initial: draft.turningTolerances,
@@ -607,8 +623,11 @@ struct ShopDrawingPanel: View {
                 } else {
                     Menu("Export", systemImage: "square.and.arrow.up") {
                         ForEach(ShopDrawingExportFormat.allCases, id: \.rawValue) { format in
-                            let single = draft.turningAxis != nil && format != .pdf
+                            let single = (draft.turningAxis != nil || draft.holeTable != nil) && format != .pdf
                             Button(single ? "\(format.title) · Sheet 1…" : "\(format.title)…") { exportDrawing(format) }.disabled(!canExportDrawing)
+                        }
+                        if draft.holeTable != nil {
+                            Button("Hole Table CSV…", action: exportHoleCSV).disabled(!canExportDrawing)
                         }
                         if let openPartsList {
                             Divider()
@@ -624,6 +643,9 @@ struct ShopDrawingPanel: View {
                 }
                 positionControls
                 HStack(spacing: 8) {
+                    Button(draft.holeTable == nil ? "Hole Table…" : "Edit Hole Table…") { showsHoleTable = true }
+                        .disabled(document.editing || currentTableSource == nil)
+                        .help("Add a tagged map and datum coordinates to the PDF, or export them as CSV.")
                     Picker("Turning Schedule", selection: $draft.turningAxis) {
                         Text("Off").tag(ShopDrawingSettings.SectionAxis?.none)
                         ForEach(ShopDrawingSettings.SectionAxis.allCases, id: \.self) { Text($0.rawValue.uppercased()).tag(Optional($0)) }
@@ -884,6 +906,7 @@ struct ShopDrawingPanel: View {
                                                            includesHiddenEdges: key.hiddenEdges, includesIsometricView: key.isometricView,
                                                            in: part, geometry: document.geometry)
             }
+            if key == request { tableSource = sheet }
             let pdf = try await ShopDrawingPDF.renderPreview { [sheet] in try key.render(sheet) }
             try Task.checkCancellation()
             guard key == request else { return }
@@ -902,8 +925,13 @@ struct ShopDrawingPanel: View {
     private func saveLayout() {
         guard canSaveLayout, let selectedBody else { return }
         do {
-            let layout = try draft.settings(for: selectedBody)
+            var pinned = draft
+            if let table = draft.holeTable, let current {
+                pinned.holeTable = try ShopHoleTable(table, sheet: current.sheet).layout
+            }
+            let layout = try pinned.settings(for: selectedBody)
             if document.saveShopDrawing(layout) {
+                draft.holeTable = pinned.holeTable
                 draft.discardPausedWorldPosition()
                 report("Layout saved in the part. Save the part to keep it on disk.")
             } else {
@@ -914,6 +942,21 @@ struct ShopDrawingPanel: View {
 
     private func report(_ message: String) {
         if let request { feedback = (request, message) }
+    }
+
+    private func exportHoleCSV() {
+        guard let current, let layout = draft.holeTable, canExportDrawing else { return }
+        guard let url = MacCadSavePanel.choose(name: "\(current.sheet.bodyName) Holes.csv", types: [.commaSeparatedText],
+                                                title: "Export Hole Table in Millimeters", allowsOther: false) else { return }
+        guard current.request == request, canExportDrawing, url.pathExtension.lowercased() == "csv" else {
+            report("Check the current drawing and choose a .csv file.")
+            return
+        }
+        do {
+            let table = try ShopHoleTable(layout, sheet: current.sheet)
+            try Data(table.csv.utf8).write(to: url, options: .atomic)
+            report("Exported \(table.rows.count) hole locations in mm.")
+        } catch { report(error.localizedDescription) }
     }
 
     private func exportDrawing(_ format: ShopDrawingExportFormat) {

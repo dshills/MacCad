@@ -519,8 +519,8 @@ struct MacCadMCP {
               requiring: ["terms"], readOnly: true),
         .init("maccad_shaft_fit", "Compare a shaft and bore using diameterMM and signed lowerMM and upperMM deviations (default zero). Return signed diametral clearance limits in mm and fit type. Negative clearance means interference. No document needed.",
               ["shaft": fitDiameter, "bore": fitDiameter], requiring: ["shaft", "bore"], readOnly: true),
-        tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension. Set settings.turningAxis to x, y or z for extra PDF sheets of complete coaxial rim diameters. SVG and DXF export only sheet 1. Use turningSchedule to read stations in mm and persistent rim references. Set settings.turningTolerances by rim reference with upper and lower deviation magnitudes in mm. Use shaftDimensions for all station profiles, or rimCallouts keyed by rim reference for annotated ones. Callouts take datum A-Z, control circularity or circularRunout, toleranceMM, relativeTo (runout datum letter), raMicrometers.",
-             ["body": string, "action": choice(["show", "saveLayout", "export", "turningSchedule"]), "settings": object,
+        tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, DXF, or hole CSV with the export path extension. Set settings.holeTable with view (top/front/right), datum (lowerLeft/lowerRight/upperLeft/upperRight/center/hole), reference (row center for hole datum only), order (tag/xThenY/yThenX/diameter). Use holeTable to read rows in mm, reserved tags, and settings for saveLayout. Preserve anchors to retain tags. PDF includes the tagged map. Set settings.turningAxis to x, y or z for extra PDF sheets of complete coaxial rim diameters. SVG and DXF export only sheet 1. Use turningSchedule to read stations in mm and persistent rim references. Set settings.turningTolerances by rim reference with upper and lower deviation magnitudes in mm. Use shaftDimensions for all station profiles, or rimCallouts keyed by rim reference for annotated ones. Callouts take datum A-Z, control circularity or circularRunout, toleranceMM, relativeTo (runout datum letter), raMicrometers.",
+             ["body": string, "action": choice(["show", "saveLayout", "export", "turningSchedule", "holeTable"]), "settings": object,
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
     ] + designStudyTools + parameterTools + dimensionLinkTools + assemblyLinkTools + projectTools + configurationTools + libraryTools + explodedTools + partsListTools + motorTools
 
@@ -2670,6 +2670,28 @@ struct MacCadMCP {
         guard base.bodyID == bodyID else { throw MCPFailure("The layout body must match the selected body.") }
         let section = try (args.optional("useCurrentSection") ?? false) ? doc.currentDrawingSection(for: body.scene.properties) : nil
         let settings: ShopDrawingSettings = try section.map { var d = ShopDrawingLayoutDraft(layout: base); d.useSection($0); return try d.settings(for: bodyID) } ?? base
+        if action == "holeTable" || (action == "saveLayout" && settings.holeTable != nil) {
+            guard let layout = settings.holeTable else { throw MCPFailure("Set holeTable.view in the drawing settings.") }
+            if action == "saveLayout" { try requireRevision(args, in: doc) }
+            guard !doc.editing, let host = window.window else { throw MCPFailure("Finish editing before resolving hole centers.") }
+            let sheet = try await ShopDrawingSheet.prepare(forBodyID: bodyID, sectionPosition: settings.sectionPosition,
+                                                           sectionAxis: settings.sectionAxis, sectionReversed: settings.sectionReversed,
+                                                           in: part, geometry: doc.geometry)
+            guard window.window === host, !doc.editing, doc.part.package.manifest == part.package.manifest else {
+                throw MCPFailure("The drawing changed. Read the current model and try again.")
+            }
+            let table = try ShopHoleTable(layout, sheet: sheet)
+            var draft = ShopDrawingLayoutDraft(layout: settings)
+            draft.holeTable = table.layout
+            let pinned = try draft.settings(for: bodyID)
+            if action == "saveLayout" {
+                try requireRevision(args, in: doc)
+                guard doc.saveShopDrawing(pinned) else { throw MCPFailure(doc.error ?? "The drawing layout could not be saved.") }
+                return try ["settings": json(pinned), "revision": doc.part.package.manifest.revision]
+            }
+            return try ["revision": part.package.manifest.revision, "body": bodyID.description,
+                        "settings": json(pinned), "datum": table.datumTitle, "reservedTags": table.missing, "rows": json(table.rows)]
+        }
         switch action {
         case "show":
             guard !Application.backgroundTests else { throw MCPFailure("Drawing windows are unavailable in background tests. Use export.") }
@@ -2702,8 +2724,8 @@ struct MacCadMCP {
         case "export":
             guard !doc.editing else { throw MCPFailure("Finish the current operation before exporting a drawing.") }
             guard let modelWindow = window.window else { throw MCPFailure("The document window is closed.") }
-            let url = try args.path(extensions: ShopDrawingExportFormat.allCases.map(\.rawValue))
-            guard let format = ShopDrawingExportFormat(rawValue: url.pathExtension.lowercased()) else { throw MCPFailure("Choose a PDF, SVG, or DXF drawing destination.") }
+            let url = try args.path(extensions: ShopDrawingExportFormat.allCases.map(\.rawValue) + ["csv"])
+            let format = ShopDrawingExportFormat(rawValue: url.pathExtension.lowercased())
             let ticket = ShopDrawingExportTicket()
             let partChange = doc.$part.dropFirst().sink { _ in ticket.stop(.drawingChanged) }
             let windowClose = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: modelWindow).sink { _ in ticket.stop(.closed) }
@@ -2724,12 +2746,23 @@ struct MacCadMCP {
                                                                sectionAxis: settings.sectionAxis, sectionReversed: settings.sectionReversed,
                                                                includesHiddenEdges: settings.hiddenEdges, includesIsometricView: settings.isometricView,
                                                                in: part, geometry: geometry)
+                guard let format else {
+                    guard url.pathExtension.lowercased() == "csv", let layout = settings.holeTable else {
+                        throw MCPFailure("Configure a hole table to export CSV.")
+                    }
+                    let table = try ShopHoleTable(layout, sheet: sheet)
+                    guard !(await doc.editing) else { throw MCPFailure("The document changed while resolving the table.") }
+                    try validate()
+                    try Data(table.csv.utf8).write(to: staged)
+                    return
+                }
                 let drawing = try await ShopDrawingPDF.renderPreview {
                     try validate()
                     return try ShopDrawingPDF.render(sheet, dimensions: settings.dimensions, centerMarks: settings.centerMarks,
                                                      boltCircles: settings.boltCircles, holeDimensionGuides: settings.holeDimensionGuides,
                                                      hiddenEdges: settings.hiddenEdges, isometricView: settings.isometricView,
-                                                     turningAxis: format == .pdf ? settings.turningAxis : nil, turningTolerances: settings.turningTolerances,
+                                                     turningAxis: format == .pdf ? settings.turningAxis : nil, holeTable: format == .pdf ? settings.holeTable : nil,
+                                                     turningTolerances: settings.turningTolerances,
                                                      shaftDimensions: settings.shaftDimensions, rimCallouts: settings.rimCallouts,
                                                      paperSize: settings.paperSize, printScale: settings.printScale, titleBlock: settings.titleBlock,
                                                      overallTolerances: settings.overallTolerances, detailView: settings.detailView,

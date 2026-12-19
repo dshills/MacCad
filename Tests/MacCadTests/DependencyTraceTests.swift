@@ -100,6 +100,7 @@ final class DependencyTraceTests: XCTestCase {
         let holeDimension = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: holeCenter)
         let pocketDimension = try ShopDrawingPocketDimension(view: .front, kind: .depth, cutID: cutID)
         let drawing = try ShopDrawingSettings(bodyID: stockBody, sectionPosition: .coordinateFormula(formula("section_level")),
+                                              holeTable: .init(view: .top, datum: .hole, reference: holeCenter, anchors: [holeCenter]),
                                               dimensions: [holeDimension], pocketDimensions: [pocketDimension])
         let joint = try AssemblyJoint(name: "Mount", kind: .fixed, parent: .init(bodyID: stockBody, faceKey: "cap/top"),
                                       child: .init(bodyID: nutBody, faceKey: "cap/bottom"))
@@ -113,7 +114,7 @@ final class DependencyTraceTests: XCTestCase {
 
         let sheet = graph.trace(from: .drawing(stockBody), in: .inputs)
         XCTAssertEqual(sheet.entries.first { $0.id == graph.parameter(named: "section_level") }?.relationships, ["Section position"])
-        XCTAssertEqual(sheet.entries.first { $0.id == .feature(holeID) }?.relationships, ["Hole dimension"])
+        XCTAssertEqual(sheet.entries.first { $0.id == .feature(holeID) }?.relationships, ["Hole dimension", "Hole table datum"])
         XCTAssertEqual(sheet.entries.first { $0.id == .feature(cutID) }?.relationships, ["Pocket Depth"])
         XCTAssertEqual(sheet.entries.first { $0.id == .feature(stock.id) }?.distance, 2)
         XCTAssertEqual(sheet.entries.first { $0.id == .feature(holeID) }?.node.status, .missing)

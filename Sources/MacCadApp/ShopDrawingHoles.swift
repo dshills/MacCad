@@ -71,6 +71,7 @@ struct ShopDrawingHole: Sendable {
     let boltCircle: BoltCircle?
     let issue: String?
 
+    var tableCut: ShopHoleTable.Cut?
     var anchors: [SIMD3<Double>] { centers.map(\.world) }
 
     func isEndOn(in view: ShopDrawingSheet.View) -> Bool {
@@ -85,7 +86,7 @@ struct ShopDrawingHole: Sendable {
         }
         let circle = boltCircle.map { BoltCircle(center: pose.point($0.center), radius: $0.radius) }
         return Self(id: id, title: title, lines: lines, centers: centers, outward: pose.rotation.act(outward),
-                    entranceRadius: entranceRadius, boltCircle: circle, issue: issue)
+                    entranceRadius: entranceRadius, boltCircle: circle, issue: issue, tableCut: tableCut)
     }
 }
 
@@ -731,7 +732,8 @@ enum ShopDrawingHoles {
                         }
                         drawings.append(ShopDrawingHole(id: feature.id, title: title, lines: lines,
                                                         centers: centers, outward: path.outward,
-                                                        entranceRadius: style.radius, boltCircle: localCircle, issue: nil))
+                                                        entranceRadius: style.radius, boltCircle: localCircle, issue: nil,
+                                                        tableCut: style.usesAuthoredDimensions ? .init(hole, scale: scale) : nil))
                     }
                 } else {
                     let centers = guide.centers.indices.filter(retained.contains).map {
@@ -739,7 +741,8 @@ enum ShopDrawingHoles {
                     }
                     drawings.append(ShopDrawingHole(id: feature.id, title: title, lines: authoredLines(count: reportsClipping ? centers.count : nil),
                                                     centers: centers, outward: path.outward,
-                                                    entranceRadius: entranceRadius * scale, boltCircle: boltCircle, issue: nil))
+                                                    entranceRadius: entranceRadius * scale, boltCircle: boltCircle, issue: nil,
+                                                    tableCut: .init(hole, scale: scale)))
                 }
                 drawings += unavailablePositions
             }

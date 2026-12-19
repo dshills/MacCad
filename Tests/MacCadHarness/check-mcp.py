@@ -396,6 +396,7 @@ def check_drive_configurations(client, scratch):
 
 
 def check_recovery(client, scratch):
+    check_hole_table(client, scratch)
     check_turning_fit(client, scratch)
     check_recover_turning(client, scratch)
 
@@ -5212,6 +5213,43 @@ def check_recover_family(client, scratch):
     finally:
         for s in docs:
             s.close()
+
+
+def check_hole_table(client, scratch):
+    with Doc.open_copy(client, EXAMPLES / "16 Spindle Cartridge.maccad", scratch, "Hole map.maccad") as s:
+        layout, = s.manifest()["shopDrawings"]
+        body = layout["bodyId"]
+
+        def drawing(action, **kwargs):
+            return s.call("shop_drawing", action=action, body=body, **kwargs)
+
+        layout["holeTable"] = dict(view="top", datum="center")
+        initial = drawing("holeTable", settings=layout)
+        assert len(initial["rows"]) == 14 and not initial["reservedTags"]
+        assert initial["rows"][0]["cut"]["counterboreDepthMM"] == 5
+        saved = drawing("saveLayout", settings=layout, revision=s.revision)
+        assert saved["settings"]["holeTable"] == initial["settings"]["holeTable"]
+        assert not s.reopen(compact=True)["rebuildIssues"]
+        assert drawing("holeTable")["rows"] == initial["rows"]
+        s.run("edit_parameter", action="set", name="mounting_pcd", formula=formula("90 mm"))
+        edited = drawing("holeTable")
+        for before, after in zip(initial["rows"], edited["rows"], strict=True):
+            assert before["tag"] == after["tag"] and before["center"] == after["center"]
+            radius = math.hypot(before["xMM"], before["yMM"])
+            assert math.isclose(math.hypot(after["xMM"], after["yMM"]), 45 if math.isclose(radius, 44) else 26)
+        target = scratch / "housing.csv"
+        drawing("export", path=str(target))
+        with target.open(newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        assert len(rows) == 14 and rows[0]["Tag"] == "H01" and float(rows[0]["X_mm"]) == 45
+        assert float(rows[8]["Countersink_deg"]) == 90
+        assert drawing("export", path=str(target), error=True)
+        layout["holeTable"].update(datum="hole", reference=initial["rows"][0]["center"])
+        assert drawing("holeTable", settings=layout)["rows"][4]["xMM"] == -90
+        pdf = scratch / "housing-table.pdf"
+        drawing("export", path=str(pdf))
+        assert pdf.read_bytes().startswith(PDF_SIGNATURE)
+        s.save()
 
 
 def check_turning_fit(client, scratch):

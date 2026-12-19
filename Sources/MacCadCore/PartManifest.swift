@@ -541,6 +541,45 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public fileprivate(set) var sectionPosition: SectionPosition
     public let sectionAxis: SectionAxis
     public let sectionReversed, centerMarks, boltCircles, holeDimensionGuides, hiddenEdges, isometricView, shaftDimensions: Bool
+    public struct HoleTable: Codable, Equatable, Sendable {
+        public enum Datum: String, Codable, CaseIterable, Sendable {
+            case lowerLeft, lowerRight, upperLeft, upperRight, center, hole
+        }
+        public enum Order: String, Codable, CaseIterable, Sendable { case tag, xThenY, yThenX, diameter }
+        public let view: ShopDrawingDimension.View
+        public let datum: Datum
+        public let reference: ShopDrawingHoleCenter?
+        public let order: Order
+        /// Slot + 1 is the permanent H-number. Retain hidden slots so their tags cannot be reused.
+        public let anchors: [ShopDrawingHoleCenter]
+
+        public init(view: ShopDrawingDimension.View, datum: Datum = .lowerLeft,
+                    reference: ShopDrawingHoleCenter? = nil, order: Order = .tag,
+                    anchors: [ShopDrawingHoleCenter] = []) throws {
+            guard (datum == .hole) == (reference != nil) else {
+                throw SketchError.invalid("Provide a reference center only for a hole datum.")
+            }
+            guard anchors.count <= 9999, Set(anchors).count == anchors.count else {
+                throw SketchError.invalid("A hole table can have up to 9,999 distinct tags.")
+            }
+            try reference?.validate()
+            for anchor in anchors { try anchor.validate() }
+            self.view = view
+            self.datum = datum
+            self.reference = reference
+            self.order = order
+            self.anchors = anchors
+        }
+
+        public init(from decoder: Decoder) throws {
+            let o = try decoder.wireContainer(requiring: ["view", "datum", "reference", "order", "anchors"])
+            try self.init(view: o.get("view"), datum: o.get("datum", default: .lowerLeft),
+                          reference: o.getPresent("reference"), order: o.get("order", default: .tag),
+                          anchors: o.get("anchors", default: []))
+        }
+    }
+
+    public let holeTable: HoleTable?
     public let turningAxis: SectionAxis?
     /// Deviations keyed by a persistent circular edge reference, independent of station order.
     public let turningTolerances: [String: DimensionTolerance]
@@ -558,12 +597,12 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         case sectionFraction, sectionCoordinate, sectionFormula, sectionAxis, sectionReversed
         case centerMarks, boltCircles, holeDimensionGuides, paperSize, printScale, dimensions
         case shaftDimensions, rimCallouts
-        case hiddenEdges, isometricView, turningAxis, turningTolerances, titleBlock, overallTolerances, detailView, pocketDimensions
+        case hiddenEdges, isometricView, turningAxis, holeTable, turningTolerances, titleBlock, overallTolerances, detailView, pocketDimensions
     }
 
     public init(bodyID: CADID, sectionFraction: Double = 0.5, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, centerMarks: Bool = false, boltCircles: Bool = false, holeDimensionGuides: Bool = false,
-                hiddenEdges: Bool = false, isometricView: Bool = false, turningAxis: SectionAxis? = nil,
+                hiddenEdges: Bool = false, isometricView: Bool = false, turningAxis: SectionAxis? = nil, holeTable: HoleTable? = nil,
                 turningTolerances: [String: DimensionTolerance] = [:], shaftDimensions: Bool = false,
                 rimCallouts: [String: RimCallout] = [:], paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
                 dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init(),
@@ -572,7 +611,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         try self.init(bodyID: bodyID, sectionPosition: .fraction(sectionFraction), sectionAxis: sectionAxis,
                       sectionReversed: sectionReversed, centerMarks: centerMarks, boltCircles: boltCircles,
                       holeDimensionGuides: holeDimensionGuides, hiddenEdges: hiddenEdges,
-                      isometricView: isometricView, turningAxis: turningAxis, turningTolerances: turningTolerances,
+                      isometricView: isometricView, turningAxis: turningAxis, holeTable: holeTable, turningTolerances: turningTolerances,
                       shaftDimensions: shaftDimensions, rimCallouts: rimCallouts,
                       paperSize: paperSize, printScale: printScale, dimensions: dimensions, titleBlock: titleBlock,
                       overallTolerances: overallTolerances, detailView: detailView, pocketDimensions: pocketDimensions)
@@ -580,7 +619,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
 
     public init(bodyID: CADID, sectionPosition: SectionPosition, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, centerMarks: Bool = false, boltCircles: Bool = false, holeDimensionGuides: Bool = false,
-                hiddenEdges: Bool = false, isometricView: Bool = false, turningAxis: SectionAxis? = nil,
+                hiddenEdges: Bool = false, isometricView: Bool = false, turningAxis: SectionAxis? = nil, holeTable: HoleTable? = nil,
                 turningTolerances: [String: DimensionTolerance] = [:], shaftDimensions: Bool = false,
                 rimCallouts: [String: RimCallout] = [:], paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
                 dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init(),
@@ -621,6 +660,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         self.sectionReversed = sectionReversed; self.centerMarks = centerMarks; self.boltCircles = boltCircles
         self.holeDimensionGuides = holeDimensionGuides; self.hiddenEdges = hiddenEdges; self.isometricView = isometricView
         self.rimCallouts = rimCallouts; self.shaftDimensions = shaftDimensions; self.turningAxis = turningAxis
+        self.holeTable = holeTable
         self.turningTolerances = turningTolerances; self.detailView = detailView; self.paperSize = paperSize
         self.printScale = printScale; self.dimensions = dimensions; self.pocketDimensions = pocketDimensions
         self.titleBlock = titleBlock; self.overallTolerances = overallTolerances
@@ -628,7 +668,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
 
     private static let allowedKeys: Set<String> = [
         "bodyId", "sectionFraction", "sectionCoordinate", "sectionFormula", "sectionAxis", "sectionReversed",
-        "centerMarks", "boltCircles", "holeDimensionGuides", "hiddenEdges", "isometricView", "turningAxis",
+        "centerMarks", "boltCircles", "holeDimensionGuides", "hiddenEdges", "isometricView", "turningAxis", "holeTable",
         "turningTolerances", "shaftDimensions", "rimCallouts", "paperSize", "printScale", "dimensions",
         "titleBlock", "overallTolerances", "detailView", "pocketDimensions"
     ]
@@ -650,6 +690,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
                       centerMarks: o.get("centerMarks", default: false), boltCircles: o.get("boltCircles", default: false),
                       holeDimensionGuides: o.get("holeDimensionGuides", default: false), hiddenEdges: o.get("hiddenEdges", default: false),
                       isometricView: o.get("isometricView", default: false), turningAxis: o.getPresent("turningAxis"),
+                      holeTable: o.getPresent("holeTable"),
                       turningTolerances: o.get("turningTolerances", default: [:]), shaftDimensions: o.get("shaftDimensions", default: false),
                       rimCallouts: o.get("rimCallouts", default: [:]), paperSize: o.get("paperSize", default: .a3),
                       printScale: o.get("printScale", default: .automatic), dimensions: o.get("dimensions", default: []),
@@ -671,6 +712,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         try o.encodeIfTrue(hiddenEdges, forKey: .hiddenEdges); try o.encodeIfTrue(isometricView, forKey: .isometricView)
         try o.encodeIfTrue(shaftDimensions, forKey: .shaftDimensions)
         try o.encodeIfNonEmpty(rimCallouts, forKey: .rimCallouts); try o.encodeIfPresent(turningAxis, forKey: .turningAxis)
+        try o.encodeIfPresent(holeTable, forKey: .holeTable)
         try o.encodeIfNonEmpty(turningTolerances, forKey: .turningTolerances)
         try o.encodeIfNotDefault(paperSize, default: .a3, forKey: .paperSize)
         try o.encodeIfNotDefault(printScale, default: .automatic, forKey: .printScale)
