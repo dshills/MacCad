@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load the full catalog (251 tools in 0.23.0, 248 in 0.22.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load the full catalog (252 tools in 0.24.0, 251 in 0.23.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -45,6 +45,47 @@ Leave `args` as `["--mcp"]` to load the full catalog (251 tools in 0.23.0, 248 i
 To combine the studies and Studio tools, use `["--mcp","--mcp-tools","studies,studio"]`. Each command appears once. A focused session accepts only listed tools and limits the commands inside `maccad_preview_plan` to that same catalog. Misspelled or empty names stop startup. To use the full range of CAD operations, reconnect with `["--mcp"]`.
 
 These presets control the tools offered to the client. They do not isolate files or restrict native window controls. Some include edits, saves and exports. Use a trusted client and explicit paths.
+
+## Run the Astronomical Regulator
+
+Use MacCad 0.24.0 with the full `--mcp` catalog. Open a copy of [282 Astronomical Regulator](astronomical-regulator.md). Read `document` and the current revision from the session. Supply both on every `maccad_compound_motion` request.
+
+1. Send `{"action":"inspect"}` to read the saved joint tree. Send `{"action":"play","rpm":6}`. The pendulum takes two seconds to complete a swing. The sweep advances 6° once per second.
+2. Send `{"action":"show","angleDegrees":0,"steeringDegrees":59,"pitchDegrees":0,"detail":true}`. Read `almanac` for February 29, 2000, lunar age in days and the approximate equation of time in minutes. Change `steeringDegrees` to 60 to see March 1. Compare the transforms by body ID.
+3. Send `{"action":"close"}`. Use `maccad_list_configurations`, then `maccad_preview_configuration` with the Marine ID. Wait for a ready plan and apply it. Check Bob 1’s Z center. It moves from −1140 to −1060 mm.
+4. Recall **Celestial** or **Orrery** by passing `action: "recall"` and the saved `viewID` to `maccad_saved_view`. Call `maccad_export_image` with `subject: "studio"`, `resolution: "hd"` and an absolute PNG path.
+
+When authoring a joint tree with `action: "save"`, keep the existing parent-first order. Add one of these optional fields to a joint.
+
+| Field | Meaning |
+| --- | --- |
+| `swing` | Sinusoidal amplitude in degrees or millimeters. Ratios produce the phase in degrees. A ratio of 5 and an amplitude of 4 give the regulator’s pendulum. |
+| `stepDegrees` | Round a continuous rotary joint to the nearest increment. Use 6 for the sweep. |
+| `indicator` | Choose `day`, `month`, `leap`, `moon` or `equation` on a rotary joint with zero ratios. Time is January 1, 2000 UTC plus the pitch input in calendar years, steering in days and drive in 36° per second. |
+
+[Run the disposable clock check](../Scripts/verify-regulator.py) to verify these transforms and the saved variant.
+
+### Precision engineering tools
+
+| Exercise | What to send |
+| --- | --- |
+| [Project a shaft or drive a fixture](assembly-motion.md#drive-the-links-through-mcp) | Use `maccad_edit_dimension_links` with a source document and its revision. Choose `action: "link"` with geometry bindings or `action: "project"` with a circle or rectangle. Check the preview before applying. |
+| [Full-round end](solid-modeling.md#round-a-complete-end) | Use authored face selectors from `maccad_get_topology`. Call `maccad_edit_face` with `operation: "fullRound"`, the end as `support` and the adjacent top as `tangentFace`. Thickness sets the radius. |
+| [Link several surface rims](professional-surfaces.md#add-a-liner-under-seabird) | Pass `matches` to `maccad_surface`. Each of up to four entries has `featureID`, `edge`, `sourceEdge`, `continuity` and optional `reverse`. This replaces the links. Inspect each corresponding `seamReports` entry. |
+| [Edit an imported part](reverse-engineering.md#recognize-machining-features) | Call `maccad_recognize_features` with `body` and optional `kind`. Use a returned selector to preview an edit. Rescan after applying it. |
+| [Design tables](solid-modeling.md#edit-a-design-table) | Send `rows` to `maccad_edit_configuration`. Each row needs `name` and `values`. For example, use `[{"parameter":"plate_thickness","formula":{"text":"12 mm","lengthUnit":"mm"}}]` for values. Add a `configurationID` to update an existing row. Apply the plan and use `maccad_compare_configurations` to rebuild the variants. |
+| [Thermal bending and vibration](inspection-and-exchange.md#bend-a-bonded-plate-with-heat) | On First Plate use `maccad_structural` with the body ID and the study below. Inspect the comparison before interpreting the map. Choose `field: "mode"` and `vibration: true` to request the first frequency. |
+
+Design table `options` is an array of objects. Each needs a `kind`, target ID in `target` and string `value`. Use `feature` or `component` with `on` or `off`, or use `finish` or `density` with a body and either a preset like `turnedBrass` or a density like `"8500"` in kg/m³. Omit options to preserve existing choices. An empty array clears them. [Run the design table exercise](../Scripts/verify-table.py).
+
+```json
+{
+  "axis": "x", "fixed": "min", "forceN": [0,0,0],
+  "element": "tetra4", "material": "aluminum", "temperatureChangeC": 20,
+  "layerMaterial": "steel", "layerAxis": "z", "layerFraction": 0.5,
+  "divisions": 16, "refine": true, "field": "displacement", "image": true
+}
+```
 
 ## Fair a deck through MCP
 

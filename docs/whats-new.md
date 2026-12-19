@@ -1,6 +1,21 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.24.0
+
+**Precision engineering** · [Astronomical Regulator](astronomical-regulator.md) · [Run it through MCP](mcp.md#run-the-astronomical-regulator)
+
+[![The regulator’s chapter ring, hands and registers lifted off the movement](screenshots/regulator-exploded.png)](astronomical-regulator.md)
+
+Open **282 Astronomical Regulator**. In **Run Compound Motion**, use **6 rpm** for a one-second tick. Pause, reset, then set Days to 59 and 60 to watch the date pass through leap day. Recall **Orrery** to separate the movement.
+
+1. [Design around an assembly](assembly-motion.md#size-a-fixture-from-an-assembly). Make one design follow another’s measured geometry. Project a circular rim or rectangular envelope, keep local clearance and refresh when the source changes.
+2. [Make a full round](solid-modeling.md#round-a-complete-end). Pick the end and tangent face of a rectangular plate. Change its thickness to drive the blend.
+3. [Link up to four surface rims](professional-surfaces.md#add-a-liner-under-seabird). Use independent G0, G1 and G2 constraints with refinement for compatible control nets.
+4. [Recognize machining features](reverse-engineering.md#recognize-machining-features). Group bore, boss, floor, taper and round candidates by their measured geometry, then select a face to edit.
+5. [Edit product families](solid-modeling.md#edit-a-design-table). Compare formulas, feature and component states, finishes and density across variants.
+6. [Check structural behavior](inspection-and-exchange.md#bend-a-bonded-plate-with-heat). Compare two mesh resolutions, choose tetrahedra, bend a bonded two-material plate with heat and visualize its first vibration mode.
 
 ## MacCad 0.23.0
 
