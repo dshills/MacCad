@@ -82,18 +82,32 @@ struct ProjectArchive: Codable, Sendable {
     }
 
     @MainActor static func open(_ url: URL, in app: Application) async throws -> (Self, DocumentWindow) {
-        let (index, _) = try await read(url)
+        let (index, packages) = try await read(url)
         let ids = Set(index.members.map(\.designID))
         guard !app.mcpWindows.contains(where: { ids.contains($0.sceneDocument.part.package.manifest.documentId) }) else {
             throw MCPFailure("Close other copies first or preview the checkpoint with Restore.")
         }
-        var root: DocumentWindow?
-        for entry in index.members {
-            root = try await app.mcpOpen(url.appendingPathComponent(entry.filename))
-            guard let m = root?.sceneDocument.part.package.manifest, m.documentId == entry.designID,
-                  m.revision == entry.revision else { throw MCPFailure("A project member changed while opening.") }
+        var opened = [DocumentWindow]()
+        do {
+            for entry in index.members {
+                try Task.checkCancellation()
+                guard let package = packages[entry.designID] else { throw MCPFailure("Missing project member.") }
+                let window = try app.mcpNewWindow()
+                opened.append(window)
+                await window.sceneDocument.openProjectMember(package).value
+                let doc = window.sceneDocument
+                guard doc.part.rebuildIssues.isEmpty, doc.part.package.manifest.documentId == entry.designID,
+                      doc.part.package.manifest.revision == entry.revision else {
+                    throw MCPFailure(doc.error ?? "Unable to rebuild the project member.")
+                }
+                window.window?.title = entry.name
+            }
+            guard let root = opened.last else { throw MCPFailure("Empty project.") }
+            _ = try EngineeringProject.graph(root.sceneDocument, in: app)
+            return (index, root)
+        } catch {
+            for window in opened.reversed() where !window.sceneDocument.dirty { window.window?.close() }
+            throw error
         }
-        guard let root else { throw MCPFailure("Empty project.") }
-        return (index, root)
     }
 }

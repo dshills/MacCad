@@ -4242,11 +4242,18 @@ final class SceneDocument: ObservableObject {
         openCopy(clean: true) { try await NativePackage.load(LearningGallery.shared.modelURL(example)).package }
     }
 
-    private func openCopy(claim: RecoveryStore.Claim? = nil, requiringValidFeatures: Bool = false, clean: Bool = false,
+    /// Open from a read-only project snapshot with no file binding. Saving an individual
+    /// document must never overwrite its checkpoint or break the project identity graph.
+    func openProjectMember(_ package: PartPackage) -> Task<Void, Never> {
+        openCopy(clean: true, preserveIdentity: true) { package }
+    }
+
+    private func openCopy(claim: RecoveryStore.Claim? = nil, requiringValidFeatures: Bool = false, clean: Bool = false, preserveIdentity: Bool = false,
                           source: @escaping () async throws -> PartPackage) -> Task<Void, Never> {
         prepareForDocumentOpen()
         return run(openingNativeFile: true) { document in
-            var package = try await source(); package.manifest.reidentify(CADID()); package.manifest.revision = 1
+            var package = try await source()
+            if !preserveIdentity { package.manifest.reidentify(CADID()); package.manifest.revision = 1 }
             let evaluated = try await document.history.prepareOpen(package)
             try Task.checkCancellation()
             if requiringValidFeatures, let failed = package.manifest.features.first(where: { evaluated.states[$0.id] != .valid }) {

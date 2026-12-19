@@ -1328,7 +1328,7 @@ extension AssemblyRigidPose {
 extension PartHistory {
     /// Project parents must see the revision the child will actually have after commit.
     public func projectResult(_ candidate: Candidate) throws -> PartEvaluation {
-        guard generation == candidate.generation,
+        guard retainsUndoHistory, generation == candidate.generation,
               candidate.result.package.manifest.documentId == current.package.manifest.documentId,
               current.package.manifest.revision < UInt64.max else {
             throw SketchError.invalid("Project input changed. Preview the complete project again.")

@@ -49,7 +49,7 @@ import SwiftUI
                         VStack(alignment: .leading, spacing: 4) {
                             Label(item.name, systemImage: item.sources.isEmpty ? "cube" : "square.stack.3d.up")
                                 .fontWeight(.medium).lineLimit(2)
-                            Text("Rev \(item.stamp.revision) · \(item.original.active.count) bodies").foregroundStyle(.secondary)
+                            Text("Rev \(item.stamp.revision) · \(item.original.active.count) \(item.original.active.count == 1 ? "body" : "bodies")").foregroundStyle(.secondary)
                                 .font(.caption).monospacedDigit()
                         }.tag(item.id).padding(.vertical, 4)
                     }
@@ -132,7 +132,7 @@ import SwiftUI
                 Button("Done") { clear(); close() }.keyboardShortcut(.cancelAction)
                 Button("Apply Project", action: apply).buttonStyle(.borderedProminent).disabled(preview?.ready != true)
             }.padding(14)
-        }.disabled(busy).onAppear(perform: reload)
+        }.background(Color(nsColor: .windowBackgroundColor)).disabled(busy).onAppear(perform: reload)
             .onChange(of: selected) { _, _ in parameter = parameters.first?.name ?? ""; expressions = "" }
             .onChange(of: expressions) { _, _ in clear() }
             .onChange(of: parameter) { _, _ in clear() }

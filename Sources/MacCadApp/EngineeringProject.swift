@@ -187,11 +187,14 @@ final class EngineeringProject {
             var checks: MacCadMCP.Object = [:]
             // Enforce both the accepted contract and the proposed one when restoring a branch.
             for manifest in [node.manifest, result.package.manifest] where manifest.designRequirements != nil {
-                if !checks.isEmpty && node.manifest == result.package.manifest { break }
+                if !checks.isEmpty && node.manifest.designRequirements == result.package.manifest.designRequirements { break }
                 let requirements = try MacCadMCP.requirements(.init(values: ["requirements": "saved"]), in: manifest)
                 let report = try await MacCadMCP.regression(requirements, on: result, geometry: doc.geometry)
                 checks[checks.isEmpty ? "accepted" : "proposed"] = report
-                if report["passed"] as? Bool != true { issues.append("\(node.name) failed saved requirements.") }
+                if report["passed"] as? Bool != true {
+                    let failed = (report["failed"] as? [String] ?? []).joined(separator: ", ")
+                    issues.append("\(node.name) failed saved requirements. \(failed)")
+                }
             }
             if node.id == root.id, let minimumMM {
                 let report = try await AssemblyInterference.check(bodies: result.assembledBodies,
