@@ -7,14 +7,31 @@ import simd
 public enum StructuralStudy {
     public typealias Point = SIMD3<Double>
 
+    public enum Element: String, CaseIterable, Sendable {
+        case hexa8, tetra4
+    }
+
     public struct Material: Sendable {
-        public let youngMPa, poisson, yieldMPa: Double
-        public init(youngMPa: Double, poisson: Double, yieldMPa: Double) {
+        public let youngMPa, poisson, yieldMPa, expansionPPM: Double
+        public init(youngMPa: Double, poisson: Double, yieldMPa: Double, expansionPPM: Double = 0) {
             self.youngMPa = youngMPa; self.poisson = poisson; self.yieldMPa = yieldMPa
+            self.expansionPPM = expansionPPM
         }
-        public static let aluminum = Material(youngMPa: 69_000, poisson: 0.33, yieldMPa: 276)
-        public static let steel = Material(youngMPa: 200_000, poisson: 0.30, yieldMPa: 250)
-        public static let titanium = Material(youngMPa: 114_000, poisson: 0.34, yieldMPa: 880)
+        public static let aluminum = Material(youngMPa: 69_000, poisson: 0.33, yieldMPa: 276, expansionPPM: 23)
+        public static let steel = Material(youngMPa: 200_000, poisson: 0.30, yieldMPa: 250, expansionPPM: 12)
+        public static let titanium = Material(youngMPa: 114_000, poisson: 0.34, yieldMPa: 880, expansionPPM: 8.6)
+        fileprivate var valid: Bool {
+            (1...1e7).contains(youngMPa) && (-0.95...0.49).contains(poisson)
+                && (0.001...1e6).contains(yieldMPa) && (-500...500).contains(expansionPPM)
+        }
+    }
+
+    /// Perfect bond at a grid plane. The material applies on its high-coordinate side.
+    public struct Layer: Sendable {
+        public let axis: Int, fraction: Double, material: Material
+        public init(axis: Int, fraction: Double, material: Material) {
+            self.axis = axis; self.fraction = fraction; self.material = material
+        }
     }
 
     public struct Result: Sendable {
@@ -22,6 +39,9 @@ public enum StructuralStudy {
         public let reactionN, forceN, pitch: Point; public let positions, displacements: [Point]
         public let elements: [[Int]]; public let stressMPa: [Double]; public let fixed, loaded: [Int]
         public let yieldMPa: Double
+        public let element: Element, divisions: Int, temperatureChangeC: Double
+        public let cellYieldMPa: [Double], layerStartMM: Double?, strainEnergyNMM: Double
+        public let relativeResidual: Double
         public var defaultScale: Double { min(1e6, pitch.max() / max(maxDisplacementMM, 1e-20)) }
     }
 
@@ -100,51 +120,96 @@ public enum StructuralStudy {
         }
     }
 
-    // Integrate the isotropic stiffness at 2 × 2 × 2 Gauss points. A single
-    // template suffices for all cells, including the partially exposed ones.
-    private static func stiffness(_ derivatives: [[Point]], lambda: Double, mu: Double, volume: Double) -> [Double] {
-        var k = Array(repeating: 0.0, count: 24*24)
-        for g in derivatives {
-            for i in 0..<24 {
-                let a = g[i/3], r = i%3
-                for j in 0..<24 {
-                    let b = g[j/3], s = j%3
-                    let term = lambda*a[r]*b[s] + mu*a[s]*b[r]
-                    k[i*24+j] += (term + (r == s ? mu*simd_dot(a,b) : 0)) * volume/8
-                }
-            }
-        }
-        return k
+    /// The six positive-volume tetrahedra around diagonal 0–7 induce the same
+    /// diagonal on either side of every shared face, including across a bond.
+    private static let tetrahedra = [[0,1,3,7], [0,3,2,7], [0,2,6,7], [0,6,4,7], [0,4,5,7], [0,5,1,7]]
+
+    private static func gradients(of tet: [Int], pitch h: Point) -> [Point] {
+        let p = tet.map { Point(corners[$0])*h }
+        let a = p[1]-p[0], b = p[2]-p[0], c = p[3]-p[0]
+        let determinant = simd_dot(a, simd_cross(b,c))
+        let x = simd_cross(b,c)/determinant, y = simd_cross(c,a)/determinant, z = simd_cross(a,b)/determinant
+        return [-x-y-z, x, y, z]
     }
 
-    private static func vonMises(_ gradients: [Point], _ u: [Point], mu: Double) -> Double {
-        var ux = Point.zero, uy = Point.zero, uz = Point.zero
-        for i in 0..<8 {
-            ux += u[i]*gradients[i].x
-            uy += u[i]*gradients[i].y
-            uz += u[i]*gradients[i].z
+    /// Preintegrate each orientation/material once. TET4 has constant strain.
+    /// HEXA8 uses 2 × 2 × 2 Gauss integration. Thermal strain is isotropic.
+    private struct Kernel {
+        let derivatives: [[Point]], stiffness: [Double], thermal: [Double]
+        let lambda, mu, freeStrain, weight, yieldMPa: Double
+
+        init(_ derivatives: [[Point]], volume: Double, material: Material, changeC: Double) {
+            self.derivatives = derivatives
+            weight = volume / Double(derivatives.count)
+            yieldMPa = material.yieldMPa
+            let nu = material.poisson
+            mu = material.youngMPa/(2*(1+nu))
+            lambda = 2*mu*nu/(1-2*nu)
+            freeStrain = material.expansionPPM * 1e-6 * changeC
+            let n = derivatives[0].count*3
+            var k = Array(repeating: 0.0, count: n*n)
+            var load = Array(repeating: 0.0, count: n)
+            for g in derivatives {
+                for i in 0..<n {
+                    let a = g[i/3], r = i%3
+                    load[i] += (3*lambda + 2*mu) * freeStrain * a[r] * weight
+                    for j in 0..<n {
+                        let b = g[j/3], s = j%3
+                        let term = lambda*a[r]*b[s] + mu*a[s]*b[r]
+                        k[i*n+j] += (term + (r == s ? mu*simd_dot(a,b) : 0)) * weight
+                    }
+                }
+            }
+            stiffness = k; thermal = load
         }
-        // Hydrostatic stress cancels from von Mises.
-        let normal = Point(ux.x-uy.y, uy.y-uz.z, uz.z-ux.x)
-        let shear = Point(ux.y+uy.x, uy.z+uz.y, uz.x+ux.z)
-        return mu*sqrt(2*simd_length_squared(normal) + 3*simd_length_squared(shear))
+
+        func evaluate(_ u: [Point]) -> (peak: Double, energy: Double) {
+            var peak = 0.0, energy = 0.0
+            for g in derivatives {
+                var ux = Point.zero, uy = Point.zero, uz = Point.zero
+                for i in g.indices {
+                    ux += u[i]*g[i].x
+                    uy += u[i]*g[i].y
+                    uz += u[i]*g[i].z
+                }
+                // Uniform thermal strain cancels out of the deviatoric stress.
+                let normal = Point(ux.x-uy.y, uy.y-uz.z, uz.z-ux.x)
+                let shear = Point(ux.y+uy.x, uy.z+uz.y, uz.x+ux.z)
+                let vm = mu*sqrt(2*simd_length_squared(normal) + 3*simd_length_squared(shear))
+                let direct = Point(ux.x, uy.y, uz.z) - freeStrain
+                let trace = direct.x + direct.y + direct.z
+                let norm = simd_length_squared(direct) + 0.5*simd_length_squared(shear)
+                energy += (0.5*lambda*trace*trace + mu*norm)*weight
+                peak = max(peak,vm)
+            }
+            return (peak,energy)
+        }
     }
 
     public static func solve(_ scene: SolidScene, axis: Int, fixedMax: Bool, forceN: Point,
-                             material: Material = .aluminum, divisions: Int = 16) throws -> Result {
-        try solveCases(scene, axis: axis, fixedMax: fixedMax, loads: [forceN], material: material, divisions: divisions)[0]
+                             material: Material = .aluminum, divisions: Int = 16, element: Element = .hexa8,
+                             layer: Layer? = nil, temperatureChangeC: Double = 0) throws -> Result {
+        try solveCases(scene, axis: axis, fixedMax: fixedMax, loads: [forceN], material: material,
+                       divisions: divisions, element: element, layer: layer, temperatureChangeC: temperatureChangeC)[0]
     }
 
     /// A load changes the right-hand side only. Reuse the sampled solid, integration
     /// points and Cholesky factorization within one bounded, independent load set.
     public static func solveCases(_ scene: SolidScene, axis: Int, fixedMax: Bool, loads: [Point],
-                                  material: Material = .aluminum, divisions: Int = 16) throws -> [Result] {
+                                  material: Material = .aluminum, divisions: Int = 16, element: Element = .hexa8,
+                                  layer: Layer? = nil, temperatureChangeC: Double = 0) throws -> [Result] {
         try Task.checkCancellation()
-        guard (0...2).contains(axis), (6...28).contains(divisions),
-              (1...4).contains(loads.count), loads.allSatisfy({ (1e-6...1e9).contains(simd_length($0)) }),
-              (1...1e7).contains(material.youngMPa), (-0.95...0.49).contains(material.poisson),
-              (0.001...1e6).contains(material.yieldMPa) else {
-            throw Failure("Check the axis, nonzero force, elastic material and divisions (6–28).")
+        let materials = [material] + (layer.map { [$0.material] } ?? [])
+        let heated = materials.contains { abs($0.expansionPPM * 1e-6 * temperatureChangeC) > 1e-12 }
+        guard (0...2).contains(axis), (6...28).contains(divisions), (1...4).contains(loads.count),
+              loads.allSatisfy({ (1e-6...1e9).contains(simd_length($0)) || (heated && $0 == .zero) }),
+              materials.allSatisfy({ $0.valid }), (-1000...1000).contains(temperatureChangeC) else {
+            throw Failure("Check the axis, applied force or thermal expansion, elastic materials and divisions (6–28).")
+        }
+        if let layer {
+            guard (0...2).contains(layer.axis), (0.05...0.95).contains(layer.fraction) else {
+                throw Failure("Choose a layer axis and a split between 5% and 95%.")
+            }
         }
         let mesh = scene.mesh
         guard scene.properties.solidCount == 1, scene.properties.volume > 0, !mesh.indices.isEmpty else {
@@ -167,11 +232,22 @@ public enum StructuralStudy {
         guard abs(error) <= 0.15 else {
             throw Failure("Grid volume differs from exact volume by more than 15%. Change divisions or simplify the body.")
         }
+        let local = element == .hexa8 ? [Array(0..<8)] : tetrahedra
+        let gradients: [[[Point]]] = element == .hexa8
+            ? [corners.map { self.gradients((Point($0)*2-1)/sqrt(3.0), h) }]
+            : tetrahedra.map { [self.gradients(of: $0, pitch: h)] }
+        let kernels = materials.flatMap { alloy in
+            gradients.map { Kernel($0, volume: volume/Double(local.count), material: alloy, changeC: temperatureChangeC) }
+        }
+        let split = layer.map { Int(($0.fraction * Double(size[$0.axis])).rounded()) } ?? 0
         var ids = [Index:Int](), nodes = [Point]()
         var elements = [[Int]](), fixed = Set<Int>(), weights = [Int:Int]()
+        var templateIDs = [Int](), upperCells = 0
         let start = fixedMax ? size[axis] : 0
         let end = size[axis] - start
         for cell in cells {
+            let upper = layer.map { cell[$0.axis] >= split } ?? false
+            if upper { upperCells += 1 }
             let idsForCell = corners.map { corner -> Int in
                 let index = cell &+ corner
                 if let id = ids[index] { return id }
@@ -179,20 +255,26 @@ public enum StructuralStudy {
                 nodes.append(mesh.origin + lo + Point(index)*h)
                 return nodes.count-1
             }
-            for (i, id) in idsForCell.enumerated() {
-                let plane = cell[axis] + corners[i][axis]
-                if plane == start { fixed.insert(id) }
-                if plane == end { weights[id, default:0] += 1 }
+            for (i, id) in idsForCell.enumerated() where cell[axis] + corners[i][axis] == start {
+                fixed.insert(id)
             }
-            elements.append(idsForCell)
+            for (orientation, cornersInElement) in local.enumerated() {
+                let cornersOnEnd = cornersInElement.filter { cell[axis] + corners[$0][axis] == end }
+                // A full end quad contributes four equal shares. Each end
+                // triangle contributes three equal shares of half that area.
+                if cornersOnEnd.count >= 3 {
+                    for corner in cornersOnEnd { weights[idsForCell[corner],default:0] += 1 }
+                }
+                templateIDs.append((upper ? local.count : 0) + orientation)
+                elements.append(cornersInElement.map { idsForCell[$0] })
+            }
+        }
+        guard layer == nil || (upperCells > 0 && upperCells < cells.count) else {
+            throw Failure("The mesh missed one material. Refine it or move the layer split.")
         }
         guard !fixed.isEmpty, !weights.isEmpty else {
             throw Failure("The mesh missed a load or fixture plane. Increase divisions or choose another axis.")
         }
-        let nu = material.poisson, mu = material.youngMPa/(2*(1+nu))
-        let lambda = 2*mu*nu/(1-2*nu)
-        let gauss = corners.map { gradients((Point($0)*2-1)/sqrt(3.0), h) }
-        let k = stiffness(gauss,lambda:lambda,mu:mu,volume:volume)
         var rows = [Int32](), cols = [Int32](), values = [Double]()
         var count = 0
         let base = nodes.indices.map { id -> Int in
@@ -200,17 +282,25 @@ public enum StructuralStudy {
             count += 3
             return count-3
         }
-        rows.reserveCapacity(elements.count*300)
-        cols.reserveCapacity(elements.count*300)
-        values.reserveCapacity(elements.count*300)
-        for element in elements {
+        let n = local[0].count*3
+        let entries = elements.count*n*(n+1)/2
+        rows.reserveCapacity(entries)
+        cols.reserveCapacity(entries)
+        values.reserveCapacity(entries)
+        var thermal = Array(repeating: Point.zero, count: nodes.count)
+        for (e, ids) in elements.enumerated() {
             try Task.checkCancellation()
-            let b = element.map { base[$0] }
-            for i in 0..<24 where b[i/3] >= 0 {
+            let kernel = kernels[templateIDs[e]]
+            let b = ids.map { base[$0] }
+            for i in 0..<n {
+                thermal[ids[i/3]][i%3] += kernel.thermal[i]
+                guard b[i/3] >= 0 else { continue }
+                let row = Int32(b[i/3]+i%3)
                 for j in 0...i where b[j/3] >= 0 {
-                    rows.append(Int32(b[i/3]+i%3))
-                    cols.append(Int32(b[j/3]+j%3))
-                    values.append(k[i*24+j])
+                    let col = Int32(b[j/3]+j%3)
+                    rows.append(max(row,col))
+                    cols.append(min(row,col))
+                    values.append(kernel.stiffness[i*n+j])
                 }
             }
         }
@@ -225,11 +315,15 @@ public enum StructuralStudy {
         guard factored.status == SparseStatusOK else { throw Failure("Unable to constrain the sampled body. Check the fixed end.") }
         let total = Double(weights.values.reduce(0,+))
         let fixedNodes = fixed.sorted(), loadedNodes = weights.keys.sorted()
+        let cellYield = templateIDs.map { kernels[$0].yieldMPa }
+        let layerStart = layer.map { mesh.origin[$0.axis] + lo[$0.axis] + Double(split)*h[$0.axis] }
         return try loads.map { forceN in
             try Task.checkCancellation()
             var rhs = Array(repeating: 0.0, count: count)
-            for (id,w) in weights {
-                for i in 0..<3 { rhs[base[id]+i] = forceN[i]*Double(w)/total }
+            var applied = thermal
+            for (id,w) in weights { applied[id] += forceN * (Double(w)/total) }
+            for (id,b) in base.enumerated() where b >= 0 {
+                for i in 0..<3 { rhs[b+i] = applied[id][i] }
             }
             rhs.withUnsafeMutableBufferPointer { buffer in
                 SparseSolve(factored, DenseVector_Double(count:Int32(count), data:buffer.baseAddress!))
@@ -238,28 +332,45 @@ public enum StructuralStudy {
             let displacement = base.map { b -> Point in
                 b < 0 ? .zero : Point(rhs[b],rhs[b+1],rhs[b+2])
             }
-            var reaction = Point.zero
-            var stress = [Double]()
+            var residual = applied.map { -$0 }
+            var stress = [Double](), energy = 0.0, factor = Double.infinity
             stress.reserveCapacity(elements.count)
-            for element in elements {
-                let u = element.map { displacement[$0] }
-                var maximum = 0.0
-                for g in gauss { maximum = max(maximum, vonMises(g,u,mu:mu)) }
-                stress.append(maximum)
-                for i in 0..<24 where base[element[i/3]] < 0 {
-                    for j in 0..<24 { reaction[i%3] += k[i*24+j]*u[j/3][j%3] }
+            for (e, ids) in elements.enumerated() {
+                if e.isMultiple(of: 256) { try Task.checkCancellation() }
+                let u = ids.map { displacement[$0] }
+                let kernel = kernels[templateIDs[e]]
+                let state = kernel.evaluate(u)
+                energy += state.energy
+                stress.append(state.peak)
+                if state.peak > 0 { factor = min(factor,kernel.yieldMPa / state.peak) }
+                for i in 0..<n {
+                    var f = 0.0
+                    for j in 0..<n { f += kernel.stiffness[i*n+j]*u[j/3][j%3] }
+                    residual[ids[i/3]][i%3] += f
                 }
             }
+            var reaction = Point.zero, unbalanced = 0.0, loadNorm = 0.0
+            for (id,b) in base.enumerated() {
+                if b < 0 { reaction += residual[id] }
+                else {
+                    unbalanced += simd_length_squared(residual[id])
+                    loadNorm += simd_length_squared(applied[id])
+                }
+            }
+            let relative = sqrt(unbalanced / loadNorm)
             let peak = stress.max() ?? 0
             let travel = displacement.map { simd_length($0) }.max() ?? 0
-            guard peak.isFinite, peak > 0, travel.isFinite,
-                  simd_length(reaction + forceN) < 1e-5*simd_length(forceN) else {
-                throw Failure("Support reactions do not balance this load. Check the mesh and boundary conditions.")
+            guard peak.isFinite, peak > 0, travel.isFinite, factor.isFinite, energy.isFinite, energy > 0,
+                  relative < 1e-6,
+                  simd_length(reaction + forceN) < 1e-5 * max(simd_length(forceN), sqrt(loadNorm)) else {
+                throw Failure("The mesh failed equilibrium checks. Check the load, geometry and constraints.")
             }
-            return Result(maxStressMPa:peak, maxDisplacementMM:travel, minSafetyFactor:material.yieldMPa/peak,
+            return Result(maxStressMPa:peak, maxDisplacementMM:travel, minSafetyFactor:factor,
                           volumeMM3:represented, volumeError:error, reactionN:reaction, forceN:forceN, pitch:h,
                           positions:nodes, displacements:displacement, elements:elements, stressMPa:stress,
-                          fixed:fixedNodes, loaded:loadedNodes, yieldMPa:material.yieldMPa)
+                          fixed:fixedNodes, loaded:loadedNodes, yieldMPa:material.yieldMPa,
+                          element:element, divisions:divisions, temperatureChangeC:temperatureChangeC,
+                          cellYieldMPa:cellYield, layerStartMM:layerStart, strainEnergyNMM:energy, relativeResidual:relative)
         }
     }
 }

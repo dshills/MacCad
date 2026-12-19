@@ -8,6 +8,62 @@ final class StructuralStudyTests: XCTestCase {
     // even at the clamped end.
     private let material = StructuralStudy.Material(youngMPa: 100_000, poisson: 0, yieldMPa: 250)
 
+    func testTetrahedralAxialPatchAndBondedBar() async throws {
+        let g = geometry
+        let soft = StructuralStudy.Material(youngMPa: 50_000, poisson: 0, yieldMPa: 100)
+        // Two 50-mm sections in series. At 10 MPa the extension is
+        // 50 × 10/E1 + 50 × 10/E2, and U = 1/2 × force × extension.
+        for axis in 0..<3 {
+            var d = StructuralStudy.Point(repeating: 10), f = StructuralStudy.Point.zero
+            d[axis] = 100; f[axis] = 1000
+            let body = try await g.box(width:d.x,depth:d.y,height:d.z)
+            let scene = try await g.scene(for:body)
+            let layer = StructuralStudy.Layer(axis:axis, fraction:0.5, material:soft)
+            for type in StructuralStudy.Element.allCases {
+                let r = try StructuralStudy.solve(scene,axis:axis,fixedMax:axis == 2,forceN:f,
+                                                  material:material,divisions:10,element:type,layer:layer)
+                XCTAssertEqual(r.elements.count, 90 * (type == .tetra4 ? 6 : 1))
+                XCTAssertEqual(r.maxDisplacementMM,0.015,accuracy:1e-9)
+                XCTAssertEqual(r.strainEnergyNMM,7.5,accuracy:1e-7)
+                XCTAssertEqual(r.minSafetyFactor,10,accuracy:1e-7)
+                XCTAssertTrue(r.stressMPa.allSatisfy { abs($0 - 10) < 1e-7 })
+                XCTAssertLessThan(r.relativeResidual,1e-9)
+                XCTAssertLessThan(simd_length(r.reactionN + f),1e-6)
+                if type == .tetra4 {
+                    for tet in r.elements {
+                        let p = tet.map { r.positions[$0] }
+                        XCTAssertEqual(p.count,4)
+                        XCTAssertEqual(simd_dot(p[1]-p[0], simd_cross(p[2]-p[0],p[3]-p[0])), r.volumeMM3/90, accuracy:1e-8)
+                    }
+                }
+            }
+        }
+    }
+
+    func testTetrahedralThermalExpansionAndLoadSuperposition() async throws {
+        let g = geometry
+        let box = try await g.box(width:100,depth:10,height:10)
+        let scene = try await g.scene(for:box)
+        let m = StructuralStudy.Material(youngMPa:100_000,poisson:0,yieldMPa:250,expansionPPM:20)
+        let pair = try StructuralStudy.solveCases(scene,axis:0,fixedMax:false,loads:[.zero,[1000,0,0]],
+                                                 material:m,divisions:12,element:.tetra4,temperatureChangeC:50)
+        let warm = pair[0]
+        // Axial mean strain with zero Poisson coupling is alpha × delta T.
+        let average = warm.loaded.reduce(0.0) { $0 + warm.displacements[$1].x } / Double(warm.loaded.count)
+        XCTAssertEqual(average,0.1,accuracy:0.003)
+        XCTAssertLessThan(simd_length(warm.reactionN),1e-6)
+        for i in warm.loaded {
+            XCTAssertEqual(pair[1].displacements[i].x - warm.displacements[i].x,0.01,accuracy:1e-8)
+        }
+        let bond = StructuralStudy.Layer(axis:2,fraction:0.5,material:.steel)
+        let bent = try StructuralStudy.solve(scene,axis:0,fixedMax:false,forceN:.zero,material:m,
+                                            divisions:12,element:.tetra4,layer:bond,temperatureChangeC:50)
+        XCTAssertGreaterThan(bent.loaded.map { bent.displacements[$0].z }.min()!,0.1)
+        XCTAssertThrowsError(try StructuralStudy.solve(scene,axis:0,fixedMax:false,forceN:.zero,material:m,temperatureChangeC:.nan))
+        XCTAssertThrowsError(try StructuralStudy.solve(scene,axis:0,fixedMax:false,forceN:[1,0,0],
+                                                       layer:.init(axis:2,fraction:0.05,material:.steel)))
+    }
+
     func testAxialPatchAndReactionsOnTranslatedBody() async throws {
         let g = geometry, box = try await g.box(width: 100, depth: 10, height: 10)
         let original = try await g.scene(for: box)

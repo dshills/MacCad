@@ -15,6 +15,11 @@ private struct StructuralLoad: Equatable, Sendable {
     var fixedMax = false
     var force = Point3D(0,0,-500)
     var divisions = 16
+    var element = StructuralStudy.Element.hexa8
+    var refine = false
+    var temperatureChangeC = 0.0, expansionPPM = 23.0
+    var bondedLayer = false, layerAxis = 2
+    var layerFraction = 0.5, layerAlloy = Alloy.steel
     var alloy = Alloy.aluminum
     var young = 69_000.0, poisson = 0.33, yield = 276.0
 
@@ -23,14 +28,44 @@ private struct StructuralLoad: Equatable, Sendable {
         case .aluminum: .aluminum
         case .steel: .steel
         case .titanium: .titanium
-        case .custom: .init(youngMPa:young,poisson:poisson,yieldMPa:yield)
+        case .custom: .init(youngMPa:young,poisson:poisson,yieldMPa:yield,expansionPPM:expansionPPM)
         }
     }
 
-    func run(_ scene: SolidScene) async throws -> StructuralStudy.Result {
+    var layer: StructuralStudy.Layer? {
+        guard bondedLayer else { return nil }
+        var upper = self
+        upper.alloy = layerAlloy
+        return .init(axis:layerAxis, fraction:layerFraction, material:upper.material)
+    }
+
+    func run(_ scene: SolidScene) async throws -> (StructuralStudy.Result, MeshComparison?) {
         try await MacCadMCP.runDetached {
-            try StructuralStudy.solve(scene, axis: axis, fixedMax: fixedMax, forceN: force, material: material, divisions: divisions)
+            func solve(_ n: Int) throws -> StructuralStudy.Result {
+                try StructuralStudy.solve(scene,axis:axis,fixedMax:fixedMax,forceN:force,material:material,
+                                          divisions:n,element:element,layer:layer,temperatureChangeC:temperatureChangeC)
+            }
+            let result = try solve(divisions)
+            guard refine else { return (result,nil) }
+            guard divisions >= 10 else { throw MCPFailure("Use at least 10 divisions for a mesh comparison.") }
+            let coarse = try solve(divisions-4)
+            return (result,MeshComparison(coarse:coarse,fine:result))
         }
+    }
+}
+
+private struct MeshComparison: Encodable, Sendable {
+    let coarseDivisions: Int, coarseMaxDisplacementMM, coarseMaxStressMPa: Double
+    let travelChange, stressChange: Double
+    let coarseLayerStartMM: Double?
+
+    init(coarse: StructuralStudy.Result, fine: StructuralStudy.Result) {
+        coarseDivisions = coarse.divisions
+        coarseMaxDisplacementMM = coarse.maxDisplacementMM
+        coarseMaxStressMPa = coarse.maxStressMPa
+        coarseLayerStartMM = coarse.layerStartMM
+        travelChange = fine.maxDisplacementMM / coarseMaxDisplacementMM - 1
+        stressChange = fine.maxStressMPa / coarseMaxStressMPa - 1
     }
 }
 
@@ -53,13 +88,16 @@ private struct StructuralPlot {
     let result: StructuralStudy.Result
     let faces: [Face]
     let yaw: Double
+    let comparison: MeshComparison?
 
-    init(_ r: StructuralStudy.Result, name: String, axis: Int) {
+    init(_ r: StructuralStudy.Result, name: String, axis: Int, comparison: MeshComparison?) {
         self.name = name
         self.result = r
+        self.comparison = comparison
         yaw = axis == 1 ? 1.04 : -0.52
         // Cancel paired faces, leaving only outward-wound facets for drawing.
-        let order = [[0,4,6,2],[1,3,7,5],[0,1,5,4],[2,6,7,3],[0,2,3,1],[4,5,7,6]]
+        let order = r.element == .tetra4 ? [[1,2,3],[0,3,2],[0,1,3],[0,2,1]]
+            : [[0,4,6,2],[1,3,7,5],[0,1,5,4],[2,6,7,3],[0,2,3,1],[4,5,7,6]]
         var boundary = [[Int]:Face]()
         for (cell, ids) in r.elements.enumerated() {
             for indices in order {
@@ -107,7 +145,8 @@ private struct StructuralChart: View {
                with: .linearGradient(Gradient(colors: [Color(red: 0.09, green: 0.17, blue: 0.24), ink]),
                                      startPoint: .zero, endPoint: CGPoint(x: 380, y: 500)))
         label("STATIC LOAD   /   " + plot.name, 25, 26, 14, ice, width: 470)
-        label("HEXA8    ·    \(r.elements.count) cells    ·    \(r.positions.count) nodes", 774, 26, 12, muted, anchor: .trailing)
+        let element = r.element == .tetra4 ? "TET4" : "HEXA8"
+        label("\(element)    ·    \(r.elements.count) elements    ·    \(r.positions.count) nodes", 774, 26, 12, muted, anchor: .trailing)
         c.strokeLine(.init(x: 25, y: 45), .init(x: 775, y: 45), color: muted.opacity(0.3))
         let right = Point3D(cos(azimuth),sin(azimuth),0)
         let up = Point3D(-sin(azimuth)*sin(elevation),cos(azimuth)*sin(elevation),cos(elevation))
@@ -140,10 +179,10 @@ private struct StructuralChart: View {
             return Color(hue:(field == .safety ? t : 1-t)*0.61,saturation:0.83,brightness:shade)
         }
         let ordered = plot.faces.compactMap { face -> (Double,StructuralPlot.Face,Double)? in
-            let ids = face.vertices, a = screen[ids[0]], b = screen[ids[1]], d = screen[ids[3]]
+            let ids = face.vertices, a = screen[ids[0]], b = screen[ids[1]], d = screen[ids[ids.count-1]]
             let normal = simd_cross(b-a,d-a)
             guard normal.z < 0 else { return nil }
-            let depth = (a.z+b.z+d.z+screen[ids[2]].z)/4
+            let depth = ids.reduce(0.0) { $0 + screen[$1].z } / Double(ids.count)
             return (depth,face,0.65-0.35*normal.z/simd_length(normal))
         }.sorted { $0.0 < $1.0 }
         for (_, face, shade) in ordered {
@@ -151,8 +190,8 @@ private struct StructuralChart: View {
             let stress = r.stressMPa[face.cell] * fraction
             let value: Double = switch field {
             case .stress: stress
-            case .displacement: fraction * face.vertices.reduce(0.0) { $0 + simd_length(r.displacements[$1]) } / 4
-            case .safety: stress > 0 ? min(maximum, r.yieldMPa / stress) : maximum
+            case .displacement: fraction * face.vertices.reduce(0.0) { $0 + simd_length(r.displacements[$1]) } / Double(face.vertices.count)
+            case .safety: stress > 0 ? min(maximum, r.cellYieldMPa[face.cell] / stress) : maximum
             }
             c.fill(path, with: .color(color(value / maximum, shade)))
             c.stroke(path, with: .color(ink.opacity(0.42)), lineWidth: 0.65)
@@ -164,9 +203,9 @@ private struct StructuralChart: View {
             var contour = Set<SIMD2<Int>>()
             for face in plot.faces {
                 let ids = face.vertices, a = initial[ids[0]]
-                guard simd_cross(initial[ids[1]] - a, initial[ids[3]] - a).z < 0 else { continue }
-                for i in 0..<4 {
-                    let p = ids[i], q = ids[(i + 1) % 4], key = SIMD2(min(p, q), max(p, q))
+                guard simd_cross(initial[ids[1]] - a, initial[ids[ids.count-1]] - a).z < 0 else { continue }
+                for i in ids.indices {
+                    let p = ids[i], q = ids[(i + 1) % ids.count], key = SIMD2(min(p, q), max(p, q))
                     if !contour.insert(key).inserted { contour.remove(key) }
                 }
             }
@@ -186,7 +225,11 @@ private struct StructuralChart: View {
         let pin = centroid(r.fixed), flag = CGPoint(x: pin.x + (pin.x > 400 ? 65 : -65), y: pin.y)
         c.strokeLine(pin, flag, color: ice, width: 1.5)
         badge("FIXED", flag, ice)
-        let contact = centroid(r.loaded), dir = project(simd_normalize(r.forceN)), length = hypot(dir.x, dir.y)
+        let contact = centroid(r.loaded), dir = r.forceN == .zero ? .zero : project(simd_normalize(r.forceN))
+        let length = hypot(dir.x, dir.y)
+        if r.temperatureChangeC != 0 {
+            label("ΔT  " + number(r.temperatureChangeC*fraction) + " °C", 774, 66, 12, amber, anchor:.trailing)
+        }
         if length > 0.05 {
             let dx = dir.x / length, dy = dir.y / length
             let tail = CGPoint(x: contact.x - 48 * dx, y: contact.y - 48 * dy)
@@ -195,7 +238,7 @@ private struct StructuralChart: View {
                 c.strokeLine(contact, CGPoint(x: contact.x - 10 * dx + sign * 5 * dy, y: contact.y - 10 * dy - sign * 5 * dx), color: amber, width: 3)
             }
             badge(number(simd_length(r.forceN) * fraction) + " N", CGPoint(x: tail.x - 15 * dx, y: tail.y - 15 * dy), amber)
-        } else {
+        } else if r.forceN != .zero {
             badge((dir.z > 0 ? "⊙ " : "⊗ ") + number(simd_length(r.forceN) * fraction) + " N", contact, amber)
         }
         label(field.title, 25, 395, 14)
@@ -254,9 +297,9 @@ private struct StructuralPanel: View {
             guard let body = document.part.active[choice].flatMap(document.part.assembledBody) else {
                 throw MCPFailure("Choose an active body.")
             }
-            let r = try await load.run(body.scene)
+            let (r, comparison) = try await load.run(body.scene)
             guard current == request, !Task.isCancelled else { return }
-            let plot = StructuralPlot(r, name: document.bodyDisplayNames.label(for: choice), axis: load.axis)
+            let plot = StructuralPlot(r, name: document.bodyDisplayNames.label(for: choice), axis: load.axis, comparison:comparison)
             chart = plot; yaw = plot.yaw; pitch = 0.49
         } catch { if current == request && !Task.isCancelled { self.error = error.localizedDescription } }
     }
@@ -281,13 +324,33 @@ private struct StructuralPanel: View {
                             DecimalTextField(title: "Young’s modulus · MPa", value: $load.young)
                             DecimalTextField(title: "Poisson ratio", value: $load.poisson)
                             DecimalTextField(title: "Yield · MPa", value: $load.yield)
+                            DecimalTextField(title: "Expansion · ppm/K", value: $load.expansionPPM)
                         } else {
                             let m = load.material
                             Text("E \(Int(m.youngMPa)) MPa   ·   ν \(m.poisson, specifier: "%.2f")\nYield \(Int(m.yieldMPa)) MPa")
                                 .foregroundStyle(.secondary).font(.caption)
                         }
+                        DecimalTextField(title:"Temperature Δ · °C",value:$load.temperatureChangeC)
+                        Toggle("Bond a second material",isOn:$load.bondedLayer)
+                        if load.bondedLayer {
+                            Picker("Upper layer", selection:$load.layerAlloy) {
+                                ForEach(StructuralLoad.Alloy.allCases.filter { $0 != .custom }, id:\.self) {
+                                    Text($0.rawValue.capitalized).tag($0)
+                                }
+                            }
+                            AxisSegmentPicker(title:"Split along",selection:$load.layerAxis)
+                            Slider(value:$load.layerFraction,in:0.05...0.95,step:0.05) {
+                                Text("Split \(load.layerFraction*100,specifier:"%.0f")%")
+                            }
+                            Text("The second material starts at the nearest grid plane toward the high end of this axis.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
-                    Stepper("Divisions   \(load.divisions)", value: $load.divisions, in: 6...28)
+                    Section("Mesh") {
+                        CasePicker("Element",selection:$load.element) { $0 == .tetra4 ? "Tetrahedra" : "Bricks" }
+                        Stepper("Divisions   \(load.divisions)", value: $load.divisions, in: 6...28)
+                        Toggle("Compare with coarser mesh",isOn:$load.refine)
+                    }
                 }.formStyle(.grouped).frame(width: 285)
                 Divider()
                 VStack(spacing: 16) {
@@ -311,12 +374,13 @@ private struct StructuralPanel: View {
                             Slider(value:$scale,in:0...3)
                             Button("Export PNG…") { export(chart) }
                         }
+                        diagnostics(chart)
                     } else if busy {
                         ProgressView("Solving static load…")
                     } else {
                         Image(systemName:"cube.transparent").font(.system(size:46,weight:.thin)).foregroundStyle(.secondary)
                         Text("Clamp one end and load the other").font(.title3.bold())
-                        Text("Choose one closed solid and a world axis. Enter the total force distributed across the opposite end.").foregroundStyle(.secondary)
+                        Text("Choose one closed solid and a world axis. Apply a force at the opposite end, a uniform temperature change or both.").foregroundStyle(.secondary)
                     }
                     if let error { Text(error).foregroundStyle(.orange) }
                     Spacer(minLength:0)
@@ -345,14 +409,35 @@ private struct StructuralPanel: View {
                                 fraction: 1, azimuth: yaw, elevation: pitch).png().write(to: $0, options: .atomic)
         }
     }
+
+    private func diagnostics(_ plot: StructuralPlot) -> some View {
+        let r = plot.result
+        return VStack(spacing:4) {
+            Text("Elastic energy \(r.strainEnergyNMM,specifier:"%.4g") N·mm   ·   Relative residual \(r.relativeResidual,specifier:"%.2g")")
+            if let x = r.layerStartMM {
+                Text("\(load.layerAlloy.rawValue.capitalized) from \(["X","Y","Z"][load.layerAxis]) = \(x,specifier:"%.4g") mm")
+            }
+            if let c = plot.comparison {
+                Text("\(c.coarseDivisions) → \(r.divisions) divisions   ·   Travel \(c.travelChange*100,specifier:"%+.1f")%   ·   Stress \(c.stressChange*100,specifier:"%+.1f")%")
+                    .foregroundStyle(max(abs(c.travelChange),abs(c.stressChange)) > 0.1 ? Color.orange : Color.primary)
+                if let x = c.coarseLayerStartMM, let y = r.layerStartMM, abs(x-y) > 1e-8 {
+                    Text("The split moved from \(x,specifier:"%.4g") mm. The material volumes changed.").foregroundStyle(.orange)
+                }
+            }
+        }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+    }
 }
 
 extension MacCadMCP {
     static let structuralTool = tool("structural","""
-        Estimate one closed solid under static load with linear isotropic 8-node brick elements. Clamp the min or max end of a world axis and distribute forceN [X,Y,Z] over the opposite end. Body ID and revision required. Use 6–28 divisions along longest side, at most 4096 occupied cells. Custom material requires youngMPa, poisson and yieldMPa. Results are full load. Optional detail includes nodes, element indices and peak von Mises stresses. Request image for a PNG with displacement scale (auto if omitted), azimuth and elevation in degrees and optional load fraction 0–1 for animation frames. A screening estimate, sensitive to grid resolution and end constraints.
+        Screen one closed solid in small-strain linear elasticity. Clamp the min or max end of a world axis and distribute forceN [X,Y,Z] over the opposite end. Choose element hexa8 (default) or tetra4 (six per voxel). Use 6–28 divisions on the longest axis, at most 4096 occupied voxels. Use refine:true with 10 or more divisions to compare against four fewer divisions. Custom material requires youngMPa, poisson and yieldMPa, plus expansionPPM for thermal analysis. Apply uniform temperatureChangeC, optionally with zero force. For a perfect bond, supply layerMaterial, layerAxis and layerFraction (0.05–0.95 measured from the low end, snapped to a grid plane). The layer occupies the high end. Optional detail adds nodes, connectivity, von Mises stresses and yield strengths. Request image for a PNG with displacement scale (auto if omitted), azimuth and elevation in degrees and optional fraction 0–1 for animation. Results use full load. Mesh and clamp sensitive, no plasticity or buckling.
         """, ["revision": integer, "body": string, "axis": choice(["x", "y", "z"]), "fixed": choice(["min", "max"]),
               "forceN": spatialPoint, "divisions": integer, "material": choice(StructuralLoad.Alloy.self),
               "youngMPa": number, "poisson": number, "yieldMPa": number, "image": boolean, "detail": boolean,
+              "element": choice(StructuralStudy.Element.self), "refine": boolean,
+              "temperatureChangeC": range(-1000...1000), "expansionPPM": range(-500...500),
+              "layerMaterial":choice(["aluminum","steel","titanium"]), "layerAxis":choice(["x","y","z"]),
+              "layerFraction":range(0.05...0.95),
               "field": choice(StructuralPlot.Field.self), "scale": number,
               "azimuth": number, "elevation": number, "fraction": number],
         requiring: ["revision", "body", "axis", "fixed", "forceN"], readOnly: true)
@@ -370,12 +455,30 @@ extension MacCadMCP {
         load.fixedMax = fixed == "max"
         load.force = try args.required("forceN")
         load.divisions = try args.optional("divisions") ?? 16
+        load.element = try args.choice("element",as:StructuralStudy.Element.self) ?? .hexa8
+        load.refine = try args.optional("refine") ?? false
+        load.temperatureChangeC = try args.optional("temperatureChangeC") ?? 0
+        if let second = try args.choice("layerMaterial",as:StructuralLoad.Alloy.self) {
+            let layerAxis: String = try args.required("layerAxis")
+            guard second != .custom, let direction = ["x","y","z"].firstIndex(of:layerAxis) else {
+                throw MCPFailure("Choose a layer preset and a split axis.")
+            }
+            load.bondedLayer = true
+            load.layerAlloy = second
+            load.layerAxis = direction
+            load.layerFraction = try args.required("layerFraction")
+        } else if args.hasAny(["layerAxis","layerFraction"]) {
+            throw MCPFailure("Supply layerMaterial with the split axis and fraction.")
+        }
         load.alloy = try args.choice("material",as:StructuralLoad.Alloy.self) ?? .aluminum
         if load.alloy == .custom {
             load.young = try args.required("youngMPa")
             load.poisson = try args.required("poisson")
             load.yield = try args.required("yieldMPa")
-        } else if ["youngMPa","poisson","yieldMPa"].contains(where:{ args.values[$0] != nil }) {
+            if load.temperatureChangeC != 0 || args.has("expansionPPM") {
+                load.expansionPPM = try args.required("expansionPPM")
+            }
+        } else if args.hasAny(["youngMPa","poisson","yieldMPa","expansionPPM"]) {
             throw MCPFailure("Choose custom to provide material properties.")
         }
         let image = try args.optional("image") ?? false
@@ -383,7 +486,7 @@ extension MacCadMCP {
             throw MCPFailure("Set image to true when specifying map options.")
         }
         let evaluation = doc.part.evaluationID
-        let r = try await load.run(body.scene)
+        let (r,comparison) = try await load.run(body.scene)
         try Task.checkCancellation()
         try requireRevision(args,in:doc)
         guard doc.part.evaluationID == evaluation else { throw MCPFailure("The model changed during analysis.") }
@@ -394,18 +497,30 @@ extension MacCadMCP {
             "elements":r.elements.count,"nodes":r.positions.count,"pitchMM":try json(r.pitch),
             "axis":axis,"fixed":fixed,"material":load.alloy.rawValue,"youngMPa":load.material.youngMPa,
             "poisson":load.material.poisson,"yieldMPa":load.material.yieldMPa,
+            "element":r.element.rawValue, "divisions":r.divisions, "relativeResidual":r.relativeResidual,
+            "strainEnergyNMM":r.strainEnergyNMM, "temperatureChangeC":r.temperatureChangeC,
+            "expansionPPM":load.material.expansionPPM,
             "scope":"Linear static voxel estimate. Refine the grid and compare geometry, load and boundary assumptions."
         ]
+        if let comparison { report["comparison"] = try json(comparison) }
+        if let split = r.layerStartMM, let layer = load.layer {
+            report["layerMaterial"] = load.layerAlloy.rawValue
+            report["layerStartMM"] = split
+            report["layerAxis"] = ["x","y","z"][layer.axis]
+            report["layerFraction"] = layer.fraction
+            report["layerExpansionPPM"] = layer.material.expansionPPM
+        }
         if try args.optional("detail") ?? false {
             report["positionsMM"] = try json(r.positions)
             report["displacementsMM"] = try json(r.displacements)
             report["cellNodes"] = r.elements
             report["cellStressMPa"] = r.stressMPa
+            report["cellYieldMPa"] = r.cellYieldMPa
             report["fixedNodes"] = r.fixed
             report["loadedNodes"] = r.loaded
         }
         if image {
-            let plot = StructuralPlot(r,name:doc.bodyDisplayNames.label(for:id),axis:index)
+            let plot = StructuralPlot(r,name:doc.bodyDisplayNames.label(for:id),axis:index,comparison:comparison)
             let field = try args.choice("field",as:StructuralPlot.Field.self) ?? .stress
             let scale = try args.optional("scale") ?? r.defaultScale
             let fraction = try args.optional("fraction") ?? 1.0

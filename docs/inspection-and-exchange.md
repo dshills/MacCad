@@ -110,11 +110,23 @@ Open a copy of **273 Maranello Grand Prix** and return to Model. The gold **DRS 
 
 ### Read the map
 
-The arrow shows the resultant force. The cyan points mark fixed nodes. **Shape ×** magnifies displacement for display only. Stress colors show each brick’s highest von Mises value at its eight integration points. Displacement colors show the average displacement magnitude across each exposed facet. The reported maximum uses all nodes. The yield factor divides material yield strength by stress. A factor below one indicates that the elastic estimate has exceeded yield. The top of the factor color scale groups larger values together.
+The arrow shows the resultant force. The cyan points mark fixed nodes. **Shape ×** magnifies displacement for display only. Stress colors show each brick’s highest von Mises value at its eight integration points, or the constant stress of each four-node tetrahedron. Displacement colors show the average displacement magnitude across each exposed facet. The reported maximum uses all nodes. The yield factor divides each element’s material yield strength by its stress. A factor below one indicates that the elastic estimate has exceeded yield. The top of the factor color scale groups larger values together.
 
-The calculation uses one closed solid, a uniform isotropic material and small-strain linear elasticity. **Custom** accepts Young’s modulus and yield strength in MPa and a dimensionless Poisson ratio. Presets are illustrative and independent of the surface finish. The animation scales one static solution. It does not model inertia, contact, buckling, composite layups, permanent deformation or fatigue. Loads, supports and results last for the current study session.
+The calculation uses one closed solid, isotropic materials and small-strain linear elasticity. **Custom** accepts Young’s modulus and yield strength in MPa, a dimensionless Poisson ratio and expansion in parts per million per kelvin. Presets are illustrative and independent of the surface finish. The load animation scales one static solution. The study omits contact, buckling, composite layups, permanent deformation and fatigue. Loads, supports and results last for the current study session.
 
-Divisions apply along the longest bounding-box side. Each other direction has at least three cells. MacCad fills eight-node bricks whose centers lie inside the tessellated solid. **Grid volume Δ** compares occupied volume to exact solid volume. The solver rejects disconnected grids, missing end supports, more than 4,096 occupied cells and volume differences above 15%. A small difference can still conceal a missing hole or thin wall. Check the grid visually and repeat at higher resolution. Coarse grids can understate bending travel, and peak stresses at fixed edges may be sensitive to the mesh. Use the results to compare designs under the same assumptions.
+Divisions apply along the longest bounding-box side. Each other direction has at least three cells. MacCad fills cells whose centers lie inside the tessellated solid. Choose **Bricks** for eight-node elements or **Tetrahedra** for six four-node elements per cell with shared triangular interfaces. Both use the same stepped outer surface. **Grid volume Δ** compares occupied volume to exact solid volume. The solver rejects disconnected grids, missing end supports, more than 4,096 occupied cells and volume differences above 15%. A small difference can still conceal a missing hole or thin wall.
+
+Enable **Compare with coarser mesh** at 10–28 divisions. MacCad repeats the study with four fewer divisions. Review the changes in travel and stress before accepting a trend. The orange highlight marks changes above 10% in either value. Smaller changes alone cannot establish convergence. Both meshes can understate bending travel, especially with linear tetrahedra. Sharp clamped corners can give mesh-sensitive stress peaks. The relative residual checks force balance at free nodes independently of geometry accuracy.
+
+### Bend a bonded plate with heat
+
+Open a copy of [01 First Plate](../Examples/01%20First%20Plate.maccad). Choose **Model → Structural Study**. Fix **X Min**, set all three forces to zero and choose **Aluminum**. Enter **20** for **Temperature Δ**. Enable **Bond a second material**, choose **Steel**, split along **Z** and leave the slider at 50%. Pick **Tetrahedra**, **16** divisions and **Compare with coarser mesh**. Solve and select **Displacement**.
+
+The aluminum expands more than the steel, bending the free end toward the steel. The peak travel should be about **0.066 mm**. Change the temperature difference to **−20 °C** and solve again. The bend reverses while the travel magnitude stays the same. The temperature change is uniform throughout the part. The calculation assumes perfect bonding with no slip, no separation and no heat transfer model.
+
+[![Bonded plate in a native MacCad displacement map](../Examples/screenshots/01-bonded-plate.png)](../Examples/screenshots/01-bonded-plate.png)
+
+Read the actual split coordinate below the map. The interface snaps to the nearest grid plane, measured from the low end of the selected world axis. The second material occupies the high side. A changed split between resolutions can change the material volumes as well as the mesh.
 
 ### Reproduce the load through MCP
 
@@ -135,6 +147,8 @@ Call `maccad_get_model` and find **DRS spar** in `manifest.bodies`. Pass its ID,
 Expect `reactionN` near `[0, 0, 500]`. The response includes full-load `maxStressMPa`, `maxDisplacementMM`, `minSafetyFactor`, grid spacing in `pitchMM` and signed fractional `volumeError`. Use `detail: true` for world-space node positions and displacements in millimeters, zero-based cell connectivity, per-cell stresses, fixed nodes and loaded nodes.
 
 Choose `stress`, `displacement` or `safety` for the inline PNG. Set `azimuth` and `elevation` in degrees, `scale` for shape magnification and `fraction` from 0 to 1 for a partial-load image. These options affect only the image. Repeat the call with different fractions to build a sequence. Omit the image options for numerical comparisons. To supply material properties, set `material` to `custom` and pass `youngMPa`, `poisson` and `yieldMPa`.
+
+For the bonded plate, send `axis: "x"`, `fixed: "min"`, `forceN: [0, 0, 0]`, `temperatureChangeC: 20`, `material: "aluminum"`, `layerMaterial: "steel"`, `layerAxis: "z"`, `layerFraction: 0.5`, `element: "tetra4"`, `divisions: 16` and `refine: true`. Read the actual interface coordinate from `layerStartMM`. Review `comparison.travelChange` and `comparison.stressChange` as signed fractions of the coarse values. Double the temperature change to double the displacement and quadruple `strainEnergyNMM`. For a custom base material supply `expansionPPM` when changing temperature.
 
 ## Optimize the DRS spar
 
