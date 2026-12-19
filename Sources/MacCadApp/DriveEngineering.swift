@@ -447,3 +447,102 @@ enum DriveEngineering {
         "Mass covers only the shaft between outermost stations. Cost covers shaft material and two bearings, excluding machining."
     ]
 }
+
+extension DriveEngineering {
+    struct IndexPlan: Encodable {
+        static let standard = [15,16,17,18,19,20,21,23,27,29,31,33,37,39,41,43,47,49]
+        struct Setting: Encodable, Equatable {
+            let turns, holes, circle, sectorPins, startHole, endHole: Int
+        }
+        struct Change: Encodable, Equatable {
+            let driver, driven: Int
+        }
+        struct Differential: Encodable {
+            let referenceDivisions: Int
+            let plateTurnsPerWorkTurn: Double
+            let changes: [Change]
+        }
+        let wormRatio, divisions, step: Int
+        let stepDegrees, angleDegrees, nextAngleDegrees: Double
+        let turns, holes, circle, sectorPins, startHole, endHole: Int
+        let alternatives: [Setting]
+        let differential: Differential?
+
+        init(divisions: Int, wormRatio: Int = 40, circles: [Int] = standard, step: Int = 0,
+             changeGears: [Int] = []) throws {
+            guard (2...3600).contains(divisions), (1...360).contains(wormRatio), (0..<divisions).contains(step),
+                  (1...64).contains(circles.count), circles.allSatisfy({ (2...500).contains($0) }),
+                  changeGears.isEmpty || (2...16).contains(changeGears.count), changeGears.allSatisfy({ (8...400).contains($0) }) else {
+                throw MCPFailure("Use 2–3600 divisions, a 1–360 worm ratio, a zero-based step below the division count, 1–64 circles of 2–500 holes and up to 16 gears of 8–400 teeth.")
+            }
+            self.divisions = divisions
+            self.wormRatio = wormRatio
+            self.step = step
+            stepDegrees = 360 / Double(divisions)
+            angleDegrees = 360 * Double(step) / Double(divisions)
+            nextAngleDegrees = 360 * Double(step+1) / Double(divisions)
+            // Keep the plate order. A user can specify their preferred circle first.
+            var available = [Int]()
+            for circle in circles where !available.contains(circle) { available.append(circle) }
+            func settings(_ count: Int) -> [Setting] {
+                available.compactMap { c in
+                    let numerator = (wormRatio % count) * c
+                    guard numerator % count == 0 else { return nil }
+                    let spaces = numerator / count
+                    return Setting(turns: wormRatio / count, holes: spaces, circle: c, sectorPins: spaces + 1,
+                                   startHole: step * spaces % c + 1, endHole: (step + 1) * spaces % c + 1)
+                }
+            }
+            var candidates = settings(divisions)
+            var train: Differential?
+            if candidates.isEmpty, changeGears.count >= 2 {
+                // Relative crank W/M plus signed plate motion P/N must equal W/N.
+                // Thus M = W*N*D / (W*D - signed A) for plate ratio A/D.
+                // Enumerate physical stock indices so a gear is never reused.
+                func consider(_ a: Int, _ b: Int, _ c: Int? = nil, _ d: Int? = nil) {
+                    let gears = changeGears
+                    let top = gears[a] * (c.map { gears[$0] } ?? 1)
+                    let bottom = gears[b] * (d.map { gears[$0] } ?? 1)
+                    for signed in [top, -top] {
+                        let divisor = wormRatio * bottom - signed
+                        let numerator = divisions * wormRatio * bottom
+                        guard divisor > 0, numerator % divisor == 0 else { continue }
+                        let reference = numerator / divisor
+                        if let best = train, abs(reference - divisions) >= abs(best.referenceDivisions - divisions) { continue }
+                        let possible = settings(reference)
+                        guard !possible.isEmpty else { continue }
+                        var pairs = [Change(driver: gears[a], driven: gears[b])]
+                        if let c, let d { pairs.append(.init(driver: gears[c], driven: gears[d])) }
+                        train = Differential(referenceDivisions: reference, plateTurnsPerWorkTurn: Double(signed) / Double(bottom),
+                                             changes: pairs)
+                        candidates = possible
+                    }
+                }
+                let slots = changeGears.indices
+                for a in slots {
+                    for b in slots where a != b { consider(a,b) }
+                }
+                if train == nil {
+                    for a in slots {
+                        for b in slots where b != a {
+                            for c in slots where c > a && c != b {
+                                for d in slots where d != a && d != b && d != c { consider(a,b,c,d) }
+                            }
+                        }
+                    }
+                }
+            }
+            guard let first = candidates.first else {
+                throw MCPFailure("No exact setup with these circles and gears. Try a different plate or supply up to 16 change gears for differential indexing.")
+            }
+            turns = first.turns
+            holes = first.holes
+            circle = first.circle
+            startHole = first.startHole
+            endHole = first.endHole
+            sectorPins = first.sectorPins
+            alternatives = Array(candidates.dropFirst())
+            differential = train
+        }
+    }
+}

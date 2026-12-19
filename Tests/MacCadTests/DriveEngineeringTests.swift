@@ -99,3 +99,55 @@ final class DriveEngineeringTests: XCTestCase {
                                                   "bindings":["insideMM":"bore"]]),pngs:&images))
     }
 }
+
+extension DriveEngineeringTests {
+    func testIndexSpacesWrapAndCloseExactly() throws {
+        var start = 1
+        for i in 0..<37 {
+            let plan = try Engine.IndexPlan(divisions: 37, circles: [37, 15, 74], step: i)
+            XCTAssertEqual([plan.turns,plan.holes,plan.circle,plan.sectorPins], [1,3,37,4])
+            XCTAssertEqual(plan.startHole, start)
+            XCTAssertEqual(plan.endHole, (start + 2) % 37 + 1)
+            XCTAssertEqual(plan.alternatives.map(\.holes), [6])
+            XCTAssertEqual(plan.angleDegrees, Double(i) * 360 / 37)
+            XCTAssertNil(plan.differential)
+            start = plan.endHole
+        }
+        XCTAssertEqual(start, 1)
+        let whole = try Engine.IndexPlan(divisions: 8, step: 7)
+        XCTAssertEqual(whole.turns, 5)
+        XCTAssertEqual(whole.holes, 0)
+        XCTAssertEqual(whole.startHole, whole.endHole)
+        XCTAssertEqual(whole.nextAngleDegrees, 360)
+        XCTAssertThrowsError(try Engine.IndexPlan(divisions: 37, step: 37))
+        XCTAssertThrowsError(try Engine.IndexPlan(divisions: 37, wormRatio: 0))
+        XCTAssertThrowsError(try Engine.IndexPlan(divisions: 37, circles: []))
+    }
+
+    func testDifferentialIndexingIdentityAndFiniteStock() throws {
+        for (n, inventory, direction) in [(63,[40,64],1), (65,[40,64],-1), (127,[24,48,40,64],1)] {
+            let plan = try Engine.IndexPlan(divisions: n, circles: [16], changeGears: inventory)
+            let train = try XCTUnwrap(plan.differential)
+            let ratio = train.changes.reduce(Double(direction)) { $0 * Double($1.driver) / Double($1.driven) }
+            XCTAssertEqual(ratio, train.plateTurnsPerWorkTurn, accuracy: 1e-12)
+            let advance = Double(plan.turns) + Double(plan.holes) / Double(plan.circle)
+            XCTAssertEqual(Double(n) * advance + ratio, 40, accuracy: 1e-12)
+            XCTAssertEqual(train.changes.count, inventory.count / 2)
+        }
+        XCTAssertThrowsError(try Engine.IndexPlan(divisions: 127, circles: [16], changeGears: [24,48,40]))
+    }
+
+    @MainActor func testIndexMCPReportsAnglesAndRendersSector() throws {
+        let api = MacCadMCP(application: Application())
+        var images: [Data] = []
+        let args: MacCadMCP.Object = ["action":"index", "step":12, "divisions":37, "circles":[37], "image":true]
+        XCTAssertTrue(MacCadMCP.driveEngineeringTool.accepts(args))
+        let plan = try api.driveEngineering(.init(values: args), pngs: &images)
+        XCTAssertEqual(plan["startHole"] as? Int, 37)
+        XCTAssertEqual(plan["endHole"] as? Int, 3)
+        XCTAssertEqual(plan["sectorPins"] as? Int, 4)
+        XCTAssertEqual(images.first?.prefix(4), Data([137,80,78,71]))
+        XCTAssertThrowsError(try api.driveEngineering(.init(values:["action":"index", "divisions":17, "grid":[:]]),pngs:&images))
+        XCTAssertThrowsError(try api.driveEngineering(.init(values:["action":"analyze", "divisions":17]),pngs:&images))
+    }
+}

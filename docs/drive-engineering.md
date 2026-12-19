@@ -109,3 +109,30 @@ Call `analyze` with that drive, the spindle's `bodyID` and `samples: 301`. The g
 - Set both belt values to zero for a direct spring coupling. Otherwise the two parallel spans pull toward +Y for an X shaft, −X for Y and +X for Z. Torque is capped at twice pretension times pitch radius in metres. Demand is the unconstrained spring torque magnitude. A slack span flags the drive for review. This ideal limiter does not predict traction or recover permanent slip.
 - Gravity acts in the rotation plane toward −Z for X and Y shafts and −Y for Z. Zero clocking places the mass down. Weight, belt pull and eccentric inertia act at a single axial station measured from A toward B. Positions outside the span produce overhung loads. The plots show magnitudes of the forces on the supports.
 - This is a single-axis response to a prescribed drive clock. The spindle cannot slow the input motor or independently keyed shafts. The bearing model assumes rigid simple supports. Use a running drive of up to 60 seconds. Peaks and limit times come from the solver samples, independent of graph density. For rapid events, compare shorter studies and check the results separately before sizing hardware.
+
+## Index a universal dividing head
+
+Lay out **37 equally spaced cuts** on the [Universal Dividing Head](../Examples/283%20Universal%20Dividing%20Head.maccad). The worm turns 40 times per workpiece revolution. Each cut needs **40/37 crank turns**, or **one full turn plus three spaces** on the 37-hole circle.
+
+1. Open **Model → Drive Engineering… → Dividing Head**. Enter a worm ratio of **40**, **37** divisions and the example's hole circles **27, 33, 37, 39**.
+2. Set the sector arms to span **four holes including both ends**. Start in hole 1. After a full crank turn, count three spaces to hole 4. Move the trailing arm up to the new pin location.
+3. Step through the cut positions. Cut 13 moves from hole 37 to hole 3, across the plate origin. The 37th move returns to hole 1 and closes the workpiece turn at 360°.
+4. Try **30 divisions** with the same plate. The alternatives are one turn plus **9/27**, **11/33** or **13/39**. Select an alternative to put its circle first. The workpiece advances 12° either way.
+
+![MacCad dividing head sector setup for 37 divisions](screenshots/dividing-head-index.png)
+
+The calculator is independent of the assembly. Use `maccad_drive_engineering` without a document to get the exact setup and the native sector image.
+
+```json
+{"action":"index","divisions":37,"wormRatio":40,"circles":[27,33,37,39],"step":0,"image":true}
+```
+
+The zero-based `step` selects the current cut. `angleDegrees` and `nextAngleDegrees` are workpiece angles. Use those angles for the example's spindle motion. `turns` counts complete crank turns, `holes` counts additional **spaces**, and `sectorPins` counts both endpoints. The pin positions start at 1. For complete turns only, leave the pin at its original hole.
+
+### When the plate has no exact circle
+
+If your head supports differential indexing, enter the available change gears, one tooth count per physical gear. MacCad first checks every fixed-plate option. It then tries one external gear pair followed by two pairs on a compound train. Within each group it prefers a nearby reference count. All ratios are matched with integer arithmetic.
+
+For example, try `{"action":"index","divisions":127,"circles":[16],"changeGears":[24,48,40,64]}`. The reference count is **128**. Advance five spaces on the 16-hole circle relative to the moving plate. Drive the plate **5/16 turn** in the crank direction per workpiece turn. Check the result by adding the plate motion to the relative crank motion, **127 × 5/16 + 5/16 = 40**.
+
+In `differential.changes`, gears are listed from the work spindle to the plate, driver first. A negative `plateTurnsPerWorkTurn` means the plate turns against the crank. The calculated ratio assumes a direct work-spindle takeoff. Check the actual takeoff, idler direction, center distances, tooth compatibility and physical clearance separately.

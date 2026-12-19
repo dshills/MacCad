@@ -67,6 +67,8 @@ struct DriveEngineeringView: View {
     @ObservedObject var document: SceneDocument
     let close: () -> Void
     @CurrentWorkspaceStyle private var style
+    @State private var indexing = false
+    @State private var setup = IndexInputs()
     @State private var study = Engine.Study()
     @State private var editor = "Drive"
     @State private var objective = Engine.Objective.balanced
@@ -83,13 +85,28 @@ struct DriveEngineeringView: View {
                 Image(systemName:"gearshape.2.fill").foregroundStyle(style.linear).font(.title)
                 VStack(alignment:.leading, spacing:2) {
                     Text("Drive Engineering").font(.title2.bold())
-                    Text("Independent study · Starts with Nautilus dimensions").font(.callout).foregroundStyle(style.secondary)
+                    Text(indexing ? "Universal dividing head" : "Independent study · Starts with Nautilus dimensions").font(.callout).foregroundStyle(style.secondary)
                 }
                 Spacer()
-                Button("Reset to Nautilus") { study = .init(); resetSearch() }
+                Picker("Study", selection: $indexing) {
+                    Text("Drive & Shaft").tag(false)
+                    Text("Dividing Head").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                if indexing {
+                    Button("Reset") { setup = .init() }
+                } else {
+                    Button("Reset to Nautilus") { study = .init(); resetSearch() }
+                }
                 Button("Done",action:close).keyboardShortcut(.defaultAction)
             }.padding(16)
             Divider()
+            if indexing { IndexWorkshop(setup: $setup) }
+            else { driveWorkbench }
+        }.drawingWindowBackground(style)
+    }
+
+    private var driveWorkbench: some View {
+        Group {
             HStack(spacing:0) {
                 VStack(spacing:12) {
                     Picker("Inputs",selection:$editor) {
@@ -131,7 +148,7 @@ struct DriveEngineeringView: View {
                     }.padding(16).frame(maxWidth:.infinity,alignment:.leading)
                 }
             }
-        }.drawingWindowBackground(style)
+        }
         .onChange(of: study) { _,_ in clearResults() }
         .onChange(of: objective) { _,_ in clearResults() }
         .onChange(of: bores) { _,_ in clearResults() }
@@ -388,5 +405,168 @@ struct DriveEngineeringView: View {
                 metric("Right · \(driveNumber(d.rightRPM)) rpm", "\(driveNumber(d.rightPowerW)) W")
             }
         }
+    }
+}
+
+private struct IndexInputs {
+    var divisions = 37, wormRatio = 40, step = 0
+    var circles = DriveEngineering.IndexPlan.standard.map(String.init).joined(separator: ", ")
+    var gears = ""
+
+    mutating func prefer(_ circle: Int) {
+        let rest = circles.split(whereSeparator: { $0 == "," || $0.isWhitespace }).filter { Int($0) != circle }
+        circles = ([String(circle)] + rest.map(String.init)).joined(separator: ", ")
+    }
+
+    func calculate() throws -> DriveEngineering.IndexPlan {
+        func inventory(_ list: String) throws -> [Int] {
+            try list.split(whereSeparator: { $0 == "," || $0.isWhitespace }).map {
+                guard let count = Int($0) else { throw MCPFailure("Enter whole numbers separated by commas.") }
+                return count
+            }
+        }
+        return try .init(divisions: divisions, wormRatio: wormRatio, circles: inventory(circles),
+                         step: step, changeGears: inventory(gears))
+    }
+}
+
+private struct IndexWorkshop: View {
+    @Binding var setup: IndexInputs
+    @CurrentWorkspaceStyle private var style
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Dividing head").font(.headline)
+                    whole("Worm ratio", $setup.wormRatio)
+                    whole("Divisions", $setup.divisions)
+                    Text("Hole circles · preferred first").font(.callout)
+                    TextField("15, 16, 17, …", text: $setup.circles, axis: .vertical).lineLimit(1...5)
+                    Text("Change gears · optional").font(.callout)
+                    TextField("24, 48, 40, 64", text: $setup.gears, axis: .vertical).lineLimit(1...4)
+                    Text("List each gear once per physical copy. If a fixed plate cannot divide exactly, MacCad checks one and two gear pairs for differential indexing.")
+                        .font(.callout).foregroundStyle(style.secondary)
+                    Divider()
+                    if (2...3600).contains(setup.divisions) {
+                        Stepper("Cut \(setup.step + 1) of \(setup.divisions)", value: $setup.step, in: 0...(setup.divisions-1))
+                        Slider(value: Binding(get: { Double(setup.step) }, set: { setup.step = Int($0.rounded()) }),
+                               in: 0...Double(setup.divisions-1), step: 1).accessibilityLabel("Index position")
+                        Button("Return to first cut") { setup.step = 0 }
+                    }
+                }.padding(15)
+            }.frame(width: 264).background(style.ledger)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    switch Result(catching: setup.calculate) {
+                    case .success(let plan): instructions(plan)
+                    case .failure(let error):
+                        Label(error.localizedDescription, systemImage: "exclamationmark.triangle").foregroundStyle(style.invalid)
+                    }
+                }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .onChange(of: setup.divisions) { _,_ in setup.step = 0 }
+    }
+
+    private func whole(_ name: String, _ value: Binding<Int>) -> some View {
+        HStack {
+            Text(name)
+            Spacer()
+            TextField(name, value: value, format: .number.grouping(.never))
+                .multilineTextAlignment(.trailing).frame(width: 75).labelsHidden()
+        }
+    }
+
+    @ViewBuilder private func instructions(_ plan: DriveEngineering.IndexPlan) -> some View {
+        IndexSector(plan: plan).aspectRatio(720.0/398, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+        if let d = plan.differential {
+            Text("Differential indexing · \(d.referenceDivisions) reference divisions").font(.headline)
+            Text(d.changes.map { "\($0.driver) → \($0.driven)" }.joined(separator: "   ·   ")).font(.title3.monospacedDigit())
+            Text("Work spindle to plate, driver first. Turn the plate \(driveNumber(abs(d.plateTurnsPerWorkTurn))) turns per spindle revolution \(d.plateTurnsPerWorkTurn > 0 ? "with" : "against") the crank. Choose idlers for direction. Check physical spacing and gear compatibility.")
+        } else {
+            Text("Simple indexing · fixed plate").font(.headline)
+        }
+        Text(plan.holes == 0 ? "Use complete crank turns. The pin returns to the same hole." :
+             "Count spaces after the starting pin. Set the arms to span \(plan.sectorPins) holes including both ends. After each move, bring the trailing arm up to the pin.")
+        if !plan.alternatives.isEmpty && plan.holes > 0 {
+            Text("Other exact circles").font(.headline)
+            ForEach(plan.alternatives, id: \.circle) { other in
+                Button("Use \(other.holes) spaces on the \(other.circle)-hole circle") {
+                    setup.prefer(other.circle)
+                }
+            }
+        }
+    }
+}
+
+struct IndexSector: View {
+    let plan: DriveEngineering.IndexPlan
+
+    var body: some View {
+        Canvas { ctx, size in
+            let scale = min(size.width / 720, size.height / 398)
+            ctx.scaleBy(x: scale, y: scale)
+            let brass = Color(red: 1, green: 0.74, blue: 0.4)
+            let ice = Color(red: 0.60, green: 0.76, blue: 0.86)
+            let mint = Color(red: 0.4, green: 0.98, blue: 0.8)
+            let navy = Color(red: 0.025, green: 0.064, blue: 0.1)
+            let center = CGPoint(x: 186, y: 199)
+            func label(_ text: String, _ point: CGPoint, _ pt: Double, _ color: Color, _ anchor: UnitPoint = .leading) {
+                let font = Font.system(size: pt, weight: pt > 20 ? .bold : .semibold, design: .rounded)
+                ctx.draw(Text(text).font(font).monospacedDigit().foregroundStyle(color), at: point, anchor: anchor)
+            }
+            func point(_ n: Int, _ radius: Double) -> CGPoint {
+                let a = Double(n) * 2 * .pi / Double(plan.circle)
+                return CGPoint(x: center.x + sin(a) * radius, y: center.y - cos(a) * radius)
+            }
+            let plate = Path.circle(center: center, radius: 161)
+            ctx.fill(plate, with: .linearGradient(Gradient(colors: [.init(red: 0.18, green: 0.31, blue: 0.39), navy]),
+                                                  startPoint: .zero, endPoint: CGPoint(x: 295, y: 354)))
+            for ring in [81.0, 87, 112, 147, 160] {
+                ctx.stroke(.circle(center: center, radius: ring), with: .color(ice.opacity(0.55)))
+            }
+            for tick in 0..<120 {
+                let a = Double(tick) * .pi / 60
+                let r = tick % 5 == 0 ? 148.0 : 153
+                ctx.strokeLine(.init(x: center.x + sin(a)*r,y: center.y - cos(a)*r),
+                               .init(x: center.x + sin(a)*158,y: center.y - cos(a)*158),
+                               color: tick % 5 == 0 ? ice : ice.opacity(0.4))
+            }
+            let from = plan.startHole - 1, to = from + plan.holes
+            if plan.holes > 0 {
+                var arc = Path()
+                arc.addArc(center: center, radius: 100, startAngle: .degrees(360 * Double(from) / Double(plan.circle) - 90),
+                           endAngle: .degrees(360 * Double(to) / Double(plan.circle) - 90), clockwise: false)
+                ctx.stroke(arc, with: .color(brass.opacity(0.68)), lineWidth: 7)
+            }
+            for n in [from,to] {
+                ctx.strokeLine(point(n, 80), point(n, 146), color: n == to ? mint : brass, width: 4, lineCap: .round)
+            }
+            for i in 0..<plan.circle {
+                let pos = point(from + i, 130)
+                let radius = min(8.5, 310 / Double(plan.circle))
+                let fill = i == plan.holes ? mint : i <= plan.holes ? brass : navy
+                let hole = Path.circle(center: pos, radius: radius)
+                ctx.fill(hole, with: .color(fill))
+                if radius >= 3 { ctx.stroke(hole, with: .color(ice.opacity(0.7))) }
+            }
+            label("CUT", CGPoint(x: 186, y: 162), 16, ice, .center)
+            label("\(plan.step + 1)", center, 43, .white, .center)
+            label("OF \(plan.divisions)", CGPoint(x: 186, y: 237), 16, ice, .center)
+            label(plan.differential == nil ? "FIXED PLATE" : "DIFFERENTIAL", .init(x: 378,y: 53), 16, mint)
+            label("\(plan.wormRatio)∶1", .init(x: 685,y: 53), 17, ice, .trailing)
+            label("\(plan.turns) + \(plan.holes)/\(plan.circle)", .init(x: 378,y: 106), 39, .white)
+            label("Crank turns per cut", .init(x: 378,y: 145), 17, ice)
+            ctx.strokeLine(.init(x: 378, y: 174),.init(x: 684, y: 174),color: ice.opacity(0.4))
+            label("Pin   \(plan.startHole)  →  \(plan.endHole)", .init(x: 378,y: 211), 26, brass)
+            label("\(plan.holes) spaces   ·   \(plan.circle)-hole circle", .init(x: 378,y: 247), 18, ice)
+            label("WORKPIECE  /  DEGREES", .init(x: 378,y: 305), 15, mint)
+            label("\(driveNumber(plan.angleDegrees))°   →   \(driveNumber(plan.nextAngleDegrees))°", .init(x: 378,y: 343), 23, .white)
+        }
+        .background(Color(red: 0.032, green: 0.08, blue: 0.115))
+        .accessibilityLabel("\(plan.turns) crank turns and \(plan.holes) spaces on the \(plan.circle)-hole circle, from hole \(plan.startHole) to \(plan.endHole).")
     }
 }

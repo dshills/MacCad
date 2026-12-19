@@ -12,7 +12,9 @@ extension MacCadMCP {
         var inputs = options(Engine.inputFields); inputs["shaftMM"] = range(10...40)
         let stock = choice(CatalogBearing.all.map(\.code)), metals = choice(Engine.Alloy.self)
         let tools: Object = [
-            "action": choice(["example", "analyze", "optimize"]), "inputs": modelingObject(inputs, requiring: []),
+            "action": choice(["example", "analyze", "optimize", "index"]),
+            "divisions": integer, "wormRatio": integer, "circles": array(integer, min: 1, max: 64),
+            "changeGears": array(integer, min: 2, max: 16), "step": integer, "inputs": modelingObject(inputs, requiring: []),
             "bearing": stock, "material": metals, "stages": array(stage, min: 1, max: 8), "differential": boolean,
             "document": string, "revision": integer, "bindings": modelingObject(inputs.mapValues { _ in string }, requiring: []),
             "limits": modelingObject(options(Engine.limitFields), requiring: []), "image": boolean, "objective": choice(Engine.Objective.self), "limit": integer,
@@ -26,6 +28,10 @@ extension MacCadMCP {
             Worm driverTeeth means starts. Optional differential splits after the shaft.
             Bind named inputs with document, revision and bindings, e.g. {"insideMM":"bore"}.
             optimize ranks feasible nondominated shaft, preload and bearing options. image includes the baseline response plot.
+            index calculates an exact dividing head setup for divisions (2–3600), wormRatio (default 40),
+            circles in priority order and zero-based step. Hole numbers start at 1. Returns whole turns,
+            spaces, sector pin count, work angles and equivalent circles. Optional changeGears lists the
+            physical stock for differential indexing when simple indexing fails. image adds a sector diagram.
             Review assumptions and notes before using any predictions.
             """, tools, requiring: ["action"], readOnly: true)
     }
@@ -33,8 +39,21 @@ extension MacCadMCP {
     func driveEngineering(_ args: Arguments, pngs: inout [Data]) throws -> Object {
         typealias Engine = DriveEngineering
         let action: String = try args.required("action")
+        let indexing = ["divisions", "wormRatio", "circles", "step", "changeGears"]
+        if action == "index" {
+            try args.requireKeys(Set(indexing + ["action", "image"]), "Use only indexing inputs for index.")
+            let plan = try Engine.IndexPlan(divisions: args.required("divisions"), wormRatio: args.optional("wormRatio") ?? 40,
+                                            circles: args.optional("circles") ?? Engine.IndexPlan.standard,
+                                            step: args.optional("step") ?? 0, changeGears: args.optional("changeGears") ?? [])
+            if try args.optional("image") == true {
+                pngs.append(try IndexSector(plan: plan).renderPNG(width: 720, height: 398, error: "Could not render the indexing plate."))
+            }
+            guard let result = try json(plan) as? Object else { throw MCPFailure("Unable to encode the indexing plan.") }
+            return result
+        }
+        guard !args.hasAny(indexing) else { throw MCPFailure("Use index for dividing head settings.") }
         var study = Engine.Study(), search = Engine.Search()
-        guard ["example", "analyze", "optimize"].contains(action) else { throw MCPFailure("Choose example, analyze or optimize.") }
+        guard ["example", "analyze", "optimize"].contains(action) else { throw MCPFailure("Choose example, analyze, index or optimize.") }
         if action == "example" { try args.requireKeys(["action", "image"], "Use analyze or optimize to change the reference case.") }
         if action != "optimize", args.hasAny(["objective", "grid", "limit"]) { throw MCPFailure("Only optimize accepts search settings.") }
         if args.has("stages") {
