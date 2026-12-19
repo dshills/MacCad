@@ -11,7 +11,70 @@ extension SurfaceDesign {
             self.continuity = continuity; self.reverse = reverse
         }
     }
-    public var surfaceSources: [CADID] { sew ?? [match?.featureID, trimSource].compactMap { $0 } }
+    public var matches: [RimMatch] {
+        get { [match].compactMap { $0 } + (otherMatches ?? []) }
+        set {
+            match = newValue.first
+            otherMatches = newValue.count > 1 ? Array(newValue.dropFirst()) : nil
+        }
+    }
+    public var surfaceSources: [CADID] {
+        if let sew { return sew }
+        var seen = Set<CADID>()
+        return matches.map(\.featureID).filter { seen.insert($0).inserted } + [trimSource].compactMap { $0 }
+    }
+}
+
+private extension SurfaceDesign.Cage {
+    /// Elevate a single Bézier span in homogeneous coordinates, preserving its shape.
+    func elevated(alongU u: Bool, to degree: Int) throws -> Self {
+        var c = self
+        while (u ? c.degreeU : c.degreeV) < degree {
+            let n = u ? c.columns : c.rows, m = u ? c.rows : c.columns
+            guard n == (u ? c.degreeU : c.degreeV)+1 else {
+                throw SketchError.invalid("Choose matching degrees for multi-span rims. Automatic elevation needs a single Bézier span.")
+            }
+            var xyz = Array(repeating: SIMD3<Double>.zero, count: (n+1)*m)
+            var weights = Array(repeating: 1.0, count: xyz.count)
+            for j in 0..<m {
+                func point(_ i: Int) -> SIMD4<Double> {
+                    let index = u ? i*m+j : j*n+i
+                    return SIMD4(c.poles[index],1)*(c.weights?[index] ?? 1)
+                }
+                for i in 0...n {
+                    let t = Double(i)/Double(n)
+                    let h = point(max(0,i-1))*t + point(min(i,n-1))*(1-t)
+                    let k = u ? i*m+j : j*(n+1)+i
+                    xyz[k] = SIMD3(h.x,h.y,h.z)/h.w
+                    weights[k] = h.w
+                }
+            }
+            if u { c.columns += 1; c.degreeU += 1; c.knotsU = nil }
+            else { c.degreeV += 1; c.knotsV = nil }
+            c.poles = xyz
+            if c.weights != nil { c.weights = weights }
+        }
+        return c
+    }
+
+    /// Insert the missing knots with their multiplicities, leaving geometry unchanged.
+    func refined(alongU u: Bool, adding requested: [Double]) throws -> Self {
+        var c = self
+        var available = knots(alongU: u)
+        for t in requested where t > 0 && t < 1 {
+            if let i = available.firstIndex(where: { abs($0-t)<1e-10 }) { available.remove(at:i) }
+            else { c = try c.inserting(t, alongU:u) }
+        }
+        return c
+    }
+}
+
+private extension SurfaceDesign.Edge {
+    var runsAlongU: Bool { self == .vStart || self == .vEnd }
+}
+
+private extension SurfaceDesign.RimMatch {
+    var order: Int { continuity == .G0 ? 0 : continuity == .G1 ? 1 : 2 }
 }
 
 extension SurfaceDesign {
@@ -98,7 +161,10 @@ extension SurfaceDesign {
     public func resolvingSurfaces(_ lookup: (CADID) throws -> Self) throws -> Self {
         try validate()
         var resolved = self
-        if let match { resolved = try matched(to:lookup(match.featureID), by:match) }
+        if !matches.isEmpty {
+            let sources = try matches.map { try lookup($0.featureID) }
+            resolved = try matching(sources)
+        }
         if let id=trimSource,let region {
             let cutter=try lookup(id)
             guard cutter.sew == nil else { throw SketchError.invalid("Choose an upstream sheet or wall to trim against.") }
@@ -107,10 +173,73 @@ extension SurfaceDesign {
         return resolved
     }
 
+    public func matched(to source: Self, by rule: RimMatch) throws -> Self {
+        var panel = self
+        panel.matches = [rule]
+        return try panel.resolvingSurfaces { _ in source }
+    }
+
+    /// Resolve the basis on both axes before assigning any boundary derivatives.
+    /// Later refinements must never disturb a previously driven edge.
+    private func matching(_ sources: [Self]) throws -> Self {
+        guard var target = cage else { throw SketchError.invalid("Use a NURBS cage.") }
+        let rules = matches
+        let nets = try sources.map { source -> Cage in
+            try source.validate()
+            guard let net = source.cage else { throw SketchError.invalid("Match NURBS rims.") }
+            return net
+        }
+        for u in [true, false] {
+            let active = rules.indices.filter { rules[$0].edge.runsAlongU == u }
+            let across = rules.filter { $0.edge.runsAlongU != u }
+            let required = across.reduce(0) { $0 + $1.order + 1 }
+            target = try target.elevated(alongU:u, to:across.map(\.order).max() ?? 0)
+            for i in active {
+                let net = nets[i]
+                let degree = rules[i].sourceEdge.runsAlongU ? net.degreeU : net.degreeV
+                target = try target.elevated(alongU:u, to:degree)
+            }
+            for i in active {
+                let net = nets[i]
+                let knots = net.knots(alongU:rules[i].sourceEdge.runsAlongU)
+                let oriented = rules[i].reverse == true ? knots.reversed().map { 1-$0 } : knots
+                target = try target.refined(alongU:u, adding:oriented)
+            }
+            // Give opposite rims independent derivative rows. Prefer a single
+            // quintic for two curvature ends, or subdivide existing knot spans.
+            if (u ? target.columns : target.rows) == (u ? target.degreeU : target.degreeV) + 1 {
+                target = try target.elevated(alongU:u, to:required - 1)
+            }
+            while (u ? target.columns : target.rows) < required {
+                let knots = target.knots(alongU:u)
+                var gap = 0.0, midpoint = 0.0
+                for (a,b) in zip(knots,knots.dropFirst()) where b-a > gap {
+                    gap = b-a
+                    midpoint = (a+b)/2
+                }
+                target = try target.inserting(midpoint, alongU:u)
+            }
+        }
+        var output = self
+        output.cage = target
+        var owners = [Int:Edge]()
+        for (i,rule) in rules.enumerated() {
+            let u = rule.edge.runsAlongU, v = rule.sourceEdge.runsAlongU
+            let knots = target.knots(alongU:u)
+            let oriented = rule.reverse == true ? knots.reversed().map { 1-$0 } : knots
+            var source = sources[i]
+            source.cage = try nets[i].elevated(alongU:v, to:u ? target.degreeU : target.degreeV)
+                .refined(alongU:v, adding:oriented)
+                .elevated(alongU:!v, to:rule.order)
+            output = try output.applyingRim(of:source, by:rule, owners:&owners)
+        }
+        return output
+    }
+
     /// Set clamped boundary jets in homogeneous coordinates. With inward
     /// normals to the parameter domains, first derivatives must be opposite,
     /// second derivatives equal. Non-uniform cross-rim spans are significant.
-    public func matched(to source: Self, by rule: RimMatch) throws -> Self {
+    private func applyingRim(of source: Self, by rule: RimMatch, owners: inout [Int:Edge]) throws -> Self {
         try validate()
         try source.validate()
         guard var target=cage, let master=source.cage, sew == nil, source.sew == nil,
@@ -141,7 +270,7 @@ extension SurfaceDesign {
             }
         }
         let a=Rim(master,rule.sourceEdge), b=Rim(target,rule.edge)
-        let order=rule.continuity == .G0 ? 0 : rule.continuity == .G1 ? 1 : 2
+        let order=rule.order
         let reverse=rule.reverse ?? false
         var ka=master.knots(alongU:!a.u)
         if reverse { ka=ka.reversed().map {1-$0} }
@@ -171,14 +300,21 @@ extension SurfaceDesign {
                     throw SketchError.invalid("Matching would reverse a rational weight. Reduce the source weight gradient.")
                 }
                 let key=b.index(i,j)
-                target.poles[key]=SIMD3(value.x,value.y,value.z)/value.w
-                weights[key]=value.w
+                let xyz = SIMD3(value.x,value.y,value.z)/value.w
+                if let other = owners[key] {
+                    guard simd_distance(xyz,target.poles[key]) < 1e-8, abs(weights[key]-value.w) < 1e-10 else {
+                        throw SketchError.invalid("Rims \(other.rawValue) and \(rule.edge.rawValue) conflict at a shared pole. Align the source corners, add controls, or lower continuity.")
+                    }
+                } else {
+                    owners[key]=rule.edge
+                    target.poles[key]=xyz
+                    weights[key]=value.w
+                }
             }
         }
         target.weights = weights.allSatisfy({$0==1}) ? nil:weights
         var out=self
         out.cage=target
-        out.match=rule
         try out.validate()
         return out
     }

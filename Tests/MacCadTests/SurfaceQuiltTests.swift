@@ -77,4 +77,77 @@ final class SurfaceQuiltTests: XCTestCase {
             if quality == .G2 { XCTAssertLessThan(report.curvatureJumpPerMM,1e-8) }
         }
     }
+
+    func testFourRimsResolveTogetherAndRejectSharedPoleConflicts() throws {
+        func panel(_ x: Double,_ y: Double) throws -> SurfaceDesign {
+            try .network([[[x,y,0],[x,y+30,0]],[[x+30,y,0],[x+30,y+30,0]]])
+        }
+        let edges: [SurfaceDesign.Edge] = [.uStart,.uEnd,.vStart,.vEnd]
+        let ids = edges.map { _ in CADID() }
+        var sources = try [panel(-30,0),panel(30,0),panel(0,-30),panel(0,30)]
+        var design = try panel(0,0)
+        design.matches = edges.indices.map {
+            .init(featureID:ids[$0], edge:edges[$0], sourceEdge:edges[$0 ^ 1], continuity:.G2)
+        }
+        func resolve() throws -> SurfaceDesign {
+            try design.resolvingSurfaces { sources[try XCTUnwrap(ids.firstIndex(of:$0))] }
+        }
+        let resolved = try resolve()
+        XCTAssertEqual(resolved.surfaceSources,ids)
+        XCTAssertEqual(resolved.cage?.degreeU,5)
+        XCTAssertEqual(resolved.cage?.degreeV,5)
+        let reopened = try JSONDecoder().decode(SurfaceDesign.self,from:JSONEncoder().encode(resolved))
+        XCTAssertEqual(reopened,resolved)
+        for (i,rule) in reopened.matches.enumerated() {
+            let report = try reopened.seamReport(to:sources[i],by:rule)
+            XCTAssertLessThan(report.gapMM,1e-8)
+            XCTAssertLessThan(report.normalTurnDegrees,1e-5)
+            XCTAssertLessThan(report.curvatureJumpPerMM,1e-8)
+        }
+        sources[0].cage!.poles[12].z += 1
+        XCTAssertThrowsError(try resolve()) { XCTAssertTrue($0.localizedDescription.contains("conflict")) }
+        design.matches = [resolved.matches[0],resolved.matches[0]]
+        XCTAssertThrowsError(try design.validate())
+    }
+
+    func testOpposingCurvatureLinksHaveIndependentJetsOnShortNets() throws {
+        let west = try SurfaceDesign.network([[[-10,0,0],[-10,10,0]],[[0,0,0],[0,10,0]]])
+        let east = try SurfaceDesign.network([[[10,0,3],[10,10,3]],[[20,0,3],[20,10,3]]])
+        let a = CADID(), b = CADID()
+        for subdivide in [false,true] {
+            var panel = try SurfaceDesign.network([[[0,0,0],[0,10,0]],[[10,0,0],[10,10,0]]])
+            if subdivide { panel.cage = try panel.cage?.inserting(0.4,alongU:true) }
+            panel.matches = [.init(featureID:a,edge:.uStart,sourceEdge:.uEnd,continuity:.G2),
+                             .init(featureID:b,edge:.uEnd,sourceEdge:.uStart,continuity:.G2)]
+            let resolved = try panel.resolvingSurfaces { $0 == a ? west : east }
+            XCTAssertEqual(resolved.cage?.columns,6)
+            for rule in resolved.matches {
+                let report = try resolved.seamReport(to:rule.featureID == a ? west : east,by:rule)
+                XCTAssertLessThan(report.gapMM,1e-8)
+                XCTAssertLessThan(report.normalTurnDegrees,1e-5)
+                XCTAssertLessThan(report.curvatureJumpPerMM,1e-8)
+            }
+        }
+    }
+
+    func testIndependentMatchedRimsRefineKnotsAndElevateBezierDegree() throws {
+        var panel = try SurfaceDesign.network([[[0,0,0],[0,10,0]],[[5,0,1],[5,10,1]],[[10,0,0],[10,10,0]]])
+        let left = try SurfaceDesign.boundary([[[-5,0,0],[-5,10,0]],[[0,0,0],[0,10,0]],
+                                              [[-5,0,0],[0,0,0]],[[-5,10,0],[0,10,0]]])
+        var right = try SurfaceDesign.network([[[10,0,0],[10,5,1],[10,10,0]],[[15,0,0],[15,5,1],[15,10,0]]])
+        let a = CADID(), b = CADID()
+        panel.matches = [.init(featureID:a,edge:.uStart,sourceEdge:.uEnd,continuity:.G1),
+                         .init(featureID:b,edge:.uEnd,sourceEdge:.uStart,continuity:.G2)]
+        for _ in 0...1 {
+            panel = try panel.resolvingSurfaces { $0 == a ? left : right }
+            XCTAssertEqual(panel.cage?.rows,6)
+            for rule in panel.matches {
+                let report = try panel.seamReport(to:rule.featureID == a ? left : right,by:rule)
+                XCTAssertLessThan(report.gapMM,1e-8)
+                XCTAssertLessThan(report.normalTurnDegrees,1e-5)
+                if rule.continuity == .G2 { XCTAssertLessThan(report.curvatureJumpPerMM,1e-8) }
+            }
+            right.cage!.poles[2].z += 0.4
+        }
+    }
 }

@@ -61,7 +61,7 @@ def construct():
     return package
 
 
-def verify(host, folder, image):
+def verify(host, folder, image, liner_image=None):
     with DocSession.open_copy(host, SOURCE, folder) as s:
         assert not s.opened["rebuildIssues"], str(s.opened["rebuildIssues"])[:300]
         spec = json.loads((s.path / "manifest.json").read_bytes())
@@ -81,6 +81,27 @@ def verify(host, folder, image):
         assert after["design"]["cage"]["poles"][1][2] == 82
         assert after["seamReport"]["gapMM"] < 1e-6 and after["seamReport"]["curvatureJumpPerMM"] < 1e-6
         print("G2 rim followed upstream pole after reopen", after["seamReport"])
+
+        # A liner spanning the outer bows is driven independently by both sails.
+        links = [dict(featureID=a, edge="uStart", sourceEdge="uStart", continuity="G0"),
+                 dict(featureID=b, edge="uEnd", sourceEdge="uEnd", continuity="G0")]
+        grid = [[[x, y, 19] for y in (-43, 43)] for x in (-135, 135)]
+        for preview in (True, False):
+            liner = s.edit("surface", network=grid, matches=links, preview=preview)
+            assert liner["matches"] == links and all(r["gapMM"] < 1e-7 for r in liner["seamReports"])
+        for feature, col in ((a, 1), (b, 4)):
+            s.edit("surface", featureID=feature, pole=dict(patch=1, column=col, row=2, deltaMM=[0, 0, 2]))
+        assert not s.reopen(compact=True)["rebuildIssues"]
+        result = s.edit("surface", featureID=liner["featureID"])
+        assert len(result["seamReports"]) == 2 and all(r["gapMM"] < 1e-7 for r in result["seamReports"])
+        assert all(result["design"]["cage"]["poles"][i][2] == 38 for i in (1, 13))
+        if liner_image:
+            s.call("studio", action="show", preset="showcase", cameraAngles=dict(azimuth=-60, elevation=-9),
+                   settings=dict(showsGroundShadow=False), frameFill=.88)
+            target = folder / "Liner.png"
+            s.call("export_image", subject="studio", resolution="hd", path=str(target))
+            shutil.copy2(target, liner_image)
+        print("Both linked bows followed 36 → 38 mm and persisted across reopen.")
     with DocSession.new(host) as s:
         sheets = []
         for axis in range(3):
@@ -115,9 +136,10 @@ if __name__ == "__main__":
     parser.add_argument("executable")
     parser.add_argument("--create", action="store_true")
     parser.add_argument("--image", type=Path)
+    parser.add_argument("--liner-image", type=Path)
     args = parser.parse_args()
     if args.create:
         SOURCE.mkdir()
         (SOURCE / "manifest.json").write_text(json.dumps(construct(), separators=(",", ":"), sort_keys=True) + "\n")
     with temp_client(args.executable, name="Seabird surface verification", timeout=60) as (client, temp):
-        verify(client, temp, args.image)
+        verify(client, temp, args.image, args.liner_image)

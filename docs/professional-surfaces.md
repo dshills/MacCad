@@ -22,7 +22,25 @@ In **Build & fair** choose a construction, click **Sample**, change one height a
 
 ## Link a rim or trim two faces
 
-Choose **Other face**. **From** selects the current rim and **To** selects the rim of the earlier feature. Reverse the second rim if the endpoints pair backward. Choose **G0** for position, **G1** for tangent or **G2** for curvature, then **Match & link**. Preview and apply. The next rebuild resolves the current rim from the source. A surface can have one such driven rim. Match untrimmed rims with compatible degree, knot vector and control count. Higher orders drive more rows of poles. Check that the new shape does not fold over.
+Choose **Other face**. **From** selects the current rim and **To** selects the rim of the earlier feature. Reverse the second rim if the endpoints pair backward. Choose **G0** for position, **G1** for tangent or **G2** for curvature, then **Match & link**. Preview and apply. The next rebuild resolves the current rim from the source. Repeat for up to four distinct driven edges. Linking the same edge again replaces its source. Use **Detach** beside one edge to free only that rim.
+
+MacCad aligns the knot spacing along each seam and can raise the degree of a single Bézier span. For multi-span rims use the same degree. G0, G1 and G2 control one, two and three rows of poles respectively. MacCad adds controls when two opposite edges need independent rows. A single span with G2 at both ends becomes a quintic. Where adjacent links share poles, their positions and weights must agree. Check matching directions, align corners or lower continuity if a conflict appears. Inspect the preview for folds before applying.
+
+### Add a liner under Seabird
+
+![Seabird from below with the silver liner following both outer bows](screenshots/seabird-liner.png)
+
+1. In a copy of **279 Seabird Canopy**, start a new **NURBS cage** with **Sheet** on. Under **Build & fair → Through points**, paste the two lines below and choose **Replace cage**.
+
+   ```text
+   -135 -43 19, -135 43 19
+   135 -43 19, 135 43 19
+   ```
+
+2. Under **Other face**, select **West sail**. Set both **From** and **To** to **U start**, choose **G0** and **Match & link**. Repeat with **East sail** and **U end** on both selectors. Apply the sheet.
+3. Raise row **2** from **36** to **38 mm** on West sail column **1** and East sail column **4**. The liner follows both outer bows, even after reopening. The reference tubes stay fixed.
+
+### Trim at an intersection
 
 **Intersect** draws the crossing. On the current face, position the U and V sliders inside the region to keep and choose **Trim at probe**. Enable **Link upstream cutter** first to follow edits to the cutting feature. Alternatively, for two existing independent NURBS faces, enter a second **Other UV** point and choose **Trim both**. Both features use snapshots so neither depends on a later feature. Choose **Remove trim** to restore a face. The controls, comb and maps still describe the supporting surface. Inspect the preview for the actual trimmed rim.
 
@@ -52,8 +70,14 @@ For a pair of compatible features such as Seabird, use the feature IDs from the 
 {"featureID":"<East sail>","match":{"featureID":"<West sail>","edge":"uStart","sourceEdge":"uEnd","continuity":"G2","reverse":false}}
 ```
 
+Use `matches` to replace the complete link list. The returned `seamReports` follow the same order. To remove one link, send only those to keep. To test the liner before creating it, send the current revision and these arguments to `maccad_surface`.
+
+```json
+{"network":[[[-135,-43,19],[-135,43,19]],[[135,-43,19],[135,43,19]]],"matches":[{"featureID":"<West sail>","edge":"uStart","sourceEdge":"uStart","continuity":"G0"},{"featureID":"<East sail>","edge":"uEnd","sourceEdge":"uEnd","continuity":"G0"}],"preview":true}
+```
+
 - Set `depthMM` to **0** for a sheet or a positive normal depth of at least **0.05** for a wall. Apply `smooth` between **0** and **1** to relax the net.
 - Send `trimBy` with a cutter feature ID and `keepUV` such as `[0.25,0.5]`. Add `linkTrim:true` for a live upstream cutter or `otherKeepUV` for the second region in a two-face snapshot trim. Use `clearRegion:true` on each face to restore it.
 - Send `sew` as an array of **2–128** distinct sheet feature IDs in one component. Read the returned `volumeMM3` and the new feature and body IDs.
 
-Run [verify-seabird.py](../Scripts/verify-seabird.py) with the path to the MacCad executable to test the linked seam on a disposable copy and sew a 10 mm cube.
+Run [verify-seabird.py](../Scripts/verify-seabird.py) with the path to the MacCad executable to test the crown and both liner seams on a disposable copy and sew a 10 mm cube.

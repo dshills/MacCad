@@ -53,6 +53,8 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
     }
     public var region: Region?
     public var match: RimMatch?
+    // Keep the original single-rim representation for existing documents.
+    var otherMatches: [RimMatch]?
     public var trimSource: CADID?
     public var sew: [CADID]?
     /// Row-major patch order, U first. Default to legacy single-row panels.
@@ -76,7 +78,7 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
         self.endDepths = endDepths; self.trimU = trimU; self.trimV = trimV
     }
 
-    private enum CodingKeys: CodingKey { case origin, axisU, axisV, width, height, depth, patches, continuity, trimU, trimV, rows, seamsU, seamsV, endDepths, wing, cage, region, match, trimSource, sew }
+    private enum CodingKeys: CodingKey { case origin, axisU, axisV, width, height, depth, patches, continuity, trimU, trimV, rows, seamsU, seamsV, endDepths, wing, cage, region, match, otherMatches, trimSource, sew }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -97,6 +99,7 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
                   wing: try c.decodeIfPresent(Wing.self, forKey: .wing))
         cage = try c.decodeIfPresent(Cage.self, forKey: .cage)
         match = try c.decodeIfPresent(RimMatch.self, forKey: .match)
+        otherMatches = try c.decodeIfPresent([RimMatch].self, forKey: .otherMatches)
         trimSource = try c.decodeIfPresent(CADID.self, forKey: .trimSource)
         sew = try c.decodeIfPresent([CADID].self, forKey: .sew)
         region = try c.decodeIfPresent(Region.self, forKey: .region)
@@ -104,6 +107,10 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
     }
 
     public func validate() throws {
+        guard otherMatches == nil || (match != nil && (1...3).contains(otherMatches?.count ?? 0)),
+              Set(matches.map(\.edge)).count == matches.count else {
+            throw SketchError.invalid("Use a single link per driven edge, up to four edges.")
+        }
         if let sew {
             guard (2...128).contains(sew.count), Set(sew).count == sew.count,
                   match == nil, trimSource == nil, depth == 0, cage != nil else {

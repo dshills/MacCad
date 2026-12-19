@@ -36,11 +36,19 @@ struct SurfaceQuiltControls: View {
         }
         DisclosureGroup("Build & fair") {
             VStack(alignment:.leading,spacing:8) {
-                if let rule=item.design.match {
+                ForEach(item.design.matches, id: \.edge) { rule in
                     HStack {
-                        Label("\(rule.continuity.rawValue) · \(rule.edge.rawValue)",systemImage:"link")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("\(rule.continuity.rawValue) · \(rule.edge.title)", systemImage: "link")
+                            if let source = sources.first(where: { $0.id == rule.featureID }) {
+                                Text("\(source.name) · \(rule.sourceEdge.title)")
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            } else {
+                                Text("Source unavailable").font(.caption).foregroundStyle(.orange)
+                            }
+                        }
                         Spacer()
-                        Button("Detach") { item.design.match=nil }
+                        Button("Detach") { item.design.matches.removeAll { $0.edge == rule.edge } }
                     }
                 }
                 HStack {
@@ -111,6 +119,7 @@ struct SurfaceRimControls:View {
     @Binding var message:String
     let id:CADID
     let target:SurfaceDesign
+    let sources: [Feature]
     let edge,sourceEdge:SurfaceDesign.Edge
     let reverse:Bool
     @State private var quality=SurfaceDesign.Continuity.G1
@@ -121,14 +130,25 @@ struct SurfaceRimControls:View {
         HStack {
             CasePicker("Quality", selection: $quality, label: \.rawValue).labelsHidden().pickerStyle(.segmented)
             Button("Match & link") {
-                do { item.design = try item.design.matched(to: target, by: rule) }
-                catch { message = error.localizedDescription }
+                do {
+                    var candidate = item.design
+                    candidate.matches.removeAll { $0.edge == edge }
+                    candidate.matches.append(rule)
+                    item.design = try candidate.resolvingSurfaces { key in
+                        guard let f = sources.first(where: { $0.id == key }),
+                              case .spatial(.surface(let source)) = f.parameters else {
+                            throw MCPFailure("Restore the source surface or detach its rim.")
+                        }
+                        return source
+                    }
+                    message = ""
+                } catch { message = error.localizedDescription }
             }
         }
         if let report=try? item.design.seamReport(to:target,by:rule) {
             Text(String(format:"Gap %.5g mm   ·   %.3g°   ·   Δκ %.4g /mm",report.gapMM,report.normalTurnDegrees,report.curvatureJumpPerMM))
                 .font(.caption.monospacedDigit()).foregroundStyle(report.gapMM>0.001 ? Color.orange:.secondary)
         }
-        Text("Link drives this rim from the other face. Edit the source to reshape both.").font(.caption)
+        Text("Link up to four edges. Matching an edge again replaces its link. Detach individual links in Build & fair.").font(.caption)
     }
 }

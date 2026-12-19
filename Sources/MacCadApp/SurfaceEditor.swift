@@ -44,7 +44,7 @@ extension SurfaceEdit {
             }
             let feature=package.manifest.features[i]
             if !feature.expressions.isEmpty, case .spatial(.surface(let old))=feature.parameters,
-               old.cage?.rows != design.cage?.rows || old.cage?.columns != design.cage?.columns || old.match != design.match {
+               old.cage?.rows != design.cage?.rows || old.cage?.columns != design.cage?.columns || old.matches != design.matches {
                 throw MCPFailure("Detach the parameter drives in Shape Study before changing the cage dimensions or linked rim.")
             }
             package.manifest.features[i].parameters = parameters
@@ -78,7 +78,7 @@ private extension SurfaceDesign.Cage {
     }
 }
 
-private extension SurfaceDesign.Edge {
+extension SurfaceDesign.Edge {
     var title: String {
         switch self {
         case .uStart: "U start"; case .uEnd: "U end"; case .vStart: "V start"; case .vEnd: "V end"
@@ -131,7 +131,7 @@ extension MacCadMCP {
                                  "reach":number,"endReach":number,"fromEdge":rim,"toEdge":rim,
                                  "reverse":boolean],requiring:["featureID","kind"])
         let seams: Object = ["type":"array", "maxItems":7, "items":choice(["G0","G1","G2"])]
-        let design = modelingObject(["match":match,"trimSource":string,"cage":cage,"region":region,"origin":vector(3),"axisU":vector(3),"axisV":vector(3),"width":number,"height":number,
+        let design = modelingObject(["match":match,"otherMatches":array(match,min:1,max:3),"trimSource":string,"cage":cage,"region":region,"origin":vector(3),"axisU":vector(3),"axisV":vector(3),"width":number,"height":number,
                                      "depth":number,"patches":patches,"wing":wing,"continuity":choice(["G0","G1","G2"]),
                                      "trimU":vector(2),"trimV":vector(2),"endDepths":vector(3),
                                      "rows":integer,"seamsU":seams,"seamsV":seams], requiring:[])
@@ -145,7 +145,10 @@ extension MacCadMCP {
             to thicken. Supply sew alone with 2–128 sheet feature IDs to form one associative solid.
             On a cage, match drives edge from an earlier featureID's sourceEdge with G0, G1 or G2
             continuity and optional reverse. inspectRim uses the same fields but only reports deviation.
-            clearMatch detaches, smooth (0–1) relaxes interior poles. With trimBy and keepUV, add
+            Use matches instead of match to set 1–4 linked rims together. All links replace previous
+            rules. Use each target edge once. Overlapping pole constraints must agree. Auto-refines
+            knots and elevates single-span degrees. Read seamReports for all links. clearMatch
+            detaches all links. smooth (0–1) relaxes interior poles. With trimBy and keepUV, add
             linkTrim:true for an upstream live cutter or otherKeepUV for a simultaneous snapshot
             trim on both existing faces. Use clearRegion to undo a region trim on one feature.
             Create a NURBS wall using design.cage instead of patches. Supply degreeU, degreeV (1–7),
@@ -189,7 +192,7 @@ extension MacCadMCP {
                   "wing":wing,"clearWing":boolean,"pole":pole,"sculpt":sculpt,"map":choice(SurfaceDesign.Field.allCases.map(\.rawValue)),"intervals":integer,
                   "zebra":choice(["3D","Plan"]),"insertKnot":knot,"extend":extend,"join":join,"projectMM":points,"intersect":string,
                   "boundary":curves,"network":curves,"depthMM":number,"sew":sheets,"smooth":number,
-                  "match":match,"inspectRim":match,"clearMatch":boolean,"linkTrim":boolean,"otherKeepUV":vector(2),
+                  "match":match,"matches":array(match,min:1,max:4),"inspectRim":match,"clearMatch":boolean,"linkTrim":boolean,"otherKeepUV":vector(2),
                   "trimBy":string,"keepUV":vector(2),"clearRegion":boolean,
                   "atV":number,"atU":number,"steps":integer,"subdivide":choice(["U","V"])], requiring:["revision"])
     }()
@@ -325,14 +328,17 @@ extension MacCadMCP {
         let smooth: Double? = try args.optional("smooth"), depth: Double? = try args.optional("depthMM")
         let rule: SurfaceDesign.RimMatch? = try args.optional("match"), inspect: SurfaceDesign.RimMatch? = try args.optional("inspectRim")
         let detach = try args.optional("clearMatch") ?? false
-        guard !detach || rule == nil else { throw MCPFailure("Choose match or clearMatch.") }
+        let rules: [SurfaceDesign.RimMatch]? = try args.optional("matches")
+        guard [detach,rule != nil,rules != nil].filter({$0}).count <= 1, rules?.isEmpty != true else {
+            throw MCPFailure("Choose match, matches with 1–4 rims, or clearMatch.")
+        }
         if let depth { edit.design.depth = depth }
         if let smooth { edit.design = try edit.design.smoothed(strength: smooth) }
-        if detach { edit.design.match = nil }
-        if let rule { edit.design.match = rule }
+        if detach { edit.design.matches = [] }
+        if let rule { edit.design.matches = [rule] }
+        if let rules { edit.design.matches = rules }
         edit.design = try edit.design.resolvingSurfaces(other)
-        let check = try (inspect ?? edit.design.match).map { try edit.design.seamReport(to: other($0.featureID), by: $0) }
-        let quiltEdit = smooth != nil || depth != nil || rule != nil || detach
+        let quiltEdit = smooth != nil || depth != nil || rule != nil || rules != nil || detach
         let u = try args.optional("atU") ?? (edit.design.trimU.x + edit.design.trimU.y) / 2
         let v = try args.optional("atV") ?? (edit.design.trimV.x + edit.design.trimV.y) / 2
         let brush: Brush? = try args.optional("sculpt")
@@ -340,6 +346,12 @@ extension MacCadMCP {
             edit.design = try edit.design.sculpted(atU: u, atV: v, liftMM: brush.liftMM, spreadMM: brush.spreadMM,
                                                    border: brush.border ?? .position, mirrorU: brush.mirrorU ?? false, mirrorV: brush.mirrorV ?? false)
         }
+        if brush != nil && !edit.design.matches.isEmpty { edit.design = try edit.design.resolvingSurfaces(other) }
+        func report(_ rim: SurfaceDesign.RimMatch) throws -> SurfaceDesign.SeamReport {
+            try edit.design.seamReport(to: other(rim.featureID), by: rim)
+        }
+        let reports = try edit.design.matches.map(report)
+        let check = try inspect.map(report) ?? reports.first
         let field: SurfaceDesign.Field? = try args.optional("map"), intervals: Int? = try args.optional("intervals")
         if intervals != nil && field == nil { throw MCPFailure("Choose a map for the analysis intervals.") }
         let analysis = try field.map { try edit.design.analysis(field: $0, intervals: intervals ?? 8) }
@@ -370,6 +382,10 @@ extension MacCadMCP {
             "crossSection": try json(crossSection), "probe": try json(probe), "sheet": edit.design.depth == 0
         ]
         if let check { response["seamReport"] = try json(check) }
+        if !reports.isEmpty {
+            response["matches"] = try json(edit.design.matches)
+            response["seamReports"] = try json(reports)
+        }
         if let mutual = edit.mutual { response["alsoTrimmed"] = mutual.id.description }
         if edit.design.region != nil { response["analysisDomain"] = "supportSurface" }
         if let analysis { response["analysis"] = try json(analysis) }
@@ -599,7 +615,7 @@ struct SurfaceEditor: View {
         }
         Toggle("Reverse second rim", isOn: $ui.reverseRim)
         if let reference {
-            SurfaceRimControls(item: $item, message: $message, id: reference, target: target, edge: ui.fromRim, sourceEdge: ui.toRim, reverse: ui.reverseRim)
+            SurfaceRimControls(item: $item, message: $message, id: reference, target: target, sources: nurbsSources, edge: ui.fromRim, sourceEdge: ui.toRim, reverse: ui.reverseRim)
         }
         if join != .stitch {
             HStack {
