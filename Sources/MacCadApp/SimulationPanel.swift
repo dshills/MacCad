@@ -9,10 +9,22 @@ struct SimulationTrace: Encodable {
         var velocity: Double = 0
         let gapMM: Double?
         let phase: String
+        var rotor: MotorDrive.Rotor.Sample? = nil
+        var rotorRPM: Double { rotor?.rpm ?? 0 }
+        var springNm: Double { rotor?.springNm ?? 0 }
+        var bearingBN: Double { rotor?.bearingBN ?? 0 }
+        var beltSlackN: Double { rotor?.beltSlackN ?? 0 }
+        var beltTightN: Double { rotor?.beltTightN ?? 0 }
     }
     let unit, forceSource: String
     let samples: [Sample]
     let duration: Double
+    struct Peak: Encodable {
+        let fraction, loadN: Double
+        let forceN: SIMD3<Double>
+    }
+    let peakA, peakB: Peak?
+    let firstBeltLimit: Double?
     let findings: [MotorDrive.Finding]
 
     init(motion: MotorDrive.Resolved, step: MotorDrive.Resolved.Step, count: Int = 121) {
@@ -21,7 +33,11 @@ struct SimulationTrace: Encodable {
         duration = clock.duration
         unit = linear ? "mm" : "°"
         findings = motion.findings
-        forceSource = step.stage.slider != nil ? "Spring" : "Crank tangent"
+        let states = step.response?.rotorSamples ?? []
+        peakA = states.max { $0.bearingAN < $1.bearingAN }.map { Peak(fraction: $0.fraction, loadN: $0.bearingAN, forceN: $0.bearingAForceN) }
+        peakB = states.max { $0.bearingBN < $1.bearingBN }.map { Peak(fraction: $0.fraction, loadN: $0.bearingBN, forceN: $0.bearingBForceN) }
+        firstBeltLimit = states.first(where: \.limited)?.fraction
+        forceSource = !states.isEmpty ? "Bearing A" : step.stage.slider != nil ? "Spring" : "Crank tangent"
         let crank = motion.steps.compactMap(\.indexer).first
         let radius = crank?.throwMM ?? (motion.steps.first?.pitch ?? 0) / 2
         let load = motion.drive.load
@@ -38,11 +54,17 @@ struct SimulationTrace: Encodable {
             let tangent = radius > 0 ? (torque ?? 0) * 1000 / radius : 0
             let force = step.stage.slider == nil ? tangent : step.response?.force(at: progress) ?? 0
             let sign = (motion.drive.rpm > 0 ? 1.0 : -1.0) * motion.steps[0].ratio
+            if let state = step.response?.rotor(at: f) {
+                rows.append(.init(fraction: f, seconds: seconds, position: displacement, shaftRPM: speed * sign * 30 / .pi,
+                                  torqueNm: state.torqueNm, forceN: state.bearingAN, velocity: state.rpm * 6, gapMM: nil,
+                                  phase: state.limited ? "Belt slack" : "Rotor", rotor: state))
+                continue
+            }
             rows.append(.init(fraction: f, seconds: seconds, position: displacement, shaftRPM: speed * sign * 30 / .pi,
                               torqueNm: torque ?? 0, forceN: force, gapMM: crank?.gap(at: progress),
                               phase: clock.stalled ? "stalled" : crank?.phase(at: progress) ?? (starting ? "launch" : "running")))
         }
-        for i in rows.indices {
+        for i in rows.indices where rows[i].rotor == nil {
             let a = rows[max(0,i-1)], b = rows[min(rows.count-1,i+1)]
             rows[i].velocity = (b.position - a.position) / (b.seconds - a.seconds)
         }
@@ -146,10 +168,28 @@ struct SimulationGraphs: View {
                     Text("\(decimal(s.seconds)) / \(decimal(trace.duration)) s")
                 }.font(.caption.bold())
                 plot("Travel", trace.unit, \.position, mint)
-                plot("Velocity", trace.unit + "/s", \.velocity, .cyan)
-                plot("Input", "rpm", \.shaftRPM, .indigo)
-                plot("Torque", "N·m", \.torqueNm, brass)
-                plot(trace.forceSource, "N", \.forceN, .orange)
+                if let rotor = s.rotor {
+                    plot("Rotor speed", "rpm", \.rotorRPM, .cyan)
+                    plot("Coupling", "N·m", \.springNm, brass)
+                    plot("Net torque", "N·m", \.torqueNm, .orange)
+                    if rotor.beltSlackN != nil {
+                        plot("Tight span", "N", \.beltTightN, mint)
+                        plot("Slack span", "N", \.beltSlackN, brass)
+                        if let first = trace.firstBeltLimit {
+                            Text("Belt first limits torque at \(decimal(first * trace.duration)) s").foregroundStyle(brass)
+                        }
+                    }
+                    plot("Bearing A", "N", \.forceN, .cyan)
+                    plot("Bearing B", "N", \.bearingBN, .purple)
+                    if let a = trace.peakA, let b = trace.peakB {
+                        Text("Peak loads   A   \(decimal(a.loadN)) N     B   \(decimal(b.loadN)) N").foregroundStyle(mint)
+                    }
+                } else {
+                    plot("Velocity", trace.unit + "/s", \.velocity, .cyan)
+                    plot("Input", "rpm", \.shaftRPM, .indigo)
+                    plot("Torque", "N·m", \.torqueNm, brass)
+                    plot(trace.forceSource, "N", \.forceN, .orange)
+                }
                 if trace.samples.contains(where: { $0.gapMM != nil }) {
                     HStack {
                         Text("Slot gap")
@@ -251,14 +291,21 @@ struct SimulationPanel: View {
                             })
                         }
                     }.help("Drag across the plots to position the assembly")
-                if drive.load == nil {
+                if let a = trace.peakA, let b = trace.peakB {
+                    HStack {
+                        Button("Peak A") { jump(a.fraction) }.help("Jump to peak load on bearing A")
+                        Button("Peak B") { jump(b.fraction) }.help("Jump to peak load on bearing B")
+                        if let first = trace.firstBeltLimit { Button("First slack") { jump(first) } }
+                    }
+                } else if drive.load == nil {
                     Text("Ideal speed. Set a shaft load to calculate input torque and tangential force.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 ForEach(trace.findings.indices,id:\.self) { index in
                     let item = trace.findings[index]
                     Button {
-                        if let contact = motion.steps.firstIndex(where: { $0.indexer != nil }) { selection = contact }
+                        if let stage = item.stageIndex { selection = stage }
+                        else if let contact = motion.steps.firstIndex(where: { $0.indexer != nil }) { selection = contact }
                         jump(item.fraction)
                     } label: {
                         VStack(alignment:.leading,spacing:3) {
@@ -320,12 +367,20 @@ struct StageResponseEditor: View {
     var body: some View {
         if stage.kind == .rotateTrack && stage.contact == nil {
             Toggle("Independent motor", isOn: .map($stage, get: { $0.independentRPM != nil }, set: {
-                $0.independentRPM = $1 ? 12 : nil; $0.transmission = nil; $0.track = $1 ? nil : initial
+                $0.independentRPM = $1 ? 12 : nil; $0.rotor = nil; $0.transmission = nil; $0.track = $1 ? nil : initial
             }))
             if let rpm = Binding($stage.independentRPM) {
                 setting("Shaft speed · rpm", rpm)
             } else {
-                Toggle("Backlash and pawl", isOn: .toggle($stage.transmission, default: .init()))
+                Toggle("Rotor dynamics", isOn: .map($stage, get: { $0.rotor != nil }, set: {
+                    $0.rotor = $1 ? .init() : nil
+                    if $1 { $0.reverse = nil; $0.transmission = nil }
+                }))
+                if let rotor = Binding($stage.rotor) {
+                    RotorFields(rotor: rotor)
+                } else {
+                    Toggle("Backlash and pawl", isOn: .toggle($stage.transmission, default: .init()))
+                }
                 if let link = Binding($stage.transmission) {
                     setting("Backlash · degrees", link.backlashDegrees)
                     Stepper("Ratchet teeth · \(link.wrappedValue.ratchetTeeth)", value: link.ratchetTeeth, in: 0...1000)
@@ -359,6 +414,32 @@ struct StageResponseEditor: View {
                     }
                 }
             }
+        }
+    }
+}
+
+private struct RotorFields: View {
+    @Binding var rotor: MotorDrive.Rotor
+    var body: some View {
+        Text("Keys turn the spring anchor. The rotor starts at rest and drives the attached parts.").font(.caption)
+        setting("CM inertia · kg·m²", $rotor.inertiaKgM2)
+        setting("Direct torque · N·m", $rotor.driveNm)
+        setting("Spring · N·m/rad", $rotor.stiffnessNmPerRad)
+        setting("Damping · N·m·s/rad", $rotor.dampingNms)
+        setting("Dry friction · N·m", $rotor.frictionNm)
+        setting("Backlash · °", $rotor.backlashDegrees)
+        DisclosureGroup("Weight and balance") {
+            setting("Mass · kg", $rotor.massKg)
+            setting("Gravity · m/s²", $rotor.gravityMPerS2)
+            setting("Mass offset · mm", $rotor.offsetMM)
+            setting("Angle from down · °", $rotor.clockingDegrees)
+        }
+        DisclosureGroup("Belt and supports") {
+            Text("Leave both belt values at zero for a direct spring. Measure the load position from A toward B.").font(.caption)
+            setting("Pitch radius · mm", $rotor.pitchRadiusMM)
+            setting("Pretension · N", $rotor.pretensionN)
+            setting("A to B · mm", $rotor.bearingSpanMM)
+            setting("Load from A · mm", $rotor.loadStationMM)
         }
     }
 }

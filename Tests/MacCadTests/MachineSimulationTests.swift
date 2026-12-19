@@ -150,3 +150,60 @@ extension MachineSimulationTests {
         XCTAssertNotNil(doc.simulationTrail); XCTAssertTrue(motion.findings.allSatisfy(\.passed))
     }
 }
+
+extension MachineSimulationTests {
+    func testRotorTorqueFrictionAndGravity() throws {
+        let still = MotorDrive.Track(keys: [.init(fraction: 0, value: 0), .init(fraction: 1, value: 0)], curve: .linear)
+        let clock = MotorDrive.Clock(rpm: 60, turns: 1, load: nil)
+        var rotor = MotorDrive.Rotor()
+        rotor.inertiaKgM2 = 1
+        rotor.driveNm = 2
+        rotor.stiffnessNmPerRad = 0
+        rotor.dampingNms = 0
+        let free = try rotor.solve(anchor: still, clock: clock, axis: .x)
+        XCTAssertEqual(free.track.value(at: 1), 180 / .pi, accuracy: 1e-8)
+        XCTAssertEqual(try XCTUnwrap(free.rotor(at: 1)).rpm, 60 / .pi, accuracy: 1e-8)
+        rotor.frictionNm = 2
+        XCTAssertEqual(try rotor.solve(anchor: still, clock: clock, axis: .x).track.value(at: 1), 0)
+        rotor.frictionNm = 0
+        rotor.dampingNms = 4
+        let damped = try rotor.solve(anchor: still, clock: clock, axis: .x)
+        XCTAssertEqual(try XCTUnwrap(damped.rotor(at: 1)).rpm, (1 - exp(-4.0)) * 15 / .pi, accuracy: 1e-5)
+
+        // Small-angle pendulum, quarter period with the parallel-axis correction.
+        rotor.dampingNms = 0
+        rotor.driveNm = 0
+        rotor.gravityMPerS2 = 9.81
+        rotor.offsetMM = 1000
+        rotor.clockingDegrees = 5
+        let period = 2 * Double.pi * sqrt(2 / 9.81)
+        let swing = try rotor.solve(anchor: still, clock: .init(rpm: 240 / period, turns: 1, load: nil), axis: .y)
+        XCTAssertEqual(swing.track.value(at: 1), -5, accuracy: 0.01)
+    }
+
+    func testRotorBacklashBeltCapAndOverhungSupports() throws {
+        let input = MotorDrive.Track(keys: [.init(fraction: 0, value: 0), .init(fraction: 1, value: 90)], curve: .linear)
+        let clock = MotorDrive.Clock(rpm: 600, turns: 1, load: nil)
+        var rotor = MotorDrive.Rotor()
+        rotor.inertiaKgM2 = 1
+        rotor.gravityMPerS2 = 9.81
+        rotor.backlashDegrees = 20
+        rotor.pitchRadiusMM = 10
+        XCTAssertThrowsError(try rotor.solve(anchor: input, clock: clock, axis: .x))
+        rotor.pretensionN = 2
+        rotor.loadStationMM = 150
+        let response = try rotor.solve(anchor: input, clock: clock, axis: .x)
+        XCTAssertEqual(response.track.value(at: 0.1), 0)
+        let end = try XCTUnwrap(response.rotor(at: 1))
+        XCTAssertTrue(end.limited)
+        XCTAssertEqual(end.springNm, 0.04, accuracy: 1e-9)
+        XCTAssertEqual(end.beltTightN, 4)
+        XCTAssertEqual(end.beltSlackN, 0)
+        XCTAssertEqual(end.bearingAForceN.y, -2)
+        XCTAssertEqual(end.bearingBForceN.y, 6)
+        XCTAssertEqual(end.bearingAForceN.z + end.bearingBForceN.z, -9.81, accuracy: 1e-9)
+        XCTAssertEqual(try JSONDecoder().decode(MotorDrive.Rotor.self, from: JSONEncoder().encode(rotor)), rotor)
+        rotor.inertiaKgM2 = 1e-8
+        XCTAssertThrowsError(try rotor.solve(anchor: input, clock: clock, axis: .x))
+    }
+}

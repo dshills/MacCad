@@ -410,7 +410,7 @@ struct MotorEditor: View {
                 guard kind != current.kind else { return }
                 var stage = current; stage.kind = kind
                 stage.contact = nil; stage.slider = nil; stage.crossTravel = nil
-                stage.independentRPM = nil; stage.transmission = nil; stage.eccentric = nil
+                stage.independentRPM = nil; stage.transmission = nil; stage.rotor = nil; stage.eccentric = nil
                 stage.driver = kind.keyed ? nil : (stage.driver ?? drivers.first)
                 stage.track = kind.keyed ? .init(keys: [
                     .init(fraction: 0, value: 0), .init(fraction: 0.5, value: kind.linear ? 10 : 45), .init(fraction: 1, value: 0)
@@ -438,13 +438,13 @@ struct MotorEditor: View {
                  : "Drive the carrier from the sun. Keep the internal ring stationary and add each planet as a Planet gear.")
         } else if current.kind == .planet {
             note("The carrier sets the orbit. Tooth counts set the spin. Reverse the sun to reverse the drive.")
-        } else if current.contact == nil && current.eccentric == nil {
+        } else if current.contact == nil && current.eccentric == nil && current.rotor == nil {
             Toggle("Reverse direction", isOn: .optional(link.reverse, default: false))
         }
         if current.kind == .rotateTrack, let crank = draft.stages.first {
             Toggle("Roller and slot contact", isOn: Binding(get: { current.contact != nil }, set: { enabled in
                 var stage = current
-                stage.independentRPM = nil; stage.transmission = nil; stage.reverse = nil
+                stage.independentRPM = nil; stage.transmission = nil; stage.rotor = nil; stage.reverse = nil
                 stage.contact = enabled ? .init(roller: crank.body, wheel: current.body, slots: 6) : nil
                 stage.track = enabled ? nil : .init(keys: [.init(fraction: 0, value: 0), .init(fraction: 1, value: 0)])
                 link.wrappedValue = stage

@@ -76,3 +76,36 @@ Compare eight alternatives with the same 40 mm seat and a minimum retained prelo
 Four choices pass. Two reach the Pareto frontier. The lighter **7208BW** option with a 14 mm bore appears first. Use `search.rejectedBy` for failure counts and `search.alternatives` for the ranked rows. Set `limit` from 1 to 40. Use `balanced`, `mass`, `cost`, `strength`, `stiffness` or `life` for `objective`.
 
 To use live parameters, pass the open `document` handle, current `revision` and a map such as `"bindings":{"insideMM":"bore","inputRPM":"speed"}`. Use length parameters for fields ending in `MM` and number parameters for other inputs. Supply each field either numerically or by binding. An optional `shaftMM` input must match a catalog seat. Set `bearing` to choose between equal-size bearings. The search grid varies candidate values independently of the baseline.
+
+## Simulate a belt-driven spindle
+
+Try a belt drive on the [Regent automatic](../Examples/247%20Regent%20Automatic.maccad). The choice of pretension affects both spindle speed and bearing load.
+
+1. Work on a copy. Choose **Motion → Play Drive → Edit Drive**. In **Stages**, select **Quill · ground spindle** and enable **Rotor dynamics**. Keep the existing keys. They now turn the spring anchor. The spindle responds to the torque and carries its attached parts.
+2. Leave center-of-mass inertia at **0.01 kg·m²**, spring at **2 N·m/rad** and damping at **0.08 N·m·s/rad**. Set **Backlash** to **2°**. Under **Weight and balance**, set gravity to **9.81 m/s²** and mass offset to **10 mm**. Leave mass at **1 kg**.
+3. Under **Belt and supports**, set pitch radius to **25 mm**, pretension to **10 N**, span to **100 mm** and load position to **40 mm**. Select **Simulate** and trace the spindle. Choose **First slack** to see the belt reach its 0.5 N·m limit at about 3.236 s. Choose **Peak A** or **Peak B** to inspect a support at its highest sampled load.
+4. Raise pretension to **25 N**. The slack span stays under tension. At the midpoint of the cycle, rotor speed increases from **63.55** to **96.68 rpm**, while the peak bearing A load rises from **13.60** to **31.11 N**. Compare a single cycle. The spindle can finish away from its initial angle or still be turning.
+
+[![MacCad simulation of the Regent spindle reaching the belt tension limit](../Examples/screenshots/247-rotor.png)](../Examples/screenshots/247-rotor.png)
+
+### Automate the spindle study
+
+Read the saved drive with `maccad_motor` action `status`. On the spindle's `rotateTrack` stage, add the following `rotor` object. Use a single cycle of angle keys, omit `transmission`, and reverse key values for negative motion.
+
+```json
+{
+  "inertiaKgM2": 0.01, "massKg": 1, "offsetMM": 10, "clockingDegrees": 0,
+  "gravityMPerS2": 9.81, "driveNm": 0, "stiffnessNmPerRad": 2,
+  "dampingNms": 0.08, "frictionNm": 0, "backlashDegrees": 2,
+  "pitchRadiusMM": 25, "pretensionN": 10, "bearingSpanMM": 100, "loadStationMM": 40
+}
+```
+
+Call `analyze` with that drive, the spindle's `bodyID` and `samples: 301`. The graph includes `peakA`, `peakB`, and, if reached, `firstBeltLimit` as a fraction of elapsed time. Multiply by `duration` for seconds. Each row includes the nearest solver state under `rotor`. Bearing forces are signed world XYZ vectors in newtons. Inspect a candidate before using `save` with the document revision. The [verification script](../Scripts/verify-rotor.py) demonstrates both trials, save, reopen, playback and PNG export.
+
+### Interpret the result
+
+- The rotor starts at rest. Direct torque is constant. Effective inertia is center-of-mass inertia plus mass times offset squared. Damping opposes shaft speed. Dry friction can hold the rotor still. The torsion spring engages after half the specified total backlash in either direction.
+- Set both belt values to zero for a direct spring coupling. Otherwise the two parallel spans pull toward +Y for an X shaft, −X for Y and +X for Z. Torque is capped at twice pretension times pitch radius in metres. Demand is the unconstrained spring torque magnitude. A slack span flags the drive for review. This ideal limiter does not predict traction or recover permanent slip.
+- Gravity acts in the rotation plane toward −Z for X and Y shafts and −Y for Z. Zero clocking places the mass down. Weight, belt pull and eccentric inertia act at a single axial station measured from A toward B. Positions outside the span produce overhung loads. The plots show magnitudes of the forces on the supports.
+- This is a single-axis response to a prescribed drive clock. The spindle cannot slow the input motor or independently keyed shafts. The bearing model assumes rigid simple supports. Use a running drive of up to 60 seconds. Peaks and limit times come from the solver samples, independent of graph density. For rapid events, compare shorter studies and check the results separately before sizing hardware.

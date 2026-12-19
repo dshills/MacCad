@@ -40,12 +40,18 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         public func value(at fraction: Double) -> Double {
             let time = fraction * Double(cycles)
             let t = fraction == 1 ? 1 : time - floor(time)
-            for (a, b) in zip(keys, keys.dropFirst()) where t <= b.fraction {
-                let u = (t - a.fraction) / (b.fraction - a.fraction)
-                let scale = curve == .smooth ? u * u * (3 - 2 * u) : u
-                return a.value + (b.value - a.value) * scale
+            // Dynamics can resolve thousands of keys. Locate the segment
+            // without walking the entire response for each animation frame.
+            var low = 1, high = keys.count
+            while low < high {
+                let mid = (low + high) / 2
+                if keys[mid].fraction < t { low = mid + 1 } else { high = mid }
             }
-            return 0
+            guard low < keys.count else { return 0 }
+            let a = keys[low-1], b = keys[low]
+            let u = (t - a.fraction) / (b.fraction - a.fraction)
+            let scale = curve == .smooth ? u * u * (3 - 2 * u) : u
+            return a.value + (b.value - a.value) * scale
         }
 
         /// Bound distance along the track, including excursions that return to the same value.
@@ -84,6 +90,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         public var spinTurns: Double?; public var track: Track?; public var contact: IndexContact?
         /// Travel of a spring-loaded carriage relative to its commanded anchor.
         public var slider: Slider?; public var transmission: Transmission?; public var independentRPM: Double?
+        public var rotor: Rotor?
         public var crossTravel: Track?
         /// Circular cam on a previous rotation track acting on this flat slide.
         public var eccentric: CADID?; public var reverse: Bool?
@@ -145,6 +152,12 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                   stage.independentRPM == nil || (stage.contact == nil && stage.eccentric == nil),
                   stage.contact == nil || stage.eccentric == nil else {
                 throw SketchError.invalid("Use a spring or Z transfer on a slide, and backlash or ratchet on a rotation track.")
+            }
+            if let rotor = stage.rotor {
+                guard stage.kind == .rotateTrack, stage.track != nil, stage.reverse != true, stage.transmission == nil else {
+                    throw SketchError.invalid("Use rotor dynamics with forward rotation keys and no separate pawl. Reverse the keys to reverse the input.")
+                }
+                try rotor.validate()
             }
             try stage.slider?.validate()
             try stage.crossTravel?.validate(linear: true)
@@ -672,6 +685,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                 let angle = speed * clock.duration * 6
                 resolvedStage.track = Track(keys: [.init(fraction: 0,value: 0), .init(fraction: 1,value: angle)], curve: .linear)
             } else if let track = stage.track {
+                if let rotor = stage.rotor { response = try rotor.solve(anchor: track, clock: clock, axis: stage.axis) }
                 if let slider = stage.slider { response = try Response.integrate(slider, anchor: track, clock: clock) }
                 if let coupling = stage.transmission { response = try Response.transmit(coupling, command: track) }
                 if let response { resolvedStage.track = response.track }
