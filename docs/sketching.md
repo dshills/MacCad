@@ -187,6 +187,22 @@ When the Line endpoint is nearly level with its start or directly above or below
 
 Turn on **Snap to grid** to snap to the displayed grid. Hold **Option** while drawing to place at the raw pointer position. If the canvas reports too many nearby curves for intersection or tangent inference, zoom in to narrow the search.
 
+## Fully define a sketch
+
+Open a copy of [First Plate](../Examples/01%20First%20Plate.maccad) and edit **Dimensioned Rectangle**. The plate starts at 60 × 40 mm. In the sketch ledger, remove the two **Length** constraints. The corners stay joined and the lower left stays at the origin. The other corners can move in two independent directions.
+
+![First Plate with two free dimensions in the Fully Define preview](screenshots/sketch-definition.png)
+
+1. Open **Constrain → Fully Define…**. **Handles** lists the coordinates you can drive. Arrows mark X and Y movement and dashed circles or arcs indicate a free radius. Several handles can move together. Click a row to highlight the relevant geometry.
+2. In **Additions**, review the proposed 60 mm and 40 mm lengths. Choose **Apply Dimensions** to return to zero degrees of freedom. One Sketch Undo removes the entire proposal.
+3. Change the new 60 mm length to **72 mm** and finish the sketch. The plate gets 20% wider while its height and thickness stay the same.
+
+For a loose profile, keep **Infer geometric relations** on to join exact endpoints, align lines and spline handles, preserve smooth tangent joins and match common centers. Turn it off for dimensions alone. The solver keeps existing constraints and formulas, works on the source geometry of linked copies and verifies the finished sketch before offering the edit. It tries lengths and radii before signed X and Y offsets. Fully Define supports up to 128 source entities and 512 existing constraints. If the solver reaches its time limit, add a few dimensions yourself and try again.
+
+When a new constraint fails, MacCad checks for a small conflicting set. Each reported set solves when any one member is removed. A timeout or an inconclusive check leaves the general solver message in place.
+
+For automation, call `maccad_get_sketch` with `list` set to `freedom` or `suggestions`. Use `list: "conflict"` and a `trial` constraint definition to test an edit without saving it. Stage `maccad_edit_sketch_geometry` with `edits: [{"type":"fullyDefine"}]`. The proposal and edit both accept `inferRelations: false`. Use the returned `definedConstraintIDs` to drive the new dimensions. [Run the First Plate exercise](../Scripts/verify-sketch-definition.py) against a local MacCad executable.
+
 ## Export a sketch image
 
 Select a solved sketch feature in the navigator or keep a settled sketch open in the editor. Choose **File → Export Sketch PNG…** or find it with Command-K. The 1800 × 1320 image fits the sketch and includes construction geometry and dimension labels on a light background. Selection, live tool guides, and solver controls stay in the editor.
