@@ -593,6 +593,18 @@ MacCad writes the committed assembly positions and a display color per object. S
 
 [Run the same export through MCP](mcp.md#export-a-3mf-assembly)
 
+### Arrange parts on one build plate
+
+With the fixture still open, choose **3MF → Arrange on plate**. Try **118 × 160 × 80 mm**, a **5 mm** margin and a **3 mm** gap. Switch on **Allow 90° turns**. The 110 mm side of the base now runs along the depth of the bed, with two columns of pins beside it. Turn rotation off and the base no longer fits the usable 108 mm width.
+
+![The base and twelve pins on one build plate](screenshots/print-plate.png)
+
+Point at a footprint to read the part name, orientation and lower-left corner. The preview uses rectangular bounds of up to 256 solids. Each exported mesh rests on Z = 0 and stays upright. These are export placements only. Switch to **As assembled** to export the model positions again.
+
+The layout reserves even the empty space inside a ring. If it finds no fit, try a larger plate, a smaller selection or a different orientation. Check support needs and any extra space for a brim in the slicer.
+
+[Preview and export the plate through MCP](mcp.md#preview-a-build-plate)
+
 ### Choose STL mesh quality
 
 **Mesh Quality** controls how closely triangles follow curved surfaces. It applies to the current export and leaves the editable solid and viewport unchanged.

@@ -2191,6 +2191,10 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 2. Change `crown` from **32 mm to 80 mm**. Both tubes become cylindrical. Change it to **108 mm** and the windings flare outward.
 3. Inspect **Copper winding**. Each tube still has **four turns**, a **26 mm** pitch, a **104 mm** rise and a **6.2 mm** bore. The tube length grows from **712.30 mm** to **1,185.93 mm**.
 
+#### Arrange the windings for printing
+
+On the original **32 mm** version, select just **Copper winding** and **Silver winding**. Choose **File → Export STL or 3MF → 3MF → Arrange on plate**. Set **200 × 110 × 125 mm**, a **5 mm** margin and a **5 mm** gap. Allow quarter turns. The two coils sit side by side, each about **112.83 mm** tall with its lowest point at Z = 0. [Check the layout](../docs/inspection-and-exchange.md#arrange-parts-on-one-build-plate) before choosing supports in your slicer.
+
 #### Move the shadow on Almach
 
 | Light from left · −30° | Light from right · 150° |

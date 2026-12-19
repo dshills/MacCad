@@ -8225,6 +8225,31 @@ def check_export_print(client, scratch):
         assert single["triangleCount"] == 12 and single["bodyIDs"] == [c]
         with ZipFile(package) as archive:
             assert len(ElementTree.fromstring(archive.read("3D/3dmodel.model")).find(ns + "build")) == 1
+        plate = dict(width=33, depth=20, height=10, margin=5, gap=3)
+        options = dict(mode="3mf", path=str(package), overwrite=True)
+        original = package.read_bytes()
+        export("layout", plate=plate, path=str(package), error=True)
+        export("write", plate=plate, reviewID=clean["reviewID"], error=True, **options)
+        export("write", mode="perBody", path=str(package), plate=plate, error=True)
+        for changes in [dict(width=32.9), dict(height=9), dict(margin=10), dict(gap=3.1)]:
+            export("write", plate=dict(plate, **changes), error=True, **options)
+        layout = export("layout", plate=plate)
+        assert package.read_bytes() == original
+        placed = export("write", plate=plate, **options)
+        assert placed["placements"] == layout["placements"] and placed["bodyIDs"] == [a, b]
+        assert math.isclose(placed["volumeMM3"], 2000) and placed["triangleCount"] == 24
+        with ZipFile(package) as archive:
+            model = ElementTree.fromstring(archive.read("3D/3dmodel.model"))
+        for index, (obj, item, bounds) in enumerate(zip(model.findall(".//" + ns + "object"),
+                                                       model.find(ns + "build"), placed["placements"], strict=True)):
+            assert bounds["bodyID"] == obj.get("partnumber")
+            matrix = list(map(float, item.get("transform").split()))
+            assert matrix[:9] == [1, 0, 0, 0, 1, 0, 0, 0, 1]
+            for i, axis in enumerate("xyz"):
+                positions = [float(v.get(axis)) + matrix[9+i] for v in obj.findall(".//" + ns + "vertex")]
+                assert math.isclose(min(positions), [5 + 13 * index, 5, 0][i], abs_tol=1e-6)
+                assert math.isclose(min(positions), bounds["minimumMM"][i], abs_tol=1e-6)
+                assert math.isclose(max(positions) - min(positions), 10)
         # Even the same body IDs require a fresh review after an edit.
         review = export("inspect")
         renamed = s.edit("set_body", body=a, name="Renamed cube")

@@ -90,8 +90,13 @@ public enum PrintingSTLExport {
     /// Writes to a new staging URL. The caller coordinates publishing it over the user's destination.
     @discardableResult
     public static func write(_ bodies: [SelectedBody], mode: Mode, to staging: URL, geometry: GeometryService,
-                             quality: STLQuality = .standard) async throws -> Receipt {
+                             quality: STLQuality = .standard, plate: PrintPlate? = nil) async throws -> Receipt {
         try validate(bodies)
+        if let plate {
+            guard mode == .threeMF, plate.placements.map(\.body) == bodies.map(\.id) else {
+                throw SketchError.invalid("Rearrange the selected 3MF objects before exporting.")
+            }
+        }
         if bodies.count == 1 && mode != .threeMF {
             let stl = try await verified(bodies[0], geometry: geometry, quality: quality)
             try stl.bytes.write(to: staging)
@@ -111,7 +116,7 @@ public enum PrintingSTLExport {
             try archive.finish()
             return Receipt(fileCount: bodies.count, triangleCount: triangles, volumeMM3: volume)
         case .threeMF:
-            return try await write3MF(bodies, to: staging, geometry: geometry, quality: quality)
+            return try await write3MF(bodies, to: staging, geometry: geometry, quality: quality, plate: plate)
         case .separateShells:
             return try await writeShells(bodies, to: staging, geometry: geometry, quality: quality)
         case .nativeUnion:

@@ -72,6 +72,7 @@
 		8E4868C095A8DB49C4207C4E /* LinkedAssemblySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C41A1BA8FF2E5A6053B852AC /* LinkedAssemblySheet.swift */; };
 		EB079D397196E40FA91132C1 /* MCPLinkedAssembly.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1AA92F4D5D59EA3EB61406B /* MCPLinkedAssembly.swift */; };
 		4A56E53D425C42688D48378A /* InterfaceRepair.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3B3150330D94B779EA49C53 /* InterfaceRepair.swift */; };
+		4E5047BFEEA143CBB74E03A5 /* PrintPlatePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1CAEFE1955F4DD9B0D84FF7 /* PrintPlatePreview.swift */; };
 		298C107C283747AFB12A0E27 /* ShopHoleTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97BD0B37F56A424F897805B4 /* ShopHoleTable.swift */; };
 		3C72C7362A3545BFA26F6158 /* ContextReference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EEAB3C1DE3F42B0B06BD74F /* ContextReference.swift */; };
 		5A56E53D425C42688D48378A /* StackDrilling.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3B3150330D94B779EA49C53 /* StackDrilling.swift */; };
@@ -197,6 +198,7 @@
 		30167596A70DCDABCB1D9D11 /* STEPDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */; };
 		57A100010000000000000002 /* ConfigurationSTLArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A100010000000000000001 /* ConfigurationSTLArchive.swift */; };
 		51A74C170000000000000292 /* PrintingSTLExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000291 /* PrintingSTLExport.swift */; };
+		76842664DA67470C95E1025E /* PrintPlate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84A5479843F843BC89DE8AE2 /* PrintPlate.swift */; };
 		0E45EB20A9254C4E9428A3C5 /* ThreeMFExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F1782BA62DE4630B1C09D76 /* ThreeMFExport.swift */; };
 		57A100010000000000000008 /* ConfigurationFabricationPackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A10001000000000000000B /* ConfigurationFabricationPackage.swift */; };
 		57A100010000000000000004 /* StoredZIPWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A100010000000000000003 /* StoredZIPWriter.swift */; };
@@ -599,6 +601,7 @@
 		C41A1BA8FF2E5A6053B852AC /* LinkedAssemblySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedAssemblySheet.swift; sourceTree = "<group>"; };
 		B1AA92F4D5D59EA3EB61406B /* MCPLinkedAssembly.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPLinkedAssembly.swift; sourceTree = "<group>"; };
 		F3B3150330D94B779EA49C53 /* InterfaceRepair.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceRepair.swift; sourceTree = "<group>"; };
+		C1CAEFE1955F4DD9B0D84FF7 /* PrintPlatePreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintPlatePreview.swift; sourceTree = "<group>"; };
 		97BD0B37F56A424F897805B4 /* ShopHoleTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopHoleTable.swift; sourceTree = "<group>"; };
 		8EEAB3C1DE3F42B0B06BD74F /* ContextReference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextReference.swift; sourceTree = "<group>"; };
 		E3B3150330D94B779EA49C53 /* StackDrilling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StackDrilling.swift; sourceTree = "<group>"; };
@@ -800,6 +803,7 @@
 		8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = STEPDestination.swift; sourceTree = "<group>"; };
 		57A100010000000000000001 /* ConfigurationSTLArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationSTLArchive.swift; sourceTree = "<group>"; };
 		51A74C170000000000000291 /* PrintingSTLExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingSTLExport.swift; sourceTree = "<group>"; };
+		84A5479843F843BC89DE8AE2 /* PrintPlate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintPlate.swift; sourceTree = "<group>"; };
 		4F1782BA62DE4630B1C09D76 /* ThreeMFExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreeMFExport.swift; sourceTree = "<group>"; };
 		57A10001000000000000000B /* ConfigurationFabricationPackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationFabricationPackage.swift; sourceTree = "<group>"; };
 		57A100010000000000000003 /* StoredZIPWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoredZIPWriter.swift; sourceTree = "<group>"; };
@@ -1053,6 +1057,7 @@
 				8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */,
 				57A100010000000000000001 /* ConfigurationSTLArchive.swift */,
 				51A74C170000000000000291 /* PrintingSTLExport.swift */,
+				84A5479843F843BC89DE8AE2 /* PrintPlate.swift */,
 				4F1782BA62DE4630B1C09D76 /* ThreeMFExport.swift */,
 				57A10001000000000000000B /* ConfigurationFabricationPackage.swift */,
 				57A100010000000000000003 /* StoredZIPWriter.swift */,
@@ -1427,6 +1432,7 @@
 				C41A1BA8FF2E5A6053B852AC /* LinkedAssemblySheet.swift */,
 				B1AA92F4D5D59EA3EB61406B /* MCPLinkedAssembly.swift */,
 				F3B3150330D94B779EA49C53 /* InterfaceRepair.swift */,
+				C1CAEFE1955F4DD9B0D84FF7 /* PrintPlatePreview.swift */,
 				97BD0B37F56A424F897805B4 /* ShopHoleTable.swift */,
 				8EEAB3C1DE3F42B0B06BD74F /* ContextReference.swift */,
 				E3B3150330D94B779EA49C53 /* StackDrilling.swift */,
@@ -1978,6 +1984,7 @@
 				8E4868C095A8DB49C4207C4E /* LinkedAssemblySheet.swift in Sources */,
 				EB079D397196E40FA91132C1 /* MCPLinkedAssembly.swift in Sources */,
 				4A56E53D425C42688D48378A /* InterfaceRepair.swift in Sources */,
+				4E5047BFEEA143CBB74E03A5 /* PrintPlatePreview.swift in Sources */,
 				298C107C283747AFB12A0E27 /* ShopHoleTable.swift in Sources */,
 				3C72C7362A3545BFA26F6158 /* ContextReference.swift in Sources */,
 				5A56E53D425C42688D48378A /* StackDrilling.swift in Sources */,
@@ -2379,6 +2386,7 @@
 				30167596A70DCDABCB1D9D11 /* STEPDestination.swift in Sources */,
 				57A100010000000000000002 /* ConfigurationSTLArchive.swift in Sources */,
 				51A74C170000000000000292 /* PrintingSTLExport.swift in Sources */,
+				76842664DA67470C95E1025E /* PrintPlate.swift in Sources */,
 				0E45EB20A9254C4E9428A3C5 /* ThreeMFExport.swift in Sources */,
 				57A100010000000000000008 /* ConfigurationFabricationPackage.swift in Sources */,
 				57A100010000000000000004 /* StoredZIPWriter.swift in Sources */,

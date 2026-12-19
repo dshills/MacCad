@@ -1938,6 +1938,25 @@ Review the result as above. If the selection is clear, use its `reviewID` in the
 
 Expect one file, 13 body IDs and [four columns of pins at 25 mm pitch](inspection-and-exchange.md#send-a-fixture-to-a-slicer). Each object's `partnumber` is the MacCad body ID. For one body, pass its ID in `bodies` and omit the review. The file contains no machine instructions.
 
+#### Preview a build plate
+
+To separate the same 13 objects, use `maccad_export_print` with `action: "layout"`. Supply build dimensions in millimeters. The optional `margin` defaults to 5 mm, `gap` to 3 mm and `allowRotation` to true.
+
+```json
+{"document":"DOCUMENT_ID","revision":13,"action":"layout",
+ "plate":{"width":118,"depth":160,"height":80,"margin":5,"gap":3,"allowRotation":true}}
+```
+
+Check `placements` for each `bodyID`. The `minimumMM` and `sizeMM` arrays describe an XYZ bounding box on the plate. `rotationDegrees` is the turn around Z. The base turns 90° to fit. No file is written.
+
+```json
+{"document":"DOCUMENT_ID","revision":13,"action":"write","mode":"3mf",
+ "plate":{"width":118,"depth":160,"height":80,"margin":5,"gap":3,"allowRotation":true},
+ "path":"/Users/you/Documents/Fixture-plate.3mf"}
+```
+
+Use the same revision, selection and `plate` for the write. The separated layout checks spacing directly. Omit `reviewID` and `acknowledgeWarnings` here. Compare the returned placements with the preview. Remove `plate` to keep assembled positions and use the assembly shell check instead.
+
 ### Compare a feature
 
 Use `maccad_compare_feature` with the document handle and a `featureID` from `maccad_get_model`. The two snapshots show authored solids immediately before and after that step, excluding later operations and assembly poses. Each reports body count, solid count and total volume in mm³. The result lists added, changed and removed body IDs separately. A rigid move can change a body without changing its volume.

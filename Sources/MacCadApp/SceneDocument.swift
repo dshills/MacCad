@@ -3069,6 +3069,7 @@ final class SceneDocument: ObservableObject {
         var stlQuality: STLQuality = .standard
         let review: STLShellReview?, acknowledged: Bool
         var stepPreparation: STEPPreparation? = nil, stepZIP = false
+        var plate: PrintPlate? = nil
 
         var fileExtension: String {
             if request.format == .step { return stepZIP ? "zip" : "step" }
@@ -3079,6 +3080,7 @@ final class SceneDocument: ObservableObject {
             return fileExtension == "zip" ? stem + "-" + request.format.rawValue + ".zip" : stem + "." + fileExtension
         }
         var hasCurrentShellReview: Bool {
+            if let plate { return request.format == .stl && stlMode == .threeMF && plate.placements.map(\.body) == bodyIDs }
             guard request.format == .stl, stlMode.checksShells, bodyIDs.count > 1 else { return true }
             guard let review, review.requestID == request.id, review.bodyIDs == bodyIDs else { return false }
             return !review.report.needsAcknowledgment || acknowledged
@@ -3651,7 +3653,7 @@ final class SceneDocument: ObservableObject {
                 guard let payload = job.stepPreparation?.payload else { throw SketchError.invalid("The verified STEP bytes are unavailable.") }
                 try payload.write(to: stage)
             case .stl:
-                try await PrintingSTLExport.write(printing, mode: job.stlMode, to: stage, geometry: geometry, quality: job.stlQuality)
+                try await PrintingSTLExport.write(printing, mode: job.stlMode, to: stage, geometry: geometry, quality: job.stlQuality, plate: job.plate)
             }
         }
     }
@@ -3659,7 +3661,7 @@ final class SceneDocument: ObservableObject {
     /// The caller has reviewed shell warnings for these bodies at the supplied revision.
     func writePrintingSTL(_ bodies: [ExportScope.Body], evaluationID: UUID, revision: UInt64,
                           mode: PrintingSTLExport.Mode, quality: STLQuality, to url: URL,
-                          replacingExisting: Bool) async throws -> PrintingSTLExport.Receipt {
+                          replacingExisting: Bool, plate: PrintPlate? = nil) async throws -> PrintingSTLExport.Receipt {
         try Task.checkCancellation()
         guard canShowSaveOrExport, !fileFinalizing else {
             throw SketchError.invalid("Finish the current operation before exporting meshes.")
@@ -3678,7 +3680,7 @@ final class SceneDocument: ObservableObject {
         var failure: Error?
         try await awaitFileExport(startExchangeExport(evaluationID: evaluationID, revision: revision, to: url,
             replacingExisting: replacingExisting, activity: mode == .threeMF ? "Verifying 3MF objects…" : "Verifying STL meshes…", onFailure: { failure = $0 }, using: { stage in
-                let receipt = try await PrintingSTLExport.write(printing, mode: mode, to: stage, geometry: geometry, quality: quality)
+                let receipt = try await PrintingSTLExport.write(printing, mode: mode, to: stage, geometry: geometry, quality: quality, plate: plate)
                 staged.withLock { $0 = receipt }
             })) { failure }
         // The writer finishes before the destination coordinator installs the staged file.

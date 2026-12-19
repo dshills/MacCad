@@ -6,7 +6,7 @@ extension PrintingSTLExport {
     /// 3MF Core, one independent model object per assembled body. Coordinates already
     /// include committed placements. Display colors do not choose printer materials.
     static func write3MF(_ bodies: [SelectedBody], to staging: URL, geometry: GeometryService,
-                         quality: STLQuality) async throws -> Receipt {
+                         quality: STLQuality, plate: PrintPlate?) async throws -> Receipt {
         var xml = ModelXML()
         var colors = [String](), indices = [String: Int](), assignments = [Int]()
         for body in bodies {
@@ -24,6 +24,7 @@ extension PrintingSTLExport {
             try xml.append("<base name=\"MacCad \(color)\" displaycolor=\"\(color)\"/>")
         }
         try xml.append("</basematerials>")
+        var items = [String]()
         var triangles = 0, volume = 0.0
         for (index, body) in bodies.enumerated() {
             try Task.checkCancellation()
@@ -34,11 +35,13 @@ extension PrintingSTLExport {
             """)
             try xml.appendMesh(mesh)
             try xml.append("</object>")
+            let transform = try plate.map { " transform=\"\(try $0.placements[index].transform(for: mesh))\"" } ?? ""
+            items.append("<item objectid=\"\(index + 2)\"\(transform)/>")
             triangles += mesh.triangleCount
             volume += mesh.volume
         }
         try xml.append("</resources><build>")
-        for index in bodies.indices { try xml.append("<item objectid=\"\(index + 2)\"/>") }
+        for item in items { try xml.append(item) }
         try xml.append("</build></model>")
 
         let zip = try StoredZIPWriter(url: staging, maximumBytes: maximumFileBytes)

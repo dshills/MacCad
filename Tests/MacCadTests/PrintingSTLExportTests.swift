@@ -3,6 +3,7 @@ import MacCadCore
 import MacCadPersistence
 import MacCadSketch
 import simd
+import SwiftUI
 import XCTest
 @testable import MacCad
 
@@ -253,6 +254,69 @@ final class PrintingSTLExportTests: XCTestCase {
                 XCTAssertNil(document.exportSelection(job, to: output))
             }
         }
+    }
+
+    @MainActor func testPlateFitsFixtureWithGapsQuarterTurnsAndNoAssemblyEdit() async throws {
+        let gallery = LearningGallery.shared, example = try XCTUnwrap(gallery.examples.first { $0.id == 6 })
+        let folder = try temporaryFolder(), copy = folder.appendingPathComponent("Pins.maccad")
+        try FileManager.default.copyItem(at: gallery.modelURL(example), to: copy)
+        let document = try await openDocument(at: copy)
+        defer { document.cancelOperations() }
+        document.chooseExport(.stl)
+        let request = try XCTUnwrap(document.exportRequest), bodies = request.scope.visibleBodies
+        document.exportRequest = nil
+        let inputs = bodies.map(\.printingBody), ids = bodies.map(\.id)
+        XCTAssertEqual(inputs.count, 13)
+        var fields = PrintPlateFields(width: "118", depth: "160", height: "80", margin: "5", gap: "3")
+        let plate = try fields.layout(bodies)
+        XCTAssertEqual(plate.placements.map(\.body), ids)
+        XCTAssertTrue(plate.placements[0].quarterTurn)
+        XCTAssertEqual(plate.placements, try fields.layout(bodies).placements)
+        for (i, p) in plate.placements.enumerated() {
+            XCTAssertGreaterThanOrEqual(p.x, 5); XCTAssertGreaterThanOrEqual(p.y, 5)
+            XCTAssertLessThanOrEqual(p.x + p.width, 113.00001)
+            XCTAssertLessThanOrEqual(p.y + p.depth, 155.00001)
+            for q in plate.placements.dropFirst(i + 1) {
+                let dx = max(p.x - q.x - q.width, q.x - p.x - p.width)
+                let dy = max(p.y - q.y - q.depth, q.y - p.y - p.depth)
+                XCTAssertGreaterThanOrEqual(max(dx, dy), 2.99999)
+            }
+        }
+        var job = saveJob(request, ids: ids, mode: .threeMF)
+        XCTAssertFalse(job.hasCurrentShellReview)
+        job.plate = plate
+        XCTAssertTrue(job.hasCurrentShellReview)
+        let url = folder.appendingPathComponent("Plate.3mf")
+        try await save(job, with: document, to: url)
+        let xml = try XMLDocument(data: unzip(["-p", url.path, "3D/3dmodel.model"]))
+        let transforms = try xml.nodes(forXPath: "//*[local-name()='item']/@transform")
+        XCTAssertEqual(transforms.count, 13)
+        XCTAssertTrue(try XCTUnwrap(transforms.first?.stringValue).hasPrefix("0 1 0 -1 0 0 0 0 1 "))
+        XCTAssertEqual(request.evaluationID, document.part.evaluationID)
+        XCTAssertEqual(request.modelRevision, document.part.package.manifest.revision)
+        if let path = ProcessInfo.processInfo.environment["MACCAD_PLATE_CAPTURE"] {
+            let panel = PrintPlatePreview(fields: .constant(fields), result: .success(plate), items: bodies)
+                .padding(18).frame(width: 450).background(Color(nsColor: .windowBackgroundColor))
+            let view = NSHostingView(rootView: panel)
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: [.borderless],
+                                  backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.contentView = view
+            window.displayIfNeeded()
+            try await Task.sleep(for: .milliseconds(200))
+            try view.writePNG(toPath: path)
+        }
+        fields.rotate = false
+        XCTAssertThrowsError(try fields.layout(bodies))
+        fields.rotate = true
+        fields.height = "21"
+        XCTAssertThrowsError(try fields.layout(bodies))
+        fields.height = "80"
+        fields.gap = "nan"
+        XCTAssertThrowsError(try fields.layout(bodies))
+        fields.gap = "3"
+        fields.margin = "60"
+        XCTAssertThrowsError(try fields.layout(bodies))
     }
 
     @MainActor private func addBox(_ size: Double, at origin: SIMD3<Double>, name: String, to history: PartHistory,

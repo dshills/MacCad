@@ -114,6 +114,10 @@ struct MacCadMCP {
         "hex": string, "metallic": range(0...1), "roughness": range(0.01...1),
         "texture": choice(BodyFinish.Texture.self), "grainScale": range(0.25...8), "grainAngleDegrees": range(-180...180)
     ], requiring: ["hex", "metallic", "roughness"])
+    static let printPlate = modelingObject([
+        "width": range(1...10000), "depth": range(1...10000), "height": range(1...10000),
+        "gap": range(0.1...10000), "margin": numMin(0), "allowRotation": boolean
+    ], requiring: ["width", "depth", "height"])
     static let coordinates: Object = ["type": "array", "items": number]
 
     static func range(_ limits: ClosedRange<Double>) -> Object { ["type": "number", "minimum": limits.lowerBound, "maximum": limits.upperBound] }
@@ -464,8 +468,8 @@ struct MacCadMCP {
         tool("export_model", "Export visible or specified active bodies to STEP, STEP ZIP, STL, GLB or USDZ. For 3MF use maccad_export_print. Use stepZip with revision and a .zip path for multiple verified STEP files with a body manifest. Ordinary step supports at most 256 bodies. GLB and USDZ use assembled meshes in meters with body finishes and the active Studio decal. Supply revision to require a particular model revision. If features or assembly relationships failed, review the problems before opting into allowPartial with the current revision. For STL only, choose stlQuality standard (default) or fine for smoother curves and larger files. Set overwrite explicitly to replace a file.",
              ["format": choice(["step", "stepZip", "stl", "glb", "usdz"]), "path": string, "bodies": strings, "overwrite": boolean,
               "revision": integer, "allowPartial": boolean, "stlQuality": choice(STLQuality.self)], requiring: ["format", "path"]),
-        tool("export_print", "Verify and export STL or 3MF at the current revision. Mode 3mf writes one .3mf package with millimeter units, named objects, display colors and assembly positions. Choose bodies or omit for all visible. Use action write with an absolute path. Review unresolved model problems before setting allowPartial:true on write. perBody writes one .stl or a .zip for multiple bodies. nativeUnion writes a fused .stl. For 3mf or separateShells with multiple bodies, first call action inspect with the same selection and revision, then pass its reviewID and, if needed, acknowledgeWarnings:true to write. A new inspection replaces this document’s previous review.",
-             ["revision": integer, "action": choice(["inspect", "write"]), "bodies": strings, "mode": choice(PrintingSTLExport.Mode.self),
+        tool("export_print", "Verify and export STL or 3MF at the current revision. Mode 3mf writes one .3mf package with millimeter units, named objects, display colors and assembly positions. Choose bodies or omit for all visible. Use action write with an absolute path. Review unresolved model problems before setting allowPartial:true on write. perBody writes one .stl or a .zip for multiple bodies. nativeUnion writes a fused .stl. For a separated 3mf layout, preview with action layout and plate (width, depth, height, optional margin 5 and gap 3 in mm, allowRotation defaults true). Repeat plate with mode 3mf on write, without a shell review. For assembled 3mf or separateShells with multiple bodies, first call action inspect with the same selection and revision, then pass its reviewID and, if needed, acknowledgeWarnings:true to write. A new inspection replaces this document’s previous review.",
+             ["revision": integer, "action": choice(["inspect", "layout", "write"]), "bodies": strings, "mode": choice(PrintingSTLExport.Mode.self), "plate": printPlate,
               "path": string, "overwrite": boolean, "allowPartial": boolean, "stlQuality": choice(STLQuality.self),
               "reviewID": string, "acknowledgeWarnings": boolean], requiring: ["revision", "action"]),
         tool("export_sketch_dxf", "Export complete contours or one bounded region of a solved sketch as full-scale analytic DXF. Choose at most one of profileCurves and profileRegion. Set overwrite explicitly to replace a file.",
@@ -2280,12 +2284,32 @@ struct MacCadMCP {
                 "sample": report.sample.map { ["first": $0.first, "second": $0.second, "finding": $0.finding.rawValue] }
             ]) { _, v in v }
         }
-        guard action == "write" else { throw MCPFailure("Choose inspect or write.") }
+        let plate: PrintPlate?
+        if action == "layout" || args.has("plate") {
+            if action == "layout" {
+                try args.requireKeys(["document", "revision", "action", "bodies", "plate"],
+                                     "Use only document, revision, plate and optional bodies to preview a layout.")
+            } else if try args.choice("mode", as: PrintingSTLExport.Mode.self) != .threeMF {
+                throw MCPFailure("A build plate requires 3mf mode.")
+            }
+            let p = try args.sub("plate")
+            let settings = try PrintPlate.Settings(width: p.required("width"), depth: p.required("depth"),
+                height: p.required("height"), margin: p.optional("margin") ?? 5, gap: p.optional("gap") ?? 3,
+                allowRotation: p.optional("allowRotation") ?? true)
+            let layout = try PrintPlate(selected.map(\.printingBody), settings: settings)
+            result["placements"] = layout.placements.map { part -> Object in
+                ["bodyID": part.body.description, "minimumMM": [part.x, part.y, 0.0],
+                 "sizeMM": [part.width, part.depth, part.height], "rotationDegrees": part.quarterTurn ? 90 : 0]
+            }
+            if action == "layout" { return result }
+            plate = layout
+        } else { plate = nil }
+        guard action == "write" else { throw MCPFailure("Choose inspect, layout or write.") }
         try checkExportProblems(scope.problems, args)
         let mode = try args.choice("mode", as: PrintingSTLExport.Mode.self) ?? .perBody
         let quality = try args.choice("stlQuality", as: STLQuality.self) ?? .standard
         let url = try args.path(extensions: [mode.fileExtension(bodyCount: selected.count)])
-        if mode.checksShells && selected.count > 1 {
+        if plate == nil && mode.checksShells && selected.count > 1 {
             let reviewID: UUID = try args.required("reviewID")
             guard let review = printReviews.object(forKey: doc), review.id == reviewID,
                   review.revision == revision, review.evaluationID == evaluationID, review.bodyIDs == bodyIDs else {
@@ -2296,10 +2320,10 @@ struct MacCadMCP {
                 throw MCPFailure("Review the shell warnings and set acknowledgeWarnings to true to continue.")
             }
         } else if args.hasAny(["reviewID", "acknowledgeWarnings"]) {
-            throw MCPFailure("Shell reviews apply only to multiple bodies in 3mf or separateShells mode.")
+            throw MCPFailure("Shell reviews apply only to multiple bodies in assembled 3mf or separateShells mode.")
         }
         let receipt = try await doc.writePrintingSTL(selected, evaluationID: evaluationID, revision: revision,
-                                                     mode: mode, quality: quality, to: url, replacingExisting: args.overwrite())
+                                                     mode: mode, quality: quality, to: url, replacingExisting: args.overwrite(), plate: plate)
         return result.merging(["path": url.path, "mode": mode.rawValue, "stlQuality": quality.rawValue,
                                "fileCount": receipt.fileCount, "triangleCount": receipt.triangleCount, "volumeMM3": receipt.volumeMM3]) { _, v in v }
     }

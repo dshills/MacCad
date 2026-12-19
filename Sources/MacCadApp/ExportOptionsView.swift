@@ -113,6 +113,8 @@ struct ExportOptionsView: View {
     @CurrentWorkspaceStyle private var style
     @State private var mode: Mode; @State private var checklist: ExportBodyChecklist
     @State private var threeMF = false
+    @State private var arrange = false
+    @State private var plate = PrintPlateFields()
     @State private var stlMode: PrintingSTLExport.Mode = .perBody; @State private var stlQuality: STLQuality = .standard
     @State private var review: SceneDocument.STLShellReview?; @State private var reviewError: String?
     @State private var acknowledged = false; @State private var attempt = 0; @State private var prefersSTEPSet = false
@@ -136,9 +138,12 @@ struct ExportOptionsView: View {
         let ids = items.map(\.id)
         let needsZIP = items.count > GeometryService.maximumVerifiedSTEPExchangeBodies
         let stepZIP = request.format == .step && (needsZIP || prefersSTEPSet)
+        let arranged = threeMF && arrange
+        let layout = arranged && !items.isEmpty ? Result { try plate.layout(items) } : nil
         let job = SceneDocument.ExchangeSaveJob(request: request, bodyIDs: ids, stlMode: threeMF ? .threeMF : stlMode, stlQuality: stlQuality,
-                                                review: review, acknowledged: acknowledged, stepPreparation: verifiedSTEP, stepZIP: stepZIP)
-        let check = request.format == .stl && job.stlMode.checksShells && items.count > 1
+                                                review: review, acknowledged: acknowledged, stepPreparation: verifiedSTEP, stepZIP: stepZIP,
+                                                plate: try? layout?.get())
+        let check = request.format == .stl && !arranged && job.stlMode.checksShells && items.count > 1
             ? ShellCheck(bodyIDs: ids, attempt: attempt) : nil
         let unionTooLarge = request.format == .stl && job.stlMode == .nativeUnion
             && items.count > PrintingSTLExport.maximumUnionBodies
@@ -149,9 +154,17 @@ struct ExportOptionsView: View {
                     Text("STL").tag(false)
                     Text("3MF").tag(true)
                 }.pickerStyle(.segmented).accessibilityIdentifier("print-format")
-                Text(threeMF ? "One file with named objects, display colors and assembled positions in millimeters."
-                     : "STL coordinates are written in millimeters.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if threeMF {
+                    Picker("Placement", selection: $arrange) {
+                        Text("As assembled").tag(false)
+                        Text("Arrange on plate").tag(true)
+                    }.pickerStyle(.segmented)
+                    Text(arrange ? "Separate objects on one bed. The assembly stays unchanged."
+                         : "Keep object names, colors and assembled positions in millimeters.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("STL coordinates are written in millimeters.").font(.callout).foregroundStyle(.secondary)
+                }
                 meshQuality
                 if !threeMF && items.count > 1 { printingModes }
             }
@@ -173,6 +186,7 @@ struct ExportOptionsView: View {
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     if let check { shellReview(for: check) }
+                    if let layout { PrintPlatePreview(fields: $plate, result: layout, items: items) }
                     if request.format == .step, !items.isEmpty {
                         if !needsZIP {
                             Toggle("Include body manifest in a STEP ZIP", isOn: $prefersSTEPSet)
@@ -209,7 +223,7 @@ struct ExportOptionsView: View {
                 } else {
                     Button(stepZIP && scope.problems.isEmpty ? "Save STEP ZIP…" : saveTitle) { chooseFile(job) }
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                        .disabled(items.isEmpty || unionTooLarge || !job.hasCurrentShellReview)
+                        .disabled(items.isEmpty || unionTooLarge || !job.hasCurrentShellReview || (arranged && job.plate == nil))
                 }
             }
         }
