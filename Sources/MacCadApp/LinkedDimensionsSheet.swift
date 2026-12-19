@@ -1,5 +1,22 @@
 import MacCadCore
+import MacCadSketch
 import SwiftUI
+
+private extension AssemblyDimension.Measure {
+    var title: String {
+        switch self {
+        case .size: "Size"
+        case .minimum: "Minimum position"
+        case .center: "Center position"
+        case .maximum: "Maximum position"
+        case .span: "Overall span"
+        case .gap: "Signed gap"
+        case .pitch: "Center spacing"
+        case .offset: "Center offset A → B"
+        case .radialPitch: "Center spacing in plane"
+        }
+    }
+}
 
 extension SceneDocument {
     var canLinkDimensions: Bool { canReviewDesign && part.package.manifest.parameters?.isEmpty == false }
@@ -13,6 +30,11 @@ struct LinkedDimensionsSheet: View {
     @State private var target = ""
     @State private var handle = ""
     @State private var driver = ""
+    @State private var useGeometry = false
+    @State private var measure = AssemblyDimension.Measure.size
+    @State private var axis = AssemblyDimension.Axis.x
+    @State private var firstBody: CADID?
+    @State private var secondBody: CADID?
     @State private var factor = "1"
     @State private var offset = "0"
     @State private var error: String?
@@ -36,10 +58,25 @@ struct LinkedDimensionsSheet: View {
         return (a, b)
     }
 
+    private var geometry: AssemblyDimension? {
+        guard useGeometry, let firstBody else { return nil }
+        return try? AssemblyDimension(body: firstBody, other: measure.needsPair ? secondBody : nil,
+                                      measure: measure, axis: axis)
+    }
+
+    private var sourceValue: Double? {
+        if useGeometry {
+            guard let part = peer?.sceneDocument.part else { return nil }
+            return try? geometry?.value(in: part)
+        }
+        guard let value = try? reference?.parameterValues()[driver] else { return nil }
+        return DimensionLink.display(value)
+    }
+
     private var proposed: Double? {
-        guard let (factor, offset) = inputs, let reference,
-              let value = try? reference.parameterValues()[driver] else { return nil }
-        return DimensionLink.display(value) * factor + offset
+        guard let (factor, offset) = inputs, let sourceValue else { return nil }
+        let value = sourceValue * factor + offset
+        return value.isFinite ? value : nil
     }
 
     private func display(_ value: Double?) -> String {
@@ -58,9 +95,19 @@ struct LinkedDimensionsSheet: View {
         let saved = link
         let matching = peers.filter { $0.sceneDocument.part.package.manifest.documentId == saved?.sourceDocumentID }
         handle = saved == nil ? (peers.first?.automationID ?? "") : matching.count == 1 ? matching[0].automationID : ""
-        driver = saved.flatMap { reference?.parameterName(for: $0.sourceParameterID) } ?? ""
+        restoreSource()
         let fmt = FloatingPointFormatStyle<Double>.number.grouping(.never).precision(.significantDigits(1...15))
         factor = (saved?.factor ?? 1).formatted(fmt); offset = (saved?.offset ?? 0).formatted(fmt)
+    }
+
+    private func restoreSource() {
+        let saved = reference?.documentId == link?.sourceDocumentID ? link : nil
+        driver = saved?.sourceParameterID.flatMap { reference?.parameterName(for: $0) } ?? ""
+        useGeometry = kind == .length && (saved?.geometry != nil || (saved == nil && choices.isEmpty))
+        measure = saved?.geometry?.measure ?? .size
+        axis = saved?.geometry?.axis ?? .x
+        firstBody = saved?.geometry?.body ?? peer?.sceneDocument.selectedBody
+        secondBody = saved?.geometry?.other
     }
 
     var body: some View {
@@ -69,7 +116,7 @@ struct LinkedDimensionsSheet: View {
                 Image(systemName: "link").font(.title2).foregroundStyle(.tint)
                 VStack(alignment: .leading) {
                     Text("Linked Dimensions").font(.title2.bold())
-                    Text("Use a dimension from another open design. Review the rebuilt parts before applying.").foregroundStyle(.secondary)
+                    Text("Drive a dimension from a parameter or assembled bodies in another open design.").foregroundStyle(.secondary)
                 }
                 Spacer()
             }.padding(18)
@@ -160,27 +207,36 @@ struct LinkedDimensionsSheet: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let link {
-                Label("Last accepted   \(link.sourceName)   ·   \(display(link.sourceValue))", systemImage: "link")
+                let title = link.geometry.map { "\($0.measure.title) · \($0.axis.rawValue.uppercased())" } ?? link.sourceName
+                Label("Last accepted   \(title)   ·   \(display(link.sourceValue))", systemImage: "link")
                 if peer == nil { Text("Open the original source or select a replacement. This copy keeps its last accepted value.").foregroundStyle(.secondary) }
-                else if reference?.documentId == link.sourceDocumentID, reference?.parameterName(for: link.sourceParameterID) == nil {
-                    Text("Source dimension missing. Choose a replacement to repair the link.").foregroundStyle(.orange)
+                else if reference?.documentId == link.sourceDocumentID, let part = peer?.sceneDocument.part,
+                        (try? link.refreshed(from: part)) == nil {
+                    Text("Source unavailable. Rebuild the source or choose a replacement.").foregroundStyle(.orange)
                 }
             }
             if peers.isEmpty {
-                Text("Open a second design with named parameters to link its dimensions here.").foregroundStyle(.secondary)
+                Text("Open a second design to reference its dimensions or geometry.").foregroundStyle(.secondary)
             } else {
                 Picker("Source design", selection: $handle) {
                     Text("Choose design").tag("")
                     ForEach(peers, id: \.automationID) { window in
                         Text(window.sceneDocument.url?.deletingPathExtension().lastPathComponent ?? window.window?.title ?? "Untitled").tag(window.automationID)
                     }
-                }.onChange(of: handle) { _, _ in
-                    guard let link, reference?.documentId == link.sourceDocumentID else { driver = ""; return }
-                    driver = reference?.parameterName(for: link.sourceParameterID) ?? ""
+                }.onChange(of: handle) { _, _ in restoreSource() }
+                if kind == .length {
+                    Picker("Reference", selection: $useGeometry) {
+                        Text("Parameter").tag(false)
+                        Text("Assembly geometry").tag(true)
+                    }.pickerStyle(.segmented)
                 }
-                Picker("Dimension", selection: $driver) {
-                    Text("Choose dimension").tag("")
-                    ForEach(choices) { p in Text(p.name).tag(p.name) }
+                if useGeometry {
+                    if let source = peer?.sceneDocument { geometryControls(source) }
+                } else {
+                    Picker("Dimension", selection: $driver) {
+                        Text("Choose dimension").tag("")
+                        ForEach(choices) { p in Text(p.name).tag(p.name) }
+                    }
                 }
                 HStack {
                     Text("Multiply by")
@@ -194,6 +250,45 @@ struct LinkedDimensionsSheet: View {
         }
     }
 
+    private func geometryControls(_ source: SceneDocument) -> some View {
+        let ids = source.part.assembledBodies.map(\.id)
+        let labels = source.bodyDisplayNames
+        func chooser(_ title: String, _ selection: Binding<CADID?>) -> some View {
+            Picker(title, selection: selection) {
+                Text("Choose body").tag(CADID?.none)
+                if let id = selection.wrappedValue, !ids.contains(id) {
+                    Text("Missing body").tag(Optional(id))
+                }
+                ForEach(ids, id: \.self) { id in
+                    Text(labels.label(for: id, includingVisibility: true)).tag(Optional(id))
+                }
+            }
+        }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Picker("Measure", selection: $measure) {
+                    ForEach(AssemblyDimension.Measure.allCases, id: \.self) { m in Text(m.title).tag(m) }
+                }
+                Picker(measure == .radialPitch ? "Normal" : "Axis", selection: $axis) {
+                    ForEach(AssemblyDimension.Axis.allCases, id: \.self) { a in Text(a.rawValue.uppercased()).tag(a) }
+                }.pickerStyle(.segmented).fixedSize()
+            }
+            chooser(measure.needsPair ? "Body A" : "Body", $firstBody)
+            if measure.needsPair { chooser("Body B", $secondBody) }
+            if measure.needsPair, firstBody != nil, firstBody == secondBody {
+                Text("Choose two different bodies.").foregroundStyle(.orange)
+            }
+            HStack {
+                Label("Measured", systemImage: "ruler").foregroundStyle(.secondary)
+                Text(display(sourceValue)).monospacedDigit().fontWeight(.medium)
+            }
+            Text(measure == .gap
+                 ? "Gap between projected bounds. A negative value means the intervals overlap."
+                 : "Uses world-aligned bounds at the saved assembly position, including hidden bodies.")
+                .font(.callout).foregroundStyle(.secondary)
+        }.padding(12).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 9))
+    }
+
     private func preview(_ action: String) {
         var command: MacCadMCP.Object = ["action": action, "revision": manifest.revision]
         if action == "detach" {
@@ -201,7 +296,12 @@ struct LinkedDimensionsSheet: View {
         } else if let peer {
             command["source"] = ["document": handle, "revision": peer.sceneDocument.part.package.manifest.revision] as MacCadMCP.Object
             if action != "refresh", let (a,b) = inputs {
-                command["bindings"] = [["source": driver, "target": target, "factor": a, "offset": b] as MacCadMCP.Object]
+                var binding: MacCadMCP.Object = ["target": target, "factor": a, "offset": b]
+                if useGeometry {
+                    guard let geometry, let encoded = try? client.json(geometry) else { return }
+                    binding["geometry"] = encoded
+                } else { binding["source"] = driver }
+                command["bindings"] = [binding]
             }
         }
         do {

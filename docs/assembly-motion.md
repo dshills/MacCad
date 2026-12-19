@@ -32,6 +32,49 @@ To create your own link, choose an independent dimension on the left, select a s
 
 Updates require a refresh. Opening a model uses the last accepted values and never opens external files. Keep a copy for older releases. A linked dimension is locked against ordinary edits. Choose an input outside configuration overrides and avoid circular dependencies between documents.
 
+### Size a fixture from an assembly
+
+Use the shaft centers of a gearbox to set the width of a fixture plate. Keep 30 mm of plate beyond the centers at each end. The fixture can follow the gears even when the gear train has no named dimension for the full shaft spacing.
+
+1. Open disposable copies of [205 Monarch Change Gear Train](../Examples/README.md#205-monarch-change-gear-train) and [233 Chertan Fixture Plate](../Examples/README.md#233-chertan-fixture-plate).
+2. In Chertan, choose **Model → Linked Dimensions… → blank_width**. Select Monarch as the source design and choose **Assembly geometry**.
+3. Choose **Center spacing in plane**, normal **Z**, then **Input shaft** and **Output shaft**. The projected center spacing is **120 mm**. Enter **60** in **Then add**, preview and apply the link. The plate stays **180 mm** wide.
+4. In Monarch, change `gear_module` from **2 mm** to **2.5 mm**. In Chertan, reopen the link. The measurement is now **150 mm** and the proposed width is **210 mm**. Choose **Refresh All from Source** and inspect the preview. Apply to accept all changes in one undo step.
+
+[![Linked Dimensions measures the new shaft spacing and previews the wider fixture with eleven dependent features](screenshots/context-shaft-spacing.png)](screenshots/context-shaft-spacing.png)
+
+For a cover, try **Size** on the **Input gear** along **Z** with **15 mm** added to drive `enclosure_height` on [04 Rounded Aluminum Enclosure](../Examples/04%20Rounded%20Aluminum%20Enclosure.maccad). Changing `face_width` from **10 to 12 mm** takes the cover from **25 to 27 mm** after refresh.
+
+Measurements use the world-aligned bounding boxes of assembled bodies, including hidden ones. They follow committed placements and ignore camera orientation, exploded offsets and temporary motor poses. Center means the midpoint of the bounds. For shafts, select bodies whose bounds are centered on the axis. A side boss or keyway can shift those bounds.
+
+| Measure | What drives the target length |
+| --- | --- |
+| Size, Minimum position, Center position, Maximum position | A body's extent or a coordinate on the chosen axis |
+| Overall span, Signed gap | Combined extent or separation of two projected intervals. A negative gap means the intervals overlap. Use **Check Assembly** to check actual solid contact. |
+| Center spacing, Center offset A → B | Absolute or signed distance between the two centers along one axis |
+| Center spacing in plane | Straight-line center spacing projected onto the plane perpendicular to the chosen normal |
+
+The link remembers body IDs, so a rename will not break it. If a body disappears, choose its replacement explicitly or detach to keep the accepted length. Keep the source open and unchanged between preview and Apply. Save both documents to retain the relationship. A closed source leaves the last accepted size in place.
+
+#### Drive the links through MCP
+
+Open both documents and get the source body IDs from `maccad_get_model`. Send the following fields to `maccad_edit_dimension_links` on the fixture, filling in the handles, IDs and current revisions. Each binding takes either a `geometry` selection or a `source` parameter name.
+
+```json
+{
+  "document": "<fixture handle>",
+  "revision": 1,
+  "action": "link",
+  "source": {"document": "<gear train handle>", "revision": 1},
+  "bindings": [
+    {"target": "blank_width", "geometry": {"body": "<input shaft ID>", "other": "<output shaft ID>", "axis": "z", "measure": "radialPitch"}, "offset": 60},
+    {"target": "blank_thickness", "geometry": {"body": "<input gear ID>", "axis": "z", "measure": "size"}, "offset": 6}
+  ]
+}
+```
+
+Use `size`, `minimum`, `center` or `maximum` for one body. For two distinct bodies use `span`, `gap`, `pitch`, `offset` or `radialPitch`. Axes are `x`, `y` or `z`. The target equals the measurement times `factor` plus `offset`, in millimeters. After checking the plan, apply it. `maccad_list_dimension_links` reports the saved geometry, accepted value and proposed measurement and value while the source is available. To refresh, follow the [linked dimension workflow](mcp.md#refresh-linked-dimensions). The [verification script](../Scripts/verify-context.py) checks grouped updates, stale previews, undo and reopening on scratch copies.
+
 ## Review design advisories
 
 Change a journal and see which bearing seats and drawings need attention. The sidebar scans after edits even if the document has no saved checks. Click the advisory line to review nominal fits, thin stock, rebuild issues and associated drawings. The switch pauses automatic checks in all windows. You can still run **Model → Design Checks** manually.

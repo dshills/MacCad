@@ -1,5 +1,6 @@
 import XCTest
 import MacCadSketch
+import MacCadPersistence
 @testable import MacCadCore
 @testable import MacCad
 
@@ -55,5 +56,67 @@ final class LinkedDimensionTests: XCTestCase {
         var wrong = try plate("distance")
         let length = try XCTUnwrap(wrong.parameterIdentity(named: "distance"))
         XCTAssertThrowsError(try wrong.updateDimensionLinks([DimensionLink(target: length, source: b, parameter: y)]))
+    }
+
+    @MainActor func testAssemblyReferencesMeasureBothBodiesAndKeepIdentities() async throws {
+        let (history, a, _) = try await makeStockHistory(size: Point2(10, 8), thickness: 5)
+        let (_, extrusion) = try await makeStock(in: history, size: Point2(6, 8), origin: Point2(16, 12), thickness: 7)
+        let b = try bodyFor(extrusion.id, in: history)
+        let part = history.current
+        for (measure, expected) in [(AssemblyDimension.Measure.size, 10.0), (.minimum, 0), (.center, 5), (.maximum, 10),
+                                    (.span, 22), (.gap, 6), (.pitch, 14), (.offset, 14)] {
+            let ref = try AssemblyDimension(body: a.id, other: measure.needsPair ? b.id : nil, measure: measure, axis: .x)
+            XCTAssertEqual(try ref.value(in: part), expected, accuracy: 1e-6)
+        }
+        let overlap = try AssemblyDimension(body: b.id, other: a.id, measure: .gap, axis: .z)
+        XCTAssertEqual(try overlap.value(in: part), -5, accuracy: 1e-6)
+        let radial = try AssemblyDimension(body: b.id, other: a.id, measure: .radialPitch, axis: .z)
+        XCTAssertEqual(try radial.value(in: part), hypot(14.0, 12.0), accuracy: 1e-6)
+        XCTAssertThrowsError(try AssemblyDimension(body: a.id, other: a.id, measure: .pitch, axis: .x))
+        XCTAssertThrowsError(try AssemblyDimension(body: a.id, measure: .gap, axis: .x))
+        XCTAssertThrowsError(try AssemblyDimension(body: CADID(), measure: .size, axis: .x).value(in: part))
+
+        var cover = try plate("width")
+        let id = try XCTUnwrap(cover.parameterIdentity(named: "width"))
+        let link = try DimensionLink(target: id, source: part, geometry: radial, factor: 2, offset: 1)
+        try cover.updateDimensionLinks([link])
+        XCTAssertEqual(try XCTUnwrap(cover.parameterValues()["width"]).value, 2 * hypot(14.0, 12.0) + 1, accuracy: 1e-6)
+        let decoded = try JSONDecoder().decode(PartManifest.self, from: JSONEncoder().encode(cover))
+        let saved = try XCTUnwrap(decoded.dimensionLink(for: id))
+        XCTAssertEqual(try saved.refreshed(from: part), link)
+        XCTAssertThrowsError(try saved.refreshed(from: PartEvaluation(package: PartPackage(manifest: cover))))
+    }
+
+    @MainActor func testShaftSpacingDrivesFixtureAcrossFiles() async throws {
+        let folder = try temporaryFolder(), service = Application(documentRecoveryRoot: folder.appendingPathComponent("Recovery"))
+        let client = MacCadMCP(application: service)
+        let gears = try await openExampleDocument("205 Monarch Change Gear Train").document
+        defer { gears.cancelOperations() }
+        let m = gears.part.package.manifest
+        let shafts = try AssemblyDimension(body: XCTUnwrap(m.bodies.first { $0.name == "Input shaft" }?.id),
+                                           other: XCTUnwrap(m.bodies.first { $0.name == "Output shaft" }?.id),
+                                           measure: .radialPitch, axis: .z)
+        var fixture = try await NativePackage.open(copyExample("233 Chertan Fixture Plate", to: folder))
+        let width = try XCTUnwrap(fixture.manifest.parameterIdentity(named: "blank_width"))
+        let link = try DimensionLink(target: width, source: gears.part, geometry: shafts, offset: 60)
+        try fixture.manifest.updateDimensionLinks([link])
+        XCTAssertEqual(link.value, 180, accuracy: 1e-6)
+        let target = try await openDocument(copyOf: fixture)
+        defer { target.cancelOperations() }
+        var replacement = gears.part.package
+        let module = try docParam("gear_module", .length, "2.5 mm")
+        replacement.manifest.setParameters((m.parameters ?? []).map { $0.name == module.name ? module : $0 })
+        let revised = folder.appendingPathComponent("Revised gears.maccad")
+        _ = try await NativePackage.save(replacement, to: revised)
+        let peer = try await service.mcpOpen(revised)
+        defer { peer.window?.close() }
+        let report = try client.listDimensionLinks(target.part.package.manifest)
+        let item = try XCTUnwrap((report["items"] as? [MacCadMCP.Object])?.first)
+        XCTAssertEqual(item["status"] as? String, "changed")
+        XCTAssertEqual(try XCTUnwrap(item["proposedValue"] as? Double), 210, accuracy: 1e-6)
+        if let path = ProcessInfo.processInfo.environment["MACCAD_CONTEXT_SHOT"] {
+            let panel = LinkedDimensionsSheet(document: target, client: client) {}
+            try await captureHiddenPanel(panel, size: CGSize(width: 930, height: 730), toPath: path)
+        }
     }
 }

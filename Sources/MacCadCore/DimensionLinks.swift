@@ -1,12 +1,77 @@
 import Foundation
 import MacCadSketch
 
+/// A reference in the source assembly's saved coordinate system. Body IDs survive
+/// feature replacement and renaming. Never use transient mesh or face indices.
+public struct AssemblyDimension: Codable, Equatable, Sendable {
+    public enum Axis: String, Codable, Sendable, CaseIterable {
+        case x, y, z
+        var index: Int { switch self { case .x: 0; case .y: 1; case .z: 2 } }
+    }
+    public enum Measure: String, Codable, Sendable, CaseIterable {
+        case size, minimum, center, maximum, span, gap, pitch, offset, radialPitch
+        public var needsPair: Bool {
+            switch self {
+            case .size, .minimum, .center, .maximum: false
+            case .span, .gap, .pitch, .offset, .radialPitch: true
+            }
+        }
+    }
+    public let body: CADID
+    public let other: CADID?
+    public let measure: Measure
+    public let axis: Axis
+
+    public init(body: CADID, other: CADID? = nil, measure: Measure, axis: Axis) throws {
+        guard measure.needsPair == (other != nil), other != body else {
+            throw SketchError.invalid(measure.needsPair ? "Choose two different source bodies." : "Choose just one source body.")
+        }
+        self.body = body; self.other = other; self.measure = measure; self.axis = axis
+    }
+
+    public init(from decoder: Decoder) throws {
+        let o = try decoder.wireContainer(requiring: ["body", "other", "measure", "axis"])
+        try self.init(body: o.get("body"), other: o.getPresent("other"), measure: o.get("measure"), axis: o.get("axis"))
+    }
+
+    var name: String { "assembly_\(measure.rawValue)_\(axis.rawValue)" }
+
+    public func value(in source: PartEvaluation) throws -> Double {
+        func bounds(_ id: CADID) throws -> SolidProperties {
+            guard let version = source.active[id], let body = source.assembledBody(version) else {
+                throw SketchError.invalid("A referenced body is missing. Restore it or choose a replacement explicitly.")
+            }
+            return body.scene.properties
+        }
+        let a = try bounds(body), i = axis.index
+        let lo = a.minimum[i], hi = a.maximum[i]
+        guard let other else {
+            switch measure {
+            case .minimum: return lo
+            case .maximum: return hi
+            case .center: return (lo + hi) / 2
+            default: return hi - lo
+            }
+        }
+        let b = try bounds(other)
+        let delta = ((b.minimum + b.maximum) - (a.minimum + a.maximum)) / 2
+        switch measure {
+        case .span: return max(hi, b.maximum[i]) - min(lo, b.minimum[i])
+        case .gap: return max(b.minimum[i] - hi, lo - b.maximum[i])
+        case .offset: return delta[i]
+        case .radialPitch: return hypot(delta[(i + 1) % 3], delta[(i + 2) % 3])
+        default: return abs(delta[i])
+        }
+    }
+}
+
 /// A referenced dimension keeps its accepted value in the destination. Reopening
 /// never requires file access or a particular order of opening the source parts.
 public struct DimensionLink: Codable, Equatable, Sendable {
     public let targetID: CADID
     public let sourceDocumentID: CADID
-    public let sourceParameterID: CADID
+    public let sourceParameterID: CADID?
+    public let geometry: AssemblyDimension?
     public let sourceName: String
     public let sourceRevision: UInt64
     public let kind: ParameterKind
@@ -31,22 +96,46 @@ public struct DimensionLink: Codable, Equatable, Sendable {
         guard let name = source.parameterName(for: parameter), let v = try source.parameterValues()[name] else {
             throw SketchError.invalid("The source dimension was deleted. Choose its replacement explicitly.")
         }
-        targetID = target; sourceDocumentID = source.documentId; sourceParameterID = parameter
+        targetID = target; sourceDocumentID = source.documentId; sourceParameterID = parameter; geometry = nil
         sourceName = name; sourceRevision = source.revision; kind = v.kind
         sourceValue = Self.display(v); self.factor = factor; self.offset = offset; upstream = source.upstreamDocuments
     }
 
+    public init(target: CADID, source: PartEvaluation, geometry: AssemblyDimension, factor: Double = 1, offset: Double = 0) throws {
+        let manifest = source.package.manifest
+        guard source.rebuildIssues.isEmpty else { throw SketchError.invalid("Rebuild the source design before measuring it.") }
+        targetID = target; sourceDocumentID = manifest.documentId; sourceParameterID = nil; self.geometry = geometry
+        sourceName = geometry.name; sourceRevision = manifest.revision; kind = .length
+        sourceValue = try geometry.value(in: source); self.factor = factor; self.offset = offset
+        upstream = manifest.upstreamDocuments
+    }
+
+    public func refreshed(from source: PartEvaluation) throws -> Self {
+        let manifest = source.package.manifest
+        guard manifest.documentId == sourceDocumentID else { throw SketchError.invalid("Refresh requires the original source design.") }
+        if let geometry {
+            return try Self(target: targetID, source: source, geometry: geometry, factor: factor, offset: offset)
+        }
+        guard let sourceParameterID else { throw SketchError.invalid("The link has no source dimension.") }
+        return try Self(target: targetID, source: manifest, parameter: sourceParameterID, factor: factor, offset: offset)
+    }
+
     private static let allowedKeys: Set<String> = [
-        "targetID", "sourceDocumentID", "sourceParameterID", "sourceName",
+        "targetID", "sourceDocumentID", "sourceParameterID", "geometry", "sourceName",
         "sourceRevision", "kind", "sourceValue", "factor", "offset", "upstream"
     ]
     public init(from decoder: Decoder) throws {
         let o = try decoder.wireContainer(requiring: Self.allowedKeys)
         targetID = try o.get("targetID"); sourceDocumentID = try o.get("sourceDocumentID")
-        sourceParameterID = try o.get("sourceParameterID"); sourceName = try o.get("sourceName")
+        sourceParameterID = try o.getPresent("sourceParameterID"); sourceName = try o.get("sourceName")
+        geometry = try o.getPresent("geometry")
         sourceRevision = try o.get("sourceRevision"); kind = try o.get("kind")
         sourceValue = try o.get("sourceValue"); factor = try o.get("factor")
         offset = try o.get("offset"); upstream = try o.get("upstream")
+        guard (sourceParameterID != nil) != (geometry != nil),
+              geometry == nil || (kind == .length && geometry?.name == sourceName) else {
+            throw SketchError.invalid("A dimension needs one parameter or body measurement as its source.")
+        }
     }
 }
 

@@ -4,10 +4,12 @@ import MacCadSketch
 
 extension MacCadMCP {
     static var dimensionLinkTools: [Tool] {
-        let pair = modelingObject(["target": string, "source": string, "factor": number, "offset": number], requiring: ["target", "source"])
+        let geometry = modelingObject(["body": string, "other": string, "axis": choice(AssemblyDimension.Axis.self),
+                                       "measure": choice(AssemblyDimension.Measure.self)], requiring: ["body", "axis", "measure"])
+        let pair = modelingObject(["target": string, "source": string, "geometry": geometry, "factor": number, "offset": number], requiring: ["target"])
         return [
             tool("list_dimension_links", "Inspect saved cross-document dimensions and their dependent features. Reports closed or ambiguous sources, missing parameters, name changes and proposed values. Open sources separately. Never reads another file.", readOnly: true),
-            tool("edit_dimension_links", "Preview a group of linked dimensions as one undoable edit. link or relink uses an open source document and bindings with parameter names. Target = source × factor + offset in mm, degrees or unitless numbers. refresh reads the original IDs from the specified open source, optionally restricted by targets. detach keeps the accepted values and requires targets only. Review plan_status and apply_plan or cancel_plan. Keep source unchanged until Apply.",
+            tool("edit_dimension_links", "Preview a group of linked dimensions as one undoable edit. link or relink uses an open source document. Each binding needs a target parameter and either source parameter name or geometry. Measure saved assembly bounding boxes in mm by get_model body ID and world axis. One body: size, minimum, center, maximum. With other: span of both, signed gap (negative overlaps), center pitch, signed center offset to other or radialPitch between centers perpendicular to axis. Target = source × factor + offset in mm, degrees or unitless numbers. refresh reads original IDs, optionally restricted by targets. detach keeps accepted values and requires targets only. Use plan_status, apply_plan or cancel_plan. Keep source unchanged until Apply.",
                  ["revision": integer, "action": choice(["link", "refresh", "relink", "detach"]), "source": peerSourceSchema,
                   "bindings": array(pair, min: 1, max: 64), "targets": array(string, min: 1, max: 64)], requiring: ["revision", "action"])
         ]
@@ -19,24 +21,41 @@ extension MacCadMCP {
             guard let name = manifest.parameterName(for: link.targetID) else { throw MCPFailure("A link has no target.") }
             var row: Object = [
                 "target": name, "targetID": link.targetID.description, "sourceDocumentID": link.sourceDocumentID.description,
-                "sourceParameterID": link.sourceParameterID.description, "source": link.sourceName, "sourceRevision": link.sourceRevision,
+                "sourceRevision": link.sourceRevision,
                 "sourceValue": link.sourceValue, "value": link.value, "factor": link.factor, "offset": link.offset, "kind": link.kind.rawValue,
                 "dependentParameters": usage[name]?.parameters ?? [],
                 "dependentFeatures": usage[name]?.features.map { ["id": $0.id.description, "name": $0.name] } ?? []
             ]
+            if let geometry = link.geometry {
+                row["geometry"] = try json(geometry)
+            } else {
+                row["sourceParameterID"] = link.sourceParameterID?.description
+                row["source"] = link.sourceName
+            }
             let peers = application.mcpWindows.filter { $0.sceneDocument.part.package.manifest.documentId == link.sourceDocumentID }
             guard peers.count == 1, let peer = peers.first else { row["status"] = peers.isEmpty ? "closed" : "ambiguous"; return row }
             let source = peer.sceneDocument.part.package.manifest
             row["document"] = peer.automationID; row["revision"] = source.revision
-            guard let current = source.parameterName(for: link.sourceParameterID) else {
-                row["status"] = "missing"; row["suggestions"] = (source.parameters ?? []).filter { $0.kind == link.kind }.map(\.name); return row
+            let part = peer.sceneDocument.part
+            if let geometry = link.geometry {
+                guard part.active[geometry.body] != nil, geometry.other.map({ part.active[$0] != nil }) ?? true else {
+                    row["status"] = "missing"; return row
+                }
+                let labels = peer.sceneDocument.bodyDisplayNames
+                row["bodyName"] = labels.label(for: geometry.body)
+                if let second = geometry.other { row["otherName"] = labels.label(for: second) }
+            } else if let id = link.sourceParameterID {
+                guard let current = source.parameterName(for: id) else {
+                    row["status"] = "missing"; row["suggestions"] = (source.parameters ?? []).filter { $0.kind == link.kind }.map(\.name); return row
+                }
+                row["currentName"] = current
             }
-            row["currentName"] = current
-            guard let proposed = try? DimensionLink(target: link.targetID, source: source, parameter: link.sourceParameterID, factor: link.factor, offset: link.offset),
+            guard let proposed = try? link.refreshed(from: part),
                   proposed.kind == link.kind, proposed.value.isFinite, !proposed.upstream.contains(manifest.documentId),
-                  peer.sceneDocument.part.rebuildIssues.isEmpty else { row["status"] = "incompatible"; return row }
+                  part.rebuildIssues.isEmpty else { row["status"] = "incompatible"; return row }
             row["proposedValue"] = proposed.value
-            row["status"] = proposed.value != link.value ? "changed" : current != link.sourceName ? "renamed" : "current"
+            row["proposedSourceValue"] = proposed.sourceValue
+            row["status"] = proposed.value != link.value ? "changed" : proposed.sourceName != link.sourceName ? "renamed" : "current"
             return row
         }
         return ["revision": manifest.revision, "items": items]
@@ -62,7 +81,22 @@ extension MacCadMCP {
             guard source.documentId != manifest.documentId, peer.part.rebuildIssues.isEmpty else {
                 throw MCPFailure("Choose a different, fully rebuilt source document.")
             }
-            validate = check
+            // A formerly independent upstream file may have acquired a new link
+            // after the source saved its ancestry. Recheck the open graph on Apply.
+            let origin = source.documentId, destination = manifest.documentId
+            validate = { [weak application] in
+                try check()
+                guard let application else { throw MCPFailure("The source is closed.") }
+                let opened = Dictionary(grouping: application.mcpWindows.map { $0.sceneDocument.part.package.manifest },
+                                        by: \.documentId)
+                var visited = Set<CADID>(), pending = [origin]
+                while let id = pending.popLast() {
+                    guard id != destination else { throw MCPFailure("This would create a circular document link.") }
+                    guard visited.insert(id).inserted else { continue }
+                    for m in opened[id] ?? [] { pending += m.upstreamDocuments }
+                }
+            }
+            try validate?()
             switch action {
             case "refresh":
                 guard !args.has("bindings") else { throw MCPFailure("Use relink to replace a source.") }
@@ -70,20 +104,27 @@ extension MacCadMCP {
                 guard !links.isEmpty, names == nil || links.count == targets.count else {
                     throw MCPFailure("Choose links to this source. Use relink if the source document was replaced.")
                 }
-                updated = try links.map { try .init(target: $0.targetID, source: source, parameter: $0.sourceParameterID, factor: $0.factor, offset: $0.offset) }
+                updated = try links.map { try $0.refreshed(from: peer.part) }
             case "link", "relink":
                 guard names == nil else { throw MCPFailure("Provide bindings instead of targets to link dimensions.") }
                 for item in try args.array("bindings") {
                     guard let object = item as? Object else { throw MCPFailure("Choose source and target parameters.") }
                     let b = Arguments(values: object)
                     guard let to = try manifest.parameterIdentity(named: b.required("target")),
-                          let from = try source.parameterIdentity(named: b.required("source")) else {
-                        throw MCPFailure("Choose current parameter names from list_parameters.")
+                          b.has("geometry") != b.has("source") else {
+                        throw MCPFailure("Choose a target parameter and either source or geometry.")
                     }
                     let prior = manifest.dimensionLink(for: to)
                     guard (prior == nil) == (action == "link") else { throw MCPFailure("Use link for an independent dimension and relink for a linked dimension.") }
-                    updated.append(try .init(target: to, source: source, parameter: from,
-                                             factor: b.optional("factor") ?? prior?.factor ?? 1, offset: b.optional("offset") ?? prior?.offset ?? 0))
+                    let factor = try b.optional("factor") ?? prior?.factor ?? 1, offset = try b.optional("offset") ?? prior?.offset ?? 0
+                    if let geometry: AssemblyDimension = try b.optional("geometry") {
+                        updated.append(try .init(target: to, source: peer.part, geometry: geometry, factor: factor, offset: offset))
+                    } else {
+                        guard let from = try source.parameterIdentity(named: b.required("source")) else {
+                            throw MCPFailure("Choose a current source parameter from list_parameters.")
+                        }
+                        updated.append(try .init(target: to, source: source, parameter: from, factor: factor, offset: offset))
+                    }
                 }
             default: throw MCPFailure("Choose link, refresh, relink or detach.")
             }
