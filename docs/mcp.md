@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load the full catalog (252 tools in 0.24.0, 251 in 0.23.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load the full catalog (254 tools in the local 0.25.0 build, 252 in 0.24.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -34,7 +34,7 @@ Leave `args` as `["--mcp"]` to load the full catalog (252 tools in 0.24.0, 251 i
 | Catalog | Use it to |
 | --- | --- |
 | `spatial` | Drive master sketches and frames, route flexible components, sweep, loft, sculpt and analyze surfaces, edit faces, wrap lettering and render the result |
-| `studies` | Find a driving dimension, run experiments, measure fit, preview edits, review changes, save and export results |
+| `studies` | Open and review projects, find a driving dimension, run experiments, measure fit, preview edits, review changes, save and export results |
 | `inspect` | Open an existing model, pick geometry, trace dependencies, measure and check clearances |
 | `studio` | Set materials, lighting and saved views, render images and export motion |
 | `drawings` | Prepare shop sheets, exploded drawings, parts lists and sheet metal output |
@@ -45,6 +45,39 @@ Leave `args` as `["--mcp"]` to load the full catalog (252 tools in 0.24.0, 251 i
 To combine the studies and Studio tools, use `["--mcp","--mcp-tools","studies,studio"]`. Each command appears once. A focused session accepts only listed tools and limits the commands inside `maccad_preview_plan` to that same catalog. Misspelled or empty names stop startup. To use the full range of CAD operations, reconnect with `["--mcp"]`.
 
 These presets control the tools offered to the client. They do not isolate files or restrict native window controls. Some include edits, saves and exports. Use a trusted client and explicit paths.
+
+## Review a project with MCP
+
+Use the full local 0.25.0 catalog, or `studies` for project review. [Open Imperial and its cartridge](project-engineering.md#change-a-source-and-all-its-occurrences-together) in one session. Work on Finder copies of the two packages to preserve their saved link identities.
+
+1. Call `maccad_project` on the turret with its open `document` handle, current `revision` and `action: "inspect"`. Results are in source-first order. Each row includes the session handle, persistent `designID`, revision, occurrences, feature dependencies, parameters, configurations, drawing count and `whereUsed`. Keep exactly one copy of each member open.
+2. Save the baseline with `action: "checkpoint"`, `branch: "original"` and an absolute, unused `path` ending in `.maccadproject`. Checkpoints include the native files. A stale link must be refreshed first.
+3. Add the root handle and revision to this request. Each independent trial starts from the same geometry. A change without a `designID` targets every matching parameter. To address one member, include its persistent ID. A configuration change takes `designID` and `configurationID` together.
+
+```json
+{
+  "action": "rank",
+  "images": true,
+  "alternatives": [
+    {"name":"tall","changes":[{"parameter":"cap_height","formula":{"text":"8.6 mm","lengthUnit":"mm"}}]},
+    {"name":"short","changes":[{"parameter":"cap_height","formula":{"text":"7.6 mm","lengthUnit":"mm"}}]}
+  ]
+}
+```
+
+4. Read `ranking`, `issues`, `ready` and the before/after comparisons in `members`. Open the image pairs indicated by zero-based `images` indices. The short variant has less total assembled volume. All six caps rise 2 mm from the original. Up to 12 alternatives are supported. Saved checks always run. Add `minimumMM` for a static root clearance check. The selection rule does not account for density, cost or unmodeled loads.
+5. A single proposal uses `action: "preview"` and `changes`. Omit changes to refresh stale links. A passing proposal with edits has a `proposalID`. Only the last staged proposal is kept. Pass that ID to `apply` or `cancel` with the same root document and revision. After apply, use the returned member revisions. No member is saved automatically.
+6. Use `rollback` to preview the last transaction in reverse or `restore` with a checkpoint path to compare a branch. Both require a new apply. Use `maccad_open_project` with only the absolute directory path to start a fresh session from a checkpoint. Save new checkpoints separately.
+
+**Divide a gear.** Open [283 Universal Dividing Head](project-engineering.md). Call `maccad_drive_engineering` with `{"action":"index","divisions":37,"circles":[27,33,37,39],"step":0,"image":true}`. Expect one turn and three spaces. Send `{"action":"index","divisions":37,"station":1,"detail":true}` to `maccad_compound_motion` with the document handle and revision. The stationary plate stays fixed while the spindle advances 9.72973°. Use `station: 37` to complete the revolution. Close the preview with `action: "close"`. Inspect the project's configurations, preview **Long drawbar** and confirm a 20 mm extension before applying.
+
+| Task | Tool and example |
+| --- | --- |
+| Project, extrude or refresh geometry while editing a linked source | [`maccad_edit_assembly_link` on Imperial](assembly-motion.md#edit-a-cartridge-in-context) |
+| Drill aligned holes in multiple documents | [`maccad_project` with `action: "drill"`](assembly-motion.md#drill-one-axis-through-linked-designs) |
+| Compare STEP replacement candidates and explicitly remap supports | [`maccad_edit_assembly_link` with `repairCandidates` and `repair`](assembly-motion.md#repair-lost-solid-references) |
+| Inspect degrees of freedom, isolate conflicts and dimension a sketch | [`maccad_get_sketch` and `maccad_edit_sketch_geometry`](sketching.md#fully-define-a-sketch) |
+| Preview and analyze a rotor with belt tension and bearing reactions | [`maccad_motor` on Regent](drive-engineering.md#automate-the-spindle-study) |
 
 ## Run the Astronomical Regulator
 

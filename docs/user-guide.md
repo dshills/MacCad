@@ -1,12 +1,13 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.24.0 · [Printable 0.24.0 guide (PDF)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.25.0 local preview · [Printable 0.24.0 guide (PDF)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 ![Regent Automatic with the housings opened up to reveal the spindle, feed and turret drive](assets/maccad-regent-cutaway.png)
 
 Start with a plate and one hole. Widen the plate and the hole follows its center. The same idea carries through this guide, from two gears that share one dimension to the linked turret in the machine above.
 
 - **First project** · [Set up](#set-up-your-workbench) · [Navigate](#find-your-way-around) · [Sketch](#sketch-a-centered-hole) · [Make a solid](#turn-the-sketch-into-a-part) · [Draw it](#make-a-shop-drawing)
+- **Linked projects** · [Index a gear](project-engineering.md) · [Work in context](assembly-motion.md#edit-a-cartridge-in-context) · [Replace a component](assembly-motion.md#repair-lost-solid-references) · [Fully define a sketch](sketching.md#fully-define-a-sketch) · [Simulate a belt drive](drive-engineering.md#simulate-a-belt-driven-spindle) · [Check a project through MCP](mcp.md#review-a-project-with-mcp)
 - **Precision engineering** · [Run the regulator](astronomical-regulator.md) · [Drive a sketch from a shaft](assembly-motion.md#project-a-shaft-into-a-second-design) · [Recognize a bore](reverse-engineering.md#recognize-machining-features) · [Edit a design table](solid-modeling.md#edit-a-design-table) · [Check a vibration mode](inspection-and-exchange.md#see-the-first-vibration-mode)
 - **Shape design** · [Fair a deck](portofino.md) · [Make and match surface panels](professional-surfaces.md) · [Subdivide and deform](sculpt.md) · [Rebuild a scan](reverse-engineering.md)
 - **Part design** · [Constraints](#control-what-can-move) · [Parameters](#link-width-and-thickness) · [Tools](#choose-a-modeling-tool) · [Direct edits](#edit-a-face) · [Freeform wing](#reshape-a-racing-wing) · [Gears](#drive-two-gears-with-one-dimension) · [Sheet metal](#unfold-a-tray) · [Inspection](#look-inside-an-engine)

@@ -17,8 +17,8 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">282&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0240">What’s&nbsp;new</a>
+  <a href="Examples/README.md">283&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0250">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
@@ -35,6 +35,12 @@
 **[Fly Leonardo in MacCad 0.22.0](docs/leonardo.md)**. Follow three turns of the pedals through the brass gears to one wingbeat. Pause on the upstroke to see the outer wings tilt, then widen both wings with a single dimension. Or [ask your AI to design a linkage](docs/mcp.md#drive-leonardo-through-mcp) from the motion you want.
 
 [Drive a linkage](docs/linkage-studies.md) · [Build a frame](docs/skeleton-frames.md) · [Rig cables and linen](docs/flexible-components.md)
+
+## Cut a circle into 37 equal steps
+
+[![A green dividing head, slotted faceplate, brass workpiece and matching tailstock in MacCad Photo Studio](Examples/screenshots/283-universal-dividing-head.png)](docs/project-engineering.md)
+
+**[Universal Dividing Head · 0.25.0 local preview](docs/project-engineering.md)**. One turn of the crank, three spaces on the index plate. Step through the cut, tilt the head upright or pull the drive apart to see how a single worm turns the spindle. [Let your AI compare design changes across linked parts](docs/mcp.md#review-a-project-with-mcp) and review the result before anything moves.
 
 ## Build a clock that knows about leap years
 

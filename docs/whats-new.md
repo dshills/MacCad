@@ -1,6 +1,19 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.25.0 preview](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.25.0
+
+**Local preview** · [Universal Dividing Head](project-engineering.md) · [Project automation](mcp.md#review-a-project-with-mcp)
+
+[![The dividing head with its worm, spindle and scroll chuck separated](../Examples/screenshots/283-service.png)](project-engineering.md)
+
+- [Edit in context](assembly-motion.md#edit-a-cartridge-in-context). Isolate one Imperial cartridge against its neighbors, project a boundary and extrude to a stop. Refresh the saved references after a move.
+- [Repair a supplier replacement](assembly-motion.md#repair-lost-solid-references). Review ranked solids and reassign a hole or sketch to a new planar support.
+- [Fully define a sketch](sketching.md#fully-define-a-sketch). Find free handles and inspect conflicts before applying dimensions.
+- [Check a drive under load](drive-engineering.md#simulate-a-belt-driven-spindle). Change Regent’s pretension to compare belt slack and bearing reactions.
+- [Save a project branch](project-engineering.md#keep-a-local-branch). Capture linked packages together and preview a restore.
+- [Compare alternatives through MCP](mcp.md#review-a-project-with-mcp). Review changes, run saved requirements and apply a passing design across the project.
 
 ## MacCad 0.24.0
 
