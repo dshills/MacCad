@@ -633,6 +633,11 @@ extension Feature.Parameters {
                               (true, .threadLength, .length), (p.usesAdvancedGeometry, .threadStartOffset, .length)])
         case .sheetMetal(let p):
             var fields: [Entry] = [(.amount, .length), (.sheetWidth, .length), (.sheetRadius, .length), (.sheetKFactor, .number)]
+            for side in p.flanges ?? [] {
+                for key in SheetMetalParameters.Flange.Dimension.allCases where side.value(key) != nil {
+                    fields.append((.flange(side.edge, key), key.kind))
+                }
+            }
             fields += p.runs.indices.map { (.sheetRun($0), .length) } + p.bendDegrees.indices.map { (.sheetBend($0), .angle) }
             fields += indexed(p.bendDeductions, ModelInputError.Field.sheetBendDeduction)
                 + indexed(p.bendAllowances, ModelInputError.Field.sheetBendAllowance)
@@ -890,6 +895,12 @@ extension Feature.Parameters {
                 size: p.size, hand: p.hand, startOffset: opt(p.startOffset, .threadStartOffset)))
         case .sheetMetal(let p):
             let runs = p.runDimensions.indices.map { value(.sheetRun($0), p.runDimensions[$0]) }
+            let sides = p.flanges?.map { side in
+                side.resolving { key, previous in
+                    let field = ModelInputError.Field.flange(side.edge, key)
+                    return key == .degrees ? deg(field, previous) : value(field, previous)
+                }
+            }
             let bends = p.bendDegrees.indices.map { deg(.sheetBend($0), p.bendDegrees[$0]) }
             let punches = p.punchSeeds.map { punch in
                 let id = punch.id
@@ -921,7 +932,7 @@ extension Feature.Parameters {
                 bendKFactors: indexed(p.bendKFactors, ModelInputError.Field.sheetBendKFactor),
                 bendAllowances: indexed(p.bendAllowances, ModelInputError.Field.sheetBendAllowance),
                 bendDeductions: indexed(p.bendDeductions, ModelInputError.Field.sheetBendDeduction),
-                runBasis: p.runBasis, flanges: p.flanges))
+                runBasis: p.runBasis, flanges: sides))
         case .helicalCoil(let p):
             return .helicalCoil(try HelicalCoilParameters(meanDiameter: value(.coilDiameter, p.meanDiameter),
                 wireDiameter: value(.coilWire, p.wireDiameter), pitch: value(.coilPitch, p.pitch), turns: value(.coilTurns, p.turns),

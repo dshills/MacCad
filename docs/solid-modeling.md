@@ -1350,9 +1350,11 @@ The [Sonora monitor baffle](../Examples/README.md#284-sonora-monitor-baffle) use
 
 1. Open a copy, recall **Front panel**, then edit **Sonora • Folded baffle → Edges…**. The angles measure the turn from flat. Enter 1° through 179° for an upward fold or give the angle a minus sign to turn down.
 2. On **Front**, check **Start relief** 7 mm and **End relief** 29 mm. These trim the 180 mm edge to a 144 mm flange. Clear the end override to match the start. Along coordinates still start at the untrimmed corner and run counterclockwise.
-3. Change **Angle** from **−55° to −80°**. Leave the **Height** at 24 mm. Height and hole **Rise** are distances along the straight leg from its bend tangent. The holes stay perpendicular to the panel.
-4. Choose **Done → Flat**. The front bend uses a 3 mm radius and a K-factor of 0.40 on 1.6 mm stock. The extra 25° adds **1.588 mm** of allowance. Overall width changes from **152.794 to 154.383 mm** and length stays **236.394 mm**. Clear an override to follow the sheet radius or K-factor again.
+3. Keep the front **Angle** expression `-fold`. Choose **Done**, close the feature editor and change `fold` from **55° to 80°** in **Model → Parameters…**. Reopen the feature. The front bend now turns **−80°**. Leave `panel_height` at 24 mm. Height and hole **Rise** are distances along the straight leg from its bend tangent. The holes stay perpendicular to the panel.
+4. Choose **Flat**. The front bend uses a 3 mm radius and a K-factor of 0.40 on 1.6 mm stock. The extra 25° adds **1.588 mm** of allowance. Overall width changes from **152.794 to 154.383 mm** and length stays **236.394 mm**. Clear an override to follow the sheet radius or K-factor again.
 5. In **Blank Layout…** select each bend to review its direction, relief and allowance. Return to **Folded** and choose **Apply**. If two return walls touch or cross, shorten a leg, reduce its angle or trim the affected end.
+
+**Link several walls.** On a fresh copy, change `panel_height` to 26 mm. The front and both side legs grow together. The rear lip remains 20 mm. In **Edges…**, enable the front **End relief** override and type `panel_height / 2`. The relief becomes 13 mm. You can also enter formulas in Start relief, Radius and K-factor. Hole coordinates on the walls take numeric values.
 
 The wall check covers the final folded shape. Check tooling clearance and the bending sequence separately. [Automate this exercise through MCP](mcp.md#automate-edge-flanges).
 

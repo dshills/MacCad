@@ -489,6 +489,7 @@ private extension ModelInputError.Field {
             let prefix = if case .spatial(.surface) = feature.parameters { "Surface pole" } else { "Station" }
             return "\(prefix) \(station) " + ([0: "X", 1: "Y", 2: "Z"][axis] ?? "?")
         case .sheetWidth: return "Sheet width"; case .sheetRadius: return "Inside bend radius"; case .sheetKFactor: return "K-factor"
+        case .flange(let edge, let key): return "\(edge.rawValue.capitalized) flange \(key.title)"
         case .sheetRun(let index):
             if case .sheetMetal(let sheet) = feature.parameters, sheet.runBasis == .outside { return "Outside leg \(index + 1)" }
             return "Straight run \(index + 1)"

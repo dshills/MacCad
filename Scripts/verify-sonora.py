@@ -5,7 +5,7 @@ import csv
 import math
 from pathlib import Path
 import shutil
-from maccad_mcp import DocSession, EXAMPLES, near, temp_client
+from maccad_mcp import DocSession, EXAMPLES, formula, near, param, temp_client
 
 MODEL = "284 Sonora Monitor Baffle.maccad"
 
@@ -18,12 +18,13 @@ def build(s):
     def holes(xs, y, size):
         return [dict(along=x, rise=y, diameter=size) for x in xs]
 
+    s.edit("set_parameters", parameters=[param("fold", 55, "angle"), param("panel_height", 24)])
     flanges = [
-        dict(edge="front", degrees=-55, height=24, relief=7, endRelief=29, insideRadius=3, kFactor=0.40,
+        dict(edge="front", degrees="-fold", height="panel_height", relief=7, endRelief=29, insideRadius=3, kFactor=0.40,
              holes=holes([19, 33, 47, 61, 75, 89], 12, 8) + holes([117, 138], 12, 12)),
-        dict(edge="right", height=24, relief=5, holes=holes([18, 82], 12, 5)),
+        dict(edge="right", height="panel_height", relief=5, holes=holes([18, 82], 12, 5)),
         dict(edge="back", degrees=65, height=20, relief=12, insideRadius=4, holes=holes([24, 90, 156], 10, 6)),
-        dict(edge="left", degrees=-90, height=24, relief=5, holes=holes([18, 82], 12, 5)),
+        dict(edge="left", degrees=-90, height="panel_height", relief=5, holes=holes([18, 82], 12, 5)),
     ]
     punches = [dict(run=1, along=52, across=50, diameter=32), ring(24, 12, 8), ring(36, 20, 7),
                dict(run=1, along=124, across=58, diameter=29), dict(run=1, along=154, across=58, diameter=14),
@@ -50,7 +51,8 @@ def exercise(s, root, output):
     near(front["allowance"], math.radians(55) * 3.64)
     near(front["start"][0] + 144, front["end"][0])
     assert front["direction"] == "down" and data["flanges"][0]["endRelief"] == 29
-    assert [r["degrees"] for r in data["flangeLayout"]] == [-55, 90, 65, -90]
+    for row, expected in zip(data["flangeLayout"], [-55, 90, 65, -90], strict=True):
+        near(row["degrees"], expected)
     print("Blank (mm)", data["flatLength"], data["blankWidth"], flush=True)
     s.call("saved_view", action="recall", viewID=s.manifest()["savedCameraViews"][0]["id"])
     if output:
@@ -67,9 +69,8 @@ def exercise(s, root, output):
             assert all(layer in file.read_text() for layer in ("BEND_UP", "BEND_DOWN"))
         if output:
             shutil.copyfile(file, output / file.name)
-    sides = data["flanges"]
-    sides[0]["degrees"] = -80
-    s.run("edit_sheet_metal", featureID=feature_id, flanges=sides, flat=True)
+    s.run("edit_parameter", action="set", name="fold", formula=formula("80 deg"))
+    s.run("edit_sheet_metal", featureID=feature_id, flat=True)
     assert not s.reopen(compact=True)["rebuildIssues"]
     changed = sheet()
     near(changed["blankWidth"] - data["blankWidth"], math.radians(25) * 3.64)
@@ -78,7 +79,14 @@ def exercise(s, root, output):
     print("New blank (mm)", changed["flatLength"], changed["blankWidth"], flush=True)
     s.run("edit_sheet_metal", featureID=feature_id, flat=False)
     assert not s.reopen(compact=True)["rebuildIssues"]
-    assert sheet()["flanges"][0]["degrees"] == -80
+    near(sheet()["flanges"][0]["degrees"], -80)
+    s.run("edit_sheet_metal", featureID=feature_id, flangeEdits=[dict(edge="front", endRelief="panel_height / 2")])
+    s.run("edit_parameter", action="set", name="panel_height", formula=formula("26 mm"))
+    assert not s.reopen(compact=True)["rebuildIssues"]
+    walls = sheet()["flanges"]
+    assert [f["height"] for f in walls] == [26, 26, 20, 26]
+    near(walls[0]["endRelief"], 13)
+    near(walls[0]["degrees"], -80)
     print("Sonora folded edit, developed pattern and exports passed")
 
 

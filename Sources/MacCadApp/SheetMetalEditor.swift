@@ -94,6 +94,7 @@ struct SheetMetalDraft: Equatable {
     var bends: [Bend]
     var tray: Bool
     var flanges: [SheetMetalParameters.Flange]
+    var flangeInputs: [Field: String] = [:]
 
     init(_ source: SheetMetalParameters? = nil, unit: LengthUnit = .mm) {
         tray = source?.flanges != nil
@@ -153,6 +154,7 @@ struct SheetMetalDraft: Equatable {
             case .punchWidth(let id): setPunch(id, \.windowWidth, text)
             case .punchSpan(let id): setPunch(id, \.span, text)
             case .punchDiameter(let id): setPunch(id, \.diameter, text)
+            case .flange: flangeInputs[expression.field] = text
             case .sheetWidth: width = text; case .sheetRadius: radius = text
             case .sheetKFactor: kFactor = text; case .sheetRun(0): firstRun = text
             case .sheetRun(let i) where i > 0 && i <= bends.count: bends[i - 1].run = text
@@ -244,10 +246,17 @@ struct SheetMetalDraft: Equatable {
                 rotationDegrees: p.kind == .round || p.kind.isNotch ? 0 : read(p.rotation, .punchRotation(p.id), .angle, p.source.degrees),
                 skippedPositions: Array(p.skipped), alongFrom: p.alongFrom, acrossFrom: p.acrossFrom)
         }
+        let sides = try (tray ? flanges : []).map { side in
+            try side.resolving { key, prior in
+                let field = Field.flange(side.edge, key)
+                guard let text = flangeInputs[field] else { return prior }
+                return try read(text, field, key.kind, prior)
+            }
+        }
         return (try SheetMetalParameters(width: w, thickness: thickness, insideRadius: r, kFactor: k,
                                          runs: runs, bendDegrees: angles, flat: flat, punches: cuts, bendRadii: radii,
                                          bendKFactors: factors, bendAllowances: allowances, bendDeductions: deductions, runBasis: tray ? .tangent : runBasis,
-                                         flanges: tray ? flanges : nil), expressions)
+                                         flanges: tray ? sides : nil), expressions)
     }
 }
 
@@ -367,7 +376,7 @@ struct SheetMetalEditor: View {
             if draft.tray {
                 Button("Edges (\(draft.flanges.count))…", systemImage: "square.dashed") { showsFlanges = true }
                     .popover(isPresented: $showsFlanges, arrowEdge: .leading) {
-                        FlangeEditor(flanges: $draft.flanges, unit: unit, sheet: sheet)
+                        FlangeEditor(flanges: $draft.flanges, inputs: $draft.flangeInputs, unit: unit, sheet: sheet)
                     }
             } else if !draft.bends.isEmpty {
                 Button("Bend Table…", systemImage: "tablecells") { showsTable = true }
@@ -786,6 +795,7 @@ extension SheetMetalParameters {
 private struct FlangeEditor: View {
     typealias Flange = SheetMetalParameters.Flange
     @Binding var flanges: [Flange]
+    @Binding var inputs: [ModelInputError.Field: String]
     let unit: LengthUnit
     let sheet: SheetMetalParameters?
     @Environment(\.dismiss) private var dismiss
@@ -801,7 +811,10 @@ private struct FlangeEditor: View {
                 ForEach(SheetMetalParameters.Edge.allCases, id: \.self) { edge in
                     let selected = flanges.contains { $0.edge == edge }
                     Button {
-                        if selected { flanges.removeAll { $0.edge == edge } }
+                        if selected {
+                            flanges.removeAll { $0.edge == edge }
+                            for key in Flange.Dimension.allCases { inputs[.flange(edge, key)] = nil }
+                        }
                         else { flanges.append(.init(edge: edge, height: 16, relief: 1.5)) }
                     } label: {
                         Label(edge.rawValue.capitalized, systemImage: selected ? "checkmark.square.fill" : "square")
@@ -810,30 +823,31 @@ private struct FlangeEditor: View {
                     .help(selected ? "Remove this wall and its holes" : "Fold this edge up")
                 }
             }
-            Text("Bend 1°–179° from flat. Use negative angles to fold down. Measure Height and Rise along the straight leg. Measure Along counterclockwise from the base corner. Unchecked fields follow the start relief and sheet defaults.")
+            Text("Bend 1°–179° from flat. Use negative angles to fold down. Measure Height and Rise along the straight leg. Measure Along counterclockwise from the base corner. Use formulas for angle, height, reliefs, radius and K-factor. Unchecked fields follow the start relief and sheet defaults.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach($flanges) { $side in
+                        let current = sheet?.flanges?.first { $0.edge == side.edge } ?? side
                         Divider()
                         HStack {
                             Text(side.edge.rawValue.capitalized).bold().frame(width: 48, alignment: .leading)
-                            field("Angle °", $side.degrees, length: false)
-                            field("Height", $side.height)
-                            field("Start relief", $side.relief)
+                            expression("Angle °", side, .degrees)
+                            expression("Height", side, .height)
+                            expression("Start relief", side, .relief)
                             Spacer()
                             Button("Hole", systemImage: "plus") {
                                 let horizontal = side.edge == .front || side.edge == .back
                                 let span = horizontal ? sheet?.runs.first : sheet?.width
-                                let d = min(4, side.height / 3)
+                                let d = min(4, current.height / 3)
                                 let along = side.holes?.last.map { $0.along + 2 * d } ?? (span ?? 20) / 2
-                                side.holes = (side.holes ?? []) + [.init(along: along, rise: side.height / 2, diameter: d)]
+                                side.holes = (side.holes ?? []) + [.init(along: along, rise: current.height / 2, diameter: d)]
                             }.disabled(sheet == nil || (sheet?.punchCount ?? 0) >= SheetMetalParameters.maxPunches)
                         }
                         HStack(spacing: 14) {
-                            overrideField("End relief", $side.endRelief, fallback: side.relief)
-                            overrideField("Radius", $side.insideRadius, fallback: sheet?.insideRadius ?? 2)
-                            overrideField("K-factor", $side.kFactor, fallback: sheet?.kFactor ?? 0.42, length: false)
+                            expression("End relief", side, .endRelief, $side.endRelief, fallback: current.relief)
+                            expression("Radius", side, .insideRadius, $side.insideRadius, fallback: sheet?.insideRadius ?? 2)
+                            expression("K-factor", side, .kFactor, $side.kFactor, fallback: sheet?.kFactor ?? 0.42)
                         }.padding(.leading, 12)
                         ForEach((side.holes ?? []).indices, id: \.self) { index in
                             HStack {
@@ -862,19 +876,30 @@ private struct FlangeEditor: View {
              set: { if $0.holes?.indices.contains(i) == true { $0.holes?[i][keyPath: key] = $1 } })
     }
 
-    private func overrideField(_ label: String, _ value: Binding<Double?>, fallback: Double, length: Bool = true) -> some View {
-        let enabled = Binding<Bool>(get: { value.wrappedValue != nil }, set: { value.wrappedValue = $0 ? fallback : nil })
-        let effective = Binding<Double>(get: { value.wrappedValue ?? fallback }, set: { value.wrappedValue = $0 })
+    private func expression(_ label: String, _ side: Flange, _ key: Flange.Dimension,
+                            _ override: Binding<Double?>? = nil, fallback: Double = 0) -> some View {
+        let id = ModelInputError.Field.flange(side.edge, key)
+        let value = side.value(key) ?? fallback
+        let formatted = key == .degrees ? Dimensions.formatAngle(value * .pi / 180)
+            : Dimensions.format(value, unit: key.kind == .length ? unit : .mm)
+        let text = Binding<String>(get: { inputs[id] ?? formatted }, set: { inputs[id] = $0 })
         return HStack(spacing: 4) {
-            Toggle(label, isOn: enabled).labelsHidden().accessibilityLabel("Override " + label)
-            field(label, effective, length: length).disabled(!enabled.wrappedValue)
+            if let override {
+                Toggle(label, isOn: Binding(get: { override.wrappedValue != nil }, set: { enabled in
+                    inputs[id] = nil
+                    override.wrappedValue = enabled ? fallback : nil
+                })).labelsHidden().accessibilityLabel("Override " + label)
+            }
+            Text(label).font(.caption)
+            TextField(label, text: text).labelsHidden().multilineTextAlignment(.trailing).frame(width: 78)
+                .disabled(side.value(key) == nil).help(text.wrappedValue)
         }
     }
 
-    private func field(_ label: String, _ value: Binding<Double>, length: Bool = true) -> some View {
+    private func field(_ label: String, _ value: Binding<Double>) -> some View {
         HStack(spacing: 4) {
             Text(label).font(.caption)
-            TextField(label, value: length ? .scaled(value, by: unit.multiplier) : value, format: .number.precision(.fractionLength(0...6)))
+            TextField(label, value: .scaled(value, by: unit.multiplier), format: .number.precision(.fractionLength(0...6)))
                 .labelsHidden().multilineTextAlignment(.trailing).frame(width: 66)
         }
     }

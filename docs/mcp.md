@@ -5343,7 +5343,7 @@ Call `maccad_export_nested_dxf` with the same arguments and an absolute `.dxf` f
 
 ### Automate edge flanges
 
-Create a simplified [Grus tray](solid-modeling.md#fold-an-instrument-tray) with `maccad_sheet_metal`. Add the current document and revision to these arguments. Each selected edge defaults to a 90° upward bend. Use a single tangent run, no strip bends and numeric millimeters for the flange fields.
+Create a simplified [Grus tray](solid-modeling.md#fold-an-instrument-tray) with `maccad_sheet_metal`. Add the current document and revision to these arguments. Each selected edge defaults to a 90° upward bend. Use a single tangent run and no strip bends. Supply numbers or formulas for each wall dimension. Wall hole locations and diameters take numbers in millimeters.
 
 ```json
 {
@@ -5360,9 +5360,11 @@ Create a simplified [Grus tray](solid-modeling.md#fold-an-instrument-tray) with 
 
 Read `maccad_get_sheet_metal` with the returned `feature.id` as `featureID`. The base width is `width`. The developed size is `flatLength` × `blankWidth`. Each `flangeLayout` row carries the stable edge ID, bend centerline endpoints, allowance and hole centers measured from the lower left of the blank. The strip arrays describe parallel strip bends only.
 
-Pass `featureID`, the current revision, `thickness: 2` and `flat: true` to `maccad_edit_sheet_metal`. Review the plan and apply it with `maccad_apply_plan`. Expect **178.922 × 128.922 mm** with all four edge IDs preserved. To change one wall, edit the corresponding entry in the returned `flanges` and submit the whole array. Omission preserves the set and `[]` clears it.
+Pass `featureID`, the current revision, `thickness: 2` and `flat: true` to `maccad_edit_sheet_metal`. Review the plan and apply it with `maccad_apply_plan`. Expect **178.922 × 128.922 mm** with all four edge IDs preserved. To change one wall, pass `flangeEdits` with an `edge` and the fields to change. Sending the whole `flanges` array replaces all walls and their bindings. Omission preserves the set and `[]` clears it.
 
-For [Sonora](solid-modeling.md#angle-a-partial-flange), read `flanges`, find the row with `edge:"front"` and change only `degrees` from −55 to −80. Pass the entire array and `flat:true` to `maccad_edit_sheet_metal`, apply the plan and reread the feature. Expect `blankWidth` near 154.383 mm and `flatLength` near 236.394 mm. Send `flat:false` in a second edit to refold the part.
+For [Sonora](solid-modeling.md#angle-a-partial-flange), use `maccad_edit_parameter` to set `fold` to `80 deg`. Apply the plan. The front angle expression `-fold` now evaluates to −80°. Send `flat:true` to `maccad_edit_sheet_metal`, apply the plan and reread the feature. Expect `blankWidth` near 154.383 mm and `flatLength` near 236.394 mm. Send `flat:false` in a second edit to refold the part.
+
+To drive just the front relief, pass `"flangeEdits":[{"edge":"front","endRelief":"panel_height / 2"}]` in another edit. After applying, set `panel_height` to **26 mm**. The front relief becomes 13 mm. Both sides and the front change height, and the rear stays 20 mm. Use `useStartRelief:true`, `useDefaultRadius:true` or `useDefaultKFactor:true` on an edge to remove the corresponding override. Omitted fields retain their bindings. To replace only a wall’s openings, include its complete numeric `holes` array in the edit.
 
 The signed `degrees` field accepts 1 through 179 in magnitude. Positive bends go up. Optional `endRelief` defaults to the starting `relief`. Optional `insideRadius` and `kFactor` follow the sheet when omitted. `height` and each hole’s `rise` run along the straight leg. Read effective values in `flangeLayout`. The bend CSV separates direction from the angle magnitude and lists both end reliefs. Sonora has two BEND_DOWN lines and two BEND_UP lines.
 

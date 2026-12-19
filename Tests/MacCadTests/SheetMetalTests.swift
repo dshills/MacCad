@@ -1231,6 +1231,54 @@ extension SheetMetalPartBTests {
         XCTAssertEqual(String(decoding: try edited.flatDXF(includeBends: true), as: UTF8.self).components(separatedBy: "CIRCLE").count, 6)
     }
 
+    @MainActor func testFlangeFormulasStayOnTheirEdgesThroughUnitChangesDeletionAndRebuild() async throws {
+        let document = try makeDocument(geometry: geometry)
+        defer { document.cancelOperations() }
+        func values(_ h: Int, _ angle: Int) throws -> [DocumentParameter] {
+            try [.init(name: "leg", kind: .length, formula: .init("\(h) mm", unit: .mm)),
+                 .init(name: "fold", kind: .angle, formula: .init("\(angle) deg", unit: .mm)),
+                 .init(name: "neutral", kind: .number, formula: .init("0.4", unit: .mm))]
+        }
+        document.applyParameters(try values(20, 65), onReady: {}, onError: { XCTFail($0) })
+        await document.waitUntilIdle()
+        document.beginCommand(.sheetMetal)
+        await document.applyCommand {
+            $0.sheet.tray = true
+            $0.sheet.firstRun = "110"
+            $0.sheet.flanges = [.init(edge: .right, height: 12, relief: 2),
+                                .init(edge: .back, height: 15, relief: 1, endRelief: 3, insideRadius: 2, kFactor: 0.3)]
+            $0.sheet.flangeInputs = [.flange(.right, .height): "leg", .flange(.back, .degrees): "-fold",
+                                     .flange(.back, .height): "leg + 2", .flange(.back, .relief): "leg / 10",
+                                     .flange(.back, .endRelief): "leg / 5", .flange(.back, .insideRadius): "leg / 8",
+                                     .flange(.back, .kFactor): "neutral"]
+        }
+        let id = try document.firstBody().version.featureId
+        document.setUnits(.inch)
+        await document.waitUntilIdle()
+        document.editFeature(id)
+        await document.applyCommand {
+            XCTAssertEqual($0.sheet.flangeInputs[.flange(.back, .degrees)], "-fold")
+            $0.sheet.flanges.removeFirst()
+            $0.sheet.flat = true
+        }
+        let feature = try XCTUnwrap(document.part.package.manifest.features.first)
+        XCTAssertEqual(feature.expressions.count, 6)
+        XCTAssertEqual(feature.expressions.first { $0.field == .flange(.back, .height) }?.formula.lengthUnit, .mm)
+        document.applyParameters(try values(24, 75), onReady: {}, onError: { XCTFail($0) })
+        await document.waitUntilIdle()
+        let result = try XCTUnwrap(document.part.package.manifest.features.first)
+        guard case .sheetMetal(let sheet) = result.parameters else { return XCTFail() }
+        let side = try XCTUnwrap(sheet.flanges?.first)
+        XCTAssertEqual(side.edge, .back)
+        XCTAssertEqual(side.height, 26)
+        XCTAssertEqual(side.degrees, -75, accuracy: 1e-7)
+        XCTAssertEqual(side.relief, 2.4)
+        XCTAssertEqual(side.endRelief, 4.8)
+        XCTAssertEqual(side.insideRadius, 3)
+        XCTAssertEqual(side.kFactor, 0.4)
+        XCTAssertEqual(sheet.blankWidth, sheet.width + 26 + (3 + sheet.thickness * 0.4) * .pi * 75 / 180, accuracy: 1e-7)
+    }
+
     @MainActor func testSignedPartialFlangesKeepNormalHolesAndDevelopAtLocalRadius() async throws {
         typealias Flange = SheetMetalParameters.Flange
         let front = Flange(edge: .front, height: 16, relief: 2, holes: [.init(along: 65, rise: 9, diameter: 4)],

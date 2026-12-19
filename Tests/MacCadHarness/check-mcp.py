@@ -9424,6 +9424,16 @@ def check_edge_flanges(client, scratch):
         s.call("export_flat_dxf", revision=s.revision, featureID=feature, path=str(dxf), includeBends=True, overwrite=True)
         text = dxf.read_text()
         assert text.count("BEND_DOWN") == text.count("BEND_UP") == 1
+        s.set_params(param("fold", 50, "angle"), param("panel", 16))
+        s.run("edit_sheet_metal", featureID=feature, flangeEdits=[
+            dict(edge="front", degrees="-fold", endRelief="panel / 4"),
+            dict(edge="back", degrees="fold", height="panel")])
+        s.run("edit_sheet_metal", featureID=feature, flangeEdits=[dict(edge="front", useStartRelief=True)])
+        s.set_params(param("fold", 70, "angle"), param("panel", 18))
+        assert not s.reopen(compact=True)["rebuildIssues"]
+        front, back = s.call("get_sheet_metal", featureID=feature)["flanges"]
+        assert math.isclose(front["degrees"], -70) and "endRelief" not in front
+        assert math.isclose(back["degrees"], 70) and back["height"] == 18
 
 
 def check_sheet_nest(client, scratch):

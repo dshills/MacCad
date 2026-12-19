@@ -1053,6 +1053,58 @@ extension SheetMetalParameters {
             }
         }
 
+        public enum Dimension: String, CaseIterable, Codable, Sendable {
+            case height, degrees, relief, endRelief, insideRadius, kFactor
+
+            public var kind: ParameterKind {
+                switch self {
+                case .degrees: .angle
+                case .kFactor: .number
+                default: .length
+                }
+            }
+            public var title: String {
+                switch self {
+                case .height: "height"
+                case .degrees: "angle"
+                case .relief: "start relief"
+                case .endRelief: "end relief"
+                case .insideRadius: "inside radius"
+                case .kFactor: "K-factor"
+                }
+            }
+        }
+
+        public func value(_ field: Dimension) -> Double? {
+            switch field {
+            case .height: height
+            case .degrees: degrees
+            case .relief: relief
+            case .endRelief: endRelief
+            case .insideRadius: insideRadius
+            case .kFactor: kFactor
+            }
+        }
+
+        public mutating func set(_ field: Dimension, to value: Double) {
+            switch field {
+            case .height: height = value
+            case .degrees: degrees = value
+            case .relief: relief = value
+            case .endRelief: endRelief = value
+            case .insideRadius: insideRadius = value
+            case .kFactor: kFactor = value
+            }
+        }
+
+        public func resolving(_ resolve: (Dimension, Double) throws -> Double) rethrows -> Self {
+            var result = self
+            for key in Dimension.allCases {
+                if let prior = value(key) { result.set(key, to: try resolve(key, prior)) }
+            }
+            return result
+        }
+
         public var edge: Edge; public var height, relief: Double; public var holes: [Hole]?
         public var degrees: Double
         public var endRelief, insideRadius, kFactor: Double?
