@@ -2917,6 +2917,25 @@ public struct FittedPartParameters: Codable, Equatable, Sendable {
     }
 }
 
+/// An explicit refresh anchor, never an upstream dependency. Rebuild reads the
+/// accepted local feature even when the parent document is closed.
+public struct AssemblyReferenceAnchor: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case edge, boundary, stop }
+    public let parent, occurrence, neighbor: CADID
+    public let parentRevision: UInt64
+    public let kind: Kind
+    public let key: String
+    public let entities: [CADID]
+    public let clearance: Double
+
+    public init(parent: CADID, occurrence: CADID, neighbor: CADID, parentRevision: UInt64, kind: Kind,
+                key: String, entities: [CADID], clearance: Double) {
+        self.parent = parent; self.occurrence = occurrence; self.neighbor = neighbor
+        self.parentRevision = parentRevision; self.kind = kind; self.key = key
+        self.entities = entities; self.clearance = clearance
+    }
+}
+
 public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public static let loftSectionCount = 2...8
     public static let loftWallThicknessRange = ModelLimits.positiveLength
@@ -3017,6 +3036,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public var outputs: [FeatureOutput]
     public var componentID: CADID?
     public internal(set) var assemblySource: LinkedAssemblySource?
+    public var contextAnchor: AssemblyReferenceAnchor?
     public private(set) var requiresExplicitTangentEdges = true
 
     public static func bodyInstanceOutputKey(for source: CADID) -> String { "instance/\(source)" }
@@ -3503,7 +3523,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     }
 
     private static let allowedKeys: Set<String> = [
-        "id", "type", "name", "enabled", "inputs", "parameters", "outputs", "expressions", "componentId"
+        "id", "type", "name", "enabled", "inputs", "parameters", "outputs", "expressions", "componentId", "contextAnchor"
     ]
     private static let loftKeys: Set<String> = ["mode", "wallThickness"]
     private static let booleanKeys: Set<String> = ["operation", "keepTool"]
@@ -3523,6 +3543,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         inputs = try o.get("inputs"); outputs = try o.get("outputs")
         expressions = try o.getIfPresent("expressions", default: [])
         componentID = try o.getPresent("componentId")
+        contextAnchor = try o.getPresent("contextAnchor")
         let body = try o.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
         let type: String = try o.get("type")
         func decode<T: Decodable>(_ make: (T) -> Parameters) throws -> Parameters { make(try o.get("parameters")) }
@@ -3596,6 +3617,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         var o = encoder.container(keyedBy: WireKey.self)
         try o.encode(id, forKey: "id"); try o.encode(name, forKey: "name"); try o.encode(enabled, forKey: "enabled")
         try o.encode(inputs, forKey: "inputs"); try o.encode(outputs, forKey: "outputs")
+        try o.encodeIfPresent(contextAnchor, forKey: "contextAnchor")
         try o.encodeIfPresent(componentID, forKey: "componentId"); try o.encodeIfNonEmpty(expressions, forKey: "expressions")
         func payload<T: Encodable>(_ type: String, _ value: T) throws { try o.encode(type, forKey: "type"); try o.encode(value, forKey: "parameters") }
         func nested(_ type: String, _ write: (inout KeyedEncodingContainer<WireKey>) throws -> Void) throws {
