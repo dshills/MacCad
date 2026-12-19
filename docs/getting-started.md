@@ -8,6 +8,8 @@
 2. Double-click the ZIP in Finder and drag **MacCad.app** to **Applications**. Open it from there. To keep it in the Dock, Control-click its running icon and choose **Options → Keep in Dock**.
 3. For a guided first part, choose **Help → Start MacCad Tutorial**. For a ready-made design, follow the example below. You can also start with a [plate or box template](#start-from-a-part-template).
 
+**Upgrading to 0.24.0?** Quit MacCad, replace the app in **Applications**, then open that copy. Check **MacCad → About MacCad** for version **0.24.0**. If an older Dock icon still points to a different copy, remove the old icon from the Dock and keep the running one. Open **Help → Example Gallery**, search for **Astronomical Regulator** and choose **Open a Copy** to [try the new clock](astronomical-regulator.md).
+
 ## Explore at your own pace
 
 Open **Help → Welcome to MacCad**. A new installation offers this window once on an ordinary launch. Press **Esc**, click **Done** or choose **Start Designing** to go straight to your work. Turn on **Show on launch** if you want to see it again at startup.

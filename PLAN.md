@@ -604,3 +604,9 @@ P16 reruns every row on the signed candidate. Begin with a local `xcodebuild` co
 [Portofino](docs/portofino.md) combines linked beam dimensions, NURBS panels, sculpted upholstery and a bounded search over real wall solids. [Seabird](docs/professional-surfaces.md) exercises independent sheets and associative rim continuity. [Levante](docs/sculpt.md) demonstrates subdivision and deformation. [Brezza](docs/reverse-engineering.md) fits and measures an editable panel against a reference mesh.
 
 Run the four native exercises in `Scripts/verify-{portofino,seabird,sculpt,scan}.py` with the Debug executable using the project scratch wrapper. Check the full and spatial [MCP catalogs](docs/mcp.md#fair-a-deck-through-mcp), including preview, revision checks, rebuild and reopen. Keep the current Leonardo film as the project hero.
+
+## v0.24.0 · Precision engineering
+
+The [Astronomical Regulator](docs/astronomical-regulator.md) exercises stepped motion, oscillation, Gregorian registers, two configurations and six Studio views. Use [the precision exercises](Examples/README.md#precision-exercises) to check the other modeling changes. Compare linked profiles after refreshing the source, check both surface rims after reopening, and verify a STEP bore edit against an unchanged neighbor.
+
+Run the integrated Xcode suite, then use the project scratch wrapper with the release executable for the MCP harness and the seven native scripts named `Scripts/verify-{context,full-round,seabird,recognition,table,structural,regulator}.py`. Verify the packaged gallery has 282 models and the full MCP catalog exposes 252 tools. Treat thermal and modal results as mesh-dependent estimates.

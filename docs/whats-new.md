@@ -4,7 +4,7 @@
 
 ## MacCad 0.24.0
 
-**Precision engineering** · [Astronomical Regulator](astronomical-regulator.md) · [Run it through MCP](mcp.md#run-the-astronomical-regulator)
+**Precision engineering** · [Printable guide, pages 35–40](../output/pdf/MacCad-Users-Guide.pdf#page=35) · [Astronomical Regulator](astronomical-regulator.md) · [Run it through MCP](mcp.md#run-the-astronomical-regulator)
 
 [![The regulator’s chapter ring, hands and registers lifted off the movement](screenshots/regulator-exploded.png)](astronomical-regulator.md)
 
@@ -16,6 +16,8 @@ Open **282 Astronomical Regulator**. In **Run Compound Motion**, use **6 rpm** f
 4. [Recognize machining features](reverse-engineering.md#recognize-machining-features). Group bore, boss, floor, taper and round candidates by their measured geometry, then select a face to edit.
 5. [Edit product families](solid-modeling.md#edit-a-design-table). Compare formulas, feature and component states, finishes and density across variants.
 6. [Check structural behavior](inspection-and-exchange.md#bend-a-bonded-plate-with-heat). Compare two mesh resolutions, choose tetrahedra, bend a bonded two-material plate with heat and visualize its first vibration mode.
+
+This release also updates geometry evaluation, assembly checks, rendering and MCP performance. It fixes evaluation cache isolation, MCP revision tracking and reverse stepping.
 
 ## MacCad 0.23.0
 

@@ -1,6 +1,6 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.24.0 · [Printable 0.22.0 guide (PDF)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.24.0 · [Printable 0.24.0 guide (PDF)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 ![Regent Automatic with the housings opened up to reveal the spindle, feed and turret drive](assets/maccad-regent-cutaway.png)
 
@@ -15,16 +15,15 @@ Start with a plate and one hole. Widen the plate and the hole follows its center
 
 ## Set up your workbench
 
-In MacCad 0.23.0, open **278 Portofino Runabout** in **Help → Example Gallery**. Choose **Model → Shape Study…** and try a smoother [foredeck](portofino.md). Change the beam to **580 mm**. Recall **Boatyard** to see which parts of the frame widen with the planking.
+On an Apple Silicon Mac running macOS 15 or later, [download MacCad.zip](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip), unzip it and move **MacCad.app** to **Applications**. If you’re updating, quit the previous version first. Open the copy in Applications.
 
-Choose **Help → Example Gallery**, search for [Leonardo](leonardo.md) and choose **Open a Copy**. Recall **Pedals** and choose **Run Linkage**. Pause at **120°** for one pedal turn or **360°** for one full wingbeat. Use [rigid linkages](linkage-studies.md) to control movement, [skeletons and frame members](skeleton-frames.md) to resize an assembly, and [flexible components](flexible-components.md) to route a cable or shape a membrane.
+Choose **Help → Example Gallery**, search for a design and choose **Open a Copy**. The gallery includes the models you need. If you prefer Finder, [download the source ZIP for your version](https://github.com/dshills/MacCad/releases) and duplicate a complete `.maccad` package from **Examples** before editing it.
 
-[Run Nautilus](nautilus.md) to try the right-angle drives, engineering studies and inspection tools. For a first project, use [Guided Tours and the offline Example Gallery](getting-started.md#explore-at-your-own-pace). Search for **Almach**, choose **Open a Copy** and go to step 4. For 0.19.0, use the matching examples below.
+- **See the new movement.** Open **282 Astronomical Regulator**, recall **Celestial** and choose **Run Compound Motion**. Pause, reset and advance Days from **59** to **60** to [watch leap day roll over](astronomical-regulator.md#find-leap-day).
+- **Explore surface design.** Open **278 Portofino Runabout**. Choose **Model → Shape Study…** to try a smoother [foredeck](portofino.md). Change the beam to **580 mm**. Recall **Boatyard** to see which frames widen with the planking.
+- **Trace a linkage.** In [Leonardo](leonardo.md), recall **Pedals** and choose **Run Linkage**. Pause at **120°** for one pedal turn or **360°** for one full wingbeat.
 
-1. On an Apple Silicon Mac running macOS 15 or later, [download MacCad](https://github.com/dshills/MacCad/releases). Open the ZIP, move **MacCad.app** to **Applications** and launch it.
-2. [Get the matching source ZIP from Releases](https://github.com/dshills/MacCad/releases) and unzip it. If you already have this checkout, use its **Examples** folder.
-3. Find **163 Almach Twin Helix.maccad** in Finder. Press **⌘D** to duplicate the entire package. Use **File → Open** in MacCad to open the copy. Use a fresh copy for each example in this guide.
-4. Choose **Model → Parameters…**. Set `crown` to **80 mm** and choose **Preview**. The tubes now wrap around a cylinder. Choose **Apply**, then try **108 mm**. Press **⌘Z** after applying to return to the cylinder.
+For a first parameter edit, open **163 Almach Twin Helix** from the gallery. Choose **Model → Parameters…**. Set `crown` to **80 mm** and choose **Preview**. The tubes now wrap around a cylinder. Choose **Apply**, then try **108 mm**. Press **⌘Z** after applying to return to the cylinder.
 
 ![Almach at 108 mm with both windings flaring outward](../Examples/screenshots/163-almach-flared.webp)
 
