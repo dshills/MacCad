@@ -4,14 +4,17 @@ import MacCadSketch
 
 extension MacCadMCP {
     static var dimensionLinkTools: [Tool] {
-        let geometry = modelingObject(["body": string, "other": string, "axis": choice(AssemblyDimension.Axis.self),
+        let geometry = modelingObject(["body": string, "other": string, "edge": string, "axis": choice(AssemblyDimension.Axis.self),
                                        "measure": choice(AssemblyDimension.Measure.self)], requiring: ["body", "axis", "measure"])
         let pair = modelingObject(["target": string, "source": string, "geometry": geometry, "factor": number, "offset": number], requiring: ["target"])
+        let projection = modelingObject(["body": string, "edge": string, "plane": choice(DatumPlane.self), "prefix": string,
+                                         "profile": choice(AssemblyProjection.Profile.self), "clearanceMM": number, "offsetMM": number],
+                                        requiring: ["body", "plane", "prefix", "profile"])
         return [
             tool("list_dimension_links", "Inspect saved cross-document dimensions and their dependent features. Reports closed or ambiguous sources, missing parameters, name changes and proposed values. Open sources separately. Never reads another file.", readOnly: true),
-            tool("edit_dimension_links", "Preview a group of linked dimensions as one undoable edit. link or relink uses an open source document. Each binding needs a target parameter and either source parameter name or geometry. Measure saved assembly bounding boxes in mm by get_model body ID and world axis. One body: size, minimum, center, maximum. With other: span of both, signed gap (negative overlaps), center pitch, signed center offset to other or radialPitch between centers perpendicular to axis. Target = source × factor + offset in mm, degrees or unitless numbers. refresh reads original IDs, optionally restricted by targets. detach keeps accepted values and requires targets only. Use plan_status, apply_plan or cancel_plan. Keep source unchanged until Apply.",
-                 ["revision": integer, "action": choice(["link", "refresh", "relink", "detach"]), "source": peerSourceSchema,
-                  "bindings": array(pair, min: 1, max: 64), "targets": array(string, min: 1, max: 64)], requiring: ["revision", "action"])
+            tool("edit_dimension_links", "Preview a group of linked dimensions as one undoable edit. link or relink uses an open source document. Each binding needs a target parameter and either source parameter name or geometry. Measure saved assembly bounding boxes in mm by get_model body ID and world axis. One body: size, minimum, center, maximum, diameter (outer shaft rim normal to axis). For center, diameter or a circle projection, edge optionally names one full circular reference from get_topology, including a bore. With other: span of both, signed gap (negative overlaps), center pitch, signed center offset to other or radialPitch between centers perpendicular to axis. project uses source + projection to add a constrained rectangular envelope or circular shaft sketch. prefix names the linked dimensions and editable clearanceMM per side. offsetMM follows sketch normal. Target = source × factor + offset in mm, degrees or unitless numbers. refresh reads original IDs, optionally restricted by targets. detach keeps accepted values and requires targets only. Use plan_status, apply_plan or cancel_plan. Keep source unchanged until Apply.",
+                 ["revision": integer, "action": choice(["link", "refresh", "relink", "detach", "project"]), "source": peerSourceSchema,
+                  "projection": projection, "bindings": array(pair, min: 1, max: 64), "targets": array(string, min: 1, max: 64)], requiring: ["revision", "action"])
         ]
     }
 
@@ -64,6 +67,9 @@ extension MacCadMCP {
     func editDimensionLinks(_ args: Arguments, in doc: SceneDocument) throws -> Object {
         try requireRevision(args, in: doc)
         let manifest = doc.part.package.manifest, action: String = try args.required("action"), names: [String]? = try args.optional("targets")
+        guard (action == "project") == args.has("projection") else {
+            throw MCPFailure("Use projection only with the project action.")
+        }
         let targets = try (names ?? []).map { name -> CADID in
             guard let id = manifest.parameterIdentity(named: name), manifest.dimensionLink(for: id) != nil else {
                 throw MCPFailure("Choose a linked target from list_dimension_links.")
@@ -98,6 +104,30 @@ extension MacCadMCP {
             }
             try validate?()
             switch action {
+            case "project":
+                guard !args.hasAny(["bindings", "targets"]) else {
+                    throw MCPFailure("Project needs just a source and projection.")
+                }
+                let request = try args.sub("projection")
+                let profile = try AssemblyProjection(source: peer.part, body: request.required("body"),
+                                                     profile: request.required("profile"), plane: request.required("plane"),
+                                                     prefix: request.required("prefix"), clearance: request.optional("clearanceMM") ?? 0,
+                                                     offset: request.optional("offsetMM") ?? 0, edge: request.optional("edge"))
+                let (proposed, sketch, drivers) = try profile.inserting(in: manifest)
+                let report: Object = ["action": action, "featureID": sketch.id.description, "name": sketch.name,
+                                      "targets": drivers.compactMap { proposed.parameterName(for: $0.targetID) },
+                                      "plane": profile.plane.rawValue, "profile": profile.profile.rawValue,
+                                      "centerMM": [profile.center.x, profile.center.y], "sizeMM": [profile.size.x, profile.size.y]]
+                try doc.beginModelingReview(label: "Project \(sketch.name)", commands: [.createSketchGeometry],
+                                            revision: manifest.revision, sourceCheck: validate) { history, progress in
+                    var package = history.current.package; package.manifest = proposed
+                    let candidate = try await history.prepareParameterEdit(package)
+                    try history.acceptModelingPlanStep(candidate)
+                    guard history.current.rebuildIssues.isEmpty else { throw MCPFailure("The projected sketch failed to rebuild.") }
+                    progress(1)
+                    return [report]
+                }
+                return planStatus(in: doc, compact: true).merging(["projection": report]) { _, v in v }
             case "refresh":
                 guard !args.has("bindings") else { throw MCPFailure("Use relink to replace a source.") }
                 let links = manifest.dimensionLinks.filter { $0.sourceDocumentID == source.documentId && (names == nil || targets.contains($0.targetID)) }
@@ -126,7 +156,7 @@ extension MacCadMCP {
                         updated.append(try .init(target: to, source: source, parameter: from, factor: factor, offset: offset))
                     }
                 }
-            default: throw MCPFailure("Choose link, refresh, relink or detach.")
+            default: throw MCPFailure("Choose link, refresh, relink, project or detach.")
             }
         }
         var proposed = manifest

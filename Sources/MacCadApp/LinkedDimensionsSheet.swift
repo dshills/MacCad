@@ -9,6 +9,7 @@ private extension AssemblyDimension.Measure {
         case .minimum: "Minimum position"
         case .center: "Center position"
         case .maximum: "Maximum position"
+        case .diameter: "Shaft diameter"
         case .span: "Overall span"
         case .gap: "Signed gap"
         case .pitch: "Center spacing"
@@ -19,7 +20,7 @@ private extension AssemblyDimension.Measure {
 }
 
 extension SceneDocument {
-    var canLinkDimensions: Bool { canReviewDesign && part.package.manifest.parameters?.isEmpty == false }
+    var canLinkDimensions: Bool { canReviewDesign }
 }
 
 @MainActor
@@ -27,6 +28,12 @@ struct LinkedDimensionsSheet: View {
     @ObservedObject var document: SceneDocument
     let client: MacCadMCP
     let close: () -> Void
+    @State private var projecting = false
+    @State private var plane = DatumPlane.xy
+    @State private var profile = AssemblyProjection.Profile.rectangle
+    @State private var prefix = "footprint"
+    @State private var clearance = "0"
+    @State private var planeOffset = "0"
     @State private var target = ""
     @State private var handle = ""
     @State private var driver = ""
@@ -35,6 +42,7 @@ struct LinkedDimensionsSheet: View {
     @State private var axis = AssemblyDimension.Axis.x
     @State private var firstBody: CADID?
     @State private var secondBody: CADID?
+    @State private var rim: String?
     @State private var factor = "1"
     @State private var offset = "0"
     @State private var error: String?
@@ -50,10 +58,10 @@ struct LinkedDimensionsSheet: View {
     private var kind: ParameterKind? { manifest.parameters?.first { $0.name == target }?.kind }
     private var unit: String { kind == .length ? " mm" : kind == .angle ? "°" : "" }
     private var choices: [DocumentParameter] { (reference?.parameters ?? []).filter { $0.kind == kind } }
+    private func parse(_ text: String) -> Double? {
+        Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: "."))
+    }
     private var inputs: (Double, Double)? {
-        func parse(_ text: String) -> Double? {
-            Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: "."))
-        }
         guard let a = parse(factor), a.isFinite, a != 0, let b = parse(offset), b.isFinite else { return nil }
         return (a, b)
     }
@@ -61,7 +69,7 @@ struct LinkedDimensionsSheet: View {
     private var geometry: AssemblyDimension? {
         guard useGeometry, let firstBody else { return nil }
         return try? AssemblyDimension(body: firstBody, other: measure.needsPair ? secondBody : nil,
-                                      measure: measure, axis: axis)
+                                      measure: measure, axis: axis, edge: measure == .diameter || measure == .center ? rim : nil)
     }
 
     private var sourceValue: Double? {
@@ -91,7 +99,7 @@ struct LinkedDimensionsSheet: View {
     }
 
     private func choose(_ name: String) {
-        target = name; error = nil
+        target = name; error = nil; projecting = name.isEmpty
         let saved = link
         let matching = peers.filter { $0.sceneDocument.part.package.manifest.documentId == saved?.sourceDocumentID }
         handle = saved == nil ? (peers.first?.automationID ?? "") : matching.count == 1 ? matching[0].automationID : ""
@@ -107,7 +115,13 @@ struct LinkedDimensionsSheet: View {
         measure = saved?.geometry?.measure ?? .size
         axis = saved?.geometry?.axis ?? .x
         firstBody = saved?.geometry?.body ?? peer?.sceneDocument.selectedBody
+        if firstBody == nil, peer?.sceneDocument.part.active.count == 1 { firstBody = peer?.sceneDocument.part.active.keys.first }
         secondBody = saved?.geometry?.other
+        rim = saved?.geometry?.edge
+        if projecting, let source = peer?.sceneDocument.part, let firstBody,
+           (try? AssemblyDimension(body: firstBody, measure: .diameter, axis: .z).value(in: source)) != nil {
+            profile = .circle
+        }
     }
 
     var body: some View {
@@ -116,7 +130,7 @@ struct LinkedDimensionsSheet: View {
                 Image(systemName: "link").font(.title2).foregroundStyle(.tint)
                 VStack(alignment: .leading) {
                     Text("Linked Dimensions").font(.title2.bold())
-                    Text("Drive a dimension from a parameter or assembled bodies in another open design.").foregroundStyle(.secondary)
+                    Text("Link a dimension or project a sketch from another open design.").foregroundStyle(.secondary)
                 }
                 Spacer()
             }.padding(18)
@@ -124,6 +138,11 @@ struct LinkedDimensionsSheet: View {
             HStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
+                    Button { choose("") } label: {
+                        Label("Project profile", systemImage: "plus.square.dashed")
+                            .padding(8).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            .background(Color.accentColor.opacity(projecting ? 0.22 : 0), in: RoundedRectangle(cornerRadius: 7))
+                    }.buttonStyle(.plain).accessibilityAddTraits(projecting ? .isSelected : [])
                     ForEach([true, false], id: \.self) { linked in
                         let rows = (manifest.parameters ?? []).filter { isLinked($0) == linked && (linked || isFree($0)) }
                         if !rows.isEmpty {
@@ -147,8 +166,10 @@ struct LinkedDimensionsSheet: View {
                 Divider()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        diagram
-                        controls
+                        if projecting { projectionControls } else {
+                            diagram
+                            controls
+                        }
                         if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                     }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -163,14 +184,20 @@ struct LinkedDimensionsSheet: View {
                 }
                 Spacer()
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
-                Button(link == nil ? "Preview Link" : "Preview Change") { preview(link == nil ? "link" : "relink") }
-                    .disabled(proposed == nil || target.isEmpty).keyboardShortcut(.defaultAction)
+                if projecting {
+                    Button("Preview Profile") { preview("project") }
+                        .disabled((try? projection()) == nil).keyboardShortcut(.defaultAction)
+                } else {
+                    Button(link == nil ? "Preview Link" : "Preview Change") { preview(link == nil ? "link" : "relink") }
+                        .disabled(proposed == nil || target.isEmpty).keyboardShortcut(.defaultAction)
+                }
             }.padding(16)
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
             usage = (try? manifest.parameterUsage()) ?? [:]
-            if let p = manifest.parameters?.first(where: isLinked) ?? manifest.parameters?.first(where: isFree) { choose(p.name) }
+            let p = manifest.parameters?.first(where: isLinked) ?? manifest.parameters?.first(where: isFree)
+            choose(p?.name ?? "")
         }
     }
 
@@ -218,12 +245,7 @@ struct LinkedDimensionsSheet: View {
             if peers.isEmpty {
                 Text("Open a second design to reference its dimensions or geometry.").foregroundStyle(.secondary)
             } else {
-                Picker("Source design", selection: $handle) {
-                    Text("Choose design").tag("")
-                    ForEach(peers, id: \.automationID) { window in
-                        Text(window.sceneDocument.url?.deletingPathExtension().lastPathComponent ?? window.window?.title ?? "Untitled").tag(window.automationID)
-                    }
-                }.onChange(of: handle) { _, _ in restoreSource() }
+                sourcePicker
                 if kind == .length {
                     Picker("Reference", selection: $useGeometry) {
                         Text("Parameter").tag(false)
@@ -250,31 +272,145 @@ struct LinkedDimensionsSheet: View {
         }
     }
 
-    private func geometryControls(_ source: SceneDocument) -> some View {
+    private var sourcePicker: some View {
+        Picker("Source design", selection: $handle) {
+            Text("Choose design").tag("")
+            ForEach(peers, id: \.automationID) { window in
+                Text(window.sceneDocument.url?.deletingPathExtension().lastPathComponent ?? window.window?.title ?? "Untitled").tag(window.automationID)
+            }
+        }.onChange(of: handle) { _, _ in restoreSource() }
+    }
+
+    private func chooser(_ source: SceneDocument, _ title: String, _ selection: Binding<CADID?>) -> some View {
         let ids = source.part.assembledBodies.map(\.id)
         let labels = source.bodyDisplayNames
-        func chooser(_ title: String, _ selection: Binding<CADID?>) -> some View {
-            Picker(title, selection: selection) {
-                Text("Choose body").tag(CADID?.none)
-                if let id = selection.wrappedValue, !ids.contains(id) {
-                    Text("Missing body").tag(Optional(id))
-                }
-                ForEach(ids, id: \.self) { id in
-                    Text(labels.label(for: id, includingVisibility: true)).tag(Optional(id))
+        return Picker(title, selection: selection) {
+            Text("Choose body").tag(CADID?.none)
+            if let id = selection.wrappedValue, !ids.contains(id) {
+                Text("Missing body").tag(Optional(id))
+            }
+            ForEach(ids, id: \.self) { id in
+                Text(labels.label(for: id, includingVisibility: true)).tag(Optional(id))
+            }
+        }
+    }
+
+    private var primarySelection: Binding<CADID?> {
+        Binding(get: { firstBody }, set: { firstBody = $0; rim = nil })
+    }
+
+    @ViewBuilder private func rimPicker(_ source: SceneDocument, normal: AssemblyDimension.Axis?) -> some View {
+        if let firstBody, let version = source.part.active[firstBody], let body = source.part.assembledBody(version) {
+            let rims = AssemblyDimension.rims(on: body, normal: normal)
+            if !rims.isEmpty || rim != nil {
+                Picker("Circular edge", selection: $rim) {
+                    Text(normal == nil ? "Body center" : "Outer shaft rim").tag(String?.none)
+                    if let rim, !rims.contains(where: { $0.edge == rim }) {
+                        Text("Unavailable rim").tag(Optional(rim))
+                    }
+                    ForEach(rims, id: \.edge) { circle in
+                        let xyz = (0...2).map { number(circle.center[$0]) }.joined(separator: ", ")
+                        Text("Ø " + number(circle.diameter) + " mm   ·   (" + xyz + ")").tag(Optional(circle.edge))
+                    }
                 }
             }
         }
+    }
+
+    private func number(_ x: Double) -> String { x.formatted(.number.precision(.fractionLength(0...3))) }
+
+    private func projection() throws -> AssemblyProjection {
+        guard let source = peer?.sceneDocument.part, let firstBody else {
+            throw SketchError.invalid("Choose an assembled body to project.")
+        }
+        guard let distance = parse(clearance), let position = parse(planeOffset) else {
+            throw SketchError.invalid("Enter clearance and plane offset in millimeters.")
+        }
+        return try AssemblyProjection(source: source, body: firstBody, profile: profile, plane: plane,
+                                      prefix: prefix, clearance: distance, offset: position, edge: profile == .circle ? rim : nil)
+    }
+
+    @ViewBuilder private var projectionControls: some View {
+        if peers.isEmpty {
+            Text("Open another design to project one of its bodies here.").foregroundStyle(.secondary)
+        } else {
+            switch Result(catching: { try projection() }) {
+            case .success(let p): projectionDiagram(p)
+            case .failure(let reason):
+                Label(reason.localizedDescription, systemImage: "scope").foregroundStyle(.secondary)
+            }
+            sourcePicker
+            if let source = peer?.sceneDocument { chooser(source, "Body", primarySelection) }
+            Picker("Profile", selection: $profile) {
+                Text("Rectangular envelope").tag(AssemblyProjection.Profile.rectangle)
+                Text("Shaft circle").tag(AssemblyProjection.Profile.circle)
+            }.pickerStyle(.segmented)
+            HStack {
+                Picker("Plane", selection: $plane) {
+                    ForEach(DatumPlane.allCases, id: \.self) { p in Text(p.rawValue).tag(p) }
+                }.pickerStyle(.segmented)
+                Text("Offset")
+                TextField("0", text: $planeOffset).frame(width: 70)
+                Text("mm")
+            }
+            if profile == .circle, let source = peer?.sceneDocument {
+                rimPicker(source, normal: plane == .xy ? .z : plane == .xz ? .y : .x)
+            }
+            HStack {
+                Text("Prefix")
+                TextField("footprint", text: $prefix)
+                Text("Clearance per side")
+                TextField("0", text: $clearance).frame(width: 70)
+                Text("mm")
+            }
+            Text(profile == .circle
+                 ? "Use the outer shaft rim or select a specific circular edge for a bore or shoulder."
+                 : "Uses the assembled bounding rectangle. Edit clearance in Parameters after applying the sketch.")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    private func projectionDiagram(_ p: AssemblyProjection) -> some View {
+        let tint = Color(red: 1, green: 0.76, blue: 0.38)
+        let extent = profile == .circle ? "Ø " + number(p.size.x) : number(p.size.x) + " × " + number(p.size.y)
+        return HStack(spacing: 20) {
+            Canvas { context, available in
+                let scale = min((available.width - 16) / p.size.x, (available.height - 16) / p.size.y)
+                let width = scale * p.size.x, height = scale * p.size.y
+                let mid = CGPoint(x: available.width / 2, y: available.height / 2)
+                let rect = CGRect(x: mid.x - width / 2, y: mid.y - height / 2, width: width, height: height)
+                let path = p.profile == .circle ? Path(ellipseIn: rect) : Path(rect)
+                context.fill(path, with: .color(tint.opacity(0.14)))
+                context.stroke(path, with: .color(tint), lineWidth: 1.5)
+                var axes = Path()
+                axes.move(to: CGPoint(x: 0, y: mid.y)); axes.addLine(to: CGPoint(x: available.width, y: mid.y))
+                axes.move(to: CGPoint(x: mid.x, y: 0)); axes.addLine(to: CGPoint(x: mid.x, y: available.height))
+                context.stroke(axes, with: .color(.white.opacity(0.65)), style: StrokeStyle(lineWidth: 1, dash: [6,3,1,3]))
+            }.frame(width: 130, height: 104)
+            VStack(alignment: .leading, spacing: 9) {
+                metric(plane.rawValue + " PROFILE", extent + " mm", tint)
+                Text("Center   (" + number(p.center.x) + ", " + number(p.center.y) + ") mm")
+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+            }
+            Spacer(minLength: 0)
+        }.padding(16).foregroundStyle(.white)
+            .background(LinearGradient(colors: [Color(red: 0.10, green: 0.21, blue: 0.31), Color(red: 0.03, green: 0.07, blue: 0.12)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 13))
+    }
+
+    private func geometryControls(_ source: SceneDocument) -> some View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Picker("Measure", selection: $measure) {
                     ForEach(AssemblyDimension.Measure.allCases, id: \.self) { m in Text(m.title).tag(m) }
                 }
-                Picker(measure == .radialPitch ? "Normal" : "Axis", selection: $axis) {
+                Picker(measure == .radialPitch || measure == .diameter ? "Normal" : "Axis", selection: $axis) {
                     ForEach(AssemblyDimension.Axis.allCases, id: \.self) { a in Text(a.rawValue.uppercased()).tag(a) }
                 }.pickerStyle(.segmented).fixedSize()
             }
-            chooser(measure.needsPair ? "Body A" : "Body", $firstBody)
-            if measure.needsPair { chooser("Body B", $secondBody) }
+            chooser(source, measure.needsPair ? "Body A" : "Body", primarySelection)
+            if measure == .center || measure == .diameter { rimPicker(source, normal: measure == .diameter ? axis : nil) }
+            if measure.needsPair { chooser(source, "Body B", $secondBody) }
             if measure.needsPair, firstBody != nil, firstBody == secondBody {
                 Text("Choose two different bodies.").foregroundStyle(.orange)
             }
@@ -295,7 +431,12 @@ struct LinkedDimensionsSheet: View {
             command["targets"] = [target]
         } else if let peer {
             command["source"] = ["document": handle, "revision": peer.sceneDocument.part.package.manifest.revision] as MacCadMCP.Object
-            if action != "refresh", let (a,b) = inputs {
+            if action == "project", let firstBody, let distance = parse(clearance), let position = parse(planeOffset) {
+                var request: MacCadMCP.Object = ["body": firstBody.description, "prefix": prefix, "plane": plane.rawValue,
+                                                  "profile": profile.rawValue, "clearanceMM": distance, "offsetMM": position]
+                if profile == .circle { request["edge"] = rim }
+                command["projection"] = request
+            } else if action != "refresh", let (a,b) = inputs {
                 var binding: MacCadMCP.Object = ["target": target, "factor": a, "offset": b]
                 if useGeometry {
                     guard let geometry, let encoded = try? client.json(geometry) else { return }

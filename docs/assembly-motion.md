@@ -50,11 +50,25 @@ Measurements use the world-aligned bounding boxes of assembled bodies, including
 | Measure | What drives the target length |
 | --- | --- |
 | Size, Minimum position, Center position, Maximum position | A body's extent or a coordinate on the chosen axis |
+| Shaft diameter | Diameter of a complete outer rim perpendicular to the selected axis. Choose an individual circular edge to measure a shoulder or bore. |
 | Overall span, Signed gap | Combined extent or separation of two projected intervals. A negative gap means the intervals overlap. Use **Check Assembly** to check actual solid contact. |
 | Center spacing, Center offset A → B | Absolute or signed distance between the two centers along one axis |
 | Center spacing in plane | Straight-line center spacing projected onto the plane perpendicular to the chosen normal |
 
 The link remembers body IDs, so a rename will not break it. If a body disappears, choose its replacement explicitly or detach to keep the accepted length. Keep the source open and unchanged between preview and Apply. Save both documents to retain the relationship. A closed source leaves the last accepted size in place.
+
+#### Project a shaft into a second design
+
+Make a clearance profile for Monarch’s output shaft. The sketch follows both the position and diameter of the shaft. Your machining allowance stays local.
+
+1. In a fresh copy of [205 Monarch Change Gear Train](../Examples/README.md#205-monarch-change-gear-train), select **Output shaft**. Create a blank design and choose **Model → Linked Dimensions… → Project profile**.
+2. Choose Monarch and **Output shaft**. Select **Shaft circle**, **XY**, offset **−1 mm**, prefix `pilot` and **0.5 mm** clearance per side. Preview and apply. Extrude the new profile **4 mm** as a separate body.
+3. In Monarch, change `gear_module` from **2 mm** to **2.5 mm**. In the new design, open **Linked Dimensions** and select `pilot_diameter`. Choose **Refresh All from Source**, preview and apply. The extrusion moves from **X = 60 mm** to **75 mm** and grows from **Ø12 mm** to **Ø14.75 mm**.
+4. Change `pilot_clearance` in **Parameters** to **0.25 mm**. The diameter drops to **14.25 mm** at the new center. Save both designs. Reopening the destination alone retains the accepted profile.
+
+[![Revised output shaft before clearance, with a 13.75 mm outer rim centered at X75](screenshots/context-shaft-projection.png)](screenshots/context-shaft-projection.png)
+
+Choose **Rectangular envelope** for a body’s rectangular footprint including clearance on all sides. Both profiles default to the center of the assembled bounds, with sketch coordinates `_u` and `_v` in the order shown by the plane name. Positive offsets follow the plane normal (+Z on XY, −Y on XZ and +X on YZ). Use a round shaft pointing along that normal for **Shaft circle**. The default **Outer shaft rim** needs a complete circle matching the assembled outline. For a shoulder or bore, choose a specific **Circular edge** by diameter and center. MacCad then follows the exact center and diameter of that rim across edits. If it disappears or tilts away from the plane, refresh stops and the last accepted sketch remains.
 
 #### Drive the links through MCP
 
@@ -73,7 +87,23 @@ Open both documents and get the source body IDs from `maccad_get_model`. Send th
 }
 ```
 
-Use `size`, `minimum`, `center` or `maximum` for one body. For two distinct bodies use `span`, `gap`, `pitch`, `offset` or `radialPitch`. Axes are `x`, `y` or `z`. The target equals the measurement times `factor` plus `offset`, in millimeters. After checking the plan, apply it. `maccad_list_dimension_links` reports the saved geometry, accepted value and proposed measurement and value while the source is available. To refresh, follow the [linked dimension workflow](mcp.md#refresh-linked-dimensions). The [verification script](../Scripts/verify-context.py) checks grouped updates, stale previews, undo and reopening on scratch copies.
+Use `size`, `minimum`, `center`, `maximum` or `diameter` for one body. For two distinct bodies use `span`, `gap`, `pitch`, `offset` or `radialPitch`. Axes are `x`, `y` or `z`. The target equals the measurement times `factor` plus `offset`, in millimeters. After checking the plan, apply it. `maccad_list_dimension_links` reports the saved geometry, accepted value and proposed measurement and value while the source is available. To refresh, follow the [linked dimension workflow](mcp.md#refresh-linked-dimensions). The [verification script](../Scripts/verify-context.py) checks grouped updates, stale previews, undo and reopening on scratch copies.
+
+For a new linked sketch, use `maccad_edit_dimension_links` on the receiving design with the same source handle and current revisions. No destination parameters are required.
+
+```json
+{
+  "document": "<receiving handle>",
+  "revision": 1,
+  "action": "project",
+  "source": {"document": "<gear train handle>", "revision": 1},
+  "projection": {"body": "<output shaft ID>", "plane": "XY", "profile": "circle", "prefix": "pilot", "clearanceMM": 0.5, "offsetMM": -1}
+}
+```
+
+Keep `projection.featureID` from the preview. When the plan is ready, apply it and pass the ID as `sketch` to `maccad_extrude`. Use `profile: "rectangle"` for an envelope. To project an individual rim, call `maccad_get_topology` with `kind: "edge"` and `filter: {"curve": "circle"}` in the source design. Supply its `reference` as `projection.edge` on a circle request. Choose a fresh prefix per profile and refresh all the source links together to update the center and size in one step.
+
+To compare with the shaft exercise, choose the **Output gear** edge at **5.6 mm** radius with no clearance. With `gear_module` at **2 mm**, the projected bore measures **Ø11.2 mm**. Refresh at **2.5 mm** to see **Ø14 mm** at **X = 75 mm**.
 
 ## Review design advisories
 

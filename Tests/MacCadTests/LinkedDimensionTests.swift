@@ -87,6 +87,39 @@ final class LinkedDimensionTests: XCTestCase {
         XCTAssertThrowsError(try saved.refreshed(from: PartEvaluation(package: PartPackage(manifest: cover))))
     }
 
+    @MainActor func testProjectedEnvelopeUsesWorldCoordinatesAndKeepsClearanceEditable() async throws {
+        let (source, body, _) = try await makeStockHistory(size: Point2(10, 8), origin: Point2(-14, 4), thickness: 5)
+        let part = source.current
+        XCTAssertThrowsError(try AssemblyProjection(source: part, body: body.id, profile: .circle, plane: .yz, prefix: "seat"))
+        XCTAssertThrowsError(try AssemblyProjection(source: part, body: body.id, profile: .rectangle, plane: .xz,
+                                                    prefix: "seat", clearance: -3))
+        let side = try AssemblyProjection(source: part, body: body.id, profile: .rectangle, plane: .yz, prefix: "seat")
+        XCTAssertEqual(side.center.x, 8, accuracy: 1e-6)
+        XCTAssertEqual(side.center.y, 2.5, accuracy: 1e-6)
+        let front = try AssemblyProjection(source: part, body: body.id, profile: .rectangle, plane: .xz,
+                                          prefix: "seat", clearance: 1, offset: 2)
+        let stock = makeHistory()
+        var package = stock.current.package
+        let (manifest, sketch, links) = try front.inserting(in: package.manifest)
+        XCTAssertEqual(links.count, 4)
+        XCTAssertFalse(manifest.isParameterLocked("seat_clearance"))
+        XCTAssertTrue(manifest.isParameterLocked("seat_width"))
+        XCTAssertThrowsError(try front.inserting(in: manifest))
+        XCTAssertThrowsError(try front.inserting(in: part.package.manifest))
+        package.manifest = manifest
+        try stock.commit(await stock.prepareParameterEdit(package))
+        let extrusion = Feature(.extrude(.init(distance: 3)), inputs: [.profile(sketch.id)])
+        try await append(extrusion, to: stock)
+        let roundTrip = try await roundTrip(stock)
+        let solid = try firstBody(in: roundTrip).scene.properties
+        let low = SIMD3(-15.0, -5, -1), high = SIMD3(-3.0, -2, 6)
+        for i in 0...2 {
+            XCTAssertEqual(solid.minimum[i], low[i], accuracy: 1e-6)
+            XCTAssertEqual(solid.maximum[i], high[i], accuracy: 1e-6)
+        }
+        XCTAssertEqual(roundTrip.package.manifest.dimensionLinks.count, 4)
+    }
+
     @MainActor func testShaftSpacingDrivesFixtureAcrossFiles() async throws {
         let folder = try temporaryFolder(), service = Application(documentRecoveryRoot: folder.appendingPathComponent("Recovery"))
         let client = MacCadMCP(application: service)
@@ -96,6 +129,16 @@ final class LinkedDimensionTests: XCTestCase {
         let shafts = try AssemblyDimension(body: XCTUnwrap(m.bodies.first { $0.name == "Input shaft" }?.id),
                                            other: XCTUnwrap(m.bodies.first { $0.name == "Output shaft" }?.id),
                                            measure: .radialPitch, axis: .z)
+        let output = try XCTUnwrap(shafts.other)
+        let shaft = try XCTUnwrap(gears.part.assembledBodies.first { $0.id == output })
+        let rim = try XCTUnwrap(AssemblyDimension.rims(on: shaft, normal: .z).first)
+        let profile = try AssemblyProjection(source: gears.part, body: output, profile: .circle, plane: .xy,
+                                             prefix: "pilot", clearance: 0.5, edge: rim.edge)
+        XCTAssertEqual(profile.center.x, 60, accuracy: 1e-6)
+        XCTAssertEqual(profile.size.x, 12, accuracy: 1e-6)
+        XCTAssertThrowsError(try AssemblyProjection(source: gears.part, body: output, profile: .circle,
+                                                    plane: .xz, prefix: "pilot", edge: rim.edge))
+        XCTAssertThrowsError(try AssemblyDimension(body: output, measure: .size, axis: .x, edge: rim.edge))
         var fixture = try await NativePackage.open(copyExample("233 Chertan Fixture Plate", to: folder))
         let width = try XCTUnwrap(fixture.manifest.parameterIdentity(named: "blank_width"))
         let link = try DimensionLink(target: width, source: gears.part, geometry: shafts, offset: 60)
@@ -117,6 +160,11 @@ final class LinkedDimensionTests: XCTestCase {
         if let path = ProcessInfo.processInfo.environment["MACCAD_CONTEXT_SHOT"] {
             let panel = LinkedDimensionsSheet(document: target, client: client) {}
             try await captureHiddenPanel(panel, size: CGSize(width: 930, height: 730), toPath: path)
+            let blank = try makeDocument()
+            defer { blank.cancelOperations() }
+            peer.sceneDocument.selectBody(output)
+            let project = LinkedDimensionsSheet(document: blank, client: client) {}
+            try await captureHiddenPanel(project, size: CGSize(width: 900, height: 610), toPath: path + ".projection.png")
         }
     }
 }
