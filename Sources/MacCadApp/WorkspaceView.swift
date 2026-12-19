@@ -2560,6 +2560,9 @@ struct WorkspaceView: View {
                 }.id(body.id).disabled(document.editing)
             }
             if document.canStartFeature {
+                if !document.editing, let authored = document.part.versions[body.version] {
+                    RecognitionPanel(document: document, solid: authored)
+                }
                 if !document.editing, let gear = document.part.package.manifest.features.first(where: {
                     if case .spurGear = $0.parameters { return $0.outputs.contains { $0.bodyId == body.id } }
                     return false
@@ -7334,5 +7337,66 @@ extension SceneDocument {
 private extension View {
     func modelInput(_ field: ModelInputError.Field, issue: ModelInputError?, tint: Color) -> some View {
         inputFeedback(issue.flatMap { $0.fields.contains(field) ? $0.message : nil }, tint: tint).id(field)
+    }
+}
+
+private struct RecognitionPanel: View {
+    @ObservedObject var document: SceneDocument
+    let solid: EvaluatedBody
+    @State private var open = false
+    @State private var matches: [GeometryService.RecognizedFace] = []
+    @State private var message: String?
+    @State private var filter = "All"
+
+    var body: some View {
+        Button("Recognize Features…", systemImage: "viewfinder") { open = true }
+            .sheet(isPresented: $open) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Recognize Features").font(.title2.bold())
+                    Text("Select a candidate face to inspect it or use Edit Face. Equal dimensions and axis directions share a family.").foregroundStyle(.secondary)
+                    if let message { Text(message) }
+                    else if matches.isEmpty { ProgressView() }
+                    else {
+                        Picker("Type", selection: $filter) {
+                            Text("All").tag("All")
+                            ForEach(GeometryService.RecognizedFace.Kind.allCases, id: \.rawValue) { item in
+                                Text(item.rawValue.capitalized).tag(item.rawValue)
+                            }
+                        }.pickerStyle(.segmented)
+                        List(matches.filter { filter == "All" || filter == $0.kind.rawValue }) { row in
+                            Button {
+                                guard let displayed = document.part.assembledBody(solid.version),
+                                      let pick = document.namedSubshapePicks(on: displayed, kind: .face)
+                                    .first(where: { $0.meshOrdinal == row.id }) else {
+                                    message = "Cannot locate this face. Reopen the current solid."
+                                    return
+                                }
+                                open = false
+                                document.selectNamedSubshape(pick, additive: false, generation: document.viewportGeneration)
+                            } label: {
+                                HStack {
+                                    Text("\(row.kind.rawValue.capitalized) · \(row.id)").bold()
+                                    Spacer()
+                                    if row.radius > 0 { Text(String(format: "R %.3g mm", row.radius)) }
+                                    if row.angle > 0 { Text(String(format: "%.3g°", row.angle)) }
+                                    if row.depth > 0 { Text(String(format: "↕ %.3g mm", row.depth)) }
+                                    Text("Family \(row.family)").foregroundStyle(.secondary)
+                                }.monospacedDigit().contentShape(Rectangle())
+                            }.buttonStyle(.plain).disabled(row.reference == nil)
+                        }
+                    }
+                    HStack { Spacer(); Button("Close") { open = false }.keyboardShortcut(.cancelAction) }
+                }.padding(20).frame(width: 530, height: 420).task(id: solid.scene.mesh.id) {
+                    message = nil
+                    matches = []
+                    filter = "All"
+                    do {
+                        let found = try await document.geometry.recognizeFeatures(in: solid.scene)
+                        guard !Task.isCancelled else { return }
+                        matches = found
+                        if found.isEmpty { message = "No analytic features found on this body." }
+                    } catch { if !Task.isCancelled { message = error.localizedDescription } }
+                }
+            }
     }
 }

@@ -1768,6 +1768,89 @@ MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out) {
 
 // Shape studies already have the validated volume from the solid builder.
 // Avoid integrating the full inertia tensor for every candidate.
+// Candidate recognition works on the trimmed solid, independently of saved history.
+// Ordinals refer to the same map as inspectionSubshape and tessellateFaces.
+MCGStatus mcg_recognize_features(const MCGShape *shape, MCGRecognizedFace *out, size_t capacity, size_t *count) {
+    if (!shape || !count || (!out && capacity)) { return status(MCG_INVALID_INPUT, "Select a solid."); }
+    return guarded([&] {
+        const auto faces = mapShapes(shape->solid, TopAbs_FACE);
+        *count = 0;
+        if (faces.Extent() > 32000) { return status(MCG_INVALID_INPUT, "Choose a solid with at most 32,000 faces."); }
+        NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> adjacent;
+        TopExp::MapShapesAndAncestors(shape->solid, TopAbs_EDGE, TopAbs_FACE, adjacent);
+        for (int i = 1; i <= faces.Extent(); ++i) {
+            const auto face = TopoDS::Face(faces(i));
+            const BRepAdaptor_Surface s(face);
+            MCGRecognizedFace f{};
+            f.ordinal = static_cast<uint32_t>(i);
+            const bool reversed = face.Orientation() == TopAbs_REVERSED;
+            const double lo = s.FirstVParameter(), hi = s.LastVParameter();
+            const double span = s.LastUParameter() - s.FirstUParameter();
+            if (s.GetType() == GeomAbs_Cylinder) {
+                const auto cylinder = s.Cylinder();
+                const auto axis = cylinder.Axis();
+                f.axis = toPoint(axis.Direction());
+                f.center = toPoint(axis.Location().Translated(gp_Vec(axis.Direction()) * ((lo+hi)/2)));
+                f.radius = cylinder.Radius();
+                f.depth = hi - lo;
+                if (span >= 2*kPi - 1e-6) {
+                    f.kind = (reversed == cylinder.Direct()) ? 1 : 2;
+                } else if (span < kPi - 1e-6) {
+                    f.kind = 3; // possible edge round, not a claim about design history
+                }
+            } else if (s.GetType() == GeomAbs_Cone) {
+                const auto cone = s.Cone();
+                const auto axis = cone.Axis();
+                f.axis = toPoint(axis.Direction());
+                const auto mid = (lo+hi)*0.5;
+                f.center = toPoint(axis.Location().Translated(gp_Vec(axis.Direction())*(mid*std::cos(cone.SemiAngle()))));
+                f.radius = std::abs(cone.RefRadius() + mid*std::sin(cone.SemiAngle()));
+                f.depth = (hi-lo)*std::cos(cone.SemiAngle());
+                f.angle = std::abs(cone.SemiAngle())*180/kPi;
+                f.kind = 4;
+            } else if (s.GetType() == GeomAbs_Torus) {
+                const auto torus = s.Torus();
+                f.kind = 3; f.radius = torus.MinorRadius();
+                f.center = toPoint(torus.Location()); f.axis = toPoint(torus.Axis().Direction());
+            } else if (s.GetType() == GeomAbs_Plane) {
+                const auto pl = s.Plane();
+                const auto normal = reversed == pl.Direct() ? pl.Axis().Direction().Reversed() : pl.Axis().Direction();
+                const auto outer = BRepTools::OuterWire(face);
+                if (outer.IsNull()) { continue; }
+                // A floor has material-side walls extending above every outer edge.
+                // Reject through openings and shelves with even one descending side.
+                int sides = 0;
+                double depth = 1e100;
+                bool enclosed = true;
+                for (TopExp_Explorer e(outer, TopAbs_EDGE); e.More() && enclosed; e.Next()) {
+                    double rise = 0;
+                    for (const auto &wall : adjacent.FindFromKey(e.Current())) {
+                        if (wall.IsSame(face)) { continue; }
+                        for (TopExp_Explorer v(wall, TopAbs_VERTEX); v.More(); v.Next()) {
+                            const auto p = BRep_Tool::Pnt(TopoDS::Vertex(v.Current()));
+                            const double distance = gp_Vec(pl.Location(),p).Dot(gp_Vec(normal));
+                            if (distance < -1e-6) { enclosed = false; break; }
+                            rise = std::max(rise,distance);
+                        }
+                    }
+                    if (rise < 1e-6) { enclosed = false; }
+                    depth = std::min(depth,rise); ++sides;
+                }
+                if (!enclosed || !sides) { continue; }
+                GProp_GProps area;
+                BRepGProp::SurfaceProperties(face,area);
+                f.axis = toPoint(normal); f.center = toPoint(area.CentreOfMass());
+                f.depth = depth; f.kind = 5;
+            }
+            if (!f.kind || !isFinite(f.center) || !isFinite(f.axis) || !std::isfinite(f.radius)
+                || !std::isfinite(f.depth) || !std::isfinite(f.angle)) { continue; }
+            if (*count >= capacity) { return status(MCG_INVALID_INPUT, "More features than the recognition budget."); }
+            out[(*count)++] = f;
+        }
+        return status();
+    });
+}
+
 MCGStatus mcg_surface_area(const MCGShape *shape, double *area) {
     if (!area || !shape || shape->solid.IsNull()) { return status(MCG_INVALID_INPUT, "Select a shape to measure."); }
     *area = 0;

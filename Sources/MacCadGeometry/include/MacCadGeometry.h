@@ -746,6 +746,10 @@ MCGStatus mcg_rotated_bounds(const MCGShape *shape, MCGPoint pivot, MCGPoint axi
 MCGStatus mcg_rotation_samples(const MCGShape *shape, MCGPoint pivot, MCGPoint axis, const double *angles,
                                size_t count, MCGPoint *minima, MCGPoint *maxima, MCGShouldCancel cancel, const void *context);
 MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out);
+/* Analytic candidates: 1 bore, 2 boss, 3 round, 4 taper, 5 recessed floor. */
+typedef struct { uint32_t ordinal, kind; MCGPoint center, axis; double radius, depth, angle; } MCGRecognizedFace;
+MCGStatus mcg_recognize_features(const MCGShape *shape, MCGRecognizedFace *out, size_t capacity, size_t *count);
+
 MCGStatus mcg_surface_area(const MCGShape *shape, double *area);
 MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out);
 MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, MCGMesh **out);

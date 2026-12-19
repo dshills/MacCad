@@ -109,3 +109,32 @@ extension MacCadMCP {
                 "total": count, "offset": offset, "references": pageReferences, "items": items]
     }
 }
+
+extension MacCadMCP {
+    static var recognitionTool: Tool {
+        tool("recognize_features", "Find analytic machining candidates in one active body in authored coordinates. Family groups equal radius, extent, angle and axis direction. Depth is axial span or adjacent wall rise. Use selector as edit_face support where available. These are geometric hypotheses, not recovered design history.",
+             ["body": string, "kind": choice(GeometryService.RecognizedFace.Kind.allCases.map(\.rawValue)),
+              "offset": integer, "limit": intRange(1...500)], requiring: ["body"], readOnly: true)
+    }
+
+    func recognizeFeatures(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Object {
+        let body = try activeBody(args.required("body"), in: part, authored: true)
+        let kind: String? = try args.optional("kind")
+        let offset: Int = try args.optional("offset") ?? 0, limit: Int = try args.optional("limit") ?? 100
+        guard offset >= 0, (1...500).contains(limit) else { throw MCPFailure("Use a nonnegative offset and a limit from 1 to 500.") }
+        let faces = try await geometry.recognizeFeatures(in: body.scene).filter { kind == nil || $0.kind.rawValue == kind }
+        let counts = Dictionary(grouping: faces, by: \.family).mapValues(\.count)
+        let items = faces.dropFirst(offset).prefix(limit).map { f -> Object in
+            var item: Object = ["kind": f.kind.rawValue, "ordinal": f.id, "family": f.family, "familyCount": counts[f.family] ?? 1,
+                                "centerMM": [f.center.x,f.center.y,f.center.z], "axis": [f.axis.x,f.axis.y,f.axis.z]]
+            if f.depth > 0 { item["depthMM"] = f.depth }
+            if f.radius > 0 { item["radiusMM"] = f.radius }
+            if f.angle > 0 { item["halfAngleDegrees"] = f.angle }
+            if let ref = f.reference {
+                item["selector"] = ["body": body.id.description, "featureID": body.version.featureId.description, "reference": ref]
+            }
+            return item
+        }
+        return ["revision": part.package.manifest.revision, "count": faces.count, "offset": offset, "items": items]
+    }
+}

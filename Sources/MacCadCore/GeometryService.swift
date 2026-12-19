@@ -3312,6 +3312,48 @@ public final class GeometryService: Sendable {
     }
 
     /// Returns the analytic diameter of a circular edge or cylindrical face in millimeters.
+    /// Read analytic geometry in authored coordinates. A candidate is a local
+    /// editing aid, never a reconstruction of the supplier's design intent.
+    public struct RecognizedFace: Sendable, Identifiable {
+        public enum Kind: String, CaseIterable, Sendable { case bore, boss, round, taper, floor }
+        public let id: UInt32
+        public let kind: Kind
+        public let center, axis: SIMD3<Double>
+        public let radius, depth, angle: Double
+        public let reference: String?
+        public let family: Int
+    }
+
+    public func recognizeFeatures(in scene: SolidScene) async throws -> [RecognizedFace] {
+        try await run {
+            let capacity = 32000
+            var raw = [MCGRecognizedFace](repeating: MCGRecognizedFace(), count: capacity)
+            var count = 0
+            try Self.check(mcg_recognize_features(scene.solid.pointer, &raw, capacity, &count))
+            struct Key: Hashable {
+                let kind: Int
+                let radius, depth, angle: Double
+                let direction: SIMD3<Double>
+            }
+            var groups: [Key: Int] = [:]
+            let kinds = RecognizedFace.Kind.allCases
+            return try raw.prefix(count).map { value -> RecognizedFace in
+                try Task.checkCancellation()
+                let code = Int(value.kind)
+                guard (1...kinds.count).contains(code) else { throw SketchError.invalid("Unexpected feature type.") }
+                let axis = value.axis.vector
+                func quantize(_ v: Double) -> Double { (v * 1e6).rounded() }
+                let key = Key(kind: code, radius: quantize(value.radius), depth: quantize(value.depth),
+                              angle: quantize(value.angle), direction: .init(quantize(axis.x),quantize(axis.y),quantize(axis.z)))
+                let family = groups[key] ?? (groups.count + 1)
+                groups[key] = family
+                return .init(id: value.ordinal, kind: kinds[code-1], center: value.center.vector, axis: axis,
+                             radius: value.radius, depth: value.depth, angle: value.angle,
+                             reference: scene.mesh.faceReferences[value.ordinal], family: family)
+            }
+        }
+    }
+
     public func diameter(of solid: Solid, key: String, source: DiameterSource, meshOrdinal: UInt32? = nil) async throws -> Double {
         try await runCStringValue(key, 0.0, { mcg_measure_diameter(solid.pointer, source == .edge ? MCG_EDGE : MCG_FACE, $0, meshOrdinal ?? 0, &$1) }, { $0 })
     }

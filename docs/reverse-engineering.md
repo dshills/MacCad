@@ -48,3 +48,11 @@ Inspect `design`, `deviation` and `gridMM`. Grid values run across U first. Null
 Patch and section preview by default. Compare and recognize leave the document unchanged. Supply `translationMM` as three values if needed. Region coordinates refer to the translated, scaled mesh. The existing STL limits of 100,000 facets and 32 MB apply.
 
 From a checkout run [verify-scan.py](../Scripts/verify-scan.py) with the path to the MacCad executable. It rebuilds the shell and rail sweeps in a temporary document, reopens a copy of the example and checks both the wall edit and the change in deviation after moving one control.
+
+## Recognize machining features
+
+Open **02 Counterbored Mounting Plate** on a copy. Export STEP, import it into a blank design and select the imported solid. In the body inspector choose **Recognize Features… → Bore**. The four 2.6 mm radius walls and four 5 mm radius seats form two families. Select a smaller bore, then use **Change Diameter** to make it **5.6 mm**. Only that hole grows. Its counterbore stays 10 mm across. Save and reopen to check the edit in history.
+
+Recognition examines the original solid before assembly placement. A complete cylinder suggests a bore or a boss, a short cylindrical arc or torus suggests a round, a cone suggests a taper and a plane with rising outer walls suggests a recessed floor. Taper radius is measured midway along the axis. Depth is the axial extent or estimated adjacent wall rise. Family numbers group the same type, radius, depth, angle and oriented axis within the scan. They describe dimensions, not machining order. A trimmed or split wall can be absent or ambiguous. Inspect the highlighted face before applying an edit.
+
+Through MCP, pass the body ID and optional `kind` to `maccad_recognize_features`. Page with `offset` and `limit` (up to 500). Use a result’s `selector` as `support` with `maccad_edit_face`, current revision, `operation: "diameter"`, `diameter: 5.6` and `preview: true`. Review the result, repeat without preview and rescan before another edit. Detection accepts up to 32,000 faces per solid. The [executable check](../Scripts/verify-recognition.py) uses a disposable STEP file.

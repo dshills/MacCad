@@ -764,6 +764,11 @@ extension SurfaceShellPartBTests {
         let seat = try doc.firstBody(), mesh = seat.scene.mesh
         let keys = mesh.cylindricalFaceKeys.compactMap { mesh.faceReferences[$0] }
         XCTAssertEqual(keys.count, 2)
+        let candidates = try await geometry.recognizeFeatures(in: seat.scene)
+        let bores = candidates.filter { $0.kind == .bore }
+        XCTAssertEqual(Set(bores.compactMap(\.reference)), Set(keys))
+        XCTAssertEqual(Set(bores.map(\.family)).count, 2)
+        XCTAssertTrue(candidates.contains { $0.kind == .floor && $0.depth > 0 })
         let rev = doc.part.package.manifest.revision
         for (index, key) in keys.enumerated() {
             let single = LocalFaceEdit(id: CADID(), version: seat.version, key: key, operation: .remove, editing: false)
