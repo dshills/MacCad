@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Build or verify the Sonora baffle in temporary storage through MacCad MCP."""
+import argparse
+import csv
+import math
+from pathlib import Path
+import shutil
+from maccad_mcp import DocSession, EXAMPLES, near, temp_client
+
+MODEL = "284 Sonora Monitor Baffle.maccad"
+
+
+def build(s):
+    def ring(pitch, count, diameter):
+        return dict(run=1, along=52 + pitch, across=50, diameter=diameter,
+                    ring=dict(count=count, centerAlong=52, centerAcross=50))
+
+    def holes(xs, y, size):
+        return [dict(along=x, rise=y, diameter=size) for x in xs]
+
+    flanges = [
+        dict(edge="front", degrees=-55, height=24, relief=7, endRelief=29, insideRadius=3, kFactor=0.40,
+             holes=holes([19, 33, 47, 61, 75, 89], 12, 8) + holes([117, 138], 12, 12)),
+        dict(edge="right", height=24, relief=5, holes=holes([18, 82], 12, 5)),
+        dict(edge="back", degrees=65, height=20, relief=12, insideRadius=4, holes=holes([24, 90, 156], 10, 6)),
+        dict(edge="left", degrees=-90, height=24, relief=5, holes=holes([18, 82], 12, 5)),
+    ]
+    punches = [dict(run=1, along=52, across=50, diameter=32), ring(24, 12, 8), ring(36, 20, 7),
+               dict(run=1, along=124, across=58, diameter=29), dict(run=1, along=154, across=58, diameter=14),
+               dict(run=1, along=111, across=22, diameter=5, grid=dict(columns=6, rows=1, alongPitch=9)),
+               dict(run=1, along=12, across=10, diameter=4, grid=dict(columns=2, rows=2, alongPitch=156, acrossPitch=80))]
+    s.edit("sheet_metal", name="Sonora • Folded baffle", width=100, thickness=1.6, insideRadius=2, kFactor=0.42,
+           runs=[180], bendDegrees=[], flanges=flanges, punches=punches)
+    body, = s.model()["document"]["bodies"]
+    s.edit("set_body", body=body["id"], appearance="garnetMetallic", name="Sonora baffle", densityKgM3=2700)
+    s.call("studio", action="show", preset="interactive", cameraAngles=dict(azimuth=-61, elevation=34), frameFill=0.87,
+           settings=dict(exposure=0.05, lightRotation=13, rimIntensity=210))
+    s.edit("saved_view", action="save", name="Front panel")
+
+
+def exercise(s, root, output):
+    feature, = s.manifest()["features"]
+    feature_id = feature["id"]
+
+    def sheet():
+        return s.call("get_sheet_metal", featureID=feature_id)
+
+    data = sheet()
+    front = data["flangeLayout"][0]
+    near(front["allowance"], math.radians(55) * 3.64)
+    near(front["start"][0] + 144, front["end"][0])
+    assert front["direction"] == "down" and data["flanges"][0]["endRelief"] == 29
+    assert [r["degrees"] for r in data["flangeLayout"]] == [-55, 90, 65, -90]
+    print("Blank (mm)", data["flatLength"], data["blankWidth"], flush=True)
+    s.call("saved_view", action="recall", viewID=s.manifest()["savedCameraViews"][0]["id"])
+    if output:
+        s.call("export_image", subject="studio", resolution="hd", path=str(output / "284-sonora.png"), overwrite=True)
+    for key, ext in [("flat_dxf", "dxf"), ("flat_svg", "svg"), ("punch_csv", "csv"), ("bend_csv", "csv")]:
+        file = root / f"284-{key}.{ext}"
+        s.call("export_" + key, featureID=feature_id, revision=s.revision, path=str(file),
+               **({"includeBends": True} if ext != "csv" else {}))
+        if ext == "csv":
+            with file.open() as stream:
+                rows = list(csv.reader(stream))
+            assert len(rows) == (61 if key == "punch_csv" else 5), (key, len(rows))
+        else:
+            assert all(layer in file.read_text() for layer in ("BEND_UP", "BEND_DOWN"))
+        if output:
+            shutil.copyfile(file, output / file.name)
+    sides = data["flanges"]
+    sides[0]["degrees"] = -80
+    s.run("edit_sheet_metal", featureID=feature_id, flanges=sides, flat=True)
+    assert not s.reopen(compact=True)["rebuildIssues"]
+    changed = sheet()
+    near(changed["blankWidth"] - data["blankWidth"], math.radians(25) * 3.64)
+    near(changed["flangeLayout"][0]["flatCenters"][0][1], 12)
+    near(changed["flatLength"], data["flatLength"])
+    print("New blank (mm)", changed["flatLength"], changed["blankWidth"], flush=True)
+    s.run("edit_sheet_metal", featureID=feature_id, flat=False)
+    assert not s.reopen(compact=True)["rebuildIssues"]
+    assert sheet()["flanges"][0]["degrees"] == -80
+    print("Sonora folded edit, developed pattern and exports passed")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable")
+    parser.add_argument("--build", type=Path, help="Create a fresh example in this directory")
+    parser.add_argument("--output", type=Path, help="Directory for the native render and manufacturing exports")
+    args = parser.parse_args()
+    if args.output:
+        args.output.mkdir(exist_ok=True, parents=True)
+    with temp_client(args.executable, name="Sonora", isolate_home=True) as (client, root):
+        if args.build:
+            args.build.mkdir(parents=True, exist_ok=True)
+            with DocSession.new(client) as original:
+                build(original)
+                original.save(args.build / MODEL)
+        with DocSession.open_copy(client, (args.build or EXAMPLES) / MODEL, root) as copy:
+            assert not copy.opened["rebuildIssues"]
+            exercise(copy, root, args.output)

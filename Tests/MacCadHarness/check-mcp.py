@@ -9412,7 +9412,18 @@ def check_edge_flanges(client, scratch):
         s.call("apply_plan", planId=s.wait_plan(plan, "ready")["planId"])
         result = s.call("get_sheet_metal", featureID=feature)
         assert result["flatLength"] == 70 and result["flanges"] == kept
-        s.save(scratch / "tray.maccad")
+        kept[0].update(degrees=-60, insideRadius=3, kFactor=0.4, endRelief=6)
+        s.run("edit_sheet_metal", featureID=feature, flanges=kept, flat=False)
+        assert not s.reopen(scratch / "tray.maccad", compact=True)["rebuildIssues"]
+        angled = s.call("get_sheet_metal", featureID=feature)
+        assert angled["flanges"] == kept
+        front, back = angled["flangeLayout"]
+        assert front["direction"] == "down" and back["direction"] == "up"
+        assert math.isclose(front["allowance"], 3.8 * math.pi / 3)
+        assert math.isclose(front["end"][0] - front["start"][0], 62)
+        s.call("export_flat_dxf", revision=s.revision, featureID=feature, path=str(dxf), includeBends=True, overwrite=True)
+        text = dxf.read_text()
+        assert text.count("BEND_DOWN") == text.count("BEND_UP") == 1
 
 
 def check_sheet_nest(client, scratch):

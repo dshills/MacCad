@@ -795,7 +795,7 @@ private struct FlangeEditor: View {
             HStack {
                 Text("Edge Flanges").font(.headline)
                 Spacer()
-                Text("90° up · \(unit.rawValue)").foregroundStyle(.secondary)
+                Text("+ Up   /   − Down   ·   \(unit.rawValue)").foregroundStyle(.secondary)
             }
             HStack {
                 ForEach(SheetMetalParameters.Edge.allCases, id: \.self) { edge in
@@ -810,7 +810,7 @@ private struct FlangeEditor: View {
                     .help(selected ? "Remove this wall and its holes" : "Fold this edge up")
                 }
             }
-            Text("Height starts above the bend. Relief trims both ends. Measure Along counterclockwise from the base corner and Rise from the upper tangent.")
+            Text("Bend 1°–179° from flat. Use negative angles to fold down. Measure Height and Rise along the straight leg. Measure Along counterclockwise from the base corner. Unchecked fields follow the start relief and sheet defaults.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
@@ -818,8 +818,9 @@ private struct FlangeEditor: View {
                         Divider()
                         HStack {
                             Text(side.edge.rawValue.capitalized).bold().frame(width: 48, alignment: .leading)
+                            field("Angle °", $side.degrees, length: false)
                             field("Height", $side.height)
-                            field("Relief", $side.relief)
+                            field("Start relief", $side.relief)
                             Spacer()
                             Button("Hole", systemImage: "plus") {
                                 let horizontal = side.edge == .front || side.edge == .back
@@ -829,6 +830,11 @@ private struct FlangeEditor: View {
                                 side.holes = (side.holes ?? []) + [.init(along: along, rise: side.height / 2, diameter: d)]
                             }.disabled(sheet == nil || (sheet?.punchCount ?? 0) >= SheetMetalParameters.maxPunches)
                         }
+                        HStack(spacing: 14) {
+                            overrideField("End relief", $side.endRelief, fallback: side.relief)
+                            overrideField("Radius", $side.insideRadius, fallback: sheet?.insideRadius ?? 2)
+                            overrideField("K-factor", $side.kFactor, fallback: sheet?.kFactor ?? 0.42, length: false)
+                        }.padding(.leading, 12)
                         ForEach((side.holes ?? []).indices, id: \.self) { index in
                             HStack {
                                 field("Along", coordinate($side, index, \.along))
@@ -842,13 +848,13 @@ private struct FlangeEditor: View {
                         }
                     }
                 }.padding(.trailing, 8)
-            }.frame(height: 265)
+            }.frame(height: 340)
             HStack {
                 if sheet == nil { Text("Check the dimensions in the inspector.").foregroundStyle(.orange) }
                 Spacer()
                 Button("Done") { dismiss() }
             }
-        }.padding(16).frame(width: 460)
+        }.padding(16).frame(width: 617)
     }
 
     private func coordinate(_ side: Binding<Flange>, _ i: Int, _ key: WritableKeyPath<Flange.Hole, Double>) -> Binding<Double> {
@@ -856,10 +862,19 @@ private struct FlangeEditor: View {
              set: { if $0.holes?.indices.contains(i) == true { $0.holes?[i][keyPath: key] = $1 } })
     }
 
-    private func field(_ label: String, _ value: Binding<Double>) -> some View {
+    private func overrideField(_ label: String, _ value: Binding<Double?>, fallback: Double, length: Bool = true) -> some View {
+        let enabled = Binding<Bool>(get: { value.wrappedValue != nil }, set: { value.wrappedValue = $0 ? fallback : nil })
+        let effective = Binding<Double>(get: { value.wrappedValue ?? fallback }, set: { value.wrappedValue = $0 })
+        return HStack(spacing: 4) {
+            Toggle(label, isOn: enabled).labelsHidden().accessibilityLabel("Override " + label)
+            field(label, effective, length: length).disabled(!enabled.wrappedValue)
+        }
+    }
+
+    private func field(_ label: String, _ value: Binding<Double>, length: Bool = true) -> some View {
         HStack(spacing: 4) {
             Text(label).font(.caption)
-            TextField(label, value: .scaled(value, by: unit.multiplier), format: .number.precision(.fractionLength(0...6)))
+            TextField(label, value: length ? .scaled(value, by: unit.multiplier) : value, format: .number.precision(.fractionLength(0...6)))
                 .labelsHidden().multilineTextAlignment(.trailing).frame(width: 66)
         }
     }

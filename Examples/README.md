@@ -3721,6 +3721,14 @@ Recall **Thirty seven**. In **Model → Drive Engineering…**, choose **Dividin
 | --- | --- |
 | [![Four drilled circles and brass sector arms](screenshots/283-index-plate.png)](screenshots/283-index-plate.png) | [![Worm and wheel separated from the trunnion and scroll chuck](screenshots/283-service.png)](screenshots/283-service.png) |
 
+### 284 Sonora Monitor Baffle
+
+[Open Sonora](284%20Sonora%20Monitor%20Baffle.maccad) · [Flat pattern](drawings/284-sonora.svg) · [Edit individual flanges](../docs/solid-modeling.md#angle-a-partial-flange) · [Drive through MCP](../docs/mcp.md#automate-edge-flanges)
+
+[![MacCad Photo Studio view of a garnet baffle with a sloped front, turned-up rear lip and two concentric vent rings](screenshots/284-sonora.png)](screenshots/284-sonora.png)
+
+Recall **Front panel**. Edit **Sonora • Folded baffle → Edges…**. Change the front angle from **−55° to −80°**, then choose **Flat**. The blank grows from **152.794 to 154.383 mm** across. Its length stays **236.394 mm**. Switch back to **Folded** to see the row of eight openings turn with the front panel.
+
 ## Precision exercises
 
 Start each exercise with a fresh copy of [01 First Plate](01%20First%20Plate.maccad).

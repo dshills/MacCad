@@ -1337,10 +1337,24 @@ The strip supports up to 16 parallel bends with a common thickness. The DXF desc
 Open a copy of [Grus](../Examples/README.md#221-grus-instrument-tray) and recall **Vent field**. The vent rings, mounting holes and four perforated walls come from one Sheet Metal feature.
 
 1. Edit the feature or choose **Model → Sheet Metal → Edge Flanges**. Set **Base length** to 128 mm, **Width** to 76 mm, **Thickness** to 1.6 mm, **Inside radius** to 2 mm and **K-factor** to 0.42. Measure the base between bend tangencies.
-2. Open **Edges…**. Each selected edge folds 90° upward. Set front and back heights to 18 and 26 mm and both sides to 21 mm. Give each edge 1.6 mm of **Relief** at each end. Removing an edge also removes its holes.
+2. Open **Edges…**. Each selected edge defaults to 90° upward. Set front and back heights to 18 and 26 mm and both sides to 21 mm. Give each edge 1.6 mm of **Relief** at each end. Removing an edge also removes its holes.
 3. To recreate the first front hole, click **Hole** on the front row. Enter **Along** 22 mm, **Rise** 9 mm and **Ø** 9 mm. Along starts at the untrimmed base corner. Looking down from above, follow the perimeter counterclockwise from front left, front right, back right and back left respectively. Rise starts at the upper bend tangent. Use **Punches…** for round holes and patterns on the base. The tray supports 64 round openings in total.
 4. Open **Blank Layout…**. Click a cyan line to check the edge and its allowance, or a hole for its flat coordinates. Switch to **Flat** and change thickness to 2 mm. The blank grows from **178.394 × 128.394 mm** to **178.922 × 128.922 mm**. Each folded edge contributes its straight height plus π/2 × (inside radius + K × thickness) to the corresponding span.
 5. Use **Export Flat DXF… → Outline and Bend Lines…** to separate cuts from bends. **Export Bend CSV…** lists each edge by name with centerline endpoints. **Blank Layout…** offers SVG and punch CSV. The CSV uses the edge name in **Run** and the rise in **Across** for wall holes.
+
+### Angle a partial flange
+
+[![Sonora’s perforated front leg and upright side flanges](../Examples/screenshots/284-sonora.png)](../Examples/README.md#284-sonora-monitor-baffle)
+
+The [Sonora monitor baffle](../Examples/README.md#284-sonora-monitor-baffle) uses a sloping control panel, a rear lip and two side mounts. One sheet carries 60 openings. Blue lines on the [flat blank](../Examples/drawings/284-sonora.svg) bend up and orange lines bend down.
+
+1. Open a copy, recall **Front panel**, then edit **Sonora • Folded baffle → Edges…**. The angles measure the turn from flat. Enter 1° through 179° for an upward fold or give the angle a minus sign to turn down.
+2. On **Front**, check **Start relief** 7 mm and **End relief** 29 mm. These trim the 180 mm edge to a 144 mm flange. Clear the end override to match the start. Along coordinates still start at the untrimmed corner and run counterclockwise.
+3. Change **Angle** from **−55° to −80°**. Leave the **Height** at 24 mm. Height and hole **Rise** are distances along the straight leg from its bend tangent. The holes stay perpendicular to the panel.
+4. Choose **Done → Flat**. The front bend uses a 3 mm radius and a K-factor of 0.40 on 1.6 mm stock. The extra 25° adds **1.588 mm** of allowance. Overall width changes from **152.794 to 154.383 mm** and length stays **236.394 mm**. Clear an override to follow the sheet radius or K-factor again.
+5. In **Blank Layout…** select each bend to review its direction, relief and allowance. Return to **Folded** and choose **Apply**. If two return walls touch or cross, shorten a leg, reduce its angle or trim the affected end.
+
+The wall check covers the final folded shape. Check tooling clearance and the bending sequence separately. [Automate this exercise through MCP](mcp.md#automate-edge-flanges).
 
 ### Nest blanks on stock
 

@@ -19,7 +19,7 @@ struct SheetBlankLayout: View {
         switch selection {
         case .flange(let i) where sheet.flangeLayout.indices.contains(i):
             let f = sheet.flangeLayout[i].flange
-            return "\(f.edge.rawValue.capitalized) ↑90°   ·   Height \(length(f.height))   ·   Relief \(length(f.relief))   ·   BA \(length(sheet.flangeAllowance))"
+            return "\(f.edge.rawValue.capitalized) \(f.up ? "↑" : "↓")\(abs(f.degrees).formatted())°   ·   Leg \(length(f.height))   ·   Relief \(length(f.relief)) / \(length(f.trailingRelief))   ·   BA \(length(sheet.flangeAllowance(f)))"
         case .wallHole(let i, let j) where sheet.flangeLayout.indices.contains(i):
             let row = sheet.flangeLayout[i]
             guard row.holes.indices.contains(j), let hole = row.flange.holes?[j] else { return "" }
@@ -170,7 +170,7 @@ struct SheetBlankLayout: View {
             line.move(to: map.point(row.start))
             line.addLine(to: map.point(row.end))
             let selected = selection == .flange(i)
-            context.stroke(line, with: .color(selected ? .yellow : Self.up),
+            context.stroke(line, with: .color(selected ? .yellow : (row.flange.up ? Self.up : Self.down)),
                            style: StrokeStyle(lineWidth: selected ? 2.4 : 1.3, dash: [6, 3]))
             for (j, center) in row.holes.enumerated() {
                 let p = map.point(center)

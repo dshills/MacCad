@@ -87,7 +87,7 @@ struct SheetNestView: View {
     private func canvas(_ nest: SheetNest) -> some View {
         let perimeter = sheet.blankPerimeter
         let holes = sheet.blankCutouts
-        let bends = sheet.flangeLayout.map { ($0.start, $0.end, true) }
+        let bends = sheet.flangeLayout.map { ($0.start, $0.end, $0.flange.up) }
             + zip(sheet.bendCenters, sheet.bendDegrees).map { (Point2($0, 0), Point2($0, sheet.width), $1 > 0) }
         return Canvas { context, size in
             let scale = min((size.width - 76) / nest.stock.x, (size.height - 58) / nest.stock.y)

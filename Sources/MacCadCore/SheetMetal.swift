@@ -747,11 +747,13 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
 
     public func bendCSV() -> Data {
         if flanges != nil {
-            var rows = ["Bend,Direction,Angle_deg,X1_mm,Y1_mm,X2_mm,Y2_mm,Allowance_mm,InsideRadius_mm,Thickness_mm,KFactor,Height_mm,Relief_mm"]
+            var rows = ["Bend,Direction,Angle_deg,X1_mm,Y1_mm,X2_mm,Y2_mm,Allowance_mm,InsideRadius_mm,Thickness_mm,KFactor,Height_mm,Relief_mm,EndRelief_mm"]
             for b in flangeLayout {
-                let values = [b.start.x, b.start.y, b.end.x, b.end.y, flangeAllowance,
-                              insideRadius, thickness, kFactor, b.flange.height, b.flange.relief]
-                rows.append(([b.flange.edge.rawValue, "Up", "90"] + values.map { String($0) }).joined(separator: ","))
+                let f = b.flange
+                let values = [b.start.x, b.start.y, b.end.x, b.end.y, flangeAllowance(f),
+                              f.insideRadius ?? insideRadius, thickness, f.kFactor ?? kFactor, f.height, f.relief, f.trailingRelief]
+                let angle = f.degrees.rounded() == f.degrees ? String(Int(abs(f.degrees))) : String(abs(f.degrees))
+                rows.append(([f.edge.rawValue, f.up ? "Up" : "Down", angle] + values.map { String($0) }).joined(separator: ","))
             }
             return Data((rows.joined(separator: "\r\n") + "\r\n").utf8)
         }
@@ -965,20 +967,17 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             }
         }
         lines.append("</g>")
-        if includeBends, flanges != nil {
-            lines.append(##"<g id="BEND_UP" stroke="#0B78BC" stroke-dasharray="2 1">"##)
-            for b in flangeLayout {
-                lines.append(#"<line id="\#(b.flange.edge.rawValue)" x1="\#(b.start.x)" y1="\#(width - b.start.y)" x2="\#(b.end.x)" y2="\#(width - b.end.y)"/>"#)
-            }
-            lines.append("</g>")
-        }
         if includeBends {
             for up in [true, false] {
                 let rows = bendStations.filter { ($0.degrees > 0) == up }
-                guard !rows.isEmpty else { continue }
+                let edges = flangeLayout.filter { $0.flange.up == up }
+                guard !rows.isEmpty || !edges.isEmpty else { continue }
                 let layer = up ? "BEND_UP" : "BEND_DOWN"
                 let ink = up ? "#0B78BC" : "#BA4A13"
                 lines.append(#"<g id="\#(layer)" stroke="\#(ink)" stroke-dasharray="2 1">"#)
+                for b in edges {
+                    lines.append(#"<line id="\#(b.flange.edge.rawValue)" x1="\#(b.start.x)" y1="\#(width - b.start.y)" x2="\#(b.end.x)" y2="\#(width - b.end.y)"/>"#)
+                }
                 for bend in rows {
                     lines.append(#"<line x1="\#(bend.center)" y1="0" x2="\#(bend.center)" y2="\#(width)"/>"#)
                 }
@@ -1007,7 +1006,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         if includeBends {
             for row in flangeLayout {
                 curves.append(.line(row.start, row.end))
-                layers.append(.up)
+                layers.append(row.flange.up ? .up : .down)
             }
             for (x, degrees) in zip(bendCenters, bendDegrees) {
                 curves.append(.line(Point2(x, 0), Point2(x, width)))
@@ -1055,25 +1054,46 @@ extension SheetMetalParameters {
         }
 
         public var edge: Edge; public var height, relief: Double; public var holes: [Hole]?
+        public var degrees: Double
+        public var endRelief, insideRadius, kFactor: Double?
+        public var trailingRelief: Double { endRelief ?? relief }
+        public var up: Bool { degrees > 0 }
         public var id: Edge { edge }
 
-        public init(edge: Edge, height: Double, relief: Double, holes: [Hole]? = nil) {
+        public init(edge: Edge, height: Double, relief: Double, holes: [Hole]? = nil,
+                    degrees: Double = 90, endRelief: Double? = nil, insideRadius: Double? = nil, kFactor: Double? = nil) {
+            self.degrees = degrees; self.endRelief = endRelief
+            self.insideRadius = insideRadius; self.kFactor = kFactor
             self.edge = edge; self.height = height; self.relief = relief; self.holes = holes
         }
-        private static let allowedKeys: Set<String> = ["edge", "height", "relief", "holes"]
+        private static let allowedKeys: Set<String> = ["edge", "height", "relief", "holes", "degrees", "endRelief", "insideRadius", "kFactor"]
+        private enum CodingKeys: String, CodingKey { case edge, height, relief, holes, degrees, endRelief, insideRadius, kFactor }
+        public func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(edge, forKey: .edge); try c.encode(height, forKey: .height); try c.encode(relief, forKey: .relief)
+            try c.encodeIfPresent(holes, forKey: .holes)
+            if degrees != 90 { try c.encode(degrees, forKey: .degrees) }
+            try c.encodeIfPresent(endRelief, forKey: .endRelief)
+            try c.encodeIfPresent(insideRadius, forKey: .insideRadius)
+            try c.encodeIfPresent(kFactor, forKey: .kFactor)
+        }
         public init(from decoder: Decoder) throws {
             let c = try decoder.wireContainer(requiring: Self.allowedKeys)
-            try self.init(edge: c.get("edge"), height: c.get("height"), relief: c.get("relief"), holes: c.getPresent("holes"))
+            try self.init(edge: c.get("edge"), height: c.get("height"), relief: c.get("relief"), holes: c.getPresent("holes"),
+                          degrees: c.get("degrees", default: 90), endRelief: c.getPresent("endRelief"),
+                          insideRadius: c.getPresent("insideRadius"), kFactor: c.getPresent("kFactor"))
         }
     }
 
-    public var flangeAllowance: Double { (.pi / 2) * (insideRadius + thickness * kFactor) }
+    public func flangeAllowance(_ f: Flange) -> Double {
+        abs(f.degrees) * (.pi / 180) * ((f.insideRadius ?? insideRadius) + thickness * (f.kFactor ?? kFactor))
+    }
     public var blankWidth: Double { width + extensionLength(.front) + extensionLength(.back) }
     public var bendCount: Int { bendDegrees.count + (flanges?.count ?? 0) }
     public var punchCount: Int { cutouts.count + (flanges ?? []).reduce(0) { $0 + ($1.holes?.count ?? 0) } }
 
     private func extensionLength(_ edge: Edge) -> Double {
-        flanges?.first(where: { $0.edge == edge }).map { $0.height + flangeAllowance } ?? 0
+        flanges?.first(where: { $0.edge == edge }).map { $0.height + flangeAllowance($0) } ?? 0
     }
     private var blankOrigin: Point2 { Point2(extensionLength(.left), extensionLength(.front)) }
     private func corner(_ edge: Edge) -> Point2 {
@@ -1090,13 +1110,20 @@ extension SheetMetalParameters {
         }
         for f in flanges {
             let length = span(f.edge)
-            guard (0.01...100_000).contains(f.height), f.relief >= 0.01, length - 2 * f.relief >= 0.01 else {
+            guard (1...179).contains(abs(f.degrees)) else {
+                throw ModelInputError("Use an angle from 1° to 179° on the \(f.edge.rawValue) flange. Use a negative angle to fold down.", fields: .profile)
+            }
+            guard (0.01...10_000).contains(f.insideRadius ?? insideRadius), (0...1).contains(f.kFactor ?? kFactor) else {
+                throw ModelInputError("Use an inside radius from 0.01 to 10,000 mm and a K-factor from 0 to 1 on the \(f.edge.rawValue) flange.", fields: .profile)
+            }
+            guard (0.01...100_000).contains(f.height), f.relief >= 0.01, f.trailingRelief >= 0.01,
+                  length - f.relief - f.trailingRelief >= 0.01 else {
                 throw ModelInputError("The \(f.edge.rawValue) flange needs positive height and at least 0.01 mm between its two end reliefs.", fields: .profile)
             }
             let holes = f.holes ?? []
             for (i, h) in holes.enumerated() {
                 let margin = h.diameter * 0.5 + 0.01
-                guard h.diameter >= 0.02, min(h.along, length - h.along) >= f.relief + margin,
+                guard h.diameter >= 0.02, h.along >= f.relief + margin, length - h.along >= f.trailingRelief + margin,
                       min(h.rise, f.height - h.rise) >= margin, h.along.isFinite, h.rise.isFinite else {
                     throw ModelInputError("Keep hole \(i + 1) on the \(f.edge.rawValue) flange clear of the bend, top edge and both reliefs.", fields: .profile)
                 }
@@ -1115,12 +1142,13 @@ extension SheetMetalParameters {
         (flanges ?? []).map { f in
             let edge = f.edge
             let origin = blankOrigin + corner(edge)
-            let mid = origin + edge.outward * (flangeAllowance * 0.5)
+            let allowance = flangeAllowance(f)
+            let mid = origin + edge.outward * (allowance * 0.5)
             let centers = (f.holes ?? []).map { h in
-                origin + edge.direction * h.along + edge.outward * (flangeAllowance + h.rise)
+                origin + edge.direction * h.along + edge.outward * (allowance + h.rise)
             }
             return FlangeLayout(flange: f, start: mid + edge.direction * f.relief,
-                                end: mid + edge.direction * (span(edge) - f.relief), holes: centers)
+                                end: mid + edge.direction * (span(edge) - f.trailingRelief), holes: centers)
         }
     }
 
@@ -1131,8 +1159,8 @@ extension SheetMetalParameters {
             points.append(start)
             guard developed, let f = flanges?.first(where: { $0.edge == edge }) else { continue }
             let a = start + edge.direction * f.relief
-            let b = start + edge.direction * (span(edge) - f.relief)
-            let extensionVector = edge.outward * (flangeAllowance + f.height)
+            let b = start + edge.direction * (span(edge) - f.trailingRelief)
+            let extensionVector = edge.outward * (flangeAllowance(f) + f.height)
             points += [a, a + extensionVector, b + extensionVector, b]
         }
         return points.indices.map { .line(points[$0], points[($0 + 1) % points.count]) }
@@ -1162,35 +1190,58 @@ extension SheetMetalParameters {
             }
         }
         let base = try await extrude(outline, key: flat ? "blank" : "base", frame: SketchFrame(.xy), depth: thickness)
-        if flat { return base }
-        let r = insideRadius, outer = r + thickness, center = Point2(0, outer)
-        var walls = [Solid]()
-        for f in flanges ?? [] {
+        let sides = flanges ?? []
+        // Past 90°, a return may cross another wall even when the developed
+        // outlines are disjoint. Check those pairs in the folded state for both forms.
+        func needsCheck(_ a: Flange, _ b: Flange) -> Bool {
+            a.edge != b.edge && a.up == b.up && max(abs(a.degrees), abs(b.degrees)) > 90
+        }
+        var walls: [(Flange, Solid)] = []
+        for f in sides {
+            if flat && !sides.contains(where: { needsCheck($0, f) }) { continue }
             try Task.checkCancellation()
             let edge = f.edge, origin = corner(edge), length = span(edge)
             let axis = vector(edge.outward), up = SIMD3<Double>(0, 0, 1)
-            // Sweep a true annular sector and tangent leg along the edge, then
-            // drill only its straight wall. K affects the blank, never the skins.
-            let z = outer + f.height
+            let r = f.insideRadius ?? insideRadius, outer = r + thickness
+            let sign: Double = f.up ? 1 : -1
+            let angle = abs(f.degrees) * (.pi / 180)
+            let cosine = abs(f.degrees) == 90 ? 0 : cos(angle)
+            let sine = sin(angle)
+            // Mirror about the mid-plane for a down bend. The arc profile
+            // is shared with the drill frame to keep holes normal to the leg.
+            let center = Point2(0, f.up ? outer : -r)
+            let radial = Point2(sine, -sign * cosine)
+            let tangent = Point2(cosine, sign * sine)
+            let a = center + radial * outer, b = center + radial * r
+            let tip = tangent * f.height
+            let start = -sign * Double.pi / 2
             let section: [Curve] = [
-                .arc(center: center, radius: outer, startAngle: -.pi / 2, sweep: .pi / 2),
-                .line(Point2(outer, outer), Point2(outer, z)), .line(Point2(outer, z), Point2(r, z)),
-                .line(Point2(r, z), Point2(r, outer)),
-                .arc(center: center, radius: r, startAngle: 0, sweep: -.pi / 2),
-                .line(Point2(0, thickness), .zero)
+                .arc(center: center, radius: outer, startAngle: start, sweep: sign * angle),
+                .line(a, a + tip), .line(a + tip, b + tip), .line(b + tip, b),
+                .arc(center: center, radius: r, startAngle: start + sign * angle, sweep: -sign * angle),
+                .line(Point2(0, f.up ? thickness : 0), Point2(0, f.up ? 0 : thickness))
             ]
-            let end = origin + edge.direction * (length - f.relief)
+            let end = origin + edge.direction * (length - f.trailingRelief)
             let frame = SketchFrame(origin: vector(end), xDirection: axis, yDirection: up)
-            var wall = try await extrude(section, key: edge.rawValue, frame: frame, depth: length - 2 * f.relief)
-            let drill = SketchFrame(origin: vector(origin, outer) + axis * r, xDirection: vector(edge.direction), yDirection: up)
+            var wall = try await extrude(section, key: edge.rawValue, frame: frame, depth: length - f.relief - f.trailingRelief)
+            let skin = f.up ? b : a
+            let drill = SketchFrame(origin: vector(origin, skin.y) + axis * skin.x,
+                                    xDirection: vector(edge.direction), yDirection: axis * tangent.x + up * tangent.y)
             var tools: [Solid] = []
             for (index, h) in (f.holes ?? []).enumerated() {
                 let circle = Curve.circle(center: Point2(h.along, h.rise), radius: h.diameter * 0.5)
                 tools.append(try await extrude([circle], key: "\(edge.rawValue)/hole/\(index)", frame: drill, depth: thickness))
             }
             if !tools.isEmpty { wall = try await geometry.cut(wall, with: tools) }
-            walls.append(wall)
+            for (other, previous) in walls where needsCheck(other, f) {
+                let clearance = try await geometry.clearance(between: wall, and: previous, includeOverlapMesh: false)
+                guard clearance.distance > 1e-6 && clearance.overlapVolume == 0 else {
+                    throw ModelInputError("The \(other.edge.rawValue) and \(edge.rawValue) flanges meet when folded. Shorten a leg, reduce its bend angle or increase its end relief.", fields: .profile)
+                }
+            }
+            walls.append((f, wall))
         }
-        return try await geometry.joinProfile(stocks: [base], tools: walls).solid
+        if flat { return base }
+        return try await geometry.joinProfile(stocks: [base], tools: walls.map(\.1)).solid
     }
 }
