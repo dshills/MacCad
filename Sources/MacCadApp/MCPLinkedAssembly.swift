@@ -10,8 +10,12 @@ extension MacCadMCP {
     static var assemblyLinkTools: [Tool] {
         [
             tool("list_assembly_links", "Inspect accepted placements, source revisions, open source handles and upstream document IDs. Never opens files.", readOnly: true),
-            tool("edit_assembly_link", "Preview a linked assembly. insert needs an open source and unique name. refresh needs the original open source and updates all its occurrences unless featureID is supplied. refreshParents runs on the source with no featureID or source argument and starts a separate review in each changed open parent. Inspect and apply each returned plan independently. replace needs featureID and a compatible source. detach needs featureID only and retains accepted solids. Use plan_status, review_changes, apply_plan or cancel_plan. Keep source open until Apply. Check impacts and clearance before applying. beginContext on the parent needs featureID and source. On the source, inspectContext until ready, edit normally with read-only neighbors, showContext with visible and optional focus, closeContext to restore the camera, then refreshParents. inspectContext with bodyID lists neighbor ordinals. Preview projectContext with bodyID, face or edge, plane and optional offsetMM, or extrudeToContext with bodyID, face, sketchID and optional clearanceMM. These capture source-local geometry without reverse links.",
-                 ["action": choice(["insert", "refresh", "refreshParents", "replace", "detach", "beginContext", "inspectContext", "showContext", "closeContext", "projectContext", "extrudeToContext"]),
+            tool("edit_assembly_link", "Preview a linked assembly. insert needs an open source and unique name. refresh needs the original open source and updates all its occurrences unless featureID is supplied. refreshParents runs on the source with no featureID or source argument and starts a separate review in each changed open parent. Inspect and apply each returned plan independently. replace needs featureID and a compatible source. repairCandidates with featureID and source lists accepted bodies or, with bodyID, replacement candidates ranked by geometry and name. Preview repair with a complete one-to-one mapping [{localBodyID,sourceBodyID}], retaining surviving source identities. For direct Hole or Sketch supports use repairCandidates with sourceBodyID for planar face ordinals and repair with optional supports [{featureID,input,face}] from the accepted slot and mapped source. detach needs featureID only and retains accepted solids. Use plan_status, review_changes, apply_plan or cancel_plan. Keep source open until Apply. Check impacts and clearance before applying. beginContext on the parent needs featureID and source. On the source, inspectContext until ready, edit normally with read-only neighbors, showContext with visible and optional focus, closeContext to restore the camera, then refreshParents. inspectContext with bodyID lists neighbor ordinals. Preview projectContext with bodyID, face or edge, plane and optional offsetMM, or extrudeToContext with bodyID, face, sketchID and optional clearanceMM. Capture source-local geometry without a reverse dependency. inspectContext lists references. Use refreshContext with the source featureID to preview remeasurement against the current parent.",
+                 ["action": choice(["insert", "refresh", "refreshParents", "replace", "repairCandidates", "repair", "detach", "beginContext", "inspectContext", "showContext", "closeContext", "projectContext", "extrudeToContext", "refreshContext"]),
+                  "sourceBodyID": string,
+                  "supports": array(modelingObject(["featureID": string, "input": integer, "face": integer], requiring: ["featureID", "input", "face"]), min: 1),
+                  "mapping": array(modelingObject(["localBodyID": string, "sourceBodyID": string], requiring: ["localBodyID", "sourceBodyID"]), min: 1),
+                  "offset": integer, "limit": integer,
                   "visible": boolean, "focus": boolean, "bodyID": string, "face": integer, "edge": integer, "plane": choice(DatumPlane.self),
                   "offsetMM": number, "clearanceMM": number, "sketchID": string, "source": peerSourceSchema, "revision": integer,
                   "featureID": string, "name": string, "translationMM": xyz, "rotationDegrees": xyz, "minimumMM": number], requiring: ["action", "revision"]),
@@ -91,11 +95,15 @@ extension MacCadMCP {
         if action != "insert", args.hasAny(["name", "translationMM", "rotationDegrees"]) {
             throw MCPFailure("Set the placement on insert or use Place Component afterwards.")
         }
+        if (args.hasAny(["mapping", "supports"]) && action != "repair") || (args.hasAny(["offset", "limit", "sourceBodyID"]) && action != "repairCandidates") {
+            throw MCPFailure("Use mapping with repair and pagination with repairCandidates.")
+        }
         if action.hasSuffix("Context") { return try editContext(action, args, in: doc) }
         if action == "refreshParents" {
             guard id == nil, !args.has("source") else { throw MCPFailure("Run refreshParents on the open source without a feature ID or a second source.") }
             return try previewParents(of: doc, gap: gap)
         }
+        var faceEdits: [InterfaceRepair.FaceEdit] = []
         let edit: AssemblyLinkEdit, source: PartEvaluation?, validate: (@MainActor () throws -> Void)?
         if action == "detach" {
             guard let id, !args.has("source") else { throw MCPFailure("Detach accepts a linked feature ID without a source.") }
@@ -110,15 +118,46 @@ extension MacCadMCP {
                 let angles: SIMD3<Double> = try args.optional("rotationDegrees") ?? .zero
                 edit = .insert(name: try args.required("name"), placement: .init(translation: try args.optional("translationMM") ?? .zero, rotation: angles * (.pi / 180)))
             case "refresh": edit = .refresh(feature: id)
+            case "repairCandidates", "repair":
+                guard let id, let source else { throw MCPFailure("Choose a linked occurrence and its proposed source.") }
+                let review = try InterfaceRepair(parent: doc.part, featureID: id, source: source)
+                if action == "repairCandidates" { return try repairCandidates(review, args) }
+                guard !args.has("bodyID"), let pairs = try args.array("mapping") as? [Object] else {
+                    throw MCPFailure("Provide the full mapping for this occurrence.")
+                }
+                var mapping: [CADID: CADID] = [:]
+                for pair in pairs {
+                    let row = Arguments(values: pair)
+                    let local: CADID = try row.required("localBodyID"), incoming: CADID = try row.required("sourceBodyID")
+                    guard mapping.updateValue(incoming, forKey: local) == nil else { throw MCPFailure("A local body appears twice.") }
+                }
+                try review.validate(mapping)
+                if args.has("supports") {
+                    var seen = Set<InterfaceRepair.Support>()
+                    for item in try args.array("supports") {
+                        guard let object = item as? Object else { throw MCPFailure("Choose a support input.") }
+                        let row = Arguments(values: object)
+                        let owner: CADID = try row.required("featureID"), index: Int = try row.required("input")
+                        guard let support = review.supports.first(where: { $0.owner == owner && $0.input == index }),
+                              seen.insert(support).inserted, let body = mapping[support.local].flatMap({ review.sourceBodies[$0] }) else {
+                            throw MCPFailure("Choose a distinct Hole or Sketch face input on this occurrence.")
+                        }
+                        faceEdits.append(.init(support: support, source: body, ordinal: try row.required("face")))
+                    }
+                }
+                edit = .replace(feature: id, sourceByLocal: mapping)
             case "replace": guard let id else { throw MCPFailure("Choose the occurrence to replace.") }; edit = .replace(feature: id)
             default: throw MCPFailure("Choose insert, refresh, replace or detach.")
             }
         }
-        let geometry = doc.geometry
+        let geometry = doc.geometry, supportEdits = faceEdits
         try doc.beginModelingReview(label: "\(action.capitalized) Linked Assembly", commands: [],
                                     revision: doc.part.package.manifest.revision, sourceCheck: validate) { history, progress in
             let prior = history.current, before = prior.package
-            let package = try await before.updatingAssembly(edit, source: source, using: geometry)
+            var package = try await before.updatingAssembly(edit, source: source, using: geometry)
+            if !supportEdits.isEmpty, let id {
+                package = try await InterfaceRepair.repairingFaces(supportEdits, on: id, in: package, using: geometry)
+            }
             guard package.manifest != before.manifest else { throw MCPFailure("The accepted source is already current.") }
             let previous = Dictionary(uniqueKeysWithValues: before.manifest.features.map { ($0.id, $0) })
             let changed = package.manifest.features.filter { previous[$0.id] != $0 }
@@ -221,7 +260,7 @@ extension MacCadMCP {
     }
 
     func previewContext(_ reference: ContextReference, body: CADID, in doc: SceneDocument,
-                        context: AssemblyEditingContext) throws -> Object {
+                        context: AssemblyEditingContext, updating: Feature? = nil) throws -> Object {
         guard context === doc.assemblyEditingContext, context.task == nil, context.failure == nil,
               let neighbor = context.neighbors.first(where: { $0.id == body }) else {
             throw MCPFailure("Choose a loaded assembly neighbor.")
@@ -235,17 +274,23 @@ extension MacCadMCP {
             }
         }
         try validate()
-        try doc.beginModelingReview(label: "Use Assembly Reference", commands: [],
+        guard let parent = context.parent?.sceneDocument.part else { throw MCPFailure("The parent closed.") }
+        let occurrence = context.featureID
+        try doc.beginModelingReview(label: updating == nil ? "Use Assembly Reference" : "Refresh Assembly Reference", commands: [],
                                     revision: doc.part.package.manifest.revision, sourceCheck: validate) { history, progress in
-            let feature = try await reference.feature(using: neighbor, in: history.current, geometry: geometry)
+            let feature = try await reference.anchoredFeature(using: neighbor, parent: parent, occurrence: occurrence,
+                                                             in: history.current, geometry: geometry, updating: updating)
             var package = history.current.package
-            package.manifest.features.append(feature)
+            if let updating {
+                guard let index = package.manifest.features.firstIndex(of: updating) else { throw MCPFailure("Reference changed.") }
+                package.manifest.features[index] = feature
+            } else { package.manifest.features.append(feature) }
             let candidate = try await history.prepare(package, editing: feature.id)
             guard candidate.result.rebuildIssues.isEmpty else { throw MCPFailure("Cannot rebuild this assembly reference.") }
             try history.acceptModelingPlanStep(candidate)
             progress(1)
             return [["featureID": feature.id.description, "name": feature.name,
-                     "neighbor": neighbor.id.description, "associative": false]]
+                     "neighbor": neighbor.id.description, "parentRevision": parent.package.manifest.revision, "refresh": "explicit"]]
         }
         return planStatus(in: doc, compact: true)
     }
@@ -269,6 +314,9 @@ extension MacCadMCP {
             throw MCPFailure("Assembly context changed. Use closeContext and start again.")
         }
         if let failure = context.failure { throw MCPFailure(failure) }
+        if action == "refreshContext" {
+            return try refreshContext(args.required("featureID"), in: doc, context: context)
+        }
         if action == "projectContext" || action == "extrudeToContext" {
             let reference: ContextReference
             if action == "projectContext" {
@@ -297,7 +345,13 @@ extension MacCadMCP {
             ["bodyID": $0.id.description, "name": names[$0.id] ?? "", "faces": $0.scene.mesh.faceReferences.count,
              "edges": $0.scene.mesh.edgeReferences.count]
         }
+        let references: [Object] = context.references(in: doc).compactMap { item in
+            guard let anchor = item.contextAnchor else { return nil }
+            return ["featureID": item.id.description, "kind": anchor.kind.rawValue, "bodyID": anchor.neighbor.description,
+                    "parentRevision": anchor.parentRevision]
+        }
         return ["revision": model.revision, "name": context.name, "parent": owner.automationID,
+                "references": references, "parentRevision": owner.sceneDocument.part.package.manifest.revision,
                 "featureID": context.featureID.description, "status": context.task == nil ? "ready" : "loading",
                 "visible": context.visible && doc.canDisplayAssemblyContext, "neighbors": neighbors]
     }

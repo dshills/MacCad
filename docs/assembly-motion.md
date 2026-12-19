@@ -688,6 +688,24 @@ Through MCP use `project` with `action: "drill"`, the root revision and a `stack
 
 Review any affected drawing sheets and regenerate manufacturing outputs after an edit. MacCad flags bodies to recheck. Previously exported files remain unchanged.
 
+## Repair lost solid references
+
+Use [Spindle Cartridge](../Examples/16%20Spindle%20Cartridge.maccad) to simulate a supplier sending back a new STEP file. You can keep your assembly placement and local body IDs even if the housing and spindle have new names and source identities.
+
+1. Open the cartridge. In a blank design choose **Model → Linked Assemblies… → Insert Link**, choose the cartridge, name it **Spindle** and set X to **100 mm**. Preview and apply.
+2. Export the original cartridge as STEP. Import it into a second blank design and save that design. Leave both designs open.
+3. Back in the assembly, select **Spindle** under **Linked Assemblies…**. Choose the imported design as the source and click **Repair References…**.
+4. Select each accepted solid on the left and click the corresponding candidate on the right. Look for nearly zero center and volume changes. The dashed outline and filled shape compare the XY bounds in source coordinates. Placement in the receiving assembly does not affect the match.
+5. Choose **Preview Repair**. Check the part placement, affected features and clearance before applying. The occurrence should stay at X = 100 mm. **Undo** restores the old link.
+
+![MacCad comparing replacement solids for Spindle Cartridge](screenshots/reference-repair.png)
+
+The ranking uses dimensions, volume, bounding-box center and name. It cannot prove that two solids are interchangeable. Where the original source still has an accepted body ID, MacCad keeps that match locked. Every remaining body needs a distinct replacement. Repair requires the same number of solids on both sides.
+
+For a hole or face sketch that directly references a linked body, choose the body match, then open **Planar supports**. Select the feature and input and choose a planar face by number, outward direction and center in the source frame. Leave the existing reference in place if it still resolves. Before preview, MacCad checks that the chosen face’s centroid and outward normal survive import. Review the cut or sketch position in the rebuilt model. Edge inputs are counted for review and retain their references.
+
+To automate the [STEP exercise](../Scripts/verify-reference-repair.py), use `maccad_edit_assembly_link` with `action: "repairCandidates"`, the occurrence’s `featureID` and the open `source`. Add `bodyID` for one accepted solid’s ranked candidates. Stage `action: "repair"` with a complete `mapping` array of `localBodyID` and `sourceBodyID` pairs. For each direct support, read its feature ID and zero-based input from the accepted body’s `supports`. Use `repairCandidates` with `sourceBodyID` to see the replacement’s planar faces. Add `supports` entries containing `featureID`, `input` and `face` to the repair request. Review the resulting plan before applying.
+
 ## Run Regent
 
 [![Regent on the Studio floor](../Examples/screenshots/247-regent.png)](../Examples/videos/247-regent.mp4)

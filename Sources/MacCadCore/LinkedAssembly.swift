@@ -30,7 +30,7 @@ extension PartManifest {
 }
 
 public enum AssemblyLinkEdit: Sendable {
-    case insert(name: String, placement: ComponentPlacement), refresh(feature: CADID?), replace(feature: CADID), detach(feature: CADID)
+    case insert(name: String, placement: ComponentPlacement), refresh(feature: CADID?), replace(feature: CADID, sourceByLocal: [CADID: CADID]? = nil), detach(feature: CADID)
 }
 
 extension PartPackage {
@@ -62,7 +62,7 @@ extension PartPackage {
         let sourceRecords = Dictionary(uniqueKeysWithValues: upstream.bodies.map { ($0.id, $0) })
         let originalRecords = Dictionary(uniqueKeysWithValues: manifest.bodies.enumerated().map { ($1.id, $0) })
         let targets: [Int]
-        var replacing = false
+        var replacing = false, sourceByLocal: [CADID: CADID]?
         switch edit {
         case .detach: return result
         case .insert(let name, let placement):
@@ -80,9 +80,24 @@ extension PartPackage {
             guard !targets.isEmpty, targets.allSatisfy({ manifest.features[$0].assemblySource?.documentID == upstream.documentId }) else {
                 throw SketchError.invalid("Refresh needs the original source. Choose Replace to change documents.")
             }
-        case .replace(let feature):
-            targets = [try index(feature)]
+        case .replace(let feature, let mapping):
+            let i = try index(feature)
+            targets = [i]
             replacing = true
+            if let mapping {
+                guard case .importSTEP(_, let old) = manifest.features[i].parameters,
+                      mapping.count == old.count, old.count == incoming.count,
+                      Set(mapping.keys) == Set(old.map(\.bodyId)), Set(mapping.values) == Set(incoming.map(\.id)) else {
+                    throw SketchError.invalid("Choose exactly one distinct replacement for each accepted solid.")
+                }
+                if let link = manifest.features[i].assemblySource, link.documentID == upstream.documentId {
+                    let surviving = Set(incoming.map(\.id))
+                    guard zip(old, link.bodyIDs).allSatisfy({ !surviving.contains($1) || mapping[$0.bodyId] == $1 }) else {
+                        throw SketchError.invalid("Repair cannot redirect an existing source identity.")
+                    }
+                }
+                sourceByLocal = mapping
+            }
         }
 
         // A repeated occurrence shares exact B-rep bytes, including after a
@@ -115,14 +130,20 @@ extension PartPackage {
                 // A single solid is unambiguous. For multi-solid replacements
                 // use only a complete one-to-one match, never array position.
                 guard incoming.count == old.count else { throw SketchError.invalid("Replacement needs the same number of solids.") }
-                if old.count == 1 {
+                if let sourceByLocal {
+                    localBySource = [:]
+                    for part in old {
+                        guard let sourceID = sourceByLocal[part.bodyId] else { throw SketchError.invalid("Missing solid correspondence.") }
+                        localBySource[sourceID] = part
+                    }
+                } else if old.count == 1 {
                     localBySource = [incoming[0].id: old[0]]
                 } else if Set(prior) != Set(incoming.map(\.id)) || upstream.documentId != feature.assemblySource?.documentID {
                     let groups = Dictionary(grouping: old, by: { $0.instanceNames.last ?? "" })
                     localBySource = [:]
                     for body in incoming {
                         guard let name = sourceRecords[body.id]?.name, let matches = groups[name], matches.count == 1 else {
-                            throw SketchError.invalid("Use distinct matching solid names to replace this assembly.")
+                            throw SketchError.invalid("Use distinct matching solid names or choose Repair References to map each solid.")
                         }
                         localBySource[body.id] = matches[0]
                     }

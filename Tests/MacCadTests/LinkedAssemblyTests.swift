@@ -2,6 +2,7 @@ import Foundation
 import MacCadCore
 import MacCadPersistence
 import MacCadSketch
+import SwiftUI
 import XCTest
 @testable import MacCad
 
@@ -121,5 +122,110 @@ final class LinkedAssemblyTests: XCTestCase {
         try await apply(.replace(feature: link.id), b, to: module)
         XCTAssertEqual(module.current.active, ids)
         XCTAssertEqual(module.current.bodies[0].scene.properties.volume, 60*40*6, accuracy: 0.001)
+    }
+}
+
+extension LinkedAssemblyTests {
+    @MainActor func testRepairRanksSourceLocalGeometryPreservesMappedIdentitiesAndUndo() async throws {
+        let stock = makeHistory(), alternate = makeHistory(), machine = makeHistory()
+        try await stock.reopen(NativePackage.open(copyExample("16 Spindle Cartridge")))
+        try await apply(.insert(name: "Replacement", placement: .identity), stock, to: alternate)
+        let pose = ComponentPlacement(translation: SIMD3(42, 16, 9), rotation: SIMD3(0, 0, .pi / 2))
+        try await apply(.insert(name: "Cartridge", placement: pose), stock, to: machine)
+        let before = machine.current, link = try XCTUnwrap(before.package.manifest.linkedAssemblies.first)
+        let review = try InterfaceRepair(parent: before, featureID: link.id, source: alternate.current)
+        XCTAssertEqual(review.slots.count, 2)
+        XCTAssertTrue(review.preserved.isEmpty)
+        var mapping = [CADID: CADID]()
+        for slot in review.slots {
+            let ranked = review.ranked(for: slot)
+            XCTAssertLessThan(ranked[0].score, ranked[1].score)
+            XCTAssertEqual(ranked[0].distance, 0, accuracy: 1e-5)
+            XCTAssertEqual(ranked[0].volumeChange, 0, accuracy: 1e-8)
+            mapping[slot.id] = ranked[0].id
+        }
+        if let path = ProcessInfo.processInfo.environment["MACCAD_REPAIR_SCREENSHOT"] {
+            let panel = InterfaceRepairSheet(review: review) { _, _ in }
+            let view = NSHostingView(rootView: panel)
+            let window = hostView(view, size: view.fittingSize, styleMask: [.borderless], hidden: true)
+            defer { window.contentView = nil; window.close() }
+            try await Task.sleep(for: .milliseconds(400))
+            try view.capturePNGData().write(to: URL(fileURLWithPath: path))
+        }
+        let duplicate = Dictionary(uniqueKeysWithValues: review.slots.map { ($0.id, review.candidates[0].id) })
+        XCTAssertThrowsError(try review.validate(duplicate))
+        do {
+            try await apply(.replace(feature: link.id, sourceByLocal: duplicate), alternate, to: machine)
+            XCTFail("Reused a source solid for two local bodies")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("distinct replacement")) }
+        XCTAssertEqual(machine.current.package.manifest, before.package.manifest)
+        try review.validate(mapping)
+        try await apply(.replace(feature: link.id, sourceByLocal: mapping), alternate, to: machine)
+        XCTAssertEqual(machine.current.active, before.active)
+        let after = try InterfaceRepair(parent: machine.current, featureID: link.id, source: alternate.current)
+        XCTAssertEqual(after.preserved, mapping)
+        let swapped = [after.slots[0].id: after.slots[1].prior, after.slots[1].id: after.slots[0].prior]
+        XCTAssertThrowsError(try after.validate(swapped))
+        machine.undo()
+        XCTAssertEqual(machine.current.package.manifest.linkedAssemblies, [link])
+    }
+}
+
+extension LinkedAssemblyTests {
+    @MainActor func testLostBodyNeedsMappingAndSurvivingSourceCannotBeRedirected() async throws {
+        let (source, _, original) = try await makeStockHistory(thickness: 4)
+        _ = try await makeStock(in: source, origin: .init(70, 0), thickness: 9)
+        let parent = makeHistory()
+        try await apply(.insert(name: "Bracket", placement: .identity), source, to: parent)
+        let before = parent.current, link = try XCTUnwrap(before.package.manifest.linkedAssemblies.first)
+        try await edit(source, deletingOrSuppressing: original.id) { package in
+            let index = try XCTUnwrap(package.manifest.features.firstIndex { $0.id == original.id })
+            package.manifest.features[index].enabled = false
+        }
+        _ = try await makeStock(in: source, thickness: 4.5)
+        do {
+            try await apply(.refresh(feature: link.id), source, to: parent)
+            XCTFail("Refresh silently reassigned a lost solid")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("lost a solid")) }
+        let review = try InterfaceRepair(parent: before, featureID: link.id, source: source.current)
+        XCTAssertEqual(review.preserved.count, 1)
+        let lost = try XCTUnwrap(review.slots.first { !$0.preserved })
+        let ranked = review.ranked(for: lost)
+        var mapping = review.preserved
+        mapping[lost.id] = ranked[0].id
+        try review.validate(mapping)
+        try await apply(.replace(feature: link.id, sourceByLocal: mapping), source, to: parent)
+        XCTAssertEqual(parent.current.active, before.active)
+        XCTAssertEqual(try XCTUnwrap(parent.current.versions[BodyVersion(lost.id, link.id)]).scene.properties.volume,
+                       60 * 40 * 4.5, accuracy: 1e-5)
+    }
+}
+
+extension LinkedAssemblyTests {
+    @MainActor func testRepairMapsDirectHoleSupportByConfirmedReplacementFace() async throws {
+        let (original, _, _) = try await makeStockHistory(thickness: 4)
+        let (new, body, _) = try await makeStockHistory(thickness: 7)
+        let parent = makeHistory()
+        try await apply(.insert(name: "Block", placement: .identity), original, to: parent)
+        let imported = try firstBody(in: parent)
+        let drill = try await addHole(on: imported, at: SIMD3(12, 12, 4), diameter: 6, in: parent)
+        let link = try XCTUnwrap(parent.current.package.manifest.linkedAssemblies.first)
+        let review = try InterfaceRepair(parent: parent.current, featureID: link.id, source: new.current)
+        let support = try XCTUnwrap(review.supports.first)
+        XCTAssertEqual(support.owner, drill.id)
+        let plane = try XCTUnwrap(review.planes(on: body.id).first { $0.normal.z > 0.99 })
+        let proposed = try await parent.current.package.updatingAssembly(.replace(feature: link.id, sourceByLocal: [imported.id: body.id]),
+                                                                       source: new.current, using: geometry)
+        let source = try XCTUnwrap(review.sourceBodies[body.id])
+        let repaired = try await InterfaceRepair.repairingFaces([.init(support: support, source: source, ordinal: plane.id)],
+                                                              on: link.id, in: proposed, using: geometry)
+        let result = try await parent.prepare(repaired)
+        XCTAssertTrue(result.result.rebuildIssues.isEmpty)
+        XCTAssertEqual(try firstBody(in: result.result).scene.properties.volume, (60 * 40 - .pi * 9) * 7, accuracy: 1e-3)
+        do {
+            _ = try await InterfaceRepair.repairingFaces([.init(support: support, source: source, ordinal: .max)],
+                                                        on: link.id, in: proposed, using: geometry)
+            XCTFail("Accepted nonexistent replacement face")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("planar support")) }
     }
 }

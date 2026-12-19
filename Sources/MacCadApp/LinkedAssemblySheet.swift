@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
     @ObservedObject var document: SceneDocument
     let client: MacCadMCP
     let close: () -> Void
+    @State private var repair: InterfaceRepair?
     @State private var selected: CADID?
     @State private var source = ""
     @State private var title = ""
@@ -78,6 +79,12 @@ import UniformTypeIdentifiers
                     }
                     Divider()
                     if let saved = entry?.assemblySource {
+                        if let peer, let selected {
+                            Button("Repair References…", systemImage: "link.badge.plus") {
+                                do { repair = try InterfaceRepair(parent: document.part, featureID: selected, source: peer.sceneDocument.part) }
+                                catch { self.error = error.localizedDescription }
+                            }
+                        }
                         if peer?.sceneDocument.part.package.manifest.documentId == saved.documentID {
                             Button("Edit in Context", systemImage: "square.on.square.dashed") {
                                 guard let entry, let peer else { return }
@@ -90,7 +97,7 @@ import UniformTypeIdentifiers
                             Toggle("Refresh every occurrence of this source", isOn: $all)
                             Text("Review the updated solids, drawing references and clearance before applying.").foregroundStyle(.secondary)
                         } else {
-                            Text("A replacement must have one solid or matching solid names. Detaching keeps the accepted shape.").foregroundStyle(.secondary)
+                            Text("Use Repair References to match renamed solids. Detaching keeps the accepted shape.").foregroundStyle(.secondary)
                         }
                     } else {
                         TextField("Component name", text: $title)
@@ -120,7 +127,18 @@ import UniformTypeIdentifiers
                     preview(entry == nil ? "insert" : current ? "refresh" : "replace")
                 }.keyboardShortcut(.defaultAction).disabled(peer == nil || (entry == nil && title.isEmpty))
             }.padding(14)
-        }.disabled(writing).frame(minWidth: 700, minHeight: 455).onAppear { choose(links.first) }
+        }.disabled(writing).frame(minWidth: 700, minHeight: 490).onAppear { choose(links.first) }
+        .sheet(item: $repair) { review in
+            InterfaceRepairSheet(review: review) { mapping, faces in
+                repair = nil
+                guard review.revision == manifest.revision, selected == review.id, let peer,
+                      review.sourceRevision == peer.sceneDocument.part.package.manifest.revision else {
+                    error = "The source or assembly changed. Inspect references again."
+                    return
+                }
+                preview("repair", mapping: mapping, faces: faces)
+            }
+        }
     }
 
     private func fields(_ label: String, values: Binding<[Double]>) -> some View {
@@ -145,8 +163,14 @@ import UniformTypeIdentifiers
         }
     }
 
-    private func preview(_ action: String) {
+    private func preview(_ action: String, mapping: [CADID: CADID]? = nil, faces: [InterfaceRepair.Support: UInt32] = [:]) {
         var args: MacCadMCP.Object = ["action": action, "revision": manifest.revision, "minimumMM": gap]
+        if let mapping {
+            args["mapping"] = mapping.map { ["localBodyID": $0.key.description, "sourceBodyID": $0.value.description] }
+        }
+        if !faces.isEmpty {
+            args["supports"] = faces.map { ["featureID": $0.key.owner.description, "input": $0.key.input, "face": Int($0.value)] as MacCadMCP.Object }
+        }
         if action != "refreshParents" {
             if let selected, action != "refresh" || !all { args["featureID"] = selected.description }
             if action == "insert" { args["name"] = title; args["translationMM"] = xyz; args["rotationDegrees"] = angles }
@@ -320,6 +344,7 @@ extension SceneDocument {
                 Menu("Reference") {
                     Button("Use Planar Face…") { pick(.face) }
                     Button("Project Edge…") { pick(.edge) }
+                    AssemblyReferenceMenu(document: document, context: context)
                 }.fixedSize().disabled(context.neighbors.isEmpty || !document.canReviewDesign)
             }
             Spacer()
@@ -392,7 +417,7 @@ extension SceneDocument {
                 }.pickerStyle(.segmented)
             }
             TextField(extrude ? "Clearance (mm)" : "Plane offset (mm)", value: $distance, format: .number)
-            Text("This captures the current geometry. Later changes to the neighbor won’t move the new feature.")
+            Text("The feature keeps its accepted shape until you choose Reference → Preview Refresh and apply the new geometry.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let error { Text(error).foregroundStyle(.red) }
             HStack {
