@@ -21,7 +21,7 @@ struct LocalFaceEdit: Identifiable {
         switch operation {
         case .diameter: return [.diameter, .boreLayout, .heal, .remove]
         case .move: return [.move, .tilt, .remove]
-        case .replace where reference == version: return [.replace, .remove]
+        case .replace where reference == version: return [.replace, .fullRound, .remove]
         default: return [operation]
         }
     }
@@ -29,6 +29,7 @@ struct LocalFaceEdit: Identifiable {
         switch operation {
         case .diameter: "Change Diameter, Lay Out Bores or Heal…"
         case .move: "Move, Tilt or Delete Face…"
+        case .replace where reference == version: "Replace Face, Full Round or Delete and Heal…"
         default: options.count > 1 ? operation.title + " or Delete and Heal…" : operation.title + "…"
         }
     }
@@ -118,14 +119,15 @@ extension SceneDocument {
 extension MacCadMCP {
     private static let boreXYZ: Object = ["type": "array", "items": number, "minItems": 3, "maxItems": 3]
     static let localFaceTool = tool("edit_face", """
+        For fullRound select the rectangular end as support and an adjacent perpendicular plane of the same body as tangentFace. Radius equals half the distance to its opposite wall. Omit distance and radius.
         Edit authored get_topology face selectors on STEP or native solids. Move a plane by signed distance, replace it up to another plane with optional distance, heal a through-hole or remove faces by extending neighbors. With remove, connectedBore true follows a single bore wall to its coaxial steps and flat bottom. With boreLayout, pick one cylinder to move or pattern its entire connected bore. Set offsetMM in authored XYZ perpendicular to the axis. For 2–32 copies including the first, use pitchMM for a row or sweepDegrees and pivotMM for a circular array (right hand about the bore axis with dominant coordinate positive, ties X then Y). Full circles omit the duplicate endpoint. A partial sweep includes both ends. Size one complete cylindrical wall with operation diameter and either diameter or radius in mm. Tilt a plane with angleDegrees (±60). Positive angles lower the face along headingDegrees from projected +X (+Y near X normals), right-handed around its outward normal. pivotOffset shifts the hinge from the area centroid along that heading in mm. Supply featureID and changed dimensions to revise an edit. Preview without committing.
         """,
-        ["revision": integer, "support": faceSelector, "operation": choice(["move", "heal", "remove", "replace", "diameter", "tilt", "boreLayout"]),
+        ["revision": integer, "support": faceSelector, "operation": choice(["move", "heal", "remove", "replace", "diameter", "tilt", "boreLayout", "fullRound"]),
          "distance": number, "diameter": number, "radius": number, "angleDegrees": number, "headingDegrees": number, "pivotOffset": number,
          "connectedBore": boolean, "offsetMM": boreXYZ, "copies": integer,
          "pitchMM": boreXYZ, "pivotMM": boreXYZ, "sweepDegrees": number,
          "additionalFaces": ["type": "array", "items": faceSelector, "minItems": 1, "maxItems": 31] as Object,
-         "replacement": faceSelector, "featureID": string, "preview": boolean], requiring: ["revision"])
+         "replacement": faceSelector, "tangentFace": faceSelector, "featureID": string, "preview": boolean], requiring: ["revision"])
 
     private func boreReceipt(_ layout: LocalFaceParameters.BoreLayout, faces: Int) -> Object {
         var result: Object = ["copies": layout.copies, "offsetMM": vector(layout.offset), "facesPerBore": faces]
@@ -144,7 +146,7 @@ extension MacCadMCP {
         var item: LocalFaceEdit
         if let id: CADID = try args.optional("featureID") {
             guard args.values["support"] == nil, args.values["operation"] == nil,
-                  args.values["replacement"] == nil, args.values["additionalFaces"] == nil,
+                  args.values["replacement"] == nil, args.values["additionalFaces"] == nil, args.values["tangentFace"] == nil,
                   let found = LocalFaceEdit.existing(id, in: doc.part), found.editable else {
                 throw MCPFailure("Choose an enabled face edit and supply only the new dimensions.")
             }
@@ -152,14 +154,18 @@ extension MacCadMCP {
         } else {
             let operation: LocalFaceParameters.Operation = try args.required("operation")
             guard operation != .wrap, (operation == .replace) == (args.values["replacement"] != nil),
+                  (operation == .fullRound) == (args.values["tangentFace"] != nil),
                   operation == .remove || args.values["additionalFaces"] == nil else {
-                throw MCPFailure("Only replace requires a replacement face. Only remove accepts additionalFaces.")
+                throw MCPFailure("Supply tangentFace for fullRound, replacement for replace and additionalFaces only for remove.")
             }
             let support = Arguments(values: try args.object("support"))
             let face = try supportFace(support, in: doc.part, shellMethod: operation == .remove ? .thickenInward : [.diameter, .heal, .boreLayout].contains(operation) ? .offset : nil)
             var edit = LocalFaceEdit(id: CADID(), version: face.body.version, key: face.key, operation: operation, editing: false, distance: distance)
-            if operation == .replace {
-                let other = try planarFace(Arguments(values: args.object("replacement")), in: doc.part)
+            if operation == .replace || operation == .fullRound {
+                let other = try planarFace(Arguments(values: args.object(operation == .replace ? "replacement" : "tangentFace")), in: doc.part)
+                guard operation != .fullRound || other.body.version == face.body.version else {
+                    throw MCPFailure("Choose the end and tangent side on the same body.")
+                }
                 edit.reference = other.body.version
                 edit.additional = [other.key]
             } else if args.values["additionalFaces"] != nil {
@@ -299,6 +305,9 @@ struct LocalFaceEditor: View {
                 field("Pivot offset (mm)", $offset)
                 Text("Positive tilt lowers the face along the heading. Measure heading from projected +X (+Y near X normals) around the outward normal. Offset the hinge from the face center along this heading.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if operation == .fullRound {
+                Text("Replace the first rectangular end with a half cylinder tangent to the second face and its opposite wall. The radius follows half the wall spacing.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if operation == .remove {
                 if item.operation == .diameter {
                     Toggle("Include connected bore steps and flat bottom", isOn: $connectedBore)
@@ -421,7 +430,7 @@ struct LocalFaceEditor: View {
             }
             edit.bore = .init(offset: offset, copies: layoutMode == .move ? 1 : copies,
                               pitch: step, pivot: center, sweep: arc * .pi / 180)
-        case .heal, .wrap: break
+        case .heal, .wrap, .fullRound: break
         }
         task = Task { @MainActor in
             defer { task = nil }

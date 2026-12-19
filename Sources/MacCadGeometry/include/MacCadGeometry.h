@@ -411,6 +411,7 @@ MCGStatus mcg_shell_from_face(const MCGShape *target, const char *openingKey, do
 MCGStatus mcg_draft_wall_faces(const MCGShape *target, const char *neutralKey,
                                uint32_t *ordinals, size_t capacity, size_t *count);
 MCGStatus mcg_size_cylinder(const MCGShape *target, const char *key, double diameter, const char *seed, MCGShape **out);
+MCGStatus mcg_full_round(const MCGShape *target, const char *cap, const char *side, const char *seed, MCGShape **out);
 MCGStatus mcg_tilt_face(const MCGShape *target, const char *key, double angle, double heading, double pivotOffset,
                         const char *seed, MCGShape **out);
 MCGStatus mcg_connected_bore_faces(const MCGShape *target, const char *key,

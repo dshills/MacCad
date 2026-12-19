@@ -1668,6 +1668,18 @@ In **Extrude**, **Cut** or **Revolve**, choose **Cross Section → Thin Wall**. 
 
 Try [Elara Heat Exchanger](../Examples/README.md#140-elara-heat-exchanger) to compare an open line in Revolve with a closed circle in Extrude.
 
+## Round a complete end
+
+Turn a rectangular end into a semicylinder tangent to the two opposing walls. The radius automatically tracks half their spacing.
+
+1. Open a copy of [01 First Plate](../Examples/01%20First%20Plate.maccad). Select the **40 × 8 mm** end at X = 60. Shift-click the **top** face to choose the thickness direction.
+2. Choose **Model → Replace Face, Full Round or Delete and Heal…**, select **Full Round**, then **Preview** and **Apply**. Look along Y for the **4 mm** radius.
+3. Change `plate_thickness` from **8 mm** to **12 mm**. The nose now has a **6 mm** radius. The overall length stays **60 mm**.
+
+Use a rectangular planar end with four straight edges and perpendicular planar neighbors on the same solid. Leave enough solid behind the end for the radius. Do the round before cutting nearby details that interrupt it.
+
+In MCP, pass the current revision to `maccad_edit_face` with `operation: "fullRound"`, `support` for the end and `tangentFace` for the adjacent wall. Use authored face selectors from `maccad_get_topology`. Omit radius and distance. Set `preview: true` to inspect the result before committing.
+
 ## Fillet with two endpoint radii
 
 1. Open **Fillet**, choose **Variable Radius** in **Method**, and select a straight edge or arc. The blend follows the entire open tangent chain of straight edges and arcs.

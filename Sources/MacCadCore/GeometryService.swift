@@ -2687,7 +2687,10 @@ public final class GeometryService: Sendable {
 
     func localFace(_ solid: Solid, key: String, parameters: LocalFaceParameters,
                    additional: [String] = [], reference source: Solid? = nil, id: CADID) async throws -> Solid {
-        try await runWithTwoCStrings(key, id.description) { reference, seed in
+        if parameters.operation == .fullRound && additional.count != 1 {
+            throw GeometryFailure(.invalidInput, "Select one tangent side of the rectangular end.")
+        }
+        return try await runWithTwoCStrings(key, id.description) { reference, seed in
             try self.makeSolid {
                 if let relief = parameters.relief {
                     let layout = relief.layout ?? .init(), pattern = layout.pattern ?? .init()
@@ -2702,6 +2705,10 @@ public final class GeometryService: Sendable {
                                                 pitchDegrees: layout.pitchDegrees, omitted: (mask[0], mask[1]))
                     return mcg_wrap(solid.pointer, reference, points, points.count, lengths, lengths.count,
                                     relief.angle, relief.offset, relief.rotation, relief.depth, options, seed, $0)
+                }
+                if parameters.operation == .fullRound {
+                    let output = $0
+                    return additional[0].withCString { mcg_full_round(solid.pointer, reference, $0, seed, output) }
                 }
                 if let diameter = parameters.diameter { return mcg_size_cylinder(solid.pointer, reference, diameter, seed, $0) }
                 if let tilt = parameters.tilt { return mcg_tilt_face(solid.pointer, reference, tilt.angle, tilt.heading, tilt.pivotOffset, seed, $0) }

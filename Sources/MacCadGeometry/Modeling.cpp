@@ -15438,6 +15438,102 @@ bool collectUniqueRetainedFaces(const ShapeMap &sourceFaces, const ShapeMap &res
 }
 }
 
+// A single semicircular cutter replaces the end. Two edge fillets would
+// terminate at a zero-width sliver and commonly fail at exactly half-width.
+MCGStatus mcg_full_round(const MCGShape *target, const char *cap, const char *side, const char *seed, MCGShape **out) {
+    if (!out || !target || !cap || !side || !seed) { return status(MCG_INVALID_INPUT, "Choose an end and a tangent wall."); }
+    *out = nullptr;
+    return guarded([&] {
+        const ShellTopology topology(target->solid);
+        const auto *selected = resolve(target, TopAbs_FACE, cap);
+        const auto *wall = resolve(target, TopAbs_FACE, side);
+        if (!selected || !wall || !topology.faces.Contains(*selected) || !topology.faces.Contains(*wall)) {
+            return status(MCG_REFERENCE_ERROR, "Restore the end and tangent wall of the full round.", MCG_INPUT_SUPPORT);
+        }
+        const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY,
+            "Full Round needs a rectangular end and an adjacent perpendicular planar side. Use an uninterrupted end with straight walls.",
+            MCG_INPUT_SUPPORT);
+        const auto face = TopoDS::Face(topology.faces(topology.faces.FindIndex(*selected)));
+        gp_Pln endPlane, sidePlane;
+        if (!supportPlane(face, endPlane) || !supportPlane(TopoDS::Face(*wall), sidePlane)
+            || shapeCount(face, TopAbs_WIRE) != 1) { return unsupported; }
+        const auto edges = mapShapes(face, TopAbs_EDGE);
+        const gp_Dir normal = endPlane.Axis().Direction(), across = sidePlane.Axis().Direction();
+        if (edges.Extent() != 4 || !across.IsNormal(normal, 1e-9)) { return unsupported; }
+        const gp_Dir axis = across.Crossed(normal);
+        GProp_GProps area;
+        BRepGProp::SurfaceProperties(face, area, 1e-12);
+        const auto middle = area.CentreOfMass();
+        const double radius = sidePlane.Distance(middle);
+        if (radius < 0.001) { return unsupported; }
+        const double length = area.Mass() / (2 * radius);
+        bool adjacent = false;
+        int seen = 0;
+        for (const auto &edge : edges) {
+            if (BRepAdaptor_Curve(TopoDS::Edge(edge)).GetType() != GeomAbs_Line) { return unsupported; }
+            const auto other = topology.otherFace(edge, face);
+            gp_Pln plane;
+            if (other.IsNull() || !supportPlane(other, plane)) { return unsupported; }
+            adjacent |= other.IsSame(*wall);
+            const auto dir = plane.Axis().Direction();
+            const bool tangent = dir.IsParallel(across, 1e-9);
+            if (!tangent && !dir.IsParallel(axis, 1e-9)) { return unsupported; }
+            const double extent = gp_Vec(middle, plane.Location()).Dot(gp_Vec(dir));
+            if (std::abs(extent - (tangent ? radius : length/2)) > 1e-6) { return unsupported; }
+            seen |= tangent ? (dir.Dot(across)>0 ? 1 : 2) : (dir.Dot(axis)>0 ? 4 : 8);
+        }
+        if (!adjacent || seen != 15 || length < 0.001) { return unsupported; }
+        const auto failure = status(MCG_UNSUPPORTED_TOPOLOGY,
+            "The full round would consume a side or intersect another feature. Keep the first half-width clear.",
+            MCG_INPUT_SUPPORT);
+        const double margin = 0.001;
+        const auto base = middle.Translated(-gp_Vec(normal)*radius - gp_Vec(axis)*(length/2 + margin));
+        const auto x = gp_Vec(across), y = gp_Vec(normal);
+        const double d = radius + margin;
+        BRepBuilderAPI_MakeWire outline;
+        outline.Add(BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(base,axis,across),radius), 0, kPi).Edge());
+        const std::array<gp_Pnt,6> corners = {
+            base.Translated(-x*radius), base.Translated(-x*d), base.Translated((-x+y)*d),
+            base.Translated((x+y)*d), base.Translated(x*d), base.Translated(x*radius)};
+        for (size_t i = 1; i < corners.size(); ++i) {
+            outline.Add(BRepBuilderAPI_MakeEdge(corners[i-1], corners[i]).Edge());
+        }
+        if (!outline.IsDone()) { return failure; }
+        BRepBuilderAPI_MakeFace profile(gp_Pln(base, axis), outline.Wire(), true);
+        if (!profile.IsDone()) { return failure; }
+        BRepPrimAPI_MakePrism tool(profile.Face(), gp_Vec(axis)*(length + 2*margin));
+        if (!tool.IsDone()) { return failure; }
+        MCGProperties before{};
+        if (auto valid = oneValidSolid(*target, before); valid.code != MCG_OK) { return valid; }
+        const double delta = (kPi/2 - 2)*radius*radius*length;
+        return applyDirectEditBoolean(false, target, tool.Shape(), before.volume, delta, 1e-7, 1e-7, true, false, failure,
+            [&](MCGShape &result, auto &op, const MCGProperties &after) {
+                const auto faces = mapShapes(result.solid, TopAbs_FACE);
+                if (after.volume >= before.volume || faces.Extent() != topology.faces.Extent()) { return false; }
+                ShapeMap retained;
+                mapHistory(result, op, {target});
+                if (!collectUniqueRetainedFaces(topology.faces, faces, face, op, retained, [&](int i, const TopoDS_Shape &image) {
+                    if (const char *name = mcg_subshape_key(target, MCG_FACE, static_cast<uint32_t>(i))) {
+                        publishSemanticFaceKey(result, image, name);
+                    }
+                })) { return false; }
+                for (const auto &candidate : faces) {
+                    if (retained.Contains(candidate)) { continue; }
+                    const BRepAdaptor_Surface surface(TopoDS::Face(candidate));
+                    if (surface.GetType() != GeomAbs_Cylinder || std::abs(surface.Cylinder().Radius()-radius) > tolerance) { return false; }
+                    GProp_GProps skin;
+                    BRepGProp::SurfaceProperties(candidate, skin, 1e-12);
+                    if (std::abs(skin.Mass()-kPi*radius*length) > std::max(1e-7, skin.Mass()*1e-7)) { return false; }
+                    const auto name = subshapeKey("history", "full-round", {seed,cap,side});
+                    tagSplitCap(result, faces, candidate, name);
+                    result.filletFaceKeys.push_back(static_cast<uint32_t>(faces.FindIndex(candidate)));
+                    return true;
+                }
+                return false;
+            }, out);
+    });
+}
+
 MCGStatus mcg_size_cylinder(const MCGShape *target, const char *key, double diameter, const char *seed, MCGShape **out) {
     if (!out || !target || !key || !seed) { return status(MCG_INVALID_INPUT, "Select a bore or boss."); }
     *out = nullptr;

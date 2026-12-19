@@ -620,6 +620,32 @@ extension SurfaceShellPartBTests {
 }
 
 extension SurfaceShellPartBTests {
+    @MainActor func testFullRoundTracksThicknessAndRejectsNonAdjacentOrConsumedWalls() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let end = try await stock.planarFace(normal:[1,0,0], geometry:geometry)
+        let top = try await stock.planarFace(normal:[0,0,1], geometry:geometry)
+        let opposite = try await stock.planarFace(normal:[-1,0,0], geometry:geometry)
+        let p = try LocalFaceParameters(operation:.fullRound)
+        for pair in [(end,opposite), (top,end)] {
+            do {
+                _ = try await geometry.localFace(stock.scene.solid, key:pair.0, parameters:p,
+                                                 additional:[pair.1], id:CADID())
+                XCTFail("A full round requires adjacent faces and enough side length.")
+            } catch let error as GeometryFailure { XCTAssertEqual(error.kind,.unsupportedTopology) }
+        }
+        let feature = Feature(.localFace(p),inputs:[.target(stock.version),.face(stock.version,end),.face(stock.version,top)])
+        try await append([feature], to:history)
+        let round = try firstBody(in:history)
+        XCTAssertEqual(round.scene.properties.volume, 60*40*8 - (2 - Double.pi/2)*16*40, accuracy:1e-5)
+        XCTAssertEqual(round.scene.mesh.cylindricalFaceKeys.count,1)
+        try await editFeature(stock.version.featureId, in:history, checkDownstream:true) { $0.parameters = .extrude(.init(distance:12)) }
+        let reopened = try await roundTrip(history)
+        let changed = try firstBody(in:reopened)
+        XCTAssertEqual(changed.scene.properties.volume,60*40*12 - (2 - Double.pi/2)*36*40,accuracy:1e-5)
+        XCTAssertEqual(changed.version.bodyId,stock.version.bodyId)
+        XCTAssertThrowsError(try LocalFaceParameters(operation:.fullRound, distance:1))
+    }
+
     @MainActor func testInclinedFaceReplacementRejectsAnIntersectingPlane() async throws {
         let (_, stock, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 10)
         let top = try await stock.topFace(at: 10, geometry: geometry).key

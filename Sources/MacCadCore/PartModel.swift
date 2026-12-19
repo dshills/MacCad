@@ -1352,12 +1352,13 @@ extension ShellParameters {
 
 public struct LocalFaceParameters: Codable, Equatable, Sendable {
     public enum Operation: String, Codable, Sendable {
-        case move, heal, remove, replace, wrap, diameter, tilt, boreLayout
+        case move, heal, remove, replace, wrap, diameter, tilt, boreLayout, fullRound
         public var title: String {
             switch self {
             case .move: "Move Face"; case .heal: "Heal Hole"; case .remove: "Delete and Heal"
             case .replace: "Replace Face"; case .wrap: "Wrap"; case .diameter: "Change Diameter"
             case .tilt: "Tilt Face"; case .boreLayout: "Bore Layout"
+            case .fullRound: "Full Round"
             }
         }
     }
@@ -1427,7 +1428,7 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
             guard let distance, (0.001...100_000).contains(abs(distance)) else {
                 throw ModelInputError("Enter a signed move of 0.001 to 100,000 mm.", fields: .amount)
             }
-        case .heal, .remove:
+        case .heal, .remove, .fullRound:
             guard distance == nil else { throw ModelInputError("\(operation.title) takes no distance.", fields: .amount) }
         case .replace:
             guard abs(distance ?? 0) <= 100_000 else {
@@ -3409,6 +3410,13 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         }
         if p.operation == .wrap, inputs.count == 3, case .profile = inputs[2], p.relief?.label == nil {
             return (version, key, [], nil)
+        }
+        if p.operation == .fullRound {
+            guard inputs.count == 3, case .face(let other, let side) = inputs[2],
+                  owner == other, key != side, side.isProvenanceKey else {
+                throw GeometryFailure(.invalidInput, "Choose the end and one adjacent side on a single solid.", fields: .support)
+            }
+            return (version, key, [side], owner)
         }
         if p.operation == .replace {
             guard inputs.count == 3, case .face(let source, let plane) = inputs[2],
