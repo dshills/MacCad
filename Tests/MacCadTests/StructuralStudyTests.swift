@@ -64,6 +64,33 @@ final class StructuralStudyTests: XCTestCase {
                                                        layer:.init(axis:2,fraction:0.05,material:.steel)))
     }
 
+    func testFirstVibrationModeApproachesBeamAndTracksMass() async throws {
+        let g = geometry
+        let beam = try await g.box(width:100,depth:20,height:10)
+        let scene = try await g.scene(for:beam)
+        func mode(_ density: Double, _ n: Int, _ e: StructuralStudy.Element) throws -> StructuralStudy.Mode {
+            let m = StructuralStudy.Material(youngMPa:100_000,poisson:0,yieldMPa:250,densityKgM3:density)
+            let result = try StructuralStudy.solve(scene,axis:0,fixedMax:false,forceN:[0,0,-10],
+                                                   material:m,divisions:n,element:e,vibration:true)
+            let mode = try XCTUnwrap(result.firstMode)
+            XCTAssertEqual(mode.massKg,20_000 * 1e-9 * density,accuracy:1e-10)
+            XCTAssertLessThan(mode.residual,1e-6)
+            XCTAssertTrue(result.fixed.allSatisfy { mode.shape[$0] == .zero })
+            XCTAssertEqual(mode.shape.map { simd_length($0) }.max()!,1,accuracy:1e-8)
+            XCTAssertGreaterThan(mode.shape.map { abs($0.z) }.max()!,0.9)
+            return mode
+        }
+        // Euler–Bernoulli cantilever, f1 = 1.875104²/(2π L²) × sqrt(EI/ρA).
+        let expected = pow(1.875104,2) / (2*Double.pi*0.01) * sqrt(1e11*0.0001/(12*5000))
+        let coarse = try mode(5000,8,.hexa8)
+        let fine = try mode(5000,28,.hexa8)
+        XCTAssertLessThan(abs(fine.frequencyHz-expected),abs(coarse.frequencyHz-expected))
+        XCTAssertEqual(fine.frequencyHz,expected,accuracy:expected*0.05)
+        let tet = try mode(5000,16,.tetra4), heavy = try mode(20_000,16,.tetra4)
+        XCTAssertEqual(tet.frequencyHz,2*heavy.frequencyHz,accuracy:0.001)
+        XCTAssertThrowsError(try mode(0,16,.tetra4))
+    }
+
     func testAxialPatchAndReactionsOnTranslatedBody() async throws {
         let g = geometry, box = try await g.box(width: 100, depth: 10, height: 10)
         let original = try await g.scene(for: box)

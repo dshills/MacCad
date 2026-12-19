@@ -128,6 +128,16 @@ The aluminum expands more than the steel, bending the free end toward the steel.
 
 Read the actual split coordinate below the map. The interface snaps to the nearest grid plane, measured from the low end of the selected world axis. The second material occupies the high side. A changed split between resolutions can change the material volumes as well as the mesh.
 
+### See the first vibration mode
+
+Keep the bonded plate settings above. Under **Mesh**, enable **First vibration mode** and solve. Select **Mode 1** and click **Animate mode**. The plate oscillates about the dashed outline. The cyan nodes stay fixed. Color shows each surface facet’s average relative amplitude on a scale from zero to one. The drawing scale sets the displayed peak movement and the playback runs slowly enough to inspect. Neither indicates the actual amplitude or speed of a driven part.
+
+Expect about **2,278 Hz** with 16 divisions versus **2,404 Hz** with 12. The estimate applies to this mesh and clamp. Change the temperature difference or mechanical force and solve again. The static displacement changes while the estimated natural frequency stays the same. This study uses the unstrained geometry, the same fixed nodes and a lumped mass matrix. It ignores prestress, damping and temperature-dependent material properties. A custom material needs a density in kg/m³. The preset study densities are 2,700 for aluminum, 7,850 for steel and 4,500 for titanium.
+
+[![First vibration mode of the clamped bonded plate with relative amplitude and natural frequency](../Examples/screenshots/01-bonded-mode.png)](../Examples/screenshots/01-bonded-mode.png)
+
+The solver seeks the lowest undamped mode by block inverse iteration. It stops with an error if the relative force residual is above 0.000001 after 48 iterations. That residual describes the discrete mesh. Compare the frequencies on different grids to assess sensitivity. Near equal frequencies, a different mesh can rotate the displayed mode within the same group of bending shapes. A one-mode study cannot rule out resonance at other frequencies.
+
 ### Reproduce the load through MCP
 
 Call `maccad_get_model` and find **DRS spar** in `manifest.bodies`. Pass its ID, the document ID and current revision to `maccad_structural` with these additional arguments.
@@ -149,6 +159,8 @@ Expect `reactionN` near `[0, 0, 500]`. The response includes full-load `maxStres
 Choose `stress`, `displacement` or `safety` for the inline PNG. Set `azimuth` and `elevation` in degrees, `scale` for shape magnification and `fraction` from 0 to 1 for a partial-load image. These options affect only the image. Repeat the call with different fractions to build a sequence. Omit the image options for numerical comparisons. To supply material properties, set `material` to `custom` and pass `youngMPa`, `poisson` and `yieldMPa`.
 
 For the bonded plate, send `axis: "x"`, `fixed: "min"`, `forceN: [0, 0, 0]`, `temperatureChangeC: 20`, `material: "aluminum"`, `layerMaterial: "steel"`, `layerAxis: "z"`, `layerFraction: 0.5`, `element: "tetra4"`, `divisions: 16` and `refine: true`. Read the actual interface coordinate from `layerStartMM`. Review `comparison.travelChange` and `comparison.stressChange` as signed fractions of the coarse values. Double the temperature change to double the displacement and quadruple `strainEnergyNMM`. For a custom base material supply `expansionPPM` when changing temperature.
+
+Add `vibration: true` to include `frequencyHz`, `modeResidual`, `modeIterations` and `massKg`. A custom material requires `densityKgM3` here. For a picture send `field: "mode"` and `image: true`. The mode field uses `scale` in display millimeters. With `detail: true`, `modeShape` returns XYZ vectors in node order, normalized so the largest vector has unit length. With `refine: true`, the comparison also includes `coarseFrequencyHz` and `frequencyChange`.
 
 ## Optimize the DRS spar
 

@@ -17,6 +17,7 @@ private struct StructuralLoad: Equatable, Sendable {
     var divisions = 16
     var element = StructuralStudy.Element.hexa8
     var refine = false
+    var vibration = false, densityKgM3 = 2700.0
     var temperatureChangeC = 0.0, expansionPPM = 23.0
     var bondedLayer = false, layerAxis = 2
     var layerFraction = 0.5, layerAlloy = Alloy.steel
@@ -28,7 +29,8 @@ private struct StructuralLoad: Equatable, Sendable {
         case .aluminum: .aluminum
         case .steel: .steel
         case .titanium: .titanium
-        case .custom: .init(youngMPa:young,poisson:poisson,yieldMPa:yield,expansionPPM:expansionPPM)
+        case .custom: .init(youngMPa:young,poisson:poisson,yieldMPa:yield,
+                            expansionPPM:expansionPPM,densityKgM3:densityKgM3)
         }
     }
 
@@ -43,7 +45,8 @@ private struct StructuralLoad: Equatable, Sendable {
         try await MacCadMCP.runDetached {
             func solve(_ n: Int) throws -> StructuralStudy.Result {
                 try StructuralStudy.solve(scene,axis:axis,fixedMax:fixedMax,forceN:force,material:material,
-                                          divisions:n,element:element,layer:layer,temperatureChangeC:temperatureChangeC)
+                                          divisions:n,element:element,layer:layer,
+                                          temperatureChangeC:temperatureChangeC,vibration:vibration)
             }
             let result = try solve(divisions)
             guard refine else { return (result,nil) }
@@ -58,6 +61,7 @@ private struct MeshComparison: Encodable, Sendable {
     let coarseDivisions: Int, coarseMaxDisplacementMM, coarseMaxStressMPa: Double
     let travelChange, stressChange: Double
     let coarseLayerStartMM: Double?
+    let coarseFrequencyHz, frequencyChange: Double?
 
     init(coarse: StructuralStudy.Result, fine: StructuralStudy.Result) {
         coarseDivisions = coarse.divisions
@@ -66,17 +70,22 @@ private struct MeshComparison: Encodable, Sendable {
         coarseLayerStartMM = coarse.layerStartMM
         travelChange = fine.maxDisplacementMM / coarseMaxDisplacementMM - 1
         stressChange = fine.maxStressMPa / coarseMaxStressMPa - 1
+        coarseFrequencyHz = coarse.firstMode?.frequencyHz
+        if let a = coarse.firstMode, let b = fine.firstMode {
+            frequencyChange = b.frequencyHz / a.frequencyHz - 1
+        } else { frequencyChange = nil }
     }
 }
 
 private struct StructuralPlot {
     enum Field: String, CaseIterable {
-        case stress, displacement, safety
+        case stress, displacement, safety, mode
         var title: String {
             switch self {
             case .stress: "Von Mises · MPa"
             case .displacement: "Displacement · mm"
             case .safety: "Yield factor"
+            case .mode: "Mode 1"
             }
         }
     }
@@ -134,6 +143,8 @@ private struct StructuralChart: View {
 
     private func draw(_ c: inout GraphicsContext) {
         let r = plot.result
+        let mode = field == .mode ? r.firstMode : nil
+        let offsets = mode?.shape ?? r.displacements
         func label(_ s: String, _ x: Double, _ y: Double, _ size: CGFloat, _ color: Color = .white,
                    anchor: UnitPoint = .leading, width: Double = 740) {
             let text = Text(verbatim: s).font(.system(size: size, weight: .semibold, design: .rounded).monospacedDigit()).foregroundColor(color)
@@ -144,7 +155,7 @@ private struct StructuralChart: View {
         c.fill(Path(CGRect(x: 0, y: 0, width: 800, height: 500)),
                with: .linearGradient(Gradient(colors: [Color(red: 0.09, green: 0.17, blue: 0.24), ink]),
                                      startPoint: .zero, endPoint: CGPoint(x: 380, y: 500)))
-        label("STATIC LOAD   /   " + plot.name, 25, 26, 14, ice, width: 470)
+        label((mode == nil ? "STATIC LOAD" : "FIRST MODE") + "   /   " + plot.name, 25, 26, 14, ice, width: 470)
         let element = r.element == .tetra4 ? "TET4" : "HEXA8"
         label("\(element)    ·    \(r.elements.count) elements    ·    \(r.positions.count) nodes", 774, 26, 12, muted, anchor: .trailing)
         c.strokeLine(.init(x: 25, y: 45), .init(x: 775, y: 45), color: muted.opacity(0.3))
@@ -157,9 +168,10 @@ private struct StructuralChart: View {
         var screen = [Point3D]()
         for i in r.positions.indices {
             let p = project(r.positions[i] - center)
-            let delta = project(r.displacements[i]*scale)
-            low = simd_min(low,simd_min(p,p+delta))
-            high = simd_max(high,simd_max(p,p+delta))
+            let delta = project(offsets[i]*scale)
+            let lower = mode == nil ? p : p-delta
+            low = simd_min(low,simd_min(lower,p+delta))
+            high = simd_max(high,simd_max(lower,p+delta))
             screen.append(p+delta*fraction)
         }
         let span = high-low, zoom = min(576/span.x,241/span.y)
@@ -173,6 +185,7 @@ private struct StructuralChart: View {
         case .stress: maximum = r.maxStressMPa
         case .displacement: maximum = r.maxDisplacementMM
         case .safety: maximum = max(3,r.minSafetyFactor*2)
+        case .mode: maximum = 1
         }
         func color(_ progress:Double,_ shade:Double = 1) -> Color {
             let t = min(1,max(0,progress))
@@ -190,7 +203,7 @@ private struct StructuralChart: View {
             let stress = r.stressMPa[face.cell] * fraction
             let value: Double = switch field {
             case .stress: stress
-            case .displacement: fraction * face.vertices.reduce(0.0) { $0 + simd_length(r.displacements[$1]) } / Double(face.vertices.count)
+            case .displacement, .mode: abs(fraction) * face.vertices.reduce(0.0) { $0 + simd_length(offsets[$1]) } / Double(face.vertices.count)
             case .safety: stress > 0 ? min(maximum, r.cellYieldMPa[face.cell] / stress) : maximum
             }
             c.fill(path, with: .color(color(value / maximum, shade)))
@@ -198,7 +211,7 @@ private struct StructuralChart: View {
         }
         // Draw the at-rest outline in the same camera and scale. Keep only
         // silhouettes by cancelling shared edges of front-facing facets.
-        if field == .displacement {
+        if field == .displacement || field == .mode {
             let initial = r.positions.map { project($0 - center) }
             var contour = Set<SIMD2<Int>>()
             for face in plot.faces {
@@ -227,10 +240,12 @@ private struct StructuralChart: View {
         badge("FIXED", flag, ice)
         let contact = centroid(r.loaded), dir = r.forceN == .zero ? .zero : project(simd_normalize(r.forceN))
         let length = hypot(dir.x, dir.y)
-        if r.temperatureChangeC != 0 {
+        if mode == nil, r.temperatureChangeC != 0 {
             label("ΔT  " + number(r.temperatureChangeC*fraction) + " °C", 774, 66, 12, amber, anchor:.trailing)
         }
-        if length > 0.05 {
+        if mode != nil {
+            label("RELATIVE SHAPE",774,66,12,ice,anchor:.trailing)
+        } else if length > 0.05 {
             let dx = dir.x / length, dy = dir.y / length
             let tail = CGPoint(x: contact.x - 48 * dx, y: contact.y - 48 * dy)
             c.strokeLine(tail, contact, color: amber, width: 3)
@@ -241,19 +256,26 @@ private struct StructuralChart: View {
         } else if r.forceN != .zero {
             badge((dir.z > 0 ? "⊙ " : "⊗ ") + number(simd_length(r.forceN) * fraction) + " N", contact, amber)
         }
-        label(field.title, 25, 395, 14)
+        label(mode == nil ? field.title : "Relative amplitude", 25, 395, 14)
         for i in 0..<160 { c.fill(Path(CGRect(x: 217 + Double(i) * 1.8, y: 391, width: 2.0, height: 9)), with: .color(color(Double(i) / 159))) }
         label("0", 206, 395, 12, muted, anchor: .trailing)
         label(number(maximum) + (field == .safety ? "+" : ""), 516, 395, 12, muted)
-        label("Shape ×" + number(scale), 774, 395, 12, muted, anchor: .trailing)
+        label(mode == nil ? "Shape ×" + number(scale) : "Drawn peak " + number(scale) + " mm", 774, 395, 12, muted, anchor: .trailing)
         c.strokeLine(.init(x: 25, y: 416), .init(x: 775, y: 416), color: muted.opacity(0.3))
         let factor = fraction > 0 ? number(r.minSafetyFactor/fraction) : "∞"
-        for (i, pair) in [("PEAK STRESS",number(r.maxStressMPa*fraction)+" MPa"),
-                          ("MAX TRAVEL",number(r.maxDisplacementMM*fraction)+" mm"),
-                          ("MIN YIELD FACTOR",factor),("GRID VOLUME Δ",String(format:"%+.1f%%",100*r.volumeError))].enumerated() {
+        let metrics: [(String,String)]
+        if let mode {
+            metrics = [("FIRST MODE",number(mode.frequencyHz)+" Hz"), ("MASS",number(mode.massKg)+" kg"),
+                       ("RESIDUAL",number(mode.residual)), ("ITERATIONS",String(mode.iterations))]
+        } else {
+            metrics = [("PEAK STRESS",number(r.maxStressMPa*fraction)+" MPa"),
+                       ("MAX TRAVEL",number(r.maxDisplacementMM*fraction)+" mm"),
+                       ("MIN YIELD FACTOR",factor),("GRID VOLUME Δ",String(format:"%+.1f%%",100*r.volumeError))]
+        }
+        for (i, pair) in metrics.enumerated() {
             let x = 25+Double(i)*192
             label(pair.0,x,439,11,muted)
-            label(pair.1,x,465,19,i == 2 && r.minSafetyFactor < fraction ? amber : .white)
+            label(pair.1,x,465,19,mode == nil && i == 2 && r.minSafetyFactor < fraction ? amber : .white)
         }
     }
 }
@@ -284,9 +306,14 @@ private struct StructuralPanel: View {
     @State private var request = 0
     @State private var busy = false
     @GestureState private var drag = CGSize.zero
+    private var modeField: Bool { field == .mode }
+    private func shapeScale(_ plot: StructuralPlot) -> Double {
+        (modeField ? plot.result.pitch.max() : plot.result.defaultScale) * scale
+    }
 
     private func invalidate() {
         chart = nil; error = nil; playing = false
+        if !load.vibration && modeField { field = .displacement }
         if busy { request += 1; busy = false }
     }
     private func run() async {
@@ -350,17 +377,29 @@ private struct StructuralPanel: View {
                         CasePicker("Element",selection:$load.element) { $0 == .tetra4 ? "Tetrahedra" : "Bricks" }
                         Stepper("Divisions   \(load.divisions)", value: $load.divisions, in: 6...28)
                         Toggle("Compare with coarser mesh",isOn:$load.refine)
+                        Toggle("First vibration mode",isOn:$load.vibration)
+                        if load.vibration {
+                            if load.alloy == .custom {
+                                DecimalTextField(title:"Density · kg/m³",value:$load.densityKgM3)
+                            }
+                            Text("Uses the same clamp without prestress. The mode shape has arbitrary amplitude.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }.formStyle(.grouped).frame(width: 285)
                 Divider()
                 VStack(spacing: 16) {
-                    CasePicker("Field", selection: $field, label: \.title).labelsHidden().pickerStyle(.segmented)
+                    Picker("Field", selection:$field) {
+                        ForEach(StructuralPlot.Field.allCases.filter { $0 != .mode || load.vibration },id:\.self) {
+                            Text($0.title).tag($0)
+                        }
+                    }.labelsHidden().pickerStyle(.segmented)
                     Spacer(minLength:0)
                     if let chart {
                         TimelineView(.animation(minimumInterval:1/24,paused:!playing)) { time in
                             let phase = time.date.timeIntervalSinceReferenceDate * 1.8
-                            StructuralChart(plot:chart, field:field,scale:chart.result.defaultScale * scale,
-                                            fraction:playing ? 0.5+0.5*cos(phase) : 1,
+                            StructuralChart(plot:chart, field:field,scale:shapeScale(chart),
+                                            fraction:playing ? (modeField ? cos(phase) : 0.5+0.5*cos(phase)) : 1,
                                             azimuth:yaw + drag.width/120,
                                             elevation:min(1.48,max(-1.48,pitch+drag.height/140)))
                         }.clipShape(RoundedRectangle(cornerRadius:12))
@@ -369,7 +408,7 @@ private struct StructuralPanel: View {
                             pitch = min(1.48,max(-1.48,pitch+$0.translation.height/140))
                          })
                         HStack {
-                            Button(playing ? "Full load" : "Animate load") { playing.toggle() }
+                            Button(playing ? "Stop" : (modeField ? "Animate mode" : "Animate load")) { playing.toggle() }
                             Text("Auto scale ×\(scale, specifier:"%.1f")")
                             Slider(value:$scale,in:0...3)
                             Button("Export PNG…") { export(chart) }
@@ -384,7 +423,8 @@ private struct StructuralPanel: View {
                     }
                     if let error { Text(error).foregroundStyle(.orange) }
                     Spacer(minLength:0)
-                    Text("Linear elastic estimate on a voxel grid. Small details may disappear. Refine the grid and compare results before relying on trends. Drag to orbit. Animation scales the static load.")
+                    Text(modeField ? "Relative deflection at a slow display rate. Drag to orbit. Verify mesh sensitivity before interpreting the frequency." :
+                         "Linear elastic estimate on a voxel grid. Small details may disappear. Refine the grid and compare results before relying on trends. Drag to orbit. Animation scales the static load.")
                         .font(.caption).foregroundStyle(.secondary)
                 }.frame(maxWidth:.infinity).multilineTextAlignment(.center).padding()
             }
@@ -405,7 +445,7 @@ private struct StructuralPanel: View {
     private func export(_ plot: StructuralPlot) {
         playing = false
         error = StudySheet.saveFile(name: "Structural-\(field.rawValue).png", types: [.png]) {
-            try StructuralChart(plot: plot, field: field, scale: plot.result.defaultScale * scale,
+            try StructuralChart(plot: plot, field: field, scale: shapeScale(plot),
                                 fraction: 1, azimuth: yaw, elevation: pitch).png().write(to: $0, options: .atomic)
         }
     }
@@ -413,13 +453,23 @@ private struct StructuralPanel: View {
     private func diagnostics(_ plot: StructuralPlot) -> some View {
         let r = plot.result
         return VStack(spacing:4) {
-            Text("Elastic energy \(r.strainEnergyNMM,specifier:"%.4g") N·mm   ·   Relative residual \(r.relativeResidual,specifier:"%.2g")")
+            if let mode = r.firstMode {
+                Text("First mode \(mode.frequencyHz,specifier:"%.4g") Hz   ·   \(mode.massKg,specifier:"%.4g") kg")
+                if let c = plot.comparison, let change = c.frequencyChange {
+                    Text("\(c.coarseDivisions) → \(r.divisions) divisions   ·   Frequency \(change*100,specifier:"%+.1f")%")
+                }
+            }
+            if !modeField {
+                Text("Elastic energy \(r.strainEnergyNMM,specifier:"%.4g") N·mm   ·   Relative residual \(r.relativeResidual,specifier:"%.2g")")
+            }
             if let x = r.layerStartMM {
                 Text("\(load.layerAlloy.rawValue.capitalized) from \(["X","Y","Z"][load.layerAxis]) = \(x,specifier:"%.4g") mm")
             }
             if let c = plot.comparison {
-                Text("\(c.coarseDivisions) → \(r.divisions) divisions   ·   Travel \(c.travelChange*100,specifier:"%+.1f")%   ·   Stress \(c.stressChange*100,specifier:"%+.1f")%")
-                    .foregroundStyle(max(abs(c.travelChange),abs(c.stressChange)) > 0.1 ? Color.orange : Color.primary)
+                if !modeField {
+                    Text("\(c.coarseDivisions) → \(r.divisions) divisions   ·   Travel \(c.travelChange*100,specifier:"%+.1f")%   ·   Stress \(c.stressChange*100,specifier:"%+.1f")%")
+                        .foregroundStyle(max(abs(c.travelChange),abs(c.stressChange)) > 0.1 ? Color.orange : Color.primary)
+                }
                 if let x = c.coarseLayerStartMM, let y = r.layerStartMM, abs(x-y) > 1e-8 {
                     Text("The split moved from \(x,specifier:"%.4g") mm. The material volumes changed.").foregroundStyle(.orange)
                 }
@@ -431,10 +481,12 @@ private struct StructuralPanel: View {
 extension MacCadMCP {
     static let structuralTool = tool("structural","""
         Screen one closed solid in small-strain linear elasticity. Clamp the min or max end of a world axis and distribute forceN [X,Y,Z] over the opposite end. Choose element hexa8 (default) or tetra4 (six per voxel). Use 6–28 divisions on the longest axis, at most 4096 occupied voxels. Use refine:true with 10 or more divisions to compare against four fewer divisions. Custom material requires youngMPa, poisson and yieldMPa, plus expansionPPM for thermal analysis. Apply uniform temperatureChangeC, optionally with zero force. For a perfect bond, supply layerMaterial, layerAxis and layerFraction (0.05–0.95 measured from the low end, snapped to a grid plane). The layer occupies the high end. Optional detail adds nodes, connectivity, von Mises stresses and yield strengths. Request image for a PNG with displacement scale (auto if omitted), azimuth and elevation in degrees and optional fraction 0–1 for animation. Results use full load. Mesh and clamp sensitive, no plasticity or buckling.
+        To also estimate the first undamped, unprestressed natural frequency set vibration:true. Custom materials then require densityKgM3. The mode field shows the unit-peak shape with scale in mm, independent of the static load. Use detail:true for modeShape.
         """, ["revision": integer, "body": string, "axis": choice(["x", "y", "z"]), "fixed": choice(["min", "max"]),
               "forceN": spatialPoint, "divisions": integer, "material": choice(StructuralLoad.Alloy.self),
               "youngMPa": number, "poisson": number, "yieldMPa": number, "image": boolean, "detail": boolean,
               "element": choice(StructuralStudy.Element.self), "refine": boolean,
+              "vibration": boolean, "densityKgM3":range(1...100000),
               "temperatureChangeC": range(-1000...1000), "expansionPPM": range(-500...500),
               "layerMaterial":choice(["aluminum","steel","titanium"]), "layerAxis":choice(["x","y","z"]),
               "layerFraction":range(0.05...0.95),
@@ -457,6 +509,10 @@ extension MacCadMCP {
         load.divisions = try args.optional("divisions") ?? 16
         load.element = try args.choice("element",as:StructuralStudy.Element.self) ?? .hexa8
         load.refine = try args.optional("refine") ?? false
+        load.vibration = try args.optional("vibration") ?? false
+        if !load.vibration && args.has("densityKgM3") {
+            throw MCPFailure("Set vibration to true to supply the material density.")
+        }
         load.temperatureChangeC = try args.optional("temperatureChangeC") ?? 0
         if let second = try args.choice("layerMaterial",as:StructuralLoad.Alloy.self) {
             let layerAxis: String = try args.required("layerAxis")
@@ -475,10 +531,11 @@ extension MacCadMCP {
             load.young = try args.required("youngMPa")
             load.poisson = try args.required("poisson")
             load.yield = try args.required("yieldMPa")
+            if load.vibration { load.densityKgM3 = try args.required("densityKgM3") }
             if load.temperatureChangeC != 0 || args.has("expansionPPM") {
                 load.expansionPPM = try args.required("expansionPPM")
             }
-        } else if args.hasAny(["youngMPa","poisson","yieldMPa","expansionPPM"]) {
+        } else if args.hasAny(["youngMPa","poisson","yieldMPa","expansionPPM","densityKgM3"]) {
             throw MCPFailure("Choose custom to provide material properties.")
         }
         let image = try args.optional("image") ?? false
@@ -503,6 +560,14 @@ extension MacCadMCP {
             "scope":"Linear static voxel estimate. Refine the grid and compare geometry, load and boundary assumptions."
         ]
         if let comparison { report["comparison"] = try json(comparison) }
+        if let mode = r.firstMode {
+            report["frequencyHz"] = mode.frequencyHz
+            report["modeResidual"] = mode.residual
+            report["modeIterations"] = mode.iterations
+            report["massKg"] = mode.massKg
+            report["densityKgM3"] = load.material.densityKgM3
+            report["layerDensityKgM3"] = load.layer?.material.densityKgM3
+        }
         if let split = r.layerStartMM, let layer = load.layer {
             report["layerMaterial"] = load.layerAlloy.rawValue
             report["layerStartMM"] = split
@@ -516,13 +581,15 @@ extension MacCadMCP {
             report["cellNodes"] = r.elements
             report["cellStressMPa"] = r.stressMPa
             report["cellYieldMPa"] = r.cellYieldMPa
+            if let mode = r.firstMode { report["modeShape"] = try json(mode.shape) }
             report["fixedNodes"] = r.fixed
             report["loadedNodes"] = r.loaded
         }
         if image {
             let plot = StructuralPlot(r,name:doc.bodyDisplayNames.label(for:id),axis:index,comparison:comparison)
             let field = try args.choice("field",as:StructuralPlot.Field.self) ?? .stress
-            let scale = try args.optional("scale") ?? r.defaultScale
+            if field == .mode && r.firstMode == nil { throw MCPFailure("Set vibration to true for the mode map.") }
+            let scale = try args.optional("scale") ?? (field == .mode ? r.pitch.max() : r.defaultScale)
             let fraction = try args.optional("fraction") ?? 1.0
             let yaw = try args.optional("azimuth") ?? (plot.yaw*180 / .pi)
             let pitch = try args.optional("elevation") ?? 28.0
