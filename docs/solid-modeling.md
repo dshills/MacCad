@@ -1367,6 +1367,17 @@ Open a single flange to inspect the holes that cross your work surface. For the 
 3. Select **Flat** to inspect the entire blank. Select **Staged** to return to the open bends. **Apply** stores the current form in the part. To close every bend, choose **Refold All** and **Apply**.
 4. Compare the **Blank Layout…** and exported DXF from both forms. Both use the fully developed design with every bend centerline. The partial state is useful for inspecting geometry and planning a sequence. It does not predict press-brake motion, tool clearance or springback.
 
+### Cut a window across a bend
+
+Open a fresh copy of [Sonora](../Examples/README.md#284-sonora-monitor-baffle). Make a cable opening that reaches from the base through the back bend and onto the rear lip.
+
+1. Edit the sheet and open **Edges…**. Under **Back**, choose **Bend Window**. Enter **Along** 57, **Width** 18, **Base** 9 and **Rise** 9 mm. Along measures to the center of the opening from the rear right corner. Width runs parallel to the edge.
+2. Choose **Done**. Inspect the formed opening. Base and Rise each start at a tangent and extend onto a straight face. The cut follows the full curved section between them.
+3. Choose **Unfold… → Back**. In **Blank Layout…**, select **Back window 1**. Its developed rectangle measures **18 × 23.300 mm**. The extra 5.300 mm comes from the 65° bend allowance. Change the angle to see the blank adapt.
+4. **Refold All** restores the curved cut. Export **Punch CSV…** to find the `bendWindow` row. Its flat X and Y locate the rectangle center. Along measures to the window center on the edge, Across is the negative base depth, and Length and Width give the developed spans parallel and perpendicular to the edge.
+
+Windows are rectangular with square corners on edge flanges. Keep both ends inside the reliefs, both straight reaches short of the free edges and at least 0.01 mm between openings. Check the material and tooling requirements separately. The model describes nominal geometry and does not simulate local distortion.
+
 ### Nest blanks on stock
 
 Make seven [Grus instrument trays](../Examples/README.md#221-grus-instrument-tray) from one 600 × 350 mm sheet. Start with the original 1.6 mm model.

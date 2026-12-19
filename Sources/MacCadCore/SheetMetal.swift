@@ -713,6 +713,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         openedEdges = unfoldedEdges.isEmpty ? nil : Edge.allCases.filter(unfoldedEdges.contains)
         self.runs = tangents; self.bendDegrees = bendDegrees; self.flat = flat; self.flanges = flanges
         try validateFlanges()
+        if flanges?.contains(where: { $0.windows != nil }) == true { try validateBendWindows() }
         guard flatLength <= 100_000 else {
             throw ModelInputError("Keep the developed length within 100,000 mm.", fields: .profile)
         }
@@ -809,6 +810,14 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             rows.append(fields.joined(separator: ","))
         }
         for row in flangeLayout {
+            for (i, window) in row.windows.enumerated() {
+                let cut = window.cut, edge = row.flange.edge
+                let angle = edge == .front || edge == .back ? 0.0 : 90.0
+                let measures = [window.center.x, window.center.y, cut.along, -cut.baseDepth,
+                                cut.width, cut.baseDepth + flangeAllowance(row.flange) + cut.rise, 0, angle, 0]
+                let values = [String(rows.count), edge.rawValue, "bendWindow"] + measures.map(number)
+                rows.append((values + ["", number(thickness), "\(edge.rawValue)-window-\(i + 1)"]).joined(separator: ","))
+            }
             for (i, pair) in zip(row.flange.holes ?? [], row.holes).enumerated() {
                 let (h, point) = pair, edge = row.flange.edge.rawValue
                 let measures = [point.x, point.y, h.along, h.rise, h.diameter, h.diameter, h.diameter / 2]
@@ -988,6 +997,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             }
         }
         for row in flangeLayout {
+            for window in row.windows { appendPath(window.boundary()) }
             for (h, center) in zip(row.flange.holes ?? [], row.holes) {
                 lines.append(#"<circle cx="\#(center.x)" cy="\#(width - center.y)" r="\#(h.diameter / 2)"/>"#)
             }
@@ -1019,6 +1029,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             punch.kind.isNotch ? nil : punch.boundary(at: center)
         }
         for row in flangeLayout {
+            for window in row.windows { holes.append(window.boundary()) }
             for (h, center) in zip(row.flange.holes ?? [], row.holes) {
                 holes.append([.circle(center: center, radius: h.diameter / 2)])
             }
@@ -1131,6 +1142,22 @@ extension SheetMetalParameters {
             return result
         }
 
+        public struct Window: Codable, Equatable, Sendable {
+            /// Across the bend, from the tangent on each side. Along locates
+            /// the center of the opening on the original untrimmed base edge.
+            public var along, width, baseDepth, rise: Double
+
+            public init(along: Double, width: Double, baseDepth: Double, rise: Double) {
+                self.along = along; self.width = width; self.baseDepth = baseDepth; self.rise = rise
+            }
+
+            public init(from decoder: Decoder) throws {
+                let c = try decoder.wireContainer(requiring: ["along", "width", "baseDepth", "rise"])
+                try self.init(along: c.get("along"), width: c.get("width"), baseDepth: c.get("baseDepth"), rise: c.get("rise"))
+            }
+        }
+
+        public var windows: [Window]?
         public var edge: Edge; public var height, relief: Double; public var holes: [Hole]?
         public var degrees: Double
         public var endRelief, insideRadius, kFactor: Double?
@@ -1139,17 +1166,20 @@ extension SheetMetalParameters {
         public var id: Edge { edge }
 
         public init(edge: Edge, height: Double, relief: Double, holes: [Hole]? = nil,
-                    degrees: Double = 90, endRelief: Double? = nil, insideRadius: Double? = nil, kFactor: Double? = nil) {
+                    degrees: Double = 90, endRelief: Double? = nil, insideRadius: Double? = nil, kFactor: Double? = nil,
+                    windows: [Window]? = nil) {
+            self.windows = windows?.isEmpty == false ? windows : nil
             self.degrees = degrees; self.endRelief = endRelief
             self.insideRadius = insideRadius; self.kFactor = kFactor
             self.edge = edge; self.height = height; self.relief = relief; self.holes = holes
         }
-        private static let allowedKeys: Set<String> = ["edge", "height", "relief", "holes", "degrees", "endRelief", "insideRadius", "kFactor"]
-        private enum CodingKeys: String, CodingKey { case edge, height, relief, holes, degrees, endRelief, insideRadius, kFactor }
+        private static let allowedKeys: Set<String> = ["edge", "height", "relief", "holes", "windows", "degrees", "endRelief", "insideRadius", "kFactor"]
+        private enum CodingKeys: String, CodingKey { case edge, height, relief, holes, windows, degrees, endRelief, insideRadius, kFactor }
         public func encode(to encoder: Encoder) throws {
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encode(edge, forKey: .edge); try c.encode(height, forKey: .height); try c.encode(relief, forKey: .relief)
             try c.encodeIfPresent(holes, forKey: .holes)
+            try c.encodeIfPresent(windows, forKey: .windows)
             if degrees != 90 { try c.encode(degrees, forKey: .degrees) }
             try c.encodeIfPresent(endRelief, forKey: .endRelief)
             try c.encodeIfPresent(insideRadius, forKey: .insideRadius)
@@ -1159,7 +1189,7 @@ extension SheetMetalParameters {
             let c = try decoder.wireContainer(requiring: Self.allowedKeys)
             try self.init(edge: c.get("edge"), height: c.get("height"), relief: c.get("relief"), holes: c.getPresent("holes"),
                           degrees: c.get("degrees", default: 90), endRelief: c.getPresent("endRelief"),
-                          insideRadius: c.getPresent("insideRadius"), kFactor: c.getPresent("kFactor"))
+                          insideRadius: c.getPresent("insideRadius"), kFactor: c.getPresent("kFactor"), windows: c.getPresent("windows"))
         }
     }
 
@@ -1168,7 +1198,7 @@ extension SheetMetalParameters {
     }
     public var blankWidth: Double { width + extensionLength(.front) + extensionLength(.back) }
     public var bendCount: Int { bendDegrees.count + (flanges?.count ?? 0) }
-    public var punchCount: Int { cutouts.count + (flanges ?? []).reduce(0) { $0 + ($1.holes?.count ?? 0) } }
+    public var punchCount: Int { cutouts.count + (flanges ?? []).reduce(0) { $0 + ($1.holes?.count ?? 0) + ($1.windows?.count ?? 0) } }
 
     private func extensionLength(_ edge: Edge) -> Double {
         flanges?.first(where: { $0.edge == edge }).map { $0.height + flangeAllowance($0) } ?? 0
@@ -1184,7 +1214,7 @@ extension SheetMetalParameters {
         guard runs.count == 1, runBasis == .tangent, !flanges.isEmpty, flanges.count <= 4,
               Set(flanges.map(\.edge)).count == flanges.count, cutouts.allSatisfy({ $0.kind == .round }),
               punchCount <= Self.maxPunches, blankWidth <= 100_000 else {
-            throw ModelInputError("Use one tangent base, one to four distinct edges and at most 64 round holes. Keep the blank within 100,000 mm.", fields: .profile)
+            throw ModelInputError("Use one tangent base, one to four distinct edges and at most 64 openings. Keep the blank within 100,000 mm.", fields: .profile)
         }
         for f in flanges {
             let length = span(f.edge)
@@ -1214,7 +1244,60 @@ extension SheetMetalParameters {
         }
     }
 
-    public struct FlangeLayout: Sendable { public let flange: Flange; public let start, end: Point2; public let holes: [Point2] }
+    private func validateBendWindows() throws {
+        let layout = flangeLayout
+        let openings = layout.flatMap(\.windows)
+        guard !openings.isEmpty else { return }
+        var circles: [(Point2, Double)] = zip(flatPunchCenters, cutouts).map { ($0, $1.diameter / 2) }
+        for row in layout {
+            circles += zip(row.holes, row.flange.holes ?? []).map { ($0, $1.diameter / 2) }
+            for window in row.windows {
+                let f = row.flange, cut = window.cut
+                let depth = f.edge == .front || f.edge == .back ? width : runs[0]
+                guard cut.along.isFinite, cut.width >= 0.02,
+                      cut.baseDepth >= 0.01, cut.baseDepth <= depth - 0.01,
+                      cut.rise >= 0.01, cut.rise <= f.height - 0.01,
+                      cut.along - cut.width / 2 >= f.relief + 0.01,
+                      cut.along + cut.width / 2 <= span(f.edge) - f.trailingRelief - 0.01 else {
+                    throw ModelInputError("Keep the \(f.edge.rawValue) bend window inside both reliefs. Extend it at least 0.01 mm onto each face and leave 0.01 mm to the free edges.", fields: .profile)
+                }
+            }
+        }
+        for (i, cut) in openings.enumerated() {
+            guard circles.allSatisfy({ cut.clearance(from: $0.0) >= $0.1 + 0.01 }),
+                  openings.prefix(i).allSatisfy({ cut.gap(to: $0) >= 0.01 }) else {
+                throw ModelInputError("Keep 0.01 mm between bend windows and other openings on the developed blank.", fields: .profile)
+            }
+        }
+    }
+
+    public struct WindowLayout: Sendable {
+        public let cut: Flange.Window
+        public let center, half: Point2
+
+        public func boundary(offset: Point2 = .zero) -> [Curve] {
+            let a = center + offset - half, b = center + offset + half
+            let lowerRight = Point2(b.x, a.y), upperLeft = Point2(a.x, b.y)
+            return [.line(a, lowerRight), .line(lowerRight, b), .line(b, upperLeft), .line(upperLeft, a)]
+        }
+
+        func clearance(from point: Point2) -> Double {
+            let d = point - center
+            return hypot(max(0, abs(d.x) - half.x), max(0, abs(d.y) - half.y))
+        }
+
+        func gap(to other: Self) -> Double {
+            let d = other.center - center
+            return hypot(max(0, abs(d.x) - half.x - other.half.x), max(0, abs(d.y) - half.y - other.half.y))
+        }
+    }
+
+    public struct FlangeLayout: Sendable {
+        public let flange: Flange
+        public let start, end: Point2
+        public let holes: [Point2]
+        public let windows: [WindowLayout]
+    }
 
     public var flangeLayout: [FlangeLayout] {
         (flanges ?? []).map { f in
@@ -1225,8 +1308,14 @@ extension SheetMetalParameters {
             let centers = (f.holes ?? []).map { h in
                 origin + edge.direction * h.along + edge.outward * (allowance + h.rise)
             }
+            let windows = (f.windows ?? []).map { cut in
+                let extent = allowance + cut.baseDepth + cut.rise
+                let c = origin + edge.direction * cut.along + edge.outward * (extent / 2 - cut.baseDepth)
+                let half = edge == .front || edge == .back ? Point2(cut.width, extent) : Point2(extent, cut.width)
+                return WindowLayout(cut: cut, center: c, half: half * 0.5)
+            }
             return FlangeLayout(flange: f, start: mid + edge.direction * f.relief,
-                                end: mid + edge.direction * (span(edge) - f.trailingRelief), holes: centers)
+                                end: mid + edge.direction * (span(edge) - f.trailingRelief), holes: centers, windows: windows)
         }
     }
 
@@ -1261,6 +1350,7 @@ extension SheetMetalParameters {
             outline.append(.circle(center: Point2(h.along, h.across) + (flat ? blankOrigin : .zero), radius: h.diameter / 2))
         }
         for row in flangeLayout where flat || unfoldedEdges.contains(row.flange.edge) {
+            for window in row.windows { outline += window.boundary(offset: flat ? .zero : -blankOrigin) }
             for (hole, point) in zip(row.flange.holes ?? [], row.holes) {
                 outline.append(.circle(center: flat ? point : point - blankOrigin, radius: hole.diameter / 2))
             }
@@ -1273,6 +1363,7 @@ extension SheetMetalParameters {
             a.edge != b.edge && a.up == b.up && max(abs(a.degrees), abs(b.degrees)) > 90
         }
         var walls: [(Flange, Solid)] = []
+        var windowTools: [Solid] = []
         for f in sides {
             if (flat || unfoldedEdges.contains(f.edge)) && !sides.contains(where: { needsCheck($0, f) }) { continue }
             try Task.checkCancellation()
@@ -1289,14 +1380,30 @@ extension SheetMetalParameters {
             let radial = Point2(sine, -sign * cosine)
             let tangent = Point2(cosine, sign * sine)
             let a = center + radial * outer, b = center + radial * r
-            let tip = tangent * f.height
-            let start = -sign * Double.pi / 2
-            let section: [Curve] = [
-                .arc(center: center, radius: outer, startAngle: start, sweep: sign * angle),
-                .line(a, a + tip), .line(a + tip, b + tip), .line(b + tip, b),
-                .arc(center: center, radius: r, startAngle: start + sign * angle, sweep: -sign * angle),
-                .line(Point2(0, f.up ? thickness : 0), Point2(0, f.up ? 0 : thickness))
-            ]
+            func profile(_ height: Double, baseDepth: Double = 0) -> [Curve] {
+                let tip = tangent * height, start = -sign * Double.pi / 2
+                let inner = Point2(0, f.up ? thickness : 0), outerStart = Point2(0, f.up ? 0 : thickness)
+                let intoBase = Point2(-baseDepth, 0)
+                let closure: [Curve] = baseDepth == 0 ? [.line(inner, outerStart)] :
+                    [.line(inner, inner + intoBase), .line(inner + intoBase, outerStart + intoBase), .line(outerStart + intoBase, outerStart)]
+                return [
+                    .arc(center: center, radius: outer, startAngle: start, sweep: sign * angle),
+                    .line(a, a + tip), .line(a + tip, b + tip), .line(b + tip, b),
+                    .arc(center: center, radius: r, startAngle: start + sign * angle, sweep: -sign * angle)
+                ] + closure
+            }
+            let section = profile(f.height)
+            if !flat && !unfoldedEdges.contains(edge) {
+                // Cut only the material swept by the web. A through-all box could
+                // nick the opposite return or leave a crescent in the bend.
+                for (i, window) in (f.windows ?? []).enumerated() {
+                    let point = origin + edge.direction * (window.along + window.width / 2)
+                    let plane = SketchFrame(origin: vector(point), xDirection: axis, yDirection: up)
+                    let tool = try await extrude(profile(window.rise, baseDepth: window.baseDepth),
+                                                 key: "\(edge.rawValue)/window/\(i)", frame: plane, depth: window.width)
+                    windowTools.append(tool)
+                }
+            }
             let end = origin + edge.direction * (length - f.trailingRelief)
             let frame = SketchFrame(origin: vector(end), xDirection: axis, yDirection: up)
             var wall = try await extrude(section, key: edge.rawValue, frame: frame, depth: length - f.relief - f.trailingRelief)
@@ -1320,6 +1427,7 @@ extension SheetMetalParameters {
         if flat { return base }
         let formed = walls.filter { !unfoldedEdges.contains($0.0.edge) }.map(\.1)
         if formed.isEmpty { return base }
-        return try await geometry.joinProfile(stocks: [base], tools: formed).solid
+        let tray = try await geometry.joinProfile(stocks: [base], tools: formed).solid
+        return windowTools.isEmpty ? tray : try await geometry.cut(tray, with: windowTools)
     }
 }

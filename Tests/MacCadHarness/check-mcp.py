@@ -9434,6 +9434,18 @@ def check_edge_flanges(client, scratch):
         front, back = s.call("get_sheet_metal", featureID=feature)["flanges"]
         assert math.isclose(front["degrees"], -70) and "endRelief" not in front
         assert math.isclose(back["degrees"], 70) and back["height"] == 18
+        window = dict(along=32, width=14, rise=6, baseDepth=5)
+        s.run("edit_sheet_metal", featureID=feature, flangeEdits=[dict(edge="front", windows=[window])])
+        opened = s.call("get_sheet_metal", featureID=feature)
+        assert opened["punchCount"] == 2
+        assert opened["flanges"][0]["windows"] == [window]
+        single, = opened["flangeLayout"][0]["flatWindows"]
+        assert single["size"][0] == 14 and math.isclose(single["size"][1], 11 + 3.8 * math.radians(70))
+        s.edit("export_punch_csv", featureID=feature, path=str(report), overwrite=True)
+        with report.open(newline="") as f:
+            cut, hole = csv.DictReader(f)
+        assert cut["Shape"] == "bendWindow" and float(cut["Across_mm"]) == -5 and hole["Shape"] == "round"
+        s.save()
 
 
 def check_sheet_nest(client, scratch):

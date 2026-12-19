@@ -12,7 +12,7 @@ struct SheetBlankLayout: View {
     @State private var selection: Item = .blank
 
     private enum Item: Hashable {
-        case blank, bend(Int), punch(Int), flange(Int), wallHole(Int, Int)
+        case blank, bend(Int), punch(Int), flange(Int), wallHole(Int, Int), window(Int, Int)
     }
 
     private var summary: String {
@@ -20,6 +20,11 @@ struct SheetBlankLayout: View {
         case .flange(let i) where sheet.flangeLayout.indices.contains(i):
             let f = sheet.flangeLayout[i].flange
             return "\(f.edge.rawValue.capitalized) \(f.up ? "↑" : "↓")\(abs(f.degrees).formatted())°   ·   Leg \(length(f.height))   ·   Relief \(length(f.relief)) / \(length(f.trailingRelief))   ·   BA \(length(sheet.flangeAllowance(f)))"
+        case .window(let i, let j) where sheet.flangeLayout.indices.contains(i):
+            let row = sheet.flangeLayout[i]
+            guard row.windows.indices.contains(j) else { return "" }
+            let window = row.windows[j]
+            return "\(row.flange.edge.rawValue.capitalized) window   ·   \(length(window.half.x * 2)) × \(length(window.half.y * 2))   ·   X \(length(window.center.x))   ·   Y \(length(window.center.y))"
         case .wallHole(let i, let j) where sheet.flangeLayout.indices.contains(i):
             let row = sheet.flangeLayout[i]
             guard row.holes.indices.contains(j), let hole = row.flange.holes?[j] else { return "" }
@@ -82,6 +87,9 @@ struct SheetBlankLayout: View {
                     ForEach(sheet.flangeLayout.indices, id: \.self) { i in
                         let row = sheet.flangeLayout[i]
                         Text(row.flange.edge.rawValue.capitalized).tag(Item.flange(i))
+                        ForEach(row.windows.indices, id: \.self) { j in
+                            Text("\(row.flange.edge.rawValue.capitalized) window \(j + 1)").tag(Item.window(i, j))
+                        }
                         ForEach(row.holes.indices, id: \.self) { j in
                             Text("\(row.flange.edge.rawValue.capitalized) hole \(j + 1)").tag(Item.wallHole(i, j))
                         }
@@ -131,6 +139,12 @@ struct SheetBlankLayout: View {
             if d <= max(6, cut.cornerRadius * map.scale), d < best { best = d; result = .punch(i) }
         }
         for (i, row) in sheet.flangeLayout.enumerated() {
+            for (j, window) in row.windows.enumerated() {
+                let p = map.point(window.center)
+                if abs(point.x - p.x) <= window.half.x * map.scale, abs(point.y - p.y) <= window.half.y * map.scale {
+                    return .window(i, j)
+                }
+            }
             for (j, hole) in row.holes.enumerated() {
                 let p = map.point(hole), d = hypot(point.x - p.x, point.y - p.y)
                 if d <= max(6, (row.flange.holes?[j].diameter ?? 0) * map.scale / 2), d < best { best = d; result = .wallHole(i, j) }
@@ -172,6 +186,13 @@ struct SheetBlankLayout: View {
             let selected = selection == .flange(i)
             context.stroke(line, with: .color(selected ? .yellow : (row.flange.up ? Self.up : Self.down)),
                            style: StrokeStyle(lineWidth: selected ? 2.4 : 1.3, dash: [6, 3]))
+            for (j, window) in row.windows.enumerated() {
+                let rect = CGRect(origin: map.point(window.center + Point2(-window.half.x, window.half.y)),
+                                  size: CGSize(width: 2 * window.half.x * map.scale, height: 2 * window.half.y * map.scale))
+                let path = Path(rect)
+                context.fill(path, with: .color(Self.paper))
+                context.stroke(path, with: .color(selection == .window(i, j) ? .yellow : .white), lineWidth: 1.3)
+            }
             for (j, center) in row.holes.enumerated() {
                 let p = map.point(center)
                 let r = (row.flange.holes?[j].diameter ?? 0) * map.scale / 2

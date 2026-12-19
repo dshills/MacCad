@@ -106,6 +106,33 @@ def exercise(s, root, output):
     print("Sonora folded edit, developed pattern and exports passed")
 
 
+def window_exercise(s, root, output):
+    feature = s.manifest()["features"][0]["id"]
+    opening = dict(along=57, width=18, baseDepth=9, rise=9)
+    s.run("edit_sheet_metal", featureID=feature, flangeEdits=[dict(edge="back", windows=[opening])])
+    assert not s.reopen(compact=True)["rebuildIssues"]
+    result = s.call("get_sheet_metal", featureID=feature)
+    assert result["punchCount"] == 61
+    back = next(r for r in result["flangeLayout"] if r["id"] == "back")
+    window, = back["flatWindows"]
+    near(window["size"][0], 18)
+    near(window["size"][1], 18 + back["allowance"])
+    if output:
+        s.call("studio", action="show", preset="interactive", frameFill=0.87,
+               cameraAngles=dict(azimuth=-110, elevation=42), settings=dict(exposure=0.12, lightRotation=13, rimIntensity=210))
+        s.call("export_image", subject="studio", resolution="hd", path=str(output / "284-window.png"), overwrite=True)
+    for stage in (False, True):
+        if stage:
+            s.run("edit_sheet_metal", featureID=feature, unfoldedEdges=["back"])
+        path = root / f"window-{stage}.dxf"
+        s.call("export_flat_dxf", featureID=feature, revision=s.revision, path=str(path), includeBends=True)
+    assert (root / "window-False.dxf").read_bytes() == (root / "window-True.dxf").read_bytes()
+    s.run("edit_sheet_metal", featureID=feature, unfoldedEdges=[], flangeEdits=[dict(edge="back", windows=[])])
+    assert s.call("get_sheet_metal", featureID=feature)["punchCount"] == 60
+    s.save()
+    print("Sonora cross-bend window and refold passed")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable")
@@ -123,3 +150,5 @@ if __name__ == "__main__":
         with DocSession.open_copy(client, (args.build or EXAMPLES) / MODEL, root) as copy:
             assert not copy.opened["rebuildIssues"]
             exercise(copy, root, args.output)
+        with DocSession.open_copy(client, (args.build or EXAMPLES) / MODEL, root, "Window.maccad") as copy:
+            window_exercise(copy, root, args.output)

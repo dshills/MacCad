@@ -5370,6 +5370,14 @@ The signed `degrees` field accepts 1 through 179 in magnitude. Positive bends go
 
 For a [partially unfolded shape](solid-modeling.md#unfold-selected-bends), use `flat:false` with `unfoldedEdges:["front"]` on Sonora or `unfoldedBends:[1]` on a strip. Bend numbers start at 1. Each list replaces the current selection. An empty list refolds everything. These fields work on both creation and edit. Check them with `maccad_get_sheet_metal`. The `flat:true` setting temporarily shows the whole blank and preserves the selection.
 
+To [cut through a bend](solid-modeling.md#cut-a-window-across-a-bend), send the following edit to `maccad_edit_sheet_metal` with a fresh Sonora document, current revision and featureID. The complete `windows` array replaces the openings on that edge. The numeric dimensions are millimeters.
+
+```json
+{"flangeEdits":[{"edge":"back","windows":[{"along":57,"width":18,"baseDepth":9,"rise":9}]}]}
+```
+
+Apply the plan. The back row in `flangeLayout` now has one `flatWindows` entry with `center` and `size` in blank coordinates. Expect an 18 × 23.300 mm opening. Check the feature using `unfoldedEdges:["back"]`. To remove the opening without losing the round holes, send `windows:[]` on the back edge.
+
 Export the Grus sample with `maccad_export_flat_dxf` or `maccad_export_flat_svg` and `includeBends: true` for four BEND_UP lines. Use `maccad_export_bend_csv` and `maccad_export_punch_csv` for the bend and hole positions. Each export needs the latest revision, document, featureID and an absolute output path.
 
 ### Make an open hem

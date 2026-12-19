@@ -1231,6 +1231,62 @@ extension SheetMetalPartBTests {
         XCTAssertEqual(String(decoding: try edited.flatDXF(includeBends: true), as: UTF8.self).components(separatedBy: "CIRCLE").count, 6)
     }
 
+    @MainActor func testCrossBendWindowsDevelopRefoldAndPreserveMaterialAtMidThickness() async throws {
+        typealias Sheet = SheetMetalParameters
+        let service = geometry
+        let a = Sheet.Flange.Window(along: 24, width: 12, baseDepth: 8, rise: 6)
+        let b = Sheet.Flange.Window(along: 38, width: 14, baseDepth: 5, rise: 7)
+        let faces: [Sheet.Flange] = [
+            .init(edge: .front, height: 18, relief: 2, degrees: -60, windows: [a]),
+            .init(edge: .right, height: 22, relief: 3, degrees: 105, insideRadius: 5, windows: [b])]
+        func make(_ flat: Bool, open: [Sheet.Edge] = [], cut: Bool = true) throws -> Sheet {
+            var walls = faces
+            if !cut { for i in walls.indices { walls[i].windows = nil } }
+            return try Sheet(width: 60, thickness: 2, insideRadius: 3, kFactor: 0.5, runs: [80],
+                             bendDegrees: [], flat: flat, flanges: walls, unfoldedEdges: open)
+        }
+        let source = try make(false)
+        let decoded = try JSONDecoder().decode(Sheet.self, from: JSONEncoder().encode(source))
+        XCTAssertEqual(decoded, source)
+        let lengthA = 14 + 4 * Double.pi / 3, lengthB = 12 + 6 * Double.pi * 105 / 180
+        let windows = source.flangeLayout.flatMap(\.windows)
+        XCTAssertEqual(windows.count, 2)
+        XCTAssertEqual(windows[0].half.x * 2, 12)
+        XCTAssertEqual(windows[0].half.y * 2, lengthA, accuracy: 1e-7)
+        XCTAssertEqual(windows[1].half.x * 2, lengthB, accuracy: 1e-7)
+        XCTAssertEqual(windows[1].half.y * 2, 14)
+        XCTAssertEqual(source.blankCutouts.count, 2)
+        XCTAssertEqual(source.flatGeometry(includeBends: false).curves.count, source.blankPerimeter.count + 8)
+        XCTAssertEqual(String(decoding: source.punchCSV(), as: UTF8.self).components(separatedBy: ",bendWindow,").count, 3)
+        let full = try await make(false, cut: false).makeSolid(id: CADID(), using: service)
+        let stock = try await service.properties(of: full).volume
+        for form in [source, try make(false, open: [.front]), try make(false, open: [.right]), try make(true)] {
+            let solid = try await form.makeSolid(id: CADID(), using: service)
+            let volume = try await service.properties(of: solid).volume
+            XCTAssertEqual(stock - volume, 2 * (12 * lengthA + 14 * lengthB), accuracy: 1e-5)
+            XCTAssertEqual(try form.flatDXF(includeBends: true), try source.flatDXF(includeBends: true))
+        }
+    }
+
+    func testCrossBendWindowGuardsBothSkinsAndAdjacentCuts() throws {
+        typealias Sheet = SheetMetalParameters
+        let opening = Sheet.Flange.Window(along: 18, width: 12, baseDepth: 8, rise: 6)
+        func make(_ second: Sheet.Flange.Window? = nil, hole: Bool = false, base: Bool = false) throws -> Sheet {
+            try Sheet(width: 50, thickness: 2, insideRadius: 3, kFactor: 0.4, runs: [80], bendDegrees: [],
+                      punches: base ? [.init(run: 1, along: 18, across: 8, diameter: 4)] : [],
+                      flanges: [.init(edge: .front, height: 16, relief: 3,
+                                      holes: hole ? [.init(along: 18, rise: 7, diameter: 4)] : nil,
+                                      windows: [opening] + [second].compactMap { $0 })])
+        }
+        XCTAssertNoThrow(try make())
+        XCTAssertThrowsError(try make(hole: true))
+        XCTAssertThrowsError(try make(base: true))
+        XCTAssertThrowsError(try make(opening))
+        XCTAssertThrowsError(try make(.init(along: 74, width: 7, baseDepth: 4, rise: 4)))
+        XCTAssertThrowsError(try make(.init(along: 46, width: 7, baseDepth: 4, rise: 16)))
+        XCTAssertThrowsError(try make(.init(along: 46, width: 7, baseDepth: 50, rise: 5)))
+    }
+
     @MainActor func testSelectiveUnfoldUsesMeasuredAllowanceAndMovesDownstreamPunches() async throws {
         let service = geometry
         typealias Sheet = SheetMetalParameters

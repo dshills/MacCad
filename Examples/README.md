@@ -3733,6 +3733,10 @@ On a fresh copy, [unfold just the front](../docs/solid-modeling.md#unfold-select
 
 [![Sonora with the perforated front opened flat and the other three walls still formed](screenshots/284-staged.webp)](screenshots/284-staged.webp)
 
+Try a [window across the back bend](../docs/solid-modeling.md#cut-a-window-across-a-bend). Set **Along** to 57 mm, **Width** to 18 mm, **Base** and **Rise** to 9 mm each. The unfolded opening measures 18 × 23.300 mm.
+
+[![An opening through Sonora’s rear lip, curved bend and base](screenshots/284-window.webp)](screenshots/284-window.webp)
+
 ## Precision exercises
 
 Start each exercise with a fresh copy of [01 First Plate](01%20First%20Plate.maccad).

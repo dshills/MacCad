@@ -345,7 +345,7 @@ struct SheetMetalEditor: View {
     private var openingCount: Int { draft.punches.reduce(0) { $0 + $1.count - $1.skipped.count } }
     private var totalOpenings: Int {
         guard draft.tray else { return openingCount }
-        return draft.flanges.reduce(openingCount) { $0 + ($1.holes?.count ?? 0) }
+        return draft.flanges.reduce(openingCount) { $0 + ($1.holes?.count ?? 0) + ($1.windows?.count ?? 0) }
     }
     @State private var showsFlanges = false
     @State private var showsLayout = false
@@ -861,7 +861,7 @@ private struct FlangeEditor: View {
                         Label(edge.rawValue.capitalized, systemImage: selected ? "checkmark.square.fill" : "square")
                     }
                     .disabled(selected && flanges.count == 1)
-                    .help(selected ? "Remove this wall and its holes" : "Fold this edge up")
+                    .help(selected ? "Remove this wall and its openings" : "Fold this edge up")
                 }
             }
             Text("Bend 1°–179° from flat. Use negative angles to fold down. Measure Height and Rise along the straight leg. Measure Along counterclockwise from the base corner. Use formulas for angle, height, reliefs, radius and K-factor. Unchecked fields follow the start relief and sheet defaults.")
@@ -890,6 +890,7 @@ private struct FlangeEditor: View {
                             expression("Radius", side, .insideRadius, $side.insideRadius, fallback: sheet?.insideRadius ?? 2)
                             expression("K-factor", side, .kFactor, $side.kFactor, fallback: sheet?.kFactor ?? 0.42)
                         }.padding(.leading, 12)
+                        windowEditor($side, current: current)
                         ForEach((side.holes ?? []).indices, id: \.self) { index in
                             HStack {
                                 field("Along", coordinate($side, index, \.along))
@@ -910,6 +911,41 @@ private struct FlangeEditor: View {
                 Button("Done") { dismiss() }
             }
         }.padding(16).frame(width: 617)
+    }
+
+    private func windowEditor(_ binding: Binding<Flange>, current: Flange) -> some View {
+        let side = binding.wrappedValue
+        func coordinate(_ i: Int, _ key: WritableKeyPath<Flange.Window, Double>) -> Binding<Double> {
+            .map(binding, get: { $0.windows?.indices.contains(i) == true ? $0.windows?[i][keyPath: key] ?? 0 : 0 },
+                 set: { if $0.windows?.indices.contains(i) == true { $0.windows?[i][keyPath: key] = $1 } })
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            Button("Bend Window", systemImage: "rectangle.split.2x1") {
+                guard let sheet else { return }
+                let horizontal = current.edge == .front || current.edge == .back
+                let span = (horizontal ? sheet.runs[0] : sheet.width) - current.relief - current.trailingRelief
+                let width = min(16, span / 3)
+                let center = side.windows?.last.map { $0.along + $0.width / 2 + width / 2 + 2 } ?? (current.relief + span / 2)
+                let base = min(6, (horizontal ? sheet.width : sheet.runs[0]) / 3)
+                let window = Flange.Window(along: center, width: width, baseDepth: base, rise: min(8, current.height / 2))
+                binding.wrappedValue.windows = (side.windows ?? []) + [window]
+            }.disabled(sheet == nil || (sheet?.punchCount ?? 0) >= SheetMetalParameters.maxPunches)
+                .help("Cut across the curved bend. Base and Rise extend onto each straight face from its tangent.")
+            ForEach((side.windows ?? []).indices, id: \.self) { index in
+                HStack {
+                    field("Along", coordinate(index, \.along))
+                    field("Width", coordinate(index, \.width))
+                    field("Base", coordinate(index, \.baseDepth))
+                    field("Rise", coordinate(index, \.rise))
+                    Spacer()
+                    Button("Remove bend window", systemImage: "minus.circle") {
+                        guard var list = binding.wrappedValue.windows, list.indices.contains(index) else { return }
+                        list.remove(at: index)
+                        binding.wrappedValue.windows = list.isEmpty ? nil : list
+                    }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                }
+            }
+        }.padding(.leading, 12)
     }
 
     private func coordinate(_ side: Binding<Flange>, _ i: Int, _ key: WritableKeyPath<Flange.Hole, Double>) -> Binding<Double> {
