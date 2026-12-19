@@ -5,13 +5,14 @@ import simd
 
 extension MacCadMCP {
     static var inspectSketchTool: Tool {
-        tool("get_sketch", "Inspect a solved sketch in the document or a staged plan. Returns degrees of freedom, world frame and a page of entities (default), constraints or linked patterns. Use entity to isolate one curve, its constraints or its patterns. Patterns return reusable layout values including formula strings and the solved angleDegrees for rectangular grids. Coordinates in mm, angles in degrees. Set expectedDegreesOfFreedom to stop a plan on an unexpected solve.",
-             ["sketch": string, "list": choice(["entities", "constraints", "patterns"]), "entity": string,
+        tool("get_sketch", "Inspect a solved sketch in the document or a staged plan. Returns degrees of freedom, world frame and a page of entities (default), constraints or linked patterns. Use list freedom for individually movable handles (axes may be coupled), suggestions for the ordered fullyDefine proposal (inferRelations defaults true), or conflict with trial set to one addConstraint definition to diagnose it without editing. Use entity to isolate one curve, its constraints or its patterns. Patterns return reusable layout values including formula strings and the solved angleDegrees for rectangular grids. Coordinates in mm, angles in degrees. Set expectedDegreesOfFreedom to stop a plan on an unexpected solve.",
+             ["sketch": string, "list": choice(["entities", "constraints", "patterns", "freedom", "suggestions", "conflict"]), "entity": string,
+              "inferRelations": boolean, "trial": sketchConstraintDefinition,
               "offset": integer, "limit": integer, "expectedDegreesOfFreedom": integer],
              requiring: ["sketch"], readOnly: true)
     }
 
-    func inspectSketch(_ args: Arguments, in part: PartEvaluation) throws -> Object {
+    func inspectSketch(_ args: Arguments, in part: PartEvaluation) async throws -> Object {
         let id: CADID = try args.required("sketch"), entity: CADID? = try args.optional("entity")
         let offset: Int = try args.optional("offset") ?? 0, limit: Int = try args.optional("limit") ?? 25
         let list: String = try args.optional("list") ?? "entities", manifest = part.package.manifest
@@ -29,8 +30,52 @@ extension MacCadMCP {
         let frame = SketchFrame(origin: pose.point(solved.frame.origin), xDirection: pose.rotation.act(solved.frame.xDirection),
                                 yDirection: pose.rotation.act(solved.frame.yDirection))
         func page<T>(_ rows: [T]) -> (Int, ArraySlice<T>) { (rows.count, rows.dropFirst(min(offset, rows.count)).prefix(limit)) }
+        guard args.values["trial"] == nil || list == "conflict",
+              args.values["inferRelations"] == nil || list == "suggestions" else {
+            throw MCPFailure("Use trial with conflict, and inferRelations with suggestions.")
+        }
+        var diagnostics = Object()
         let total: Int, items: [Object]
         switch list {
+        case "freedom", "suggestions":
+            let infer: Bool = try args.optional("inferRelations") ?? true
+            let plan = try await Self.runDetached { try SketchSolver().definition(draft, inferRelations: infer) }
+            if list == "freedom" {
+                let (count, slice) = page(plan.movable.filter { entity == nil || $0.reference.entityId == entity })
+                total = count
+                items = slice.map { handle in
+                    var row: Object = ["axes": handle.axes, "role": handle.reference.role.rawValue]
+                    row["entity"] = handle.reference.entityId?.description
+                    return row
+                }
+            } else {
+                let (count, slice) = page(plan.additions.filter { entity == nil || $0.refs.contains { $0.entityId == entity } })
+                total = count
+                items = slice.map { constraint in
+                    var row = solvedConstraint(constraint, formulas: [:])
+                    row.removeValue(forKey: "id")
+                    return row
+                }
+            }
+        case "conflict":
+            var proposed = draft, bindings = [SketchDimensionField: ParameterFormula]()
+            let addition = try addSavedSketchConstraint(args.sub("trial"), to: &proposed, added: [:],
+                                                       projected: Set(feature.inputs.projectedEntityIDs), formulas: &bindings)
+            let trial = proposed
+            let (status, core) = try await Self.runDetached {
+                let solver = SketchSolver(), status = try solver.solve(trial).status
+                return (status, status.accepted || status == .nonconvergent ? [] : try solver.conflict(in: trial))
+            }
+            diagnostics["trialStatus"] = status.rawValue
+            diagnostics["minimalConflictFound"] = !core.isEmpty
+            let (count, slice) = page(core.filter { entity == nil || $0.refs.contains { $0.entityId == entity } })
+            total = count
+            items = slice.map { constraint in
+                var row = solvedConstraint(constraint, formulas: [:])
+                row["trial"] = constraint.id == addition.id
+                if constraint.id == addition.id { row.removeValue(forKey: "id") }
+                return row
+            }
         case "entities":
             let (count, slice) = page(draft.entities.filter { entity == nil || $0.id == entity }), generated = draft.linkedGeneratedEntities
             total = count
@@ -53,12 +98,13 @@ extension MacCadMCP {
             }, uniquingKeysWith: { _, new in new })
             items = slice.map { solvedConstraint($0, formulas: formulas) }
         }
-        return ["sketch": id.description, "name": feature.name, "revision": manifest.revision,
+        let result: Object = ["sketch": id.description, "name": feature.name, "revision": manifest.revision,
                 "frame": ["originMM": vector(frame.origin), "xDirection": vector(frame.xDirection),
                           "yDirection": vector(frame.yDirection), "normal": vector(frame.normal)],
                 "status": solved.solution.status.rawValue, "degreesOfFreedom": freedom,
                 "entityCount": draft.entities.count, "constraintCount": draft.constraints.count,
                 "list": list, "offset": offset, "total": total, "items": items]
+        return result.merging(diagnostics) { _, new in new }
     }
 
     func sketchPatternEntries(_ draft: SketchDraft, expressions: [FeatureExpression], entity: CADID? = nil) -> [Object] {

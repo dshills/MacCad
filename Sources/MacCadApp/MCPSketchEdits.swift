@@ -6,7 +6,7 @@ extension MacCadMCP {
     enum SketchValidation { case closingEdge(CADID), pasted(Set<CADID>), resize(SketchRectangleChange) }
 
     private enum SavedSketchEdit: String, CaseIterable, Decodable {
-        case setDimension, setConstruction, addConstraint, removeConstraint, deleteEntities
+        case fullyDefine, setDimension, setConstruction, addConstraint, removeConstraint, deleteEntities
         case projectFaceBoundary, replaceFaceBoundary, projectEdge, replaceEdge, detachProjections
         case rectangularPattern, circularPattern, detachPattern, removePattern
         case mirror, replaceMirrorAxis, detachMirror, removeMirror
@@ -15,7 +15,7 @@ extension MacCadMCP {
         case resizeRectangle, trim, extend, closeGap, addGeometry, addProfile, copyGeometry
 
         private static let fieldMap: [Self: Set<String>] = [
-            .setDimension: ["constraint", "field", "value", "formula"], .setConstruction: ["entity", "construction"],
+            .fullyDefine: ["inferRelations"], .setDimension: ["constraint", "field", "value", "formula"], .setConstruction: ["entity", "construction"],
             .addConstraint: ["definition"], .removeConstraint: ["constraint"], .closeGap: [],
             .deleteEntities: ["entities"], .detachProjections: ["entities"],
             .rectangularPattern: ["entities", "patternID", "layout"], .circularPattern: ["entities", "patternID", "layout"],
@@ -51,9 +51,9 @@ extension MacCadMCP {
             "linked": boolean, "patternID": string, "layout": modelingObject(layoutFields, requiring: []),
             "type": choice(SavedSketchEdit.self), "constraint": string, "field": choice(SavedSketchDimension.self),
             "value": number, "formula": string, "entity": string, "construction": boolean,
-            "face": faceSelector, "definition": sketchConstraintDefinition, "entities": uniqueStrings
+            "inferRelations": boolean, "face": faceSelector, "definition": sketchConstraintDefinition, "entities": uniqueStrings
         ], requiring: ["type"])
-        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Use addProfile with one profile as in create_sketch_geometry. Use copyGeometry alone with entities and translationMM [dx,dy] in local coordinates. Optional sourceSketch selects another solved sketch in this document. Inspect copy for new IDs, retained formulas and detached links. Use addGeometry with a geometry array of named curves or points. Reference new aliases or existing IDs in later addConstraint edits. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectEdge with alias id, edge {body,featureID,reference} from get_topology beforeFeatureID and optional construction. Use replaceEdge with entity and edge. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. For rectangularPattern supply layout {columns,rows,columnSpacing,rowSpacing} with optional angleDegrees (−360 to 360). Positive angles turn the signed spacing directions counterclockwise from sketch +X while each copy retains the source orientation. Omit angleDegrees for zero on creation or to retain the current angle and binding on edits. Set 0 to clear the angle formula. For circularPattern use {instances,centerX,centerY,sweep}. Use numbers in mm and degrees or formula strings. Counts include the original. Select source entities for creation or patternID to replace a layout. detachPattern keeps copies and removePattern drops them. Use mirror with entities and a line axis, linked by default. Use mirrorID to replaceMirrorAxis, detachMirror or removeMirror. Use offsetOutline with a boundary entity, distance and outward flag, linked by default. Use outlineID to editOutline, detachOutline or removeOutline. To transform entities use translate with translationMM, rotate with angleDegrees or scale with factor. Rotation and scaling accept pivotMM in sketch coordinates, default [0,0]. Pick two meeting lines in entities. Use filletCorner with radius or chamferCorner with firstSetback and optional secondSetback. Use trim with entity and nearMM on a span, extend with entity and endpoint. Use resizeRectangle alone with widthMM and heightMM and an optional edge entity to disambiguate the rectangle. Use closeGap as the only edit to add the missing straight edge of one open line/arc chain. Check corners and spanEdits for released constraints before Apply.",
+        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Use fullyDefine alone to close remaining freedom with editable dimensions and exact geometric relations (inferRelations defaults true). Preview via get_sketch list suggestions. Use addProfile with one profile as in create_sketch_geometry. Use copyGeometry alone with entities and translationMM [dx,dy] in local coordinates. Optional sourceSketch selects another solved sketch in this document. Inspect copy for new IDs, retained formulas and detached links. Use addGeometry with a geometry array of named curves or points. Reference new aliases or existing IDs in later addConstraint edits. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectEdge with alias id, edge {body,featureID,reference} from get_topology beforeFeatureID and optional construction. Use replaceEdge with entity and edge. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. For rectangularPattern supply layout {columns,rows,columnSpacing,rowSpacing} with optional angleDegrees (−360 to 360). Positive angles turn the signed spacing directions counterclockwise from sketch +X while each copy retains the source orientation. Omit angleDegrees for zero on creation or to retain the current angle and binding on edits. Set 0 to clear the angle formula. For circularPattern use {instances,centerX,centerY,sweep}. Use numbers in mm and degrees or formula strings. Counts include the original. Select source entities for creation or patternID to replace a layout. detachPattern keeps copies and removePattern drops them. Use mirror with entities and a line axis, linked by default. Use mirrorID to replaceMirrorAxis, detachMirror or removeMirror. Use offsetOutline with a boundary entity, distance and outward flag, linked by default. Use outlineID to editOutline, detachOutline or removeOutline. To transform entities use translate with translationMM, rotate with angleDegrees or scale with factor. Rotation and scaling accept pivotMM in sketch coordinates, default [0,0]. Pick two meeting lines in entities. Use filletCorner with radius or chamferCorner with firstSetback and optional secondSetback. Use trim with entity and nearMM on a span, extend with entity and endpoint. Use resizeRectangle alone with widthMM and heightMM and an optional edge entity to disambiguate the rectangle. Use closeGap as the only edit to add the missing straight edge of one open line/arc chain. Check corners and spanEdits for released constraints before Apply.",
                     ["revision": integer, "sketch": string, "edits": array(edit, min: 1)], requiring: ["revision", "sketch", "edits"])
     }
 
@@ -85,6 +85,7 @@ extension MacCadMCP {
         var draft = solved.solution.sketch, formulas = priorFormulas, aliases: [String: CADID] = [:], relations: Set<CADID> = []
         var deletions: [SketchDeletion] = [], independentMirrors: [Object] = [], independentOutlines: [Object] = []
         var corners: [Object] = [], spanEdits: [Object] = [], profiles: [String: Object] = [:], added: [String: CADID] = [:]
+        var defined: [SketchConstraint] = []
         var validation: SketchValidation?, resizeReceipt: Object?, copyReceipt: Object?
 
         for (index, object) in edits.enumerated() {
@@ -241,6 +242,12 @@ extension MacCadMCP {
                 case .setDimension:
                     try setSketchDimension(change, on: &draft.constraints[try editableConstraint(change, in: draft, projected: projected)], formulas: &formulas)
                 case .setConstruction: try setSketchConstruction(change, in: &draft)
+                case .fullyDefine:
+                    guard edits.count == 1 else { throw MCPFailure("Use fullyDefine as the only edit in this step.") }
+                    let infer: Bool = try change.optional("inferRelations") ?? true, source = draft
+                    defined = try await Self.runDetached { try SketchSolver().definition(source, inferRelations: infer).additions }
+                    guard !defined.isEmpty else { throw MCPFailure("The sketch is already fully constrained.") }
+                    draft.constraints += defined
                 case .addConstraint:
                     let def = try change.sub("definition"), alias = try sketchAlias(def, availableIn: aliases, subject: "constraint")
                     let constraint = try addSavedSketchConstraint(def, to: &draft, added: added, projected: projected, formulas: &formulas)
@@ -315,6 +322,7 @@ extension MacCadMCP {
         feature.expressions = savedSketchExpressions(formulas, for: feature)
         var receipt = sketchEditReceipt(for: feature, constraintIDs: aliases.filter { remaining.contains($0.value) },
                                         deletions: deletions, independentMirrors: independentMirrors, independentOutlines: independentOutlines)
+        if !defined.isEmpty { receipt["definedConstraintIDs"] = defined.map { $0.id.description } }
         if !profiles.isEmpty { receipt["profiles"] = profiles }
         if !added.isEmpty { receipt["entityIDs"] = added.filter { entities.contains($0.value) }.mapValues(\.description) }
         if !corners.isEmpty { receipt["corners"] = corners }
@@ -452,7 +460,7 @@ extension MacCadMCP {
         draft.entities[index].construction = construction
     }
 
-    private func addSavedSketchConstraint(_ args: Arguments, to draft: inout SketchDraft, added: [String: CADID],
+    func addSavedSketchConstraint(_ args: Arguments, to draft: inout SketchDraft, added: [String: CADID],
                                           projected: Set<CADID>, formulas: inout [SketchDimensionField: ParameterFormula]) throws -> SketchConstraint {
         let kind: SketchConstraint.Kind = try args.required("type")
         let refs = try args.array("references").map {

@@ -1,5 +1,6 @@
 import Foundation
 import MacCadSketch
+import SwiftUI
 import XCTest
 @testable import MacCad
 
@@ -178,5 +179,87 @@ final class SketchDrawingInferenceTests: XCTestCase {
             guard !document.isSolvingSketchDraft, let sketch = document.sketch?.draft, sketch.entities.count == count else { return nil }
             return sketch
         }
+    }
+}
+
+extension SketchDrawingInferenceTests {
+    func testDefinePreservesIndependentDimensionsAndDoesNotLockCurves() throws {
+        var source = try SketchDraft.rectangle(.init(-5, -3), .init(7, 8), dimensioned: false)
+        source.constraints = []
+        let plan = try SketchSolver().definition(source)
+        XCTAssertEqual(plan.degreesOfFreedom, 16)
+        XCTAssertEqual(plan.additions.filter { $0.kind == .coincident }.count, 4)
+        XCTAssertEqual(plan.additions.filter { $0.kind == .length }.count, 2)
+        XCTAssertFalse(plan.additions.contains { [.fixPoint, .lockCurve].contains($0.kind) })
+        source.constraints = plan.additions
+        let result = try solveConstrained(roundTripDraft(source))
+        XCTAssertEqual(result.sketch, source)
+        XCTAssertTrue(try SketchSolver().definition(source).additions.isEmpty)
+        let i = try XCTUnwrap(source.constraints.firstIndex { $0.kind == .length })
+        source.constraints[i].value = .scalar(16)
+        let changed = try solveConstrained(source)
+        XCTAssertNotEqual(changed.sketch.entities, source.entities)
+    }
+
+    func testDefineSplineJoinAndRoundHandles() throws {
+        let line = SketchEntity(.line(.init(-6, 0), .zero))
+        let spline = SketchEntity(.spline(start: .zero, control1: .init(3, 0), control2: .init(7, 5), end: .init(7, 9)))
+        let ring = SketchEntity(.circle(center: .init(10, 9), radius: 1.5))
+        let arc = SketchEntity(.arc(center: .init(10, 9), radius: 3, startAngle: 0, sweep: .pi / 2))
+        var source = SketchDraft(entities: [line, spline, ring, arc])
+        let solver = SketchSolver(), dims = try solver.definition(source, inferRelations: false)
+        XCTAssertTrue(dims.additions.allSatisfy(\.kind.hasScalar))
+        XCTAssertEqual(dims.movable.first { $0.reference == .init(spline.id, .control1) }?.axes, ["x", "y"])
+        XCTAssertEqual(dims.movable.first { $0.reference == ring.wholeReference }?.axes, ["radius"])
+        let plan = try solver.definition(source)
+        for kind in [SketchConstraint.Kind.tangentAtJoin, .verticalAlignment, .concentric] {
+            XCTAssertTrue(plan.additions.contains { $0.kind == kind }, "\(kind)")
+        }
+        source.constraints = plan.additions
+        XCTAssertEqual(try solveConstrained(roundTripDraft(source)).sketch, source)
+    }
+
+    func testConflictExcludesUnrelatedAndDependentButUnnecessaryConstraints() throws {
+        var draft = try SketchDraft.rectangle(.zero, .init(60, 40), dimensioned: true)
+        let parallel = SketchConstraint(.parallel, [draft.entities[0].wholeReference, draft.entities[2].wholeReference])
+        let solver = SketchSolver()
+        XCTAssertTrue(try solver.conflict(in: draft).isEmpty)
+        draft.constraints.append(parallel)
+        let core = try solver.conflict(in: draft)
+        XCTAssertEqual(core.map(\.kind), [.horizontal, .horizontal, .parallel])
+        XCTAssertEqual(core.last?.id, parallel.id)
+        for item in core {
+            let trial = SketchDraft(entities: draft.entities, constraints: core.filter { $0.id != item.id })
+            XCTAssertTrue(try solver.solve(trial).status.accepted)
+        }
+    }
+
+    @MainActor func testDefineFirstPlateAsOneReversibleEdit() async throws {
+        let (document, _) = try await openExampleDocument("01 First Plate")
+        defer { document.cancelOperations() }
+        document.editFeature(try XCTUnwrap(document.part.package.manifest.features.first?.id))
+        let original = try XCTUnwrap(document.sketch?.draft)
+        document.editSketch { $0.constraints.removeAll { $0.kind == .length } }
+        await document.waitUntilSketchSolved()
+        let draft = try XCTUnwrap(document.sketch?.draft)
+        let plan = try SketchSolver().definition(draft)
+        XCTAssertEqual(plan.degreesOfFreedom, 2)
+        XCTAssertEqual(plan.additions.map(\.value), [.scalar(60), .scalar(40)])
+        XCTAssertEqual(plan.movable.first { $0.reference == SketchRef(draft.entities[0].id, .end) }?.axes, ["x"])
+        if let path = ProcessInfo.processInfo.environment["MACCAD_SKETCH_SCREENSHOT"] {
+            let panel = SketchDefinitionSheet(source: draft, unit: .mm) { _, _ in }
+            let view = NSHostingView(rootView: panel)
+            let window = hostView(view, size: view.fittingSize, styleMask: [.borderless], hidden: true)
+            defer { window.contentView = nil; window.close() }
+            try await Task.sleep(for: .milliseconds(400))
+            try view.capturePNGData().write(to: URL(fileURLWithPath: path))
+        }
+        document.editSketch { $0.constraints += plan.additions }
+        await document.waitUntilSketchSolved()
+        XCTAssertEqual(document.sketch?.degreesOfFreedom, 0)
+        XCTAssertEqual(document.sketch?.draft.entities, original.entities)
+        document.undo()
+        await document.waitUntilSketchSolved()
+        XCTAssertEqual(document.sketch?.draft, draft)
     }
 }

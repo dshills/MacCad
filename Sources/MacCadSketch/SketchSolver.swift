@@ -1880,3 +1880,164 @@ private struct Equations {
         return result
     }
 }
+
+// MARK: - Sketch diagnostics and automatic dimensioning
+
+public struct SketchDefinition: Sendable {
+    public struct Handle: Sendable {
+        public let reference: SketchRef
+        /// Coordinates that can be driven individually. Several can share one degree of freedom.
+        public let axes: [String]
+    }
+    public let degreesOfFreedom: Int
+    public let movable: [Handle]
+    public let additions: [SketchConstraint]
+}
+
+extension SketchSolver {
+    /// Use the production solver's rank, branch and tolerance rules for both mobility and completion.
+    /// Each probe starts at the same geometry. A rejected probe can never affect a later one.
+    public func definition(_ draft: SketchDraft, inferRelations: Bool = true) throws -> SketchDefinition {
+        let solved = try solve(draft)
+        guard let freedom = solved.degreesOfFreedom else { throw SketchError.invalid(solved.status.rawValue) }
+        if freedom == 0 { return SketchDefinition(degreesOfFreedom: 0, movable: [], additions: []) }
+        let source = solved.sketch.linkedSketchCopySourceDraft.outlineSourceDraft
+        guard source.entities.count <= 128, source.constraints.count <= 512 else {
+            throw SketchError.invalid("Fully Define supports up to 128 source entities and 512 constraints.")
+        }
+        let start = now()
+        var movable = [SketchDefinition.Handle](), additions = [SketchConstraint]()
+        let candidates = definitionCandidates(source, inferRelations: inferRelations)
+        // Include hypothetical joins in the partition so unrelated geometry never enters a probe.
+        var connected = source
+        connected.constraints += candidates.relations
+        let original = Set(source.constraints.map(\.id))
+        for component in try SketchComponent.partition(connected, drag: nil) {
+            let base = SketchDraft(entities: component.indices.map { source.entities[$0] },
+                                   constraints: component.constraints.filter { original.contains($0.id) },
+                                   coordinateSpace: source.coordinateSpace)
+            guard var remaining = try solve(base).degreesOfFreedom else { throw SketchError.invalid("Could not evaluate sketch freedom.") }
+            if remaining == 0 { continue }
+            let ids = Set(base.entities.map(\.id))
+            let dimensions = candidates.dimensions.filter { $0.refs.last?.entityId.map(ids.contains) == true }
+            func test(_ constraint: SketchConstraint, on sketch: SketchDraft) throws -> Int? {
+                try Task.checkCancellation()
+                guard now() &- start < 2_000_000_000 else {
+                    throw SketchError.invalid("Fully Define timed out. Add some dimensions first or split the sketch.")
+                }
+                var trial = sketch
+                trial.constraints.append(constraint)
+                return try solve(trial).degreesOfFreedom
+            }
+            var available = [SketchConstraint]()
+            for dimension in dimensions {
+                guard let ref = dimension.refs.last,
+                      let left = try test(dimension, on: base), left < remaining else { continue }
+                available.append(dimension)
+                if dimension.kind == .length { continue }
+                let axis = dimension.kind == .radius ? "radius" : dimension.kind == .horizontalDistance ? "x" : "y"
+                if let last = movable.last, last.reference == ref {
+                    movable.removeLast()
+                    movable.append(.init(reference: ref, axes: last.axes + [axis]))
+                } else { movable.append(.init(reference: ref, axes: [axis])) }
+            }
+            var working = base
+            for candidate in component.constraints.filter({ !original.contains($0.id) }) + available {
+                if remaining == 0 { break }
+                if candidate.kind == .tangentAtJoin, !working.constraints.contains(where: {
+                    $0.kind == .coincident && Set($0.refs) == Set(candidate.refs)
+                }) { continue }
+                guard let left = try test(candidate, on: working), left < remaining else { continue }
+                remaining = left
+                working.constraints.append(candidate)
+                additions.append(candidate)
+            }
+        }
+        var final = solved.sketch
+        final.constraints += additions
+        let check = try solve(final)
+        guard check.status == .fullyConstrained, check.sketch.entities == solved.sketch.entities else {
+            throw SketchError.invalid("Could not fully define this sketch without moving geometry. Add a driving dimension and try again.")
+        }
+        return SketchDefinition(degreesOfFreedom: freedom, movable: movable, additions: additions)
+    }
+
+    private func definitionCandidates(_ draft: SketchDraft, inferRelations: Bool)
+    -> (relations: [SketchConstraint], dimensions: [SketchConstraint]) {
+        var relations = [SketchConstraint](), sizes = [SketchConstraint](), coordinates = [SketchConstraint]()
+        var points = [(SketchRef, Point2, Curve)]()
+        let tolerance = 1e-10
+        for entity in draft.entities {
+            let curve = entity.curve, whole = entity.wholeReference
+            if let radius = curve.radius, SketchConstraint.linearDimensionRange.contains(radius) {
+                sizes.append(.dim(.radius, whole, value: radius))
+            }
+            if case .line(let a, let b) = curve {
+                let length = simd_distance(a, b)
+                if SketchConstraint.linearDimensionRange.contains(length) { sizes.append(.dim(.length, whole, value: length)) }
+                if inferRelations {
+                    if abs(a.y - b.y) < tolerance { relations.append(.link(.horizontal, whole)) }
+                    if abs(a.x - b.x) < tolerance { relations.append(.link(.vertical, whole)) }
+                }
+            }
+            for role in [SketchRef.Role.point, .center, .start, .end, .control1, .control2] {
+                guard let p = curve.point(role) else { continue }
+                let ref = SketchRef(entity.id, role)
+                if SketchConstraint.axisDistanceRange.contains(p.x) { coordinates.append(.dim(.horizontalDistance, .origin, ref, value: p.x)) }
+                if SketchConstraint.axisDistanceRange.contains(p.y) { coordinates.append(.dim(.verticalDistance, .origin, ref, value: p.y)) }
+                guard inferRelations else { continue }
+                if role == .control1 || role == .control2 {
+                    let endpoint = SketchRef(entity.id, role == .control1 ? .start : .end)
+                    if let end = curve.point(endpoint.role) {
+                        if abs(p.y - end.y) < tolerance { relations.append(.link(.horizontalAlignment, endpoint, ref)) }
+                        if abs(p.x - end.x) < tolerance { relations.append(.link(.verticalAlignment, endpoint, ref)) }
+                    }
+                    continue
+                }
+                if let (other, _, previous) = points.first(where: {
+                    $0.0.entityId != ref.entityId && ($0.0.role == .center) == (role == .center) && simd_distance($0.1, p) < tolerance
+                }) {
+                    relations.append(.link(role == .center ? .concentric : .coincident, other, ref))
+                    if let a = previous.tangentAwayFromEndpoint(other.role), let b = curve.tangentAwayFromEndpoint(role),
+                       simd_length(a + b) < tolerance {
+                        relations.append(.link(.tangentAtJoin, other, ref))
+                    }
+                }
+                points.append((ref, p, curve))
+            }
+        }
+        return (relations, sizes + coordinates)
+    }
+
+    /// Return one deletion-minimal conflict. Never certify a timeout, malformed trial, or
+    /// a subset whose single-constraint removals have not each solved successfully.
+    public func conflict(in draft: SketchDraft) throws -> [SketchConstraint] {
+        let started = now()
+        let source = draft.linkedSketchCopySourceDraft.outlineSourceDraft
+        guard Set(source.entities.map(\.id)).count == source.entities.count else { return [] }
+        for component in try SketchComponent.partition(source, drag: nil) where !component.constraints.isEmpty {
+            var core = SketchDraft(entities: component.indices.map { source.entities[$0] },
+                                   constraints: component.constraints, coordinateSpace: source.coordinateSpace)
+            func status(_ trial: SketchDraft) throws -> SketchSolution.Status {
+                try Task.checkCancellation()
+                if now() &- started >= 500_000_000 { return .nonconvergent }
+                return try solve(trial).status
+            }
+            let failure = try status(core)
+            if failure.accepted { continue }
+            guard failure != .nonconvergent, core.constraints.count <= 96 else { return [] }
+            for index in core.constraints.indices.reversed() {
+                var trial = core
+                trial.constraints.remove(at: index)
+                if try status(trial) == failure { core = trial }
+            }
+            for index in core.constraints.indices {
+                var trial = core
+                trial.constraints.remove(at: index)
+                guard try status(trial).accepted else { return [] }
+            }
+            return core.constraints
+        }
+        return []
+    }
+}

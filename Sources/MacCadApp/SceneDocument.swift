@@ -6506,7 +6506,22 @@ final class SceneDocument: ObservableObject {
             let solution = try await runSketchSolver(proposed, drag: edit.drag, suggestedJoints: suggestedJoints)
             guard sketchRevision == revision, !Task.isCancelled else { return false }
             guard solution.status.accepted else {
-                if edit.drag == nil { rejectSketchEdit(edit, from: old, to: proposed, message: solution.status.rawValue) }; return false
+                guard edit.drag == nil else { return false }
+                var message = solution.status.rawValue
+                if solution.status != .nonconvergent {
+                    let trial = proposed
+                    let conflict = try? await runDetached { try SketchSolver().conflict(in: trial) }
+                    guard sketchRevision == revision, !Task.isCancelled else { return false }
+                    if let conflict, !conflict.isEmpty {
+                        let labels = conflict.map { constraint in
+                            let number = old.constraints.firstIndex { $0.id == constraint.id }
+                            return constraint.kind.title + (number.map { " #\($0 + 1)" } ?? " (new)")
+                        }
+                        message += ". Check " + labels.joined(separator: ", ") + "."
+                    }
+                }
+                rejectSketchEdit(edit, from: old, to: proposed, message: message)
+                return false
             }
             if !formulas.isEmpty {
                 let fields = Set(solution.sketch.constraints.flatMap { SketchDimensionField.fields(of: $0) }
