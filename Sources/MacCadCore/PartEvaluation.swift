@@ -1806,6 +1806,16 @@ public struct PartEvaluator: Sendable {
                                          thickness: parameters.thickness, floorThickness: parameters.floorThickness,
                                          method: parameters.method, outwardThickness: parameters.outwardThickness, id: feature.id)
             }
+            if let rim = parameters.rim {
+                guard let stock, let frame, let opening = input.openings.first,
+                      let normal = result.shellOpeningNormal(opening, for: target.version),
+                      case .extrude(let extrusion)? = result.feature(id: target.version.featureId)?.parameters,
+                      (extrusion.draftAngle ?? 0) == 0 else {
+                    throw ModelInputError("Use a flat end cap of a straight, undrafted extrusion for a lip or groove.", fields: .support)
+                }
+                solid = try await rim.build(on: solid, blank: target.scene.solid, opening: opening, frame: frame, normal: normal,
+                    depth: stock.depth, wall: parameters.thickness, floor: parameters.effectiveFloorThickness, id: feature.id, geometry: geometry)
+            }
             if let mounts = parameters.mounts, let opening = input.openings.first {
                 solid = try await mounts.build(on: solid, stock: target, opening: opening,
                                                depth: frame == nil ? nil : stock?.depth, wall: parameters.thickness,
@@ -3089,5 +3099,40 @@ extension SpatialSketch {
         var copy = self
         copy.constraints = rules
         return copy
+    }
+}
+
+private extension ShellParameters.Rim {
+    func build(on shell: Solid, blank: Solid, opening: String, frame: SketchFrame, normal: SIMD3<Double>,
+               depth: Double, wall: Double, floor: Double, id: CADID, geometry: GeometryService) async throws -> Solid {
+        guard extent <= depth - (kind == .lip ? 0.001 : floor + 0.01) else {
+            throw ModelInputError(kind == .lip ? "Keep the lip shorter than the original extrusion."
+                : "Leave at least 0.01 mm between the groove bottom and the inner floor.",
+                fields: .rimHeight, .rimEndClearance, .floorThickness)
+        }
+        // Subtract shallow shells made from the same cap. Both floors cancel,
+        // retaining a continuous band with the exact offset arcs of the wall.
+        func sleeve(_ inset: Double, _ side: String) async throws -> Solid {
+            try await geometry.shell(blank, opening: opening, frame: frame, thickness: inset,
+                                     floorThickness: depth - extent, id: .derived(from: "\(id)/rim/\(side)"))
+        }
+        let outer = try await sleeve((wall - span) / 2, "outer")
+        let inner = try await sleeve((wall + span) / 2, "inner")
+        let band = try await geometry.cut(inner, with: [outer])
+        let expected = try await geometry.properties(of: band).volume
+        let original = try await geometry.properties(of: shell).volume
+        let result: Solid
+        if kind == .lip {
+            let raised = try await geometry.transform(band, by: .init(translation: normal * extent))
+            result = try await geometry.joinProfile(stocks: [shell], tools: [raised]).solid
+        } else {
+            result = try await geometry.cut(shell, with: [band])
+        }
+        let properties = try await geometry.properties(of: result)
+        let change = (properties.volume - original) * (kind == .lip ? 1.0 : -1.0)
+        guard properties.solidCount == 1, expected > 0, abs(change - expected) <= max(1e-6, expected * 1e-7) else {
+            throw ModelInputError("The rim did not follow the entire opening. Check the extrusion and the wall thickness.", fields: .support)
+        }
+        return result
     }
 }

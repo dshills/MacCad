@@ -857,3 +857,40 @@ extension SurfaceShellPartBTests {
         XCTAssertThrowsError(try LocalFaceParameters(operation: .boreLayout, bore: .init(copies: 2, pitch: [8,0,0], sweep: .pi)))
     }
 }
+
+extension SurfaceShellPartBTests {
+    @MainActor func testEnclosureRimTracksOpeningAndSharesDimensionsAcrossMatingSides() async throws {
+        for sign in [-1.0, 1] {
+            let (history, stock, _) = try await makeStockHistory(thickness: 12)
+            let key = try await stock.planarFace(normal: SIMD3(0, 0, sign), geometry: geometry)
+            let rim = ShellParameters.Rim(kind: .lip, width: 1, height: 2)
+            let (body, feature) = try await addBody(.shell(try .init(thickness: 3, rim: rim)),
+                inputs: [.target(stock.version), .face(stock.version, key)], to: history)
+            let base = 60.0 * 40 * 12 - 54 * 34 * 9
+            // The centerline is a 57 × 37 rectangle.
+            XCTAssertEqual(body.scene.properties.volume, base + 188 * 2, accuracy: 0.0001)
+            XCTAssertEqual(body.scene.properties.maximum.z, sign > 0 ? 14 : 12, accuracy: 0.0001)
+            XCTAssertEqual(body.scene.properties.minimum.z, sign > 0 ? 0 : -2, accuracy: 0.0001)
+            let copy = try await roundTrip(history, to: temporaryFolder().appendingPathComponent("Case.maccad"))
+            let doc = try await openDocument(copyOf: copy.package)
+            defer { doc.cancelOperations() }
+            doc.editFeature(feature.id)
+            XCTAssertEqual(doc.command?.rimKind, .lip)
+            XCTAssertEqual(doc.command?.rimEnabled, true)
+            await doc.applyCommand { $0.rimKind = .groove }
+            XCTAssertEqual(try doc.firstBody().scene.properties.volume, base - 188 * 1.4 * 2.2, accuracy: 0.0001)
+            await doc.editFeatureAndApply(feature.id) { $0.rimEnabled = false }
+            XCTAssertEqual(try doc.firstBody().scene.properties.volume, base, accuracy: 0.0001)
+        }
+    }
+
+    func testEnclosureRimRejectsBreakoutAndUnusedClearance() throws {
+        typealias Rim = ShellParameters.Rim
+        let lip = Rim(kind: .lip, width: 1, height: 2)
+        XCTAssertThrowsError(try ShellParameters(thickness: 3, method: .offset, rim: lip))
+        XCTAssertThrowsError(try ShellParameters(thickness: 1, rim: lip))
+        XCTAssertThrowsError(try ShellParameters(thickness: 3, rim: .init(kind: .lip, width: 1, height: 2, clearance: 0.1)))
+        XCTAssertThrowsError(try ShellParameters(thickness: 3, rim: .init(kind: .groove, width: 1, height: 2, clearance: 1)))
+        XCTAssertThrowsError(try ShellParameters(thickness: 3, rim: .init(kind: .groove, width: 1, height: 2, endClearance: -0.1)))
+    }
+}

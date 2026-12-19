@@ -43,7 +43,7 @@ private extension ModelInputError.Field {
     var isCommandDimension: Bool {
         switch self {
         case .amount, .filletEndRadius, .filletMiddleRadius, .filletStationRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .reverseAngle, .extrudeDraftAngle, .otherChamferDistance,
-             .chamferAngle, .floorThickness, .outwardThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
+             .chamferAngle, .floorThickness, .outwardThickness, .rimWidth, .rimHeight, .rimClearance, .rimEndClearance, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .gridAngle, .patternCenterX, .patternCenterY, .sweep, .axialStep, .pathDistance, .pathEndPitch,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
              .gearModule, .gearBore, .gearRim, .gearThinning, .gearPhase, .gearPressure, .gearHelix,
@@ -1442,6 +1442,22 @@ struct ModelCommand: Equatable {
         if outwardShell && roundedShell { return .roundedOutward }
         return outwardShell ? .outward : .offset
     }
+    var rimEnabled = false
+    var rimKind = ShellParameters.Rim.Kind.lip
+    mutating func loadRim(_ value: ShellParameters.Rim, unit: LengthUnit) {
+        rimEnabled = true
+        rimKind = value.kind
+        fields.load([(.rimWidth, value.width), (.rimHeight, value.height),
+                     (.rimClearance, value.kind == .lip ? 0.2 : value.clearance),
+                     (.rimEndClearance, value.kind == .lip ? 0.2 : value.endClearance)], unit: unit)
+    }
+    mutating func setRimEnabled(_ enabled: Bool, unit: LengthUnit) {
+        if enabled && fields[.rimWidth].isEmpty {
+            let wall = (try? dimensionValue(.amount, unit: unit)) ?? 2
+            loadRim(.init(kind: .lip, width: max(0.01, wall * 0.4), height: 1.5), unit: unit)
+        }
+        rimEnabled = enabled
+    }
     var mountsEnabled = false
     private(set) var mountsConfigured = false
     var mounts = ShellParameters.Mounts()
@@ -2572,6 +2588,9 @@ struct ModelCommand: Equatable {
             return kind == .bodyMirror ? .bodyMirror(try .init(offset: offset, result: mirrorResult))
                 : .bodySplit(try .init(offset: offset, result: splitResult))
         case .shell:
+            guard !rimEnabled || !offsetShell else {
+                throw ModelInputError("Turn off lip and groove before switching shell methods.", fields: .support)
+            }
             guard !mountsEnabled || !offsetShell else {
                 throw ModelInputError("Turn off mounting bosses before switching shell methods.", fields: .support)
             }
@@ -2596,8 +2615,12 @@ struct ModelCommand: Equatable {
                 if layout.columns > 1 { layout.pitchX = try dimensionValue(.columnSpacing, unit: unit) }
                 if layout.rows > 1 { layout.pitchY = try dimensionValue(.rowSpacing, unit: unit) }
             }
+            let rim = rimEnabled ? try ShellParameters.Rim(kind: rimKind, width: dimensionValue(.rimWidth, unit: unit),
+                height: dimensionValue(.rimHeight, unit: unit),
+                clearance: rimKind == .groove ? dimensionValue(.rimClearance, unit: unit) : 0,
+                endClearance: rimKind == .groove ? dimensionValue(.rimEndClearance, unit: unit) : 0) : nil
             return .shell(try .init(thickness: dimensionValue(.amount, unit: unit), floorThickness: floor,
-                                    method: shellMethod, outwardThickness: outward, mounts: mountsEnabled ? layout : nil))
+                                    method: shellMethod, outwardThickness: outward, mounts: mountsEnabled ? layout : nil, rim: rim))
         case .draft:
             guard let target, let support = modelFaceSupport else { throw ModelInputError("Choose the planar face that stays fixed.", fields: .support) }
             guard !draftWalls.isEmpty else { throw ModelInputError("Choose at least one wall to taper.", fields: .faces) }
@@ -3442,6 +3465,12 @@ struct ModelNumericInput {
         case .otherChamferDistance where command.kind == .chamfer && command.chamferMethod == .twoDistances: self.init(field, .length, length)
         case .chamferAngle where command.kind == .chamfer && command.chamferMethod == .distanceAngle: self.init(field, .angle, DistanceAngleChamferParameters.angleRange)
         case .floorThickness where command.kind == .shell && command.hasIndependentShellFloor: self.init(field, .length, ShellParameters.thicknessRange)
+        case .rimWidth, .rimHeight:
+            guard command.kind == .shell && command.rimEnabled else { return nil }
+            self.init(field, .length, 0.01...100_000)
+        case .rimClearance, .rimEndClearance:
+            guard command.kind == .shell && command.rimEnabled && command.rimKind == .groove else { return nil }
+            self.init(field, .length, 0...100_000)
         case .outwardThickness where command.kind == .shell && command.shellMethod == .thickenTwoSided: self.init(field, .length, ShellParameters.thicknessRange)
         case .centerX, .centerY: self.init(field, .length, -faceLimit...faceLimit)
         case .pitchDiameter where command.usesPitchCircle: self.init(field, .length, HoleParameters.PitchCircle.diameterRange)

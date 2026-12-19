@@ -689,7 +689,10 @@ extension Feature.Parameters {
             if p.outwardThickness != nil { return [(.amount, .length), (.outwardThickness, .length)] }
             return [(.amount, .length)] + optionals([(p.floorThickness != nil, .floorThickness, .length),
                                                      ((p.mounts?.columns ?? 0) > 1, .columnSpacing, .length),
-                                                     ((p.mounts?.rows ?? 0) > 1, .rowSpacing, .length)])
+                                                     ((p.mounts?.rows ?? 0) > 1, .rowSpacing, .length),
+                                                     (p.rim != nil, .rimWidth, .length), (p.rim != nil, .rimHeight, .length),
+                                                     (p.rim?.kind == .groove, .rimClearance, .length),
+                                                     (p.rim?.kind == .groove, .rimEndClearance, .length)])
         case .fittedPart: return [(.fitClearance, .length), (.amount, .length)]
         case .transform(let p), .bodyInstance(let p):
             if case .transform = self, p.faceAlignment != nil { return [(.alignmentGap, .length), (.alignmentTwist, .angle)] }
@@ -882,12 +885,16 @@ extension Feature.Parameters {
         case .bodyMirror(let p): return .bodyMirror(try BodyMirrorParameters(offset: value(.amount, p.offset), result: p.result))
         case .bodySplit(let p): return .bodySplit(try BodySplitParameters(offset: value(.amount, p.offset), result: p.result))
         case .shell(let p):
+            let rim = p.rim.map { r in
+                ShellParameters.Rim(kind: r.kind, width: value(.rimWidth, r.width), height: value(.rimHeight, r.height),
+                                    clearance: value(.rimClearance, r.clearance), endClearance: value(.rimEndClearance, r.endClearance))
+            }
             var mounts = p.mounts
             if let source = p.mounts {
                 mounts?.pitchX = value(.columnSpacing, source.pitchX); mounts?.pitchY = value(.rowSpacing, source.pitchY)
             }
             return .shell(try ShellParameters(thickness: value(.amount, p.thickness), floorThickness: opt(p.floorThickness, .floorThickness),
-                method: p.method, outwardThickness: opt(p.outwardThickness, .outwardThickness), mounts: mounts))
+                method: p.method, outwardThickness: opt(p.outwardThickness, .outwardThickness), mounts: mounts, rim: rim))
         case .draft(let p): return .draft(try DraftParameters(angle: value(.amount, p.angle)))
         case .thread(let p):
             return .thread(try ThreadParameters(nominalDiameter: value(.threadDiameter, p.nominalDiameter),

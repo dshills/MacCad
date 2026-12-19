@@ -1186,6 +1186,24 @@ Choose a method based on which dimensions need to stay fixed.
 2. Choose an eligible face in **Opening** or use the adjacent cursor button to pick it in the viewport. An original extrusion lists **Start Cap** and **End Cap**. Other solids list eligible faces and their areas. **Wall Thickness** is measured perpendicular to the exterior wall, even on a taper. By default the floor uses the same value. Turn on **Independent Floor Thickness** to set a different **Floor Thickness**. Both fields accept named parameters.
 3. Choose **Preview**, then **Look at Opening** to face the cavity. Check **Stock Depth**, **Cavity Depth**, and the remaining material volume before **Apply**. The shell keeps the outside dimensions and target body identity. You can use the cavity floor as the support for a later feature such as Hole.
 
+### Fit a lip and groove
+
+The [Rivoli tachometer](../Examples/README.md#285-rivoli-tachometer) has a continuous locating lip around the blue case. The cover seats on the flat shoulders to either side of the lip. Four screw holes line up with the [mounting bosses](#add-mounting-bosses) inside.
+
+[![The cover lifts away from the locating lip](../Examples/screenshots/285-locating-lip.webp)](../Examples/285%20Rivoli%20Tachometer.maccad)
+
+1. Open a copy. Recall **Locating lip**, then **Groove** to look underneath the cover.
+2. Edit **Instrument case • Lip** in History. Under **Lip and Groove**, check **Lip Width** at 1.4 mm and **Lip Height** at 2.4 mm. Both fields use named parameters. Cancel to keep them.
+3. Edit **Dial cover • Groove**. It uses the same lip dimensions. **Each Side** adds 0.2 mm twice, for a cut 1.8 mm wide. **At Tip** adds 0.3 mm once, for a cut 2.7 mm deep.
+4. Close the editor. In **Model → Parameters…**, change `lip_width` to 1.8 mm and apply. The cut becomes 2.2 mm wide. Both 4 mm walls keep their outer dimensions.
+5. Recall **Redline**. Check interference between **Instrument case** and **Dial cover**. The shoulders meet at zero distance with zero overlapping volume.
+
+To make a pair from scratch, extrude two identical profiles with their mating faces in the same plane. Choose **Model → Shell → Enclosure** on each mating cap and enable **Lip and Groove**. Choose **Lip** on one half and **Groove** on the other. Use matching wall thicknesses and enter the same parameter names for the lip dimensions on both halves. Put fit allowances on the groove.
+
+Use a straight, undrafted solid extrusion with a supported enclosure profile. A lip must be shorter than the original extrusion. Leave at least 0.01 mm on each side and below the groove above the floor. These limits protect the geometry. Choose manufacturing clearances for your material and process.
+
+[Edit the pair through MCP](mcp.md#match-two-enclosure-rims)
+
 ### Add mounting bosses
 
 Open a copy of [Errai Control Housing](../Examples/README.md#222-errai-control-housing) and recall **Mounting deck**. Six posts support a board above the engraved floor. Each post has four tapered ribs and a blind pilot hole.

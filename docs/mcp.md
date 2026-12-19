@@ -4232,6 +4232,28 @@ Try [keeping the outside taper on Indus](../Examples/README.md#keep-the-outside-
 
 A direct call starts a preview. Poll `maccad_plan_status` until ready and check the method, openings and thickness in `results[0]`. Use `maccad_apply_plan` to keep the edit or `maccad_cancel_plan` to discard it.
 
+### Match two enclosure rims
+
+Open a disposable copy of [Rivoli](../Examples/README.md#285-rivoli-tachometer). Find **Instrument case • Lip** and **Dial cover • Groove** in the feature list returned by `maccad_get_model`. To change both rims, preview `maccad_edit_parameter` with `action: "set"`, `name: "lip_width"` and `formula: {"text":"1.8 mm","lengthUnit":"mm"}`. Wait for `maccad_plan_status` to return ready before applying. The case gains 417.98 mm³ and the cover loses 470.23 mm³. The larger change includes the extra groove depth.
+
+To build the same fit, use the following arguments with `maccad_shell` on the mating caps of two straight extrusions. Set the document and current revision on each request. Define length parameters `lip_width` and `lip_height` at 1.4 and 2.4 mm first.
+
+```json
+{"opening":{"body":"CASE_ID","cap":"end"},"thickness":4,"floorThickness":3,
+ "rim":{"kind":"lip","width":1.4,"height":2.4},
+ "formulas":{"rimWidth":"lip_width","rimHeight":"lip_height"}}
+```
+
+```json
+{"opening":{"body":"COVER_ID","cap":"start"},"thickness":4,"floorThickness":3,
+ "rim":{"kind":"groove","width":1.4,"height":2.4,"clearance":0.2,"endClearance":0.3},
+ "formulas":{"rimWidth":"lip_width","rimHeight":"lip_height"}}
+```
+
+The groove includes clearance on both sides and at the tip. Inspect the plan's `rimSpanMM`, `rimExtentMM` and `rimShoulderMM`. Expect 1.8, 2.7 and 1.1 mm for the original groove. Use `maccad_measure` with `kind: "clearance"`, `body` and `otherBody` to check the two halves. The shoulders should touch without overlap.
+
+To adjust just one dimension, preview `maccad_edit_shell` with the Shell `featureID` and any of `rimWidth`, `rimHeight`, `rimClearance` or `rimEndClearance` as numbers or length expressions. Replacing the whole `rim` clears its old expressions. Omit it to retain them or set `removeRim: true` to remove the rim. The groove alone accepts clearance fields. [Check the fit visually](solid-modeling.md#fit-a-lip-and-groove).
+
 ### Automate mounting bosses
 
 To reproduce the [Errai layout](solid-modeling.md#add-mounting-bosses), include this `mounts` object with `maccad_shell` on a 112 × 76 × 22 mm rounded blank. Set `thickness` to 2 and choose the end cap as `opening`. All lengths are in millimeters.

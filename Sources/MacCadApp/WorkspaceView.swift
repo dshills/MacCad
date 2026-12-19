@@ -2391,6 +2391,14 @@ struct WorkspaceView: View {
             let opening = if case .face(let v, let k)? = feature.inputs.dropFirst().first { document.shellOpeningLabel(k, on: v) } else { "Unavailable opening" }
             var v = [t("Opening", opening), len(p.floorThickness == nil ? "Wall & Floor Thickness" : "Wall Thickness", p.thickness, .amount)]
             if let floor = p.floorThickness { v.append(len("Floor Thickness", floor, .floorThickness)) }
+            if let r = p.rim {
+                v += [t("Rim", r.kind == .lip ? "Lip" : "Groove"), len("Lip width", r.width, .rimWidth),
+                      len("Lip height", r.height, .rimHeight)]
+                if r.kind == .groove {
+                    v += [len("Side clearance", r.clearance, .rimClearance), len("End clearance", r.endClearance, .rimEndClearance),
+                          len("Groove width", r.span), len("Groove depth", r.extent)]
+                }
+            }
             if let m = p.mounts {
                 v += [cnt("Mounting bosses", m.columns * m.rows)] + (m.columns > 1 ? [len("X pitch", m.pitchX, .columnSpacing)] : [])
                     + (m.rows > 1 ? [len("Y pitch", m.pitchY, .rowSpacing)] : []) + [len("Boss height", m.height)]
@@ -6492,7 +6500,7 @@ private struct ModelingInspectorView: View {
     private var shellFields: some View {
         let unit = document.unit, centered = command.shellMethod == .thickenSymmetric, twoSided = command.shellMethod == .thickenTwoSided
         return VStack(alignment: .leading, spacing: 8) {
-            enumPicker("Method", selection: binding(command.shellMode, document.setShellMode)).disabled(command.mountsEnabled)
+            enumPicker("Method", selection: binding(command.shellMode, document.setShellMode)).disabled(command.mountsEnabled || command.rimEnabled)
             if command.offsetShell {
                 if command.thickenFace {
                     enumPicker("Direction", selection: bound(command.shellDirection) { dir in
@@ -6536,7 +6544,33 @@ private struct ModelingInspectorView: View {
                 })
                 if command.hasIndependentShellFloor { unitDim("Floor Thickness", label: "Floor thickness", input: .floorThickness) }
                 else { note("The floor uses the wall thickness.", wraps: false) }
+                rimFields
                 mountingFields
+            }
+        }
+    }
+
+    @ViewBuilder private var rimFields: some View {
+        let unit = document.unit
+        Divider()
+        Toggle("Lip and Groove", isOn: Binding(get: { command.rimEnabled }, set: { enabled in
+            document.changeCommand { $0.setRimEnabled(enabled, unit: unit) }
+        }))
+        if command.rimEnabled {
+            Picker("Rim", selection: field(\.rimKind)) {
+                Text("Lip").tag(ShellParameters.Rim.Kind.lip)
+                Text("Groove").tag(ShellParameters.Rim.Kind.groove)
+            }.pickerStyle(.segmented)
+            unitDim("Lip Width", label: "Lip width", input: .rimWidth)
+            unitDim("Lip Height", label: "Lip height", input: .rimHeight)
+            if command.rimKind == .groove {
+                unitDim("Each Side", label: "Side clearance", input: .rimClearance)
+                unitDim("At Tip", label: "End clearance", input: .rimEndClearance)
+                Text("Use the mating lip dimensions. Each side adds clearance to the width. Tip clearance adds depth.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Centers a continuous lip on the wall around the opening.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }

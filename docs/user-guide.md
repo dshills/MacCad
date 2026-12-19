@@ -133,7 +133,7 @@ Decide which aspect of the shape stays constant. A shaft has a profile that turn
 | Turned shaft | Sketch the longitudinal half profile and use [Revolve](solid-modeling.md#choose-an-axis-for-revolve) about the centerline. |
 | Pipe or cable | Sketch the route. Use **Sketch Normal to Path** for the cross section, then [Sweep](solid-modeling.md#sweep-a-solid-tube-or-duct). |
 | Transition duct | Draw profiles on separate planes. In [Loft](solid-modeling.md#loft-between-sketches), add them in spatial order and inspect the connections. |
-| Enclosure | Start with a solid. Find **Shell** with ⌘K. Choose the opening and wall thickness, then inspect a section. |
+| Enclosure | Start with a solid. Find **Shell** with ⌘K. Choose the opening and wall thickness, then inspect a section. [Fit a lip and groove](solid-modeling.md#fit-a-lip-and-groove) for a removable lid. |
 | Rounded or beveled edge | Select edges and use **Fillet** for a radius or **Chamfer** for a bevel. Preview the corners where edges meet. |
 
 **Choose the result.** For tools that offer several modes, **New Body** creates a separate solid. **Join** adds material to a target and **Cut** removes it. Check the target name and the body count before applying.

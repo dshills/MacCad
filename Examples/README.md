@@ -3741,6 +3741,20 @@ Try a [window across the back bend](../docs/solid-modeling.md#cut-a-window-acros
 
 [![An opening through Sonora’s rear lip, curved bend and base](screenshots/284-window.webp)](screenshots/284-window.webp)
 
+### 285 Rivoli Tachometer
+
+[Open Rivoli](285%20Rivoli%20Tachometer.maccad) · [Fit a lip and groove](../docs/solid-modeling.md#fit-a-lip-and-groove) · [Drive the fit through MCP](../docs/mcp.md#match-two-enclosure-rims)
+
+[![Rivoli in Photo Studio with a brass bezel, red needle and digital counter](screenshots/285-redline.webp)](screenshots/285-redline.webp)
+
+Recall **Redline** for the assembled instrument. Switch to **Locating lip** to separate the cover and four screws. In **Model → Parameters…**, change `lip_width` from 1.4 to 1.8 mm. The blue case gains a wider lip. On the underside of the garnet cover, the groove widens from 1.8 to 2.2 mm, keeping 0.2 mm clearance on each side.
+
+| Locating lip | Groove |
+| --- | --- |
+| [![Blue enclosure with its locating lip and ribbed bosses](screenshots/285-locating-lip.webp)](screenshots/285-locating-lip.webp) | [![Underside of the cover showing a matching groove and screw holes](screenshots/285-groove.webp)](screenshots/285-groove.webp) |
+
+To try [3MF plate layout](../docs/inspection-and-exchange.md#arrange-parts-on-one-build-plate), select only **Instrument case** and **Dial cover**. Both fit on a 220 × 220 mm plate. Review the orientation and supports before printing.
+
 ## Precision exercises
 
 Start each exercise with a fresh copy of [01 First Plate](01%20First%20Plate.maccad).

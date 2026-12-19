@@ -6,13 +6,14 @@ import XCTest
 final class LearningGalleryTests: XCTestCase {
     func testOfflineGalleryResourcesAndCombinedSearch() throws {
         let gallery = LearningGallery.shared
-        XCTAssertTrue(Set(1...284).isSubset(of: Set(gallery.examples.map(\.id))))
+        XCTAssertTrue(Set(1...285).isSubset(of: Set(gallery.examples.map(\.id))))
         for item in gallery.examples {
             XCTAssertTrue(FileManager.default.isReadableFile(atPath: gallery.thumbnailURL(item).path), item.fileName)
             XCTAssertTrue(FileManager.default.isReadableFile(atPath: gallery.modelURL(item).appendingPathComponent("manifest.json").path), item.fileName)
             XCTAssertFalse(item.exercise.isEmpty, item.fileName)
             XCTAssertTrue(LearningGallery.difficulties.contains(item.difficulty), item.fileName)
         }
+        XCTAssertEqual(gallery.search("Rivoli", tag: "Shell").map(\.id), [285])
         XCTAssertEqual(gallery.search("Sonora", tag: "Sheet metal").map(\.id), [284])
         XCTAssertEqual(gallery.search("Universal Dividing", tag: "Motion").map(\.id), [283])
         XCTAssertEqual(gallery.search("Astronomical", tag: "Configurations").map(\.id), [282])

@@ -3260,6 +3260,20 @@ def check_edit_shell(client, scratch):
         assert ribbed["bodies"][0]["volumeMM3"] > shell_volume + added
         assert math.isclose(ribbed["results"][0]["ribThicknessMM"], 1.2)
         s.cancel(ribbed)
+        lip = dict(kind="lip", width=0.8, height=1.5)
+        rim = apply(shell_volume + added + 92 * 0.8 * 1.5, rim=lip, rimWidth="skin * 0.4")
+        assert rim["rim"]["kind"] == "lip" and math.isclose(rim["rimShoulderMM"], 0.6)
+        assert rim["bossCount"] == 2
+        preview("failed", rimClearance=0.1)
+        preview("failed", removeRim=True, rim=lip)
+        preview("failed", rimWidth=2)
+        cut = apply(shell_volume + added - 92 * 1.2 * 1.8,
+                    rim=dict(lip, kind="groove", clearance=0.2, endClearance=0.3))
+        assert math.isclose(cut["rimSpanMM"], 1.2) and math.isclose(cut["rimExtentMM"], 1.8)
+        preview("failed", rimHeight=10)
+        preview("failed", rimClearance=0.6)
+        without_rim = apply(shell_volume + added, removeRim=True)
+        assert "rim" not in without_rim
         removed = apply(shell_volume, removeMounts=True)
         assert "mounts" not in removed and "bossCount" not in removed
         preview("failed", method="thickenSymmetric", openings=[start, end])

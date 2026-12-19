@@ -1245,6 +1245,7 @@ public struct ShellParameters: Codable, Equatable, Sendable {
     /// A two-sided wall measures thickness inward and outwardThickness outward.
     public let outwardThickness: Double?
     public let mounts: Mounts?
+    public let rim: Rim?
     public var effectiveFloorThickness: Double { floorThickness ?? thickness }
 
     /// Absent on the original analytic enclosure feature.
@@ -1263,7 +1264,11 @@ public struct ShellParameters: Codable, Equatable, Sendable {
     public let method: Method?
 
     public init(thickness: Double, floorThickness: Double? = nil, method: Method? = nil,
-                outwardThickness: Double? = nil, mounts: Mounts? = nil) throws {
+                outwardThickness: Double? = nil, mounts: Mounts? = nil, rim: Rim? = nil) throws {
+        guard method == nil || rim == nil else {
+            throw ModelInputError("Lip and groove require an Enclosure shell.", fields: .support)
+        }
+        self.rim = rim
         guard method == nil || mounts == nil else {
             throw ModelInputError("Mounting bosses require an Enclosure shell. Remove the mounts before changing methods.", fields: .support)
         }
@@ -1284,19 +1289,53 @@ public struct ShellParameters: Codable, Equatable, Sendable {
         }
         self.floorThickness = floorThickness
         try mounts?.validate(floor: floorThickness ?? thickness)
+        try rim?.validate(wall: thickness)
     }
 
-    private static let allowedKeys: Set<String> = ["thickness", "floorThickness", "method", "outwardThickness", "mounts"]
+    private static let allowedKeys: Set<String> = ["thickness", "floorThickness", "method", "outwardThickness", "mounts", "rim"]
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         try self.init(thickness: object.get("thickness"), floorThickness: object.getIfPresent("floorThickness"),
                       method: object.getPresent("method"), outwardThickness: object.getPresent("outwardThickness"),
-                      mounts: object.getPresent("mounts"))
+                      mounts: object.getPresent("mounts"), rim: object.getPresent("rim"))
     }
 }
 
 extension ShellParameters {
+    /// A matching pair shares the lip width and height. The groove provides
+    /// clearance on each side of the tongue and beyond its tip.
+    public struct Rim: Codable, Equatable, Sendable {
+        public enum Kind: String, Codable, CaseIterable, Sendable { case lip, groove }
+        public var kind: Kind
+        public var width, height, clearance, endClearance: Double
+        public var span: Double { width + 2 * clearance }
+        public var extent: Double { height + endClearance }
+
+        public init(kind: Kind, width: Double, height: Double, clearance: Double = 0, endClearance: Double = 0) {
+            self.kind = kind; self.width = width; self.height = height
+            self.clearance = clearance; self.endClearance = endClearance
+        }
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.wireContainer(requiring: ["kind", "width", "height", "clearance", "endClearance"])
+            try self.init(kind: c.get("kind"), width: c.get("width"), height: c.get("height"),
+                          clearance: c.getPresent("clearance") ?? 0, endClearance: c.getPresent("endClearance") ?? 0)
+        }
+        func validate(wall: Double) throws {
+            guard (0.01...100_000).contains(width), (0.01...100_000).contains(height) else {
+                throw ModelInputError("Use a lip at least 0.01 mm wide and 0.01 mm high.", fields: .rimWidth, .rimHeight)
+            }
+            guard (0...100_000).contains(clearance), (0...100_000).contains(endClearance),
+                  kind == .groove || (clearance == 0 && endClearance == 0) else {
+                throw ModelInputError("Set nonnegative clearances on the groove only.", fields: .rimClearance, .rimEndClearance)
+            }
+            guard wall - span >= 0.02 - 1e-9 else {
+                throw ModelInputError("Leave at least 0.01 mm of wall on each side. Narrow the lip or reduce the side clearance.",
+                                      fields: .amount, .rimWidth, .rimClearance)
+            }
+        }
+    }
+
     /// A centered array on the inner floor. All dimensions are in millimeters.
     public struct Mounts: Codable, Equatable, Sendable {
         public var columns, rows: Int

@@ -8161,6 +8161,7 @@ final class SceneDocument: ObservableObject {
         case .shell(let p):
             return configured(.shell, amount: Dimensions.format(p.thickness, unit: unit), value: p.thickness) { draft in
                 draft.offsetShell = p.method != nil; if let mounts = p.mounts { draft.loadMounts(mounts, unit: unit) }
+                if let rim = p.rim { draft.loadRim(rim, unit: unit) }
                 draft.shellDirection = .init(p.method); draft.sealedShell = p.method?.isSealed == true
                 draft.thickenFace = p.method?.isThickening == true; draft.roundedShell = p.method == .roundedOutward
                 if let outward = p.outwardThickness { draft.shellOutwardThickness = draft.exactDimensionText(outward, for: .outwardThickness, unit: unit) }

@@ -9,7 +9,7 @@ for source in \
     docs/screenshots/{workspace-monarch,workspace-compact-search,direct-preview,saros-smart-joint,cyclone-blueprint-section,cyclone-exploded,cyclone-engineering,spindle-cartridge-drawing,planetary-mass,janus-repair,kraz-linked-dimensions,steel-flange}.png \
     docs/screenshots/driving-sketch.jpg \
     Examples/screenshots/{01-first-plate,04-rounded-aluminum-enclosure,05-hollow-tube-elbow,08-split-transition-duct,10-metric-thread-pair,247-simulation,269-freeform,270-study,273-displacement,275-nautilus,275-propeller,275-planetary,276-leonardo,278-portofino,279-seabird,280-levante,281-brezza}.png \
-    Examples/screenshots/{01-copy-four,12-drafted-housing,16-spindle-cartridge,18-meridian-raised,150-arcturus,168-kitalpha-blue,183-kochab,190-marfik-lift,201-monarch-stepped-shaft,213-denebola-spoked-drive,217-capella-cinema,221-grus-flat,239-pyxis-enclosure,253-lira,258-bellini,273-maranello}.webp
+    Examples/screenshots/{01-copy-four,12-drafted-housing,16-spindle-cartridge,18-meridian-raised,150-arcturus,168-kitalpha-blue,183-kochab,190-marfik-lift,201-monarch-stepped-shaft,213-denebola-spoked-drive,217-capella-cinema,221-grus-flat,239-pyxis-enclosure,253-lira,258-bellini,273-maranello,285-locating-lip}.webp
 do
     target="$dest/${source##*/}"
     if [[ ! -f "$target" || "$source" -nt "$target" || "$0" -nt "$target" ]]; then
