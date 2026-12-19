@@ -1,0 +1,279 @@
+import AppKit
+import MacCadCore
+import MacCadSketch
+import SwiftUI
+
+@MainActor struct ProjectWorkbench: View {
+    typealias Member = EngineeringProject.Member
+    @ObservedObject var document: SceneDocument
+    let client: MacCadMCP
+    let close: () -> Void
+    @State private var nodes = [Member]()
+    @State private var selected: CADID?
+    @State private var parameter = ""
+    @State private var expressions = ""
+    @State private var shared = false
+    @State private var minimum = ""
+    @State private var targets = Set<CADID>()
+    @State private var point = "0, 0, 0"
+    @State private var axis = "0, 0, 1"
+    @State private var diameter = "5"
+    @State private var branch = "main"
+    @State private var busy = false
+    @State private var message = ""
+    @State private var preview: EngineeringProject.Proposal?
+    @State private var frames = [CGImage]()
+    @State private var ranking = [String]()
+    private var service: EngineeringProject { client.application.engineeringProject }
+    private var node: Member? { nodes.first { $0.id == selected } }
+    private var parameters: [DocumentParameter] { node?.manifest.parameters ?? [] }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Image(systemName: "point.3.connected.trianglepath.dotted").font(.title).foregroundStyle(.tint)
+                VStack(alignment: .leading) {
+                    Text("Engineering Project").font(.title2.bold())
+                    Text("Review every open source and its dependents together.").foregroundStyle(.secondary)
+                }
+                Spacer()
+                TextField("Branch", text: $branch).frame(width: 104)
+                Button("Checkpoint…", action: save).disabled(nodes.isEmpty)
+                Button("Compare…", action: restore).disabled(nodes.isEmpty)
+            }.padding(16)
+            Divider()
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("BUILD ORDER").font(.caption.bold()).foregroundStyle(.secondary).padding(.horizontal)
+                    List(nodes, id: \.id, selection: $selected) { item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label(item.name, systemImage: item.sources.isEmpty ? "cube" : "square.stack.3d.up")
+                                .fontWeight(.medium).lineLimit(2)
+                            Text("Rev \(item.stamp.revision) · \(item.original.active.count) bodies").foregroundStyle(.secondary)
+                                .font(.caption).monospacedDigit()
+                        }.tag(item.id).padding(.vertical, 4)
+                    }
+                    Button("Reload Dependencies", systemImage: "arrow.clockwise", action: reload).padding(.horizontal)
+                }.padding(.vertical).frame(width: 218)
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if let node {
+                            Text(node.name).font(.title3.bold())
+                            let parents = nodes.filter { $0.sources.contains(node.id) }
+                            ForEach(parents, id: \.id) { parent in
+                                Button("Used by \(parent.name)", systemImage: "arrow.turn.down.right") { selected = parent.id }
+                                    .buttonStyle(.link)
+                            }
+                            ForEach(nodes.filter { node.sources.contains($0.id) }, id: \.id) { child in
+                                Button("Depends on \(child.name)", systemImage: "arrow.turn.up.left") { selected = child.id }
+                                    .buttonStyle(.link)
+                            }
+                            if !parameters.isEmpty {
+                                Picker("Parameter", selection: $parameter) {
+                                    ForEach(parameters) { p in Text("\(p.name)   ·   \(p.formula.text)").tag(p.name) }
+                                }
+                                TextField("New formula or alternatives separated by |", text: $expressions)
+                                Toggle("Match this parameter across designs", isOn: $shared)
+                                Text("Use | to compare alternatives by assembled volume. Only proposals that pass saved checks qualify.")
+                                    .font(.callout).foregroundStyle(.secondary)
+                            }
+                            HStack {
+                                TextField("Optional clearance (mm)", text: $minimum).frame(maxWidth: 186)
+                                Spacer()
+                                if !node.manifest.configurations.isEmpty {
+                                    Menu("Configuration") {
+                                        ForEach(node.manifest.configurations) { config in
+                                            Button(config.name) { review("preview", edits: [.init(designID: node.id, configurationID: config.id)]) }
+                                        }
+                                    }.fixedSize()
+                                }
+                                Button("Preview", systemImage: "eye") { review("preview") }
+                            }
+                            if document.part.active.count > 1 { stackEditor }
+                            Divider()
+                            ForEach(ranking.indices, id: \.self) { i in Text(ranking[i]).font(.callout).monospacedDigit() }
+                            if let preview {
+                                Text(preview.ready ? "Ready for review" : "Review results").font(.headline)
+                                if !frames.isEmpty {
+                                    HStack {
+                                        ForEach(frames.indices, id: \.self) { i in
+                                            VStack {
+                                                Image(decorative: frames[i], scale: 1).resizable().scaledToFit().cornerRadius(6)
+                                                Text(i == 0 ? "Current assembly" : "Proposed assembly").font(.caption)
+                                            }
+                                        }
+                                    }
+                                }
+                                ForEach(preview.impacts, id: \.id) { item in
+                                    let r = item.comparison.report
+                                    let delta = r.current.volumeMM3 - r.snapshot.volumeMM3
+                                    DisclosureGroup {
+                                        ForEach(r.changes) { change in
+                                            Text("\(change.name) · \(change.reasons.joined(separator: ", "))").frame(maxWidth: .infinity, alignment: .leading)
+                                        }
+                                        Text("\(item.drawingCount) associative drawing layouts · \(item.checks.count) check groups")
+                                    } label: {
+                                        Text("\(item.name) · \(r.changes.count) bodies · Δ \(delta.formatted(.number.precision(.fractionLength(2)))) mm³")
+                                    }
+                                }
+                                ForEach(preview.issues.indices, id: \.self) { i in Text(preview.issues[i]).foregroundStyle(.orange) }
+                            }
+                        }
+                    }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            Divider()
+            HStack {
+                if busy { ProgressView().controlSize(.small) }
+                Text(message).font(.callout).foregroundStyle(.secondary).lineLimit(3).textSelection(.enabled)
+                Spacer()
+                Button("Roll Back…") { review("rollback") }.disabled(nodes.isEmpty)
+                Button("Done") { clear(); close() }.keyboardShortcut(.cancelAction)
+                Button("Apply Project", action: apply).buttonStyle(.borderedProminent).disabled(preview?.ready != true)
+            }.padding(14)
+        }.disabled(busy).onAppear(perform: reload)
+            .onChange(of: selected) { _, _ in parameter = parameters.first?.name ?? ""; expressions = "" }
+            .onChange(of: expressions) { _, _ in clear() }
+            .onChange(of: parameter) { _, _ in clear() }
+            .onChange(of: minimum) { _, _ in clear() }
+            .onChange(of: shared) { _, _ in clear() }
+    }
+
+    private var stackEditor: some View {
+        DisclosureGroup("Drill through the assembled stack") {
+            VStack(alignment: .leading) {
+                Text("Choose solids in the root assembly. Enter a point on the centerline and an axis toward the drill.").font(.callout).foregroundStyle(.secondary)
+                List(document.part.package.manifest.bodies.filter { document.part.active[$0.id] != nil }) { body in
+                    Toggle(body.name, isOn: Binding(get: { targets.contains(body.id) }, set: { value in
+                        if value { targets.insert(body.id) } else { targets.remove(body.id) }
+                    }))
+                }.frame(height: 116)
+                HStack {
+                    Text("Point (mm)")
+                    TextField("X, Y, Z", text: $point)
+                    Text("Axis")
+                    TextField("X, Y, Z", text: $axis)
+                }
+                HStack {
+                    Text("Diameter (mm)")
+                    TextField("mm", text: $diameter).frame(width: 72)
+                    Spacer()
+                    Button("Preview Drill (\(targets.count))") { review("drill") }.disabled(targets.count < 2)
+                }
+            }.padding(.top, 6)
+        }.onChange(of: targets) { _, _ in clear() }.onChange(of: point) { _, _ in clear() }
+            .onChange(of: axis) { _, _ in clear() }.onChange(of: diameter) { _, _ in clear() }
+    }
+
+    private func drilledPackages() async throws -> [CADID: PartPackage] {
+        func vector(_ text: String) throws -> SIMD3<Double> {
+            let numbers = text.components(separatedBy: ",").map { Double($0.trimmingCharacters(in: .whitespaces)) }
+            guard numbers.count == 3, let x = numbers[0], let y = numbers[1], let z = numbers[2] else {
+                throw MCPFailure("Use three numbers separated by commas.")
+            }
+            return SIMD3(x, y, z)
+        }
+        guard let d = Double(diameter) else { throw MCPFailure("Enter a diameter in mm.") }
+        let drill = try StackDrill(bodies: targets.sorted(), point: vector(point), axis: vector(axis), diameter: d)
+        return try await drill.packages(root: document.part, designs: Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, $0.original) }), geometry: document.geometry)
+    }
+
+    private func clear() {
+        if let preview { service.cancel(preview.id) }
+        preview = nil; ranking = []; frames = []
+    }
+
+    private func reload() {
+        clear()
+        do {
+            nodes = try EngineeringProject.graph(document, in: client.application)
+            selected = nodes.first?.id
+            parameter = parameters.first?.name ?? ""
+            expressions = ""
+            message = "Preview without a formula to refresh stale links."
+        } catch { nodes = []; message = error.localizedDescription }
+    }
+
+    private func run(_ work: @escaping @MainActor () async throws -> Void) {
+        busy = true
+        message = "Reviewing project…"
+        Task {
+            defer { busy = false }
+            do { try await work() } catch { message = error.localizedDescription }
+        }
+    }
+
+    private func save() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Assembly.maccadproject"
+        guard panel.runModal() == .OK, let path = panel.url else { return }
+        run {
+            let archive = try await ProjectArchive.write(nodes, to: path, branch: branch, in: client.application)
+            message = "Saved \(archive.branch) · \(archive.members.count) documents."
+        }
+    }
+
+    static func choose() -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.prompt = "Choose Project"
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    private func restore() {
+        if let url = Self.choose() { review("restore", path: url) }
+    }
+
+    private func review(_ action: String, edits: [EngineeringProject.Edit] = [], path: URL? = nil) {
+        clear()
+        run {
+            let gap = Double(minimum)
+            guard minimum.isEmpty || (gap?.isFinite == true && (gap ?? -1) >= 0) else { throw MCPFailure("Enter a nonnegative clearance in mm.") }
+            var restoring: [CADID: PartPackage]?
+            var changes = edits
+            var drilling = [CADID: PartPackage]()
+            if action == "drill" { drilling = try await drilledPackages() }
+            else if action == "rollback" { restoring = try service.prior(nodes) }
+            else if let path {
+                let (archive, packages) = try await ProjectArchive.read(path)
+                guard archive.rootID == nodes.last?.id else { throw MCPFailure("Select a checkpoint for this assembly.") }
+                restoring = packages
+            } else if edits.isEmpty && !expressions.isEmpty {
+                let options = expressions.components(separatedBy: "|")
+                guard options.count <= 12 else { throw MCPFailure("Compare up to twelve alternatives at once.") }
+                let variants = try options.map { text -> MacCadMCP.ProjectVariant in
+                    let formula = try ParameterFormula(text.trimmingCharacters(in: .whitespaces), unit: .mm)
+                    return .init(name: text, changes: [.init(designID: shared ? nil : selected, parameter: parameter, formula: formula)])
+                }
+                if variants.count > 1 {
+                    let scores = try await client.rankProject(variants, nodes: nodes, minimum: gap)
+                    ranking = scores.rows.map { row in
+                        let volume = (row["volumeMM3"] as? Double)?.formatted() ?? "—"
+                        let state = row["ready"] as? Bool == true ? "\(volume) mm³" : ((row["issues"] as? [String])?.first ?? "No change")
+                        return (row["name"] as? String ?? "") + " · " + state
+                    }
+                    guard let best = scores.best else { throw MCPFailure("No alternative passed.") }
+                    changes = best.changes
+                } else { changes = variants[0].changes }
+            }
+            let plan = try await service.preview(nodes, in: client.application, changes: changes,
+                                                 restoring: restoring, drilling: drilling, minimumMM: gap, images: true)
+            if let root = plan.impacts.last { frames = try await root.comparison.images() }
+            try EngineeringProject.validate(plan.stamps, in: client.application)
+            preview = plan
+            if plan.ready { service.stage(plan) }
+            message = plan.updates.isEmpty ? "No changes." : "\(plan.updates.count) documents affected. Save separately after applying."
+        }
+    }
+
+    private func apply() {
+        guard let preview else { return }
+        do {
+            _ = try service.apply(preview.id, root: document, in: client.application)
+            reload()
+            message = "Applied. Save a checkpoint or save each document. Re-export changed sheets."
+        } catch { clear(); message = error.localizedDescription }
+    }
+}

@@ -522,7 +522,7 @@ struct MacCadMCP {
         tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension. Set settings.turningAxis to x, y or z for extra PDF sheets of complete coaxial rim diameters. SVG and DXF export only sheet 1. Use turningSchedule to read stations in mm and persistent rim references. Set settings.turningTolerances by rim reference with upper and lower deviation magnitudes in mm. Use shaftDimensions for all station profiles, or rimCallouts keyed by rim reference for annotated ones. Callouts take datum A-Z, control circularity or circularRunout, toleranceMM, relativeTo (runout datum letter), raMicrometers.",
              ["body": string, "action": choice(["show", "saveLayout", "export", "turningSchedule"]), "settings": object,
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
-    ] + designStudyTools + parameterTools + dimensionLinkTools + assemblyLinkTools + configurationTools + libraryTools + explodedTools + partsListTools + motorTools
+    ] + designStudyTools + parameterTools + dimensionLinkTools + assemblyLinkTools + projectTools + configurationTools + libraryTools + explodedTools + partsListTools + motorTools
 
     private static let toolsByName = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
 
@@ -591,6 +591,7 @@ struct MacCadMCP {
                 if let error = window.sceneDocument.error { window.window?.close(); throw MCPFailure(error) }
             }
             return summary(window)
+        case "maccad_open_project": return try await openProject(args)
         case "maccad_open_document":
             let compact: Bool = try args.optional("compact") ?? false
             let opened = try await application.mcpOpen(args.path(extensions: ["maccad"]))
@@ -765,6 +766,7 @@ struct MacCadMCP {
             return try await exportConfigurations(args, in: window, fabrication: name == "maccad_export_configuration_fabrication_package")
         case "maccad_list_assembly_links": return assemblyLinkList(doc.part.package.manifest)
         case "maccad_edit_assembly_link": return try editAssemblyLink(args, in: doc)
+        case "maccad_project": return try await project(args, in: doc, pngs: &pngs)
         case "maccad_export_assembly_project": return try await exportAssemblyProject(args, in: doc)
         case "maccad_list_dimension_links": return try listDimensionLinks(doc.part.package.manifest)
         case "maccad_edit_dimension_links": return try editDimensionLinks(args, in: doc)

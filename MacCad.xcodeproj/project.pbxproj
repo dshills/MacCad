@@ -71,6 +71,13 @@
 		959EB8DD8FFD43CC80EB4F09 /* MCPDimensionLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81AD7E62DCD47A49246531F /* MCPDimensionLinks.swift */; };
 		8E4868C095A8DB49C4207C4E /* LinkedAssemblySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C41A1BA8FF2E5A6053B852AC /* LinkedAssemblySheet.swift */; };
 		EB079D397196E40FA91132C1 /* MCPLinkedAssembly.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1AA92F4D5D59EA3EB61406B /* MCPLinkedAssembly.swift */; };
+		4A56E53D425C42688D48378A /* InterfaceRepair.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3B3150330D94B779EA49C53 /* InterfaceRepair.swift */; };
+		3C72C7362A3545BFA26F6158 /* ContextReference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EEAB3C1DE3F42B0B06BD74F /* ContextReference.swift */; };
+		5A56E53D425C42688D48378A /* StackDrilling.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3B3150330D94B779EA49C53 /* StackDrilling.swift */; };
+		8EA19B20BD9A49D7AC0320BD /* MCPProject.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DA0CCE043854B9899CAEA02 /* MCPProject.swift */; };
+		3562B2C4569E40D89FAE3260 /* ProjectArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67EBF3896D8840ACB95FC6E4 /* ProjectArchive.swift */; };
+		E39595A04F3A471CA4E30807 /* ProjectWorkbench.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBA876DA953640AC98FAD1CE /* ProjectWorkbench.swift */; };
+		36E061185B2F408483E0C543 /* EngineeringProject.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66062E9B190345B5A3A51050 /* EngineeringProject.swift */; };
 		744E308CA4B201C59C533B14 /* StockSimulation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F76C2F3850A4F22A6CA9C6D4 /* StockSimulation.swift */; };
 		476EFFF69C844B02374D977C /* StockSimulationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DCACDB1DD8D9DAA929CBD03 /* StockSimulationView.swift */; };
 		7D29152E2DE1E8755D72E199 /* TransmissionAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35FF868562BEE91BBED4C753 /* TransmissionAnalysis.swift */; };
@@ -315,6 +322,9 @@
 		036FF309462E4583BC325F34 /* InteractiveMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79D69B22E0914202AF2CD0D9 /* InteractiveMotionTests.swift */; };
 		60A38D80021C48B398409959 /* DesignHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */; };
 		2D221DB559FA45B69BF5F4C8 /* LinkedDimensionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E4A73DEABFD4F6C81B8CA5D /* LinkedDimensionTests.swift */; };
+		F8AFC4A694584F8990BB9084 /* EngineeringProjectTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CA092CB38B84858B7CEDE65 /* EngineeringProjectTests.swift */; };
+		8E0594C8ACDC4CE9B42F4535 /* ContextReferenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C89137B8211744EDBA4807B0 /* ContextReferenceTests.swift */; };
+		E8AFC4A694584F8990BB9084 /* StackDrillingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CA092CB38B84858B7CEDE65 /* StackDrillingTests.swift */; };
 		B47E677002ED48838DB20502 /* AssemblyMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */; };
 		F110A7101C23400000000006 /* FittedPartTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110A7101C23400000000005 /* FittedPartTests.swift */; };
 		1EAD5C4E0010000000000004 /* LeadScrewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EAD5C4E0010000000000003 /* LeadScrewTests.swift */; };
@@ -585,6 +595,13 @@
 		A81AD7E62DCD47A49246531F /* MCPDimensionLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPDimensionLinks.swift; sourceTree = "<group>"; };
 		C41A1BA8FF2E5A6053B852AC /* LinkedAssemblySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedAssemblySheet.swift; sourceTree = "<group>"; };
 		B1AA92F4D5D59EA3EB61406B /* MCPLinkedAssembly.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPLinkedAssembly.swift; sourceTree = "<group>"; };
+		F3B3150330D94B779EA49C53 /* InterfaceRepair.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceRepair.swift; sourceTree = "<group>"; };
+		8EEAB3C1DE3F42B0B06BD74F /* ContextReference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextReference.swift; sourceTree = "<group>"; };
+		E3B3150330D94B779EA49C53 /* StackDrilling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StackDrilling.swift; sourceTree = "<group>"; };
+		9DA0CCE043854B9899CAEA02 /* MCPProject.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPProject.swift; sourceTree = "<group>"; };
+		67EBF3896D8840ACB95FC6E4 /* ProjectArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectArchive.swift; sourceTree = "<group>"; };
+		FBA876DA953640AC98FAD1CE /* ProjectWorkbench.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectWorkbench.swift; sourceTree = "<group>"; };
+		66062E9B190345B5A3A51050 /* EngineeringProject.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineeringProject.swift; sourceTree = "<group>"; };
 		F76C2F3850A4F22A6CA9C6D4 /* StockSimulation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StockSimulation.swift; sourceTree = "<group>"; };
 		6DCACDB1DD8D9DAA929CBD03 /* StockSimulationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StockSimulationView.swift; sourceTree = "<group>"; };
 		35FF868562BEE91BBED4C753 /* TransmissionAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransmissionAnalysis.swift; sourceTree = "<group>"; };
@@ -871,6 +888,9 @@
 		79D69B22E0914202AF2CD0D9 /* InteractiveMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractiveMotionTests.swift; sourceTree = "<group>"; };
 		1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignHistoryTests.swift; sourceTree = "<group>"; };
 		3E4A73DEABFD4F6C81B8CA5D /* LinkedDimensionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedDimensionTests.swift; sourceTree = "<group>"; };
+		5CA092CB38B84858B7CEDE65 /* EngineeringProjectTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineeringProjectTests.swift; sourceTree = "<group>"; };
+		C89137B8211744EDBA4807B0 /* ContextReferenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextReferenceTests.swift; sourceTree = "<group>"; };
+		6CA092CB38B84858B7CEDE65 /* StackDrillingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StackDrillingTests.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyMotionTests.swift; sourceTree = "<group>"; };
 		F110A7101C23400000000005 /* FittedPartTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPartTests.swift; sourceTree = "<group>"; };
 		1EAD5C4E0010000000000003 /* LeadScrewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadScrewTests.swift; sourceTree = "<group>"; };
@@ -1055,6 +1075,9 @@
 				79D69B22E0914202AF2CD0D9 /* InteractiveMotionTests.swift */,
 				1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */,
 				3E4A73DEABFD4F6C81B8CA5D /* LinkedDimensionTests.swift */,
+				5CA092CB38B84858B7CEDE65 /* EngineeringProjectTests.swift */,
+				C89137B8211744EDBA4807B0 /* ContextReferenceTests.swift */,
+				6CA092CB38B84858B7CEDE65 /* StackDrillingTests.swift */,
 				B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */,
 				F110A7101C23400000000005 /* FittedPartTests.swift */,
 				1EAD5C4E0010000000000003 /* LeadScrewTests.swift */,
@@ -1395,6 +1418,13 @@
 				A81AD7E62DCD47A49246531F /* MCPDimensionLinks.swift */,
 				C41A1BA8FF2E5A6053B852AC /* LinkedAssemblySheet.swift */,
 				B1AA92F4D5D59EA3EB61406B /* MCPLinkedAssembly.swift */,
+				F3B3150330D94B779EA49C53 /* InterfaceRepair.swift */,
+				8EEAB3C1DE3F42B0B06BD74F /* ContextReference.swift */,
+				E3B3150330D94B779EA49C53 /* StackDrilling.swift */,
+				9DA0CCE043854B9899CAEA02 /* MCPProject.swift */,
+				67EBF3896D8840ACB95FC6E4 /* ProjectArchive.swift */,
+				FBA876DA953640AC98FAD1CE /* ProjectWorkbench.swift */,
+				66062E9B190345B5A3A51050 /* EngineeringProject.swift */,
 				F76C2F3850A4F22A6CA9C6D4 /* StockSimulation.swift */,
 				6DCACDB1DD8D9DAA929CBD03 /* StockSimulationView.swift */,
 				35FF868562BEE91BBED4C753 /* TransmissionAnalysis.swift */,
@@ -1938,6 +1968,13 @@
 				959EB8DD8FFD43CC80EB4F09 /* MCPDimensionLinks.swift in Sources */,
 				8E4868C095A8DB49C4207C4E /* LinkedAssemblySheet.swift in Sources */,
 				EB079D397196E40FA91132C1 /* MCPLinkedAssembly.swift in Sources */,
+				4A56E53D425C42688D48378A /* InterfaceRepair.swift in Sources */,
+				3C72C7362A3545BFA26F6158 /* ContextReference.swift in Sources */,
+				5A56E53D425C42688D48378A /* StackDrilling.swift in Sources */,
+				8EA19B20BD9A49D7AC0320BD /* MCPProject.swift in Sources */,
+				3562B2C4569E40D89FAE3260 /* ProjectArchive.swift in Sources */,
+				E39595A04F3A471CA4E30807 /* ProjectWorkbench.swift in Sources */,
+				36E061185B2F408483E0C543 /* EngineeringProject.swift in Sources */,
 				744E308CA4B201C59C533B14 /* StockSimulation.swift in Sources */,
 				476EFFF69C844B02374D977C /* StockSimulationView.swift in Sources */,
 				7D29152E2DE1E8755D72E199 /* TransmissionAnalysis.swift in Sources */,
@@ -2171,6 +2208,9 @@
 				036FF309462E4583BC325F34 /* InteractiveMotionTests.swift in Sources */,
 				60A38D80021C48B398409959 /* DesignHistoryTests.swift in Sources */,
 				2D221DB559FA45B69BF5F4C8 /* LinkedDimensionTests.swift in Sources */,
+				F8AFC4A694584F8990BB9084 /* EngineeringProjectTests.swift in Sources */,
+				8E0594C8ACDC4CE9B42F4535 /* ContextReferenceTests.swift in Sources */,
+				E8AFC4A694584F8990BB9084 /* StackDrillingTests.swift in Sources */,
 				B47E677002ED48838DB20502 /* AssemblyMotionTests.swift in Sources */,
 				F110A7101C23400000000006 /* FittedPartTests.swift in Sources */,
 				1EAD5C4E0010000000000004 /* LeadScrewTests.swift in Sources */,
@@ -2406,12 +2446,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 27;
+				CURRENT_PROJECT_VERSION = 28;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.24.0;
+				MARKETING_VERSION = 0.25.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -2534,13 +2574,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 27;
+				CURRENT_PROJECT_VERSION = 28;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.24.0;
+				MARKETING_VERSION = 0.25.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",

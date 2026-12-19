@@ -517,6 +517,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         #endif
         return nil
     }
+    let engineeringProject = EngineeringProject()
     let designHistory = Application.testScratchURL("DesignHistory-v1").map { DesignHistoryStore(root: $0) } ?? DesignHistoryStore()
     private(set) lazy var modelingWorkflows: ModelingWorkflowLibrary = {
         let file = Self.testScratchURL("Workflows-v1.json")
@@ -1411,6 +1412,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         let templateMenuItem = NSMenuItem(title: templates.title, action: nil, keyEquivalent: "")
         templateMenuItem.submenu = templates; file.addItem(templateMenuItem)
+        cmd("Open Project…", to: file) { [weak self] in
+            guard let self, !self.quitting, let url = ProjectWorkbench.choose() else { return }
+            Task {
+                do { _ = try await ProjectArchive.open(url, in: self) }
+                catch { NSAlert(error: error).runModal() }
+            }
+        }
         cmd("Open…", key: "o", to: file) { [weak self] in
             guard let self, !self.quitting,
                   let url = self.chooseOpenURL(types: [.macCadPart] + self.stepFileTypes, treatsPackagesAsDirectories: false) else { return }
@@ -1537,6 +1545,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         sheetCmd("Assembly Lens…", to: modeling, when: \.canStartFeature, extra: { !$0.part.active.isEmpty },
                  min: NSSize(width: 810, height: 530), pref: NSSize(width: 990, height: 735)) { doc, close in
             AssemblyLensSheet(document: doc) { _ = close() }
+        }
+        sheetCmd("Engineering Project…", to: modeling, when: \.canReviewDesign, min: NSSize(width: 790, height: 540), pref: NSSize(width: 998, height: 710)) { [weak self] doc, close in
+            ProjectWorkbench(document: doc, client: MacCadMCP(application: self ?? Application())) { _ = close() }
         }
         sheetCmd("Linked Assemblies…", to: modeling, when: \.canReviewDesign, min: NSSize(width: 710, height: 500), pref: NSSize(width: 900, height: 590)) { [weak self] doc, close in
             LinkedAssemblySheet(document: doc, client: MacCadMCP(application: self ?? Application())) { _ = close() }
