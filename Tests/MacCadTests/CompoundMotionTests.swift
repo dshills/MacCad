@@ -6,6 +6,30 @@ import MacCadSketch
 @testable import MacCadCore
 
 final class CompoundMotionTests: XCTestCase {
+    func testCalendarRolloversAndReversibleOscillation() throws {
+        let bob = CADID(), hand = CADID()
+        var rig = CompoundMotion(joints: [
+            .init(name: "Pendulum", axis: [0,1,0], pivot: .zero, ratios: [5,0,0], linear: false, bodies: [bob], swing: 4),
+            .init(name: "Date", axis: [0,1,0], pivot: .zero, ratios: .zero, linear: false, bodies: [hand], indicator: .day)
+        ])
+        try rig.validate(members: [bob, hand])
+        let leap = CompoundMotion.Almanac([0,59,0])
+        XCTAssertEqual([leap.year,leap.month,leap.day], [2000,2,29])
+        XCTAssertEqual(CompoundMotion.Almanac([3110400,59,0]).month, 3)
+        XCTAssertEqual(CompoundMotion.Almanac([0,-1,0]).year, 1999)
+        XCTAssertEqual(CompoundMotion.Almanac([0,5.7597222223,0]).moonAgeDays, 0, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(rig.pose([18,59,0])[bob]).angle, 4 * .pi / 180, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(rig.pose([-18,60.5,0])[hand]).angle, 0, accuracy: 1e-10)
+        XCTAssertEqual(CompoundMotion.Almanac([0,0,1]).year, 2001)
+        XCTAssertEqual(CompoundMotion.Almanac([0,59,100]).month, 3) // 2100 is a common year.
+        rig.joints[0].swing = nil
+        rig.joints[0].stepDegrees = 6
+        XCTAssertEqual(try XCTUnwrap(rig.pose([0.59,0,0])[bob]).angle, 0, accuracy: 1e-10)
+        XCTAssertEqual(try XCTUnwrap(rig.pose([0.61,0,0])[bob]).angle, .pi / 30, accuracy: 1e-10)
+        rig.joints[1].swing = 10
+        XCTAssertThrowsError(try rig.validate(members: [bob, hand]))
+    }
+
     func testRotatingMountCarriesOffsetHingeAndSlide() throws {
         let mount = CADID(), blade = CADID(), rod = CADID()
         let rig = CompoundMotion(joints: [

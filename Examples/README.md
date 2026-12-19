@@ -4,6 +4,8 @@
 
 [Get the source ZIP matching your version](https://github.com/dshills/MacCad/releases) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
+**New in 0.24.0** · [Run the Astronomical Regulator](#282-astronomical-regulator), [drive a sketch from a shaft](#205-monarch-change-gear-train) or [test a bonded plate](#precision-exercises). Example **282** requires MacCad 0.24.0 or later.
+
 **New in 0.23.0** · [Fair Portofino’s deck](#278-portofino-runabout), [match two canopy panels](#279-seabird-canopy), [twist a propeller blade](#280-levante-propeller) or [reshape a reconstructed scan](#281-brezza-fairing). Examples **278–281** require MacCad 0.23.0 or later.
 
 **New in 0.22.0** · [Follow the pedal drive in Leonardo](#276-leonardo-ornithopter) or [design a rocker from its stroke](#277-vinci-rocker). Open examples **276–277** from **Help → Example Gallery** in MacCad 0.22.0 or later.
@@ -173,8 +175,8 @@
 
 | Model and screenshot | Level | What to try |
 | --- | --- | --- |
-| [01 First Plate](01%20First%20Plate.maccad)<br><a href="screenshots/01-first-plate.png"><img src="screenshots/01-first-plate.png" width="420" alt="Isometric view of the extruded rectangular plate in MacCad"></a> | Beginner | Inspect the dimensioned 60 × 40 mm sketch and its extrusion. Change `plate_thickness` from 8 to 12 mm. Then [optimize 256 variations](../docs/mcp.md#optimize-hundreds-of-variations) for a minimum height of 6.25 mm. The lightest feasible plate has 15,000 mm³ of material. |
-| [02 Counterbored Mounting Plate](02%20Counterbored%20Mounting%20Plate.maccad)<br><a href="screenshots/02-counterbored-mounting-plate.png"><img src="screenshots/02-counterbored-mounting-plate.png" width="420" alt="Aluminum mounting plate with four counterbored holes"></a> | Beginner | Change `bore_diameter` from 5.2 to 6 mm to update all four through holes. Use **Section** to see the counterbore seats. [Drag the top face from 10 to 17 mm](../docs/solid-modeling.md#edit-a-face-on-the-model). The four counterbores follow the raised face. [See the overlay](../docs/screenshots/direct-preview.png). |
+| [01 First Plate](01%20First%20Plate.maccad)<br><a href="screenshots/01-first-plate.png"><img src="screenshots/01-first-plate.png" width="420" alt="Isometric view of the extruded rectangular plate in MacCad"></a> | Beginner | Inspect the dimensioned 60 × 40 mm sketch and its extrusion. Change `plate_thickness` from 8 to 12 mm. Then [optimize 256 variations](../docs/mcp.md#optimize-hundreds-of-variations) for a minimum height of 6.25 mm. The lightest feasible plate has 15,000 mm³ of material. [Try the precision exercises](#precision-exercises). |
+| [02 Counterbored Mounting Plate](02%20Counterbored%20Mounting%20Plate.maccad)<br><a href="screenshots/02-counterbored-mounting-plate.png"><img src="screenshots/02-counterbored-mounting-plate.png" width="420" alt="Aluminum mounting plate with four counterbored holes"></a> | Beginner | Change `bore_diameter` from 5.2 to 6 mm to update all four through holes. Use **Section** to see the counterbore seats. [Drag the top face from 10 to 17 mm](../docs/solid-modeling.md#edit-a-face-on-the-model). The four counterbores follow the raised face. Export and import STEP, then [recognize the eight bore walls](../docs/reverse-engineering.md#recognize-machining-features) and enlarge just one bore to 5.6 mm. [See the overlay](../docs/screenshots/direct-preview.png). |
 | [03 Steel Bolt-Circle Flange](03%20Steel%20Bolt-Circle%20Flange.maccad)<br><a href="screenshots/03-steel-bolt-circle-flange.png"><img src="screenshots/03-steel-bolt-circle-flange.png" width="420" alt="MacCad shop drawing of the steel flange with orthographic views, six-hole bolt circle, and section"></a> | Intermediate | Open **File → Shop Drawing…** to see the saved sheet layout with a section, a countersunk-hole callout, center marks, and a bolt circle. Edit the hole pattern to see the drawing update. |
 | [04 Rounded Aluminum Enclosure](04%20Rounded%20Aluminum%20Enclosure.maccad)<br><a href="screenshots/04-rounded-aluminum-enclosure.png"><img src="screenshots/04-rounded-aluminum-enclosure.png" width="420" alt="Open-top aluminum enclosure with rounded corners and a thin wall"></a> | Intermediate | Change `wall_thickness` from 3 to 4 mm. The rounded enclosure retains its exterior dimensions and independent 4 mm floor. [Taper the walls before Shell](#taper-the-walls-on-example-04) |
 | [05 Hollow Tube Elbow](05%20Hollow%20Tube%20Elbow.maccad)<br><a href="screenshots/05-hollow-tube-elbow.png"><img src="screenshots/05-hollow-tube-elbow.png" width="420" alt="Shaded steel tube elbow with a smooth 90-degree bend"></a> | Intermediate | Follow a path-normal circle along two straight runs and a tangent 90° bend. Change `tube_wall` from 1.5 to 2 mm. |
@@ -2731,6 +2733,10 @@ Recall **Timing marks**. The three red dots start at twelve o’clock. Return to
 
 Change `gear_module` from **2 mm** to **2.5 mm**. The two shaft spacings increase from 50 and 70 mm to 62.5 and 87.5 mm. The timing marks keep their angles.
 
+On fresh copies of **205** and **233 Chertan**, [drive the fixture from both shafts](../docs/assembly-motion.md#size-a-fixture-from-an-assembly). Changing the module from 2 to 2.5 mm and refreshing grows the plate from 180 to 210 mm. In a new design, [project the output shaft](../docs/assembly-motion.md#project-a-shaft-into-a-second-design) with 0.5 mm radial clearance. The same change moves the pilot from X60 to X75 and increases its diameter from 12 to 14.75 mm.
+
+[![MacCad showing the projected shaft profile](../docs/screenshots/context-shaft-projection.png)](../docs/assembly-motion.md#project-a-shaft-into-a-second-design)
+
 ### 206 Monarch Precision Shaft
 
 [Editable shaft](206%20Monarch%20Precision%20Shaft.maccad) · [Tapers, reliefs and snap grooves](../docs/solid-modeling.md#turn-a-precision-shaft)
@@ -3663,6 +3669,10 @@ Open a copy. In **Model → Shape Study…** choose **Foredeck crown**, use **Z*
 
 On a copy, edit **West sail** in History. Choose column **4**, row **2** and raise Z from **79** to **82 mm**. Preview and apply. Open **East sail** and inspect column **1**, row **2**. It follows to **82 mm** and two neighboring rows bend to preserve G2 curvature. The brass rails are fixed references.
 
+On another copy, [add a sheet linked to both outer bows](../docs/professional-surfaces.md#add-a-liner-under-seabird). Raise row 2 at each linked rim from 36 to 38 mm. Both edges of the liner follow.
+
+[![Silver liner under Seabird](../docs/screenshots/seabird-liner.png)](../docs/professional-surfaces.md#add-a-liner-under-seabird)
+
 ### 280 Levante Propeller
 
 [Open Levante](280%20Levante%20Propeller.maccad) · [Sculpt a propeller](../docs/sculpt.md)
@@ -3678,3 +3688,26 @@ Edit **Starboard blade** in History. Under **Twist** change **34°** to **12°**
 [![Reconstructed curved fairing](screenshots/281-brezza.png)](screenshots/281-brezza.png)
 
 On a copy, edit the Surface in History. Increase depth from **3 to 5 mm**. The top face stays put while the back drops 2 mm. Compare its section against the original [scan](../docs/assets/brezza.stl).
+
+### 282 Astronomical Regulator
+
+[Open the regulator](282%20Astronomical%20Regulator.maccad) · [Read the dials](../docs/astronomical-regulator.md) · [Use MCP](../docs/mcp.md#run-the-astronomical-regulator)
+
+[![Roman numerals around a pierced brass train and lunar dial](screenshots/282-celestial.png)](screenshots/282-celestial.png)
+
+Recall **Celestial**, choose **Run Compound Motion** and watch the red hand tick. Pause and reset. Set **Days** to 59 and then 60 to see February 29 give way to March 1. Choose **Done**. In **Gridiron**, apply **Marine** in Product Configurations. The pendulum bob rises 80 mm and the selected brass parts turn silver.
+
+[![Complete regulator in its walnut case](screenshots/282-regulator.png)](screenshots/282-regulator.png)
+
+## Precision exercises
+
+Start each exercise with a fresh copy of [01 First Plate](01%20First%20Plate.maccad).
+
+- [Round the whole end](../docs/solid-modeling.md#round-a-complete-end). Increase thickness from 8 to 12 mm. The nose radius follows from 4 to 6 mm.
+- [Build a design table](../docs/solid-modeling.md#edit-a-design-table). Compare 8 mm aluminum and 12 mm brass versions of the same plate. Apply Heavy and reopen to see the thicker brass variant.
+- [Heat two bonded layers](../docs/inspection-and-exchange.md#bend-a-bonded-plate-with-heat). Fix X Min, clear the forces and use equal aluminum and steel layers along Z. With tetrahedra and 16 divisions, a 20 °C increase gives about 0.066 mm peak travel. A 20 °C decrease reverses the bend.
+- [Find the first vibration mode](../docs/inspection-and-exchange.md#see-the-first-vibration-mode). Compare the 16-division estimate of about 2,278 Hz with about 2,404 Hz at 12 divisions.
+
+| Full round | Bonded plate | First mode |
+| --- | --- | --- |
+| ![Rounded nose](../docs/screenshots/first-plate-full-round.png) | ![Thermal deflection](screenshots/01-bonded-plate.png) | ![First mode shape](screenshots/01-bonded-mode.png) |

@@ -4,12 +4,16 @@ import MacCadSketch
 
 extension MacCadMCP {
     static let compoundMotionTool: Tool = {
-        let joint = modelingObject(["name": string, "parent": integer, "axis": coordinates, "pivot": coordinates, "ratios": coordinates, "linear": boolean, "bodies": strings],
+        let joint = modelingObject(["name": string, "parent": integer, "axis": coordinates, "pivot": coordinates, "ratios": coordinates, "linear": boolean, "bodies": strings, "swing": range(0.001...360), "stepDegrees": range(0.001...360), "indicator": choice(CompoundMotion.Indicator.self)],
                                    requiring: ["name", "axis", "pivot", "ratios", "linear", "bodies"])
         return tool("compound_motion", """
             Inspect, author or run an articulated assembly. Save joints in parent-first order, omitting parent for roots.
             Parent is a zero-based joint index. Axis and pivot (mm) use assembled coordinates. Ratios multiply the three
             degree inputs [drive, steering, pitch] to give degrees or linear mm. Assign each body ID only once.
+            Optional swing is sinusoidal amplitude (degrees or mm) with ratios giving phase. Optional indicator uses
+            zero ratios and a rotary axis. Calendar epoch is 2000-01-01 UTC plus angleDegrees/3110400 days,
+            steeringDegrees days and pitchDegrees Gregorian years. Moon age and equation of time are illustrative.
+            Optional stepDegrees rounds continuous rotary travel to the nearest increment for an indexed drive.
             Save and clear accept preview. Show and play set controls. Pause freezes the current preview. Close restores
             assembly. Inspect with detail returns world transforms for the current pose. RPM controls the drive input.
             """, ["revision": integer, "action": choice(["inspect", "save", "clear", "show", "play", "pause", "close"]),
@@ -60,6 +64,9 @@ extension MacCadMCP {
         if let state = doc.compoundState {
             reply.merge(["angleDegrees": state.angle, "steeringDegrees": state.steering, "pitchDegrees": state.pitch,
                          "rpm": state.rpm, "movingBodies": doc.compoundPose.count]) { _, v in v }
+            if manifest.compoundMotion?.hasAlmanac == true {
+                reply["almanac"] = try json(CompoundMotion.Almanac(state.channels))
+            }
             if try args.optional("detail") == true {
                 reply["transforms"] = try doc.compoundPose.keys.sorted().map { ["body": $0.description, "transform": try json(doc.compoundPose[$0]!.transform)] as Object }
             }

@@ -5,12 +5,57 @@ import simd
 /// Articulated preview driven by three independent angular inputs. Each joint
 /// is authored in assembly coordinates at rest, before its ancestors move.
 public struct CompoundMotion: Codable, Equatable, Sendable {
+    public enum Indicator: String, CaseIterable, Codable, Sendable {
+        case day, month, leap, moon, equation
+    }
+
+    /// Mean lunar period and a low-order equation of time for dial previews.
+    /// Epoch is 2000-01-01 UTC. Positive rotation is clockwise about +Y.
+    public struct Almanac: Codable, Sendable {
+        public let year, month, day: Int
+        public let moonAgeDays, equationMinutes: Double
+        public static let lunation = 29.530588853
+
+        public init(_ input: SIMD3<Double>) {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = TimeZone(secondsFromGMT: 0)!
+            let epoch = Date(timeIntervalSince1970: 946684800)
+            let years = input.z.isFinite ? min(999, max(-999, input.z)) : 0
+            let start = cal.date(byAdding: .year, value: Int(floor(years)), to: epoch)!
+            let end = cal.date(byAdding: .year, value: 1, to: start)!
+            let offset = input.x / 36 + input.y * 86400 + (years - floor(years)) * end.timeIntervalSince(start)
+            let date = start.addingTimeInterval(offset.isFinite ? max(-1e10, min(1e10, offset)) : 0)
+            let elapsed = date.timeIntervalSince(epoch) / 86400
+            let parts = cal.dateComponents([.year, .month, .day], from: date)
+            year = parts.year!; month = parts.month!; day = parts.day!
+            let b = 2 * Double.pi * Double((cal.ordinality(of: .day, in: .year, for: date) ?? 1) - 81) / 364
+            equationMinutes = 9.87 * sin(2*b) - 7.53 * cos(b) - 1.5 * sin(b)
+            let age = elapsed - (5 + 18.0/24 + 14.0/1440)
+            moonAgeDays = age - floor(age / Self.lunation) * Self.lunation
+        }
+
+        public func angle(_ indicator: Indicator) -> Double {
+            switch indicator {
+            case .day: Double(day - 1) * 360 / 31
+            case .month: Double(month - 1) * 30
+            case .leap: Double(year % 4) * 90
+            case .moon: moonAgeDays * 360 / Self.lunation
+            case .equation: equationMinutes * 5
+            }
+        }
+    }
+
+    public var hasAlmanac: Bool { joints.contains { $0.indicator != nil } }
+
     public struct Joint: Codable, Equatable, Sendable {
         public var name: String
         public var parent: Int?
         public var axis, pivot, ratios: SIMD3<Double>
         public var linear: Bool
         public var bodies: [CADID]
+        public var swing: Double? = nil
+        public var indicator: Indicator? = nil
+        public var stepDegrees: Double? = nil
     }
     public var joints: [Joint]
     public init(joints: [Joint]) { self.joints = joints }
@@ -27,6 +72,16 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
                   simd_length(joint.ratios) <= 1e4 else {
                 throw ModelInputError("Joint \(index) needs a name, a nonzero axis, finite pivot and ratios, and an earlier parent or no parent.")
             }
+            if let amplitude = joint.swing, !(0.001...360).contains(amplitude) {
+                throw ModelInputError("Choose an oscillation amplitude from 0.001 to 360 degrees or mm.")
+            }
+            if let step = joint.stepDegrees,
+               (!(0.001...360).contains(step) || joint.linear || joint.swing != nil || joint.indicator != nil) {
+                throw ModelInputError("Use an angular step from 0.001 to 360 degrees on a continuously driven rotary joint.")
+            }
+            if joint.indicator != nil && (joint.swing != nil || joint.linear || joint.ratios != .zero) {
+                throw ModelInputError("A calendar dial needs zero ratios, no swing and a rotary axis.")
+            }
             for id in joint.bodies {
                 guard members.contains(id), assigned.insert(id).inserted else {
                     throw ModelInputError("Use an existing body in just one motion joint. Check \(joint.name).")
@@ -41,8 +96,14 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
     public func pose(_ input: SIMD3<Double>) -> [CADID: MotorDrive.Motion] {
         var frames: [(rotation: simd_quatd, translation: SIMD3<Double>)] = []
         var result: [CADID: MotorDrive.Motion] = [:]
+        let calendar = hasAlmanac ? Almanac(input) : nil
         for joint in joints {
-            let value = simd_dot(joint.ratios, input)
+            let phase = simd_dot(joint.ratios, input)
+            let value: Double
+            if let indicator = joint.indicator, let calendar { value = calendar.angle(indicator) }
+            else if let swing = joint.swing { value = swing * sin(phase.remainder(dividingBy: 360) * .pi / 180) }
+            else if let step = joint.stepDegrees { value = (phase / step).rounded() * step }
+            else { value = phase }
             let axis = simd_normalize(joint.axis)
             var q = simd_quatd(angle: joint.linear ? 0 : value.remainder(dividingBy: 360) * .pi / 180, axis: axis)
             var t = joint.linear ? axis * value : joint.pivot - q.act(joint.pivot)

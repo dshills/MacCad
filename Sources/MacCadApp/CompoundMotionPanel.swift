@@ -54,6 +54,8 @@ struct CompoundMotionPanel: View {
             if key == \.angle {
                 state.playing = false
                 state.angle += new - state.angle.remainder(dividingBy: 360)
+            } else if (key == \.pitch || key == \.steering) && document.part.package.manifest.compoundMotion?.hasAlmanac == true {
+                state[keyPath: key] = new.rounded()
             } else { state[keyPath: key] = new }
             document.showCompound(state)
         })
@@ -70,6 +72,7 @@ struct CompoundMotionPanel: View {
     }
 
     var body: some View {
+        let isClock = document.part.package.manifest.compoundMotion?.hasAlmanac == true
         if let current = document.compoundState {
             VStack(spacing: 7) {
                 HStack {
@@ -86,8 +89,18 @@ struct CompoundMotionPanel: View {
                 }
                 HStack(spacing: 16) {
                     control("Drive", \.angle, -180...180)
-                    control("Steer", \.steering, -180...180)
-                    control("Pitch", \.pitch, -65...45)
+                    if isClock {
+                        control("Days", \.steering, -180...180, suffix: " d")
+                        control("Years", \.pitch, -65...45, suffix: " y")
+                    } else {
+                        control("Steer", \.steering, -180...180)
+                        control("Pitch", \.pitch, -65...45)
+                    }
+                }
+                if isClock {
+                    let a = CompoundMotion.Almanac(current.channels)
+                    Text(String(format: "%04d-%02d-%02d UTC   ·   Moon age %.1f d   ·   Equation of time %+.1f min",
+                                a.year, a.month, a.day, a.moonAgeDays, a.equationMinutes)).monospacedDigit()
                 }
             }.font(.callout).padding(.horizontal, 14).padding(.vertical, 8).background(style.ledger).tint(style.controlTint)
             Divider()
@@ -96,7 +109,7 @@ struct CompoundMotionPanel: View {
                 Button { document.showCompound(.init(playing: true)) } label: {
                     Label("Run Compound Motion", systemImage: "play.circle.fill")
                 }.buttonStyle(.borderedProminent)
-                Text("Drive, steer and adjust pitch").foregroundStyle(.secondary)
+                Text(isClock ? "Play the movement or advance the calendar" : "Drive, steer and adjust pitch").foregroundStyle(.secondary)
                 Spacer()
             }.padding(.horizontal, 14).padding(.vertical, 6).background(style.ledger).tint(style.controlTint)
             Divider()
