@@ -634,6 +634,50 @@ Open copies of [Imperial Turret](../Examples/README.md#245-imperial-turret) and 
 
 The drive uses a 48-tooth wheel and a 24-tooth pinion. The wheel carries a 40.5 mm throw on an 81 mm center distance. In the drive editor choose the rotation track for the six-slot star. **Roller and slot contact** reads the crank roller and slotted wheel from their solid edges. The 8 mm roller takes up 0.4 mm of side clearance in an 8.8 mm slot before the flank starts driving. An ideal detent seats the last fraction of a degree. Reverse the motor to index the other way. Use one turn starting at outer dead center. The locking pin still follows a separate slide track. Its spring is a reference shape. This constrained model assumes straight radial slots and does not predict wear or impact stress. The [MCP exercise](mcp.md#refresh-the-imperial-through-mcp) checks 61 poses and keeps the original models intact.
 
+### Edit a cartridge in context
+
+![One Imperial cartridge in full color against the transparent turret and five other stations](screenshots/imperial-edit-in-context.png)
+
+Open disposable copies of the turret and cartridge together in Model view. Keep the cartridge at the revision accepted by the turret.
+
+1. In the turret, double-click a cartridge face or choose **Model → Linked Assemblies… → Cartridge 1 → Edit in Context**.
+2. The cartridge editor opens from the turret’s viewpoint. Choose **Focus** to center the station. The surrounding parts appear in translucent blue. Toggle the eye to hide them. They stay out of ordinary selections, the feature tree and solid exports.
+3. Change the cartridge’s `cap_height` parameter from **5.6 mm** to **7.6 mm** and apply. You can edit sketches and other features here just as in the standalone source.
+4. Choose **Review in Assemblies…** to stage updates in every changed open parent. Inspect the clearance report, then apply each parent you want to update. Imperial’s six occurrences all pick up the taller cap. **Done** instead keeps the source edits and leaves the accepted parent geometry unchanged. Save each changed document separately.
+
+#### Use a neighboring face or edge
+
+In the context bar, open **Reference**. Ordinary clicks continue to select the source until you choose a reference tool.
+
+- **Use Planar Face… → Project Boundary** projects the face and its openings into a new sketch on a parallel XY, XZ or YZ plane. Adjust the plane offset before previewing.
+- **Project Edge…** projects a straight edge, compatible circle, arc or supported cubic curve. A projected line needs a nonzero length on the destination plane.
+- **Use Planar Face… → Extrude to Face Plane** creates a solid from a solved source profile. Choose a parallel face and enter a clearance, for example **0.25 mm**, to stop short of the plane. The infinite plane sets the distance. Check the actual footprint before machining.
+
+The source stores the accepted geometry and its parent reference. It opens offline. If the turret changes during editing, close the context, refresh the occurrence if needed and reopen it. Choose **Reference → Preview Refresh** on the original occurrence to remeasure a saved feature. Check the preview and apply it, then review the updated parent separately. If a face disappears or the boundary changes topology, make a new reference. This explicit review avoids a circular rebuild between the two files.
+
+#### Automate the same edit
+
+Use `edit_assembly_link` with the current document revision for each call. On the parent, send `beginContext` with the occurrence’s `featureID` and `source` from `list_assembly_links`. On the source, poll `inspectContext` until `ready`. Supply a neighbor’s `bodyID` for its available face and edge numbers. These numbers are scoped to the open context.
+
+- `showContext` takes `visible` and optional `focus`. A viewport PNG captures the same translucent geometry.
+- `projectContext` takes `bodyID`, `face` or `edge`, `plane` and optional `offsetMM`.
+- `extrudeToContext` takes `bodyID`, `face`, `sketchID` and optional `clearanceMM`.
+- `refreshContext` takes a saved source `featureID` from `inspectContext.references`.
+
+Review and apply or cancel each feature plan. Use `closeContext` to restore the source camera. Then use `refreshParents` on the source and review each returned plan in its parent.
+
+### Drill one axis through linked designs
+
+Open copies of [First Plate](../Examples/01%20First%20Plate.maccad) and [Counterbored Mounting Plate](../Examples/02%20Counterbored%20Mounting%20Plate.maccad). Use First Plate as the assembly.
+
+1. Insert the mounting plate as **Cover**. Set its position to **55, 0, 12 mm** and rotation to **0, 0, 90°**. Preview and apply.
+2. Choose **Model → Engineering Project… → Drill through the assembled stack**. Select both plates, set the centerline point to **25, 25, 60 mm**, the axis to **0, 0, 1** and the diameter to **5 mm**. The axis points toward the tool. Here it drills downward from the top faces.
+3. Preview the drill and inspect both documents before applying. Each part gains its own editable **Stack Drill** through hole. The local centers differ because the cover is rotated. The assembled holes are coaxial. Save both designs.
+
+Use 2–64 active solids with perpendicular planar entry faces. Open current linked sources and choose each underlying source body only once. Every occurrence of an edited source inherits its hole. The operation measures the current placement. If you move a component later, check alignment again. Try **58, 25, 60 mm** as the point before applying. It misses the cover, so the whole proposal is rejected.
+
+Through MCP use `project` with `action: "drill"`, the root revision and a `stack` object containing `bodies` (assembly body IDs), `pointMM`, `axis` and `diameterMM`. Inspect the proposal and use its `proposalID` to apply or cancel.
+
 ### Build a linked assembly
 
 - Open a source design, then choose **Model → Linked Assemblies… → Insert Link** in the receiving design. Choose the source, name the occurrence, set XYZ position in millimeters and rotation in degrees, then preview. Set a minimum clearance if a gap matters. The check uses the assembled pose. Check moving clearances separately.
