@@ -492,7 +492,8 @@ public struct NativePartInsertion: Sendable {
                 number += 1
             }
             records.append(PartComponent(id: copies[original.id]!, name: name, placement: original.placement,
-                                         parentID: original.parentID.flatMap { copies[$0] } ?? destination, mode: original.mode))
+                                         parentID: original.parentID.flatMap { copies[$0] } ?? manifest.normalizedComponentOwner(destination),
+                                         mode: original.mode))
         }
         return (records, Dictionary(uniqueKeysWithValues: copies.map { ($0.key == root.id ? nil : $0.key, $0.value) }))
     }
