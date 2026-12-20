@@ -1,4 +1,5 @@
 import CoreGraphics
+import CryptoKit
 import CoreText
 import Foundation
 import MacCadCore
@@ -15,6 +16,65 @@ struct AssemblyDrawing: Sendable {
         let center: SIMD3<Double>
         let size: SIMD3<Double>
         let cut: DisplayMesh?
+        var second: DisplayMesh?
+        var intersects: Bool { cut != nil || second != nil }
+    }
+
+    // Drawing presets intentionally omit identities, title, number, stations and revision history.
+    struct Template: Codable, Equatable, Sendable {
+        var organization, drawnBy, checkedBy: String
+        var quality: Settings.Quality
+        var projection: Settings.Projection
+        var hiddenEdges: Bool
+        var offsets: [String: Double]
+        init(_ layout: Settings) {
+            organization = layout.organization
+            drawnBy = layout.drawnBy
+            checkedBy = layout.checkedBy
+            quality = layout.quality ?? .sampled
+            projection = layout.projection ?? .thirdAngle
+            hiddenEdges = layout.hiddenEdges ?? false
+            offsets = layout.offsets
+        }
+        func applied(to layout: Settings) throws -> Settings {
+            var result = layout
+            result.organization = organization; result.drawnBy = drawnBy; result.checkedBy = checkedBy
+            result.quality = quality; result.projection = projection; result.hiddenEdges = hiddenEdges
+            result.offsets = offsets
+            try result.validate()
+            return result
+        }
+    }
+
+    // Cheap review cues, never used for modeling or release checks. Sample posed
+    // edge vertices to catch edits such as a hole moving without a volume change.
+    let snapshot: Settings.Baseline
+    static func snapshot(_ part: PartEvaluation) -> Settings.Baseline {
+        var hashes = [String: String]()
+        for body in part.visibleAssembledBodies {
+            let p = body.scene.properties, mesh = body.scene.mesh
+            var samples = [p.volume, Double(mesh.edges.count), Double(mesh.edgePoints.count)]
+            func append(_ point: SIMD3<Double>) {
+                samples.append(point.x); samples.append(point.y); samples.append(point.z)
+            }
+            append(p.minimum); append(p.maximum)
+            for i in stride(from: 0, to: mesh.edgePoints.count, by: max(1, mesh.edgePoints.count / 64)) {
+                append(mesh.worldPoint(mesh.edgePoints[i]))
+            }
+            let bytes: [Double] = samples.map { ($0 * 1_000_000).rounded() + 0.0 }
+            let digest = bytes.withUnsafeBytes { SHA256.hash(data: Data($0)) }
+            let alphabet = Array("0123456789abcdef".utf8)
+            hashes[body.id.description] = String(decoding: digest.flatMap { [alphabet[Int($0 >> 4)], alphabet[Int($0 & 15)]] }, as: UTF8.self)
+        }
+        return .init(revision: part.package.manifest.revision, signatures: hashes)
+    }
+
+    func changes(from baseline: Settings.Baseline) -> (changed: [CADID], removed: [String]) {
+        let changed = items.map(\.id).filter { id in
+            snapshot.signatures[id.description] != baseline.signatures[id.description]
+        }
+        let removed = baseline.signatures.keys.filter { snapshot.signatures[$0] == nil }.sorted()
+        return (changed, removed)
     }
 
     let evaluationID: UUID
@@ -24,6 +84,10 @@ struct AssemblyDrawing: Sendable {
         let axis: ShopDrawingSettings.SectionAxis
         let fraction: Double
         let stationMM: Double?
+        let jog: Settings.Jog?
+        var splitAxis: Int { axis == .y ? 0 : 1 }
+        var straight: Plane { Plane(.init(id: "A", axis: axis, fraction: fraction, stationMM: stationMM)) }
+        var offset: Plane? { jog.map { Plane(.init(id: "A", axis: axis, stationMM: $0.stationMM)) } }
 
         func resolvedFraction(origin: SIMD3<Double>, size: SIMD3<Double>) -> Double {
             guard let stationMM else { return fraction }
@@ -34,6 +98,7 @@ struct AssemblyDrawing: Sendable {
             axis = section.axis
             fraction = section.fraction
             stationMM = section.stationMM
+            jog = section.jog
         }
 
         var view: View { .section(axis: axis, reversed: false) }
@@ -43,7 +108,26 @@ struct AssemblyDrawing: Sendable {
         let plane: Plane
         let position: Double
         let items: [Item]
-        var cutBodyIDs: [CADID] { items.compactMap { $0.cut == nil ? nil : $0.id } }
+        var cutBodyIDs: [CADID] { items.compactMap { $0.intersects ? $0.id : nil } }
+
+        static func offset(_ plane: Plane, _ first: Cut, _ second: Cut) throws -> Cut {
+            guard let jog = plane.jog, abs(first.position - second.position) > 1e-7 else {
+                throw ShopDrawingError.message("Give the two halves of an offset section different stations.")
+            }
+            func trimmed(_ mesh: DisplayMesh?, lower: Bool) -> DisplayMesh? {
+                guard let mesh else { return nil }
+                let keep = mesh.vertices.contains {
+                    let d = mesh.worldPoint($0.position)[plane.splitAxis] - jog.splitMM
+                    return lower ? d < -1e-7 : d > 1e-7
+                }
+                return keep ? mesh : nil
+            }
+            let items = zip(first.items, second.items).map { a, b in
+                Item(id: a.id, name: a.name, center: a.center, size: a.size,
+                     cut: trimmed(a.cut, lower: true), second: trimmed(b.cut, lower: false))
+            }
+            return Cut(plane: plane, position: first.position, items: items)
+        }
     }
 
     /// Store authored keys so a new assembled placement cannot detach the view.
@@ -293,14 +377,15 @@ struct AssemblyDrawing: Sendable {
                     entry.hidden[v] = prior.hidden[v]
                 }
             }
-            for cut in prior.cuts where entry.cuts[PlaneKey(cut.plane)] == nil { entry.cuts[PlaneKey(cut.plane)] = cut }
+            for cut in prior.cuts where cut.plane.jog == nil && entry.cuts[PlaneKey(cut.plane)] == nil { entry.cuts[PlaneKey(cut.plane)] = cut }
             if let auxInput = prior.auxiliaryInput, let aux = prior.auxiliary { entry.auxiliaries[auxInput] = aux }
         }
 
         let requestedPlanes = settings.sections.map(Plane.init)
         var uncachedPlanes: [(Plane, SIMD3<Double>)] = []
         var seenMissing = Set<PlaneKey>()
-        for plane in requestedPlanes {
+        let straightPlanes = requestedPlanes.flatMap { [$0.straight, $0.offset].compactMap { $0 } }
+        for plane in straightPlanes {
             let key = PlaneKey(plane)
             guard entry.cuts[key] == nil, seenMissing.insert(key).inserted else { continue }
             let normal = plane.view.towardViewer
@@ -408,8 +493,16 @@ struct AssemblyDrawing: Sendable {
             }
         }
         cache.set(cacheKey, value: entry)
-        let cuts = requestedPlanes.compactMap { entry.cuts[PlaneKey($0)] }
-        return Self(evaluationID: part.evaluationID, origin: origin, size: size,
+        let cuts = try requestedPlanes.map { plane -> Cut in
+            guard let first = entry.cuts[PlaneKey(plane)] else { throw ShopDrawingError.message("Missing section.") }
+            guard let jog = plane.jog, let offset = plane.offset else { return first }
+            let dim = plane.splitAxis
+            guard jog.splitMM > low[dim], jog.splitMM < high[dim], let second = entry.cuts[PlaneKey(offset)] else {
+                throw ShopDrawingError.message("Choose a section split inside the visible assembly.")
+            }
+            return try Cut.offset(plane, first, second)
+        }
+        return Self(snapshot: snapshot(part), evaluationID: part.evaluationID, origin: origin, size: size,
                     dimensionInputs: dimensionInputs, spacings: dimensionInputs.map { entry.spacings[$0] }, spacingIssues: spacingIssues,
                     auxiliaryInput: settings.auxiliary, auxiliary: auxiliary, auxiliaryIssue: issue,
                     revision: manifest.revision, unit: manifest.displayLengthUnit, cuts: cuts, views: entry.views, hidden: entry.hidden, quality: quality)
@@ -530,9 +623,13 @@ private extension AssemblyDrawing {
                     if section.detailBodyID != nil { try unavailable(detailName, reason) }
                     continue
                 }
-                let note = "\(section.axis.planeLabel)    /    \(section.axis.rawValue.uppercased()) = \(number(cut.position)) \(model.unit.rawValue)"
+                var note = "\(section.axis.planeLabel)    /    \(section.axis.rawValue.uppercased()) = \(number(cut.position)) \(model.unit.rawValue)"
+                if let jog = section.jog {
+                    let split = cut.plane.splitAxis == 0 ? "X" : "Y"
+                    note += " → \(number(jog.stationMM))    /    SPLIT \(split) = \(number(jog.splitMM))"
+                }
                 let full = fit(plane.extents(of: model.size), 956, 460)
-                let detail = cut.items.first { $0.id == section.detailBodyID && $0.cut != nil }
+                let detail = cut.items.first { $0.id == section.detailBodyID && $0.intersects }
                 let zoom = detail.map { fit(plane.extents(of: $0.size), 840, 426) } ?? 0
                 try sheet(name, "\(note)    /    \(count) COMPONENTS CUT", ratio(full)) {
                     try drawCut(cut, section, full, detail: zoom > full ? detail : nil, detailSheet: index + 1)
@@ -580,7 +677,7 @@ private extension AssemblyDrawing {
                           model.items.indices.dropFirst(start).prefix(rows).map { i in
                         let item = model.items[i]
                         let center = item.center + model.origin
-                        let letters = zip(sections, model.cuts).compactMap { $1.items[i].cut == nil ? nil : $0.id }
+                        let letters = zip(sections, model.cuts).compactMap { $1.items[i].intersects ? $0.id : nil }
                         return [String(i + 1), item.name, number(item.size.x), number(item.size.y), number(item.size.z),
                                 number(center.x), number(center.y), number(center.z),
                                 letters.isEmpty ? "—" : letters.joined(separator: " ")]
@@ -734,7 +831,35 @@ private extension AssemblyDrawing {
             text(components.joined(separator: "       "), 582, 152, 13, 450, bold: true)
         }
 
+        func cloud(_ rect: CGRect, color: CGColor) {
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            func edge(_ dx: Double, _ dy: Double) {
+                let n = max(1, Int(ceil(hypot(dx, dy) / 13)))
+                let x = dx / Double(n), y = dy / Double(n)
+                for _ in 0..<n {
+                    let p = path.currentPoint
+                    path.addQuadCurve(to: CGPoint(x: p.x + x, y: p.y + y),
+                                      control: CGPoint(x: p.x + x / 2 + y * 0.67, y: p.y + y / 2 - x * 0.67))
+                }
+            }
+            edge(rect.width, 0); edge(0, rect.height)
+            edge(-rect.width, 0); edge(0, -rect.height)
+            c.setStrokeColor(color)
+            c.setLineWidth(1.15)
+            c.addPath(path)
+            c.strokePath()
+        }
+
         func overview(_ scale: Double) throws {
+            var changed = Set<CADID>()
+            let revisionInk = CGColor(red: 0.73, green: 0.18, blue: 0.09, alpha: 1)
+            if let baseline = layout.cloudBaseline {
+                let delta = model.changes(from: baseline)
+                changed = Set(delta.changed)
+                let caption = "SINCE MODEL \(baseline.revision)   /   \(changed.count) NEW OR CHANGED   /   \(delta.removed.count) HIDDEN OR REMOVED"
+                text(caption, 595, 109, 9, 800, bold: true, color: revisionInk, centered: true)
+            }
             line(45, 434, 1145, 434, light)
             line(595, 120, 595, 750, light)
             for view in View.orthographic + [.isometric] {
@@ -769,6 +894,20 @@ private extension AssemblyDrawing {
                     dimension(.height, length: bounds.y, scale: s, x: x + w, y: y, vertical: true)
                 }
                 if view == .right { dimension(.depth, length: bounds.x, scale: s, x: x, y: y - h) }
+                if view != .isometric, !changed.isEmpty {
+                    // Collapse overlapping envelopes so a moved subassembly remains legible.
+                    var regions = [CGRect]()
+                    for item in model.items where changed.contains(item.id) {
+                        let p = view.project(item.center) * s, half = view.extents(of: item.size) * s / 2
+                        var box = CGRect(x: x + p.x - half.x, y: y + p.y - half.y,
+                                         width: 2 * half.x, height: 2 * half.y).insetBy(dx: -5, dy: -5)
+                        while let i = regions.firstIndex(where: { $0.intersects(box) }) {
+                            box = box.union(regions.remove(at: i))
+                        }
+                        regions.append(box)
+                    }
+                    for region in regions { cloud(region, color: revisionInk) }
+                }
                 var labeled = [Plane]()
                 for section in layout.sections where view == (section.axis == .z ? View.right : .top) {
                     let plane = Plane(section)
@@ -787,9 +926,21 @@ private extension AssemblyDrawing {
                     let radius = (section.axis == .x ? h : w) + 19
                     let dir = section.axis == .z ? -1.0 : 1.0
                     c.setLineDash(phase: 0, lengths: [12, 3, 2, 3])
-                    line(-radius, 0, radius, 0, blue, 1.2)
+                    var offset = 0.0
+                    if let jog = plane.jog {
+                        let split = (jog.splitMM - model.origin[plane.splitAxis]) * s
+                        let axis = section.axis.index
+                        offset = (jog.stationMM - model.origin[axis] - (fraction - 0.5) * model.size[axis]) * s
+                        if section.axis == .x { offset = -offset }
+                        line(-radius, 0, split, 0, blue, 1.2)
+                        line(split, 0, split, offset, blue, 1.2)
+                        line(split, offset, radius, offset, blue, 1.2)
+                    } else {
+                        line(-radius, 0, radius, 0, blue, 1.2)
+                    }
                     c.setLineDash(phase: 0, lengths: [])
                     for sign in [-1.0, 1] {
+                        if sign > 0 { c.translateBy(x: 0, y: offset) }
                         let a = sign * radius
                         line(a, -dir * 21, a, 0, blue, 1.4)
                         for side in [-1.0, 1] { line(a + side * 3, -dir * 7, a, 0, blue, 1.4) }
@@ -819,44 +970,60 @@ private extension AssemblyDrawing {
             if enlarged, let clip { c.clip(to: clip) }
             for (i, item) in cut.items.enumerated() {
                 try Task.checkCancellation()
-                guard let mesh = item.cut else { continue }
                 if enlarged, let clip, !clip.intersects(boundary(item)) { continue }
                 let highlighted = item.id == detail?.id
-                let path = CGMutablePath()
-                func vertex(_ p: SIMD3<Double>) -> CGPoint { point(plane.project(mesh.worldPoint(p) - model.origin)) }
-                let vertices = mesh.vertices.map { vertex($0.position) }
-                for k in stride(from: 0, to: mesh.indices.count - 2, by: 3) {
-                    if k % 3072 == 0 { try Task.checkCancellation() }
-                    let a = vertices[Int(mesh.indices[k])], b = vertices[Int(mesh.indices[k + 1])], d = vertices[Int(mesh.indices[k + 2])]
-                    path.move(to: a)
-                    let ccw = (b.x - a.x) * (d.y - a.y) >= (b.y - a.y) * (d.x - a.x)
-                    path.addLine(to: ccw ? b : d)
-                    path.addLine(to: ccw ? d : b)
-                    path.closeSubpath()
-                }
-                c.saveGState()
-                c.addPath(path)
-                c.clip()
-                let rect = c.boundingBoxOfClipPath.intersection(CGRect(x: 24, y: 104, width: 1142, height: 660))
-                if !rect.isNull {
-                    box(rect, highlighted ? CGColor(red: 0.79, green: 0.91, blue: 0.94, alpha: 1) : pale)
-                    let slope = i.isMultiple(of: 2) ? 1.0 : -1.0
-                    let pitch = 6.0 + Double(i % 3) * 1.7
-                    for t in stride(from: rect.minX - rect.height, through: rect.maxX + rect.height, by: pitch) {
-                        line(t, rect.minY, t + slope * rect.height, rect.maxY, highlighted ? blue : ink, 0.46)
+                func drawMesh(_ mesh: DisplayMesh, lower: Bool) throws {
+                    c.saveGState()
+                    defer { c.restoreGState() }
+                    if let jog = cut.plane.jog {
+                        let axis = cut.plane.splitAxis
+                        let split = (jog.splitMM - model.origin[axis])
+                        let vertical = section.axis != .z
+                        let p = point(vertical ? SIMD2(split, 0) : SIMD2(0, split))
+                        let canvas = CGRect(x: 24, y: 104, width: 1142, height: 660)
+                        let d = vertical ? p.x - canvas.minX : p.y - canvas.minY
+                        let maxD = vertical ? canvas.width : canvas.height
+                        let parts = canvas.divided(atDistance: max(0, min(maxD, d)), from: vertical ? .minXEdge : .minYEdge)
+                        c.clip(to: lower ? parts.slice : parts.remainder)
                     }
-                }
-                c.restoreGState()
-                c.setStrokeColor(highlighted ? blue : ink)
-                c.setLineWidth(1.05)
-                c.setLineJoin(.round)
-                for edge in mesh.edges {
-                    mesh.forEachDisplaySegment(of: edge) { a, b in
-                        c.move(to: vertex(a))
-                        c.addLine(to: vertex(b))
+                    let path = CGMutablePath()
+                    func vertex(_ p: SIMD3<Double>) -> CGPoint { point(plane.project(mesh.worldPoint(p) - model.origin)) }
+                    let vertices = mesh.vertices.map { vertex($0.position) }
+                    for k in stride(from: 0, to: mesh.indices.count - 2, by: 3) {
+                        if k % 3072 == 0 { try Task.checkCancellation() }
+                        let a = vertices[Int(mesh.indices[k])], b = vertices[Int(mesh.indices[k + 1])], d = vertices[Int(mesh.indices[k + 2])]
+                        path.move(to: a)
+                        let ccw = (b.x - a.x) * (d.y - a.y) >= (b.y - a.y) * (d.x - a.x)
+                        path.addLine(to: ccw ? b : d)
+                        path.addLine(to: ccw ? d : b)
+                        path.closeSubpath()
                     }
+                    c.saveGState()
+                    c.addPath(path)
+                    c.clip()
+                    let rect = c.boundingBoxOfClipPath.intersection(CGRect(x: 24, y: 104, width: 1142, height: 660))
+                    if !rect.isNull {
+                        box(rect, highlighted ? CGColor(red: 0.79, green: 0.91, blue: 0.94, alpha: 1) : pale)
+                        let slope = i.isMultiple(of: 2) ? 1.0 : -1.0
+                        let pitch = 6.0 + Double(i % 3) * 1.7
+                        for t in stride(from: rect.minX - rect.height, through: rect.maxX + rect.height, by: pitch) {
+                            line(t, rect.minY, t + slope * rect.height, rect.maxY, highlighted ? blue : ink, 0.46)
+                        }
+                    }
+                    c.restoreGState()
+                    c.setStrokeColor(highlighted ? blue : ink)
+                    c.setLineWidth(1.05)
+                    c.setLineJoin(.round)
+                    for edge in mesh.edges {
+                        mesh.forEachDisplaySegment(of: edge) { a, b in
+                            c.move(to: vertex(a))
+                            c.addLine(to: vertex(b))
+                        }
+                    }
+                    c.strokePath()
                 }
-                c.strokePath()
+                if let mesh = item.cut { try drawMesh(mesh, lower: true) }
+                if let mesh = item.second { try drawMesh(mesh, lower: false) }
             }
             c.restoreGState()
             if let detail, let clip {

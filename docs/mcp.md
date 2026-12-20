@@ -4637,6 +4637,24 @@ MacCad accepts up to twelve `additionalSections` after A–A. Each requires an `
 
 Send the entire proposed layout with `action` set to `preview` and the current revision. Check `issues` before saving. The model and returned saved `layout` stay unchanged. Preview, save and export return `sections` with each `id`, one-based `sheet`, `cutPositionMM`, `cutBodyIDs` and, when requested, `detailID`, `detailSheet` and `detailBodyID`. Capella’s Detail D should be on sheet 5. A missing or oversized detail prevents saving and exporting the layout. Remove a section by omitting its entry from a replacement layout.
 
+#### Check an offset cut and issue a revision
+
+On a copy of Capella, send a complete replacement layout with `action` set to `preview`. This minimal example drops the old details to keep the crossing clear.
+
+```json
+{
+  "quality": "exact", "hiddenEdges": true, "projection": "firstAngle",
+  "axis": "y", "stationMM": 0, "jog": {"splitMM": 0, "stationMM": 8},
+  "clouds": "capture"
+}
+```
+
+The west screw stays in section A–A while the east screw leaves it. [Exact visibility](shop-drawings.md#resolve-hidden-edges-across-components) operates on placed solids. The sampled default handles larger assemblies, up to 2,048 visible bodies within its drawing budget. Use `hiddenEdges` only with exact visibility. The default projection is `thirdAngle`.
+
+Add up to twelve [face dimensions](shop-drawings.md#dimension-parallel-faces-across-components) under `faceDimensions`. Each entry needs `first` and `second`, each with `bodyID` and `face` like an auxiliary view. Look for `distanceMM` or an `issue` in the returned entries.
+
+Save the layout and move the index ring 2 mm. Preview with the saved layout, retaining `clouds` set to `keep`. Inspect `clouds.changedBodyIDs` and `clouds.hiddenOrRemovedBodyIDs`. The [revision clouds](shop-drawings.md#compare-revisions-and-share-a-drawing-style) flag changes to bounds, volume and sampled edges. Use `capture` to reset or `off` to clear. To match this drawing’s conventions in another model, merge the `template` object returned by status into the other model’s layout. Its own number, cuts, revision history and references stay intact.
+
 #### Add a true-shape auxiliary view
 
 For [Capella’s socket flat](shop-drawings.md#show-an-inclined-face-at-true-shape), read `layout.auxiliary` from `maccad_assembly_drawing` with `action` set to `status`. Pass the complete layout to `preview` at the same revision. The top-level `auxiliary` result should report sheet 6 and `sizeMM` close to `[2.886751, 3]`. The vector `normal` and face centroid `centerMM` use assembled coordinates.

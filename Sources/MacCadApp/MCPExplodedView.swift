@@ -29,13 +29,15 @@ extension MacCadMCP {
                                     "distanceMM": range(0...ExplodedViewLayout.Group.distanceRange.upperBound)],
                                    requiring: ["name", "bodyIDs", "direction", "distanceMM"])
         let localOffsets = uniformObject(AssemblyDrawingSettings.Dimension.allCases.filter { !$0.isOverall }.map(\.rawValue), requiring: [])
-        let section = modelingObject(["id": choice(ids), "axis": axis, "fraction": number, "stationMM": number, "detailBodyID": string, "offsets": localOffsets],
+        let jog = uniformObject(["splitMM", "stationMM"])
+        let section = modelingObject(["jog": jog, "id": choice(ids), "axis": axis, "fraction": number, "stationMM": number, "detailBodyID": string, "offsets": localOffsets],
                                      requiring: ["id", "axis"])
         let face = uniformObject(["bodyID", "face"], type: string)
         let layout = modelingObject([
             "faceDimensions": array(modelingObject(["first": face, "second": face], requiring: ["first", "second"]), max: 12),
             "quality": choice(AssemblyDrawingSettings.Quality.self), "hiddenEdges": boolean,
             "projection": choice(AssemblyDrawingSettings.Projection.self),
+            "jog": jog, "clouds": choice(["capture", "keep", "off"]),
             "stationMM": number, "auxiliary": face, "axis": axis, "fraction": number,
             "detailBodyID": string, "additionalSections": array(section, max: ids.count), "title": string, "organization": string,
             "number": string, "drawnBy": string, "checkedBy": string,
@@ -43,7 +45,7 @@ extension MacCadMCP {
             "revisions": array(uniformObject(["code", "date", "author", "change"], type: string))
         ], requiring: [])
         return [
-            tool("assembly_drawing", "Get status, preview or save a complete replacement layout, clear it or export an assembled A3 PDF. Supply revision except for status. General arrangement defaults to sampled, thirdAngle. For exact solid visibility set quality to exact, optionally hiddenEdges true. Dense models fail explicitly. Set projection to firstAngle for top below front. Use stationMM to lock a world coordinate on any cut, overriding fraction. Preview returns issues without changing the model. Main cut A has optional detail B. Each additionalSections entry has a unique section letter (C, E, … Y) and an optional detail using the next letter. Axis is plane normal, fraction spans visible bounds, detailBodyID must be cut, offsets are paper mm from -6 to 6. For an auxiliary true-shape sheet set auxiliary.bodyID and auxiliary.face to a visible body and a persistent planar reference from get_topology with space authored. Omit auxiliary to remove the sheet. For up to 12 faceDimensions, set first and second like auxiliary to parallel planes on different bodies. Each dimension sheet measures normal spacing, not body clearance. Export uses the saved or default layout and needs an absolute PDF path.",
+            tool("assembly_drawing", "Get status, preview or save a complete replacement layout, clear it or export an assembled A3 PDF. Supply revision except for status. General arrangement defaults to sampled, thirdAngle. For exact solid visibility set quality to exact, optionally hiddenEdges true. Dense models fail explicitly. Set projection to firstAngle for top below front. Use stationMM to lock a world coordinate on any cut, overriding fraction. Offset cuts use jog.stationMM above jog.splitMM along X for a Y cut or Y for X and Z cuts. Set clouds to capture a drawing baseline, keep the saved one, or off to remove it. Merge returned template into a layout for shared title fields and style. Preview returns issues without changing the model. Main cut A has optional detail B. Each additionalSections entry has a unique section letter (C, E, … Y) and an optional detail using the next letter. Axis is plane normal, fraction spans visible bounds, detailBodyID must be cut, offsets are paper mm from -6 to 6. For an auxiliary true-shape sheet set auxiliary.bodyID and auxiliary.face to a visible body and a persistent planar reference from get_topology with space authored. Omit auxiliary to remove the sheet. For up to 12 faceDimensions, set first and second like auxiliary to parallel planes on different bodies. Each dimension sheet measures normal spacing, not body clearance. Export uses the saved or default layout and needs an absolute PDF path.",
                  ["action": choice(["status", "preview", "save", "clear", "export"]), "revision": integer, "layout": layout, "path": string, "overwrite": boolean], requiring: ["action"]),
             tool("exploded_view", "Show a saved explosion with optional fraction from 0 (assembled) to 1 (full). Play from the current fraction or replay from the start at 1. Pause freezes the preview. Drawings always use full offsets. Preview a complete replacement groups array with revision. Keep saved group IDs, omit IDs for new groups, or use [] to clear. Apply or cancel with the returned previewID.",
                  ["action": choice(["status", "show", "play", "pause", "model", "preview", "apply", "cancel"]), "revision": integer,
@@ -135,6 +137,15 @@ extension MacCadMCP {
                 settings.quality = try input.choice("quality", as: AssemblyDrawingSettings.Quality.self)
                 settings.projection = try input.choice("projection", as: AssemblyDrawingSettings.Projection.self)
                 settings.hiddenEdges = try input.optional("hiddenEdges")
+                settings.jog = try input.optional("jog")
+                switch try input.optional("clouds") as String? {
+                case "capture": settings.cloudBaseline = AssemblyDrawing.snapshot(part)
+                case "keep":
+                    guard let baseline = manifest.assemblyDrawing?.cloudBaseline else { throw MCPFailure("Capture a revision baseline first.") }
+                    settings.cloudBaseline = baseline
+                case "off", nil: break
+                default: throw MCPFailure("Choose capture, keep or off for revision clouds.")
+                }
                 settings.faceDimensions = try (input.optional("faceDimensions") as [AssemblyDrawingSettings.FacePair]?).map { pairs in
                     pairs.map { .init(first: AssemblyDrawing.authoredPlane($0.first, in: part) ?? $0.first,
                                       second: AssemblyDrawing.authoredPlane($0.second, in: part) ?? $0.second) }
@@ -159,7 +170,8 @@ extension MacCadMCP {
                 var sheet = 2
                 let sections: [Object] = zip(settings.sections, drawing.cuts).map { section, cut -> Object in
                     let base = sheet; sheet += section.detailBodyID == nil ? 1 : 2
-                    return Self.compact(["id": section.id, "sheet": base, "cutPositionMM": cut.position, "cutBodyIDs": cut.cutBodyIDs.map(\.description),
+                    let jog: Object? = section.jog.map { ["splitMM": $0.splitMM, "stationMM": $0.stationMM] }
+                    return Self.compact(["jog": jog, "id": section.id, "sheet": base, "cutPositionMM": cut.position, "cutBodyIDs": cut.cutBodyIDs.map(\.description),
                                          "detailID": section.detailBodyID != nil ? section.detailID : nil,
                                          "detailBodyID": section.detailBodyID?.description, "detailSheet": section.detailBodyID != nil ? base + 1 : nil])
                 }
@@ -176,6 +188,11 @@ extension MacCadMCP {
                         Self.compact(["sheet": firstSheet + index, "distanceMM": spacing?.distance, "issue": drawing.spacingIssues[index]])
                     }
                     result["faceDimensions"] = dimensions
+                }
+                if let baseline = settings.cloudBaseline {
+                    let delta = drawing.changes(from: baseline)
+                    result["clouds"] = ["baselineRevision": baseline.revision, "changedBodyIDs": delta.changed.map(\.description),
+                                        "hiddenOrRemovedBodyIDs": delta.removed] as Object
                 }
                 result["quality"] = drawing.quality.rawValue
                 result["projection"] = (settings.projection ?? .thirdAngle).rawValue
@@ -195,7 +212,16 @@ extension MacCadMCP {
         }
         let current = doc.part.package.manifest
         result["revision"] = current.revision; result["saved"] = current.assemblyDrawing != nil
-        result["layout"] = try json(current.assemblyDrawing ?? AssemblyDrawingSettings())
+        var saved = current.assemblyDrawing ?? AssemblyDrawingSettings()
+        let baseline = saved.cloudBaseline
+        saved.cloudBaseline = nil
+        var serialized = try json(saved) as? Object ?? [:]
+        if let baseline {
+            serialized["clouds"] = "keep"
+            result["baselineRevision"] = baseline.revision
+        }
+        result["template"] = try json(AssemblyDrawing.Template(saved))
+        result["layout"] = serialized
         return result
     }
 

@@ -5401,6 +5401,15 @@ def check_exploded_view(client, scratch):
         exact = drawing("preview", revision=s.revision, layout=measured)
         assert not exact["issues"] and exact["quality"] == "exact" and exact["projection"] == "firstAngle" and exact["hiddenEdges"]
         assert exact["faceDimensions"] == [dict(sheet=5, distanceMM=4)] and exact["sheets"] == 6
+        jog = dict(splitMM=5, stationMM=2)
+        probe = dict(measured, jog=jog, clouds="capture")
+        preview = drawing("preview", revision=s.revision, layout=probe)
+        assert preview["sections"][0]["jog"] == jog and preview["clouds"]["changedBodyIDs"] == []
+        assert preview["clouds"]["baselineRevision"] == s.revision and not preview["saved"]
+        drawing("preview", revision=s.revision, layout=dict(measured, clouds="keep"), error=True)
+        drawing("preview", revision=s.revision, layout=dict(measured, jog=dict(splitMM=85, stationMM=2)), error=True)
+        styled = drawing("preview", revision=s.revision, layout=drawing("status")["template"])
+        assert styled["quality"] == "sampled" and not styled["issues"]
         drawing("save", revision=s.revision, layout=dict(measured, quality="sampled"), error=True)
         stale = dict(proposed, auxiliary=dict(bodyID=cover, face="shape/missing"))
         issue = drawing("preview", revision=s.revision, layout=stale)

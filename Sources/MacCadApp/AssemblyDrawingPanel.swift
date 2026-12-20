@@ -155,7 +155,7 @@ struct AssemblyDrawingPanel: View {
         let id = selectedID
         return Binding(get: { layout.sections.first { $0.id == id } ?? layout.sections[0] }, set: { value in
             if id == "A" {
-                layout.axis = value.axis; layout.fraction = value.fraction; layout.stationMM = value.stationMM
+                layout.axis = value.axis; layout.fraction = value.fraction; layout.stationMM = value.stationMM; layout.jog = value.jog
                 layout.detailBodyID = value.detailBodyID; layout.offsets = value.offsets
             } else if let i = layout.additionalSections?.firstIndex(where: { $0.id == id }) {
                 layout.additionalSections?[i] = value
@@ -224,6 +224,23 @@ struct AssemblyDrawingPanel: View {
                 let position = (cut.position / unit.multiplier).formatted(.number.precision(.fractionLength(0...5)))
                 Text("\(current.axis.rawValue.uppercased()) = \(position) \(unit.rawValue)   ·   \(cut.cutBodyIDs.count) cut")
                     .font(.callout).foregroundStyle(.secondary)
+            }
+            Toggle("Offset section", isOn: Binding(get: { current.jog != nil }, set: { enabled in
+                guard enabled else { section.jog.wrappedValue = nil; return }
+                let anchor = cached?.1.origin ?? .zero, size = cached?.1.size ?? SIMD3(repeating: 1)
+                let i = current.axis.index
+                let first = current.stationMM ?? anchor[i] + (current.fraction - 0.5) * size[i]
+                let next = anchor[i] + (first > anchor[i] ? -0.2 : 0.2) * size[i]
+                section.jog.wrappedValue = .init(splitMM: anchor[current.axis == .y ? 0 : 1], stationMM: next)
+                targetSheet = sectionSheet
+            }))
+            if let bend = Binding(section.jog) {
+                let split = current.axis == .y ? "X" : "Y"
+                TextField("Split \(split) (mm)", value: bend.splitMM, format: .number.precision(.fractionLength(0...6)))
+                TextField("Second \(current.axis.rawValue.uppercased()) (mm)", value: bend.stationMM,
+                          format: .number.precision(.fractionLength(0...6)))
+                Text("Above the split coordinate, cut at the second station. Both fields use world coordinates.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Picker("Detail \(current.detailID)", selection: section.detailBodyID) {
                 Text("None").tag(CADID?.none)
@@ -368,6 +385,12 @@ struct AssemblyDrawingPanel: View {
     private var titleControls: some View {
         VStack(alignment: .leading, spacing: 9) {
             Label("Title block", systemImage: "rectangle.bottomthird.inset.filled").font(.headline)
+            HStack {
+                Button("Save template…") { saveTemplate() }
+                Button("Load template…") { loadTemplate() }
+            }.controlSize(.small)
+            Text("Reuse the team names, projection, visibility and dimension offsets on another assembly.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             TextField("Model title", text: $layout.title).help("Drawing title. Leave blank to use the model name.")
             TextField("Organization", text: $layout.organization).help("Organization")
             TextField("Drawing number", text: $layout.number).help("Drawing number")
@@ -375,6 +398,24 @@ struct AssemblyDrawingPanel: View {
                 TextField("Drawn by", text: $layout.drawnBy).help("Drawn by")
                 TextField("Checked by", text: $layout.checkedBy).help("Checked by")
             }
+            Divider()
+            Label("Revision clouds", systemImage: "cloud").font(.headline)
+            HStack {
+                Button(layout.cloudBaseline == nil ? "Set baseline" : "Reset baseline") {
+                    layout.cloudBaseline = AssemblyDrawing.snapshot(document.part)
+                    targetSheet = 1
+                }
+                if layout.cloudBaseline != nil {
+                    Button("Clear") { layout.cloudBaseline = nil; targetSheet = 1 }
+                }
+            }
+            if let baseline = layout.cloudBaseline, let cached, cached.0 == request.source {
+                let delta = cached.1.changes(from: baseline)
+                Text("Since model \(baseline.revision) · \(delta.changed.count) changed or new · \(delta.removed.count) hidden or removed")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Text("Mark changes to visible component bounds, volume or sampled edges on sheet 1. Save Layout to retain this comparison.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             HStack {
                 Label("Revision history", systemImage: "clock.arrow.circlepath").font(.headline)
@@ -399,6 +440,33 @@ struct AssemblyDrawingPanel: View {
                 }
             }
         }
+    }
+
+    private func saveTemplate() {
+        guard let url = MacCadSavePanel.choose(name: "Assembly Template.json", types: [.json]) else { return }
+        do {
+            let style = AssemblyDrawing.Template(layout)
+            _ = try style.applied(to: Layout())
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(style).write(to: url, options: .atomic)
+            feedback = "Drawing template saved."
+        } catch { feedback = error.localizedDescription }
+    }
+
+    private func loadTemplate() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            guard try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max <= 16_384 else {
+                feedback = "Choose an assembly drawing template under 16 KB."
+                return
+            }
+            let style = try JSONDecoder().decode(AssemblyDrawing.Template.self, from: Data(contentsOf: url))
+            layout = try style.applied(to: layout)
+            targetSheet = 1
+        } catch { feedback = error.localizedDescription }
     }
 
     private func generate(_ key: Request) async {

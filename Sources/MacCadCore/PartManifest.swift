@@ -244,6 +244,22 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
     public var quality: Quality?
     public var projection: Projection?
     public var hiddenEdges: Bool?
+    public struct Baseline: Codable, Equatable, Sendable {
+        public let revision: UInt64
+        public let signatures: [String: String]
+        public init(revision: UInt64, signatures: [String: String]) {
+            self.revision = revision; self.signatures = signatures
+        }
+    }
+    public var cloudBaseline: Baseline?
+
+    public struct Jog: Codable, Hashable, Sendable {
+        public var splitMM, stationMM: Double
+        public init(splitMM: Double, stationMM: Double) {
+            self.splitMM = splitMM; self.stationMM = stationMM
+        }
+    }
+    public var jog: Jog?
     public struct Revision: Codable, Equatable, Sendable {
         public var code = "", date = "", author = "", change = ""
         public init() {}
@@ -261,6 +277,7 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
         public var axis: ShopDrawingSettings.SectionAxis
         public var fraction: Double
         public var stationMM: Double?
+        public var jog: Jog?
         public var detailBodyID: CADID?
         public var offsets: [String: Double]
         public var label: String { "\(id)–\(id)" }
@@ -269,7 +286,8 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
         }
 
         public init(id: String, axis: ShopDrawingSettings.SectionAxis, fraction: Double = 0.5, stationMM: Double? = nil,
-                    detailBodyID: CADID? = nil, offsets: [String: Double] = [:]) {
+                    jog: Jog? = nil, detailBodyID: CADID? = nil, offsets: [String: Double] = [:]) {
+            self.jog = jog
             self.id = id; self.axis = axis; self.fraction = fraction
             self.stationMM = stationMM; self.detailBodyID = detailBodyID; self.offsets = offsets
         }
@@ -280,6 +298,7 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
                           axis: values.decode(ShopDrawingSettings.SectionAxis.self, forKey: .axis),
                           fraction: values.decodeIfPresent(Double.self, forKey: .fraction) ?? 0.5,
                           stationMM: values.decodeIfPresent(Double.self, forKey: .stationMM),
+                          jog: values.decodeIfPresent(Jog.self, forKey: .jog),
                           detailBodyID: values.decodeIfPresent(CADID.self, forKey: .detailBodyID),
                           offsets: values.decodeIfPresent([String: Double].self, forKey: .offsets) ?? [:])
         }
@@ -309,12 +328,17 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
     // Keep A–A at the original wire keys so single-cut packages need no migration.
     public var additionalSections: [Section]?
     public var sections: [Section] {
-        [Section(id: "A", axis: axis, fraction: fraction, stationMM: stationMM, detailBodyID: detailBodyID, offsets: offsets)]
+        [Section(id: "A", axis: axis, fraction: fraction, stationMM: stationMM, jog: jog, detailBodyID: detailBodyID, offsets: offsets)]
             + (additionalSections ?? [])
     }
     public init() {}
 
     public func validate() throws {
+        if let baseline = cloudBaseline {
+            guard baseline.signatures.count <= 2048, baseline.signatures.allSatisfy({ id, signature in
+                UUID(uuidString: id) != nil && signature.utf8.count == 64 && signature.allSatisfy(\.isHexDigit)
+            }) else { throw SketchError.invalid("Invalid drawing revision baseline.") }
+        }
         if let pairs = faceDimensions {
             var references = Set<Set<Auxiliary>>()
             guard pairs.count <= 12 else { throw SketchError.invalid("Use up to twelve face dimensions.") }
@@ -336,6 +360,9 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
         for section in sections {
             guard Section.ids.contains(section.id), letters.insert(section.id).inserted else {
                 throw SketchError.invalid("Give each added section a unique letter from \(Section.ids.dropFirst().joined(separator: ", ")).")
+            }
+            if let jog = section.jog, !jog.stationMM.isFinite || !jog.splitMM.isFinite {
+                throw SketchError.invalid("Enter finite offset section coordinates.")
             }
             if let station = section.stationMM, !station.isFinite {
                 throw SketchError.invalid("Enter a finite station in mm.")

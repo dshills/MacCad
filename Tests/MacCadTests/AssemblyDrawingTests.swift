@@ -56,6 +56,8 @@ final class AssemblyDrawingTests: XCTestCase {
         XCTAssertTrue(doc.saveAssemblyDrawing(layout), doc.error ?? "")
         let drawing = try await AssemblyDrawing.prepare(for: doc.part, geometry: doc.geometry, settings: layout)
         let spacing = try XCTUnwrap(drawing.spacings[0], drawing.spacingIssues[0] ?? "")
+        layout.cloudBaseline = drawing.snapshot
+        XCTAssertTrue(drawing.changes(from: drawing.snapshot).changed.isEmpty)
         let pdf = try XCTUnwrap(PDFDocument(data: drawing.render(layout, title: "Capella Bearing Carrier").data))
         if let folder = ProcessInfo.processInfo.environment["MACCAD_PRODUCTION_SHOT"] {
             let out = URL(fileURLWithPath: folder)
@@ -78,6 +80,9 @@ final class AssemblyDrawingTests: XCTestCase {
         let moved = try await AssemblyDrawing.prepare(for: doc.part, geometry: doc.geometry, settings: layout, reusing: drawing)
         let delta = try XCTUnwrap(moved.spacings[0]).distance - spacing.distance
         XCTAssertEqual(delta, 2, accuracy: 1e-7)
+        XCTAssertTrue(moved.changes(from: drawing.snapshot).changed.contains(second.bodyID))
+        let revised = try XCTUnwrap(PDFDocument(data: moved.render(layout, title: "Lifted").data))
+        XCTAssertTrue(try XCTUnwrap(revised.page(at: 0)?.string).contains("NEW OR CHANGED"))
         layout.faceDimensions = [.init(first: first, second: .init(bodyID: second.bodyID, face: "missing"))]
         let broken = try await AssemblyDrawing.prepare(for: doc.part, geometry: doc.geometry, settings: layout, reusing: moved)
         XCTAssertThrowsError(try broken.render(layout, title: "Invalid dimension"))
@@ -85,6 +90,37 @@ final class AssemblyDrawingTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(preview.issues.first).contains("D1"))
         layout.faceDimensions = [.init(first: second, second: first), .init(first: first, second: second)]
         XCTAssertThrowsError(try layout.validate())
+    }
+
+    @MainActor
+    func testOffsetSectionCombinesOnlyTheRelevantHalfOfEachCut() async throws {
+        let url = try temporaryFolder().appendingPathComponent("Capella.maccad")
+        try FileManager.default.copyItem(at: repoRoot.appendingPathComponent("Examples/217 Capella Bearing Carrier.maccad"), to: url)
+        let doc = try await openDocument(at: url)
+        defer { doc.cancelOperations() }
+        var layout = AssemblyDrawingSettings()
+        layout.stationMM = 0
+        let straight = try await AssemblyDrawing.prepare(for: doc.part, geometry: doc.geometry, settings: layout)
+        layout.jog = .init(splitMM: 0, stationMM: 8)
+        let bent = try await AssemblyDrawing.prepare(for: doc.part, geometry: doc.geometry, settings: layout, reusing: straight)
+        XCTAssertThrowsError(try straight.render(layout, title: "Wrong section"))
+        let cut = try XCTUnwrap(bent.cuts.first)
+        let names = cut.items.filter(\.intersects).map(\.name)
+        XCTAssertTrue(names.contains("West screw"))
+        XCTAssertFalse(names.contains("East screw"))
+        let pdf = try XCTUnwrap(PDFDocument(data: bent.render(layout, title: "Bent").data))
+        XCTAssertTrue(try XCTUnwrap(pdf.page(at: 1)?.string).contains("SPLIT X"))
+        layout.cloudBaseline = bent.snapshot
+        layout.quality = .exact
+        layout.hiddenEdges = true
+        layout.organization = "Capella"
+        XCTAssertEqual(try JSONDecoder().decode(AssemblyDrawingSettings.self, from: JSONEncoder().encode(layout)), layout)
+        let preset = AssemblyDrawing.Template(layout)
+        let derived = try preset.applied(to: .init())
+        XCTAssertEqual(derived.quality, .exact)
+        XCTAssertEqual(derived.organization, layout.organization)
+        XCTAssertNil(derived.jog)
+        XCTAssertNil(derived.cloudBaseline)
     }
 
     @MainActor

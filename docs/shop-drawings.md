@@ -25,7 +25,7 @@ In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace),
 
 **Hold a cut on a centerline.** Turn on **Fixed** beside the section position. Enter a world coordinate in millimeters or choose **Zero**. Section A–A and each additional cut can use different settings. A fixed cut stays at that coordinate when the assembly grows. Clear **Fixed** to follow a percentage of the visible bounds again. If a changed assembly no longer reaches a fixed cut, move the station before exporting.
 
-MacCad stores up to 13 sections in one assembly layout. Each has its own plane, position, optional enlarged detail and dimension offsets. Add one [auxiliary view](#show-an-inclined-face-at-true-shape) after the last section or detail. MacCad 0.9.0 supports the first section and detail only. Keep a copy before using an earlier build.
+An assembly drawing can show up to 2,048 bodies within the projection budget. MacCad stores up to 13 sections in one assembly layout. Each has its own plane, position, optional enlarged detail and dimension offsets. Add one [auxiliary view](#show-an-inclined-face-at-true-shape) after the last section or detail. MacCad 0.9.0 supports the first section and detail only. Keep a copy before using an earlier build.
 
 1. Open a [copy of Capella](../Examples/README.md#217-capella-bearing-carrier). Finish any active edit and choose **Drawing → Assembly Drawing…** or **File → Assembly Drawing…**. The drawing uses the current assembled positions of visible bodies. You can skip the exploded layout.
 2. On sheet 1, compare the top, front and right views. They share a scale. The isometric view is for orientation. The three automatic dimensions measure the overall width, height and depth in the model’s display units.
@@ -51,6 +51,24 @@ Open [Capella](../Examples/README.md#217-capella-bearing-carrier). Under **Gener
 Through MCP, read `maccad_assembly_drawing` with `action: "status"`, copy the returned layout, then set `quality: "exact"`, `hiddenEdges: true` and `projection: "firstAngle"`. Send the complete layout and current revision with `action: "preview"`. Save the same layout with `action: "save"`, then export with the returned revision. To restore the defaults use `quality: "sampled"`, `hiddenEdges: false` and `projection: "thirdAngle"`.
 
 Read the printed dimensions at any print size. The drawing shows assembly envelopes and positions. **Sampled** uses a projection mesh that can adapt to dense assemblies. Auxiliary locator views remain sampled in either mode. The visibility choice leaves solid measurements and the section cut unchanged. Supply [part drawings](#create-a-shop-drawing) for machining dimensions, hole specifications and tolerances. Check visibility, units, fits and the revision before releasing the package.
+
+[![Capella in first-angle projection with dashed hidden edges](screenshots/217-capella-exact.png)](screenshots/217-capella-exact.png)
+
+### Step a section through two stations
+
+On a fresh copy of [Capella](../Examples/README.md#217-capella-bearing-carrier), choose **Assembly Drawing → Sections → Section A–A**. Clear **Detail B** so the east screw can leave the cut. Choose **XZ**, enable **Fixed** and enter **0 mm**. Turn on **Offset section**, set **Split X** to **0 mm** and **Second Y** to **8 mm**. Sheet 1 shows the jog. On sheet 2 the section crosses the west screw but misses the east screw. The register follows the two clipped halves.
+
+[Compare the stepped cut on sheet 2 with the revision clouds on sheet 1](../Examples/drawings/217-capella-revised.pdf). The assembly is in the raised position. Sheet 6 measures the resulting 2 mm separation between the original contact planes.
+
+Each section can make one step. Coordinates below the split use the original cut, coordinates above use the second station. XZ splits along X. YZ and XY split along Y. Split and second station stay fixed as the assembly grows. In MCP add `"jog": {"splitMM": 0, "stationMM": 8}` to the main layout or to an additional section. A split must fall inside visible bounds and the stations must differ. Remove `jog` for a straight cut.
+
+### Compare revisions and share a drawing style
+
+Choose **Revision clouds → Set baseline** and save the layout. Lift the index ring by 2 mm, apply and reopen **Assembly Drawing**. Red scallops on sheet 1 enclose components whose placed geometry changed. Overlapping marks merge. Newly visible components are included. Hidden or removed components are counted separately because they have no current projection. Use **Reset baseline** after review to start a new comparison.
+
+The marks are review cues based on bounds, volume and sampled edge positions. They can miss small internal edits or flag a changed tessellation. Check dimensions and section views before issue. Save the model to retain the baseline. In MCP set `clouds` to `capture` on preview and save. Preserve `keep` in the next layout to compare against the saved revision. Use `off` to remove the baseline. Preview and export report affected body IDs.
+
+Choose **Title block → Save template…** to write the organization, preparer, checker, visibility, projection and main dimension offsets to JSON. **Load template…** applies those fields to another layout, preserving its title, drawing number, cuts, face references, baseline and revision history. Use the same JSON through MCP by merging the `template` returned by status over a target layout before previewing it.
 
 ### Dimension parallel faces across components
 
