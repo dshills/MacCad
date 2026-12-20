@@ -148,9 +148,15 @@ extension MacCadMCP {
         return Feature(parameters, inputs: [.target(body.version)], name: name, expressions: expressions, componentID: owner)
     }
 
+    static var nestComponentTool: Tool {
+        tool("nest_component", "Preview changing a named component's parent or mode. Supply parentID from list_components or root to return to world. World placements stay fixed. Flexible allows child movement and internal joints. Rigid moves a branch through one incoming mate. Apply or cancel the returned plan.",
+             ["revision": integer, "componentID": string, "parentID": string, "mode": choice(["rigid", "flexible"])],
+             requiring: ["revision", "componentID"])
+    }
+
     static var placeComponentTool: Tool {
-        tool("place_component", "Preview an absolute component placement. Rotate around the authored origin in X, Y, Z order, then translate in world millimeters. Supply one or both XYZ triples. An omitted triple stays unchanged. Apply or cancel the returned plan.",
-             ["revision": integer, "componentID": string, "translationMM": xyz, "rotationDegrees": xyz], requiring: ["revision", "componentID"])
+        tool("place_component", "Preview a component and all descendants in world (default) or parent space. Rotate around the authored origin in X, Y, Z order, then translate in that frame in millimeters. Supply one or both XYZ triples. An omitted triple stays unchanged. Apply or cancel the returned plan.",
+             ["revision": integer, "componentID": string, "space": choice(["world", "parent"]), "translationMM": xyz, "rotationDegrees": xyz], requiring: ["revision", "componentID"])
     }
 
     static var alignComponentTool: Tool {
@@ -196,17 +202,26 @@ extension MacCadMCP {
         return id
     }
 
-    private func componentSummary(_ record: PartComponent, root: Bool, bodies: [CADID]) -> Object {
+    private func componentSummary(_ record: PartComponent, root: Bool, bodies: [CADID],
+                                  tree: ComponentHierarchy, depth: Int) -> Object {
         let p = record.placement ?? .identity
-        return ["id": record.id.description, "name": record.name, "root": root, "translationMM": vector(p.translation),
+        let local = root ? p : tree.localPlacement(record.id)
+        return ["id": record.id.description, "name": record.name, "root": root,
+                "depth": depth, "parentID": record.parentID?.description ?? "root",
+                "childIDs": (tree.children[record.id] ?? []).map(\.description),
+                "localTranslationMM": vector(local.translation), "localRotationDegrees": vector(local.rotation * (180 / .pi)),
+                "mode": (record.mode ?? .flexible).rawValue, "translationMM": vector(p.translation),
                 "rotationDegrees": vector(p.rotation * (180 / .pi)), "bodyIDs": bodies.sorted().map(\.description)]
     }
 
     func componentList(in part: PartEvaluation) -> Object {
         let m = part.package.manifest, owners = m.componentOwnership.bodies
         let groups = Dictionary(grouping: part.active.keys) { owners[$0] }
-        return ["revision": m.revision,
-                "components": componentRecords(m).enumerated().map { componentSummary($1, root: $0 == 0, bodies: groups[$0 == 0 ? nil : $1.id] ?? []) }]
+        let tree = m.componentHierarchy, depths = Dictionary(uniqueKeysWithValues: tree.ordered.map { ($0.component.id, $0.depth) })
+        let rows = componentRecords(m).enumerated().map { i, item in
+            componentSummary(item, root: i == 0, bodies: groups[i == 0 ? nil : item.id] ?? [], tree: tree, depth: depths[item.id] ?? 0)
+        }
+        return ["revision": m.revision, "components": rows]
     }
 
     func componentStep(_ command: MacCadModelingPlan.Command, args: Arguments, history: PartHistory) async throws -> Object {
@@ -218,11 +233,26 @@ extension MacCadMCP {
             switch command {
             case .renameComponent: candidate = try await history.prepareRenameComponent(owner, name: args.required("name"))
             case .alignComponent: candidate = try await alignedComponent(owner, args: args, history: history)
+            case .nestComponent:
+                guard let owner, let record = history.current.package.manifest.components.first(where: { $0.id == owner }) else {
+                    throw MCPFailure("Choose a named component other than Root.")
+                }
+                let parent: CADID?
+                if args.values["parentID"] as? String == "root" { parent = nil }
+                else { parent = try args.optional("parentID") ?? record.parentID }
+                let mode: PartComponent.Mode = try args.optional("mode") ?? record.mode ?? .flexible
+                candidate = try await history.prepareComponentHierarchy(owner, parentID: parent, mode: mode)
             case .placeComponent:
-                let prev = history.current.package.manifest.componentPlacement(owner)
+                let manifest = history.current.package.manifest, space: String = try args.optional("space") ?? "world"
+                guard space == "world" || space == "parent" else { throw MCPFailure("Choose world or parent space.") }
+                let local = space == "parent" ? owner : nil
+                let prev = local.map { manifest.componentHierarchy.localPlacement($0) } ?? manifest.componentPlacement(owner)
                 let t: SIMD3<Double>? = try args.optional("translationMM"), d: SIMD3<Double>? = try args.optional("rotationDegrees")
                 guard t != nil || d != nil else { throw MCPFailure("Supply translationMM or rotationDegrees.") }
-                candidate = try await history.prepareComponentPlacement(owner, placement: .init(translation: t ?? prev.translation, rotation: d.map { $0 * (.pi / 180) } ?? prev.rotation))
+                let next = ComponentPlacement(translation: t ?? prev.translation, rotation: d.map { $0 * (.pi / 180) } ?? prev.rotation)
+                if d != nil || local == nil { try next.validate() }
+                let placement = local.map { manifest.componentHierarchy.worldPlacement($0, local: next) } ?? next
+                candidate = try await history.prepareComponentPlacement(owner, placement: placement)
             default: throw MCPFailure("Choose a component edit.")
             }
         }
@@ -232,8 +262,11 @@ extension MacCadMCP {
             throw MCPFailure("The component is unavailable after rebuilding the plan.")
         }
         let owners = manifest.componentOwnership.bodies
-        let bodies = part.assembledBodies.filter { owners[$0.id] == owner }
-        return componentSummary(record, root: owner == nil, bodies: bodies.map(\.id))
+        let tree = manifest.componentHierarchy, branch = tree.branch(owner)
+        let bodies = part.assembledBodies.filter { branch.contains(owners[$0.id]) }
+        let direct = bodies.filter { owners[$0.id] == owner }
+        let depth = tree.ordered.first { $0.component.id == owner }?.depth ?? 0
+        return componentSummary(record, root: owner == nil, bodies: direct.map(\.id), tree: tree, depth: depth)
             .merging(Self.compact(["bodies": (command == .placeComponent || command == .alignComponent) ? bodies.map(Self.bodySummary) : nil])) { _, v in v }
     }
 }

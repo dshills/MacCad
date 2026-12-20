@@ -18,6 +18,23 @@ For joints, open **Model → Assembly Motion…**. Each joint moves a body and t
 | Ball | Aim a body about a single pivot with yaw, pitch and roll | [Lacerta objective](#move-independent-axes) |
 | Screw Drive | Rotate a modeled lead screw while its matching nut translates | [Meridian Screw Lift](../Examples/README.md#try-the-meridian-screw-lift) |
 
+## Build a subassembly
+
+Open a copy of [Imperial Turret](../Examples/245%20Imperial%20Turret.maccad). Lift two complete tool cartridges together without changing the other four.
+
+1. Choose **Model → Add Component…**, name it **Service Pair**, then open **Assembly** in the navigator.
+2. Control-click **Cartridge 1** and choose **Move Into → Service Pair**. Repeat for **Cartridge 2**. Both cartridges stay in place. Expand the parent to inspect its members, or use its eye to hide the whole pair.
+3. Control-click **Service Pair**, choose **Move Component…**, enter **20 mm** for Z and preview the change. Both cartridge origins rise from Z48 to Z68. Choose **Apply Placement**.
+4. Choose **Make Rigid** on the parent. You can move the pair together. Choose **Make Flexible** to adjust a cartridge independently. To remove a cartridge from the pair without moving it, choose **Move Into → Top Level** on that cartridge.
+
+Nest as many levels as the design needs within the document’s component limit. **Root** holds geometry authored outside named components. Its placement affects that geometry only. Parenting keeps the authored world placement. A parent move carries each descendant through the same translation and rotation about the parent origin. Source refresh preserves these placements and member identities.
+
+**Flexible** is the default. Put a joint between two members to articulate them, or use **Move Component** on a free member. An external mate controls the child it drives. **Rigid** carries all members on the same external mate, including members nested further down. A rigid branch can have one incoming driver. Switch to Flexible before adding internal joints or additional drivers. Changing rigid membership can change the solved positions of followers. Use Undo to restore the previous assembly.
+
+To reuse a whole mechanism, insert an editable native part with **Insert Scope → Component** and choose its parent. Each insertion gets fresh component, body and joint IDs. Keep both ends of any internal joint inside the selected branch. A linked occurrence instead keeps the accepted source solids together, so use **Refresh** to pick up edits in its source document.
+
+For automation, read `maccad_list_components`, then preview `maccad_nest_component` with a child `componentID` and the new `parentID`. To lift the entire parent, use `maccad_place_component` on it. To change one child’s offset, choose `space: "parent"` on that child. [The Imperial check](../Scripts/verify-hierarchy.py) exercises a save, reopen and Undo on a disposable copy.
+
 ## Link dimensions between designs
 
 Use [Kraz](../Examples/README.md#234-kraz-adapter) with [Chertan](../Examples/README.md#233-chertan-fixture-plate) to try a supplier change. Open a duplicate of each package. Kraz follows three dimensions on the front face. The back pattern and the two sets of fixed inspection pins remain independent.

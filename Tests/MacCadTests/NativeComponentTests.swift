@@ -8,6 +8,104 @@ import XCTest
 @testable import MacCad
 
 final class NativeComponentTests: XCTestCase {
+    @MainActor func testNestedPlanKeepsBranchLocalAndBrowserMatchesUndo() async throws {
+        let fixture = try await componentPlacementFixture()
+        let doc = try await openDocument(copyOf: fixture.history.current.package)
+        defer { doc.cancelOperations() }
+        let mcp = MacCadMCP(application: Application()), original = doc.part.package.manifest
+        let steps: [MacCadMCP.Object] = [
+            ["command": "maccad_create_component", "as": "base", "arguments": ["name": "Gantry"]],
+            ["command": "maccad_create_component", "as": "slide", "arguments": ["name": "Carriage"]],
+            ["command": "maccad_nest_component", "arguments": ["componentID": "$slide", "parentID": "$base"]],
+            ["command": "maccad_nest_component", "arguments": ["componentID": fixture.component.description, "parentID": "$slide"]],
+            ["command": "maccad_place_component", "arguments": ["componentID": "$base", "translationMM": [40, 10, 3], "rotationDegrees": [0, 0, 90]]],
+            ["command": "maccad_place_component", "arguments": ["componentID": "$slide", "space": "parent", "translationMM": [5, 0, 0]]]
+        ]
+        let plan = try MacCadModelingPlan(label: "Assemble nested slide", objects: steps)
+        try mcp.beginPlan(plan, in: doc, revision: original.revision)
+        try await waitUntil(iterations: 600) { doc.modelingPlan?.phase != .preparing }
+        let ready = try XCTUnwrap(doc.modelingPlan)
+        guard ready.phase == .ready else { return XCTFail(ready.issue ?? "No hierarchy preview") }
+        XCTAssertEqual(doc.part.package.manifest, original)
+        try doc.applyModelingPlan(id: ready.id)
+        XCTAssertEqual(doc.componentRows.map(\.name), ["Root", "Gantry", "Carriage", "Bracket"])
+        XCTAssertEqual(doc.componentRows.map(\.depth), [0, 0, 1, 2])
+        let base = try XCTUnwrap(doc.componentRows[1].id)
+        let bracket = try XCTUnwrap(doc.part.assembledBody(fixture.bracket.version))
+        check(bracket, volume: 800, minimum: SIMD3(28, 18, 3), maximum: SIMD3(38, 38, 7))
+        let rows = try XCTUnwrap(mcp.componentList(in: doc.part)["components"] as? [MacCadMCP.Object])
+        XCTAssertEqual(rows[1]["depth"] as? Int, 2)
+        XCTAssertEqual(rows[3]["parentID"] as? String, base.description)
+        doc.setComponentVisible(false, for: base)
+        XCTAssertEqual(doc.visibleGeometry.map(\.id), [fixture.neighbor.id])
+        doc.isolateComponent(base)
+        XCTAssertEqual(doc.visibleGeometry.map(\.id), [fixture.bracket.id])
+        doc.showAllComponents()
+        doc.undo()
+        XCTAssertEqual(doc.part.package.manifest.components, original.components)
+    }
+
+    @MainActor func testRigidBranchFollowsMateAndUnlocksWithoutLosingComponentIdentities() async throws {
+        let fixture = try await componentPlacementFixture(), service = geometry
+        let history = fixture.history
+        let (candidate, spacer) = try await history.prepareCreateComponent(name: "Spacer")
+        try history.commit(candidate)
+        var sketch = try Feature.rectSketch(Point2(8, 4), Point2(12, 8), name: "Spacer profile")
+        sketch.componentID = spacer
+        var solid = Feature.extrude(sketch.id, distance: 7)
+        solid.componentID = spacer
+        try await append([sketch, solid], to: history)
+        let follower = try bodyFor(solid.id, in: history)
+        try history.commit(await history.prepareComponentHierarchy(spacer, parentID: fixture.component, mode: .flexible))
+        try history.commit(await history.prepareComponentHierarchy(fixture.component, parentID: nil, mode: .rigid))
+        XCTAssertNotNil(history.componentPlacementIssue(spacer))
+        let locked = history.current.package.manifest
+        do {
+            _ = try await history.prepareComponentHierarchy(fixture.component, parentID: spacer, mode: .rigid)
+            XCTFail("Parent cycle accepted")
+        } catch { XCTAssertEqual(history.current.package.manifest, locked) }
+        let top = try await fixture.neighbor.planarFace(normal: .init(0, 0, 1), geometry: service)
+        let bottom = try await fixture.bracket.planarFace(normal: .init(0, 0, -1), geometry: service)
+        let parent = try await AssemblyJoint.Anchor(bodyID: fixture.neighbor.id, faceKey: top).capturingClocking(for: fixture.neighbor, using: service)
+        let child = try await AssemblyJoint.Anchor(bodyID: fixture.bracket.id, faceKey: bottom).capturingClocking(for: fixture.bracket, using: service)
+        let slide = try AssemblyJoint(name: "Travel", kind: .slider, parent: parent, child: child, position: 8, maximum: 10)
+        try history.commit(await history.prepareAssemblyJoints([slide]))
+        let reopened = try await roundTrip(history)
+        XCTAssertEqual(reopened.package.manifest.components, locked.components)
+        XCTAssertEqual(AssemblyJoint.movingBodies(from: fixture.bracket.id, with: [slide], in: reopened), [fixture.bracket.id, follower.id])
+        let posed = try XCTUnwrap(reopened.assembledBody(follower.version))
+        XCTAssertEqual(posed.scene.properties.minimum.z, 14, accuracy: 1e-6)
+        try history.commit(await history.prepareComponentHierarchy(fixture.component, parentID: nil, mode: .flexible))
+        XCTAssertNil(history.componentPlacementIssue(spacer))
+        XCTAssertEqual(history.current.assembledBody(follower.version)?.scene.properties.minimum.z ?? -1, 0, accuracy: 1e-6)
+        XCTAssertEqual(history.current.active, reopened.active)
+    }
+
+    @MainActor func testLibraryBranchCopiesAreIndependentAndPreserveRelativePlacement() async throws {
+        let fixture = try await componentPlacementFixture(), source = fixture.history, target = makeHistory()
+        let (candidate, slide) = try await source.prepareCreateComponent(name: "Slide")
+        try source.commit(candidate)
+        try source.commit(await source.prepareComponentHierarchy(fixture.component, parentID: slide, mode: .flexible))
+        try source.commit(await source.prepareComponentPlacement(fixture.component, placement: .init(translation: .init(3, 2, 7))))
+        let saved = try await source.captureLibraryComponent(slide)
+        for origin in [0.0, 100.0] {
+            try target.commit(await target.prepareNativeInsertion(saved.part, selection: .component(saved.componentID),
+                                                                   libraryOrigin: .init(origin, 0, 0)))
+        }
+        let m = target.current.package.manifest, tree = m.componentHierarchy
+        let slides = tree.ordered.filter { $0.depth == 0 }
+        XCTAssertEqual(slides.count, 2)
+        let first = try XCTUnwrap(tree.children[slides[0].component.id]?.first)
+        let second = try XCTUnwrap(tree.children[slides[1].component.id]?.first)
+        XCTAssertNotEqual(first, second)
+        XCTAssertEqual(tree.localPlacement(first), tree.localPlacement(second))
+        try target.commit(await target.prepareComponentPlacement(slides[0].component.id, placement: .init(translation: .init(0, 10, 0))))
+        let moved = target.current.package.manifest
+        XCTAssertEqual(moved.componentPlacement(first).translation, .init(3, 12, 7))
+        XCTAssertEqual(moved.componentPlacement(second).translation, .init(103, 2, 7))
+        XCTAssertEqual(target.current.active.count, 2)
+    }
+
     @MainActor func testMCPFaceAlignmentUsesTheStagedPoseAndAppliesInOneUndo() async throws {
         let fixture = try await componentPlacementFixture()
         let document = try await openDocument(copyOf: fixture.history.current.package)

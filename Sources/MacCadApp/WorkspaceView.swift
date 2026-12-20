@@ -3495,6 +3495,7 @@ private struct NavigatorSidebarView: View {
     private enum Page { case assembly, bodies, history }
     @State private var chosenPage: Page?
     @State private var expandedComponents = Set<CADID?>()
+    @State private var collapsedBranches = Set<CADID?>()
     private var page: Page {
         if let chosenPage, chosenPage != .assembly || hasComponents { return chosenPage }
         if hasComponents { return .assembly }
@@ -3555,7 +3556,7 @@ private struct NavigatorSidebarView: View {
         .onChange(of: document.canFindInNavigator) { _, available in if !available { searchFocused = false } }
         .onChange(of: document.componentViewReset) { _, _ in
             chosenPage = nil
-            expandedComponents.removeAll()
+            expandedComponents.removeAll(); collapsedBranches.removeAll()
         }
     }
 
@@ -3642,6 +3643,41 @@ private struct NavigatorSidebarView: View {
         .font(.caption).padding(.horizontal, 12).padding(.top, 8)
     }
 
+    private func visibleRows(_ rows: [SceneDocument.ComponentRow]) -> [SceneDocument.ComponentRow] {
+        guard !collapsedBranches.isEmpty else { return rows }
+        var hidden = Set<CADID>()
+        return rows.filter { row in
+            if let parent = row.parentID, hidden.contains(parent) {
+                if let id = row.id { hidden.insert(id) }
+                return false
+            }
+            if let id = row.id, collapsedBranches.contains(id) { hidden.insert(id) }
+            return true
+        }
+    }
+
+    @ViewBuilder
+    private func hierarchyActions(_ row: SceneDocument.ComponentRow) -> some View {
+        if let id = row.id {
+            Menu("Move Into", systemImage: "folder") {
+                let branch = document.componentTree.branch(id)
+                Button("Top Level") {
+                    document.nestComponent(id, under: nil, mode: row.rigid ? .rigid : .flexible)
+                }.disabled(row.parentID == nil)
+                Divider()
+                ForEach(document.componentRows.filter { $0.id != nil && !branch.contains($0.id) }) { parent in
+                    Button(parent.name) {
+                        collapsedBranches.remove(parent.id)
+                        document.nestComponent(id, under: parent.id, mode: row.rigid ? .rigid : .flexible)
+                    }.disabled(row.parentID == parent.id)
+                }
+            }.disabled(!document.canManageComponents)
+            Button(row.rigid ? "Make Flexible" : "Make Rigid", systemImage: row.rigid ? "lock.open" : "lock") {
+                document.nestComponent(id, under: row.parentID, mode: row.rigid ? .flexible : .rigid)
+            }.disabled(!document.canManageComponents)
+        }
+    }
+
     private func componentList(_ result: NavigatorBodyResults, filter: NavigatorFilter,
                                rows: [SceneDocument.ComponentRow], groups: [CADID?: [EvaluatedBody]]) -> some View {
         LazyVStack(alignment: .leading, spacing: 3) {
@@ -3649,18 +3685,21 @@ private struct NavigatorSidebarView: View {
                 let active = row.id == document.activeComponentID
                 let visible = document.componentIsVisible(row.id)
                 let identifier = row.id.map { String(describing: $0) } ?? "root"
-                let expanded = expandedComponents.contains(row.id)
+                let expanded = row.hasChildren ? !collapsedBranches.contains(row.id) : expandedComponents.contains(row.id)
+                let indent = CGFloat(min(row.depth, 6)) * 12
                 let children = groups[row.id] ?? []
                 HStack(spacing: 7) {
                     Button {
-                        if expanded { expandedComponents.remove(row.id) } else { expandedComponents.insert(row.id) }
+                        if row.hasChildren {
+                            if expanded { collapsedBranches.insert(row.id) } else { collapsedBranches.remove(row.id) }
+                        } else if expanded { expandedComponents.remove(row.id) } else { expandedComponents.insert(row.id) }
                     } label: {
                         Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption).frame(width: 12)
-                    }.disabled(children.isEmpty).accessibilityLabel((expanded ? "Collapse " : "Expand ") + row.name)
+                    }.disabled(children.isEmpty && !row.hasChildren).accessibilityLabel((expanded ? "Collapse " : "Expand ") + row.name)
                     Button {
                         document.selectNavigatorComponent(row.id)
                     } label: {
-                        Label(row.name, systemImage: "cube").lineLimit(1)
+                        Label(row.name, systemImage: row.rigid ? "lock" : (row.hasChildren ? "square.stack.3d.up" : "cube")).lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
                     .disabled(!document.canManageComponents).help(row.name)
@@ -3675,12 +3714,14 @@ private struct NavigatorSidebarView: View {
                 .buttonStyle(.plain).padding(.horizontal, 7).frame(height: 29)
                 .background(active ? Color.accentColor.opacity(0.38) : .clear, in: RoundedRectangle(cornerRadius: 6))
                 .overlay(cursorOutline(.component(row.id)))
+                .padding(.leading, indent)
                 .id(NavigatorTarget.component(row.id))
                 .contextMenu {
                     Button("Isolate", systemImage: "scope") { document.isolateComponent(row.id) }
                         .disabled(!document.canIsolateComponent(row.id))
                     Button("Move Component…", systemImage: "move.3d") { document.beginComponentPlacement(row.id) }
                         .disabled(!document.canBeginComponentPlacement(row.id))
+                    hierarchyActions(row)
                     Button("Rename…", systemImage: "pencil") { renameComponent(row.id, row.name) }
                         .disabled(!document.canManageComponents)
                 }
@@ -3688,7 +3729,7 @@ private struct NavigatorSidebarView: View {
                     ForEach(children) { child in
                         bodyRow(child, name: result.names.label(for: child.id), hidden: result.records[child.id]?.visible == false,
                                 upstreamFailures: document.authoringPart.upstreamFailures[child.version] ?? [])
-                            .padding(.leading, 18)
+                            .padding(.leading, indent + 18)
                     }
                 }
             }
@@ -3721,7 +3762,7 @@ private struct NavigatorSidebarView: View {
         let matchingBodyIDs = result.matches
         let visibleBodyIDs = Set(part.bodies.lazy.filter { recordsByID[$0.id]?.visible != false }.map(\.id))
         let groups = page == .assembly ? Dictionary(grouping: bodies) { document.componentOwner(ofBody: $0.id) } : [:]
-        let componentRows = components.filter { !filter.isActive || filter.matches($0.name) || groups[$0.id] != nil }
+        let componentRows = filter.isActive ? components.filter { filter.matches($0.name) || groups[$0.id] != nil } : visibleRows(components)
         let assemblyRows = page == .bodies ? assembly?.rows(matching: matchingBodyIDs, collapsed: filter.isActive ? [] : collapsedAssemblies) ?? [] : []
         let ungrouped = page == .bodies ? bodies.filter { assembly?.labelsByBody[$0.id] == nil } : []
         let targets: [NavigatorTarget] = {
@@ -3732,7 +3773,7 @@ private struct NavigatorSidebarView: View {
                 var order = [NavigatorTarget]()
                 for row in componentRows {
                     if document.canManageComponents && filter.matches(row.name) { order.append(.component(row.id)) }
-                    if filter.isActive || expandedComponents.contains(row.id) {
+                    if filter.isActive || (row.hasChildren ? !collapsedBranches.contains(row.id) : expandedComponents.contains(row.id)) {
                         for child in groups[row.id] ?? [] { order.append(.body(child.id)) }
                     }
                 }

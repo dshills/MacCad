@@ -261,6 +261,7 @@ final class SceneDocument: ObservableObject {
     // An in-flight export can only populate the old snapshot's cache.
     private struct ManifestCache {
         let drawings = AssemblyProjectionCache()
+        var hierarchy: ComponentHierarchy?
         var inspection: (bodies: MCPServer.EncodedMember, features: MCPServer.EncodedMember)?
         var parameterResolution: DocumentParameterResolution?, bodyDisplayNames: BodyDisplayNames?, visibleBodyIDs: Set<CADID>?
         var assemblyNavigator: AssemblyNavigator?, screwDrivePairs: [ScrewDrive.Pair]?, canvasBaseFeatures: [CADID: Feature]?
@@ -1028,7 +1029,10 @@ final class SceneDocument: ObservableObject {
     var authoringPart: PartEvaluation { featureInsertion?.prefix ?? part }
     var hasNavigatorEntries: Bool { !authoringManifest.components.isEmpty || !authoringManifest.features.isEmpty || !authoringPart.active.isEmpty }
 
-    struct ComponentRow: Identifiable { let id: CADID?, name: String }
+    struct ComponentRow: Identifiable {
+        let id: CADID?, name: String
+        var parentID: CADID? = nil, depth = 0, hasChildren = false, rigid = false
+    }
     struct ComponentPlacementDraft {
         let id = UUID()
         let componentID: CADID?, componentName: String, placement: ComponentPlacement, unit: LengthUnit
@@ -1175,7 +1179,8 @@ final class SceneDocument: ObservableObject {
     func takeComponentPlacementRequest() -> Bool { takePending(&pendingComponentPlacement, when: canBeginComponentPlacement(activeComponentID)) }
     func beginComponentPlacement(_ id: CADID?) {
         guard canBeginComponentPlacement(id), !commandSearch, let row = componentRows.first(where: { $0.id == id }) else { return }
-        let bodies = Set(part.active.keys.filter { componentOwner(ofBody: $0) == id })
+        let branch = componentTree.branch(id)
+        let bodies = Set(part.active.keys.filter { branch.contains(componentOwner(ofBody: $0)) })
         enterEditor(.componentPlacement(.init(componentID: id, componentName: row.name, placement: manifest.componentPlacement(id),
                                               unit: unit, bodyIDs: bodies, revision: manifest.revision)), clearingPicks: true)
         componentPlacementInput = componentPlacementDraft?.placement; componentPlacementHandleEdit = nil
@@ -1276,9 +1281,27 @@ final class SceneDocument: ObservableObject {
         error = nil
     }
 
+    var componentTree: ComponentHierarchy {
+        if let cached = manifestCache.hierarchy { return cached }
+        let tree = manifest.componentHierarchy; manifestCache.hierarchy = tree; return tree
+    }
     var componentRows: [ComponentRow] {
-        [ComponentRow(id: nil, name: manifest.components.first?.name ?? PartComponent.rootName)]
-            + manifest.components.dropFirst().map { ComponentRow(id: $0.id, name: $0.name) }
+        let tree = componentTree
+        return [ComponentRow(id: nil, name: manifest.components.first?.name ?? PartComponent.rootName)]
+            + tree.ordered.map { node in
+                let item = node.component
+                return ComponentRow(id: item.id, name: item.name, parentID: item.parentID, depth: node.depth,
+                                    hasChildren: tree.children[item.id] != nil, rigid: item.mode == .rigid)
+            }
+    }
+    @discardableResult
+    func nestComponent(_ id: CADID, under parent: CADID?, mode: PartComponent.Mode) -> Task<Void, Never>? {
+        guard canManageComponents else { return nil }
+        return run { document in
+            let candidate = try await document.history.prepareComponentHierarchy(id, parentID: parent, mode: mode)
+            try Task.checkCancellation(); try document.accept(candidate)
+            document.refreshComponentVisibility()
+        }
     }
     var canManageComponents: Bool { !editing && !saving && !openingNativeFile && !waitingForInitialContents && !isExporting }
     var canStartNamedPart: Bool { canManageComponents && saveOrExportRequest == nil && exportRequest == nil && componentRows.count < PartComponent.maximumCount }
@@ -1309,16 +1332,39 @@ final class SceneDocument: ObservableObject {
     private func canFit(picks: [Pick]) -> Bool {
         !picks.isEmpty && (solidViewport?.fittingSection.map { hasSelectionBounds(in: $0, picks: picks) } ?? true)
     }
-    func zoomToActiveComponent() { if showsComponentSelection { fitBounds(of: visibleGeometry.filter { componentOwner(ofBody: $0.id) == activeComponentID }) } }
+    func zoomToActiveComponent() {
+        guard showsComponentSelection else { return }
+        let branch = componentTree.branch(activeComponentID)
+        fitBounds(of: visibleGeometry.filter { branch.contains(componentOwner(ofBody: $0.id)) })
+    }
     func activateComponent(_ id: CADID?) {
         guard canManageComponents, componentRows.contains(where: { $0.id == id }), activeComponentID != id else { return }
         clearSelection(finishingMeasurement: true); updateComponentContext(id)
     }
-    func componentIsVisible(_ id: CADID?) -> Bool { !hiddenComponentIDs.contains(id) }
+    private func componentChain(_ id: CADID?, contains predicate: (CADID?) -> Bool) -> Bool {
+        if predicate(id) { return true }
+        guard var current = id else { return false }
+        let tree = componentTree
+        while let parent = tree.records[current]?.parentID {
+            if predicate(parent) { return true }
+            current = parent
+        }
+        return false
+    }
+    private func insideIsolatedComponent(_ id: CADID?) -> Bool {
+        guard case .component(let scope) = bodyIsolation?.scope else { return false }
+        return componentChain(id) { $0 == scope }
+    }
+    func componentIsVisible(_ id: CADID?) -> Bool {
+        hiddenComponentIDs.isEmpty || !componentChain(id, contains: hiddenComponentIDs.contains)
+    }
+    private func revealComponent(_ id: CADID?) {
+        _ = componentChain(id) { hiddenComponentIDs.remove($0); return false }
+    }
     var hasComponentVisibilityChange: Bool { if case .component? = bodyIsolation?.scope { true } else { !hiddenComponentIDs.isEmpty } }
     func setComponentVisible(_ shown: Bool, for id: CADID?) {
         guard canManageComponents, componentRows.contains(where: { $0.id == id }), componentIsVisible(id) != shown else { return }
-        if shown { hiddenComponentIDs.remove(id) }
+        if shown { revealComponent(id) }
         else {
             hiddenComponentIDs.insert(id)
             if let scope = bodyIsolation?.scope, scope == .component(id) || !hasIsolatedGeometry(scope) { exitBodyIsolation() }
@@ -1331,7 +1377,7 @@ final class SceneDocument: ObservableObject {
     }
     func isolateComponent(_ id: CADID?) {
         guard canIsolateComponent(id) else { return }
-        hiddenComponentIDs.remove(id); stopCameraAnimations()
+        revealComponent(id); stopCameraAnimations()
         bodyIsolation = BodyIsolation(scope: .component(id), previousCamera: bodyIsolation?.previousCamera ?? camera)
         refreshComponentVisibility(); fit()
     }
@@ -1343,9 +1389,10 @@ final class SceneDocument: ObservableObject {
     }
     private func resetComponentView() { updateComponentContext(nil); hiddenComponentIDs.removeAll(); componentViewReset = UUID() }
     private func componentHasVisibleGeometry(_ id: CADID?) -> Bool {
-        part.active.contains { body, version in
-            componentOwner(ofBody: body) == id && visibleBodyIDs.contains(body) && !temporarilyHiddenBodyIDs.contains(body) && part.assembledBody(version) != nil
-        } || part.sketches.keys.contains { componentOwner(ofFeature: $0) == id && part.sketchVisible($0) }
+        let branch = componentTree.branch(id)
+        return part.active.contains { body, version in
+            branch.contains(componentOwner(ofBody: body)) && visibleBodyIDs.contains(body) && !temporarilyHiddenBodyIDs.contains(body) && part.assembledBody(version) != nil
+        } || part.sketches.keys.contains { branch.contains(componentOwner(ofFeature: $0)) && part.sketchVisible($0) }
     }
     private func isBodyComponentVisible(_ id: CADID) -> Bool { hiddenComponentIDs.isEmpty || componentIsVisible(componentOwner(ofBody: id)) }
     private func sameComponentPose(_ lhs: AssemblyRigidPose, _ rhs: AssemblyRigidPose) -> Bool {
@@ -1357,7 +1404,7 @@ final class SceneDocument: ObservableObject {
         if let selectedBody, !visible.contains(selectedBody) { self.selectedBody = picks.last?.version.bodyId }
         if let selectedFeature {
             let owner = componentOwner(ofFeature: selectedFeature)
-            if !componentIsVisible(owner) || (showsComponentIsolation && bodyIsolation?.scope != .component(owner)) { self.selectedFeature = nil }
+            if !componentIsVisible(owner) || (showsComponentIsolation && !insideIsolatedComponent(owner)) { self.selectedFeature = nil }
         }
         if measuresSketchPoints { refreshSketchPointMeasurement() }
         viewportGeneration = UUID()
@@ -2465,7 +2512,7 @@ final class SceneDocument: ObservableObject {
         return isWithinIsolation(id, scope: scope)
     }
     private func isWithinIsolation(_ id: CADID, scope: BodyIsolation.Scope) -> Bool {
-        switch scope { case .bodies(let ids): ids.contains(id); case .component(let owner): componentOwner(ofBody: id) == owner }
+        switch scope { case .bodies(let ids): ids.contains(id); case .component(let owner): componentChain(componentOwner(ofBody: id)) { $0 == owner } }
     }
 
     var visibleGeometry: [EvaluatedBody] {
@@ -2562,10 +2609,11 @@ final class SceneDocument: ObservableObject {
     }
 
     private func componentPlacementBodies(in evaluation: PartEvaluation, for owner: CADID?) -> [EvaluatedBody] {
-        evaluation.package.manifest.bodies.compactMap { body in
+        let branch = componentTree.branch(owner)
+        return evaluation.package.manifest.bodies.compactMap { body in
             let shown = body.visible && isCanvasBodyVisible(body.id)
                 && (bodyIsolation.map { isWithinIsolation(body.id, scope: $0.scope) } ?? true)
-            guard shown || componentOwner(ofBody: body.id) == owner else { return nil }
+            guard shown || branch.contains(componentOwner(ofBody: body.id)) else { return nil }
             return evaluation.active[body.id].flatMap(evaluation.assembledBody)
         }
     }
@@ -2741,7 +2789,7 @@ final class SceneDocument: ObservableObject {
             guard let sketch = source.sketches[id], required || displayed.sketchVisible(id) else { return nil }
             if filteredComponents && !required {
                 let owner = displayedOwners[id]
-                guard componentIsVisible(owner), !showsComponentIsolation || bodyIsolation?.scope == .component(owner) else { return nil }
+                guard componentIsVisible(owner), !showsComponentIsolation || insideIsolatedComponent(owner) else { return nil }
             }
             return (id, feature.componentID, sketch, showingCopy)
         }
@@ -3222,9 +3270,9 @@ final class SceneDocument: ObservableObject {
         guard canInsertReusablePart,
               let component = NativePartInsertion.reusableComponents(in: manifest)
                 .first(where: { $0.id == (effectiveComponentID ?? manifest.documentId) }) else { return nil }
-        let owner = activeComponentID
-        let bodyCount = part.active.keys.count { componentOwner(ofBody: $0) == owner }
-        let sketchCount = part.sketches.count { componentOwner(ofFeature: $0.key) == owner && !$0.value.solution.sketch.entities.isEmpty }
+        let branch = componentTree.branch(activeComponentID)
+        let bodyCount = part.active.keys.count { branch.contains(componentOwner(ofBody: $0)) }
+        let sketchCount = part.sketches.count { branch.contains(componentOwner(ofFeature: $0.key)) && !$0.value.solution.sketch.entities.isEmpty }
         guard bodyCount > 0 || sketchCount > 0 else { return nil }
         return .init(id: component.id, name: component.name, bodyCount: bodyCount, sketchCount: sketchCount)
     }
@@ -11383,7 +11431,7 @@ final class SceneDocument: ObservableObject {
     private func visibleSketchForMeasurement(_ id: CADID) -> EvaluatedSketch? {
         let owner = componentOwner(ofFeature: id)
         guard !isShowingExplodedView, !showsStudio, part.sketchVisible(id), componentIsVisible(owner),
-              !showsBodyIsolation || (showsComponentIsolation && bodyIsolation?.scope == .component(owner)) else { return nil }
+              !showsBodyIsolation || (showsComponentIsolation && insideIsolatedComponent(owner)) else { return nil }
         return part.sketches[id]
     }
     private func sketchPointWorldPosition(_ reference: ViewportSketchPath.Reference) -> SIMD3<Double>? {

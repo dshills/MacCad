@@ -504,12 +504,12 @@ struct MacCadMCP {
         tool("export_image", "Export a native PNG. For selectedPart or sketch, optionally pass sourceID (active body ID or solved sketch feature ID) and revision to export without changing selection. Sketch uses native dimensions. Show Studio first for studio.",
              ["subject": choice(["viewport", "studio", "selectedPart", "sketch"]), "sourceID": string, "revision": integer,
               "resolution": choice(ViewportPNG.Resolution.self), "path": string, "overwrite": boolean], requiring: ["subject", "path"]),
-        tool("list_components", "List component IDs, names, active body IDs and absolute XYZ placements. Use an id or root as componentID. Refresh IDs after creating the first saved component.", readOnly: true),
+        tool("list_components", "List hierarchy, modes, direct body IDs and world and parent-relative XYZ placements. Top-level components have depth 0 and parentID root. Use an id or root as componentID. Refresh IDs after creating the first saved component.", readOnly: true),
         tool("create_component", "Preview a named component. Use its result id as componentID on a datum sketch in the same plan. Apply or cancel the returned plan.",
              ["revision": integer, "name": string], requiring: ["revision", "name"]),
         tool("rename_component", "Preview renaming a component while retaining its bodies and placement. Apply or cancel the returned plan.",
              ["revision": integer, "componentID": string, "name": string], requiring: ["revision", "componentID", "name"]),
-        placeComponentTool, alignComponentTool, leadScrewTool, matchingNutTool,
+        nestComponentTool, placeComponentTool, alignComponentTool, leadScrewTool, matchingNutTool,
         tool("list_screw_drives", "List saved screw drives, diagnostics and available shaft/nut pairs. Supply driveID to include its hardware when choosing a replacement pair.",
              ["driveID": string], readOnly: true),
         createScrewDriveTool, editScrewDriveTool,
@@ -1826,7 +1826,7 @@ struct MacCadMCP {
                     guard plan.steps.count == 1 else { throw MCPFailure("Preview a branch merge as a separate plan.") }
                     result = try await mergeBranch(args, history: history, geometry: geometry)
                 case .listComponents: result = componentList(in: part)
-                case .createComponent, .renameComponent, .placeComponent, .alignComponent:
+                case .createComponent, .renameComponent, .nestComponent, .placeComponent, .alignComponent:
                     result = try await componentStep(step.command, args: args, history: history)
                 case .leadScrew:
                     let owner = try componentOwner(args, in: part, fallback: componentID)

@@ -330,7 +330,7 @@ public actor ComponentLibraryStore {
         let versions = Set(manifest.features.flatMap { feature in feature.outputs.map { BodyVersion($0.bodyId, feature.id) } })
         if let componentID = record.componentID {
             guard manifest.components.contains(where: { $0.id == componentID }),
-                  NativePartInsertion.reusableComponents(in: manifest).map(\.id) == [componentID] else { throw Failure.invalidPart }
+                  NativePartInsertion.containsOnlyBranch(componentID, in: manifest) else { throw Failure.invalidPart }
         } else if bodyIDs.isEmpty {
             throw Failure.invalidPart
         }

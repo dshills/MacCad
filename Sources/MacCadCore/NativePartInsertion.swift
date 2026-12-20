@@ -10,8 +10,18 @@ public struct NativePartInsertion: Sendable {
     public static func reusableComponents(in manifest: PartManifest) -> [PartComponent] {
         let records = manifest.components.isEmpty
             ? [PartComponent(id: manifest.documentId, name: PartComponent.rootName)] : manifest.components
-        let owners = Set(manifest.features.map { manifest.normalizedComponentOwner($0.componentID) })
+        var owners = Set(manifest.features.map { manifest.normalizedComponentOwner($0.componentID) })
+        for node in manifest.componentHierarchy.ordered.reversed() where owners.contains(node.component.id) {
+            if let parent = node.component.parentID { owners.insert(parent) }
+        }
         return records.filter { owners.contains($0.id == records.first?.id ? nil : $0.id) }
+    }
+
+    /// Portable captures can store an entire branch, but no unrelated history.
+    public static func containsOnlyBranch(_ id: CADID, in manifest: PartManifest) -> Bool {
+        let tree = manifest.componentHierarchy, ids = tree.branch(id)
+        let reusable = reusableComponents(in: manifest)
+        return reusable.contains { $0.id == id } && reusable.allSatisfy { ids.contains($0.id) }
     }
 
     private let source, destination: PartEvaluation; private let features: [Feature]
@@ -35,9 +45,9 @@ public struct NativePartInsertion: Sendable {
             guard Self.reusableComponents(in: sourceManifest).contains(where: { $0.id == id }) else {
                 throw Self.invalid("Choose a source component with editable history.")
             }
-            let owner = Self.sourceOwner(for: id, in: sourceManifest)
+            let branch = sourceManifest.componentHierarchy.branch(Self.sourceOwner(for: id, in: sourceManifest))
             let sourceOwnerByBody = sourceManifest.componentOwnership.bodies
-            componentBodies = Set(sourceManifest.bodies.lazy.map(\.id).filter { sourceOwnerByBody[$0] == owner })
+            componentBodies = Set(sourceManifest.bodies.lazy.map(\.id).filter { branch.contains(sourceOwnerByBody[$0]) })
         } else {
             componentBodies = nil
         }
@@ -159,7 +169,7 @@ public struct NativePartInsertion: Sendable {
                                 using evaluator: PartEvaluator) async throws -> PartEvaluation {
         guard let id = copiedComponentID(sourceID) else { throw Self.invalid("The copied library component is unavailable.") }
         var package = candidate.package
-        var components = package.manifest.components
+        let components = package.manifest.components
         guard let index = components.firstIndex(where: { $0.id == id }) else {
             throw Self.invalid("The copied library component is unavailable.")
         }
@@ -168,8 +178,7 @@ public struct NativePartInsertion: Sendable {
         guard delta != .zero else { return candidate }
         let placement = ComponentPlacement(translation: origin, rotation: before.rotation)
         try placement.validate()
-        components[index].placement = placement == .identity ? nil : placement
-        package.manifest.components = components
+        try package.manifest.relocateComponent(at: index, to: placement)
         let result = try await evaluator.evaluate(package, reusing: candidate)
         try Task.checkCancellation()
         guard result.active == candidate.active, result.states == candidate.states,
@@ -180,7 +189,8 @@ public struct NativePartInsertion: Sendable {
         }
 
         let owners = package.manifest.componentOwnership
-        for (body, version) in candidate.active where owners.bodies[body] == id {
+        let branch = package.manifest.componentHierarchy.branch(id)
+        for (body, version) in candidate.active where branch.contains(owners.bodies[body]) {
             try Task.checkCancellation()
             let prior = candidate.resolvedPlacement(for: version)
             guard let original = candidate.assembledBody(version), let placed = result.assembledBody(version),
@@ -189,7 +199,7 @@ public struct NativePartInsertion: Sendable {
                 throw Self.invalid("Placing the library component could not preserve every solid’s shape and relative position.")
             }
         }
-        for (feature, sketch) in candidate.sketches where owners.features[feature] == id {
+        for (feature, sketch) in candidate.sketches where branch.contains(owners.features[feature]) {
             guard let placed = result.sketches[feature], Self.sameFrame(sketch.frame, placed.frame),
                   Self.sameFrame(sketch.supportFrame, placed.supportFrame) else {
                 throw Self.invalid("Placing the library component changed a sketch's authored frame.")
@@ -309,7 +319,8 @@ public struct NativePartInsertion: Sendable {
     private static func selectComponent(_ id: CADID, from source: PartEvaluation) throws -> [Feature] {
         let manifest = source.package.manifest
         let owner = sourceOwner(for: id, in: manifest), ownership = manifest.componentOwnership
-        let selected = manifest.features.filter { ownership.features[$0.id] == owner }
+        let branch = manifest.componentHierarchy.branch(owner)
+        let selected = manifest.features.filter { branch.contains(ownership.features[$0.id]) }
         let selectedIDs = Set(selected.map(\.id))
         let featureIDs = Set(manifest.features.map(\.id)), bodyIDs = Set(manifest.bodies.map(\.id))
         let fullModelScope = source.active.isEmpty ? "Full Model" : "All Bodies"
@@ -317,7 +328,7 @@ public struct NativePartInsertion: Sendable {
             try Task.checkCancellation()
             let hasOutsideInput = feature.inputs.contains { input in
                 if let producer = input.producer, featureIDs.contains(producer), !selectedIDs.contains(producer) { return true }
-                if let body = input.bodyVersion?.bodyId, bodyIDs.contains(body), ownership.bodies[body] != owner { return true }
+                if let body = input.bodyVersion?.bodyId, bodyIDs.contains(body), !branch.contains(ownership.bodies[body]) { return true }
                 return false
             }
             let hasOutsideConsumer = feature.outputs.contains { output in
@@ -454,7 +465,8 @@ public struct NativePartInsertion: Sendable {
         let owners = Set(features.map { source.normalizedComponentOwner($0.componentID) })
         var originals: [PartComponent]
         if case .component(let id) = scope {
-            originals = id == root.id ? [root] : source.components.filter { $0.id == id }
+            let branch = source.componentHierarchy.branch(id)
+            originals = id == root.id ? [root] : source.components.filter { branch.contains($0.id) }
         } else {
             originals = source.components.dropFirst().filter {
                 scope == .all || (owners.contains($0.id) && source.componentPlacement($0.id) != destinationPlacement)
@@ -479,7 +491,8 @@ public struct NativePartInsertion: Sendable {
                 name = String(original.name.unicodeScalars.prefix(128 - suffix.unicodeScalars.count)) + suffix
                 number += 1
             }
-            records.append(PartComponent(id: copies[original.id]!, name: name, placement: original.placement))
+            records.append(PartComponent(id: copies[original.id]!, name: name, placement: original.placement,
+                                         parentID: original.parentID.flatMap { copies[$0] } ?? destination, mode: original.mode))
         }
         return (records, Dictionary(uniqueKeysWithValues: copies.map { ($0.key == root.id ? nil : $0.key, $0.value) }))
     }

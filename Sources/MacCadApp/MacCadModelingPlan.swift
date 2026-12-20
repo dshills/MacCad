@@ -8,6 +8,7 @@ struct MacCadModelingPlan {
         case listComponents = "maccad_list_components"
         case createComponent = "maccad_create_component"
         case renameComponent = "maccad_rename_component"
+        case nestComponent = "maccad_nest_component"
         case placeComponent = "maccad_place_component"
         case alignComponent = "maccad_align_component"
         case leadScrew = "maccad_lead_screw"
@@ -101,6 +102,7 @@ struct MacCadModelingPlan {
         var title: String {
             switch self {
             case .createComponent: "New Component"
+            case .nestComponent: "Edit Subassembly"
             case .placeComponent: "Move Component"
             case .alignComponent: "Align to Component"
             case .createScrewDrive: "Add Screw Drive"

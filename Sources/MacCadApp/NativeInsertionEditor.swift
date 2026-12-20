@@ -104,16 +104,20 @@ struct NativeInsertionEditor: View {
         guard !choices.isEmpty else { return [] }
         let root = manifest.components.first?.id ?? manifest.documentId
         let ownership = manifest.componentOwnership
-        let features = Dictionary(grouping: manifest.features) { ownership.features[$0.id] ?? root }
-        let bodyCounts = source.active.keys.reduce(into: [CADID: Int]()) { counts, id in
+        var sketchCounts = [CADID: Int]()
+        for feature in manifest.features {
+            if case .sketch = feature.parameters { sketchCounts[ownership.features[feature.id] ?? root, default: 0] += 1 }
+        }
+        var bodyCounts = source.active.keys.reduce(into: [CADID: Int]()) { counts, id in
             counts[ownership.bodies[id] ?? root, default: 0] += 1
         }
+        for node in manifest.componentHierarchy.ordered.reversed() {
+            guard let parent = node.component.parentID else { continue }
+            bodyCounts[parent, default: 0] += bodyCounts[node.component.id] ?? 0
+            sketchCounts[parent, default: 0] += sketchCounts[node.component.id] ?? 0
+        }
         return choices.map { component in
-            let sketches = features[component.id, default: []].count { feature in
-                if case .sketch = feature.parameters { return true }
-                return false
-            }
-            return ComponentChoice(id: component.id, name: component.name, bodies: bodyCounts[component.id] ?? 0, sketches: sketches)
+            ComponentChoice(id: component.id, name: component.name, bodies: bodyCounts[component.id] ?? 0, sketches: sketchCounts[component.id] ?? 0)
         }
     }
 

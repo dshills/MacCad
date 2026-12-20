@@ -231,14 +231,36 @@ public final class PartHistory {
         return .clean(generation, result)
     }
 
+    public func prepareComponentHierarchy(_ id: CADID, parentID: CADID?, mode: PartComponent.Mode) async throws -> Candidate {
+        var package = current.package
+        guard let index = package.manifest.components.firstIndex(where: { $0.id == id }), index != 0 else {
+            throw SketchError.invalid("Choose a named component other than Root.")
+        }
+        let original = package.manifest.components[index]
+        let parent = package.manifest.normalizedComponentOwner(parentID)
+        guard original.parentID != parent || (original.mode ?? .flexible) != mode else {
+            throw SketchError.invalid("Choose a different parent or assembly mode.")
+        }
+        package.manifest.components[index].parentID = parent
+        package.manifest.components[index].mode = mode == .flexible ? nil : mode
+        try Self.checkSaveSize(package.manifest, overLimit: "The hierarchy would exceed the 32 MiB native manifest limit.")
+        return try await prepareAssemblyChange(package)
+    }
+
     public func componentPlacementIssue(_ id: CADID?) -> String? {
         let manifest = current.package.manifest
         if let id, !manifest.components.contains(where: { $0.id == id }) { return "Choose an existing component." }
         let owner = manifest.normalizedComponentOwner(id), ownership = manifest.componentOwnership.bodies
-        let bodies = Set(current.active.keys.filter { ownership[$0] == owner })
+        let tree = manifest.componentHierarchy
+        if let locked = tree.ordered.first(where: { $0.component.id == owner })?.rigidAncestor {
+            return "Move \(tree.records[locked]?.name ?? "the rigid assembly") or switch it to Flexible first."
+        }
+        let branch = tree.branch(owner)
+        let bodies = Set(current.active.keys.filter { branch.contains(ownership[$0]) })
         guard !bodies.isEmpty else { return "Create a solid in this component before placing it." }
-        let driven = manifest.assemblyJoints.map(\.child.bodyID) + manifest.screwDrives.map(\.nut.bodyID)
-            + current.fitFollowLinks.map(\.child.bodyId)
+        let driven = manifest.assemblyJoints.filter { !bodies.contains($0.parent.bodyID) }.map(\.child.bodyID)
+            + manifest.screwDrives.filter { !bodies.contains($0.shaft.bodyID) }.map(\.nut.bodyID)
+            + current.fitFollowLinks.filter { !bodies.contains($0.source.bodyId) }.map(\.child.bodyId)
         if !bodies.isDisjoint(with: driven) {
             return "Detach or edit the component’s assembly relationship to move its driven bodies."
         }
@@ -253,11 +275,9 @@ public final class PartHistory {
         guard placement != package.manifest.componentPlacement(id) else {
             throw SketchError.invalid("Enter a new component position or rotation.")
         }
-        var components = package.manifest.components
-        if components.isEmpty { components = [PartComponent(name: PartComponent.rootName)] }
-        let index = id.flatMap { id in components.firstIndex { $0.id == id } } ?? 0
-        components[index].placement = placement == .identity ? nil : placement
-        package.manifest.components = components
+        if package.manifest.components.isEmpty { package.manifest.components = [PartComponent(name: PartComponent.rootName)] }
+        let index = id.flatMap { id in package.manifest.components.firstIndex { $0.id == id } } ?? 0
+        try package.manifest.relocateComponent(at: index, to: placement)
         try Self.checkSaveSize(package.manifest, overLimit: "The component placement would exceed the 32 MiB native manifest limit.")
         let candidate = try await prepareAssemblyChange(package)
         let result = candidate.result
@@ -286,7 +306,8 @@ public final class PartHistory {
         let before = current, preparing = generation
         let manifest = before.package.manifest
         let owner = manifest.normalizedComponentOwner(id), owners = manifest.componentOwnership.bodies
-        guard owners[moving.version.bodyId] == owner, owners[fixed.version.bodyId] != owner else {
+        let group = manifest.componentHierarchy.branch(owner)
+        guard group.contains(owners[moving.version.bodyId]), !group.contains(owners[fixed.version.bodyId]) else {
             throw SketchError.invalid("Choose moving geometry on this component and destination geometry on another component.")
         }
         let geometry = evaluator.geometry
@@ -294,7 +315,7 @@ public final class PartHistory {
         let fixedWorld = try await alignmentGeometry(fixed, role: "destination", in: before, using: geometry)
         try checkGeneration(preparing, message: "The document changed. Choose both alignment references again.")
 
-        let movingLocal = try movingWorld.placed(by: before.componentPlacement(for: moving.version).inverse)
+        let movingLocal = try movingWorld.placed(by: manifest.componentPlacement(owner).rigidPose.inverse)
         let placement = try alignmentPlacement(from: base, moving: movingLocal, fixed: fixedWorld,
                                                kind: moving.kind, gap: gap, flip: flip)
         let candidate = try await prepareComponentPlacement(id, placement: placement)
@@ -660,7 +681,7 @@ public final class PartHistory {
         try checkGeneration(preparing, message: "The document changed while capturing the library component.")
         let result = captured.package.manifest
         guard let copy = insertion.copiedComponentID(componentID),
-              NativePartInsertion.reusableComponents(in: result).map(\.id) == [copy],
+              NativePartInsertion.containsOnlyBranch(copy, in: result),
               result.componentPlacement(copy) == source.package.manifest.componentPlacement(componentID),
               captured.states.values.allSatisfy({ $0.message == nil }),
               !captured.active.isEmpty || captured.sketches.values.contains(where: { !$0.solution.sketch.entities.isEmpty }) else {

@@ -952,15 +952,22 @@ public struct PartComponent: Identifiable, Codable, Equatable, Sendable {
     public let id: CADID
     public var name: String
     public var placement: ComponentPlacement?
+    /// Top-level components live in world space. Root owns ungrouped geometry only.
+    public var parentID: CADID?
+    public enum Mode: String, Codable, Sendable { case rigid, flexible }
+    public var mode: Mode?
 
-    public init(id: CADID = CADID(), name: String, placement: ComponentPlacement? = nil) {
+    public init(id: CADID = CADID(), name: String, placement: ComponentPlacement? = nil,
+                parentID: CADID? = nil, mode: Mode? = nil) {
+        self.parentID = parentID; self.mode = mode
         self.id = id; self.name = name; self.placement = placement
     }
 
-    private static let allowedKeys: Set<String> = ["id", "name", "placement"]
+    private static let allowedKeys: Set<String> = ["id", "name", "placement", "parentID", "mode"]
     public init(from decoder: Decoder) throws {
         let o = try decoder.wireContainer(requiring: Self.allowedKeys)
         id = try o.get("id"); name = try o.get("name"); placement = try o.getPresent("placement")
+        parentID = try o.getPresent("parentID"); mode = try o.getPresent("mode")
     }
 
     static func nameKey(_ name: String) -> String {
@@ -973,6 +980,86 @@ public struct PartComponent: Identifiable, Codable, Equatable, Sendable {
             throw SketchError.invalid("Enter a component name with 1 to 128 characters.")
         }
         return trimmed
+    }
+}
+
+/// An index over world-space occurrences. Building from roots keeps file order
+/// independent of parenting, without recursing on untrusted package data.
+public struct ComponentHierarchy {
+    public struct Node {
+        public let component: PartComponent
+        public let depth: Int
+        public let rigidAncestor: CADID?
+    }
+    public let records: [CADID: PartComponent]
+    public let children: [CADID: [CADID]]
+    public let ordered: [Node]
+
+    init(_ components: [PartComponent]) {
+        let members = components.dropFirst()
+        records = Dictionary(members.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var next: [CADID: [CADID]] = [:]
+        var stack: [Node] = []
+        for record in members {
+            if let parent = record.parentID { next[parent, default: []].append(record.id) }
+            else { stack.append(Node(component: record, depth: 0, rigidAncestor: nil)) }
+        }
+        children = next
+        stack.reverse()
+        var rows: [Node] = [], seen = Set<CADID>()
+        while let node = stack.popLast() {
+            let record = node.component
+            guard seen.insert(record.id).inserted else { continue }
+            rows.append(node)
+            let rigid = node.rigidAncestor ?? (record.mode == .rigid ? record.id : nil)
+            for id in (next[record.id] ?? []).reversed() {
+                if let child = records[id] { stack.append(Node(component: child, depth: node.depth + 1, rigidAncestor: rigid)) }
+            }
+        }
+        ordered = rows
+    }
+
+    public func branch(_ id: CADID?) -> Set<CADID?> {
+        guard let id else { return [nil] }
+        var result: Set<CADID?> = [], pending = [id]
+        while let next = pending.popLast() {
+            if result.insert(next).inserted { pending.append(contentsOf: children[next] ?? []) }
+        }
+        return result
+    }
+
+    private func parentPose(_ id: CADID) -> AssemblyRigidPose {
+        records[id]?.parentID.flatMap { records[$0]?.placement }?.rigidPose ?? .identity
+    }
+    public func localPlacement(_ id: CADID) -> ComponentPlacement {
+        let world = records[id]?.placement ?? .identity, parent = parentPose(id)
+        return parent.isIdentity ? world : parent.inverse.composed(with: world.rigidPose).componentPlacement
+    }
+    public func worldPlacement(_ id: CADID, local: ComponentPlacement) -> ComponentPlacement {
+        let parent = parentPose(id)
+        return parent.isIdentity ? local : parent.composed(with: local.rigidPose).componentPlacement
+    }
+}
+
+extension AssemblyRigidPose {
+    var componentPlacement: ComponentPlacement { .init(translation: translation, rotation: editableTransform.rotation) }
+}
+
+extension PartManifest {
+    public var componentHierarchy: ComponentHierarchy { ComponentHierarchy(components) }
+
+    /// Keep absolute placements on disk for existing evaluators. Apply the same
+    /// world delta to every descendant so each local transform is preserved.
+    mutating func relocateComponent(at index: Int, to placement: ComponentPlacement) throws {
+        var records = components
+        let record = records[index], group = componentHierarchy.branch(index == 0 ? nil : record.id)
+        let delta = placement.rigidPose.composed(with: (record.placement ?? .identity).rigidPose.inverse)
+        for i in records.indices where i == index || group.contains(records[i].id) {
+            let next = i == index ? placement : delta.composed(with: (records[i].placement ?? .identity).rigidPose).componentPlacement
+            try next.validate()
+            records[i].placement = next == .identity ? nil : next
+        }
+        components = records
     }
 }
 
@@ -1676,6 +1763,10 @@ public struct PartManifest: Codable, Equatable, Sendable {
                   componentNames.insert(PartComponent.nameKey(component.name)).inserted else {
                 throw SketchError.invalid("Component names must be distinct and have no surrounding whitespace.")
             }
+        }
+        guard components.first?.parentID == nil, components.first?.mode == nil,
+              componentHierarchy.ordered.count == max(0, components.count - 1) else {
+            throw SketchError.invalid("Choose an existing parent outside the branch. Root cannot be nested or rigid.")
         }
         let componentIDs = Set(components.map(\.id))
         let componentOwners = componentOwnership

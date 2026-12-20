@@ -16,6 +16,34 @@ final class LinkedAssemblyTests: XCTestCase {
         try history.commit(candidate)
     }
 
+    @MainActor func testNestedRepeatedLinksKeepTheirParentsAndLocalOffsetsAcrossRefresh() async throws {
+        let (stock, _, extrusion) = try await makeStockHistory(thickness: 8)
+        let history = makeHistory()
+        let (create, frame) = try await history.prepareCreateComponent(name: "Fixture")
+        try history.commit(create)
+        for i in 1...2 {
+            try await apply(.insert(name: "Station \(i)", placement: .init(translation: SIMD3(Double(i) * 100, 0, 0))), stock, to: history)
+            let id = try XCTUnwrap(history.current.package.manifest.components.last?.id)
+            try history.commit(await history.prepareComponentHierarchy(id, parentID: frame, mode: .flexible))
+        }
+        let pose = ComponentPlacement(translation: .init(90, 0, 0), rotation: .init(0, 0, .pi / 2))
+        try history.commit(await history.prepareComponentPlacement(frame, placement: pose))
+        let before = history.current.package.manifest, tree = before.componentHierarchy
+        let second = try XCTUnwrap(tree.children[frame]?.last)
+        XCTAssertEqual(tree.localPlacement(second).translation.x, 200, accuracy: 1e-6)
+        try await edit(stock, editing: extrusion.id) { package in
+            package.manifest.features[1].parameters = Feature.extrude(package.manifest.features[0].id, distance: 12).parameters
+        }
+        try await apply(.refresh(feature: nil), stock, to: history)
+        let result = history.current
+        XCTAssertEqual(result.package.manifest.components, before.components)
+        XCTAssertEqual(result.package.manifest.payloads.count, 1)
+        for (index, body) in result.assembledBodies.enumerated() {
+            XCTAssertEqual(body.scene.properties.minimum.y, Double(index + 1) * 100, accuracy: 1e-6)
+            XCTAssertEqual(body.scene.properties.maximum.z, 12, accuracy: 1e-6)
+        }
+    }
+
     @MainActor func testContextReturnsRotatedOccurrenceToSourceFrameAndKeepsNeighborsSeparate() async throws {
         let (stock, _, _) = try await makeStockHistory(thickness: 8)
         let history = makeHistory()

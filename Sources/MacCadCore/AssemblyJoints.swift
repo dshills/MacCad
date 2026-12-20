@@ -469,7 +469,12 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         let drives = drives ?? part.package.manifest.screwDrives
         try validate(joints)
         try validateDriveRecords(joints, drives: drives)
-        let graph = PlacementGraph(joints: joints, drives: drives, fittedLinks: liveFittedLinks(in: part))
+        let fitted = liveFittedLinks(in: part)
+        let rigid = try rigidFollowers(in: part, joints: joints, drives: drives, fitted: fitted)
+        let graph = PlacementGraph(joints: joints, drives: drives, fittedLinks: fitted, rigid: rigid)
+        guard rigid.isEmpty || !graph.pending.contains(where: { if case .rigid = $0 { true } else { false } }) else {
+            throw SketchError.invalid("A rigid subassembly creates a placement cycle. Change its parent mate or switch it to Flexible.")
+        }
         let saved = Dictionary(uniqueKeysWithValues: prior.package.manifest.assemblyJoints.map { ($0.id, $0) })
         var pose = AssemblyPose.empty
         if let mechanism = part.package.manifest.mechanism {
@@ -550,6 +555,14 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
                     pose.placements[solved.body.id] = solved.placement
                     pose.axisByJoint[joint.id] = solved.axis
                     if !solved.secondary.isEmpty { pose.secondaryAxes[joint.id] = solved.secondary }
+                case .rigid(_, let member):
+                    // Joint placements are world deltas applied to the component-space
+                    // solid. The identical delta preserves every member's offset.
+                    guard let version = part.active[member], let body = part.componentBody(version) else {
+                        throw SketchError.invalid("Restore the missing rigid subassembly member.")
+                    }
+                    pose.placements[member] = parentPose
+                    pose.bodies[member] = try await parentPose.placed(body, using: geometry, reusing: prior)
                 case .fitted(let link):
                     let solved = try await link.solve(in: part, parentPose: parentPose, using: geometry, reusing: prior)
                     pose.bodies[solved.body.id] = solved.body
@@ -560,6 +573,7 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
                 throw CancellationError()
             } catch {
                 try Task.checkCancellation()
+                if case .rigid = relationship { throw error }
                 relationship.diagnose(error.localizedDescription, in: &pose)
                 unavailable.insert(relationship.childID)
             }
@@ -590,8 +604,10 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
 
     private static func movingBodies(from roots: [CADID], with configuration: AssemblyConfiguration,
                                      in part: PartEvaluation) -> Set<CADID> {
+        let fitted = liveFittedLinks(in: part)
+        let rigid = (try? rigidFollowers(in: part, joints: configuration.joints, drives: configuration.drives, fitted: fitted)) ?? []
         let relationships = PlacementRelationship.all(joints: configuration.joints, drives: configuration.drives,
-                                                        fittedLinks: liveFittedLinks(in: part))
+                                                        fittedLinks: fitted) + rigid
         let children = Dictionary(grouping: relationships, by: \.parentID)
         var moving: Set<CADID> = [], pending = roots
         while let parent = pending.popLast() {
@@ -599,6 +615,40 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
             pending.append(contentsOf: (children[parent] ?? []).map(\.childID))
         }
         return moving
+    }
+
+    /// Collapse each outermost rigid branch onto the one body driven by a
+    /// relation outside the branch. Include these edges in both the solver and
+    /// motion queries, so outgoing joints start in the new frame in this solve.
+    private static func rigidFollowers(in part: PartEvaluation, joints: [Self], drives: [ScrewDrive],
+                                       fitted: [FittedPartFollowLink]) throws -> [PlacementRelationship] {
+        let manifest = part.package.manifest
+        guard manifest.components.contains(where: { $0.mode == .rigid }) else { return [] }
+        let tree = manifest.componentHierarchy
+        var rigid: [CADID: CADID] = [:]
+        for node in tree.ordered {
+            rigid[node.component.id] = node.rigidAncestor ?? (node.component.mode == .rigid ? node.component.id : nil)
+        }
+        let owners = manifest.componentOwnership.bodies
+        var groups: [CADID: Set<CADID>] = [:]
+        for body in part.active.keys {
+            if let owner = owners[body], let branch = rigid[owner] { groups[branch, default: []].insert(body) }
+        }
+        var drivers = [CADID: CADID]()
+        for edge in PlacementRelationship.all(joints: joints, drives: drives, fittedLinks: fitted) {
+            drivers[edge.childID] = edge.parentID
+        }
+        let sources = Set(drives.map(\.shaft.bodyID)).union(manifest.mechanism?.members ?? [])
+        var edges: [PlacementRelationship] = []
+        for (id, members) in groups where members.count > 1 {
+            let inputs = members.filter { drivers[$0] != nil || sources.contains($0) }
+            guard let pivot = inputs.first else { continue }
+            guard inputs.count == 1, drivers[pivot].map({ !members.contains($0) }) ?? true else {
+                throw SketchError.invalid("\(tree.records[id]?.name ?? "A rigid assembly") needs one external driver and no internal joints. Switch to Flexible to articulate members independently.")
+            }
+            for member in members where member != pivot { edges.append(.rigid(pivot, member)) }
+        }
+        return edges
     }
 
     private static func liveFittedLinks(in part: PartEvaluation) -> [FittedPartFollowLink] {
@@ -744,14 +794,15 @@ public struct AssemblyPose: Sendable {
 }
 
 private enum PlacementRelationship {
-    case joint(AssemblyJoint), fitted(FittedPartFollowLink), drive(ScrewDrive)
-    var parentID: CADID { switch self { case .joint(let j): j.parent.bodyID; case .fitted(let l): l.source.bodyId; case .drive(let d): d.shaft.bodyID } }
-    var childID: CADID { switch self { case .joint(let j): j.child.bodyID; case .fitted(let l): l.child.bodyId; case .drive(let d): d.nut.bodyID } }
+    case joint(AssemblyJoint), fitted(FittedPartFollowLink), drive(ScrewDrive), rigid(CADID, CADID)
+    var parentID: CADID { switch self { case .joint(let j): j.parent.bodyID; case .fitted(let l): l.source.bodyId; case .drive(let d): d.shaft.bodyID; case .rigid(let id, _): id } }
+    var childID: CADID { switch self { case .joint(let j): j.child.bodyID; case .fitted(let l): l.child.bodyId; case .drive(let d): d.nut.bodyID; case .rigid(_, let id): id } }
     func diagnose(_ message: String, in pose: inout AssemblyPose) {
         switch self {
         case .joint(let j): pose.diagnostics[j.id] = message
         case .fitted(let l): pose.fittedDiagnostics[l.featureID] = message
         case .drive(let d): pose.screwDriveDiagnostics[d.id] = message
+        case .rigid: break // Incoming driver owns the diagnostic.
         }
     }
     static func all(joints: [AssemblyJoint], drives: [ScrewDrive], fittedLinks: [FittedPartFollowLink]) -> [Self] {
@@ -766,8 +817,8 @@ private struct PlacementGraph {
     let ordered, pending: [PlacementRelationship]; let conflicts: Set<CADID>
     let driveDiagnostics: [CADID: String]; let unavailableDriveBodies: Set<CADID>
 
-    init(joints: [AssemblyJoint], drives: [ScrewDrive], fittedLinks: [FittedPartFollowLink]) {
-        let relationships = PlacementRelationship.all(joints: joints, drives: drives, fittedLinks: fittedLinks)
+    init(joints: [AssemblyJoint], drives: [ScrewDrive], fittedLinks: [FittedPartFollowLink], rigid: [PlacementRelationship] = []) {
+        let relationships = PlacementRelationship.all(joints: joints, drives: drives, fittedLinks: fittedLinks) + rigid
         var incoming: [CADID: Int] = [:], children: [CADID: [Int]] = [:]
         for (index, relationship) in relationships.enumerated() {
             incoming[relationship.childID, default: 0] += 1
