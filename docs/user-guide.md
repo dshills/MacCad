@@ -1,14 +1,15 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.28.0 · [Printable guide (PDF, 60 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.29.0 · [Printable guide (PDF, 64 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
-[![Stradivari with the tool library, drive and drawbar separated for inspection](../Examples/screenshots/292-service.webp)](project-engineering.md#run-the-stradivari-tool-changer)
+[![Galvani’s tilted impeller and low-profile vise under the face mill](../Examples/screenshots/294-work.webp)](assembly-motion.md#drive-a-five-axis-machining-center)
 
-Start with a plate and one hole. Widen the plate and the hole follows its center. The same idea carries through this guide, from two gears that share one dimension to the 99 bodies that change together when you resize Stradivari’s tool holders.
+Start with a plate and one hole. Widen the plate and the hole follows its center. On a larger scale, change the tool gauge in Galvani and see which machines inherit it. If you prefer to start at the controls, go straight to [the five-axis workshop on page 61](../output/pdf/MacCad-Users-Guide.pdf#page=61).
 
+- **New in 0.29.0** · [Run Galvani](assembly-motion.md#drive-a-five-axis-machining-center) · [Derive a family](solid-modeling.md#derive-a-family-of-assemblies) · [Measure endplay](precision-inspection.md#predict-endplay-from-actual-faces) · [See all six updates](whats-new.md#maccad-0290)
 - **First project** · [Set up](#set-up-your-workbench) · [Navigate](#find-your-way-around) · [Sketch](#sketch-a-centered-hole) · [Make a solid](#turn-the-sketch-into-a-part) · [Draw it](#make-a-shop-drawing)
 - **Workshop** · [Gussets](skeleton-frames.md#add-a-gusset-plate) · [Tube wraps](skeleton-frames.md#print-a-full-size-tube-wrap) · [Rolled sheet](solid-modeling.md#develop-a-rolled-cylinder-or-cone) · [Hole inspection](shop-drawings.md#check-a-first-article-against-the-hole-table) · [STEP assemblies](inspection-and-exchange.md#keep-components-in-one-step-file) · [All changes](whats-new.md#maccad-0260)
-- **New in 0.28.0** · [Run Stradivari](project-engineering.md#run-the-stradivari-tool-changer) · [Build an array](project-engineering.md#build-a-shared-component-array) · [Check a fit](precision-inspection.md#check-a-spindle-fit) · [See all six updates](whats-new.md#maccad-0280)
+- **Tool changing** · [Run Stradivari](project-engineering.md#run-the-stradivari-tool-changer) · [Build an array](project-engineering.md#build-a-shared-component-array) · [Check a fit](precision-inspection.md#check-a-spindle-fit) · [See all six updates](whats-new.md#maccad-0280)
 - **Toolroom** · [Run a tool grinder](project-engineering.md#run-the-leonardo-grinder) · [Change its bearings](../Examples/README.md#291-leonardo-wheel-spindle) · [Compare the drawings](shop-drawings.md#compare-revisions-and-share-a-drawing-style) · [More changes](whats-new.md#maccad-0270)
 - **Linked projects** · [Index a gear](project-engineering.md) · [Work in context](assembly-motion.md#edit-a-cartridge-in-context) · [Replace a component](assembly-motion.md#repair-lost-solid-references) · [Fully define a sketch](sketching.md#fully-define-a-sketch) · [Simulate a belt drive](drive-engineering.md#simulate-a-belt-driven-spindle) · [Check a project through MCP](mcp.md#review-a-project-with-mcp)
 - **Precision engineering** · [Run the regulator](astronomical-regulator.md) · [Drive a sketch from a shaft](assembly-motion.md#project-a-shaft-into-a-second-design) · [Recognize a bore](reverse-engineering.md#recognize-machining-features) · [Edit a design table](solid-modeling.md#edit-a-design-table) · [Check a vibration mode](inspection-and-exchange.md#see-the-first-vibration-mode)

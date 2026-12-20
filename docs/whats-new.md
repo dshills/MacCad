@@ -1,6 +1,19 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.29.0
+
+**Build 32** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.29.0) · [Printable exercises, pages 61–64](../output/pdf/MacCad-Users-Guide.pdf#page=61) · [Galvani](../Examples/README.md#294-galvani-five-axis-machining-center) · [83-sheet drawing set](../Examples/drawings/294-assembly.pdf)
+
+[![Galvani, with the doors hidden to show the tool changer and five-axis mechanism](../Examples/screenshots/294-galvani.webp)](assembly-motion.md#drive-a-five-axis-machining-center)
+
+- **Move a subassembly.** [Nest two Imperial cartridges](assembly-motion.md#build-a-subassembly), move their parent and check that the other four stay put. [Match a drawing balloon to its parts-list item](shop-drawings.md#trace-a-balloon-to-a-subassembly).
+- **Build a product family.** [Change Galvani’s Production gauge to 39 mm](solid-modeling.md#derive-a-family-of-assemblies). Service follows and Large taper stays at 40 mm. [Export drawings and bills of materials](shop-drawings.md#export-a-drawing-set-for-multiple-configurations) for the variants.
+- **Shape a corner.** [Blend three edges](solid-modeling.md#round-a-three-edge-corner) with different radii and setbacks. Set individual curved wall thicknesses or adjust radial clearance between coaxial faces.
+- **Predict bearing play.** [Compare two races](precision-inspection.md#predict-endplay-from-actual-faces). Find the largest contributor to variation and test whether tighter limits bring both extremes inside the target.
+- **Exchange inspection data.** [Reopen a STEP AP242 plate](inspection-and-exchange.md#exchange-tolerances-with-step-ap242). Verify the bore limits, position tolerance and datums. Editable readback covers MacCad’s supported PMI definitions.
+- **Drive five axes.** [Jog Galvani](assembly-motion.md#drive-a-five-axis-machining-center) or [use MCP to find a second approach](mcp.md#solve-and-check-five-axis-travel). Travel maps the programmed motion. Check Clearance tests the axis moves with auxiliary drives parked. The simulation excludes tool exchange during the check and does not generate machining code.
 
 ## MacCad 0.28.0
 

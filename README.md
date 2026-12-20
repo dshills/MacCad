@@ -14,22 +14,22 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad&nbsp;0.28.0</a></strong> &nbsp; · &nbsp;
+  <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad&nbsp;0.29.0</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">294&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0280">What’s&nbsp;new</a>
+  <a href="docs/whats-new.md#maccad-0290">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
 
-## A tool change in a 1,319-body machine
+## Five axes. One moving machine.
 
-[![Stradivari withdraws two tools, turns the arm and seats a reamer in the spindle](Examples/screenshots/292-cycle.gif)](docs/project-engineering.md#run-the-stradivari-tool-changer)
+[![Galvani hands off a tool, crosses the bed and tilts an impeller under the spindle](Examples/screenshots/294-galvani.gif)](Examples/README.md#294-galvani-five-axis-machining-center)
 
-**[New in 0.28.0](docs/whats-new.md#maccad-0280)** · Pick any of the 24 pockets on the [Stradivari Automatic Tool Changer](Examples/README.md#292-stradivari-automatic-tool-changer). Follow the handoff in slow motion, take the [machine apart](Examples/screenshots/292-service.webp) or see inside the spindle on [sheet 3 of the drawing set](Examples/drawings/292-stradivari.pdf#page=3).
+**[New in 0.29.0](docs/whats-new.md#maccad-0290)** · Take the controls of [Galvani](docs/assembly-motion.md#drive-a-five-axis-machining-center). Jog the spindle, tilt the table and see where 1,566 bodies fit together in the [exploded view](Examples/drawings/294-exploded.pdf) or the [83-sheet drawing set](Examples/drawings/294-assembly.pdf).
 
-Ask your AI to try a 42 mm tool holder. MacCad [tests the change against the model’s own limits](docs/mcp.md#search-for-a-passing-revision) and proposes 40 mm for review. Choose 39 mm instead and 99 bodies update together.
+Ask your AI to [find another way to reach the same point](docs/mcp.md#solve-and-check-five-axis-travel). MacCad finds four ways to orient the table at the 221° stop. Check the cutter against the vise, inspect the [travel map](Examples/screenshots/294-travel.png) and preview the move before changing the design.
 
 [Inspect 10,000 gold contacts](Examples/README.md#293-murano-contact-array) · [Resize the Leonardo grinder’s bearings](docs/project-engineering.md#run-the-leonardo-grinder) · [Attach tolerances to a bore](docs/precision-inspection.md#attach-tolerances-to-a-bore)
 
@@ -42,7 +42,7 @@ Ask your AI to try a 42 mm tool holder. MacCad [tests the change against the mod
 
 ## Give your AI a CAD workbench
 
-MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [260 tools](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Ask it to [try up to 64 combinations](docs/project-engineering.md#optimize-linked-parameters) against your design requirements. Review the material it would add or remove before you apply the change.
+MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [264 tools](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Ask it to [try up to 64 combinations](docs/project-engineering.md#optimize-linked-parameters) against your design requirements. Review the material it would add or remove before you apply the change.
 
 Through [MCP](docs/mcp.md#run-regent-through-mcp), your AI can also [compare designs under load](docs/mechanical-design.md#rank-designs-across-operating-conditions), [simulate stock removal](docs/solid-modeling.md#simulate-stock-removal) and [direct a Studio movie](docs/inspection-and-exchange.md#animate-the-camera-and-exploded-groups).
 
