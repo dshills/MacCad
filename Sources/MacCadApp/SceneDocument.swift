@@ -3512,7 +3512,30 @@ final class SceneDocument: ObservableObject {
         }
         var feature = Feature(.importSTEP(name, records), inputs: [], outputs: outputs)
         feature.componentID = effectiveComponentID; package.manifest.features.append(feature)
-        let candidate = try await history.prepare(package, editing: feature.id); try Task.checkCancellation()
+        var candidate = try await history.prepare(package, editing: feature.id); try Task.checkCancellation()
+        if imported.solids.contains(where: { !$0.annotations.isEmpty }) {
+            var names = Set(package.manifest.manufacturingDefinitions.map { $0.name.lowercased() })
+            var definitions = [ManufacturingDefinition]()
+            for (item, record) in zip(imported.solids, records) where !item.annotations.isEmpty {
+                guard let scene = candidate.result.active[record.bodyId].flatMap(candidate.result.assembledBody)?.scene else {
+                    throw MCPFailure("The imported AP242 body is unavailable.")
+                }
+                let catalog = PrecisionInspection.Catalog(scene.mesh)
+                for a in item.annotations {
+                    try Task.checkCancellation()
+                    var name = a.name, number = 1
+                    while !names.insert(name.lowercased()).inserted {
+                        number += 1
+                        name = String(a.name.unicodeScalars.prefix(58)) + " (\(number))"
+                    }
+                    let d = try a.definition(bodyID: record.bodyId, name: name, mesh: scene.mesh)
+                    _ = try await PrecisionInspection.annotate(d, on: scene, geometry: geometry, catalog: catalog)
+                    definitions.append(d)
+                }
+            }
+            candidate = try candidate.attachingImportedDefinitions(definitions)
+            try Task.checkCancellation()
+        }
         try accept(candidate, selection: feature.id); waitingForInitialContents = false; fit()
     }
 

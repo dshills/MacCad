@@ -577,6 +577,18 @@ Try the [Spindle Cartridge](../Examples/README.md#trace-the-bolt-circle-on-examp
 
 With MCP, call `maccad_export_model` with `format: "iges"` and an absolute output path. Use `maccad_import_step` with the new document’s revision and the IGES path to import the result.
 
+### Exchange tolerances with STEP AP242
+
+Send a machinist the [counterbored plate](../Examples/02%20Counterbored%20Mounting%20Plate.maccad) with the bore limits and datum frame attached to the model.
+
+1. Follow [Pilot bore](precision-inspection.md) through the change to **6 mm**. Choose **Model → Precision Inspection… → 3D PMI → Export PMI → STEP AP242…**. This writes the bodies with saved definitions, including hidden ones, in assembled coordinates. Each annotated rim needs a single definition so the diameter and geometric control pair unambiguously.
+2. Open the `.step` file in a new document. Select **Pilot bore** in **3D PMI** and preview. Check **6.000–6.035 mm**, **0.030 mm** position at hole MMC, **5.970 mm** virtual diameter, **Ra 0.8 µm** and the three datum planes. Save as `.maccad` to keep the imported solid and editable definitions. Importing into an existing project is one undoable edit.
+3. Try the [wheel spindle fit](precision-inspection.md) with both annotated bodies. Reopen the STEP and compare the shaft with the inner race again. The virtual overlap remains **0.010 mm**.
+
+The exporter reads the generated file back before saving. It checks the product tree, geometry and semantic PMI against the original, including circular edge locations, asymmetric diameter deviations, position, perpendicularity, circular runout or parallelism, material modifier and ordered datum geometry. The exchange carries design intent. It does not include readings, rendered labels or parametric history.
+
+MacCad restores editable definitions for its own AP242 profile. Other readers can access standard STEP dimensions, geometric tolerances and datum associations. The definition name, Ra and hole/shaft role use a MacCad descriptor. Applications that strip it can lose these fields and prevent editable PMI import. Ordinary STEP export and STEP sets remain geometry workflows. Use **Export PMI** when sending tolerances.
+
 ### Verify a STEP export
 
 Choose **File → Export STEP…**, select the bodies, then choose **Verify STEP**. MacCad writes the AP242 data and reads it back to check that each selected body remains a valid solid at its world position. It checks millimeter units, bounds, volume, surface area, original names, and supported colors. Overlapping or coincident bodies stay separate.

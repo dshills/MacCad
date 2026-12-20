@@ -8,6 +8,56 @@ import XCTest
 @testable import MacCad
 
 final class VerifiedSTEPExchangeTests: XCTestCase {
+    @MainActor func testAP242RestoresSemanticControlsAndRejectsDamagedAssociations() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)
+        _ = try await addHole(on: stock, at: [12, 12, 10], diameter: 6, in: history, geometry: service)
+        let body = try firstBody(in: history)
+        let catalog = PrecisionInspection.Catalog(body.scene.mesh)
+        let rim = try XCTUnwrap(catalog.rims.first { $0.centerMM.z < 1 })
+        let datums = try [2, 0, 1].map { axis in try XCTUnwrap(catalog.planes.first { $0.direction[axis] < -0.999 }) }
+        let path = try temporaryFolder().appendingPathComponent("GD&T.step")
+        let groups = [GeometryService.STEPGroup(key: "1", name: "Table"), .init(key: "2", name: "Fixture")]
+        for control in ManufacturingDefinition.Control.allCases {
+            let mmc = control == .position || control == .perpendicularity
+            let definition = try ManufacturingDefinition(bodyID: body.id, name: "Pilote Ø6", rim: rim.id,
+                datums: datums.map(\.id), control: control, condition: mmc ? .hole : .regardless,
+                toleranceMM: 0.086, deviationsMM: [-0.01, 0.035], raMicrometers: 0.8)
+            var item = GeometryService.ExchangeBody(solid: body.scene.solid, name: "Plate", groups: groups)
+            item.annotations = [try .init(definition, diameter: 6, rim: rim.ordinal, datums: datums.map { -Int32($0.ordinal) })]
+            let file = try await service.verifiedSTEPExchange([item])
+            let text = String(decoding: file.bytes, as: UTF8.self)
+            for entity in ["DIMENSIONAL_SIZE(", "PLUS_MINUS_TOLERANCE(", "DATUM_FEATURE(", "GEOMETRIC_ITEM_SPECIFIC_USAGE("] {
+                XCTAssertTrue(text.contains(entity), entity)
+            }
+            XCTAssertEqual(text.contains(".MAXIMUM_MATERIAL_REQUIREMENT."), mmc)
+            try file.bytes.write(to: path)
+            let imported = try await service.importSTEP(path)
+            XCTAssertEqual(imported.skipped, [])
+            let restored = try XCTUnwrap(imported.solids.first?.annotations.first)
+            XCTAssertEqual(restored.control, control)
+            XCTAssertEqual(restored.deviationsMM, definition.deviationsMM)
+            XCTAssertEqual(restored.name, definition.name)
+            XCTAssertEqual(restored.datums.count, 3)
+            guard control == .position else { continue }
+            // Change the semantic measurement alone. A descriptor-only round trip would miss it.
+            func replaceMeasurement(after prefix: String, by value: String) throws -> String {
+                let start = try XCTUnwrap(text.range(of: prefix)?.upperBound)
+                let end = try XCTUnwrap(text[start...].firstIndex(of: ")"))
+                return text.replacingCharacters(in: start..<end, with: value)
+            }
+            let changed = try replaceMeasurement(after: "LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(", by: "9.3E-02")
+            try Data(changed.utf8).write(to: path)
+            let edited = try await service.importSTEP(path)
+            XCTAssertEqual(edited.solids.first?.annotations.first?.toleranceMM, 0.093)
+            let invalid = try replaceMeasurement(after: "POSITIVE_LENGTH_MEASURE(", by: "7.")
+            try Data(invalid.utf8).write(to: path)
+            let damaged = try await service.importSTEP(path)
+            XCTAssertTrue(damaged.solids.first?.annotations.isEmpty == true)
+            XCTAssertTrue(damaged.skipped.contains { $0.contains("PMI") })
+        }
+    }
+
     @MainActor func testIGESPreparedSolidsReadBackInMillimetersAndRejectDamagedInput() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let blank = try await service.box(width: 10, depth: 8, height: 2)

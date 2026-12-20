@@ -119,6 +119,13 @@
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Wire.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
+#include <XCAFDoc_Dimension.hxx>
+#include <XCAFDoc_GeomTolerance.hxx>
+#include <XCAFDoc_Datum.hxx>
+#include <XCAFDoc_DimTolTool.hxx>
+#include <XCAFDimTolObjects_DimensionObject.hxx>
+#include <XCAFDimTolObjects_GeomToleranceObject.hxx>
+#include <XCAFDimTolObjects_DatumObject.hxx>
 #include <XCAFDoc_GraphNode.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
 #include <XSControl_TransferReader.hxx>
@@ -185,6 +192,7 @@ struct MCGImport {
         std::optional<Quantity_ColorRGBA> color;
         size_t slot;
         LengthUnit unit;
+        std::vector<std::pair<MCGSTEPAnnotation, std::string>> annotations;
     };
     std::vector<Item> items;
     std::vector<std::string> skipped;
@@ -3626,6 +3634,210 @@ bool writeSTEPWithBodyNames(STEPCAFControl_Writer &writer, std::ostream &output,
     return output.good() && remaining == 0;
 }
 
+// AP242 shape aspects refer to the actual boundary edge or planar face. The
+// small descriptor supplies display name, Ra and MMC role only. All limits,
+// controls and datums are read from the STEP entities, never from metadata.
+constexpr const char *pmiDescriptor = "MacCad.PMI/1";
+constexpr XCAFDimTolObjects_GeomToleranceType pmiControls[] = {
+    XCAFDimTolObjects_GeomToleranceType_Position, XCAFDimTolObjects_GeomToleranceType_Perpendicularity,
+    XCAFDimTolObjects_GeomToleranceType_CircularRunout, XCAFDimTolObjects_GeomToleranceType_Parallelism
+};
+struct PMIReferences {
+    ShapeMap edges, faces;
+    explicit PMIReferences(const TopoDS_Shape &shape) {
+        TopExp::MapShapes(shape, TopAbs_EDGE, edges);
+        TopExp::MapShapes(shape, TopAbs_FACE, faces);
+    }
+    const TopoDS_Shape &at(int key) const {
+        return key > 0 ? edges(key) : faces(-key);
+    }
+    int index(const TopoDS_Shape &shape) const {
+        const bool edge = shape.ShapeType() == TopAbs_EDGE;
+        const auto &map = edge ? edges : faces;
+        int i = map.FindIndex(shape);
+        if (!i) { // A component instance carries its own assembly location.
+            for (int j = 1; j <= map.Extent(); ++j) {
+                if (map(j).IsPartner(shape)) {
+                    if (i) { return 0; }
+                    i = j;
+                }
+            }
+        }
+        return edge ? i : -i;
+    }
+};
+
+MCGStatus attachPMI(const occ::handle<TDocStd_Document> &document, const TDF_Label &product,
+                    const TopoDS_Shape &shape, const MCGExportItem &item) {
+    const PMIReferences refs(shape);
+    const auto tool = XCAFDoc_DocumentTool::DimTolTool(document->Main());
+    const auto shapes = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+    std::set<int> used;
+    for (size_t i = 0; i < item.annotationCount; ++i) {
+        const auto &a = item.annotations[i];
+        if (a.rim <= 0 || a.rim > refs.edges.Extent() || !a.descriptor || a.control >= std::size(pmiControls)
+            || !(a.tolerance > 0 && a.lower <= 0 && a.upper >= 0 && a.lower < a.upper)) {
+            return status(MCG_INVALID_INPUT, "Review the AP242 diameter and control values.");
+        }
+        if (!used.insert(a.rim).second) {
+            return status(MCG_INVALID_INPUT, "Use one AP242 definition per circular edge to avoid ambiguous associations.");
+        }
+        const auto circle = fullCircleEdge(TopoDS::Edge(refs.at(a.rim)), Precision::PConfusion(), true);
+        if (!circle || !(std::abs(2 * circle->Radius() - a.diameter) <= 1e-7)) {
+            return status(MCG_INVALID_INPUT, "The AP242 target no longer matches its diameter.");
+        }
+        const auto target = shapes->AddSubShape(product, refs.at(a.rim));
+        if (target.IsNull()) { return status(MCG_INVALID_INPUT, "The AP242 target is missing."); }
+        const auto dl = tool->AddDimension();
+        occ::handle<XCAFDimTolObjects_DimensionObject> d = new XCAFDimTolObjects_DimensionObject;
+        d->SetType(XCAFDimTolObjects_DimensionType_Size_Diameter);
+        d->SetValue(a.diameter);
+        // OCCT stores the magnitude of a negative lower deviation.
+        d->SetLowerTolValue(-a.lower);
+        d->SetUpperTolValue(a.upper);
+        d->AddDescription(new TCollection_HAsciiString(a.descriptor), new TCollection_HAsciiString(pmiDescriptor));
+        XCAFDoc_Dimension::Set(dl)->SetObject(d);
+        tool->SetDimension(target, dl);
+        const auto gl = tool->AddGeomTolerance();
+        occ::handle<XCAFDimTolObjects_GeomToleranceObject> g = new XCAFDimTolObjects_GeomToleranceObject;
+        g->SetType(pmiControls[a.control]);
+        g->SetValue(a.tolerance);
+        if (a.control < 2) { g->SetTypeOfValue(XCAFDimTolObjects_GeomToleranceTypeValue_Diameter); }
+        if (a.mmc) { g->SetMaterialRequirementModifier(XCAFDimTolObjects_GeomToleranceMatReqModif_M); }
+        XCAFDoc_GeomTolerance::Set(gl)->SetObject(g);
+        tool->SetGeomTolerance(target, gl);
+        for (int j = 0; j < 3; ++j) {
+            const int key = a.datums[j];
+            if (!key) { continue; }
+            if (key < -refs.faces.Extent() || key > refs.edges.Extent()) {
+                return status(MCG_INVALID_INPUT, "The AP242 datum is missing.");
+            }
+            const auto face = shapes->AddSubShape(product, refs.at(key));
+            if (face.IsNull()) { return status(MCG_INVALID_INPUT, "The AP242 datum is unavailable."); }
+            const auto label = tool->AddDatum();
+            occ::handle<XCAFDimTolObjects_DatumObject> datum = new XCAFDimTolObjects_DatumObject;
+            datum->SetName(new TCollection_HAsciiString(std::string(1, 'A' + j).c_str()));
+            datum->SetPosition(j + 1);
+            XCAFDoc_Datum::Set(label)->SetObject(datum);
+            NCollection_Sequence<TDF_Label> sequence;
+            sequence.Append(face);
+            tool->SetDatum(sequence, label);
+            tool->SetDatumToGeomTol(label, gl);
+        }
+    }
+    return status();
+}
+
+struct ReadPMI {
+    TopoDS_Shape rim, datums[3];
+    std::string descriptor;
+    MCGSTEPAnnotation data{};
+};
+TopoDS_Shape pmiShape(const TDF_Label &label) {
+    NCollection_Sequence<TDF_Label> first, second;
+    XCAFDoc_DimTolTool::GetRefShapeLabel(label, first, second);
+    if (first.Length() != 1 || second.Length()) { return {}; }
+    return XCAFDoc_ShapeTool::GetShape(first.First());
+}
+
+bool readPMI(const occ::handle<TDocStd_Document> &document, std::vector<ReadPMI> &out) {
+    const auto tool = XCAFDoc_DocumentTool::DimTolTool(document->Main());
+    NCollection_Sequence<TDF_Label> dimensions, controls;
+    tool->GetDimensionLabels(dimensions);
+    tool->GetGeomToleranceLabels(controls);
+    if (dimensions.IsEmpty() || dimensions.Length() > 4096 || controls.Length() > 4096) { return dimensions.IsEmpty(); }
+    for (const auto &label : dimensions) {
+        const auto d = XCAFDoc_Dimension::Set(label)->GetObject();
+        if (!d) { continue; }
+        for (int i = 0; i < d->NbDescriptions(); ++i) {
+            auto name = d->GetDescriptionName(i);
+            if (!name || std::string_view(name->ToCString()) != pmiDescriptor) { continue; }
+            if (!d->GetDescription(i) || d->GetDescription(i)->Length() > 1024 || out.size() >= 256
+                || d->GetType() != XCAFDimTolObjects_DimensionType_Size_Diameter || !d->IsDimWithPlusMinusTolerance()) { return false; }
+            ReadPMI result;
+            result.rim = pmiShape(label);
+            if (result.rim.IsNull() || result.rim.ShapeType() != TopAbs_EDGE) { return false; }
+            result.descriptor = d->GetDescription(i)->ToCString();
+            auto &a = result.data;
+            a.diameter = d->GetValue();
+            a.lower = -d->GetLowerTolValue();
+            a.upper = d->GetUpperTolValue();
+            const auto circle = fullCircleEdge(TopoDS::Edge(result.rim), Precision::PConfusion(), true);
+            if (!circle || !(std::abs(2 * circle->Radius() - a.diameter) <= 1e-7)) { return false; }
+            TDF_Label match;
+            for (const auto &candidate : controls) {
+                if (result.rim.IsSame(pmiShape(candidate))) {
+                    if (!match.IsNull()) { return false; }
+                    match = candidate;
+                }
+            }
+            if (match.IsNull()) { return false; }
+            const auto g = XCAFDoc_GeomTolerance::Set(match)->GetObject();
+            if (!g) { return false; }
+            const auto type = std::find(std::begin(pmiControls), std::end(pmiControls), g->GetType());
+            if (type == std::end(pmiControls)) { return false; }
+            a.control = static_cast<unsigned>(type - std::begin(pmiControls));
+            a.tolerance = g->GetValue();
+            a.mmc = g->GetMaterialRequirementModifier() == XCAFDimTolObjects_GeomToleranceMatReqModif_M;
+            if ((!a.mmc && g->GetMaterialRequirementModifier() != XCAFDimTolObjects_GeomToleranceMatReqModif_None)
+                || g->GetTypeOfValue() != (a.control < 2 ? XCAFDimTolObjects_GeomToleranceTypeValue_Diameter
+                                                        : XCAFDimTolObjects_GeomToleranceTypeValue_None)) { return false; }
+            NCollection_Sequence<TDF_Label> datums;
+            XCAFDoc_DimTolTool::GetDatumOfTolerLabels(match, datums);
+            if (datums.Length() && datums.Length() != 3) { return false; }
+            for (const auto &ref : datums) {
+                const auto datum = XCAFDoc_Datum::Set(ref)->GetObject();
+                if (!datum || !datum->GetName()) { return false; }
+                const int j = datum->GetPosition() - 1;
+                if (j < 0 || j > 2 || !result.datums[j].IsNull() || datum->GetName()->Length() != 1
+                    || datum->GetName()->ToCString()[0] != 'A' + j) { return false; }
+                result.datums[j] = pmiShape(ref);
+                if (result.datums[j].IsNull()) { return false; }
+            }
+            out.push_back(std::move(result));
+        }
+    }
+    return true;
+}
+
+bool samePMIReference(const TopoDS_Shape &a, const TopoDS_Shape &b) {
+    if (a.ShapeType() != b.ShapeType()) { return false; }
+    if (a.ShapeType() == TopAbs_EDGE) {
+        const auto x = fullCircleEdge(TopoDS::Edge(a), Precision::PConfusion(), true);
+        const auto y = fullCircleEdge(TopoDS::Edge(b), Precision::PConfusion(), true);
+        return x && y && x->Location().Distance(y->Location()) < 1e-7 && std::abs(x->Radius() - y->Radius()) < 1e-7
+            && x->Axis().Direction().IsParallel(y->Axis().Direction(), 1e-7);
+    }
+    const BRepAdaptor_Surface x(TopoDS::Face(a)), y(TopoDS::Face(b));
+    if (x.GetType() != GeomAbs_Plane || y.GetType() != GeomAbs_Plane
+        || !x.Plane().Axis().Direction().IsParallel(y.Plane().Axis().Direction(), 1e-7)) { return false; }
+    GProp_GProps u, v;
+    BRepGProp::SurfaceProperties(a, u);
+    BRepGProp::SurfaceProperties(b, v);
+    return u.CentreOfMass().Distance(v.CentreOfMass()) < 1e-6 && std::abs(u.Mass() - v.Mass()) < 1e-6 * u.Mass();
+}
+
+bool provePMI(const MCGExportItem &item, const TopoDS_Shape &shape, const std::vector<ReadPMI> &annotations) {
+    const PMIReferences source(item.shape->solid), restored(shape);
+    for (size_t i = 0; i < item.annotationCount; ++i) {
+        const auto &a = item.annotations[i];
+        const auto found = std::find_if(annotations.begin(), annotations.end(), [&](const auto &record) {
+            return record.descriptor == a.descriptor && restored.index(record.rim);
+        });
+        if (found == annotations.end() || !samePMIReference(source.at(a.rim), found->rim)) { return false; }
+        const auto &b = found->data;
+        if (!(a.control == b.control && a.mmc == b.mmc && std::abs(a.diameter - b.diameter) < 1e-8
+              && std::abs(a.lower - b.lower) < 1e-9 && std::abs(a.upper - b.upper) < 1e-9
+              && std::abs(a.tolerance - b.tolerance) < 1e-9)) { return false; }
+        for (int j = 0; j < 3; ++j) {
+            if ((a.datums[j] == 0) != found->datums[j].IsNull()) { return false; }
+            if (a.datums[j] && (!restored.index(found->datums[j])
+                || !samePMIReference(source.at(a.datums[j]), found->datums[j]))) { return false; }
+        }
+    }
+    return true;
+}
+
 MCGStatus transferSTEPBodies(const MCGExportItem *items, size_t count, STEPCAFControl_Writer &writer,
                             STEPBodyNames &names, bool &boundaryPrecision, STEPVerificationProgress *progress = nullptr) {
     const auto document = exchangeDocument();
@@ -3674,6 +3886,11 @@ MCGStatus transferSTEPBodies(const MCGExportItem *items, size_t count, STEPCAFCo
         exportedShapes.Add(shape);
         const auto label = tool->NewShape();
         tool->SetShape(label, shape);
+        if (item.annotationCount) {
+            if (!item.annotations || item.annotationCount > 256) { return status(MCG_INVALID_INPUT, "Invalid PMI count."); }
+            writer.SetDimTolMode(true);
+            if (const auto check = attachPMI(document, label, shape, item); check.code != MCG_OK) { return check; }
+        }
         if (item.groupCount > 64 || (item.groupCount && !item.groups)) {
             return status(MCG_INVALID_INPUT, "Invalid STEP assembly path.");
         }
@@ -4397,6 +4614,7 @@ MCGStatus mcg_import_step(const uint8_t *data, size_t count, MCGImport **out) {
             return status(MCG_FILE_ERROR, "The STEP occurrence style hierarchy exceeds the supported assembly depth.");
         }
         reader.SetSHUOMode(*occurrenceStyles);
+        reader.SetGDTMode(true);
         auto result = std::make_unique<MCGImport>();
         STEPConstruct_ExternRefs references(reader.Reader().WS());
         references.LoadExternRefs();
@@ -4446,9 +4664,46 @@ MCGStatus mcg_import_step(const uint8_t *data, size_t count, MCGImport **out) {
             return stepImportFailure(MCG_INVALID_SHAPE, "The STEP file contains no supported closed solids.", issue,
                                      result->skipped.size());
         }
+        std::vector<ReadPMI> annotations;
+        bool valid = readPMI(document, annotations);
+        if (!annotations.empty() && valid) {
+            std::set<const ReadPMI *> matched;
+            for (auto &item : result->items) {
+                const PMIReferences refs(item.shape->solid);
+                for (const auto &record : annotations) {
+                    auto a = record.data;
+                    a.rim = refs.index(record.rim);
+                    if (!a.rim) { continue; }
+                    for (int j = 0; j < 3; ++j) {
+                        if (record.datums[j].IsNull()) { continue; }
+                        a.datums[j] = refs.index(record.datums[j]);
+                        if (!a.datums[j]) { valid = false; }
+                    }
+                    item.annotations.emplace_back(a, record.descriptor);
+                    matched.insert(&record);
+                }
+            }
+            valid = valid && matched.size() == annotations.size();
+        }
+        if (!valid) {
+            for (auto &item : result->items) { item.annotations.clear(); }
+            result->skipped.emplace_back("AP242 PMI (unresolved dimensions, controls or datum associations)");
+        }
         *out = result.release();
         return status();
     });
+}
+
+size_t mcg_import_pmi_count(const MCGImport *result, size_t body) {
+    return result && body < result->items.size() ? result->items[body].annotations.size() : 0;
+}
+
+MCGSTEPAnnotation mcg_import_pmi(const MCGImport *result, size_t body, size_t index) {
+    if (index >= mcg_import_pmi_count(result, body)) { return {}; }
+    const auto &record = result->items[body].annotations[index];
+    auto data = record.first;
+    data.descriptor = record.second.c_str();
+    return data;
 }
 
 size_t mcg_import_count(const MCGImport *result) { return result ? result->items.size() : 0; }
@@ -4650,6 +4905,12 @@ MCGStatus proveSTEPExchangeRoots(const MCGExportItem *items, size_t count, STEPP
     const auto process = reader.Reader().WS()->TransferReader()->TransientProcess();
     const auto &labels = reader.GetShapeLabelMap();
     const auto colors = XCAFDoc_DocumentTool::ColorTool(document->Main());
+    std::vector<ReadPMI> annotations;
+    size_t expectedPMI = 0;
+    for (size_t i = 0; i < count; ++i) { expectedPMI += items[i].annotationCount; }
+    if (expectedPMI && (!readPMI(document, annotations) || annotations.size() != expectedPMI)) {
+        return status(MCG_INVALID_SHAPE, "STEP failed to restore the expected PMI, diameter limits or datum references.");
+    }
     const bool assembly = products.size() > count;
     const size_t top = std::numeric_limits<size_t>::max();
     struct Member { size_t parent; const char *name; };
@@ -4689,6 +4950,9 @@ MCGStatus proveSTEPExchangeRoots(const MCGExportItem *items, size_t count, STEPP
         if (labelName(*label) != name) { return stepProofFailure(name, "round trip changed its product name."); }
         if (position >= count) { continue; }
         const auto &item = items[position];
+        if (item.annotationCount && !provePMI(item, XCAFDoc_ShapeTool::GetShape(*label), annotations)) {
+            return stepProofFailure(item.name, "round trip changed PMI values or attached geometry.");
+        }
         const auto color = labelColor(colors, *label);
         if (item.hasColor) {
             if (!color) { return stepProofFailure(item.name, "round trip lost its uniform color."); }
@@ -4777,6 +5041,7 @@ MCGStatus verifiedSTEP(const MCGExportItem *items, size_t count, size_t maximumB
             return status(MCG_FILE_ERROR, "The verified STEP stream is incomplete.");
         }
         STEPCAFControl_Reader reader;
+        reader.SetGDTMode(true);
         CancellableSTEPInput generated(bytes, *progress);
         std::istream input(&generated);
         const auto read = reader.ReadStream("verified.step", input);

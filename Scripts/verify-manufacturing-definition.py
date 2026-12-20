@@ -45,6 +45,26 @@ def plate(doc, root, image):
     package = doc.edit(TOOL, action="export", path=str(path))["package"]
     check(package["items"] == [current] and json.loads(path.read_text()) == package, package)
     expect_error(lambda: doc.edit(TOOL, action="export", path=str(path)))
+    step = root / "Annotated.step"
+    receipt = doc.edit(TOOL, action="export", path=str(step))["verifiedAP242"]
+    check(receipt == dict(bodies=1, definitions=1, bytes=step.stat().st_size), receipt)
+    with DocSession.new(doc.client) as target:
+        target.edit("import_step", path=str(step))
+        records = target.edit(TOOL, action="list")["items"]
+        check(len(records) == 1, records)
+        restored = target.edit(TOOL, action="inspect", definitionID=records[0]["id"])["item"]
+        for key in ["nominalMM", "limitsMM"]:
+            for a, b in zip(restored[key], current[key], strict=True):
+                near(a, b)
+        near(restored["virtualConditionDiameterMM"], current["virtualConditionDiameterMM"])
+        for key in ["name", "control", "condition", "raMicrometers", "toleranceMM", "deviationsMM"]:
+            check(restored["definition"][key] == current["definition"][key], restored)
+        target.undo()
+        check(not target.edit(TOOL, action="list")["items"], "Undo left dangling PMI")
+        target.redo()
+        check(target.edit(TOOL, action="list")["items"] == records, "Redo changed PMI")
+        target.reopen(root / "Restored.maccad")
+        check(target.edit(TOOL, action="list")["items"] == records, "Reopen changed PMI")
     doc.edit(TOOL, action="remove", definitionID=identity)
     doc.reopen()
     check(not doc.edit(TOOL, action="list")["items"], "Removed definition persisted")
@@ -61,6 +81,16 @@ def spindle(doc):
         value = doc.edit(TOOL, action="save", name=name, body=body, rim=rim["id"], deviationsMM=deviations,
                          raMicrometers=.4, control="perpendicularity", toleranceMM=.005, condition=condition)
         ids.append(value["item"]["definition"]["id"])
+    step = doc.path.parent / "Spindle-PMI.step"
+    result = doc.edit(TOOL, action="export", path=str(step))
+    check(result["verifiedAP242"]["definitions"] == 2, result)
+    with DocSession.new(doc.client) as target:
+        target.edit("import_step", path=str(step))
+        entries = target.edit(TOOL, action="list")["items"]
+        check(len(entries) == 2, entries)
+        restored = target.edit(TOOL, action="inspect", definitionID=entries[0]["id"], mateID=entries[1]["id"])
+        near(restored["fit"]["virtualClearanceMM"], -.01)
+        target.save(step.with_suffix(".maccad"))
     doc.reopen()
     fit = doc.edit(TOOL, action="inspect", definitionID=ids[0], mateID=ids[1])["fit"]
     near(fit["diametralClearanceMM"][0], 0)

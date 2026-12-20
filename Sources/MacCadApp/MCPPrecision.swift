@@ -82,7 +82,8 @@ extension MacCadMCP {
             Supply definitionID to replace an existing entry. inspect, preview and save accept image, angleDegrees and
             mateID for a coaxial hole/shaft MMC fit, using size limits and virtual conditions. Save and remove are one
             undoable edit, save the document to persist. Export all resolved definitions as MacCad.PMI/1 JSON in the result
-            and optionally to an absolute .json path. Finish and GD&T describe design intent, never measured results.
+            and optionally to an absolute .json path. A .step or .stp path writes verified AP242 solids with semantic
+            dimensions, GD&T and datums for all annotated bodies. Use import_step to restore them. Design intent only.
             """, ["revision": integer, "action": choice(["list", "inspect", "preview", "save", "remove", "export"]),
                   "definitionID": string, "name": string, "body": string, "rim": string, "datums": array(string, min: 3, max: 3),
                   "control": choice(PrecisionInspection.Control.self), "condition": choice(PrecisionInspection.Condition.self),
@@ -115,15 +116,25 @@ extension MacCadMCP {
             try unchanged()
             response["package"] = try json(report)
             if args.has("path") {
-                let url = try args.path(extensions: ["json"])
+                let url = try args.path(extensions: ["json", "step", "stp"])
+                let data: Data
+                if url.pathExtension.lowercased() == "json" {
+                    data = try report.encoded()
+                } else {
+                    let verified = try await report.verifiedAP242(in: doc)
+                    try unchanged()
+                    data = verified.bytes
+                    response["verifiedAP242"] = ["bodies": verified.occurrences.count,
+                                                 "definitions": report.items.count, "bytes": data.count]
+                }
                 let window = try openWindow(for: args.required("document")), overwrite = try args.overwrite()
                 try await withModelExportTicket(in: window) { ticket in
                     try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) {
-                        try report.encoded().write(to: $0)
+                        try data.write(to: $0)
                     }
                 }
                 response["path"] = url.path
-            } else if args.has("overwrite") { throw MCPFailure("Supply a .json path to overwrite.") }
+            } else if args.has("overwrite") { throw MCPFailure("Supply a JSON or STEP path to overwrite.") }
             return response
         }
         func selected(_ field: String) throws -> ManufacturingDefinition {
@@ -175,5 +186,25 @@ extension MacCadMCP {
             response["revision"] = doc.part.package.manifest.revision
         }
         return response
+    }
+}
+
+extension PrecisionInspection.Package {
+    @MainActor func verifiedAP242(in document: SceneDocument) async throws -> GeometryService.VerifiedSTEP {
+        let groups = Dictionary(grouping: items, by: { $0.definition.bodyID })
+        var bodies = [GeometryService.ExchangeBody]()
+        for body in document.exportScope().bodies {
+            guard let annotations = groups[body.id] else { continue }
+            var item = body.assemblyItem
+            item.annotations = try annotations.map { a in
+                let datums = a.datums.map { ref in
+                    ref.diameterMM == nil ? -Int32(ref.ordinal) : Int32(ref.ordinal)
+                }
+                return try .init(a.definition, diameter: a.nominalDiameterMM, rim: a.target.ordinal, datums: datums)
+            }
+            bodies.append(item)
+        }
+        guard bodies.count == groups.count else { throw MCPFailure("Restore all annotated bodies before exporting STEP.") }
+        return try await document.geometry.verifiedSTEPExchange(bodies)
     }
 }

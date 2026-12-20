@@ -3719,7 +3719,75 @@ public final class GeometryService: Sendable {
         try await run { try withPath(url) { try Self.check(mcg_write_step(solid.pointer, $0)) } }
     }
 
+    /// Transient handles only. Rebind the imported ordinals to persistent mesh
+    /// references after decoding the B-rep, before committing the import.
+    public struct STEPAnnotation: Sendable {
+        private struct Descriptor: Codable, Sendable {
+            let name: String, raMicrometers: Double
+            let condition: ManufacturingDefinition.Condition
+        }
+        private static let controls: [ManufacturingDefinition.Control] = [.position, .perpendicularity, .circularRunout, .parallelism]
+        private let descriptor: Descriptor
+        public let rim: UInt32, datums: [Int32], diameter: Double
+        public let toleranceMM: Double, deviationsMM: SIMD2<Double>, control: ManufacturingDefinition.Control
+        public var name: String { descriptor.name }
+
+        public init(_ definition: ManufacturingDefinition, diameter: Double, rim: UInt32, datums: [Int32]) throws {
+            guard rim > 0, rim <= Int32.max, datums.isEmpty || datums.count == 3,
+                  !datums.contains(0), !datums.contains(.min) else {
+                throw GeometryFailure(.invalidInput, "Select a valid AP242 rim and datum frame.")
+            }
+            self.rim = rim
+            self.datums = datums
+            self.diameter = diameter
+            control = definition.control
+            toleranceMM = definition.toleranceMM
+            deviationsMM = definition.deviationsMM
+            descriptor = .init(name: definition.name, raMicrometers: definition.raMicrometers, condition: definition.condition)
+        }
+
+        fileprivate init(_ a: MCGSTEPAnnotation) throws {
+            guard let text = a.descriptor, let data = Data(base64Encoded: String(cString: text)),
+                  let value = try? JSONDecoder().decode(Descriptor.self, from: data),
+                  (value.condition == .regardless) == (a.mmc == 0), a.rim > 0, a.control < Self.controls.count else {
+                throw GeometryFailure(.file, "Review the AP242 finish and material condition.")
+            }
+            descriptor = value
+            rim = UInt32(a.rim)
+            datums = [a.datums.0, a.datums.1, a.datums.2].filter { $0 != 0 }
+            diameter = a.diameter
+            control = Self.controls[Int(a.control)]
+            toleranceMM = a.tolerance
+            deviationsMM = SIMD2(a.lower, a.upper)
+        }
+
+        fileprivate func encodeDescriptor() throws -> String {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            return try encoder.encode(descriptor).base64EncodedString()
+        }
+
+        fileprivate func native(_ text: UnsafePointer<CChar>?) -> MCGSTEPAnnotation {
+            let keys = datums.isEmpty ? [0, 0, 0] : datums
+            return MCGSTEPAnnotation(rim: Int32(rim), datums: (keys[0], keys[1], keys[2]),
+                control: UInt32(Self.controls.firstIndex(of: control)!), mmc: descriptor.condition == .regardless ? 0 : 1,
+                diameter: diameter, lower: deviationsMM.x, upper: deviationsMM.y, tolerance: toleranceMM, descriptor: text)
+        }
+
+        public func definition(bodyID: CADID, name: String, mesh: DisplayMesh) throws -> ManufacturingDefinition {
+            let references = datums.compactMap { $0 > 0 ? mesh.edgeReferences[UInt32($0)] : mesh.faceReferences[UInt32(-$0)] }
+            guard let key = mesh.edgeReferences[rim], references.count == datums.count,
+                  let edge = mesh.circularEdges.first(where: { $0.key == rim }), abs(edge.radius * 2 - diameter) < 1e-7 else {
+                throw GeometryFailure(.file, "The imported AP242 references no longer match the solid.")
+            }
+            return try ManufacturingDefinition(bodyID: bodyID, name: name, rim: key, datums: references, control: control,
+                condition: descriptor.condition, toleranceMM: toleranceMM, deviationsMM: deviationsMM,
+                raMicrometers: descriptor.raMicrometers)
+        }
+    }
+
     public struct ImportedSolid: Sendable {
+        public let annotations: [STEPAnnotation]
         public let payload: Data, name: String, partKey: String
         public let instancePath: [String], instanceNames: [String]
         public let slot: Int, sourceUnit: String, scale: Double, rgba: [Double]?
@@ -3735,6 +3803,7 @@ public final class GeometryService: Sendable {
     public struct ExchangeBody: Sendable {
         public let solid: Solid, name: String, rgba: [Double]?
         public let groups: [STEPGroup]
+        public var annotations: [STEPAnnotation] = []
         public init(solid: Solid, name: String, rgba: [Double]? = nil, groups: [STEPGroup] = []) {
             self.solid = solid; self.name = name; self.rgba = rgba; self.groups = groups
         }
@@ -3802,7 +3871,12 @@ public final class GeometryService: Sendable {
                         return String(trimmed.unicodeScalars.prefix(128))
                     }
                 } : []
-                solids.append(.init(payload: Data(bytes: bytes, count: view.count), name: name,
+                var annotations: [STEPAnnotation] = []
+                for i in 0..<mcg_import_pmi_count(output, index) {
+                    do { annotations.append(try STEPAnnotation(mcg_import_pmi(output, index, i))) }
+                    catch { skipped.append("AP242 PMI for " + name + " (invalid material or finish)") }
+                }
+                solids.append(.init(annotations: annotations, payload: Data(bytes: bytes, count: view.count), name: name,
                                     partKey: String(cString: info.partKey),
                                     instancePath: path, instanceNames: instanceNames,
                                     slot: info.slot, sourceUnit: String(cString: info.unit), scale: info.scale, rgba: rgba))
@@ -3886,21 +3960,31 @@ public final class GeometryService: Sendable {
                 groups.append(group)
             }
         }
-        return try withCStrings(bodies.map(\.name) + groups.map(\.name)) { names in
+        let annotations = bodies.flatMap(\.annotations)
+        guard annotations.count <= 256 else { throw GeometryFailure(.invalidInput, "Use up to 256 PMI definitions.") }
+        let descriptions = try annotations.map { try $0.encodeDescriptor() }
+        return try withCStrings(bodies.map(\.name) + groups.map(\.name) + descriptions) { names in
             let nodes = groups.enumerated().map { i, group in
                 MCGSTEPGroup(number:ids[group.key]!,name:names[bodies.count+i])
             }
-            return try nodes.withUnsafeBufferPointer { buffer in
-                let items = try bodies.enumerated().map { i, item in
-                    let color = item.rgba ?? [0,0,0,1]
-                    guard color.count == 4, color.allSatisfy({ (0...1).contains($0) }) else {
-                        throw GeometryFailure(.invalidInput,"A STEP body has invalid color components.")
+            let pmi = annotations.enumerated().map { $1.native(names[bodies.count + groups.count + $0]) }
+            return try pmi.withUnsafeBufferPointer { data in
+                return try nodes.withUnsafeBufferPointer { buffer in
+                    var start = 0
+                    let items = try bodies.enumerated().map { i, item in
+                        defer { start += item.annotations.count }
+                        let color = item.rgba ?? [0,0,0,1]
+                        guard color.count == 4, color.allSatisfy({ (0...1).contains($0) }) else {
+                            throw GeometryFailure(.invalidInput,"A STEP body has invalid color components.")
+                        }
+                        return MCGExportItem(shape:item.solid.pointer,name:names[i],
+                            r:color[0],g:color[1],b:color[2],a:color[3],hasColor:item.rgba == nil ? 0 : 1,
+                            groups:item.groups.isEmpty ? nil : buffer.baseAddress?.advanced(by:starts[i]),groupCount:item.groups.count,
+                            annotations:item.annotations.isEmpty ? nil : data.baseAddress?.advanced(by:start),
+                            annotationCount:item.annotations.count)
                     }
-                    return MCGExportItem(shape:item.solid.pointer,name:names[i],
-                        r:color[0],g:color[1],b:color[2],a:color[3],hasColor:item.rgba == nil ? 0 : 1,
-                        groups:item.groups.isEmpty ? nil : buffer.baseAddress?.advanced(by:starts[i]),groupCount:item.groups.count)
+                    return try withExtendedLifetime(bodies) { try items.withUnsafeBufferPointer(body) }
                 }
-                return try withExtendedLifetime(bodies) { try items.withUnsafeBufferPointer(body) }
             }
         }
     }

@@ -378,13 +378,19 @@ struct PrecisionPanel: View {
         } catch { self.error = error.localizedDescription }
     }
 
-    private func exportDefinitions() async {
+    private func exportDefinitions(step: Bool) async {
         let part = document.part
         do {
             let report = try await PI.Package.resolve(part, using: document.geometry)
             guard part.evaluationID == document.part.evaluationID else { throw MCPFailure("Refresh the model before exporting.") }
-            error = StudySheet.saveFile(name: "Manufacturing definition.json", types: [.json]) {
-                try report.encoded().write(to: $0, options: .atomic)
+            let data: Data
+            if step {
+                data = try await report.verifiedAP242(in: document).bytes
+                guard part.evaluationID == document.part.evaluationID else { throw MCPFailure("The model changed during verification.") }
+            } else { data = try report.encoded() }
+            let ext = step ? "step" : "json"
+            error = StudySheet.saveFile(name: "Manufacturing definition." + ext, types: [UTType(filenameExtension: ext) ?? .data]) {
+                try data.write(to: $0, options: .atomic)
             }
         } catch { self.error = error.localizedDescription }
     }
@@ -463,7 +469,7 @@ struct PrecisionPanel: View {
                     if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                     Spacer()
                     Text(access ? "Single-body mesh estimate. Verify fixtures, stock, adjacent parts and toolpaths separately." :
-                        pmi ? "Design intent only. The nominal follows the model. Export JSON includes all saved definitions." :
+                        pmi ? "Design intent only. Export all definitions as JSON or verified STEP with the annotated bodies." :
                         "Study only. Measurements are entered manually and do not change the drawing.")
                         .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }.padding().frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -474,7 +480,10 @@ struct PrecisionPanel: View {
                 Spacer()
                 if pmi {
                     if let selectedID { Button("Remove", role: .destructive) { save(nil, id: selectedID) } }
-                    Button("Export JSON…") { Task { await exportDefinitions() } }.disabled(saved.isEmpty || busy)
+                    Menu("Export PMI") {
+                        Button("STEP AP242…") { Task { await exportDefinitions(step: true) } }
+                        Button("JSON…") { Task { await exportDefinitions(step: false) } }
+                    }.fixedSize().disabled(saved.isEmpty || busy)
                     Button(selectedID == nil ? "Save Definition" : "Update Definition") {
                         if let d = annotation?.definition { save(d, id: d.id) }
                     }.disabled(annotation == nil)

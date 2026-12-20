@@ -877,6 +877,15 @@ typedef struct {
     int hasColor;
 } MCGImportInfo;
 typedef struct { size_t number; const char *name; } MCGSTEPGroup;
+// Ordinals are transient OCCT handles. Positive means edge, negative means face.
+typedef struct {
+    int32_t rim, datums[3];
+    uint32_t control, mmc;
+    double diameter, lower, upper, tolerance;
+    const char *descriptor;
+} MCGSTEPAnnotation;
+size_t mcg_import_pmi_count(const MCGImport *result, size_t body);
+MCGSTEPAnnotation mcg_import_pmi(const MCGImport *result, size_t body, size_t index);
 typedef struct {
     const MCGShape *shape;
     const char *name;
@@ -884,6 +893,8 @@ typedef struct {
     int hasColor;
     const MCGSTEPGroup *groups;
     size_t groupCount;
+    const MCGSTEPAnnotation *annotations;
+    size_t annotationCount;
 } MCGExportItem;
 typedef struct {
     MCGPoint minimum, maximum;

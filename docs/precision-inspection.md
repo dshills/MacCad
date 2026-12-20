@@ -12,7 +12,7 @@ Open a copy of [02 Counterbored Mounting Plate](../Examples/02%20Counterbored%20
 2. Enable **Use datum frame**. Choose the bottom as A, left end as B and front as C. The planes face −Z, −X and −Y. The plate’s origin is where they intersect.
 3. Choose **Hole at MMC** and enter lower and upper deviations of **0** and **0.035 mm**. Set the required **Finish Ra** to **0.8 µm**. Click **Preview**. Rotate the view to identify the highlighted rim, then click **Save Definition**. Save the document.
 4. Change `bore_diameter` to **6 mm**. Reopen **3D PMI**, select **Pilot bore** and preview again. The limits move from **5.200–5.235** to **6.000–6.035 mm**. The virtual diameter is **5.970 mm**. The saved geometric tolerance, deviations and finish remain unchanged.
-5. **Use for inspection** transfers the control and datum references to **GD&T**. Supply actual readings there. **Export JSON…** writes the current nominal geometry and requirements for every saved definition. Export stops if any reference is unavailable. Reconnect the rim or datums with **Update Definition**, or remove the entry.
+5. **Use for inspection** transfers the control and datum references to **GD&T**. Supply actual readings there. **Export PMI → JSON…** writes the current nominal geometry and requirements for every saved definition. Export stops if any reference is unavailable. Reconnect the rim or datums with **Update Definition**, or remove the entry.
 
 ![MacCad 3D PMI view showing a rim and datum-controlled tolerance on the counterbored plate](screenshots/pilot-bore-pmi.png)
 
@@ -30,7 +30,7 @@ Use [the native MCP verification script](../Scripts/verify-manufacturing-definit
 
 - Look up `body`, `rim` and any three ordered `datums` using `maccad_precision`. For `action: "preview"` or `"save"`, add `name`, `control`, `toleranceMM`, `deviationsMM` as a signed pair, `raMicrometers` and optionally `condition` of `hole`, `shaft` or `regardless`. Supply an existing `definitionID` to update it. Save and remove are undoable. Save the document to persist.
 - Use `list` for authored entries and `inspect` with a `definitionID` for live geometry. Inspect, preview and save accept `image: true` with optional `angleDegrees`. Add a saved `mateID` for the MMC comparison. Use `remove` with a `definitionID` to delete one entry.
-- `export` resolves every saved reference in the current revision and returns `package`. Supply an absolute `.json` `path` to write a file. `MacCad.PMI/1` carries the document ID, revision, assembled target and datum geometry, frame axes, nominal coordinates in that frame, manufacturing controls and size limits. This JSON sidecar is independent of STEP export.
+- `export` resolves every saved reference in the current revision and returns `package`. Supply an absolute `.json` `path` to write a file. `MacCad.PMI/1` carries the document ID, revision, assembled target and datum geometry, frame axes, nominal coordinates in that frame, manufacturing controls and size limits. For [verified STEP AP242](inspection-and-exchange.md#exchange-tolerances-with-step-ap242), give the same action an absolute `.step` or `.stp` path. The `verifiedAP242` receipt counts annotated bodies, definitions and bytes. Reopen with `maccad_import_step` and list the definitions to retrieve their new IDs.
 
 ## Check the Nautilus hub
 

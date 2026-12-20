@@ -21,6 +21,15 @@ public final class PartHistory {
         public let downstreamProblems: [DownstreamProblem]
         /// The existing consumer redirected to the newly inserted body version.
         public let insertionContinuation: CADID?; public fileprivate(set) var bodyGroupMoveCount = 0
+        /// Bind restored PMI before accepting the geometry. Import, undo and
+        /// redo then use one revision and one evaluated set of references.
+        public func attachingImportedDefinitions(_ definitions: [ManufacturingDefinition]) throws -> Self {
+            var evaluation = result
+            try evaluation.setDefinitions(result.package.manifest.manufacturingDefinitions + definitions)
+            return .init(generation: generation, result: evaluation, downstreamProblems: downstreamProblems,
+                         insertionContinuation: insertionContinuation, bodyGroupMoveCount: bodyGroupMoveCount)
+        }
+
         fileprivate static func clean(_ generation: UUID, _ result: PartEvaluation) -> Self {
             .init(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil)
         }
