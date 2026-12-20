@@ -12,6 +12,7 @@ if [[ $# -gt 1 || (${1:-} != "" && "$1" != "--ensure") ]]; then
     exit 2
 fi
 if [[ ${1:-} == "--ensure" && -f "$inventory" && -f "$work/install/lib/libTKOffset.dylib" &&
+      -f "$work/install/lib/libTKDEIGES.dylib" && -f "$work/install/include/IGESControl_Reader.hxx" &&
       -f "$work/install/lib/libTKHLR.dylib" ]] &&
    grep -Fxq "Source archive SHA-256: $OCCT_SHA256" "$inventory" &&
    grep -Fxq "Surface adaptor patch SHA-256: $patch_sha" "$inventory"; then
@@ -63,7 +64,7 @@ cmake -S "$work/source" -B "$work/build" -G Ninja \
     -DBUILD_MODULE_FoundationClasses=OFF -DBUILD_MODULE_ModelingData=OFF \
     -DBUILD_MODULE_ModelingAlgorithms=OFF -DBUILD_MODULE_Visualization=OFF \
     -DBUILD_MODULE_ApplicationFramework=OFF -DBUILD_MODULE_DataExchange=OFF \
-    -DBUILD_MODULE_Draw=OFF '-DBUILD_ADDITIONAL_TOOLKITS=TKPrim TKMesh TKHLR TKDESTEP TKFillet TKOffset' \
+    -DBUILD_MODULE_Draw=OFF '-DBUILD_ADDITIONAL_TOOLKITS=TKPrim TKMesh TKHLR TKDEIGES TKDESTEP TKFillet TKOffset' \
     -DBUILD_USE_PCH=ON -DUSE_FREETYPE=OFF -DUSE_OPENGL=OFF \
     -DUSE_TCL=OFF -DUSE_TK=OFF -DUSE_TBB=OFF -DUSE_RAPIDJSON=OFF
 cmake --build "$work/build" --parallel "${MACCAD_BUILD_JOBS:-8}"
