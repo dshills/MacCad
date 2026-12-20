@@ -114,13 +114,16 @@ struct ProjectArchive: Codable, Sendable {
         return (index, packages)
     }
 
-    @MainActor static func open(_ url: URL, in app: Application, lightweight: Bool = false) async throws -> (Self, DocumentWindow) {
+    @MainActor static func open(_ url: URL, in app: Application, lightweight: Bool = false, resolving: Set<CADID> = []) async throws -> (Self, DocumentWindow) {
         let index = try await catalog(url)
         let ids = Set(index.members.map(\.designID))
         guard !app.mcpWindows.contains(where: { ids.contains($0.sceneDocument.part.package.manifest.documentId) }) else {
             throw MCPFailure("Close other copies first or preview the checkpoint with Restore.")
         }
-        let selected = lightweight ? [index.rootID] : ids
+        guard resolving.isSubset(of: ids), !resolving.contains(index.rootID), lightweight || resolving.isEmpty else {
+            throw MCPFailure("Choose source design IDs from this checkpoint in lightweight mode.")
+        }
+        let selected = lightweight ? resolving.union([index.rootID]) : ids
         let session = Session(url: url, index: index)
         let windows = try await session.load(selected, in: app)
         guard let root = windows.last else { throw MCPFailure("Empty project.") }

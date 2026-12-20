@@ -243,7 +243,8 @@ struct ProjectDisplay: Encodable {
     let bodies: Int, triangles: Int, mostDetailed: [Item]
     let retained: [CADID], retainedTriangles: Int
 
-    init(_ part: PartEvaluation, minimumSizeMM: Double) throws {
+    init(_ part: PartEvaluation, minimumSizeMM: Double, every: Int = 1) throws {
+        guard (1...10_000).contains(every) else { throw MCPFailure("Choose a display interval from 1 through 10,000.") }
         guard minimumSizeMM.isFinite, minimumSizeMM >= 0 else { throw MCPFailure("Use a nonnegative display size.") }
         components = max(part.package.manifest.components.count, 1)
         definitions = Set(part.bodies.map { ObjectIdentifier($0.scene.solid) }).count
@@ -258,7 +259,21 @@ struct ProjectDisplay: Encodable {
         bodies = items.count
         triangles = items.reduce(0) { $0 + $1.triangles }
         mostDetailed = Array(items.sorted { $0.triangles == $1.triangles ? $0.id < $1.id : $0.triangles > $1.triangles }.prefix(10))
-        let kept = items.filter { $0.extentMM >= minimumSizeMM }
+        // Sample whole repeated components in placement order. Never drop unique parts by stride.
+        var skipped = Set<CADID>()
+        if every > 1 {
+            let manifest = part.package.manifest
+            var ordinal = [CADID: Int](), chosen = [CADID: Bool]()
+            for feature in manifest.features {
+                guard let family = feature.instanceFamily, let id = feature.componentID else { continue }
+                if chosen[id] == nil {
+                    chosen[id] = ordinal[family, default: 0].isMultiple(of: every)
+                    ordinal[family, default: 0] += 1
+                }
+                if chosen[id] == false { skipped.formUnion(feature.outputs.map(\.bodyId)) }
+            }
+        }
+        let kept = items.filter { $0.extentMM >= minimumSizeMM && !skipped.contains($0.id) }
         retained = kept.map(\.id)
         retainedTriangles = kept.reduce(0) { $0 + $1.triangles }
     }
@@ -398,5 +413,94 @@ struct ComponentArray: Codable {
         }
         result.manifest.components = components
         return result
+    }
+}
+
+extension EngineeringProject {
+    struct Trial: Encodable {
+        let fraction, value: Double
+        let passed: Bool
+        let issues: [String]
+        let changedDesigns, changedBodies, sheetsToReview: Int
+        let volumeDeltaMM3: Double?
+    }
+
+    struct Regression: Encodable {
+        let designID: CADID
+        let parameter: String
+        let kind: ParameterKind
+        let trials: [Trial]
+        let selected: Edit?
+        var targetPassed: Bool { trials.first { $0.fraction == 1 }?.passed == true }
+    }
+
+    /// Test the requested edit first. If it fails, find the furthest passing sample on a
+    /// coarse grid, then bisect its upper interval. Each trial starts from the same graph.
+    func regress(_ nodes: [Member], in app: Application, change: Edit, minimumMM: Double?,
+                 refinements: Int = 4) async throws -> Regression {
+        guard (0...8).contains(refinements), let name = change.parameter, change.configurationID == nil,
+              change.formula != nil, let node = nodes.first(where: { $0.id == (change.designID ?? nodes.last?.id) }),
+              let parameter = node.manifest.parameters?.first(where: { $0.name == name }),
+              let initial = try node.manifest.parameterValues()[name]?.value else {
+            throw MCPFailure("Select one numeric parameter on an open design and 0–8 refinements.")
+        }
+        var target = change
+        target.designID = node.id
+        var edited = node.manifest
+        try Self.edit(&edited, changes: [target])
+        guard let value = try edited.parameterValues()[name]?.value, value != initial, (value-initial).isFinite else {
+            throw MCPFailure("Choose a target different from the current value.")
+        }
+        let stamps = nodes.map(\.stamp)
+        var trials = [Trial]()
+        func attempt(_ fraction: Double) async throws -> Edit? {
+            try Task.checkCancellation()
+            try Self.validate(stamps, in: app)
+            var edit = target
+            let number = fraction == 1 ? value : initial + (value - initial) * fraction
+            if fraction < 1 {
+                edit.formula = try parameter.formula.adjusted(from: initial, to: number, as: parameter.kind)
+            }
+            do {
+                let plan = try await preview(nodes, in: app, changes: fraction == 0 ? [] : [edit], minimumMM: minimumMM)
+                let report = plan.impacts.last?.comparison.report
+                var issues = plan.issues
+                if fraction > 0 && plan.updates[node.id] == nil { issues.append("Parameter did not change.") }
+                trials.append(Trial(fraction: fraction, value: number, passed: issues.isEmpty, issues: issues,
+                    changedDesigns: plan.updates.count, changedBodies: report?.changes.count ?? 0,
+                    sheetsToReview: plan.impacts.reduce(0) { $0 + $1.delta.reviewSheets.count },
+                    volumeDeltaMM3: report.map { $0.current.volumeMM3 - $0.snapshot.volumeMM3 }))
+                return issues.isEmpty ? edit : nil
+            } catch {
+                try Task.checkCancellation()
+                try Self.validate(stamps, in: app)
+                trials.append(Trial(fraction: fraction, value: number, passed: false, issues: [error.localizedDescription],
+                                   changedDesigns: 0, changedBodies: 0, sheetsToReview: 0, volumeDeltaMM3: nil))
+                return nil
+            }
+        }
+        let baseline = try await attempt(0)
+        var selected = try await attempt(1)
+        if selected == nil {
+            var lo = 0.0, hi = 1.0
+            for fraction in [0.75, 0.5, 0.25] {
+                if let proposal = try await attempt(fraction) {
+                    lo = fraction
+                    selected = proposal
+                    break
+                }
+                hi = fraction
+            }
+            if baseline != nil || selected != nil {
+                for _ in 0..<refinements {
+                    let mid = (lo + hi) / 2
+                    if let proposal = try await attempt(mid) {
+                        lo = mid
+                        selected = proposal
+                    } else { hi = mid }
+                }
+            }
+        }
+        return Regression(designID: node.id, parameter: name, kind: parameter.kind, trials: trials, selected: selected)
     }
 }

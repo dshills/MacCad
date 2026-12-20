@@ -21,7 +21,7 @@ def seed(folder, size):
     m.ring("Gold contact", 0, 13, 1.65, g.BRASS,
            controls=[dict(fraction=.86, scale=1, twistDegrees=0, offset=[0,0])], endScale=.6, ruled=True)
     v = m.views()[:2]
-    for view, name, half, center, angle in [(v[0], "Matrix", 2.15*size, 2*(size-1), .82),
+    for view, name, half, center, angle in [(v[0], "Matrix", 2.6*size, 2*(size-1), .82),
                                             (v[1], "Individual contacts", 20, 11, .38)]:
         view["name"] = name
         view["pose"].update(center=[center,center,6],radius=half*1.5,scale=1/1.71,yaw=-1.2,pitch=angle)
@@ -58,6 +58,11 @@ def run(app, directory, size, saved, render):
                     print({k:v for k,v in display.items() if isinstance(v, (int,float))})
                     assert display["definitions"] == 1 and display["sharedOccurrences"] == size**2-1
                     assert display["components"] == size**2
+                    isolated = s.edit("project", action="simplify", minimumSizeMM=0, every=10)
+                    assert isolated["isolated"] and len(isolated["display"]["retained"]) == 1+(size**2+8)//10
+                    restored = s.edit("project", action="fullDetail")
+                    assert not restored["isolated"] and restored["display"]["bodies"] == size**2
+                    print("Isolated",len(isolated["display"]["retained"]), "and restored",size**2)
                     if render:
                         for view in json.loads((copy / "manifest.json").read_text())["savedCameraViews"]:
                             s.call("saved_view", action="recall", viewID=view["id"])

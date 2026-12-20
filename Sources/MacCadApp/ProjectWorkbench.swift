@@ -30,6 +30,7 @@ import SwiftUI
     @State private var timeline = [ProjectArchive.Revision]()
     @State private var deferred = [ProjectArchive.Entry]()
     @State private var sizeLimit = "10"
+    @State private var displayStride = 1
     @State private var display: ProjectDisplay?
     @State private var branch = "main"
     @State private var busy = false
@@ -102,7 +103,13 @@ import SwiftUI
                                     ForEach(parameters) { p in Text("\(p.name)   ·   \(p.formula.text)").tag(p.name) }
                                 }
                                 TextField("New formula or alternatives separated by |", text: $expressions)
-                                Toggle("Match this parameter across designs", isOn: $shared)
+                                HStack {
+                                    Toggle("Match this parameter across designs", isOn: $shared)
+                                    Spacer()
+                                    Button("Find passing edit", systemImage: "checkmark.shield") { review("regress") }
+                                        .disabled(shared || expressions.isEmpty || expressions.contains("|"))
+                                        .help("Test the target, then search back toward the current value if a rebuild or check fails.")
+                                }
                                 Text("Use | to compare alternatives by assembled volume. Only proposals that pass saved checks qualify.")
                                     .font(.callout).foregroundStyle(.secondary)
                             }
@@ -271,7 +278,12 @@ import SwiftUI
                     }.disabled(display?.retained.isEmpty != false)
                     Button("Full Detail") { document.exitBodyIsolation(); clear(); close() }
                 }
+                Picker("Show repeated components", selection: $displayStride) {
+                    Text("All").tag(1)
+                    ForEach([2, 4, 10, 25, 50, 100], id: \.self) { n in Text("1 in \(n)").tag(n) }
+                }.onChange(of: displayStride) { _, _ in updateDisplay() }
                 if let display {
+                    Text("\(display.components) components · \(display.definitions) solid definitions · \(display.sharedOccurrences) shared copies")
                     Text("\(display.bodies) bodies  →  \(display.retained.count)  ·  \(display.triangles) triangles  →  \(display.retainedTriangles)")
                         .fontWeight(.medium).monospacedDigit()
                     Text("Keep bodies by longest bounding-box side. Only the canvas changes.").foregroundStyle(.secondary)
@@ -288,7 +300,7 @@ import SwiftUI
     }
 
     private func updateDisplay() {
-        display = Double(sizeLimit).flatMap { try? ProjectDisplay(document.part, minimumSizeMM: $0) }
+        display = Double(sizeLimit).flatMap { try? ProjectDisplay(document.part, minimumSizeMM: $0, every: displayStride) }
     }
 
     private func resolve(_ id: CADID?) {
@@ -477,7 +489,17 @@ import SwiftUI
                     let formula = try ParameterFormula(text.trimmingCharacters(in: .whitespaces), unit: .mm)
                     return .init(name: text, changes: [.init(designID: shared ? nil : selected, parameter: parameter, formula: formula)])
                 }
-                if variants.count > 1 {
+                if action == "regress" {
+                    let result = try await service.regress(nodes, in: client.application,
+                        change: variants[0].changes[0], minimumMM: gap)
+                    ranking = result.trials.map { trial in
+                        let message = trial.issues.first ?? "Passed · \(trial.changedBodies) changed bodies"
+                        return "\(trial.value.formatted(.number.precision(.fractionLength(0...6)))) · \(message)"
+                    }
+                    guard let selected = result.selected else { throw MCPFailure("No tested edit passed.") }
+                    changes = [selected]
+                    ranking.append((result.targetPassed ? "Target passed" : "Suggested edit") + " · " + (selected.formula?.text ?? ""))
+                } else if variants.count > 1 {
                     let scores = try await client.rankProject(variants, nodes: nodes, minimum: gap)
                     ranking = scores.rows.map { row in
                         let volume = (row["volumeMM3"] as? Double)?.formatted() ?? "—"
