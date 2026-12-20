@@ -1,14 +1,14 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.26.0 · [Printable guide (PDF, 52 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.27.0 · [Printable guide (PDF, 56 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
-![Regent Automatic with the housings opened up to reveal the spindle, feed and turret drive](assets/maccad-regent-cutaway.png)
+[![Leonardo with the grinding wheel and motor lifted away from the workpiece](../Examples/screenshots/289-service.webp)](project-engineering.md#run-the-leonardo-grinder)
 
-Start with a plate and one hole. Widen the plate and the hole follows its center. The same idea carries through this guide, from two gears that share one dimension to the linked turret in the machine above.
+Start with a plate and one hole. Widen the plate and the hole follows its center. The same idea carries through this guide, from two gears that share one dimension to the linked wheel spindle in the grinder above.
 
 - **First project** · [Set up](#set-up-your-workbench) · [Navigate](#find-your-way-around) · [Sketch](#sketch-a-centered-hole) · [Make a solid](#turn-the-sketch-into-a-part) · [Draw it](#make-a-shop-drawing)
 - **Workshop** · [Gussets](skeleton-frames.md#add-a-gusset-plate) · [Tube wraps](skeleton-frames.md#print-a-full-size-tube-wrap) · [Rolled sheet](solid-modeling.md#develop-a-rolled-cylinder-or-cone) · [Hole inspection](shop-drawings.md#check-a-first-article-against-the-hole-table) · [STEP assemblies](inspection-and-exchange.md#keep-components-in-one-step-file) · [All changes](whats-new.md#maccad-0260)
-- **In development for 0.27.0** · [Run a tool grinder](project-engineering.md#run-the-leonardo-grinder) · [Change its bearings](../Examples/README.md#291-leonardo-wheel-spindle) · [Compare the drawings](shop-drawings.md#compare-revisions-and-share-a-drawing-style) · [More changes](whats-new.md#maccad-0270)
+- **New in 0.27.0** · [Run a tool grinder](project-engineering.md#run-the-leonardo-grinder) · [Change its bearings](../Examples/README.md#291-leonardo-wheel-spindle) · [Compare the drawings](shop-drawings.md#compare-revisions-and-share-a-drawing-style) · [More changes](whats-new.md#maccad-0270)
 - **Linked projects** · [Index a gear](project-engineering.md) · [Work in context](assembly-motion.md#edit-a-cartridge-in-context) · [Replace a component](assembly-motion.md#repair-lost-solid-references) · [Fully define a sketch](sketching.md#fully-define-a-sketch) · [Simulate a belt drive](drive-engineering.md#simulate-a-belt-driven-spindle) · [Check a project through MCP](mcp.md#review-a-project-with-mcp)
 - **Precision engineering** · [Run the regulator](astronomical-regulator.md) · [Drive a sketch from a shaft](assembly-motion.md#project-a-shaft-into-a-second-design) · [Recognize a bore](reverse-engineering.md#recognize-machining-features) · [Edit a design table](solid-modeling.md#edit-a-design-table) · [Check a vibration mode](inspection-and-exchange.md#see-the-first-vibration-mode)
 - **Shape design** · [Fair a deck](portofino.md) · [Make and match surface panels](professional-surfaces.md) · [Subdivide and deform](sculpt.md) · [Rebuild a scan](reverse-engineering.md)

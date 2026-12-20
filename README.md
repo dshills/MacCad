@@ -14,22 +14,22 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad&nbsp;0.26.0</a></strong> &nbsp; · &nbsp;
+  <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad&nbsp;0.27.0</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">291&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0260">What’s&nbsp;new</a>
+  <a href="docs/whats-new.md#maccad-0270">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
 
-## Change one bearing size. Follow it through 1,631 parts.
+## One bearing change in a 1,631-body machine
 
 [![Leonardo Precision Tool Grinder in MacCad with a helical cutter and an amber wheel guard](Examples/screenshots/289-leonardo-grinder.webp)](Examples/README.md#289-leonardo-precision-tool-grinder)
 
-**[In development · 0.27.0](docs/whats-new.md#maccad-0270)** · [Run the grinder](docs/project-engineering.md#run-the-leonardo-grinder), widen its bearings and watch the bushes shorten to fit. Compare sheet 86 of the [original](Examples/drawings/289-leonardo-grinder.pdf#page=86) and [revised drawings](Examples/drawings/289-leonardo-revised.pdf#page=86).
+**[New in 0.27.0](docs/whats-new.md#maccad-0270)** · [Run the Leonardo Precision Tool Grinder](docs/project-engineering.md#run-the-leonardo-grinder). Advance the table and the cutter turns to follow its helix. Widen the spindle bearings from 18 to 22 mm and both bushes shorten to keep the same fit. See the change on sheet 86 of the [original](Examples/drawings/289-leonardo-grinder.pdf#page=86) and [revised drawings](Examples/drawings/289-leonardo-revised.pdf#page=86).
 
-**[New in 0.26.0](docs/whats-new.md#maccad-0260)** · Open the [497-body Volta nozzle](Examples/README.md#288-volta-nozzle), close the liner around the throat and [unroll it into a DXF](docs/solid-modeling.md#develop-a-rolled-cylinder-or-cone). Try the opposite direction on [Sonora](Examples/README.md#284-sonora-monitor-baffle). Cut a window while one wall is flat and watch it wrap around the bend.
+**[From model to workshop](docs/whats-new.md#maccad-0260)** · Open the [497-body Volta nozzle](Examples/README.md#288-volta-nozzle), close the liner around the throat and [unroll it into a DXF](docs/solid-modeling.md#develop-a-rolled-cylinder-or-cone). Try the opposite direction on [Sonora](Examples/README.md#284-sonora-monitor-baffle). Cut a window while one wall is flat and watch it wrap around the bend.
 
 | [Galileo · Cut the truss](Examples/README.md#286-galileo-reflector) | [Rivoli · Fit the cover](Examples/README.md#285-rivoli-tachometer) |
 | --- | --- |
@@ -38,7 +38,7 @@
 
 ## Give your AI a CAD workbench
 
-MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [259 tools](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Preview the result in 3D before you apply it.
+MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [259 tools](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Ask it to [try up to 64 combinations](docs/project-engineering.md#optimize-linked-parameters) against your design requirements. Review the material it would add or remove before you apply the change.
 
 Through [MCP](docs/mcp.md#run-regent-through-mcp), your AI can also [compare designs under load](docs/mechanical-design.md#rank-designs-across-operating-conditions), [simulate stock removal](docs/solid-modeling.md#simulate-stock-removal) and [direct a Studio movie](docs/inspection-and-exchange.md#animate-the-camera-and-exploded-groups).
 

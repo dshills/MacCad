@@ -4,7 +4,7 @@
 
 ## MacCad 0.27.0
 
-**In development** · [Open the Leonardo Precision Tool Grinder](../Examples/README.md#289-leonardo-precision-tool-grinder) · [Follow the bearing change](project-engineering.md#run-the-leonardo-grinder)
+**Build 30** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.27.0) · [Printable exercises, pages 53–56](../output/pdf/MacCad-Users-Guide.pdf#page=53) · [Open the Leonardo Precision Tool Grinder](../Examples/README.md#289-leonardo-precision-tool-grinder) · [Follow the bearing change](project-engineering.md#run-the-leonardo-grinder)
 
 [![The helical cutter, workhead and shielded wheel on Leonardo](../Examples/screenshots/289-leonardo-grinder.webp)](../Examples/drawings/289-leonardo-grinder.pdf)
 
