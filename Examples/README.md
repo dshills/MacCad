@@ -2,7 +2,13 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Published releases](https://github.com/dshills/MacCad/releases)
 
-Choose **Help → Example Gallery** to open an editable copy of any of the 291 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+Choose **Help → Example Gallery** to open an editable copy of any of the 293 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+
+## At the spindle · 0.28.0
+
+[![Stradivari red and gold 24-station tool changer](screenshots/292-stradivari.webp)](#292-stradivari-automatic-tool-changer)
+
+[Exchange a tool](#292-stradivari-automatic-tool-changer) · [Inspect 10,000 contacts](#293-murano-contact-array) · [Repair a support](../docs/assembly-motion.md#recover-a-support-after-resizing) · [Inspect a bore](../docs/precision-inspection.md#attach-tolerances-to-a-bore)
 
 ## On the grinder · 0.27.0
 
@@ -202,8 +208,8 @@ Choose **Help → Example Gallery** to open an editable copy of any of the 291 m
 
 | Model and screenshot | Level | What to try |
 | --- | --- | --- |
-| [01 First Plate](01%20First%20Plate.maccad)<br><a href="screenshots/01-first-plate.png"><img src="screenshots/01-first-plate.png" width="420" alt="Isometric view of the extruded rectangular plate in MacCad"></a> | Beginner | Inspect the dimensioned 60 × 40 mm sketch and its extrusion. Change `plate_thickness` from 8 to 12 mm. Then [optimize 256 variations](../docs/mcp.md#optimize-hundreds-of-variations) for a minimum height of 6.25 mm. The lightest feasible plate has 15,000 mm³ of material. [Try the precision exercises](#precision-exercises). |
-| [02 Counterbored Mounting Plate](02%20Counterbored%20Mounting%20Plate.maccad)<br><a href="screenshots/02-counterbored-mounting-plate.png"><img src="screenshots/02-counterbored-mounting-plate.png" width="420" alt="Aluminum mounting plate with four counterbored holes"></a> | Beginner | Change `bore_diameter` from 5.2 to 6 mm to update all four through holes. Use **Section** to see the counterbore seats. [Drag the top face from 10 to 17 mm](../docs/solid-modeling.md#edit-a-face-on-the-model). The four counterbores follow the raised face. Export and import STEP, then [recognize the eight bore walls](../docs/reverse-engineering.md#recognize-machining-features) and enlarge just one bore to 5.6 mm. [See the overlay](../docs/screenshots/direct-preview.png). |
+| [01 First Plate](01%20First%20Plate.maccad)<br><a href="screenshots/01-first-plate.png"><img src="screenshots/01-first-plate.png" width="420" alt="Isometric view of the extruded rectangular plate in MacCad"></a> | Beginner | Inspect the dimensioned 60 × 40 mm sketch and its extrusion. Change `plate_thickness` from 8 to 12 mm. Then [optimize 256 variations](../docs/mcp.md#optimize-hundreds-of-variations) for a minimum height of 6.25 mm. The lightest feasible plate has 15,000 mm³ of material. [Try the precision exercises](#precision-exercises). [Make a sealed cavity](../docs/solid-modeling.md#make-a-sealed-cavity) · [Crossing guide](../docs/solid-modeling.md#match-a-crossing-guide-plane) |
+| [02 Counterbored Mounting Plate](02%20Counterbored%20Mounting%20Plate.maccad)<br><a href="screenshots/02-counterbored-mounting-plate.png"><img src="screenshots/02-counterbored-mounting-plate.png" width="420" alt="Aluminum mounting plate with four counterbored holes"></a> | Beginner | Change `bore_diameter` from 5.2 to 6 mm to update all four through holes. Use **Section** to see the counterbore seats. [Drag the top face from 10 to 17 mm](../docs/solid-modeling.md#edit-a-face-on-the-model). The four counterbores follow the raised face. Export and import STEP, then [recognize the eight bore walls](../docs/reverse-engineering.md#recognize-machining-features) and enlarge just one bore to 5.6 mm. [See the overlay](../docs/screenshots/direct-preview.png). [Attach a bore tolerance and change the diameter to 6 mm](../docs/precision-inspection.md#attach-tolerances-to-a-bore) |
 | [03 Steel Bolt-Circle Flange](03%20Steel%20Bolt-Circle%20Flange.maccad)<br><a href="screenshots/03-steel-bolt-circle-flange.png"><img src="screenshots/03-steel-bolt-circle-flange.png" width="420" alt="MacCad shop drawing of the steel flange with orthographic views, six-hole bolt circle, and section"></a> | Intermediate | Open **File → Shop Drawing…** to see the saved sheet layout with a section, a countersunk-hole callout, center marks, and a bolt circle. Edit the hole pattern to see the drawing update. |
 | [04 Rounded Aluminum Enclosure](04%20Rounded%20Aluminum%20Enclosure.maccad)<br><a href="screenshots/04-rounded-aluminum-enclosure.png"><img src="screenshots/04-rounded-aluminum-enclosure.png" width="420" alt="Open-top aluminum enclosure with rounded corners and a thin wall"></a> | Intermediate | Change `wall_thickness` from 3 to 4 mm. The rounded enclosure retains its exterior dimensions and independent 4 mm floor. [Taper the walls before Shell](#taper-the-walls-on-example-04) |
 | [05 Hollow Tube Elbow](05%20Hollow%20Tube%20Elbow.maccad)<br><a href="screenshots/05-hollow-tube-elbow.png"><img src="screenshots/05-hollow-tube-elbow.png" width="420" alt="Shaded steel tube elbow with a smooth 90-degree bend"></a> | Intermediate | Follow a path-normal circle along two straight runs and a tangent 90° bend. Change `tube_wall` from 1.5 to 2 mm. |
@@ -287,7 +293,7 @@ On a fresh copy, insert **Draft Faces** just before **Open-Top Shell**. Choose t
 | [13 Face-Offset Fixture](13%20Face-Offset%20Fixture.maccad)<br><a href="screenshots/13-face-offset-fixture.webp"><img src="screenshots/13-face-offset-fixture.webp" width="420" alt="Side view split between Solid and Blueprint, showing the sloped roof above the riser and base"></a> | Advanced | Change `roof_gap` from 1.5 to 2.5 mm to shorten the joined riser while preserving its slope. Change `pocket_floor` from 2 to 3 mm to leave a thicker floor under the separate pocket. |
 | [14 Blind Counterbore Grid](14%20Blind%20Counterbore%20Grid.maccad)<br><a href="screenshots/14-blind-counterbore-grid.webp"><img src="screenshots/14-blind-counterbore-grid.webp" width="420" alt="Steel plate with six blind counterbores in two rows"></a> | Intermediate | Change `hole_floor` from 2 to 3 mm to raise the floors of all six counterbores. [Map the underside](../docs/inspection-and-exchange.md#find-thin-walls-across-a-face) at 2.5 mm to see the [six red areas](screenshots/14-wall-map.webp) disappear. The saved **Letter** drawing sections through the middle row and shows the signed end offset. On a fresh copy, [load simulated measurements](../docs/shop-drawings.md#check-a-first-article-against-the-hole-table) to find the two errors in the [inspection PDF](drawings/14-hole-inspection.pdf). [Turn the plate 90°](../docs/shop-drawings.md#align-a-rotated-fixture) and align the readings using H01 and H02. |
 | [15 Curve-Guided Bore](15%20Curve-Guided%20Bore.maccad)<br><a href="screenshots/15-curve-guided-bore.webp"><img src="screenshots/15-curve-guided-bore.webp" width="420" alt="Isometric view of the locator plate with an off-center through bore"></a> | Intermediate | Edit **Sliding Bore Center on Construction Rail** and drag the circle center along the finite guide. Change `rail_end_height` from 10 to 22 mm to tilt the guide and move the through bore with it. |
-| [16 Spindle Cartridge](16%20Spindle%20Cartridge.maccad)<br><a href="screenshots/16-spindle-cartridge.webp"><img src="screenshots/16-spindle-cartridge.webp" width="420" alt="Stepped aluminum housing with two bolt circles and a threaded steel spindle"></a> | Advanced | Explore the turned aluminum housing and steel spindle. Change `mounting_pcd` from 88 to 90 mm or `thread_length` from 15 to 12 mm. Select **Aluminum Bearing Housing** and open **Shop Drawing…** to see the saved section and bolt-circle dimension. [Trace the affected drawing](#trace-the-bolt-circle-on-example-16) |
+| [16 Spindle Cartridge](16%20Spindle%20Cartridge.maccad)<br><a href="screenshots/16-spindle-cartridge.webp"><img src="screenshots/16-spindle-cartridge.webp" width="420" alt="Stepped aluminum housing with two bolt circles and a threaded steel spindle"></a> | Advanced | Explore the turned aluminum housing and steel spindle. Change `mounting_pcd` from 88 to 90 mm or `thread_length` from 15 to 12 mm. Select **Aluminum Bearing Housing** and open **Shop Drawing…** to see the saved section and bolt-circle dimension. [Trace the affected drawing](#trace-the-bolt-circle-on-example-16) [Round-trip both solids through IGES](../docs/inspection-and-exchange.md#exchange-solids-with-iges) |
 | [17 Cyclone Reducer](17%20Cyclone%20Reducer.maccad)<br><a href="screenshots/17-cyclone-reducer.webp"><img src="screenshots/17-cyclone-reducer.webp" width="420" alt="Cyclone reducer in a split Solid and Blueprint view with a hatched cut through the assembly"></a> | Very complex | Requires a MacCad build with Exploded View support. Choose **View → Show Exploded View** to see the six saved groups. Open **File → Exploded Assembly Drawing…**, choose **Presentation** or **Engineering**, then choose **Export PDF…**. Section the assembled model through **XZ** at **Y = 0** to see both eccentric races. [Presentation PDF](drawings/cyclone-presentation.pdf) · [Engineering PDF](drawings/cyclone-engineering.pdf) · [Four-sheet drawing set](drawings/cyclone-drawing-set.pdf) |
 | [18 Meridian Screw Lift](18%20Meridian%20Screw%20Lift.maccad)<br><a href="screenshots/18-meridian-screw-lift.png"><img src="screenshots/18-meridian-screw-lift.png" width="420" alt="Assembled Meridian Screw Lift in MacCad with a scalloped handwheel, two guide rods, and a teal guard on the moving carriage"></a> | Very complex | Turn the two-start screw to move the carriage through its guides, then compare the two saved guard fits. [Try the screw drive and guard configurations](#try-the-meridian-screw-lift) · [Presentation PDF](drawings/meridian-presentation.pdf) |
 
@@ -2752,7 +2758,7 @@ Change `drive_length` from **40 mm** to **56 mm**. The retaining ring and locknu
 
 **Send the complete lathe as STEP**
 
-Open **File → Export STEP…**. Switch from **Choose Bodies** with just one part checked to **All Visible**. The planned ZIP shows three files with **256, 256 and 55 bodies**. Choose **Verify STEP Set → Save STEP ZIP…**. [Import the three files](../docs/inspection-and-exchange.md#share-a-large-assembly-as-a-step-set) into one blank document to see all 567 bodies line up again. [Try the MCP workflow](../docs/mcp.md#export-a-verified-step-set).
+Open **File → Export STEP…**. Switch from **Choose Bodies** with just one part checked to **All Visible**. Check **Include body manifest in a STEP ZIP**. The planned ZIP shows three files with **256, 256 and 55 bodies**. Choose **Verify STEP Set → Save STEP ZIP…**. [Import the three files](../docs/inspection-and-exchange.md#share-a-large-assembly-as-a-step-set) into one blank document to see all 567 bodies line up again. [Try the MCP workflow](../docs/mcp.md#export-a-verified-step-set).
 
 [![MacCad previews the three STEP files and manifest for the complete lathe](screenshots/204-monarch-step-set.webp)](screenshots/204-monarch-step-set.webp)
 
@@ -3867,6 +3873,26 @@ Try a [curvature blend](../docs/solid-modeling.md#ease-a-blend-into-two-flat-wal
 ![Shaft, sleeve and two bearing packs in Race stack](screenshots/291-race-stack.webp)
 
 Recall **Race stack**. Increase `bearing_width` from **18 mm** to **22 mm**. Both outer races grow 4 mm. Each adjacent bush shortens to 12 mm. The sleeve and mounting envelope stay fixed. Use **Engineering Project** on the grinder with both copies open to preview both designs together.
+
+[Check the spindle fit](../docs/precision-inspection.md#check-a-spindle-fit). Compare the nominal shaft fit with the virtual clearance after position tolerance.
+
+### 292 Stradivari Automatic Tool Changer
+
+[Editable machine](292%20Stradivari%20Automatic%20Tool%20Changer.maccad) · [70-sheet assembly drawing](drawings/292-stradivari.pdf) · [Pocket detail](screenshots/292-carousel.webp) · [Service view](screenshots/292-service.webp) · [Run the changer](../docs/project-engineering.md#run-the-stradivari-tool-changer)
+
+![The transfer arm between the magazine and the spindle](screenshots/292-exchange.webp)
+
+Recall **Exchange**, choose **Run Compound Motion**, pause and choose **Station 3**. In **Cycle stops**, select **60°** to withdraw the drill and face mill together, then **120°** to swap them and **180°** to see the drill seated in the spindle. Choose **360°** to return both tools.
+
+Choose **Done**. In **Engineering Project**, try `gauge` at **42 mm** with **Find passing edit**. The two taper checks fail and MacCad proposes **40 mm**. Compare the proposal before applying.
+
+### 293 Murano Contact Array
+
+[Editable array](293%20Murano%20Contact%20Array.maccad) · [Individual contacts](screenshots/293-contacts.webp) · [Build a shared array](../docs/project-engineering.md#build-a-shared-component-array)
+
+![A square matrix of 10,000 gold contacts](screenshots/293-murano.webp)
+
+Recall **Individual contacts**. In **Model → Engineering Project… → Assembly detail and display cost**, set **Minimum size** to **0** and **Show repeated components** to **1 in 10**. Choose **Simplify**. The seed and 1,000 copies remain visible. Return to **Full Detail** for all 10,000 pins.
 
 ## Precision exercises
 

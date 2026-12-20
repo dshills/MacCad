@@ -17,7 +17,7 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad&nbsp;0.27.0</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">291&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">293&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0270">What’s&nbsp;new</a>
 </p>
 
@@ -83,7 +83,7 @@ Change the stock from **32 to 40 mm** on the [Toolroom Lathe](Examples/README.md
 
 The same model drives [associative shop drawings](docs/shop-drawings.md), [section views](docs/inspection-and-exchange.md#blueprint-and-section) and [Photo Studio](docs/inspection-and-exchange.md#photo-studio) renders with ray-traced reflections. Send a supplier the [assembly tree in STEP](docs/inspection-and-exchange.md#keep-components-in-one-step-file) or [arrange parts on a 3MF build plate](docs/inspection-and-exchange.md#arrange-parts-on-one-build-plate).
 
-[Run the shop crane](Examples/README.md#287-brunel-shop-crane) · [Index a gear](docs/project-engineering.md) · [Open the regulator](docs/astronomical-regulator.md) · [Fair a mahogany hull](docs/portofino.md) · [Explore 291 examples](Examples/README.md)
+[Run the shop crane](Examples/README.md#287-brunel-shop-crane) · [Index a gear](docs/project-engineering.md) · [Open the regulator](docs/astronomical-regulator.md) · [Fair a mahogany hull](docs/portofino.md) · [Exchange a tool](Examples/README.md#292-stradivari-automatic-tool-changer) · [Explore 293 examples](Examples/README.md)
 
 ## Make your first part
 
