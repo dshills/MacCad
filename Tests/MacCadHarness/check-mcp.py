@@ -5407,6 +5407,11 @@ def check_exploded_view(client, scratch):
         exact = drawing("preview", revision=s.revision, layout=measured)
         assert not exact["issues"] and exact["quality"] == "exact" and exact["projection"] == "firstAngle" and exact["hiddenEdges"]
         assert exact["faceDimensions"] == [dict(sheet=5, distanceMM=4)] and exact["sheets"] == 6
+        alignment = dict(pivotXMM=12, angleDegrees=35)
+        skew = drawing("preview", revision=s.revision, layout=dict(measured, alignment=alignment))
+        assert not skew["issues"] and skew["sections"][0]["alignment"] == alignment
+        drawing("preview", revision=s.revision, layout=dict(measured, alignment=dict(alignment, angleDegrees=0)), error=True)
+        drawing("preview", revision=s.revision, layout=dict(measured, alignment=dict(alignment, pivotXMM=100)), error=True)
         jog = dict(splitMM=5, stationMM=2)
         probe = dict(measured, jog=jog, clouds="capture")
         omitted = dict(lowerMM=5, upperMM=13)

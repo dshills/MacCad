@@ -265,6 +265,13 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
             self.lowerMM = lowerMM; self.upperMM = upperMM
         }
     }
+    public struct Alignment: Codable, Hashable, Sendable {
+        public var pivotXMM, angleDegrees: Double
+        public init(pivotXMM: Double, angleDegrees: Double) {
+            self.pivotXMM = pivotXMM; self.angleDegrees = angleDegrees
+        }
+    }
+    public var alignment: Alignment?
     public var jog: Jog?
     public var breakRange: BreakRange?
     public var revolved: Bool?
@@ -285,6 +292,7 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
         public var axis: ShopDrawingSettings.SectionAxis
         public var fraction: Double
         public var stationMM: Double?
+        public var alignment: Alignment?
         public var jog: Jog?
         public var breakRange: BreakRange?
         public var revolved: Bool?
@@ -296,9 +304,9 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
         }
 
         public init(id: String, axis: ShopDrawingSettings.SectionAxis, fraction: Double = 0.5, stationMM: Double? = nil,
-                    jog: Jog? = nil, breakRange: BreakRange? = nil, revolved: Bool? = nil,
+                    alignment: Alignment? = nil, jog: Jog? = nil, breakRange: BreakRange? = nil, revolved: Bool? = nil,
                     detailBodyID: CADID? = nil, offsets: [String: Double] = [:]) {
-            self.jog = jog; self.breakRange = breakRange; self.revolved = revolved
+            self.alignment = alignment; self.jog = jog; self.breakRange = breakRange; self.revolved = revolved
             self.id = id; self.axis = axis; self.fraction = fraction
             self.stationMM = stationMM; self.detailBodyID = detailBodyID; self.offsets = offsets
         }
@@ -309,6 +317,7 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
                           axis: values.decode(ShopDrawingSettings.SectionAxis.self, forKey: .axis),
                           fraction: values.decodeIfPresent(Double.self, forKey: .fraction) ?? 0.5,
                           stationMM: values.decodeIfPresent(Double.self, forKey: .stationMM),
+                          alignment: values.decodeIfPresent(Alignment.self, forKey: .alignment),
                           jog: values.decodeIfPresent(Jog.self, forKey: .jog),
                           breakRange: values.decodeIfPresent(BreakRange.self, forKey: .breakRange),
                           revolved: values.decodeIfPresent(Bool.self, forKey: .revolved),
@@ -341,7 +350,7 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
     // Keep A–A at the original wire keys so single-cut packages need no migration.
     public var additionalSections: [Section]?
     public var sections: [Section] {
-        [Section(id: "A", axis: axis, fraction: fraction, stationMM: stationMM, jog: jog, breakRange: breakRange,
+        [Section(id: "A", axis: axis, fraction: fraction, stationMM: stationMM, alignment: alignment, jog: jog, breakRange: breakRange,
                  revolved: revolved, detailBodyID: detailBodyID, offsets: offsets)]
             + (additionalSections ?? [])
     }
@@ -373,6 +382,12 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
         var letters = Set<String>()
         var revolves = Set<Bool>()
         for section in sections {
+            if let a = section.alignment {
+                guard a.pivotXMM.isFinite, (1...135).contains(abs(a.angleDegrees)), section.axis == .y,
+                      section.jog == nil, section.breakRange == nil, section.revolved != true, section.detailBodyID == nil else {
+                    throw SketchError.invalid("Use an XZ section with no detail, jog, break or revolution. Set an angle from ±1° to ±135°.")
+                }
+            }
             if let span = section.breakRange {
                 guard span.lowerMM.isFinite, span.upperMM.isFinite, span.upperMM > span.lowerMM,
                       section.jog == nil, section.detailBodyID == nil else {

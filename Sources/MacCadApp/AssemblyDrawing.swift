@@ -85,6 +85,11 @@ struct AssemblyDrawing: Sendable {
         let fraction: Double
         let stationMM: Double?
         let jog: Settings.Jog?
+        let alignment: Settings.Alignment?
+        var radial: SIMD3<Double> {
+            let radians = (alignment?.angleDegrees ?? 0) * Double.pi / 180
+            return SIMD3(cos(radians), sin(radians), 0)
+        }
         var splitAxis: Int { axis == .y ? 0 : 1 }
         var straight: Plane { Plane(.init(id: "A", axis: axis, fraction: fraction, stationMM: stationMM)) }
         var offset: Plane? { jog.map { Plane(.init(id: "A", axis: axis, stationMM: $0.stationMM)) } }
@@ -99,6 +104,7 @@ struct AssemblyDrawing: Sendable {
             fraction = section.fraction
             stationMM = section.stationMM
             jog = section.jog
+            alignment = section.alignment
         }
 
         var view: View { .section(axis: axis, reversed: false) }
@@ -109,6 +115,25 @@ struct AssemblyDrawing: Sendable {
         let position: Double
         let items: [Item]
         var cutBodyIDs: [CADID] { items.compactMap { $0.intersects ? $0.id : nil } }
+
+        static func aligned(_ plane: Plane, pivotX: Double, first: Cut, second: Cut) throws -> Cut {
+            let pivot = SIMD3(pivotX, first.position, 0)
+            let radial = plane.radial
+            func trim(_ mesh: DisplayMesh?, direction: SIMD3<Double>) -> DisplayMesh? {
+                guard let mesh else { return nil }
+                return mesh.vertices.contains {
+                    simd_dot(mesh.worldPoint($0.position) - pivot, direction) > 1e-7
+                } ? mesh : nil
+            }
+            let items = zip(first.items, second.items).map { a, b in
+                Item(id: a.id, name: a.name, center: a.center, size: a.size,
+                     cut: trim(a.cut, direction: SIMD3(-1, 0, 0)), second: trim(b.cut, direction: radial))
+            }
+            guard items.contains(where: { $0.cut != nil }), items.contains(where: { $0.second != nil }) else {
+                throw ShopDrawingError.message("Both legs of the aligned section must cut material.")
+            }
+            return Cut(plane: plane, position: first.position, items: items)
+        }
 
         static func offset(_ plane: Plane, _ first: Cut, _ second: Cut) throws -> Cut {
             guard let jog = plane.jog, abs(first.position - second.position) > 1e-7 else {
@@ -361,7 +386,10 @@ struct AssemblyDrawing: Sendable {
         let axis: ShopDrawingSettings.SectionAxis
         let fraction: Double
         let stationMM: Double?
-        init(_ p: Plane) { axis = p.axis; fraction = p.fraction; stationMM = p.stationMM }
+        let alignment: Settings.Alignment?
+        init(_ p: Plane) {
+            axis = p.axis; fraction = p.fraction; stationMM = p.stationMM; alignment = p.alignment
+        }
     }
     private static let cache = BoundedCache<CacheKey, CacheEntry>(capacity: 6)
 
@@ -396,15 +424,15 @@ struct AssemblyDrawing: Sendable {
                     entry.hidden[v] = prior.hidden[v]
                 }
             }
-            for cut in prior.cuts where cut.plane.jog == nil && entry.cuts[PlaneKey(cut.plane)] == nil { entry.cuts[PlaneKey(cut.plane)] = cut }
+            for cut in prior.cuts where cut.plane.jog == nil && cut.plane.alignment == nil && entry.cuts[PlaneKey(cut.plane)] == nil { entry.cuts[PlaneKey(cut.plane)] = cut }
             if let auxInput = prior.auxiliaryInput, let aux = prior.auxiliary { entry.auxiliaries[auxInput] = aux }
         }
 
         let requestedPlanes = settings.sections.map(Plane.init)
         var uncachedPlanes: [(Plane, SIMD3<Double>)] = []
         var seenMissing = Set<PlaneKey>()
-        let straightPlanes = requestedPlanes.flatMap { [$0.straight, $0.offset].compactMap { $0 } }
-        for plane in straightPlanes {
+        let planes = requestedPlanes.flatMap { [$0.straight, $0.alignment == nil ? $0.offset : $0].compactMap { $0 } }
+        for plane in planes {
             let key = PlaneKey(plane)
             guard entry.cuts[key] == nil, seenMissing.insert(key).inserted else { continue }
             let normal = plane.view.towardViewer
@@ -415,6 +443,12 @@ struct AssemblyDrawing: Sendable {
                     throw ShopDrawingError.message("The fixed section at \(station) mm is outside the assembly. Edit the station or switch to a percentage.")
                 }
                 point[index] = station
+            }
+            if let alignment = plane.alignment {
+                guard alignment.pivotXMM > low.x, alignment.pivotXMM < high.x else {
+                    throw ShopDrawingError.message("Place the aligned section pivot inside the assembly width.")
+                }
+                point.x = alignment.pivotXMM
             }
             uncachedPlanes.append((plane, point))
         }
@@ -446,10 +480,11 @@ struct AssemblyDrawing: Sendable {
 
         async let cutsTask: [PlaneKey: Cut] = withThrowingTaskGroup(of: (Int, Int, DisplayMesh?).self) { group in
             for (pIdx, (plane, point)) in uncachedPlanes.enumerated() {
-                let normal = plane.view.towardViewer
+                let normal = plane.alignment == nil ? plane.view.towardViewer : SIMD3(plane.radial.y, -plane.radial.x, 0)
                 for (bIdx, info) in bodyInfos.enumerated() {
-                    let intersects = simd_dot(simd_abs(normal), info.props.minimum - point) <= 0 &&
-                                     simd_dot(simd_abs(normal), info.props.maximum - point) >= 0
+                    let center = (info.props.maximum + info.props.minimum) / 2
+                    let half = (info.props.maximum - info.props.minimum) / 2
+                    let intersects = abs(simd_dot(normal, center - point)) <= simd_dot(simd_abs(normal), half) + 1e-7
                     if intersects {
                         group.addTask {
                             try Task.checkCancellation()
@@ -513,7 +548,11 @@ struct AssemblyDrawing: Sendable {
         }
         cache.set(cacheKey, value: entry)
         let cuts = try requestedPlanes.map { plane -> Cut in
-            guard let first = entry.cuts[PlaneKey(plane)] else { throw ShopDrawingError.message("Missing section.") }
+            guard let first = entry.cuts[PlaneKey(plane.straight)] else { throw ShopDrawingError.message("Missing section.") }
+            if let alignment = plane.alignment {
+                guard let radial = entry.cuts[PlaneKey(plane)] else { throw ShopDrawingError.message("Missing angled plane.") }
+                return try Cut.aligned(plane, pivotX: alignment.pivotXMM, first: first, second: radial)
+            }
             guard let jog = plane.jog, let offset = plane.offset else { return first }
             let dim = plane.splitAxis
             guard jog.splitMM > low[dim], jog.splitMM < high[dim], let second = entry.cuts[PlaneKey(offset)] else {
@@ -655,6 +694,26 @@ private extension AssemblyDrawing {
                 if let jog = section.jog {
                     let split = cut.plane.splitAxis == 0 ? "X" : "Y"
                     note += " → \(number(jog.stationMM))    /    SPLIT \(split) = \(number(jog.splitMM))"
+                }
+                if let turn = section.alignment {
+                    let left = turn.pivotXMM - model.origin.x + model.size.x / 2
+                    let pivot = SIMD3(turn.pivotXMM, cut.position, 0)
+                    let radial = cut.plane.radial
+                    var reach = 0.0
+                    for mesh in cut.items.compactMap(\.second) {
+                        for vertex in mesh.vertices {
+                            reach = max(reach, simd_dot(mesh.worldPoint(vertex.position) - pivot, radial))
+                        }
+                    }
+                    let scale = fit(SIMD2(left + reach, model.size.z), 956, 460)
+                    let shift = (left - reach) / 2 - (turn.pivotXMM - model.origin.x)
+                    let angle = turn.angleDegrees.formatted(.number.precision(.fractionLength(0...6)))
+                    try sheet("\(name)   /   Aligned", "\(note)    /    PIVOT X = \(number(turn.pivotXMM))    /    \(angle)°", ratio(scale)) {
+                        try drawCut(cut, section, scale, detail: nil, offset: shift * scale)
+                        text("RIGHT LEG ROTATED INTO THE XZ PLANE    /    RADIAL DISTANCES PRESERVED",
+                             46, 126, 11, 1090, bold: true, color: blue)
+                    }
+                    continue
                 }
                 if let span = section.breakRange {
                     let i = section.axis == .x ? 1 : 0
@@ -1042,6 +1101,27 @@ private extension AssemblyDrawing {
                     let dir = section.axis == .z ? -1.0 : 1.0
                     c.setLineDash(phase: 0, lengths: [12, 3, 2, 3])
                     var offset = 0.0
+                    if let turn = plane.alignment {
+                        let pivot = (turn.pivotXMM - model.origin.x) * s
+                        let r = plane.radial, localY = (fraction - 0.5) * 2 * h
+                        let dx = r.x >= 0 ? w - pivot : w + pivot
+                        let dy = r.y >= 0 ? h - localY : h + localY
+                        let run = min(dx / max(abs(r.x), 1e-9), dy / max(abs(r.y), 1e-9)) + 13
+                        line(-radius, 0, pivot, 0, blue, 1.2)
+                        line(pivot, 0, pivot + r.x * run, r.y * run, blue, 1.2)
+                        c.setLineDash(phase: 0, lengths: [])
+                        func arrow(_ end: Double) {
+                            line(end, -15, end, 0, blue, 1.4)
+                            for side in [-1.0, 1] { line(end + side * 3, -7, end, 0, blue, 1.4) }
+                            text(letters, end, -27, 11, 41, bold: true, color: blue, centered: true)
+                        }
+                        arrow(-radius)
+                        c.translateBy(x: pivot, y: 0)
+                        c.rotate(by: turn.angleDegrees * .pi / 180)
+                        arrow(run)
+                        c.restoreGState()
+                        continue
+                    }
                     if let jog = plane.jog {
                         let split = (jog.splitMM - model.origin[plane.splitAxis]) * s
                         let axis = section.axis.index
@@ -1131,9 +1211,9 @@ private extension AssemblyDrawing {
                 func drawMesh(_ mesh: DisplayMesh, lower: Bool) throws {
                     c.saveGState()
                     defer { c.restoreGState() }
-                    if let jog = cut.plane.jog {
+                    if let splitMM = cut.plane.jog?.splitMM ?? cut.plane.alignment?.pivotXMM {
                         let axis = cut.plane.splitAxis
-                        let split = (jog.splitMM - model.origin[axis])
+                        let split = (splitMM - model.origin[axis])
                         let vertical = section.axis != .z
                         let p = point(vertical ? SIMD2(split, 0) : SIMD2(0, split))
                         let canvas = CGRect(x: 24, y: 104, width: 1142, height: 660)
@@ -1143,7 +1223,15 @@ private extension AssemblyDrawing {
                         c.clip(to: lower ? parts.slice : parts.remainder)
                     }
                     let path = CGMutablePath()
-                    func vertex(_ p: SIMD3<Double>) -> CGPoint { point(plane.project(mesh.worldPoint(p) - model.origin)) }
+                    let radial = cut.plane.radial
+                    func vertex(_ p: SIMD3<Double>) -> CGPoint {
+                        let world = mesh.worldPoint(p)
+                        if let turn = cut.plane.alignment, !lower {
+                            let relative = world - SIMD3(turn.pivotXMM, cut.position, model.origin.z)
+                            return point(SIMD2(turn.pivotXMM - model.origin.x + simd_dot(relative, radial), relative.z))
+                        }
+                        return point(plane.project(world - model.origin))
+                    }
                     let vertices = mesh.vertices.map { vertex($0.position) }
                     for k in stride(from: 0, to: mesh.indices.count - 2, by: 3) {
                         if k % 3072 == 0 { try Task.checkCancellation() }

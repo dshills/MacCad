@@ -101,6 +101,30 @@ final class AssemblyDrawingTests: XCTestCase {
         var layout = AssemblyDrawingSettings()
         layout.stationMM = 0
         let straight = try await AssemblyDrawing.prepare(for: doc.part, geometry: doc.geometry, settings: layout)
+        var radial = layout
+        radial.alignment = .init(pivotXMM: 0, angleDegrees: 45)
+        let aligned = try await AssemblyDrawing.prepare(for: doc.part, geometry: doc.geometry, settings: radial, reusing: straight)
+        let labels = aligned.items.filter(\.intersects).map(\.name)
+        XCTAssertTrue(labels.contains("West screw"))
+        XCTAssertFalse(labels.contains("East screw"))
+        let spindle = try XCTUnwrap(aligned.items.first { $0.name == "Spindle" })
+        let mesh = try XCTUnwrap(spindle.second)
+        XCTAssertTrue(mesh.vertices.allSatisfy {
+            let p = mesh.worldPoint($0.position)
+            return abs(p.x - p.y) < 0.00001
+        })
+        let pages = try XCTUnwrap(PDFDocument(data: aligned.render(radial, title: "Aligned").data))
+        XCTAssertTrue(try XCTUnwrap(pages.page(at: 1)?.string).contains("RADIAL DISTANCES PRESERVED"))
+        XCTAssertEqual(try JSONDecoder().decode(AssemblyDrawingSettings.self, from: JSONEncoder().encode(radial)), radial)
+        radial.alignment?.angleDegrees = -45
+        let opposite = try await AssemblyDrawing.prepare(for: doc.part, geometry: doc.geometry, settings: radial, reusing: aligned)
+        let oppositeMesh = try XCTUnwrap(opposite.items.first { $0.id == spindle.id }?.second)
+        XCTAssertTrue(oppositeMesh.vertices.allSatisfy {
+            let p = oppositeMesh.worldPoint($0.position)
+            return abs(p.x + p.y) < 0.00001
+        })
+        radial.alignment?.angleDegrees = 0
+        XCTAssertThrowsError(try radial.validate())
         var shorter = layout
         shorter.revolved = true
         shorter.breakRange = .init(lowerMM: -17, upperMM: 17)

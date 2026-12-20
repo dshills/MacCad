@@ -62,6 +62,20 @@ On a fresh copy of [Capella](../Examples/README.md#217-capella-bearing-carrier),
 
 Each section can make one step. Coordinates below the split use the original cut, coordinates above use the second station. XZ splits along X. YZ and XY split along Y. Split and second station stay fixed as the assembly grows. In MCP add `"jog": {"splitMM": 0, "stationMM": 8}` to the main layout or to an additional section. A split must fall inside visible bounds and the stations must differ. Remove `jog` for a straight cut.
 
+### Align a radial section through a bolt circle
+
+Open a fresh [Capella](../Examples/README.md#217-capella-bearing-carrier). Choose **Assembly Drawing → Section A–A**, remove section C–C, clear **Detail B** and select **XZ**. Enable **Fixed** and set the Y station to **0 mm**. Enable **Aligned section**, set **Pivot X** to **0 mm** and **Angle** to **30°**.
+
+- On sheet 1 the cutting line enters from the left, passes through the west screw and turns through the neighboring empty hole in the flange.
+- On sheet 2 the angled side turns back into the XZ plane. The west screw remains in section. The east screw drops out. The distance from the spindle axis along the angled leg stays at its radial value.
+- Change **Angle** to **−30°**. The locator pivots clockwise around the spindle. Try a different pivot on a copy if the flange center moves.
+
+[Compare the locator with the unfolded radial section in Capella’s drawing](../Examples/drawings/217-capella-aligned.pdf).
+
+An aligned section joins two vertical half-planes on a common Z axis at the specified X and the section’s Y station. The first leg extends toward negative X. Positive angles turn the other leg from +X toward +Y. Use signed angles of 1° to 135°. Set a fixed Y station to keep the axis in world coordinates, or use a fraction to follow the visible Y bounds. Both legs must intersect solid material. Keep jog, break, revolution and detail off for that section.
+
+With MCP, add `"axis": "y", "stationMM": 0, "alignment": {"pivotXMM": 0, "angleDegrees": 30}` to the main layout or to an additional section in `maccad_assembly_drawing`. Use `preview` to inspect each section’s `alignment` and `cutBodyIDs` before saving. Omit `alignment` to restore a straight cut.
+
 ### Shorten a section or revolve it in place
 
 Open a copy of [Capella](../Examples/README.md#217-capella-bearing-carrier). On **Section A–A**, change **Detail B** to **None**, choose **XZ** and set the fixed station to **0 mm**. Keep **Offset section** off.

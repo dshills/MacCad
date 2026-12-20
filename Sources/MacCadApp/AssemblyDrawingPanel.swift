@@ -156,6 +156,7 @@ struct AssemblyDrawingPanel: View {
         return Binding(get: { layout.sections.first { $0.id == id } ?? layout.sections[0] }, set: { value in
             if id == "A" {
                 layout.axis = value.axis; layout.fraction = value.fraction; layout.stationMM = value.stationMM; layout.jog = value.jog
+                layout.alignment = value.alignment
                 layout.breakRange = value.breakRange; layout.revolved = value.revolved
                 layout.detailBodyID = value.detailBodyID; layout.offsets = value.offsets
             } else if let i = layout.additionalSections?.firstIndex(where: { $0.id == id }) {
@@ -235,7 +236,7 @@ struct AssemblyDrawingPanel: View {
                 section.jog.wrappedValue = .init(splitMM: anchor[current.axis == .y ? 0 : 1], stationMM: next)
                 targetSheet = sectionSheet
             }))
-            .disabled(current.breakRange != nil || current.revolved == true)
+            .disabled(current.breakRange != nil || current.revolved == true || current.alignment != nil)
             if let bend = Binding(section.jog) {
                 let split = current.axis == .y ? "X" : "Y"
                 TextField("Split \(split) (mm)", value: bend.splitMM, format: .number.precision(.fractionLength(0...6)))
@@ -252,7 +253,7 @@ struct AssemblyDrawingPanel: View {
                 }
                 ForEach(document.part.visibleBodies, id: \.id) { Text(document.bodyDisplayNames.label(for: $0.id)).tag(Optional($0.id)) }
             }
-            .disabled(current.breakRange != nil)
+            .disabled(current.breakRange != nil || current.alignment != nil)
             HStack {
                 Button("Section · \(sectionSheet)") { targetSheet = sectionSheet }
                 if current.detailBodyID != nil { Button("Detail · \(sectionSheet + 1)") { targetSheet = sectionSheet + 1 } }
@@ -268,11 +269,24 @@ struct AssemblyDrawingPanel: View {
             $0.id != current.id && $0.revolved == true && ($0.axis == .z) == (current.axis == .z)
         }
         return VStack(alignment: .leading, spacing: 8) {
+            if current.axis == .y || current.alignment != nil {
+                Toggle("Aligned section", isOn: Binding(get: { current.alignment != nil }, set: { enabled in
+                    section.alignment.wrappedValue = enabled ? .init(pivotXMM: cached?.1.origin.x ?? 0, angleDegrees: 45) : nil
+                    targetSheet = sectionSheet
+                }))
+                .disabled(current.jog != nil || current.detailBodyID != nil || current.breakRange != nil || current.revolved == true)
+                if let turn = Binding(section.alignment) {
+                    TextField("Pivot X (mm)", value: turn.pivotXMM, format: .number.precision(.fractionLength(0...6)))
+                    TextField("Angle (°)", value: turn.angleDegrees, format: .number.precision(.fractionLength(0...6)))
+                    Text("Pivot about Z at the Y station. Turn from +X toward +Y by 1° to 135° or use a negative angle.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Toggle("Revolve onto sheet 1", isOn: Binding(get: { current.revolved == true }, set: { enabled in
                 section.revolved.wrappedValue = enabled ? true : nil
                 targetSheet = 1
             }))
-            .disabled(current.jog != nil || (reserved && current.revolved != true))
+            .disabled(current.alignment != nil || current.jog != nil || (reserved && current.revolved != true))
             .help("Turn the cut through 90° onto the locator. One revolved section per top or right view.")
             Toggle("Break section", isOn: Binding(get: { current.breakRange != nil }, set: { enabled in
                 guard enabled else { section.breakRange.wrappedValue = nil; return }
@@ -281,7 +295,7 @@ struct AssemblyDrawingPanel: View {
                 section.breakRange.wrappedValue = .init(lowerMM: middle - delta, upperMM: middle + delta)
                 targetSheet = sectionSheet
             }))
-            .disabled(current.jog != nil || current.detailBodyID != nil)
+            .disabled(current.alignment != nil || current.jog != nil || current.detailBodyID != nil)
             .help("Clear the detail and offset to remove a long middle span.")
             if let gap = Binding(section.breakRange) {
                 let axis = i == 0 ? "X" : "Y"
