@@ -5322,7 +5322,7 @@ final class CutWorkflowPartDTests: XCTestCase {
     func testAssemblyDrawingProjectsFullExplodedLayoutAndRejectsExtraBody() async throws {
         let service = geometry, block = try await service.box(width: 1, depth: 1, height: 1)
         let limit = ExplodedViewLayout.maximumBodyCount
-        XCTAssertEqual(limit, 1_000)
+        XCTAssertEqual(limit, 2_048)
         let right = SIMD3<Double>(1, 0, 0), view = SIMD3<Double>(0, 0, 1)
         var grid = (0..<limit).map { index in
             (solid: block, offset: SIMD3<Double>(Double(index % 40) * 2, Double(index / 40) * 2, 0))
