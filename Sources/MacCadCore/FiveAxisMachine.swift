@@ -145,13 +145,38 @@ extension FiveAxisMachine {
         public var distanceMM: Double?
         public var position: Position?
         public var sweptMinimum, sweptMaximum: Point
+        public var envelope: Envelope?
+    }
+
+    /// A conservative union of swept boxes. Each column encodes the occupied
+    /// Z slices for one XY cell, least significant bit first, X varying fastest.
+    public struct Envelope: Codable, Sendable {
+        public let minimum, maximum: Point
+        public let resolution: Int
+        public let occupiedCells: Int
+        public let upperVolumeMM3: Double
+        public let columns: [String]
+        public func projection(vertical axis: Int) -> [Int] {
+            let n = resolution
+            let masks = columns.map { UInt64($0,radix:16) ?? 0 }
+            if axis == 1 { return masks.map(\.nonzeroBitCount) }
+            var counts = [Int](repeating:0,count:n*n)
+            for (i,mask) in masks.enumerated() {
+                var bits = mask
+                while bits != 0 {
+                    counts[bits.trailingZeroBitCount*n+i%n] += 1
+                    bits &= bits - 1
+                }
+            }
+            return counts
+        }
     }
 
     /// Conservative coverage for joint-linear moves (including smoothstep reparameterization).
     /// The exchange linkage and other ancillary channels are parked at their zero inputs.
     public func sweep(_ positions: [Position], rig: CompoundMotion, bodies: [EvaluatedBody],
                       moving: Set<CADID>?, against: Set<CADID>?, gap: Double,
-                      geometry: GeometryService, budget: Int = 5000) async throws -> Clearance {
+                      geometry: GeometryService, budget: Int = 5000, envelopeOnly: Bool = false) async throws -> Clearance {
         let members = Set(bodies.map(\.id))
         guard (1...256).contains(positions.count), positions.allSatisfy({ overtravel($0).isEmpty }),
               (0...1e5).contains(gap), rig.machine == self, !rig.hasAlmanac,
@@ -193,7 +218,7 @@ extension FiveAxisMachine {
         let obstacles = stock.indices.filter { i in
             against?.contains(stock[i].body.id) ?? !(moving?.contains(stock[i].body.id) ?? false)
         }
-        guard !obstacles.isEmpty else { throw ModelInputError("Select other bodies for clearance.") }
+        guard envelopeOnly || !obstacles.isEmpty else { throw ModelInputError("Select other bodies for clearance.") }
         let inf = Point(repeating: Double.infinity)
         var report = Clearance(sweptMinimum:inf, sweptMaximum: -inf)
         struct Box {
@@ -245,6 +270,76 @@ extension FiveAxisMachine {
             return result
         }
         let path = positions.count == 1 ? positions + positions : positions
+        if envelopeOnly {
+            // Refine the time intervals, never sample a moving surface. A
+            // three-dimensional difference array makes each box an O(1) write.
+            let n = 64, pitch = n+1, plane = pitch*pitch
+            let steps = selected.count * (path.count-1)
+            guard steps <= 1_000_000 else { throw ModelInputError("Select fewer bodies or split the path for a swept volume.") }
+            var boxes = [Box]()
+            for (p,q) in zip(path,path.dropFirst()) {
+                report.segments += 1
+                for i in selected {
+                    try Task.checkCancellation()
+                    let s = stock[i]
+                    let pieces = max(1,min(48,1_000_000/steps,Int(min(48,ceil(bound(s,radius(p,q))/12)))))
+                    let delta = radius(p,p.mix(q,0.5/Double(pieces)))
+                    for k in 0..<pieces {
+                        let mid = p.mix(q,(Double(k)+0.5)/Double(pieces))
+                        let range = box(s,at:mid,delta:delta)
+                        report.sweptMinimum = simd_min(report.sweptMinimum, range.lo)
+                        report.sweptMaximum = simd_max(report.sweptMaximum, range.hi)
+                        boxes.append(range)
+                    }
+                }
+            }
+            let size = report.sweptMaximum - report.sweptMinimum
+            guard simd_reduce_min(size) > 0, simd_length(size).isFinite else { throw ModelInputError("Choose nonempty machine bodies.") }
+            var cells = [Int32](repeating:0,count:plane*pitch)
+            for (index,b) in boxes.enumerated() {
+                if index.isMultiple(of:1024) { try Task.checkCancellation() }
+                let lo = (b.lo-report.sweptMinimum)/size*Double(n)
+                let hi = (b.hi-report.sweptMinimum)/size*Double(n)
+                let x0 = max(0,min(n-1,Int(floor(lo.x)))), x1 = max(x0+1,min(n,Int(ceil(hi.x))))
+                let y0 = max(0,min(n-1,Int(floor(lo.y)))), y1 = max(y0+1,min(n,Int(ceil(hi.y))))
+                let z0 = max(0,min(n-1,Int(floor(lo.z)))), z1 = max(z0+1,min(n,Int(ceil(hi.z))))
+                for z in [z0,z1] {
+                    for y in [y0,y1] {
+                        let offset = z*plane + y*pitch
+                        let sign: Int32 = (z == z0) == (y == y0) ? 1 : -1
+                        cells[offset+x0] += sign; cells[offset+x1] -= sign
+                    }
+                }
+            }
+            var masks = [UInt64](repeating:0,count:n*n), occupied = 0
+            for z in 0..<n {
+                try Task.checkCancellation()
+                for y in 0..<n {
+                    for x in 0..<n {
+                        let i = z*plane+y*pitch+x
+                        if x > 0 { cells[i] += cells[i-1] }
+                    }
+                    if y > 0 {
+                        for x in 0..<n {
+                            let i = z*plane+y*pitch+x
+                            cells[i] += cells[i-pitch]
+                        }
+                    }
+                }
+                for y in 0..<n {
+                    for x in 0..<n {
+                        let i = z*plane+y*pitch+x
+                        if z > 0 { cells[i] += cells[i-plane] }
+                        if cells[i] > 0 { occupied += 1; masks[y*n+x] |= 1 << z }
+                    }
+                }
+            }
+            let volume = size.x * size.y * size.z * Double(occupied) / Double(n*n*n)
+            report.status = "envelope"
+            report.envelope = Envelope(minimum:report.sweptMinimum,maximum:report.sweptMaximum,resolution:n,
+                occupiedCells:occupied,upperVolumeMM3:volume,columns:masks.map { String($0,radix:16) })
+            return report
+        }
         for (p,q) in zip(path,path.dropFirst()) {
             try Task.checkCancellation()
             report.segments += 1

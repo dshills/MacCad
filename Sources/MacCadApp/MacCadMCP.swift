@@ -647,7 +647,7 @@ struct MacCadMCP {
         case "maccad_manufacturing_definition": return try await manufacturingDefinition(args, in: doc, pngs: &pngs)
         case "maccad_precision", "maccad_cutter_access": return try await precisionCall(name, args: args, in: doc, pngs: &pngs)
         case "maccad_stack_analysis": return try await stackAnalysis(args, in: doc, pngs: &pngs)
-        case "maccad_five_axis": return try await fiveAxis(args, in: doc)
+        case "maccad_five_axis": return try await fiveAxis(args, in: doc, pngs: &pngs)
         case "maccad_compound_motion": return try await compoundMotion(args, in: doc)
         case "maccad_focus_document":
             guard !Application.backgroundTests else { throw MCPFailure("Window focus is unavailable in background tests.") }

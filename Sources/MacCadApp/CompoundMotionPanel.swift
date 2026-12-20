@@ -55,6 +55,7 @@ struct CompoundMotionPanel: View {
     @CurrentWorkspaceStyle private var style
     @ObservedObject var document: SceneDocument
     @State private var divisions = 37
+    @State private var showsTravel = false
 
     private func indexRow(_ current: CompoundControls) -> some View {
         let count = min(max(divisions, 2), 3600)
@@ -123,6 +124,8 @@ struct CompoundMotionPanel: View {
                 }
             }
             HStack {
+                Button("Travel",systemImage:"viewfinder") { showsTravel = true }
+                    .popover(isPresented:$showsTravel) { MachineTravelPanel(document:document,rig:rig,machine:machine) }
                 Text(String(format:"Tool center in work coordinates    %.3f   %.3f   %.3f mm", tcp.workPoint.x,tcp.workPoint.y,tcp.workPoint.z))
                     .monospacedDigit()
                 if tcp.singular { Label("C singularity",systemImage:"exclamationmark.triangle").foregroundStyle(.orange) }
@@ -215,6 +218,97 @@ struct CompoundMotionPanel: View {
                 Spacer()
             }.padding(.horizontal, 14).padding(.vertical, 6).background(style.ledger).tint(style.controlTint)
             Divider()
+        }
+    }
+}
+
+struct MachineMap: View {
+    let map: FiveAxisMachine.Envelope
+    private let ink = Color(red:0.035,green:0.088,blue:0.14)
+    private let ice = Color(red:0.39,green:0.91,blue:0.84)
+    private let gold = Color(red:1,green:0.78,blue:0.42)
+
+    @MainActor func png() throws -> Data {
+        try renderPNG(width:1200,height:660,error:"Couldn’t render the five-axis travel map.")
+    }
+
+    var body: some View {
+        Canvas { c, size in
+            c.scaleBy(x:size.width/800,y:size.height/440)
+            func text(_ str: String, _ x: Double, _ y: Double, _ pt: Double, _ color: Color) {
+                c.draw(Text(verbatim:str).font(.system(size:pt,weight:.semibold,design:.rounded).monospacedDigit())
+                    .foregroundColor(color),at:CGPoint(x:x,y:y),anchor:.leading)
+            }
+            let span = map.maximum-map.minimum
+            let n = map.resolution
+            c.fill(Path(CGRect(x:0,y:0,width:800,height:440)),with:.color(ink))
+            text("FIVE-AXIS TRAVEL",24,30,16,ice)
+            text(String(format:"X  %.1f     Y  %.1f     Z  %.1f mm",span.x,span.y,span.z),298,30,16,.white)
+            for axis in [1,2] {
+                let left = axis == 1 ? 24.0 : 414.0
+                let scale = min(360/span.x,254/max(span.y,span.z))
+                let w = span.x*scale, h = span[axis]*scale
+                let x = left + (360-w)/2, y = 214-h/2
+                text(axis == 1 ? "TOP    X / Y" : "FRONT    X / Z",left,70,13,.white)
+                let data = map.projection(vertical:axis)
+                for k in data.indices where data[k] > 0 {
+                    let rect = CGRect(x:x+Double(k%n)*w/Double(n),y:y+Double(n-1-k/n)*h/Double(n),
+                                      width:w/Double(n)+0.2,height:h/Double(n)+0.2)
+                    let value = Double(data[k])/Double(n)
+                    let color = value < 0.6 ? ice.opacity(0.33+value) : gold
+                    c.fill(Path(rect),with:.color(color))
+                }
+                for i in 0...8 {
+                    c.fill(Path(CGRect(x:x+Double(i)*w/8,y:y,width:0.8,height:h)),with:.color(.white.opacity(0.23)))
+                    c.fill(Path(CGRect(x:x,y:y+Double(i)*h/8,width:w,height:0.8)),with:.color(.white.opacity(0.23)))
+                }
+            }
+            text("SWEPT VOLUME UPPER BOUND",24,375,13,ice)
+            text(String(format:"%.3f L",map.upperVolumeMM3/1e6),24,407,23,.white)
+            text("Gold marks at least 60% depth coverage",360,375,14,gold)
+            text("64³ cells  ·  Auxiliary drives parked",360,405,14,.white)
+        }.aspectRatio(800.0/440,contentMode:.fit)
+    }
+}
+
+private struct MachineTravelPanel: View {
+    @ObservedObject var document: SceneDocument
+    let rig: CompoundMotion
+    let machine: FiveAxisMachine
+    @State private var map: FiveAxisMachine.Envelope?
+    @State private var result: String?
+    @State private var checking = false
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:10) {
+            if let map { MachineMap(map:map).clipShape(RoundedRectangle(cornerRadius:10)) }
+            else if result == nil { ProgressView("Mapping programmed travel…") }
+            Text("Bounds include every moving body along the saved axis path. Touching counts as blocked.").font(.callout)
+            if let result { Text(result).font(.callout).textSelection(.enabled) }
+            HStack {
+                Button(checking ? "Cancel" : "Check Clearance") { checking.toggle() }.disabled(map == nil)
+                if checking { ProgressView().controlSize(.small) }
+            }
+        }.padding().frame(width:600)
+        .task(id:checking) {
+            let test = checking
+            if !test && map != nil { return }
+            do {
+                let report = try await machine.sweep(machine.path.map(\.position),rig:rig,bodies:document.part.assembledBodies,
+                    moving:nil,against:nil,gap:0,geometry:document.geometry,envelopeOnly:!test)
+                try Task.checkCancellation()
+                if let envelope = report.envelope { map = envelope }
+                else {
+                    let names = document.bodyDisplayNames
+                    let pair = (report.pair ?? []).map { names.label(for:$0) }.joined(separator:" / ")
+                    result = report.status == "clear" ? "Clear across \(report.segments) moves." :
+                        "\(report.status.capitalized) on move \(report.segments) · \(pair)"
+                }
+            } catch {
+                if Task.isCancelled { return }
+                result = error.localizedDescription
+            }
+            checking = false
         }
     }
 }

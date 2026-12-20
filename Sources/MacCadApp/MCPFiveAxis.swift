@@ -18,14 +18,16 @@ extension MacCadMCP {
             coordinates, returning alternatives near seed. Search tests straight joint moves from seed (default home)
             to those alternatives. Sweep checks positions (one for static) or the saved axis path, with other
             channels parked at zero. Checks moving versus against or all differently driven groups including
-            fixed obstacles, ignoring rigid pairs. Touch counts as blocked. An inconclusive result is not a pass.
-            """,["revision":integer,"action":choice(["inspect","save","clear","forward","inverse","show","sweep","search"]),
+            fixed obstacles, ignoring rigid pairs. Envelope gives conservative swept-volume coverage over
+            the same path for moving bodies on a 64³ grid. Hex columns are X-fast XY order, low bit at low Z.
+            Use image:true for plan and elevation. Touch counts as blocked. An inconclusive result is not a pass.
+            """,["revision":integer,"action":choice(["inspect","save","clear","forward","inverse","show","sweep","search","envelope"]),
                  "setup":setup,"preview":boolean,"position":pos,"seed":pos,"workPoint":coordinates,"workDirection":coordinates,
-                 "positions":array(pos,min:1,max:256),"moving":strings,"against":strings,"gapMM":range(0...100000)],
+                 "image":boolean,"positions":array(pos,min:1,max:256),"moving":strings,"against":strings,"gapMM":range(0...100000)],
                  requiring:["revision","action"])
     }()
 
-    func fiveAxis(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
+    func fiveAxis(_ args: Arguments, in doc: SceneDocument, pngs: inout [Data]) async throws -> Object {
         let revision: UInt64 = try args.required("revision"), action: String = try args.required("action")
         var package = doc.part.package
         guard revision == package.manifest.revision, !doc.saving, var rig = package.manifest.compoundMotion else {
@@ -36,9 +38,11 @@ extension MacCadMCP {
         let solving = action == "inverse" || action == "search"
         guard !args.has("setup") || action == "save", !args.has("preview") || saving,
               !args.has("position") || ["forward","show"].contains(action),
-              !args.has("positions") || action == "sweep",
+              !args.has("positions") || ["sweep","envelope"].contains(action),
+              !args.has("image") || action == "envelope",
+              !args.has("moving") || ["sweep","search","envelope"].contains(action),
               !args.hasAny(["seed","workPoint","workDirection"]) || solving,
-              !args.hasAny(["moving","against","gapMM"]) || ["search","sweep"].contains(action) else {
+              !args.hasAny(["against","gapMM"]) || ["search","sweep"].contains(action) else {
             throw MCPFailure("Check five-axis arguments for this action.")
         }
         if saving {
@@ -83,13 +87,17 @@ extension MacCadMCP {
         let gap: Double = try args.optional("gapMM") ?? 0
         func check(_ positions: [FiveAxisMachine.Position]) async throws -> FiveAxisMachine.Clearance {
             let result = try await machine.sweep(positions,rig:rig,bodies:bodies,moving:moving.map(Set.init),
-                against:against.map(Set.init),gap:gap,geometry:doc.geometry)
+                against:against.map(Set.init),gap:gap,geometry:doc.geometry,envelopeOnly:action == "envelope")
             guard revision == doc.part.package.manifest.revision else { throw MCPFailure("Model changed. Repeat the clearance check.") }
             return result
         }
-        if action == "sweep" {
+        if action == "sweep" || action == "envelope" {
             let positions = try args.optional("positions") ?? machine.path.map(\.position)
-            reply["clearance"] = try json(await check(positions))
+            let report = try await check(positions)
+            if let map = report.envelope {
+                reply["envelope"] = try json(map)
+                if try args.optional("image") == true { pngs.append(try MachineMap(map:map).png()) }
+            } else { reply["clearance"] = try json(report) }
         } else if solving {
             let seed: FiveAxisMachine.Position = try args.optional("seed") ?? .init()
             let candidates = try machine.inverse(point:args.required("workPoint"),direction:args.required("workDirection"),seed:seed,rig:rig)

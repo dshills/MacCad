@@ -61,5 +61,12 @@ final class FiveAxisTests: XCTestCase {
         XCTAssertEqual(blocked.status,"blocked")
         XCTAssertEqual(uncertain.status,"inconclusive")
         XCTAssertEqual(clear.status,"clear")
+        let swept = try await m.sweep([.init(),.init(x:10),.init(x:10,y:10)],rig:rig,bodies:[tool,part],
+                                        moving:[tool.id],against:nil,gap:0,geometry:kernel,envelopeOnly:true)
+        let map = try XCTUnwrap(swept.envelope)
+        XCTAssertGreaterThanOrEqual(map.upperVolumeMM3,88)
+        XCTAssertLessThan(map.upperVolumeMM3,110)
+        XCTAssertEqual(map.projection(vertical:1).reduce(0,+),map.occupiedCells)
+        XCTAssertEqual(map.projection(vertical:2).reduce(0,+),map.occupiedCells)
     }
 }
