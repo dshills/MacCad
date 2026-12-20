@@ -446,7 +446,7 @@ private struct STEPSetSummary: View {
                     Text("\(file.bodies.count) \(file.bodies.count == 1 ? "body" : "bodies")").foregroundStyle(.secondary)
                 }.font(.caption.monospacedDigit())
             }
-            Text("Up to \(GeometryService.maximumVerifiedSTEPExchangeBodies) bodies per file. Import all files at the same origin in millimeters. The manifest maps STEP names to MacCad bodies.")
+            Text("Up to \(STEPSet.maximumBodiesPerFile) bodies per file. Import all files at the same origin in millimeters. The manifest maps STEP names to MacCad bodies.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 9))

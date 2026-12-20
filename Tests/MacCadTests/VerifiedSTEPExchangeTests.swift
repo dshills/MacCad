@@ -117,6 +117,21 @@ final class VerifiedSTEPExchangeTests: XCTestCase {
         }
     }
 
+    func testSingleSTEPPreservesOccurrencesBeyondSetChunkAndRejectsOverflow() async throws {
+        let service = geometry
+        let stock = try await service.box(width: 1, depth: 1, height: 2)
+        let bodies = (0...STEPSet.maximumBodiesPerFile).map { GeometryService.ExchangeBody(solid: stock, name: "Pad \($0)") }
+        let file = try await service.verifiedSTEPExchange(bodies)
+        XCTAssertEqual(file.occurrences.count, 257)
+        XCTAssertEqual(GeometryService.maximumVerifiedSTEPExchangeBodies, 2048)
+        do {
+            _ = try await service.verifiedSTEPExchange(Array(repeating: bodies[0], count: 2049))
+            XCTFail("The single-file limit was not enforced")
+        } catch let error as GeometryFailure {
+            XCTAssertTrue(error.localizedDescription.contains("2048"))
+        }
+    }
+
     @MainActor func testSTEPPackingKeepsComponentsTogetherAndSplitsOnlyOversizedGroups() async throws {
         let service = geometry, shape = try await service.box(width: 1, depth: 2, height: 3)
         let properties = try await service.properties(of: shape)
@@ -127,7 +142,7 @@ final class VerifiedSTEPExchangeTests: XCTestCase {
                       item: .init(solid: shape, name: "Stock"), properties: properties, componentID: id, componentName: "Stock")
             }
         }
-        let limit = GeometryService.maximumVerifiedSTEPExchangeBodies
+        let limit = STEPSet.maximumBodiesPerFile
         let big = group(limit + 1), medium = group(180), small = group(76), mixed = big + medium + small
         let files = STEPSet(mixed).files
         XCTAssertEqual(files.map { $0.bodies.count }, [256, 256, 1])

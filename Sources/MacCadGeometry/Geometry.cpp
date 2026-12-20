@@ -4472,8 +4472,8 @@ void mcg_release_import(MCGImport *result) { delete result; }
 
 namespace {
 constexpr size_t maximumFabricationSTEPBytes = 32 * 1024 * 1024;
-constexpr size_t maximumExchangeSTEPBytes = 64 * 1024 * 1024;
-constexpr size_t maximumVerifiedSTEPBodies = 256;
+constexpr size_t maximumExchangeSTEPBytes = 192 * 1024 * 1024;
+constexpr size_t maximumVerifiedSTEPBodies = MCG_MAX_ASSEMBLY_BODIES;
 
 class BoundedSTEPOutput final : public std::streambuf {
     const size_t limit;
@@ -4734,11 +4734,11 @@ MCGStatus verifiedSTEP(const MCGExportItem *items, size_t count, size_t maximumB
     if (out) { *out = nullptr; }
     if (!items || !count || count > (fabrication ? 64 : maximumVerifiedSTEPBodies) || !maximumBytes || !out || !proofs) {
         return status(MCG_INVALID_INPUT, fabrication ? "Fabrication STEP requires 1–64 named bodies and a byte limit."
-                                                    : "Verified STEP requires 1–256 bodies and a byte limit.");
+                                                    : "Verified STEP requires 1–2048 bodies and a byte limit.");
     }
     std::fill_n(proofs, count, MCGSTEPProof{});
     return guarded([&] {
-        const occ::handle<STEPVerificationProgress> progress = new STEPVerificationProgress(shouldCancel, context, fabrication ? 45 : 60);
+        const occ::handle<STEPVerificationProgress> progress = new STEPVerificationProgress(shouldCancel, context, fabrication ? 45 : 180);
         if (progress->UserBreak()) { return progress->result(); }
         std::map<std::string_view, size_t> indices;
         for (size_t index = 0; fabrication && index < count; ++index) {

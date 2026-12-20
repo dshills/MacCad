@@ -9,9 +9,10 @@ struct STEPSet: Sendable {
     typealias Body = SceneDocument.ExportScope.Body
     struct File: Sendable { let name: String; let bodies: [Body] }
     let files: [File]
+    static let maximumBodiesPerFile = 256
 
     init(_ bodies: [Body]) {
-        let limit = GeometryService.maximumVerifiedSTEPExchangeBodies
+        let limit = Self.maximumBodiesPerFile
         // Keep named components together. For imported trees use the parent
         // assembly path. Break ties by document order, never by a display name.
         struct Group: Hashable { let component: CADID?; let path: [String] }

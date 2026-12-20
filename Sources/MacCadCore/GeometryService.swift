@@ -3823,8 +3823,8 @@ public final class GeometryService: Sendable {
         try await verifiedSTEP(bodies, maximumByteCount: maximumByteCount, fabrication: true)
     }
 
-    public static let maximumVerifiedSTEPExchangeBodies = 256
-    public static let maximumVerifiedSTEPExchangeBytes = 64 * 1024 * 1024
+    public static let maximumVerifiedSTEPExchangeBodies = maximumAssemblyBodyCount
+    public static let maximumVerifiedSTEPExchangeBytes = 192 * 1024 * 1024
 
     public func verifiedSTEPExchange(_ bodies: [ExchangeBody]) async throws -> VerifiedSTEP {
         try await verifiedSTEP(bodies, maximumByteCount: Self.maximumVerifiedSTEPExchangeBytes, fabrication: false)
