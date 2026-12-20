@@ -464,16 +464,13 @@ struct ExplodedAssemblyDrawingPanel: View {
     }
     private struct Request: Equatable { let source: Source; let style: ExplodedAssemblyDrawing.Style }
     private struct Preview { let request: Request; let pdf: ShopDrawingPDF; let page: PDFDocument }
-    private struct Export {
-        let request: Request, window: ObjectIdentifier?, ticket: ShopDrawingExportTicket, task: Task<Void, Never>
-        var isStopping = false
-    }
+
 
     @State private var preview: Preview?
     @State private var prepared: (source: Source, drawing: ExplodedAssemblyDrawing)?
     @State private var failure: (request: Request, message: String)?
     @State private var feedback: String?
-    @State private var export: Export?
+    @State private var export: DrawingExport<Request>?
     @State private var style = ExplodedAssemblyDrawing.Style.engineering
 
     private var request: Request? { request(for: document.part) }
@@ -498,7 +495,7 @@ struct ExplodedAssemblyDrawingPanel: View {
                     .fixedSize().help("Choose Engineering, Presentation, Parts List or a monochrome Patent Figure.").disabled(request == nil)
                 if let export {
                     ProgressView().controlSize(.small)
-                    Button(export.isStopping ? "Canceling…" : "Cancel Export") { stopExport(.canceled) }.disabled(export.isStopping)
+                    Button(export.isStopping ? "Canceling…" : "Cancel Export") { self.export?.stop(.canceled) }.disabled(export.isStopping)
                 }
                 Button("Export PDF…", action: exportPDF)
                     .disabled(!document.canShowExplodedDrawing || current?.pdf.issues.isEmpty != true || export != nil)
@@ -533,18 +530,18 @@ struct ExplodedAssemblyDrawingPanel: View {
         .frame(minWidth: 700, minHeight: 510).drawingWindowBackground(workspaceStyle)
         .task(id: request) { await generate(request) }
         .onChange(of: request) { _, next in
-            if let export, export.request != next { stopExport(.drawingChanged) }
+            if let running = export, running.request != next { export?.stop(.drawingChanged) }
             feedback = nil
         }
         .onReceive(document.$part) { part in
-            if let export, export.request != request(for: part) { stopExport(.drawingChanged) }
+            if let running = export, running.request != request(for: part) { export?.stop(.drawingChanged) }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
-            if let export, let window = notification.object as? NSWindow, export.window == ObjectIdentifier(window) {
-                stopExport(.closed)
+            if let running = export, let window = notification.object as? NSWindow, running.window == ObjectIdentifier(window) {
+                export?.stop(.closed)
             }
         }
-        .onDisappear { stopExport(.closed) }
+        .onDisappear { export?.stop(.closed) }
     }
 
     private func generate(_ key: Request?) async {
@@ -578,7 +575,7 @@ struct ExplodedAssemblyDrawingPanel: View {
 
     private func selectStyle(_ next: ExplodedAssemblyDrawing.Style) {
         guard style != next else { return }
-        if export != nil { stopExport(.drawingChanged) }
+        if export != nil { export?.stop(.drawingChanged) }
         style = next
     }
 
@@ -594,33 +591,13 @@ struct ExplodedAssemblyDrawingPanel: View {
 
         feedback = nil
         let key = current.request, data = current.pdf.data
-        let ticket = ShopDrawingExportTicket()
-        let task = Task {
-            defer { export = nil }
-            do {
-                try await STEPDestination.write(to: url, beforeReplacement: { try ticket.validate() }) { stagedFile in
-                    try Task.checkCancellation()
-                    try data.write(to: stagedFile)
-                }
-                feedback = if request == key { "Exported \(url.path)" }
-                    else { "Exported \(key.style.rawValue) revision \(key.source.revision) to \(url.path)" }
-            } catch {
-                if error is CancellationError || error is ShopDrawingExportTicket.Interruption {
-                    switch ticket.reason {
-                    case .drawingChanged: feedback = "The assembly or drawing style changed. Export the refreshed drawing."
-                    case .canceled: feedback = "PDF export canceled."
-                    case .closed, nil: break
-                    }
-                } else { feedback = error.localizedDescription }
-            }
+        export = DrawingExport(key, window, url, "PDF", "The assembly or drawing style changed.") { _ in
+            data
+        } completion: { message in
+            export = nil
+            if let message { if !message.isEmpty { feedback = message } }
+            else if request != key { feedback = "Exported \(key.style.rawValue) revision \(key.source.revision) to \(url.path)" }
+            else { feedback = "Exported \(url.path)" }
         }
-        export = Export(request: key, window: window.map(ObjectIdentifier.init), ticket: ticket, task: task)
-    }
-
-    private func stopExport(_ reason: ShopDrawingExportTicket.Interruption) {
-        guard let export, !export.isStopping else { return }
-        export.ticket.stop(reason)
-        export.task.cancel()
-        self.export?.isStopping = true
     }
 }

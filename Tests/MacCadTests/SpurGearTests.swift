@@ -729,6 +729,16 @@ final class SpurGearPartBTests: XCTestCase {
         let placed = try await service.transform(wheel, by: .init(translation: offset))
         let gap = try await service.clearance(between: drilled, and: placed)
 
+        // Cover contacts must remain separate from small penetrations. Tilt
+        // invalidates the parallel-cap shortcut even at the same origin.
+        let disk = try await extrude(.circleDraft(Point2(9, 0), radius: 5), start: 3, width: 1)
+        let below = try await service.transform(disk, by: .init(translation: SIMD3(0, 0, -0.001)))
+        let inclined = try await service.transform(disk, by: .init(rotation: SIMD3(0.04, 0, 0)))
+        let measurements = try await service.overlapVolumes([(placed, disk), (below, placed), (placed, inclined)])
+        XCTAssertEqual(try measurements[0].get(), 0)
+        XCTAssertEqual(try measurements[1].get(), 0.001 * .pi * 21, accuracy: 1e-7)
+        XCTAssertGreaterThan(try measurements[2].get(), 0)
+
         let clearVolume = try await service.overlapVolume(between: drilled, and: placed)
         XCTAssertEqual(clearVolume, 0)
         // Both pins are wholly inside a wire. Only one lies in empty space.

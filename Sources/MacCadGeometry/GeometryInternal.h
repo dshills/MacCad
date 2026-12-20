@@ -81,7 +81,7 @@ struct MCGShape {
     std::vector<FaceLineage> faceLineage;        // One unchanged key per face with unique direct ancestry.
     std::optional<double> rigidVolume;          // Verified source volume preserved by a direct unit rigid transform.
     std::optional<PrismEnvelope> prismEnvelope; // The finished solid is contained in this original straight extrusion.
-    // Only intact native helical gears retain this conservative tooth envelope.
+    // Only native helical gears and their subtractive edits retain this enclosing tooth profile.
     struct ToothProfile {
         struct Segment { gp_XY a, b; };
         std::vector<Segment> boundary;

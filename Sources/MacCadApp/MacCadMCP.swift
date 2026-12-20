@@ -173,10 +173,6 @@ struct MacCadMCP {
         step["as"] = alias
         return step
     }
-    static func paramDef(_ name: String, _ value: Double, angle: Bool = false, formula: String? = nil) -> Object {
-        ["name": name, "kind": angle ? "angle" : "length",
-         "formula": ["text": formula ?? "\(value) \(angle ? "deg" : "mm")", "lengthUnit": "mm"]]
-    }
     static func runDetached<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
         let task = Task.detached(priority: .userInitiated, operation: work)
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
@@ -698,13 +694,13 @@ struct MacCadMCP {
         case "maccad_visual_pick": return withResult(try await visualPick(args, in: doc), into: &pngs)
         case "maccad_design_brief": return try await designOverview(args, in: doc)
         case "maccad_get_model":
-            let features = doc.part.package.manifest.features.map { feature -> Object in
-                let state = doc.part.states[feature.id]
-                return ["id": feature.id.description, "state": state?.title ?? "Unavailable",
-                        "message": state?.message.map { $0 as Any } ?? NSNull()]
-            }
-            return try ["document": summary(window), "manifest": MCPServer.EncodedMember(bytes: doc.part.encodedManifestJSON()),
-                        "featureStates": features, "groupMoveRestrictedIDs": doc.part.bodyGroupMoveRestrictedIDs.sorted().map(\.description)]
+            // Keep the window state live, including selection and dirty flags.
+            // Only the immutable evaluation's large arrays are safe to reuse.
+            let arrays = try doc.modelInspectionArrays()
+            let document = MCPServer.ToolResult(value: summary(window, bodies: arrays.bodies), pngs: [])
+            return try ["document": MCPServer.EncodedMember(bytes: document.serialized()),
+                        "manifest": MCPServer.EncodedMember(bytes: doc.part.encodedManifestJSON()),
+                        "featureStates": arrays.features, "groupMoveRestrictedIDs": doc.part.bodyGroupMoveRestrictedIDs.sorted().map(\.description)]
         case "maccad_compare_feature": return withResult(try await compareFeature(args, in: doc.part), into: &pngs)
         case "maccad_trace_dependencies": return try await traceDependencies(args, in: doc.part)
         case "maccad_recognize_features": return try await recognizeFeatures(args, in: doc.part, geometry: doc.geometry)
@@ -962,11 +958,11 @@ struct MacCadMCP {
         return summary(window)
     }
 
-    func summary(_ window: DocumentWindow) -> Object {
+    func summary(_ window: DocumentWindow, bodies: Any? = nil) -> Object {
         let doc = window.sceneDocument, manifest = doc.part.package.manifest
         return ["id": window.automationID, "documentID": manifest.documentId.description, "revision": manifest.revision,
                 "path": doc.url.map { $0.path as Any } ?? NSNull(), "dirty": doc.dirty, "canUndo": doc.canUndo, "canRedo": doc.canRedo,
-                "bodies": doc.part.assembledBodies.map(Self.bodySummary), "selectedFeature": doc.selectedFeature.map { $0.description as Any } ?? NSNull(),
+                "bodies": bodies ?? doc.part.assembledBodies.map(Self.bodySummary), "selectedFeature": doc.selectedFeature.map { $0.description as Any } ?? NSNull(),
                 "selectedBody": doc.selectedBody.map { $0.description as Any } ?? NSNull()]
     }
 

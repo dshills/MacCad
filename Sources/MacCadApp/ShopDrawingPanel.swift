@@ -43,6 +43,53 @@ struct ShopDrawingExportTicket: Sendable {
     }
 }
 
+/// One cancellation and file-replacement policy for shop and exploded sheets.
+@MainActor struct DrawingExport<Request> {
+    let request: Request, window: ObjectIdentifier?
+    private let ticket = ShopDrawingExportTicket()
+    private let task: Task<Void, Never>
+    private(set) var isStopping = false
+
+    init(_ request: Request, _ window: NSWindow?, _ url: URL, _ format: String, _ changed: String,
+         encode: @escaping @Sendable (@Sendable () throws -> Void) throws -> Data,
+         completion: @escaping @MainActor (String?) -> Void) {
+        self.request = request
+        self.window = window.map(ObjectIdentifier.init)
+        let ticket = self.ticket
+        let validate: @Sendable () throws -> Void = {
+            try Task.checkCancellation()
+            try ticket.validate()
+        }
+        task = Task {
+            do {
+                try await STEPDestination.write(to: url, beforeReplacement: validate) { file in
+                    try validate()
+                    let data = try encode(validate)
+                    try validate()
+                    try data.write(to: file)
+                }
+                completion(nil)
+            } catch {
+                guard error is CancellationError || error is ShopDrawingExportTicket.Interruption else {
+                    return completion(error.localizedDescription)
+                }
+                switch ticket.reason {
+                case .drawingChanged: completion(changed + " Export the refreshed drawing.")
+                case .canceled: completion("\(format) export canceled.")
+                case .closed, nil: completion("")
+                }
+            }
+        }
+    }
+
+    mutating func stop(_ reason: ShopDrawingExportTicket.Interruption) {
+        guard !isStopping else { return }
+        ticket.stop(reason)
+        task.cancel()
+        isStopping = true
+    }
+}
+
 struct ShopDrawingLayoutDraft: Equatable, Sendable {
     enum PositionMode: String, CaseIterable {
         case percentage = "Percentage"
@@ -375,14 +422,6 @@ struct ShopDrawingPanel: View {
         let document: PDFDocument
     }
 
-    private struct Export {
-        let request: Request
-        let window: ObjectIdentifier?
-        let ticket: ShopDrawingExportTicket
-        let task: Task<Void, Never>
-        var isStopping = false
-    }
-
     @ObservedObject var document: SceneDocument
     @CurrentWorkspaceStyle private var workspaceStyle
     private let bodyRequests: AnyPublisher<BodyRequest, Never>
@@ -404,7 +443,7 @@ struct ShopDrawingPanel: View {
     @State private var preview: Preview?
     @State private var failure: (Request, String)?
     @State private var feedback: (request: Request, message: String)?
-    @State private var export: Export?
+    @State private var export: DrawingExport<Request>?
     @State private var coordinateInput: ShopDrawingDrafts.CoordinateInput?
     @State private var coordinateError: String?
     @FocusState private var editingCoordinate: Bool
@@ -546,11 +585,11 @@ struct ShopDrawingPanel: View {
         .onChange(of: savedSelection) { _, next in reconcileLayout(with: next) }
         .onChange(of: document.unit) { if let coordinateInput, coordinateInput.unit != coordinateInputUnit { resetCoordinateInput() } }
         .onChange(of: request) { _, key in
-            if let export, export.request != key { stopExport(.drawingChanged) }
+            if let running = export, running.request != key { export?.stop(.drawingChanged) }
             if feedback?.request != key { feedback = nil }
         }
         .onReceive(document.$part) { part in
-            if let export, export.request != drawingRequest(for: part) { stopExport(.drawingChanged) }
+            if let running = export, running.request != drawingRequest(for: part) { export?.stop(.drawingChanged) }
         }
         .onReceive(bodyRequests) { request in
             guard document.part.active[request.bodyID] != nil, request.bodyID != selectedBody || request.section != nil else { return }
@@ -559,9 +598,9 @@ struct ShopDrawingPanel: View {
             if let section = request.section { resetCoordinateInput(); draft.useSection(section) }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
-            if let export, let window = notification.object as? NSWindow, export.window == ObjectIdentifier(window) { stopExport(.closed) }
+            if let running = export, let window = notification.object as? NSWindow, running.window == ObjectIdentifier(window) { export?.stop(.closed) }
         }
-        .onDisappear { stopExport(.closed) }
+        .onDisappear { export?.stop(.closed) }
         .task(id: request) { await generate(request) }
         .sheet(item: $dimensionEditor) { editor in
             let ready = editorSheet != nil
@@ -625,7 +664,7 @@ struct ShopDrawingPanel: View {
                 Button("Save Layout", action: saveLayout).disabled(!canSaveLayout)
                 if let export {
                     ProgressView().controlSize(.small)
-                    Button(export.isStopping ? "Canceling…" : "Cancel Export") { stopExport(.canceled) }.disabled(export.isStopping)
+                    Button(export.isStopping ? "Canceling…" : "Cancel Export") { self.export?.stop(.canceled) }.disabled(export.isStopping)
                 } else {
                     Menu("Export", systemImage: "square.and.arrow.up") {
                         ForEach(ShopDrawingExportFormat.allCases, id: \.rawValue) { format in
@@ -989,44 +1028,16 @@ struct ShopDrawingPanel: View {
 
         feedback = nil
         let key = current.request, sheet = current.sheet, pdf = current.pdf
-        let ticket = ShopDrawingExportTicket()
-        let validate: @Sendable () throws -> Void = {
-            try Task.checkCancellation()
-            try ticket.validate()
+        export = DrawingExport(key, window, url, format.title, "The part changed.") { validate in
+            let drawing = format == .pdf ? pdf : try key.render(sheet, captureVectors: true)
+            try validate()
+            return try format.encode(drawing)
+        } completion: { message in
+            export = nil
+            if let message { if !message.isEmpty { report(message) } }
+            else if request != key { report("Exported revision \(key.revision) to \(url.path)") }
+            else { report("Exported \(url.path)") }
         }
-        let task = Task {
-            defer { export = nil }
-            do {
-                try await STEPDestination.write(to: url, beforeReplacement: validate) { stagedFile in
-                    try validate()
-                    let drawing = format == .pdf ? pdf : try key.render(sheet, captureVectors: true)
-                    try validate()
-                    let data = try format.encode(drawing)
-                    try validate()
-                    try data.write(to: stagedFile)
-                }
-                if request == key { report("Exported \(url.path)") }
-                else { report("Exported revision \(key.revision) to \(url.path)") }
-            } catch {
-                if error is CancellationError || error is ShopDrawingExportTicket.Interruption {
-                    switch ticket.reason {
-                    case .drawingChanged: report("The part changed. Export the refreshed drawing.")
-                    case .canceled: report("\(format.title) export canceled.")
-                    case .closed, nil: break
-                    }
-                } else {
-                    report(error.localizedDescription)
-                }
-            }
-        }
-        export = Export(request: key, window: window.map(ObjectIdentifier.init), ticket: ticket, task: task)
-    }
-
-    private func stopExport(_ reason: ShopDrawingExportTicket.Interruption) {
-        guard let export, !export.isStopping else { return }
-        export.ticket.stop(reason)
-        export.task.cancel()
-        self.export?.isStopping = true
     }
 }
 

@@ -375,47 +375,6 @@ struct EditorStatusFooter: View {
     }
 }
 
-struct LabeledNumRow: View {
-    let label: String
-    @Binding var value: Double
-    let unit: String?
-    let decimals: Int
-    let width: CGFloat?
-
-    init(_ label: String, value: Binding<Double>, unit: String? = nil, decimals: Int = 2, width: CGFloat? = 76) {
-        self.label = label; _value = value; self.unit = unit; self.decimals = decimals; self.width = width
-    }
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            Spacer(minLength: 4)
-            NumField(value: $value, decimals: decimals, width: width)
-            if let unit { Text(unit).font(.caption).foregroundStyle(.secondary) }
-        }
-    }
-}
-
-struct OrbitProjection {
-    var yaw: Double
-    var pitch: Double
-    var center: SIMD3<Double>
-    var scale: Double
-
-    func rotate(_ point: SIMD3<Double>) -> SIMD3<Double> {
-        let p = point - center
-        let cy = cos(yaw), sy = sin(yaw), cp = cos(pitch), sp = sin(pitch)
-        let x1 = p.x * cy - p.z * sy
-        let z1 = p.x * sy + p.z * cy
-        return SIMD3(x1, p.y * cp - z1 * sp, p.y * sp + z1 * cp)
-    }
-
-    func project(_ point: SIMD3<Double>, in size: CGSize) -> CGPoint {
-        let r = rotate(point)
-        return CGPoint(x: size.width * 0.5 + r.x * scale, y: size.height * 0.5 - r.y * scale)
-    }
-}
-
 extension View {
     func drawingWindowBackground(_ style: WorkspaceStyle) -> some View {
         self.background(style.window).tint(style.controlTint)

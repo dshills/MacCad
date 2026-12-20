@@ -49,11 +49,19 @@ cp "$OCCT_PATCH" "$output/OCCT-$OCCT_VERSION-surface-adaptor.patch"
 cp Tests/Fixtures/Performance/SHA256SUMS "$output/Fixture-SHA256SUMS"
 git ls-files -z --cached --others --exclude-standard -- Sources Config Dependencies project.yml MacCad.xcodeproj/project.pbxproj Scripts |
     xargs -0 shasum -a 256 > "$output/Source-SHA256SUMS"
-for library in "$built_app/Contents/Frameworks/"*.dylib; do
+# Keep the complete Xcode build and its crash symbols locally. Strip only
+# local symbols from the staged executable, before applying Developer ID.
+ditto "$built_app" "$app"
+symbols="$output/MacCad.app.dSYM"
+ditto "$built_app.dSYM" "$symbols"
+executable="$app/Contents/MacOS/MacCad"
+xcrun strip -x "$executable"
+uuid="$(xcrun dwarfdump --uuid "$executable" | awk '{print $2}')"
+[[ -n "$uuid" && "$uuid" == "$(xcrun dwarfdump --uuid "$symbols" | awk '{print $2}')" ]]
+for library in "$app/Contents/Frameworks/"*.dylib; do
     codesign --force --options runtime "$timestamp" --sign "$identity" "$library"
 done
-codesign --force --options runtime "$timestamp" --sign "$identity" "$built_app"
-ditto "$built_app" "$app"
+codesign --force --options runtime "$timestamp" --sign "$identity" "$app"
 if [[ "$notarize" == "--notarize" ]]; then
     Scripts/verify-release-bundle.sh "$app"
     ditto -c -k --keepParent "$app" "$output/notary-input.zip"

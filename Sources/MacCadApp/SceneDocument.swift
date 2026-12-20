@@ -261,6 +261,7 @@ final class SceneDocument: ObservableObject {
     // An in-flight export can only populate the old snapshot's cache.
     private struct ManifestCache {
         let drawings = AssemblyProjectionCache()
+        var inspection: (bodies: MCPServer.EncodedMember, features: MCPServer.EncodedMember)?
         var parameterResolution: DocumentParameterResolution?, bodyDisplayNames: BodyDisplayNames?, visibleBodyIDs: Set<CADID>?
         var assemblyNavigator: AssemblyNavigator?, screwDrivePairs: [ScrewDrive.Pair]?, canvasBaseFeatures: [CADID: Feature]?
         var canvasFallbackVersions: Set<BodyVersion>?, componentOwnership: (features: [CADID: CADID], bodies: [CADID: CADID])?
@@ -794,6 +795,20 @@ final class SceneDocument: ObservableObject {
     private struct MassInput: Equatable { let body: CADID, solid: ObjectIdentifier, density: Double? }
 
     private var pendingImport: (GeometryService.STEPImport, String)?, manifestCache = ManifestCache()
+    func modelInspectionArrays() throws -> (bodies: MCPServer.EncodedMember, features: MCPServer.EncodedMember) {
+        if let cached = manifestCache.inspection { return cached }
+        let features = part.package.manifest.features.map { feature -> MCPServer.Object in
+            let state = part.states[feature.id]
+            return ["id": feature.id.description, "state": state?.title ?? "Unavailable",
+                    "message": state?.message.map { $0 as Any } ?? NSNull()]
+        }
+        let bodies = part.assembledBodies.map(MacCadMCP.bodySummary)
+        let result = try (MCPServer.EncodedMember(bytes: JSONSerialization.data(withJSONObject: bodies)),
+                          MCPServer.EncodedMember(bytes: JSONSerialization.data(withJSONObject: features)))
+        manifestCache.inspection = result
+        return result
+    }
+
     var drawingProjections: AssemblyProjectionCache { manifestCache.drawings }
     private var profileRegionCache: (evaluation: UUID, profile: CADID, result: Result<[SketchRegion], Error>)?
     private var resumesPreviewAfterPlacement = false, waitingForInitialContents = false

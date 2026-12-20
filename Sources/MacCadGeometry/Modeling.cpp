@@ -7133,7 +7133,10 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                 }
                 if (!toWorld.IsIdentity()) { relocateBooleanGeometry(*result, toWorld); }
                 // Only subtraction preserves containment in the original world-space prism.
-                if constexpr (cut) { result->prismEnvelope = target->prismEnvelope; }
+                if constexpr (cut) {
+                    result->prismEnvelope = target->prismEnvelope;
+                    placeGear(*target, gp_Trsf(), *result);
+                }
                 result->remember(after);
                 if (outAfter) { *outAfter = after; }
                 *out = result.release();
@@ -12066,7 +12069,10 @@ MCGStatus applyLocalStockBoolean(const MCGShape &stock, double beforeVolume, con
     if (cfg.mapTapers) { mapTaperWalls(*result, operation, ws.inputs, true); }
     aliasBooleanSource(*result, operation, ws.stock);
     finishLocalBooleanPlacement(*result, after, toWorld);
-    if constexpr (std::is_same_v<Operation, BRepAlgoAPI_Cut>) { result->prismEnvelope = stock.prismEnvelope; }
+    if constexpr (std::is_same_v<Operation, BRepAlgoAPI_Cut>) {
+        result->prismEnvelope = stock.prismEnvelope;
+        placeGear(stock, gp_Trsf(), *result);
+    }
     out = std::move(result);
     return status();
 }
@@ -14018,10 +14024,10 @@ std::optional<AxialPrism> axialPrism(const TopoDS_Shape &shape, const gp_Dir &ax
 
 // Keep the depth signed along the underlying plane normal, which
 // can oppose the outward normal of the trailing face.
-std::optional<MCGShape::PrismEnvelope> parallelPrism(const MCGShape &shape, const TopoDS_Shape &reference) {
+std::optional<MCGShape::PrismEnvelope> parallelPrism(const MCGShape &shape, const TopoDS_Shape &reference, double angular = 1e-14) {
     if (shape.prismEnvelope) { return shape.prismEnvelope; }
     const auto axis = BRepAdaptor_Surface(TopoDS::Face(reference)).Plane().Axis().Direction();
-    const auto prism = axialPrism(shape.solid, axis, 1e-14);
+    const auto prism = axialPrism(shape.solid, axis, angular);
     if (!prism) { return std::nullopt; }
     const auto normal = BRepAdaptor_Surface(prism->trailing).Plane().Axis().Direction();
     return MCGShape::PrismEnvelope{prism->trailing, prism->depth * normal.Dot(axis)};
@@ -14188,13 +14194,22 @@ bool disjointPrismFootprints(const MCGShape &first, const MCGShape &second, cons
         const auto &cap = a.prismEnvelope->startCap;
         const auto plane = BRepAdaptor_Surface(TopoDS::Face(cap)).Plane();
         const auto axis = plane.Axis().Direction();
-        const auto prism = parallelPrism(b, cap);
+        const auto prism = parallelPrism(b, cap, 0);
         if (!prism) { return false; }
         const auto &other = prism->startCap;
         const auto opposite = BRepAdaptor_Surface(TopoDS::Face(other)).Plane();
         if (!axis.IsParallel(opposite.Axis().Direction(), 1e-14)) { return false; }
         const gp_Vec normal(axis);
         const double shift = gp_Vec(opposite.Location(), plane.Location()).Dot(normal);
+        // Tight end planes avoid expensive coplanar Booleans on toothed
+        // profiles. Only use exact axis alignment and never round a small
+        // penetration to zero. Both envelopes survive subtraction.
+        const auto direction = opposite.Axis().Direction();
+        if (axis.X() == 0 && axis.Y() == 0 && direction.X() == 0 && direction.Y() == 0) {
+            const double a0 = plane.Location().Z(), a1 = a0 + axis.Z() * a.prismEnvelope->depth;
+            const double b0 = opposite.Location().Z(), b1 = b0 + direction.Z() * prism->depth;
+            if (std::max(a0, a1) <= std::min(b0, b1) || std::max(b0, b1) <= std::min(a0, a1)) { return true; }
+        }
         TopoDS_Shape left, right;
         return disjointProfiles(cap, other, -center, normal * shift - center, left, right);
     } catch (...) {
@@ -15058,20 +15073,6 @@ MCGStatus screenIntersection(const MCGShape *first, const MCGShape *second, gp_V
     });
 }
 
-MCGStatus prepareIntersection(const MCGShape *first, const MCGShape *second, Intersection &job, bool isolateLeft, bool isolateRight) {
-    gp_Vec center;
-    bool needsIntersect = false;
-    if (const auto check = screenIntersection(first, second, center, needsIntersect); check.code != MCG_OK || !needsIntersect) {
-        return check;
-    }
-    return guarded([&] {
-        const auto local = localCenterLocation(center);
-        job.left = placeLocalCopy(first->solid, local, isolateLeft);
-        job.right = placeLocalCopy(second->solid, local, isolateRight);
-        return status();
-    });
-}
-
 MCGStatus intersect(const Intersection &job, double &volume) {
     return guarded([&] {
         BRepAlgoAPI_Common common;
@@ -15089,9 +15090,12 @@ MCGStatus intersect(const Intersection &job, double &volume) {
 MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, double *volume) {
     if (!volume) { return status(MCG_INVALID_INPUT, "An overlap volume output is required."); }
     *volume = 0;
-    Intersection job;
-    const auto check = prepareIntersection(first, second, job, false, false);
-    return check.code == MCG_OK && !job.left.IsNull() ? intersect(job, *volume) : check;
+    const MCGShape *pair[]{first, second};
+    MCGOverlapResult measured{};
+    const auto check = mcg_overlap_batch(pair, 1, &measured, nullptr, nullptr);
+    if (check.code != MCG_OK) { return check; }
+    *volume = measured.volume;
+    return measured.status;
 }
 
 MCGStatus mcg_overlap_batch(const MCGShape *const *pairs, size_t count, MCGOverlapResult *results,
