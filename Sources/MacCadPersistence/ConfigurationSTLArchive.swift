@@ -74,3 +74,66 @@ public enum ConfigurationSTLArchive {
         }
     }
 }
+
+/// Each sheet and parts list uses the same frozen candidate. A failed variant
+/// discards the whole staged archive, including any earlier sheets.
+public enum ConfigurationDrawingArchive {
+    private struct Manifest: Encodable {
+        let version = 1
+        let documentId: CADID
+        let revision: UInt64
+        var configurations: [Variant] = []
+        struct Variant: Encodable {
+            let configurationId: CADID
+            let name, title, number: String
+            let properties: [String: String]?
+            let drawing, bom: String
+            let pages, quantity, hiddenQuantity: Int
+        }
+    }
+
+    public static func write(_ comparison: ConfigurationComparison, to destination: URL,
+                             replacingExisting: Bool = false, beforeReplacement: (@Sendable () throws -> Void)? = nil,
+                             progress: (@Sendable (String) async -> Void)? = nil,
+                             render: @escaping @Sendable (PartEvaluation, AssemblyDrawingSettings) async throws -> (data: Data, pages: Int)) async throws {
+        guard comparison.canExportSTLArchive, let first = comparison.rows.first?.result else {
+            throw SketchError.invalid("Every configuration needs a successful solid rebuild before drawing export.")
+        }
+        let source = first.package.manifest
+        try await STEPDestination.write(to: destination, replacingExisting: replacingExisting, beforeReplacement: beforeReplacement) { file in
+            let zip = try StoredZIPWriter(url: file, maximumBytes: ConfigurationSTLArchive.maximumBytes)
+            var index = Manifest(documentId: source.documentId, revision: source.revision)
+            for (i, row) in comparison.rows.enumerated() {
+                try Task.checkCancellation()
+                guard let part = row.result, part.package.manifest.documentId == source.documentId,
+                      part.package.manifest.revision == source.revision else {
+                    throw SketchError.invalid("Compare these configurations again before exporting.")
+                }
+                await progress?("Drawing \(i + 1) of \(comparison.rows.count) · \(row.name)")
+                do {
+                    let manifest = part.package.manifest, variant = try manifest.resolvedConfiguration(row.id)
+                    var layout = manifest.assemblyDrawing ?? AssemblyDrawingSettings()
+                    if let title = variant.properties?["title"] { layout.title = title }
+                    else {
+                        let name = layout.title.isEmpty ? row.name : "\(layout.title) · \(row.name)"
+                        layout.title = String(name.unicodeScalars.prefix(48))
+                    }
+                    if let number = variant.partNumber { layout.number = number }
+                    try layout.validate()
+                    let list = PartsList.build(from: part), csv = try PartsListCSV.data(for: list)
+                    let pdf = try await render(part, layout)
+                    let stem = String(format: "v%02d-", i + 1) + StoredZIPWriter.asciiFilenameComponent(variant.partNumber ?? row.name)
+                    let drawing = stem + ".pdf", bom = stem + "-BOM.csv"
+                    try zip.append(path: drawing, data: pdf.data)
+                    try zip.append(path: bom, data: csv)
+                    index.configurations.append(.init(configurationId: row.id, name: row.name, title: layout.title,
+                        number: layout.number, properties: variant.properties, drawing: drawing, bom: bom,
+                        pages: pdf.pages, quantity: list.totalQuantity, hiddenQuantity: list.hiddenQuantity))
+                } catch is CancellationError { throw CancellationError() }
+                catch { throw SketchError.invalid("\(row.name) — \(error.localizedDescription)") }
+            }
+            try zip.append(path: "manifest.json", data: prettyArchiveJSONEncoder().encode(index))
+            try zip.finish()
+        }
+    }
+}

@@ -3,6 +3,7 @@ import Darwin
 import Foundation
 import MacCadCore
 import MacCadPersistence
+import PDFKit
 import MacCadSketch
 import os
 import simd
@@ -1827,6 +1828,17 @@ final class SceneDocument: ObservableObject {
         return startConfigurationArchive(comparison, to: url, replacingExisting: replacingExisting)
     }
 
+    @discardableResult
+    func exportConfigurationDrawings(to url: URL, comparisonID: UUID, replacingExisting: Bool = false) -> Task<Void, Never>? {
+        guard let comparison = productConfigurationComparison, comparison.id == comparisonID,
+              history.configurationComparisonIsCurrent(comparison) else {
+            if productConfigurationEditorID != nil { report(SketchError.invalid("Compare the selected configurations again before exporting.")) }
+            return nil
+        }
+        guard canExportConfigurationSTLArchive, validateConfigurationArchiveDestination(url) else { return nil }
+        return startConfigurationArchive(comparison, to: url, replacingExisting: replacingExisting, drawings: true)
+    }
+
     private func reportConfigurationArchiveProgress(_ activity: String, requestID: UUID) {
         if exportProgress == .writing, configurationArchiveRequest?.id == requestID { exportActivity = activity }
     }
@@ -1890,7 +1902,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func exportComparedConfigurations(_ comparison: ConfigurationComparison, to url: URL, replacingExisting: Bool,
-                                      drawingBodyID: CADID?, validate: @escaping @Sendable () throws -> Void) async throws {
+                                      drawingBodyID: CADID?, drawings: Bool = false, validate: @escaping @Sendable () throws -> Void) async throws {
         guard canEditProductConfigurations, !isExporting, exportRequest == nil,
               history.configurationComparisonIsCurrent(comparison) else {
             throw SketchError.invalid("The comparison changed or another operation started. Compare again before exporting.")
@@ -1907,25 +1919,37 @@ final class SceneDocument: ObservableObject {
         try Task.checkCancellation(); try validate()
         var failure: Error?
         try await awaitFileExport(startConfigurationArchive(comparison, to: url, replacingExisting: replacingExisting,
-            fabrication: fabrication, validate: validate, onFailure: { failure = $0 })) { failure }
+            fabrication: fabrication, drawings: drawings, validate: validate, onFailure: { failure = $0 })) { failure }
     }
 
     private func startConfigurationArchive(_ comparison: ConfigurationComparison, to url: URL, replacingExisting: Bool,
                                            fabrication: (configurationID: CADID, drawingBodyID: CADID)? = nil,
-                                           request: ConfigurationArchiveRequest = .init(),
+                                           drawings: Bool = false, request: ConfigurationArchiveRequest = .init(),
                                            validate: @escaping @Sendable () throws -> Void = {},
                                            onFailure: ((Error) -> Void)? = nil) -> Task<Void, Never>? {
         guard !isExporting else { return nil }
         let geometry = geometry
         configurationArchiveRequest = request
-        let activity = fabrication == nil ? "Preparing configuration STL archive…" : "Preparing fabrication package…"
+        let activity = drawings ? "Preparing assembly drawings…" : (fabrication == nil ? "Preparing configuration STL archive…" : "Preparing fabrication package…")
         let check: @Sendable () throws -> Void = { try request.validate(); try validate() }
         let progress: @Sendable (String) async -> Void = { [weak self] message in
             await self?.reportConfigurationArchiveProgress(message, requestID: request.id)
         }
         return startFileExport(to: url, activity: activity, onFailure: onFailure) {
             try check()
-            if let fabrication {
+            if drawings {
+                try await ConfigurationDrawingArchive.write(comparison, to: url, replacingExisting: replacingExisting,
+                    beforeReplacement: check, progress: progress) { part, settings in
+                        try check()
+                        let drawing = try await AssemblyDrawing.prepare(for: part, geometry: geometry, settings: settings)
+                        try check()
+                        let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render(settings, title: settings.title) }
+                        guard let document = PDFDocument(data: pdf.data), document.pageCount > 0 else {
+                            throw ShopDrawingError.message("Cannot reopen the assembly PDF.")
+                        }
+                        return (pdf.data, document.pageCount)
+                    }
+            } else if let fabrication {
                 try await ConfigurationFabricationPackage.write(comparison, configurationID: fabrication.configurationID,
                     drawingBodyID: fabrication.drawingBodyID, to: url, using: geometry, replacingExisting: replacingExisting,
                     beforeReplacement: check, progress: progress, drawing: { body, replay in

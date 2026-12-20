@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 import MacCadSketch
 import simd
 import XCTest
@@ -7,6 +8,64 @@ import XCTest
 @testable import MacCadPersistence
 
 final class ConfigurationSTLArchiveTests: XCTestCase {
+    @MainActor func testConfigurationDrawingsBindFamilyFieldsAndRebuildPartsListsAtomically() async throws {
+        let source = repoRoot.appendingPathComponent("Examples/02 Counterbored Mounting Plate.maccad")
+        let history = makeHistory()
+        try await history.reopen(NativePackage.open(source))
+        let (_, extra) = try await makeStock(in: history, size: .init(8, 6), origin: .init(150, 75), thickness: 4)
+        let hidden = try bodyFor(extra.id, in: history)
+        XCTAssertTrue(try history.setBodyVisibility(false, for: [hidden.id]))
+        try await edit(history) { package in
+            let parent = try package.manifest.captureConfiguration(name: "Metric")
+            let child = try package.manifest.captureConfiguration(name: "Imperial")
+            let id = try XCTUnwrap(package.manifest.parameterIdentity(named: "bore_diameter"))
+            try package.manifest.editConfiguration(parent.id, name: parent.name, overriding: [:],
+                family: .init(partNumber: "M-52", properties: ["title": "Mounting base", "material": "steel"]))
+            try package.manifest.editConfiguration(child.id, name: child.name, overriding: [id: .init("0.25", unit: .inch)],
+                family: .init(parentID: parent.id, partNumber: "I-25", properties: ["title": "Inch variant"]))
+        }
+        let document = try await openDocument(copyOf: history.current.package, geometry: geometry)
+        defer { document.cancelOperations() }
+        let original = document.part.package.manifest
+        document.beginProductConfigurations()
+        document.compareProductConfigurations(document.productConfigurations.map(\.id))
+        try await waitUntil(iterations: 1000) { !document.isWorking }
+        let rows = try XCTUnwrap(document.productConfigurationComparison)
+        let output = try temporaryFolder().appendingPathComponent("Drawings.zip")
+        await (try XCTUnwrap(document.exportConfigurationDrawings(to: output, comparisonID: rows.id))).value
+        XCTAssertNil(document.error)
+        XCTAssertEqual(document.part.package.manifest, original)
+        let data = try unzip(["-p", output.path, "manifest.json"])
+        let index = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let variants = try XCTUnwrap(index["configurations"] as? [[String: Any]])
+        XCTAssertEqual(variants.compactMap { $0["number"] as? String }, ["M-52", "I-25"])
+        XCTAssertEqual(variants.compactMap { $0["title"] as? String }, ["Mounting base", "Inch variant"])
+        var volumes: [Double] = []
+        for (row, entry) in zip(rows.rows, variants) {
+            XCTAssertEqual((entry["properties"] as? [String: String])?["material"], "steel")
+            XCTAssertEqual(entry["hiddenQuantity"] as? Int, 1)
+            let file = try XCTUnwrap(entry["drawing"] as? String)
+            let pdf = try XCTUnwrap(PDFDocument(data: unzip(["-p", output.path, file])))
+            XCTAssertEqual(pdf.pageCount, entry["pages"] as? Int)
+            XCTAssertGreaterThanOrEqual(pdf.pageCount, 2)
+            let bom = try XCTUnwrap(entry["bom"] as? String)
+            let result = try XCTUnwrap(row.result)
+            XCTAssertEqual(try unzip(["-p", output.path, bom]), try PartsListCSV.data(for: PartsList.build(from: result)))
+            volumes.append(PartsList.build(from: result).totalVolumeMM3)
+        }
+        XCTAssertGreaterThan(try XCTUnwrap(volumes.first), try XCTUnwrap(volumes.last))
+        let published = try Data(contentsOf: output)
+        do {
+            try await ConfigurationDrawingArchive.write(rows, to: output, replacingExisting: true) { _, layout in
+                if layout.number == "I-25" { throw CancellationError() }
+                return (Data("first".utf8), 1)
+            }
+            XCTFail("Published a partial set")
+        } catch is CancellationError {}
+        XCTAssertEqual(try Data(contentsOf: output), published)
+        XCTAssertNil(document.exportConfigurationDrawings(to: output, comparisonID: UUID(), replacingExisting: true))
+    }
+
     @MainActor func testNativeConfigurationArchiveExportsVerifiedSTLsInWorldPositions() async throws {
         let source = repoRoot
             .appendingPathComponent("Examples/02 Counterbored Mounting Plate.maccad")

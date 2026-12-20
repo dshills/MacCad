@@ -536,7 +536,7 @@ struct MacCadMCP {
         tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, DXF, or hole CSV with the export path extension. Set settings.holeTable with view (top/front/right), datum (lowerLeft/lowerRight/upperLeft/upperRight/center/hole), reference (row center for hole datum only), order (tag/xThenY/yThenX/diameter) and optional ordinates (x/y/both) for shared-datum PDF dimensions. Use holeTable to read rows in mm, ordinateSheets with coordinate values and tags, reserved tags, and settings for saveLayout. Preserve anchors to retain tags. Use inspectionTemplate for a CSV template and inspectHoles with readingsCSV (text, mm) to compare measured centers and visible entry sizes. Both require revision. For inspectHoles, optionally set fixtureOrigin and fixtureDirection to two measured tags for rigid XY alignment without scaling. Reference positions stay pending. Optionally set path for template CSV or report PDF. PDF includes the tagged map. Set settings.turningAxis to x, y or z for extra PDF sheets of complete coaxial rim diameters. SVG and DXF export only sheet 1. Use turningSchedule to read stations in mm and persistent rim references. Set settings.turningTolerances by rim reference with upper and lower deviation magnitudes in mm. Use shaftDimensions for all station profiles, or rimCallouts keyed by rim reference for annotated ones. Callouts take datum A-Z, control circularity or circularRunout, toleranceMM, relativeTo (runout datum letter), raMicrometers.",
              ["body": string, "action": choice(["show", "saveLayout", "export", "turningSchedule", "holeTable", "inspectionTemplate", "inspectHoles"]), "settings": object, "readingsCSV": string, "fixtureOrigin": string, "fixtureDirection": string,
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
-    ] + designStudyTools + parameterTools + dimensionLinkTools + assemblyLinkTools + projectTools + configurationTools + libraryTools + explodedTools + partsListTools + motorTools
+    ] + [exportConfigurationDrawingsTool] + designStudyTools + parameterTools + dimensionLinkTools + assemblyLinkTools + projectTools + configurationTools + libraryTools + explodedTools + partsListTools + motorTools
 
     private static let toolsByName = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
 
@@ -777,6 +777,7 @@ struct MacCadMCP {
             try requireRevision(args, in: doc)
             return comparisonSummary(try await doc.inspectProductConfigurations(args.required("configurationIDs")),
                                      revision: doc.part.package.manifest.revision)
+        case "maccad_export_configuration_drawings": return try await exportConfigurationDrawings(args, in: window)
         case "maccad_export_configuration_stl_archive", "maccad_export_configuration_fabrication_package":
             try requireRevision(args, in: doc)
             return try await exportConfigurations(args, in: window, fabrication: name == "maccad_export_configuration_fabrication_package")

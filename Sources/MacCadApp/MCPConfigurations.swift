@@ -135,3 +135,25 @@ extension MacCadMCP {
         return manifest.configurations.first(where: { $0.id == id }).map { configurationSummary($0, in: manifest) } ?? ["id": id.description]
     }
 }
+
+extension MacCadMCP {
+    static var exportConfigurationDrawingsTool: Tool {
+        tool("export_configuration_drawings", "Export one to eight distinct configurations in order to a ZIP. Each rebuilt variant gets an assembly PDF using the saved layout, a BOM CSV including hidden quantities and an entry in manifest.json. Family property title and part number override drawing fields. No variant is applied.",
+             ["revision": integer, "configurationIDs": array(string, min: 1, max: ConfigurationComparison.maximumVariants),
+              "path": string, "overwrite": boolean], requiring: ["revision", "configurationIDs", "path"])
+    }
+
+    func exportConfigurationDrawings(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
+        let doc = window.sceneDocument, revision: UInt64 = try args.required("revision")
+        guard doc.part.package.manifest.revision == revision else { throw MCPFailure("Use the current document revision.") }
+        let ids: [CADID] = try args.required("configurationIDs")
+        let url = try args.path(extensions: ["zip"]), overwrite = try args.overwrite()
+        try await withModelExportTicket(in: window) { ticket in
+            let comparison = try await doc.inspectProductConfigurations(ids)
+            try await doc.exportComparedConfigurations(comparison, to: url, replacingExisting: overwrite,
+                drawingBodyID: nil, drawings: true, validate: { try ticket.validate() })
+        }
+        return ["path": url.path, "revision": revision, "configurationIDs": ids.map(\.description),
+                "drawingCount": ids.count, "bomCount": ids.count]
+    }
+}

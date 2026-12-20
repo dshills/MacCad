@@ -157,6 +157,16 @@ struct ProductConfigurationsEditor: View {
         let comparison = document.productConfigurationComparison
         let comparisonMatchesSelection = comparison.map { Set($0.rows.map(\.id)) == selected } ?? false
         return VStack(alignment: .leading, spacing: 4) {
+            Button("Export Drawings & BOMs…", systemImage: "doc.on.doc") {
+                guard let comparison else { return }
+                let stem = document.url?.deletingPathExtension().lastPathComponent ?? "Assembly"
+                guard let url = MacCadSavePanel.choose(name: stem + " Drawings.zip", types: [.zip],
+                    title: "Export Configuration Drawings and Parts Lists", allowsOther: false) else { return }
+                document.exportConfigurationDrawings(to: url, comparisonID: comparison.id,
+                    replacingExisting: FileManager.default.fileExists(atPath: url.path))
+            }
+            .disabled(!document.canExportConfigurationSTLArchive || !comparisonMatchesSelection)
+            .help("Export an assembly PDF and a parts list CSV for each compared configuration")
             Button("Export STL Archive…", systemImage: "archivebox") {
                 if let comparison { chooseSTLArchive(comparison.id) }
             }

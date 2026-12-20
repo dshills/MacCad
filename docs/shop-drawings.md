@@ -15,6 +15,7 @@ In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace),
 | Bend locations and punch coordinates | [Bend Table](solid-modeling.md#read-a-bend-table) and [Blank Layout](solid-modeling.md#export-punch-coordinates) as separate CSV files |
 | Assembled views, a cut through the stack and an enlarged component | [Assembly Drawing](#draw-an-assembly) as a multi-sheet A3 PDF |
 | Assembly instructions or a presentation sheet | [Exploded assembly drawing](#export-an-exploded-assembly-drawing) as PDF |
+| An assembly PDF and a parts list CSV per product variant | [Compare configurations and export a drawing set](#export-a-drawing-set-for-multiple-configurations) |
 | A drawing, editable model, STEP, STL and parts list for one variant | [Product Configurations → Export Fabrication Package](solid-modeling.md#export-one-configuration-for-fabrication) as a ZIP |
 
 ## Draw an assembly
@@ -41,6 +42,19 @@ Cut letters stay with their views as sheet numbers change. Use **−** to remove
 The register gives each visible component’s X, Y and Z extents, bounding box center in assembly coordinates and the letters of all sections that intersect it. The register and revision history continue onto extra sheets as needed. Save a PDF for each issued revision. The history records the changes you enter and does not archive old geometry.
 
 For a larger example, [inspect Riverton’s front bearing](../Examples/README.md#199-riverton-lathe-spindle). The spindle has 228 visible components. Its [16-sheet drawing set](../Examples/drawings/199-riverton-assembly.pdf) includes a 12-page component register.
+
+### Export a drawing set for multiple configurations
+
+Open a copy of [Meridian Screw Lift](../Examples/18%20Meridian%20Screw%20Lift.maccad). Press **Command-K**, open **Product Configurations**, select **Production** and **Service**, then choose **Compare**. Both guard designs use the same assembly layout.
+
+Choose **Export Drawings & BOMs…** and open the resulting ZIP. Compare the section sheets for the 3 mm and 4 mm guard walls, then compare the guard volumes in the two parts lists. The active model keeps its original guard.
+
+- Choose one to eight variants. Each numbered PDF uses the saved assembly drawing layout, including sections, details, face dimensions and revisions. A model without a saved layout uses the default assembly sheet.
+- Each matching **BOM.csv** counts all active occurrences and reports hidden quantities separately. A hidden body is absent from the drawing and still present in the parts list.
+- The **title** family property overrides the sheet title. The variant part number overrides the drawing number. Use at most 48 characters for the title and 24 for the number. The ZIP manifest records configuration IDs, properties, filenames and counts.
+- If a variant cannot rebuild, a section misses its target, or an annotation needs repair, fix that variant and compare again. MacCad installs the ZIP only after the entire set succeeds.
+
+Through MCP, pass the current revision, ordered configuration IDs and an absolute ZIP path to `maccad_export_configuration_drawings`. [Run the Meridian exercise](../Scripts/verify-configuration-drawings.py) to check both variants without changing the original example.
 
 ### Resolve hidden edges across components
 
