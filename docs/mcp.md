@@ -92,7 +92,7 @@ Choose `volume` (default, mm³), `mass` (kg, complete densities required) or `fe
 
 **Inspect a proposed material change.** While a proposal is ready, call `maccad_project` on its root with `action: "material"`, the current `revision`, `proposalID`, changed member’s `designID` and a `body` ID that exists in both states. Set `images: true` for a Studio comparison sheet. The response includes added, removed and retained volumes in mm³. The two directional differences must reconcile with the common volume. Translations count as changes in assembled coordinates. A change in any open member invalidates the comparison.
 
-**Commission the grinder.** Follow [the two-document exercise](project-engineering.md#run-the-leonardo-grinder) or run [verify-grinder.py](../Scripts/verify-grinder.py) with the MacCad executable and `--drawings` followed by a destination directory. It opens disposable copies, tests the drives, widens the bearings, checks the assembled machine again and issues the revised drawing.
+**Commission the grinder.** Follow [the two-document exercise](project-engineering.md#run-the-leonardo-grinder) or run [verify-grinder.py](../Scripts/verify-grinder.py) with the MacCad executable, `--poses` and `--drawings` followed by a destination directory. It opens disposable copies, tests the drives, widens the bearings, checks the assembled machine again and issues the revised drawing.
 
 | Task | MCP commands |
 | --- | --- |

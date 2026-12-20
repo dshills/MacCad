@@ -88,7 +88,16 @@ Open disposable copies of the [grinder](../Examples/289%20Leonardo%20Precision%2
 3. In the assembly drawing, compare **A–A** through the work arbor, **C–C** through the wheel spindle and **E–E** across the workhead. The [original package](../Examples/drawings/289-leonardo-grinder.pdf) uses sampled general views and solid sections. The component register lists 18 mm race widths and 16 mm bushes. Choose **Save… → Issue Workshop Package…** and compare the last page with [the revised register](../Examples/drawings/289-leonardo-revised.pdf#page=86). Look for 22 and 12 mm in the **Size Y** column of rows 1622 and 1623.
 4. Return to **Engineering Project** and expand **Assembly detail and display cost**. Set **15 mm** and choose **Simplify**. The canvas keeps 382 of the 1,631 bodies in the original design. The parts list still includes every visible and hidden component.
 
-For automation use [the native MCP exercise](../Scripts/verify-grinder.py). It checks all 1,329,265 pairs at rest before and after the bearing change, three input changes, the linked race and bush lengths and the edited cartridge. Add `--drawings` followed by a destination folder to export both PDFs and check the revised parts lists. It does not certify clearance throughout the machine’s travel.
+For automation use [the native MCP exercise](../Scripts/verify-grinder.py). It checks all 1,329,265 pairs at rest before and after the bearing change, three input changes, the linked race and bush lengths and the edited cartridge. Add `--drawings` followed by a destination folder to export both PDFs and check the revised parts lists. Use `--poses` to check four additional combinations. The script reads the joint transforms through MCP and places the moving groups in temporary copies. Each copy goes through the same assembly check.
+
+| Drive | Steer | Pitch |
+| ---: | ---: | ---: |
+| 30° | 90° | 40° |
+| 45° | −90° | −40° |
+| 80° | −180° | 45° |
+| 120° | 180° | −65° |
+
+All four poses clear in the supplied grinder. The check samples specific positions. It cannot rule out interference between them.
 
 ## Find and adopt a saved revision
 
