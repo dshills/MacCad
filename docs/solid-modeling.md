@@ -1326,6 +1326,20 @@ Use **General Offset → Direction → Outward** to build a wall around an exist
 
 For example, a 20 × 14 × 8 mm block with both ends open and 2 mm walls becomes a 24 × 18 × 8 mm sleeve with a 20 × 14 mm passage. In [Borealis](../Examples/README.md#57-borealis-gauge-carousel), try thicker walls and measure the gap between a gauge and its sleeve. Check nearby bodies for interference whenever you increase an outside dimension.
 
+### Give each wall its own thickness
+
+Open [Lucca Oil Sump](../Examples/290%20Lucca%20Oil%20Sump.maccad) and recall **Port wall**. Under **Model → Parameters**, change `port_wall` from **12 mm** to **16 mm**. The rear wall grows 4 mm toward the two strainers. The 132 × 86 mm footprint stays fixed. Inspect the cavity in Section or recall **Lift out** to move the strainers clear.
+
+To build the casting from a 132 × 86 × 42 mm block:
+
+1. Choose **Shell → General Offset → Inward**, open the top and enter **4 mm** for **Wall Thickness**.
+2. Choose **Add Independent Wall…** and select the floor. Enter **6 mm**. Repeat for the left wall at **10 mm** and rear wall at **12 mm**. Use a named length in any field to keep an override parametric.
+3. Choose **Preview** and **Apply**. The cavity measures **118 × 70 × 36 mm** before finishing the corners. Remove any override with its minus button to use the default thickness on that face.
+
+Use up to 16 distinct retained planar faces and sharp joins. The default applies to all remaining walls. **Outward** keeps the cavity fixed instead. Clear the overrides before sealing the cavity, rounding the outside corners or changing methods.
+
+Through MCP, use `maccad_shell` with `method` set to `offset` or `outward`. Give `walls` an array of pairs such as `{"face":{"body":"<body>","cap":"start"},"thickness":"foot"}`. A face can also be a planar selector from `maccad_get_topology`. For `maccad_edit_shell`, query the stock using `beforeFeatureID`. Omit `walls` to preserve the list, replace it as a whole or pass `[]` to clear it. The preview returns the resolved faces and thicknesses.
+
 ### Open several faces with one Shell
 
 Use **General Offset** to turn a solid prism into a tube. Choose one end in **Opening**, then use **Add Opening…** for the other end. During face picking, Shift-click a plane or cylinder to add or remove an extra opening. Use the minus button beside an additional opening to restore that face. MacCad stores the faces together in one editable Shell.
@@ -1744,6 +1758,14 @@ In **Extrude**, **Cut** or **Revolve**, choose **Cross Section → Thin Wall**. 
 
 Try [Elara Heat Exchanger](../Examples/README.md#140-elara-heat-exchanger) to compare an open line in Revolve with a closed circle in Extrude.
 
+## Blend two adjacent faces
+
+Select two adjacent faces on one solid with Shift-click. Choose the face editing command under **Model**, then **Face Blend**. Set **Radius (mm)**, inspect **Preview** and **Apply**. The feature stores the two faces. Every subsequent rebuild finds the boundary they share and rounds it, including multiple shared edges. To change the radius, select the saved **Face Blend** in History and edit it.
+
+Try [Lucca Oil Sump](../Examples/290%20Lucca%20Oil%20Sump.maccad). Each exterior corner blends two vertical faces at **6 mm**. Change the last blend to **5 mm**. Only that corner becomes sharper. The inner cavity and the other three corners stay unchanged.
+
+Faces must touch along a sharp edge. If the tangent chain extends beyond the pair, use **Fillet** with the full chain selected. Through MCP, call `maccad_edit_face` with `operation: "faceBlend"`, the `support` and `tangentFace` selectors and a positive `radius` in mm. Set `preview: true` to review the volume change before editing. For an existing feature supply its `featureID` and new `radius` with the current document and revision.
+
 ## Round a complete end
 
 ![First Plate from Photo Studio with a 6 mm full round](screenshots/first-plate-full-round.png)
@@ -1751,7 +1773,7 @@ Try [Elara Heat Exchanger](../Examples/README.md#140-elara-heat-exchanger) to co
 Turn a rectangular end into a semicylinder tangent to the two opposing walls. The radius automatically tracks half their spacing.
 
 1. Open a copy of [01 First Plate](../Examples/01%20First%20Plate.maccad). Select the **40 × 8 mm** end at X = 60. Shift-click the **top** face to choose the thickness direction.
-2. Choose **Model → Replace Face, Full Round or Delete and Heal…**, select **Full Round**, then **Preview** and **Apply**. Look along Y for the **4 mm** radius.
+2. Choose **Model → Replace Face, Blend, Full Round or Heal…**, select **Full Round**, then **Preview** and **Apply**. Look along Y for the **4 mm** radius.
 3. Change `plate_thickness` from **8 mm** to **12 mm**. The nose now has a **6 mm** radius. The overall length stays **60 mm**.
 
 Use a rectangular planar end with four straight edges and perpendicular planar neighbors on the same solid. Leave enough solid behind the end for the radius. Do the round before cutting nearby details that interrupt it.

@@ -3245,6 +3245,19 @@ def check_edit_shell(client, scratch):
             preview("failed", **fields)
         floor = apply(7200 - 26 * 16 * 7, thickness="skin", floorThickness="skin + 3 mm", openings=[start])
         assert floor["method"] == "enclosure" and floor["floorThickness"] == 5 and floor["openings"] == [start]
+        override = dict(face=end, thickness="skin + 3 mm")
+        preview("failed", method="offset", walls=[dict(override, face=start)])
+        preview("failed", method="offset", walls=[override, override])
+        walls = apply(7200 - 26 * 16 * 7, method="offset", walls=[override])
+        assert walls["walls"] == [dict(face=end, thickness=5)] and walls["openings"] == [start]
+        apply(7200 - 28 * 18 * 7, thickness=1)
+        updated = s.edit("set_parameters", parameters=params(3))
+        assert math.isclose(updated["bodies"][0]["volumeMM3"], 7200 - 28 * 18 * 6, abs_tol=1e-5)
+        s.undo()
+        s.undo()
+        assert not apply(7200 - 26 * 16 * 10, walls=[])["walls"]
+        s.undo()
+        s.undo()
         linked = apply(7200 - 26 * 16 * 10, linkFloor=True)
         assert "floorThickness" not in linked
         mounts = dict(columns=2, rows=1, pitchX=14, pitchY=0, diameter=6, height=7, ribLength=0,
@@ -3319,6 +3332,10 @@ def check_multi_shell(client, scratch):
     args = dict(opening=primary, method="offset", thickness=1, additionalOpenings=[base], formulas=dict(thickness="skin"))
     stage = lambda s, fields, status="ready": s.steps(steps + [step("shell", **fields)], status)
     with Doc.new(client) as s:
+        box = stage(s, dict(opening=primary, method="offset", thickness=1,
+                            walls=[dict(face=base, thickness="skin + 2 mm")]))
+        assert math.isclose(box["bodies"][0]["volumeMM3"], 20 * 14 * 8 - 18 * 12 * 5)
+        s.cancel(box)
         for bad in [dict(method="enclosure"), dict(additionalOpenings=[primary]), dict(additionalOpenings=[base, base]),
                     dict(formulas=dict(floorThickness="skin")), dict(additionalOpenings=[dict(base, featureID="$sk.featureID")])]:
             stage(s, dict(args, **bad), "failed")
