@@ -89,3 +89,11 @@ Open disposable copies of the [grinder](../Examples/289%20Leonardo%20Precision%2
 4. Return to **Engineering Project** and expand **Assembly detail and display cost**. Set **15 mm** and choose **Simplify**. The canvas keeps 382 of the 1,631 bodies in the original design. The parts list still includes every visible and hidden component.
 
 For automation use [the native MCP exercise](../Scripts/verify-grinder.py). It checks the assembled rest pose, three input changes, the linked race and bush lengths and the edited cartridge. It does not certify clearance throughout the machine’s travel.
+
+## Find and adopt a saved revision
+
+Keep multiple checkpoints side by side in one folder. Open the current project and choose **Model → Engineering Project…**. Select a source and choose **Find Revisions…**. Pick the containing folder. Expand **Saved revisions and where used** to see the branches, dates, saved revisions and assemblies that depended on this design, even when those projects are closed.
+
+For example, keep Imperial’s original cartridge and the taller revision. In the taller turret, select the cartridge and preview adoption of the original. Check the six screws in the parent assembly. **Apply Project** restores the source design and rebuilds its dependents against your current project. Other branches stay untouched. Use **Roll Back…** to reverse the transaction before further edits.
+
+MacCad reads the immediate project indexes in the folder, up to 256 at a time. It skips links and reports unreadable indexes. Older projects can identify a saved design without recording its consumers. An issue icon means a Workshop index is present. It does not verify those output files. Adoption requires the same design identity and direct dependencies. You can preview a revision from another parent project if those conditions hold.

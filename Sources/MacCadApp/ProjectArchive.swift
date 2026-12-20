@@ -266,3 +266,63 @@ extension ProjectArchive {
         return issue
     }
 }
+
+extension ProjectArchive {
+    struct Revision: Encodable, Identifiable, Sendable {
+        var id: URL { location }
+        let location: URL
+        let branch: String
+        let created: Date
+        let snapshotID, rootID: CADID
+        let revision: UInt64
+        let usedBy: [String]
+        let indexed: Bool
+        let issued: Bool
+    }
+
+    /// Inspect immediate, explicitly selected project directories, never geometry.
+    static func history(in folder: URL, containing target: CADID) async throws -> (rows: [Revision], invalid: [String]) {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+        let fm = FileManager.default
+        let paths = try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
+            .filter { $0.pathExtension.lowercased() == "maccadproject" }
+        guard paths.count <= 256 else { throw MCPFailure("Choose a folder with at most 256 project checkpoints.") }
+        var rows = [Revision](), invalid = [String]()
+        for path in paths {
+            try Task.checkCancellation()
+            do {
+                let values = try path.resourceValues(forKeys: keys)
+                guard values.isDirectory == true, values.isSymbolicLink != true else {
+                    invalid.append(path.lastPathComponent)
+                    continue
+                }
+                let index = try await catalog(path)
+                guard let member = index.members.first(where: { $0.designID == target }) else { continue }
+                var dependent = Set([target]), consumers = [String]()
+                for item in index.members where !dependent.isDisjoint(with: item.sources ?? []) {
+                    dependent.insert(item.designID)
+                    consumers.append(item.name)
+                }
+                let indexed = index.members.allSatisfy { $0.sources != nil }
+                let issued = fm.fileExists(atPath: path.appendingPathComponent("Workshop/index.json").path)
+                rows.append(Revision(location: path, branch: index.branch, created: index.created,
+                                     snapshotID: index.snapshotID, rootID: index.rootID, revision: member.revision,
+                                     usedBy: consumers, indexed: indexed, issued: issued))
+            } catch { invalid.append(path.lastPathComponent) }
+        }
+        return (rows.sorted { $0.created > $1.created }, invalid.sorted())
+    }
+
+    /// Adopt the chosen design's native history. Relink it against live prerequisites
+    /// and preserve all unrelated members, even when checkpoint revisions coincide.
+    @MainActor static func adopting(_ design: CADID, from url: URL, into nodes: [EngineeringProject.Member]) async throws -> [CADID: PartPackage] {
+        let index = try await catalog(url)
+        guard let entry = index.members.first(where: { $0.designID == design }),
+              let current = nodes.first(where: { $0.id == design }) else { throw MCPFailure("Choose a checkpoint containing this design.") }
+        let saved = try await index.load(entry, from: url)
+        guard EngineeringProject.Member.dependencies(saved.manifest) == current.sources else {
+            throw MCPFailure("Dependencies changed. Open the other project separately.")
+        }
+        return [design: saved]
+    }
+}

@@ -20,6 +20,7 @@ import SwiftUI
     @State private var point = "0, 0, 0"
     @State private var axis = "0, 0, 1"
     @State private var diameter = "5"
+    @State private var timeline = [ProjectArchive.Revision]()
     @State private var deferred = [ProjectArchive.Entry]()
     @State private var sizeLimit = "10"
     @State private var display: ProjectDisplay?
@@ -77,7 +78,7 @@ import SwiftUI
                     VStack(alignment: .leading, spacing: 14) {
                         displayOptions
                         if let node {
-                            Text(node.name).font(.title3.bold())
+                            revisionBrowser(node)
                             let parents = node.downstream(in: nodes)
                             ForEach(parents, id: \.id) { parent in
                                 Button(parent.sources.contains(node.id) ? "Used by \(parent.name)" : "Affects \(parent.name)", systemImage: "arrow.turn.down.right") { selected = parent.id }
@@ -161,11 +162,45 @@ import SwiftUI
                 Button("Apply Project", action: apply).buttonStyle(.borderedProminent).disabled(preview?.ready != true)
             }.padding(14)
         }.background(Color(nsColor: .windowBackgroundColor)).disabled(busy).onAppear(perform: reload)
-            .onChange(of: selected) { _, _ in parameter = parameters.first?.name ?? ""; expressions = "" }
+            .onChange(of: selected) { _, _ in clear(); timeline = []; parameter = parameters.first?.name ?? ""; expressions = "" }
             .onChange(of: expressions) { _, _ in clear() }
             .onChange(of: parameter) { _, _ in clear() }
             .onChange(of: minimum) { _, _ in clear() }
             .onChange(of: shared) { _, _ in clear() }
+    }
+
+    private func revisionBrowser(_ member: Member) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(member.name).font(.title3.bold())
+                Spacer()
+                Button("Find Revisions…", systemImage: "clock.arrow.circlepath") {
+                    guard let folder = Self.choose("Search Folder") else { return }
+                    run {
+                        let result = try await ProjectArchive.history(in: folder, containing: member.id)
+                        timeline = result.rows
+                        message = "\(timeline.count) revisions · \(result.invalid.count) unreadable indexes."
+                    }
+                }
+            }
+            if !timeline.isEmpty {
+                DisclosureGroup("Saved revisions and where used (\(timeline.count))") {
+                    ForEach(timeline) { row in
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text("\(row.branch) · Rev \(row.revision) · \(row.created.formatted())")
+                                Text(row.location.lastPathComponent).font(.caption).foregroundStyle(.secondary)
+                                if !row.indexed { Text("Legacy index · dependencies unknown").font(.caption) }
+                                else if !row.usedBy.isEmpty { Text("Used by " + row.usedBy.joined(separator: ", ")).font(.caption) }
+                            }
+                            Spacer()
+                            if row.issued { Image(systemName: "shippingbox").help("Workshop index present") }
+                            Button("Preview Adoption") { review("adopt", path: row.location) }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private var optimization: some View {
@@ -292,7 +327,7 @@ import SwiftUI
 
     private func reload() {
         clear()
-        axes = []
+        axes = []; timeline = []
         updateDisplay()
         deferred = service.archives[document.projectHistory.sessionId]?.missing(in: client.application) ?? []
         do {
@@ -331,11 +366,11 @@ import SwiftUI
         }
     }
 
-    static func choose() -> URL? {
+    static func choose(_ prompt: String = "Choose Project") -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
-        panel.prompt = "Choose Project"
+        panel.prompt = prompt
         return panel.runModal() == .OK ? panel.url : nil
     }
 
@@ -351,6 +386,7 @@ import SwiftUI
             var restoring: [CADID: PartPackage]?
             var changes = edits
             var drilling = [CADID: PartPackage]()
+            var adopting = [CADID: PartPackage]()
             if action == "optimize" {
                 let variants = try MacCadMCP.expandGrid(axes)
                 let scores = try await client.rankProject(variants, nodes: nodes, minimum: gap, objective: objective)
@@ -364,7 +400,9 @@ import SwiftUI
                 changes = best.changes
             } else if action == "drill" { drilling = try await drilledPackages() }
             else if action == "rollback" { restoring = try service.prior(nodes) }
-            else if let path {
+            else if action == "adopt", let path, let selected {
+                adopting = try await ProjectArchive.adopting(selected, from: path, into: nodes)
+            } else if let path {
                 let (archive, packages) = try await ProjectArchive.read(path)
                 guard archive.rootID == nodes.last?.id else { throw MCPFailure("Select a checkpoint for this assembly.") }
                 restoring = packages
@@ -387,7 +425,7 @@ import SwiftUI
                 } else { changes = variants[0].changes }
             }
             let plan = try await service.preview(nodes, in: client.application, changes: changes,
-                                                 restoring: restoring, drilling: drilling, minimumMM: gap, images: true)
+                                                 restoring: restoring, adopting: adopting, drilling: drilling, minimumMM: gap, images: true)
             if let root = plan.impacts.last { frames = try await root.comparison.images() }
             try EngineeringProject.validate(plan.stamps, in: client.application)
             preview = plan

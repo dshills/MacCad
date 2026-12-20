@@ -12,14 +12,14 @@ extension MacCadMCP {
                                       requiring: ["parameter", "formulas"])
         let options: Object = [
             "axes": array(variable, min: 1, max: 6), "objective": choice(["volume", "fewestChanges", "mass"]),
-            "action": choice(["inspect", "resolve", "performance", "simplify", "fullDetail", "preview", "drill", "rank", "optimize", "apply", "cancel", "rollback", "checkpoint", "issue", "restore"]),
-            "designID": string, "minimumSizeMM": number, "revision": integer, "stack": stackSchema, "changes": changes, "alternatives": array(variant, min: 1, max: 12),
+            "action": choice(["inspect", "resolve", "history", "adopt", "performance", "simplify", "fullDetail", "preview", "drill", "rank", "optimize", "apply", "cancel", "rollback", "checkpoint", "issue", "restore"]),
+            "designID": string, "folder": string, "minimumSizeMM": number, "revision": integer, "stack": stackSchema, "changes": changes, "alternatives": array(variant, min: 1, max: 12),
             "proposalID": string, "minimumMM": number, "images": boolean, "branch": string, "path": string
         ]
         return [
             Tool("maccad_open_project", "Open a .maccadproject. mode all (default) opens sources first. lightweight rebuilds the root only. catalog reads only the checkpoint index. Use project resolve for deferred designs.",
                  ["path": string, "mode": choice(["all", "lightweight", "catalog"])], requiring: ["path"]),
-            tool("project", "Inspect a root and all open linked sources. Resolve one deferred designID or all. Performance reports largest meshes and estimates the effect of minimumSizeMM on visible bodies (longest bounding-box side). Simplify isolates those retained bodies. fullDetail exits isolation. Preview shared parameter formulas (omit designID), targeted formulas or configurations. Drill uses stack with root body IDs, pointMM on the drill line, axis toward tool and diameterMM. Checks saved requirements and optional root minimumMM. Rank alternatives by passing checks then least assembled root volume. Optimize evaluates a grid of axes (parameter, optional designID, formulas) up to 64 combinations. Objectives volume (default), fewestChanges (root bodies), or mass (requires complete saved densities). Review ranking and selected changes before applying. Preview, rank, restore and rollback only stage proposals. Review the graph and optional images, then apply by proposalID before any member changes. Cancel discards a proposal. Checkpoint writes a new absolute .maccadproject directory. Issue writes a new checkpoint and a Workshop folder with revision-indexed parts lists and saved assembly PDF and shop PDF/DXF drawings. Restore compares that checkpoint. See delta for affected sheets and parts-list differences. Save separately after applying.",
+            tool("project", "Inspect a root and all open linked sources. Resolve one deferred designID or all. Performance reports largest meshes and estimates the effect of minimumSizeMM on visible bodies (longest bounding-box side). Simplify isolates those retained bodies. fullDetail exits isolation. Preview shared parameter formulas (omit designID), targeted formulas or configurations. Drill uses stack with root body IDs, pointMM on the drill line, axis toward tool and diameterMM. Checks saved requirements and optional root minimumMM. Rank alternatives by passing checks then least assembled root volume. Optimize evaluates a grid of axes (parameter, optional designID, formulas) up to 64 combinations. Objectives volume (default), fewestChanges (root bodies), or mass (requires complete saved densities). Review ranking and selected changes before applying. Preview, rank, restore and rollback only stage proposals. Review the graph and optional images, then apply by proposalID before any member changes. Cancel discards a proposal. Checkpoint writes a new absolute .maccadproject directory. Issue writes a new checkpoint and a Workshop folder with revision-indexed parts lists and saved assembly PDF and shop PDF/DXF drawings. History scans immediate checkpoints in an absolute folder for designID, including consumers in closed projects. Adopt stages one designID from a checkpoint path with current dependencies. Restore compares a complete checkpoint. See delta for affected sheets and parts-list differences. Save separately after applying.",
                  options, requiring: ["action", "revision"])
         ]
     }
@@ -147,12 +147,21 @@ extension MacCadMCP {
             if action == "rank" { allowed.insert("alternatives") }
             if action == "preview" { allowed.insert("changes") }
             if action == "restore" { allowed.insert("path") }
+        case "history": allowed.formUnion(["designID", "folder"])
+        case "adopt": allowed.formUnion(["designID", "path", "images", "minimumMM"])
         case "resolve": allowed.insert("designID")
         case "performance", "simplify": allowed.insert("minimumSizeMM")
         case "inspect", "fullDetail": break
         default: throw MCPFailure("Unknown project action.")
         }
         try args.requireKeys(allowed, "Remove unrelated project arguments.")
+        if action == "history" {
+            let folder: String = try args.required("folder")
+            guard folder.hasPrefix("/"), !folder.contains("\0") else { throw MCPFailure("Choose an absolute local folder.") }
+            let design: CADID = try args.required("designID")
+            let found = try await ProjectArchive.history(in: URL(fileURLWithPath: folder), containing: design)
+            return ["history": try json(found.rows), "invalid": found.invalid]
+        }
         if action == "resolve" {
             guard let archive = service.archives[doc.projectHistory.sessionId],
                   archive.index.rootID == doc.part.package.manifest.documentId else {
@@ -215,8 +224,12 @@ extension MacCadMCP {
             response["selected"] = winner.name
             response["changes"] = try json(winner.changes)
         }
+        var adopting = [CADID: PartPackage]()
+        if action == "adopt" {
+            adopting = try await ProjectArchive.adopting(args.required("designID"), from: args.path(extensions: ["maccadproject"]), into: nodes)
+        }
         let drilling = action == "drill" ? try await stackPackages(args.sub("stack"), in: doc) : [:]
-        let plan = try await service.preview(nodes, in: application, changes: changes, restoring: restoring, drilling: drilling,
+        let plan = try await service.preview(nodes, in: application, changes: changes, restoring: restoring, adopting: adopting, drilling: drilling,
                                              minimumMM: minimum, images: images)
         var impacts = [Object]()
         for member in plan.impacts {

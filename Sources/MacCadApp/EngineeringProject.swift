@@ -134,7 +134,7 @@ final class EngineeringProject {
     }
 
     func preview(_ nodes: [Member], in app: Application, changes: [Edit] = [],
-                 restoring: [CADID: PartPackage]? = nil, drilling: [CADID: PartPackage] = [:], minimumMM: Double? = nil,
+                 restoring: [CADID: PartPackage]? = nil, adopting: [CADID: PartPackage] = [:], drilling: [CADID: PartPackage] = [:], minimumMM: Double? = nil,
                  images: Bool = false) async throws -> Proposal {
         guard let root = nodes.last else { throw MCPFailure("Choose a project root.") }
         if let restoring {
@@ -158,7 +158,7 @@ final class EngineeringProject {
         for node in nodes {
             try Task.checkCancellation()
             let doc = node.window.sceneDocument
-            var package = restoring?[node.id] ?? drilling[node.id] ?? node.original.package
+            var package = restoring?[node.id] ?? adopting[node.id] ?? drilling[node.id] ?? node.original.package
             let dependencies = Member.dependencies(package.manifest)
             guard dependencies.allSatisfy({ results[$0] != nil }) else {
                 throw MCPFailure("The checkpoint changed the dependency order of \(node.name).")
@@ -174,7 +174,7 @@ final class EngineeringProject {
             let links = package.manifest.linkedAssemblies.compactMap(\.assemblySource)
             for id in dependencies {
                 guard let source = results[id], links.contains(where: {
-                    $0.documentID == id && ($0.revision != source.package.manifest.revision || restoring != nil || updates[id] != nil)
+                    $0.documentID == id && ($0.revision != source.package.manifest.revision || restoring != nil || adopting[node.id] != nil || updates[id] != nil)
                 }) else { continue }
                 package = try await package.updatingAssembly(.refresh(feature: nil), source: source, using: doc.geometry)
             }

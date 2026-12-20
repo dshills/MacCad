@@ -80,7 +80,17 @@ def verify(client, root):
             for output in contents["files"]:
                 assert (issued/"Workshop"/output["name"]).stat().st_size == output["bytes"] > 0
             expect_error(lambda: project("issue",path=str(issued)), "new .maccadproject")
+            revisions = project("history",folder=str(root),designID=nodes[0]["designID"])["history"]
+            assert len(revisions) == 3 and any(r["issued"] for r in revisions)
+            assert all(len(r["usedBy"]) == 1 for r in revisions)
+            old = project("adopt",designID=nodes[0]["designID"],path=str(checkpoint))
+            assert old["ready"] and all(r["changed"] for r in old["members"])
+            assert caps() == raised
+            apply(old)
+            assert caps() == original
             apply(project("rollback"))
+            assert caps() == raised
+            apply(project("adopt",designID=nodes[0]["designID"],path=str(checkpoint)))
             assert caps() == original
             apply(project("restore", path=str(revised)))
             assert caps() == raised

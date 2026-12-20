@@ -88,6 +88,8 @@ Use the full catalog, or `studies` for project review. [Open Imperial and its ca
 
 Choose `volume` (default, mm³), `mass` (kg, complete densities required) or `fewestChanges`. Review `ranking`, `changes`, `members` and `issues`. Request `images: true` for the winning preview. Only apply the returned `proposalID` after reviewing the result. Use `cancel` to discard it.
 
+**Find a source across closed projects.** Call `maccad_project` with `action: "history"`, the current document and revision, a stable `designID` and the absolute containing `folder`. Read each row’s `usedBy`, `indexed`, `branch` and file URL in `location`. Check `invalid` for unreadable entries. To [adopt just that source](project-engineering.md#find-and-adopt-a-saved-revision), use `action: "adopt"`, `designID` and the decoded absolute checkpoint `path` in the open root project. Review all impacts before applying.
+
 **Divide a gear.** Open [283 Universal Dividing Head](project-engineering.md). Call `maccad_drive_engineering` with `{"action":"index","divisions":37,"circles":[27,33,37,39],"step":0,"image":true}`. Expect one turn and three spaces. Send `{"action":"index","divisions":37,"station":1,"detail":true}` to `maccad_compound_motion` with the document handle and revision. The stationary plate stays fixed while the spindle advances 9.72973°. Use `station: 37` to complete the revolution. Close the preview with `action: "close"`. Inspect the project's configurations, preview **Long drawbar** and confirm a 20 mm extension before applying.
 
 | Task | Tool and example |
