@@ -41,7 +41,10 @@ import SwiftUI
                 }
                 Spacer()
                 TextField("Branch", text: $branch).frame(width: 104)
-                Button("Checkpoint…", action: save).disabled(nodes.isEmpty)
+                Menu("Save…") {
+                    Button("Checkpoint…") { save() }
+                    Button("Issue Workshop Package…") { save(issue: true) }
+                }.fixedSize().disabled(nodes.isEmpty)
                 Button("Compare…", action: restore).disabled(nodes.isEmpty)
             }.padding(16)
             Divider()
@@ -73,9 +76,9 @@ import SwiftUI
                         displayOptions
                         if let node {
                             Text(node.name).font(.title3.bold())
-                            let parents = nodes.filter { $0.sources.contains(node.id) }
+                            let parents = node.downstream(in: nodes)
                             ForEach(parents, id: \.id) { parent in
-                                Button("Used by \(parent.name)", systemImage: "arrow.turn.down.right") { selected = parent.id }
+                                Button(parent.sources.contains(node.id) ? "Used by \(parent.name)" : "Affects \(parent.name)", systemImage: "arrow.turn.down.right") { selected = parent.id }
                                     .buttonStyle(.link)
                             }
                             ForEach(nodes.filter { node.sources.contains($0.id) }, id: \.id) { child in
@@ -122,6 +125,15 @@ import SwiftUI
                                     let r = item.comparison.report
                                     let delta = r.current.volumeMM3 - r.snapshot.volumeMM3
                                     DisclosureGroup {
+                                        if !item.delta.reviewSheets.isEmpty {
+                                            Label("Review \(item.delta.reviewSheets.count) drawing layouts", systemImage: "doc.text.magnifyingglass")
+                                                .foregroundStyle(.orange)
+                                        }
+                                        if !item.delta.complete { Text("Parts list incomplete").foregroundStyle(.orange) }
+                                        ForEach(item.delta.parts) { row in
+                                            Text("\(row.name) · Qty \(row.previous) → \(row.proposed) · Δ \(row.volumeChangeMM3.formatted()) mm³")
+                                                .monospacedDigit()
+                                        }
                                         ForEach(r.changes) { change in
                                             Text("\(change.name) · \(change.reasons.joined(separator: ", "))").frame(maxWidth: .infinity, alignment: .leading)
                                         }
@@ -262,11 +274,16 @@ import SwiftUI
         }
     }
 
-    private func save() {
+    private func save(issue: Bool = false) {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Assembly.maccadproject"
+        panel.nameFieldStringValue = issue ? "Workshop.maccadproject" : "Assembly.maccadproject"
         guard panel.runModal() == .OK, let path = panel.url else { return }
         run {
+            if issue {
+                let revision = try await ProjectArchive.issue(nodes, to: path, branch: branch, in: client.application)
+                message = "Issued \(revision.branch) · \(revision.files.count) files in Workshop."
+                return
+            }
             let archive = try await ProjectArchive.write(nodes, to: path, branch: branch, in: client.application)
             message = "Saved \(archive.branch) · \(archive.members.count) documents."
         }

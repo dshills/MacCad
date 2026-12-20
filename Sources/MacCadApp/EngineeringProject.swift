@@ -42,6 +42,7 @@ final class EngineeringProject {
         let comparison: DesignComparison
         let checks: MacCadMCP.Object
         let drawingCount: Int
+        let delta: ProjectDelta
     }
     struct Proposal {
         let id = CADID()
@@ -208,7 +209,8 @@ final class EngineeringProject {
             let comparison = try await DesignComparison.build(node.original, result, show)
             let m = result.package.manifest
             impacts.append(.init(id: node.id, name: node.name, comparison: comparison, checks: checks,
-                                 drawingCount: m.shopDrawings.count + (m.assemblyDrawing == nil ? 0 : 1)))
+                                 drawingCount: m.shopDrawings.count + (m.assemblyDrawing == nil ? 0 : 1),
+                                 delta: ProjectDelta(from: node.original, to: result, report: comparison.report)))
         }
         try Self.validate(nodes.map(\.stamp), in: app)
         return Proposal(stamps: nodes.map(\.stamp), updates: updates, impacts: impacts,
@@ -248,5 +250,60 @@ struct ProjectDisplay: Encodable {
             throw MCPFailure("Keep at least one visible body. Exit Exploded View and restore hidden components first.")
         }
         doc.isolateBodies(ids)
+    }
+}
+
+/// Compare by design identity, including changes that have no net volume effect.
+struct ProjectDelta: Encodable, Sendable {
+    struct Line: Encodable, Identifiable, Sendable {
+        let id: CADID
+        let name: String
+        let previous, proposed: Int
+        let volumeChangeMM3: Double
+        let modified: Bool
+    }
+    let parts: [Line]
+    let reviewSheets: [String]
+    let complete: Bool
+
+    init(from old: PartEvaluation, to new: PartEvaluation, report: DesignComparison.Report) {
+        let left = PartsList.build(from: old), right = PartsList.build(from: new)
+        complete = left.isComplete && right.isComplete
+        let prior = Dictionary(grouping: left.rows, by: { $0.design.bodyId })
+        let next = Dictionary(grouping: right.rows, by: { $0.design.bodyId })
+        let changed = Set(report.changes.filter { $0.reasons != ["Moved"] }.map(\.id))
+        parts = Set(prior.keys).union(next.keys).sorted().compactMap { id in
+            let a = prior[id] ?? [], b = next[id] ?? []
+            let x = a.reduce(0) { $0 + $1.quantity }, y = b.reduce(0) { $0 + $1.quantity }
+            let edited = (a + b).contains { !changed.isDisjoint(with: $0.memberIDs) }
+            guard x != y || edited || a != b else { return nil }
+            func volume(_ rows: [PartsList.Row]) -> Double {
+                rows.reduce(0.0) { $0 + Double($1.quantity) * $1.unitVolumeMM3 }
+            }
+            return Line(id: id, name: b.first?.name ?? a.first?.name ?? id.description,
+                        previous: x, proposed: y, volumeChangeMM3: volume(b) - volume(a), modified: edited)
+        }
+        let a = old.package.manifest, b = new.package.manifest
+        let affected = Set(report.changes.map(\.id))
+        let layouts = Set((a.shopDrawings + b.shopDrawings).map(\.bodyID))
+        var sheets = layouts.sorted().filter { id in
+            affected.contains(id) || a.shopDrawings.first(where: { $0.bodyID == id }) != b.shopDrawings.first(where: { $0.bodyID == id })
+        }.map(\.description)
+        if a.assemblyDrawing != b.assemblyDrawing || (b.assemblyDrawing != nil && !affected.isEmpty) {
+            sheets.insert("assembly", at: 0)
+        }
+        reviewSheets = sheets
+    }
+}
+
+extension EngineeringProject.Member {
+    /// Dependency closure is source-first, so one pass is sufficient.
+    func downstream(in nodes: [Self]) -> [Self] {
+        var reached: Set<CADID> = [id]
+        return nodes.filter { candidate in
+            guard !reached.isDisjoint(with: candidate.sources) else { return false }
+            reached.insert(candidate.id)
+            return true
+        }
     }
 }

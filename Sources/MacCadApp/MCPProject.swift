@@ -9,14 +9,14 @@ extension MacCadMCP {
         let changes = array(change, min: 1, max: 64)
         let variant = modelingObject(["name": string, "changes": changes], requiring: ["name", "changes"])
         let options: Object = [
-            "action": choice(["inspect", "resolve", "performance", "simplify", "fullDetail", "preview", "drill", "rank", "apply", "cancel", "rollback", "checkpoint", "restore"]),
+            "action": choice(["inspect", "resolve", "performance", "simplify", "fullDetail", "preview", "drill", "rank", "apply", "cancel", "rollback", "checkpoint", "issue", "restore"]),
             "designID": string, "minimumSizeMM": number, "revision": integer, "stack": stackSchema, "changes": changes, "alternatives": array(variant, min: 1, max: 12),
             "proposalID": string, "minimumMM": number, "images": boolean, "branch": string, "path": string
         ]
         return [
             Tool("maccad_open_project", "Open a .maccadproject. mode all (default) opens sources first. lightweight rebuilds the root only. catalog reads only the checkpoint index. Use project resolve for deferred designs.",
                  ["path": string, "mode": choice(["all", "lightweight", "catalog"])], requiring: ["path"]),
-            tool("project", "Inspect a root and all open linked sources. Resolve one deferred designID or all. Performance reports largest meshes and estimates the effect of minimumSizeMM on visible bodies (longest bounding-box side). Simplify isolates those retained bodies. fullDetail exits isolation. Preview shared parameter formulas (omit designID), targeted formulas or configurations. Drill uses stack with root body IDs, pointMM on the drill line, axis toward tool and diameterMM. Checks saved requirements and optional root minimumMM. Rank alternatives by passing checks then least assembled root volume. Preview, rank, restore and rollback only stage proposals. Review the graph and optional images, then apply by proposalID before any member changes. Cancel discards a proposal. Checkpoint writes a new absolute .maccadproject directory. Restore compares that checkpoint. Save separately after applying.",
+            tool("project", "Inspect a root and all open linked sources. Resolve one deferred designID or all. Performance reports largest meshes and estimates the effect of minimumSizeMM on visible bodies (longest bounding-box side). Simplify isolates those retained bodies. fullDetail exits isolation. Preview shared parameter formulas (omit designID), targeted formulas or configurations. Drill uses stack with root body IDs, pointMM on the drill line, axis toward tool and diameterMM. Checks saved requirements and optional root minimumMM. Rank alternatives by passing checks then least assembled root volume. Preview, rank, restore and rollback only stage proposals. Review the graph and optional images, then apply by proposalID before any member changes. Cancel discards a proposal. Checkpoint writes a new absolute .maccadproject directory. Issue writes a new checkpoint and a Workshop folder with revision-indexed parts lists and saved assembly PDF and shop PDF/DXF drawings. Restore compares that checkpoint. See delta for affected sheets and parts-list differences. Save separately after applying.",
                  options, requiring: ["action", "revision"])
         ]
     }
@@ -52,7 +52,7 @@ extension MacCadMCP {
             }
             return ["document": node.window.automationID, "designID": node.id.description, "name": node.name,
                     "revision": node.stamp.revision, "sources": node.sources.map(\.description),
-                    "whereUsed": consumers.map(\.description), "dependencies": edges, "occurrences": occurrences,
+                    "whereUsed": consumers.map(\.description), "allConsumers": node.downstream(in: nodes).map { $0.id.description }, "dependencies": edges, "occurrences": occurrences,
                     "dimensions": try json(manifest.dimensionLinks), "parameters": try json(manifest.parameters ?? []),
                     "configurations": try json(manifest.configurations), "hasChecks": manifest.designRequirements != nil,
                     "drawingCount": manifest.shopDrawings.count + (manifest.assemblyDrawing == nil ? 0 : 1)]
@@ -94,7 +94,7 @@ extension MacCadMCP {
         var allowed: Set<String> = ["document", "revision", "action"]
         switch action {
         case "apply", "cancel": allowed.insert("proposalID")
-        case "checkpoint": allowed.formUnion(["branch", "path"])
+        case "checkpoint", "issue": allowed.formUnion(["branch", "path"])
         case "preview", "drill", "rank", "rollback", "restore":
             allowed.formUnion(["images", "minimumMM"])
             if action == "drill" { allowed.insert("stack") }
@@ -137,6 +137,11 @@ extension MacCadMCP {
         }
         let nodes = try EngineeringProject.graph(doc, in: application)
         if action == "inspect" { return ["members": try graphRows(nodes)] }
+        if action == "issue" {
+            let path = try args.path(extensions: ["maccadproject"])
+            let issue = try await ProjectArchive.issue(nodes, to: path, branch: args.optional("branch") ?? "main", in: application)
+            return ["path": path.path, "issue": try json(issue)]
+        }
         if action == "checkpoint" {
             let path = try args.path(extensions: ["maccadproject"])
             let archive = try await ProjectArchive.write(nodes, to: path, branch: args.optional("branch") ?? "main", in: application)
@@ -169,7 +174,7 @@ extension MacCadMCP {
             if images && !member.comparison.frames.isEmpty { pngs += try await member.comparison.pngs() }
             impacts.append(["designID": member.id.description, "name": member.name,
                             "changed": plan.updates[member.id] != nil, "comparison": try json(member.comparison.report),
-                            "checks": member.checks, "drawingCount": member.drawingCount, "images": Array(first..<pngs.count)])
+                            "checks": member.checks, "delta": try json(member.delta), "drawingCount": member.drawingCount, "images": Array(first..<pngs.count)])
         }
         try EngineeringProject.validate(plan.stamps, in: application)
         response["members"] = impacts

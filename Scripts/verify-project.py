@@ -9,6 +9,18 @@ from maccad_mcp import DocSession, EXAMPLES, temp_client, expect_error, formula
 
 
 def verify(client, root):
+    with DocSession.open_copy(client, EXAMPLES / "01 First Plate.maccad", root) as plate:
+        body = plate.manifest()["bodies"][0]["id"]
+        plate.edit("shop_drawing", body=body, action="saveLayout")
+        plate.save()
+        folder = root / "Shop.maccadproject"
+        files = plate.edit("project",action="issue",branch="Rev A",path=str(folder))["issue"]["files"]
+        assert {Path(item["name"]).suffix for item in files} == {".csv",".pdf",".dxf"}
+        for item in files:
+            data = (folder/"Workshop"/item["name"]).read_bytes()
+            if item["name"].endswith(".pdf"): assert data.startswith(b"%PDF-")
+            if item["name"].endswith(".dxf"): assert b"ENTITIES" in data
+        print("Parts list, saved drawing and DXF issued together.",flush=True)
     checkpoint = root / "Original.maccadproject"
     revised = root / "Six stations.maccadproject"
     with DocSession.open_copy(client, EXAMPLES / "245 Imperial Turret.maccad", root) as turret:
@@ -45,11 +57,20 @@ def verify(client, root):
             assert plan["selected"] == "7.6 mm" and not plan["ranking"][-1]["ready"], plan["ranking"]
             assert all(len(i["images"]) == 2 for i in plan["members"])
             assert caps() == original
+            assert all(row["delta"]["complete"] and row["delta"]["parts"] for row in plan["members"])
+            assert nodes[0]["allConsumers"] == [nodes[-1]["designID"]]
             print("Ranked two designs and isolated invalid formula. Captured before and after.", flush=True)
             apply(plan)
             raised = caps()
             assert all(math.isclose(raised[k]-z, 2, abs_tol=1e-5) for k,z in original.items())
             project("checkpoint", path=str(revised), branch="tall")
+            issued = root / "Issue.maccadproject"
+            review = project("issue", path=str(issued), branch="Rev B")["issue"]
+            contents = json.loads((issued/"Workshop"/"index.json").read_bytes())
+            assert contents == review and len([f for f in contents["files"] if f["name"].endswith("parts.csv")]) == 2
+            for output in contents["files"]:
+                assert (issued/"Workshop"/output["name"]).stat().st_size == output["bytes"] > 0
+            expect_error(lambda: project("issue",path=str(issued)), "new .maccadproject")
             apply(project("rollback"))
             assert caps() == original
             apply(project("restore", path=str(revised)))

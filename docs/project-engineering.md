@@ -56,3 +56,13 @@ Keep an Imperial checkpoint from the exercise above. Close the two original docu
 3. Choose **Resolve Source** and the cartridge, or **All Sources** for a deeper assembly. MacCad checks identity, revision and dependencies before rebuilding each requested source. Use **Reload Dependencies** after a manual open. Resolve the complete graph before a shared edit or export.
 
 Lightweight mode defers the source documents, not individual solids inside the root. The index describes the saved checkpoint. Opening the root alone cannot verify the contents of deferred files. Keep each checkpoint intact and close duplicate working copies before resolving a source.
+
+## Issue the drawings with the model
+
+On a copy of [First Plate](../Examples/01%20First%20Plate.maccad), open a shop drawing, choose **Save Layout** and close the drawing. In **Model → Engineering Project…**, name the branch **Rev A**. Choose **Save… → Issue Workshop Package…** and a new folder ending in `.maccadproject`.
+
+Open the folder in Finder. **Workshop** contains the parts list and both PDF and DXF for that saved layout. A saved assembly layout generates a multi-sheet PDF. In a linked project each source gets its own parts list if it has solids. File names use stable design IDs and revisions. Match them to names in `project.json` and to deliverables in `Workshop/index.json`. Drawing DXF exports the drawing page, not a sheet-metal flat pattern. Turning schedules and hole tables are PDF-only.
+
+Change `plate_thickness` from **8 mm** to **12 mm**, then choose **Compare…** and select Rev A. The preview shows the proposed return to 8 mm, its volume and quantity changes and sheets to review. Close without applying to retain 12 mm. Issue **Rev B** to a fresh folder. Both revisions remain independently reopenable. MacCad leaves the earlier folder untouched.
+
+The operation verifies current links, rebuilds, saved design requirements and drawing issues before the folder becomes available. A missing reference, incomplete parts list, unsupported drawing or concurrent model change can block the entire issue. Only saved drawing layouts are included. A changed body or layout flags drawings for review. The review does not monitor previously exported files or certify manufacturing compliance.

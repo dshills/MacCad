@@ -188,3 +188,81 @@ struct ProjectArchive: Codable, Sendable {
         }
     }
 }
+
+extension ProjectArchive {
+    struct Issue: Codable, Sendable {
+        struct File: Codable, Sendable {
+            let designID: CADID
+            let revision: UInt64
+            let name: String
+            let bytes: Int
+        }
+        let snapshotID: CADID
+        let branch: String
+        let files: [File]
+    }
+
+    /// A revision and its drawings become visible together or not at all.
+    @MainActor static func issue(_ nodes: [EngineeringProject.Member], to url: URL, branch: String,
+                                 in app: Application) async throws -> Issue {
+        let fm = FileManager.default
+        guard url.pathExtension.lowercased() == "maccadproject", !fm.fileExists(atPath: url.path) else {
+            throw MCPFailure("Choose a new .maccadproject directory for this revision.")
+        }
+        let staging = url.deletingLastPathComponent().appendingPathComponent(".\(UUID()).maccadproject")
+        let snapshot = try await write(nodes, to: staging, branch: branch, in: app)
+        defer { try? fm.removeItem(at: staging) }
+        let output = staging.appendingPathComponent("Workshop")
+        try fm.createDirectory(at: output, withIntermediateDirectories: false)
+        var files = [Issue.File]()
+        for node in nodes {
+            try Task.checkCancellation()
+            let geometry = node.window.sceneDocument.geometry, part = node.original
+            if node.manifest.designRequirements != nil {
+                let requirements = try MacCadMCP.requirements(.init(values: ["requirements": "saved"]), in: node.manifest)
+                let report = try await MacCadMCP.regression(requirements, on: part, geometry: geometry)
+                guard report["passed"] as? Bool == true else { throw MCPFailure("\(node.name) failed its saved design requirements.") }
+            }
+            func emit(_ data: Data, _ label: String) throws {
+                let name = "\(node.id)-r\(node.stamp.revision)-\(label)"
+                try data.write(to: output.appendingPathComponent(name), options: .withoutOverwriting)
+                files.append(Issue.File(designID: node.id, revision: node.stamp.revision, name: name, bytes: data.count))
+            }
+            if !part.active.isEmpty {
+                try emit(PartsListCSV.data(for: PartsList.build(from: part)), "parts.csv")
+            }
+            if let layout = node.manifest.assemblyDrawing {
+                let drawing = try await AssemblyDrawing.prepare(for: part, geometry: geometry, settings: layout)
+                let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render(layout, title: node.name) }
+                try emit(ShopDrawingExportFormat.pdf.encode(pdf), "assembly.pdf")
+            }
+            for layout in node.manifest.shopDrawings {
+                try Task.checkCancellation()
+                let sheet = try await ShopDrawingSheet.prepare(forBodyID: layout.bodyID, sectionPosition: layout.sectionPosition,
+                    sectionAxis: layout.sectionAxis, sectionReversed: layout.sectionReversed, includesHiddenEdges: layout.hiddenEdges,
+                    includesIsometricView: layout.isometricView, in: part, geometry: geometry)
+                for format in [ShopDrawingExportFormat.pdf, .dxf] {
+                    let drawing = try await ShopDrawingPDF.renderPreview {
+                        try ShopDrawingPDF.render(sheet, dimensions: layout.dimensions, centerMarks: layout.centerMarks,
+                            boltCircles: layout.boltCircles, holeDimensionGuides: layout.holeDimensionGuides,
+                            hiddenEdges: layout.hiddenEdges, isometricView: layout.isometricView,
+                            turningAxis: format == .pdf ? layout.turningAxis : nil, holeTable: format == .pdf ? layout.holeTable : nil,
+                            turningTolerances: layout.turningTolerances, shaftDimensions: layout.shaftDimensions,
+                            rimCallouts: layout.rimCallouts, paperSize: layout.paperSize, printScale: layout.printScale,
+                            titleBlock: layout.titleBlock, overallTolerances: layout.overallTolerances, detailView: layout.detailView,
+                            pocketDimensions: layout.pocketDimensions, captureVectors: format != .pdf)
+                    }
+                    try emit(format.encode(drawing), "\(layout.bodyID).\(format.rawValue)")
+                }
+            }
+        }
+        let issue = Issue(snapshotID: snapshot.snapshotID, branch: snapshot.branch, files: files)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(issue).write(to: output.appendingPathComponent("index.json"))
+        try EngineeringProject.validate(nodes.map(\.stamp), in: app)
+        try Task.checkCancellation()
+        try fm.moveItem(at: staging, to: url)
+        return issue
+    }
+}
