@@ -99,6 +99,10 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [org.maccad.step-exchange]
+          - CFBundleTypeName: IGES Model
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.maccad.iges-exchange]
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: org.maccad.part
             UTTypeDescription: MacCad Part
@@ -120,6 +124,11 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [step, stp]
+          - UTTypeIdentifier: org.maccad.iges-exchange
+            UTTypeDescription: IGES Model
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [iges, igs]
     sources: [Sources/MacCadApp]
     dependencies:
       - target: MacCadCore

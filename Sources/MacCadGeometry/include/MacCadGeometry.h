@@ -890,6 +890,10 @@ typedef struct {
     size_t solidCount;
     double sourceVolume, importedVolume, sourceArea, importedArea;
 } MCGSTEPProof;
+MCGStatus mcg_import_iges(const uint8_t *data, size_t count, MCGImport **out);
+MCGStatus mcg_export_iges_verified(const MCGExportItem *items, size_t count, size_t maximumBytes,
+                                   MCGShouldCancel shouldCancel, const void *context,
+                                   MCGBytes **out, MCGSTEPProof *proofs);
 MCGStatus mcg_import_step(const uint8_t *data, size_t count, MCGImport **out);
 size_t mcg_import_count(const MCGImport *result);
 size_t mcg_import_skip_count(const MCGImport *result);

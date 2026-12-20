@@ -509,7 +509,7 @@ Each choice opens its usual options or save panel. If MacCad reports that the do
 ## Open, export, and recover files
 
 - Drag one `.maccad` package from Finder into a MacCad document window. MacCad follows your [tab and window preference](getting-started.md#work-with-multiple-models). If the model is already open, MacCad selects its tab or window. Unsaved changes in the current document stay open.
-- **File → Open** (**Command-O**) accepts both `.maccad` packages and STEP files. **File → Open STEP** and Finder **Open With → MacCad** also open STEP in a new untitled document. **Import STEP** adds solids to the current document as one undoable feature. **Cancel Import** stops a pending import. Partial imports require confirmation and name the skipped items, including external references and unresolved solids within a product. For a repeated part, use the assembly path in the list to locate the affected placement.
+- **File → Open** (**Command-O**) accepts `.maccad` packages, STEP and IGES files. **File → Open STEP or IGES** and Finder **Open With → MacCad** open exchange files in a new untitled document. **Import STEP or IGES** adds solids to the current document as one undoable feature. **Cancel Import** stops a pending import. Partial imports require confirmation and name the skipped items, including external references and unresolved solids within a product. For a repeated part, use the assembly path in the list to locate the affected placement.
 - If another application is making a coordinated change to a STEP file, MacCad waits for access. You can cancel while it waits. If the file changes during the read, MacCad keeps the current document intact. Reopen or import the current file after the other application finishes writing it.
 - In the export dialog, choose **All Visible**, choose **Isolated Bodies** when isolation is active, or use **Choose Bodies** to check individual bodies, including hidden ones. Filter the checklist by body name, assembly branch, or visibility. Use **Select Shown** or **Clear Shown** to change matching rows and **Selected only** to review the checklist. The summary shows the export count, hidden count, and B-rep volume. STEP preserves supported names and uniform colors. STL records coordinates in millimeters. 3MF also declares its units in the file.
 - The checklist keeps occurrence numbers visible for long, repeated body names. Hover over a row to read its full name and assembly path. The checklist shows how many selected bodies are outside the current filter. **Review Selection** clears the filter and shows every checked body before you choose a file.
@@ -519,7 +519,7 @@ Each choice opens its usual options or save panel. If MacCad reports that the do
 
 ### Rework a STEP solid
 
-Open the original [Chara STEP plate](../Examples/exchange/Chara.step) with **File → Open STEP…**. The imported solid has no driving sketch. Two local edits turn it into the [brass selector plate](../Examples/README.md#223-chara-selector-plate).
+Open the original [Chara STEP plate](../Examples/exchange/Chara.step) with **File → Open STEP or IGES…**. The imported solid has no driving sketch. Two local edits turn it into the [brass selector plate](../Examples/README.md#223-chara-selector-plate).
 
 1. Select the broad top face. Choose **Model → Move, Tilt or Delete Face…**. Leave **Move Face** selected and enter **2 mm**. Preview the new outline in gold over the original. Apply to extend the plate from 10 to 12 mm while keeping the bottom fixed. A negative offset shortens it.
 2. Select the cylindrical wall of the small center hole. Choose **Model → Change Diameter, Lay Out Bores or Heal…**. Select **Heal Hole** and preview. Filling the 6 mm bore adds about **339.292 mm³**. Apply, then try **Undo** and **Redo**.
@@ -565,11 +565,23 @@ Inspection is temporary. Closing the panel leaves the document and the original 
 
 [Automate both exercises with MCP](mcp.md#inspect-an-stl-and-rework-a-step-plate)
 
+### Exchange solids with IGES
+
+Try the [Spindle Cartridge](../Examples/README.md#trace-the-bolt-circle-on-example-16) with a supplier that accepts IGES.
+
+1. Choose **File → Export IGES… → All Visible**, then **Verify IGES**. MacCad checks that both solids come back in millimeters with matching positions, bounds, surface areas and volumes.
+2. Choose **Save IGES…**. Open the result with **File → Open STEP or IGES…**. The two independent solids should still fit together. Hide **IGES solid 2** to inspect the first body.
+3. Save a new `.maccad` file to keep edits. Use STEP when you need names, colors or a component tree. IGES exports a flat list of 1–256 solids in a file up to 64 MiB.
+
+**Import STEP or IGES…** also accepts `.igs` and `.iges` files. For legacy surface exports, MacCad attempts to sew loose faces into one closed shell at a tolerance of 0.00001 mm. Look for **IGES sewn solid 1**. If a boundary stays open, faces disappear, or separate shells could represent a cavity, request a solid-mode IGES or STEP file. Separate wire and point geometry must be removed before importing.
+
+With MCP, call `maccad_export_model` with `format: "iges"` and an absolute output path. Use `maccad_import_step` with the new document’s revision and the IGES path to import the result.
+
 ### Verify a STEP export
 
 Choose **File → Export STEP…**, select the bodies, then choose **Verify STEP**. MacCad writes the AP242 data and reads it back to check that each selected body remains a valid solid at its world position. It checks millimeter units, bounds, volume, surface area, original names, and supported colors. Overlapping or coincident bodies stay separate.
 
-Choose **Save STEP…** after verification. Changing the selection discards the prepared file. If the model changes, reopen export and verify the new revision. **Stop Verification** keeps the options open so you can try a different selection. Each file supports up to 256 bodies, 64 MiB of STEP data and 60 seconds of native verification.
+Choose **Save STEP…** after verification. Changing the selection discards the prepared file. If the model changes, reopen export and verify the new revision. **Stop Verification** keeps the options open so you can try a different selection. A single STEP supports up to 2,048 bodies, 192 MiB and 180 seconds of native verification. Try **All Visible** on the [Leonardo Precision Tool Grinder](../Examples/README.md#289-leonardo-precision-tool-grinder). Open the STEP file in a new document and look for the curved **Braided coolant hose** among its 1,631 solids.
 
 ### Keep components in one STEP file
 
@@ -577,7 +589,7 @@ Try [Gemini Twin Screws](../Examples/README.md#24-gemini-twin-screws). Choose **
 
 The option appears for grouped bodies in a single STEP file. Native component names and imported STEP branches become assembly products. Bodies keep their assembled coordinates. The exported tree contains only selected occurrences and their ancestors. Even when two branches share a title, they keep distinct identities. Changing this option requires a fresh verification.
 
-Each body remains an independent solid. Design history, component links, joints, motion and the original editable placement transforms stay in the MacCad package. For a flat list, leave the option unchecked. For more than 256 bodies use the ZIP workflow below.
+Each body remains an independent solid. Design history, component links, joints, motion and the original editable placement transforms stay in the MacCad package. For a flat list, leave the option unchecked. For smaller transfer files or an indexed list of body IDs, use the ZIP workflow below.
 
 [Export the product tree with MCP](mcp.md#preserve-the-step-assembly-tree)
 
@@ -585,10 +597,10 @@ Each body remains an independent solid. Design history, component links, joints,
 
 Send the complete [Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe) to another CAD system in one ZIP. MacCad places each solid at its assembled position in millimeters.
 
-1. Open **File → Export STEP…** and select **All Visible**. Above 256 bodies, the panel automatically shows the planned files. For a smaller selection, enable **Include body manifest in a STEP ZIP** to get the same index.
+1. Open **File → Export STEP…** and select **All Visible**. Enable **Include body manifest in a STEP ZIP**. Leave this unchecked to send all 567 solids in a single STEP.
 2. Check the counts. Monarch’s 567 bodies fit in three files of **256, 256 and 55**. MacCad groups bodies by component before packing files. Components over 256 bodies span multiple files.
 3. Choose **Verify STEP Set**. MacCad reads every STEP file back. If any check fails, adjust the selection and verify again. Choose **Save STEP ZIP…** when the entire set passes.
-4. Unzip the archive. In a blank document, use **File → Import STEP…** once per file. Keep the same origin and scale for all three. Re-centering individual files moves the parts out of alignment.
+4. Unzip the archive. In a blank document, use **File → Import STEP or IGES…** once per file. Keep the same origin and scale for all three. Re-centering individual files moves the parts out of alignment.
 
 Each STEP name ends with the source body ID. Match it to `stepName` in `manifest.json` to recover the original name, component information where available, bounds, volume and surface area. The manifest also records the source document ID, revision, any unresolved problems and a SHA-256 checksum per STEP file. The geometry carries the assembled pose. Keep the editable MacCad document for feature history, joints and configurations.
 

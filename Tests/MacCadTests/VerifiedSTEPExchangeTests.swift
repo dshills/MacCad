@@ -8,6 +8,33 @@ import XCTest
 @testable import MacCad
 
 final class VerifiedSTEPExchangeTests: XCTestCase {
+    @MainActor func testIGESPreparedSolidsReadBackInMillimetersAndRejectDamagedInput() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let blank = try await service.box(width: 10, depth: 8, height: 2)
+        let moved = try await service.transform(blank, by: .init(translation: SIMD3(100, 25, 3)))
+        let a = try await addImportedBody(blank, name: "First", to: history, geometry: service).0
+        let b = try await addImportedBody(moved, name: "Second", to: history, geometry: service).0
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        document.chooseExport(.step, iges: true)
+        let request = try XCTUnwrap(document.exportRequest), selected = [a.bodyId, b.bodyId]
+        let proof = try await document.prepareSTEPExport(request, bodyIDs: selected)
+        let ready = job(request, selected: selected, proof: proof)
+        XCTAssertEqual(ready.fileExtension, "iges")
+        let output = try temporaryFolder().appendingPathComponent("Reviewed.igs")
+        await (try XCTUnwrap(document.exportSelection(ready, to: output))).value
+        XCTAssertNil(document.error)
+        let result = try await service.importSTEP(output)
+        XCTAssertEqual(result.solids.map(\.scale), [1, 1])
+        XCTAssertEqual(result.solids.map(\.name), ["IGES solid 1", "IGES solid 2"])
+        XCTAssertTrue(result.skipped.isEmpty)
+        try Data(contentsOf: output).dropLast(81).write(to: output)
+        do {
+            _ = try await service.importSTEP(output)
+            XCTFail("Expected a damaged IGES file to be rejected")
+        } catch { }
+    }
+
     @MainActor func testPreparedSTEPSelectionSavesVerifiedBodiesWithTheirOriginalNamesColorsAndPoses() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let blank = try await service.box(width: 10, depth: 8, height: 2)

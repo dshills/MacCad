@@ -1,5 +1,8 @@
 #include "GeometryInternal.h"
 #include "STLVerification.h"
+#include <IGESControl_Reader.hxx>
+#include <IGESControl_Writer.hxx>
+#include <IGESData_IGESModel.hxx>
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -3591,7 +3594,12 @@ bool writeSTEPWithBodyNames(STEPCAFControl_Writer &writer, std::ostream &output,
     }
     // A legal body near the envelope can cross it when the default STEP
     // decimal format rounds its translated coordinates or rotated axes.
-    if (boundaryPrecision) { step.FloatWriter().SetFormat("%.15E", true); }
+    // Verified exchange also needs full precision away from the envelope.
+    // Default rounding can shift the trims on a curved loft (e.g. Leonardo's
+    // coolant hose) enough to fail the independent volume comparison.
+    if (products) {
+        step.FloatWriter().SetFormat("%.16E", true);
+    } else if (boundaryPrecision) { step.FloatWriter().SetFormat("%.15E", true); }
     step.SendModel(protocol);
     size_t remaining = names.size();
     const auto prefix = "'" + std::string(stepBodyLabel);
@@ -4831,3 +4839,134 @@ MCGStatus mcg_export_step_exchange_verified(const MCGExportItem *items, size_t c
 }
 
 void mcg_release_shape(MCGShape *shape) { delete shape; }
+
+// The IGES solid path is deliberately flat. Read from the immutable byte
+// snapshot, never ask a translator to reopen a customer-controlled filename.
+namespace {
+MCGStatus decodeIGES(const uint8_t *data, size_t count, MCGImport &result) {
+    if (!data || count < 80 || count > 64 * 1024 * 1024) {
+        return status(MCG_INVALID_INPUT, "Choose an IGES file between 80 bytes and 64 MiB.");
+    }
+    // The translator can salvage a prefix of a truncated file. Never publish
+    // the recovered subset as a complete model without a terminate record.
+    const std::string_view content(reinterpret_cast<const char *>(data), count);
+    const auto last = content.find_last_not_of(" \r\n\t");
+    if (last == std::string_view::npos || last < 73) {
+        return status(MCG_FILE_ERROR, "The IGES data is incomplete.");
+    }
+    const auto line = content.find_last_of("\r\n", last);
+    const auto length = last - line;
+    if (line == std::string_view::npos || length < 74 || length > 80 || content[line + 73] != 'T') {
+        return status(MCG_FILE_ERROR, "The IGES file is missing its final terminate record.");
+    }
+    // OCCT's IGES driver implements ReadFile only. Darwin's descriptor path
+    // lets it consume an anonymous snapshot without a user-visible filename.
+    std::unique_ptr<std::FILE, decltype(&std::fclose)> file(std::tmpfile(), std::fclose);
+    if (!file || std::fwrite(data, 1, count, file.get()) != count || std::fseek(file.get(), 0, SEEK_SET) != 0) {
+        return status(MCG_FILE_ERROR, "Could not stage the IGES snapshot.");
+    }
+    const auto fdPath = "/dev/fd/" + std::to_string(fileno(file.get()));
+    IGESControl_Reader reader;
+    if (reader.ReadFile(fdPath.c_str()) != IFSelect_RetDone || reader.IGESModel().IsNull()) {
+        return status(MCG_FILE_ERROR, "Unable to read the IGES model.");
+    }
+    const auto &global = reader.IGESModel()->GlobalSection();
+    const double scale = global.UnitValue();
+    if (!(scale > 0 && std::isfinite(scale)) || global.UnitFlag() == 3 || global.UnitName().IsNull()) {
+        return status(MCG_FILE_ERROR, "Missing or unsupported IGES length unit.");
+    }
+    const MCGImport::LengthUnit unit{global.UnitName()->ToCString(), scale};
+    const int roots = reader.NbRootsForTransfer();
+    if (roots <= 0 || roots > 50000) { return status(MCG_FILE_ERROR, "Expected 1–50000 IGES root entities."); }
+    const auto transferred = reader.TransferRoots();
+    if (transferred != roots) {
+        return status(MCG_FILE_ERROR, "Could not transfer every IGES root. Export just the closed parts.");
+    }
+    auto append = [&](const TopoDS_Shape &solid, bool sewn) {
+        MCGShape *published = nullptr;
+        const auto valid = publish(solid, &published);
+        if (valid.code != MCG_OK) { return valid; }
+        const auto index = result.items.size();
+        const auto name = std::string(sewn ? "IGES sewn solid " : "IGES solid ") + std::to_string(index + 1);
+        result.items.push_back({std::unique_ptr<MCGShape>(published), name, "iges-" + std::to_string(index + 1),
+                                "", std::nullopt, 0, unit});
+        return status();
+    };
+    BRepBuilderAPI_Sewing sewing(1e-5);
+    int faces = 0;
+    for (int root = 1; root <= reader.NbShapes(); ++root) {
+        const auto &shape = reader.Shape(root);
+        if (shape.IsNull()) { return status(MCG_INVALID_SHAPE, "IGES root has no geometry."); }
+        for (TopExp_Explorer it(shape, TopAbs_SOLID); it.More(); it.Next()) {
+            if (result.items.size() >= 2048) { return status(MCG_INVALID_INPUT, "IGES import exceeds 2048 solids."); }
+            if (const auto valid = append(it.Current(), false); valid.code != MCG_OK) { return valid; }
+        }
+        for (TopExp_Explorer it(shape, TopAbs_FACE, TopAbs_SOLID); it.More(); it.Next()) {
+            sewing.Add(it.Current());
+            ++faces;
+        }
+        if (TopExp_Explorer(shape, TopAbs_EDGE, TopAbs_FACE).More()
+            || TopExp_Explorer(shape, TopAbs_VERTEX, TopAbs_EDGE).More()) {
+            return status(MCG_INVALID_SHAPE, "The IGES model contains standalone wire or point geometry. Export only solids.");
+        }
+    }
+    if (faces > 0) {
+        // A multi-shell soup could describe a void. Never guess which side is material.
+        TopoDS_Solid solid;
+        if (!result.items.empty() || !sewClosedSolid(sewing, solid, true, faces, true)) {
+            return status(MCG_INVALID_SHAPE, "IGES surfaces must sew to a single closed shell without lost faces. Try solid-mode IGES or STEP.");
+        }
+        return append(solid, true);
+    }
+    return result.items.empty() ? status(MCG_INVALID_SHAPE, "The IGES file contains no closed solid.") : status();
+}
+}
+
+MCGStatus mcg_import_iges(const uint8_t *data, size_t count, MCGImport **out) {
+    if (const auto check = initOut(out, "An import output is required."); check.code != MCG_OK) { return check; }
+    return guarded([&] {
+        auto result = std::make_unique<MCGImport>();
+        const auto check = decodeIGES(data, count, *result);
+        if (check.code == MCG_OK) { *out = result.release(); }
+        return check;
+    });
+}
+
+MCGStatus mcg_export_iges_verified(const MCGExportItem *items, size_t count, size_t maximumBytes,
+                                    MCGShouldCancel shouldCancel, const void *context, MCGBytes **out, MCGSTEPProof *proofs) {
+    if (out) { *out = nullptr; }
+    if (!items || !count || count > 256 || !maximumBytes || !out || !proofs) {
+        return status(MCG_INVALID_INPUT, "Verified IGES requires 1–256 solids.");
+    }
+    return guarded([&] {
+        const occ::handle<STEPVerificationProgress> progress = new STEPVerificationProgress(shouldCancel, context, 60);
+        IGESControl_Writer writer("MM", 1);
+        for (size_t i = 0; i < count; ++i) {
+            if (progress->UserBreak()) { return progress->result(); }
+            if (!items[i].shape || !items[i].name || items[i].groupCount || !writer.AddShape(items[i].shape->solid)) {
+                return status(MCG_INVALID_SHAPE, "IGES expected independent transferable solids.");
+            }
+        }
+        BoundedSTEPOutput buffer(std::min(maximumBytes, size_t(64 * 1024 * 1024)));
+        std::ostream stream(&buffer);
+        if (!writer.Write(stream) || !stream || buffer.limitExceeded()) {
+            return status(MCG_FILE_ERROR, "IGES writing failed or exceeded the 64 MiB limit.");
+        }
+        if (progress->UserBreak()) { return progress->result(); }
+        auto bytes = buffer.take();
+        MCGImport restored;
+        const auto read = decodeIGES(reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size(), restored);
+        if (read.code != MCG_OK) { return read; }
+        if (restored.items.size() != count) { return status(MCG_INVALID_SHAPE, "IGES verification changed the number of solids."); }
+        for (size_t i = 0; i < count; ++i) {
+            if (progress->UserBreak()) { return progress->result(); }
+            if (restored.items[i].unit.millimeters != 1
+                || proveSTEPOccurrence(items[i], restored.items[i].shape->solid, *progress, proofs[i], false).code != MCG_OK) {
+                return status(MCG_INVALID_SHAPE, "IGES readback changed solid properties or placement. Try STEP.");
+            }
+        }
+        if (progress->UserBreak()) { return progress->result(); }
+        *out = new MCGBytes{std::move(bytes)};
+        return status();
+    });
+}

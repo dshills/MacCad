@@ -3063,6 +3063,8 @@ final class SceneDocument: ObservableObject {
 
     struct ExportRequest: Identifiable, Sendable {
         let id = UUID()
+        var isIGES = false
+        var exchangeName: String { isIGES ? "IGES" : format.rawValue }
         let format: ExchangeFormat, fileName: String, displayUnit: LengthUnit, scope: ExportScope
         let evaluationID: UUID, modelRevision: UInt64, entryID: UUID?
     }
@@ -3092,7 +3094,7 @@ final class SceneDocument: ObservableObject {
         var plate: PrintPlate? = nil
 
         var fileExtension: String {
-            if request.format == .step { return stepZIP ? "zip" : "step" }
+            if request.format == .step { return stepZIP ? "zip" : request.exchangeName.lowercased() }
             return stlMode.fileExtension(bodyCount: bodyIDs.count)
         }
         var fileName: String {
@@ -3114,7 +3116,7 @@ final class SceneDocument: ObservableObject {
 
     var canChooseExport: Bool { entry != nil && !editing && !isExporting && exportRequest == nil && !commandSearch }
 
-    enum FileOutput: Equatable { case save, saveCopy, step, stl, image(ImageExportSubject), library }
+    enum FileOutput: Equatable { case save, saveCopy, step, iges, stl, image(ImageExportSubject), library }
 
     struct SaveOrExportRequest: Identifiable {
         struct ImageOption: Identifiable { let id: ImageExportSubject; let title, detail: String; let available: Bool }
@@ -3128,7 +3130,7 @@ final class SceneDocument: ObservableObject {
             switch choice {
             case .save, .library: true
             case .saveCopy: hasSavedLocation
-            case .step, .stl: exchangeUnavailable == nil
+            case .step, .iges, .stl: exchangeUnavailable == nil
             case .image(let subject): imageOptions.contains { $0.id == subject && $0.available }
             }
         }
@@ -3207,7 +3209,7 @@ final class SceneDocument: ObservableObject {
         guard canShowSaveOrExport, matchesSaveOrExport(choice, from: request) else { return false }
         switch choice {
         case .save, .saveCopy: return canSave
-        case .step, .stl: return canChooseExport
+        case .step, .iges, .stl: return canChooseExport
         case .image(let subject): return canExportImage(subject)
         case .library: return true
         }
@@ -3512,10 +3514,10 @@ final class SceneDocument: ObservableObject {
                            })
     }
 
-    func chooseExport(_ format: ExchangeFormat) {
+    func chooseExport(_ format: ExchangeFormat, iges: Bool = false) {
         guard canChooseExport else { return }
         let baseName = url?.deletingPathExtension().lastPathComponent ?? entry?.name ?? "Model"
-        exportRequest = ExportRequest(format: format, fileName: baseName + "." + format.rawValue.lowercased(),
+        exportRequest = ExportRequest(isIGES: iges, format: format, fileName: baseName + "." + (iges ? "iges" : format.rawValue.lowercased()),
                                       displayUnit: unit, scope: exportScope(), evaluationID: part.evaluationID,
                                       modelRevision: part.package.manifest.revision, entryID: entry?.id)
     }
@@ -3537,18 +3539,23 @@ final class SceneDocument: ObservableObject {
 
     func prepareSTEPExport(_ request: ExportRequest, bodyIDs: [CADID], asZIP: Bool = false, preserveAssembly: Bool = false) async throws -> STEPPreparation {
         let bodies = try validateExportRequest(request, format: .step, bodyIDs: bodyIDs, requireNonEmpty: true,
-            staleMessage: "The model changed. Reopen STEP export to verify its current bodies.",
-            invalidMessage: "Choose current bodies for STEP export.")
+            staleMessage: "The model changed. Reopen \(request.exchangeName) export to verify its current bodies.",
+            invalidMessage: "Choose current bodies for \(request.exchangeName) export.")
         guard !preserveAssembly || (!asZIP && bodies.contains { !$0.stepGroups.isEmpty }) else {
             throw SketchError.invalid("Choose a single STEP file and bodies with assembly groups.")
         }
-        let payload: STEPPreparation.Payload = if asZIP {
+        guard !request.isIGES || (!asZIP && !preserveAssembly) else {
+            throw SketchError.invalid("IGES exports flat, ungrouped solids in one file.")
+        }
+        let payload: STEPPreparation.Payload = if request.isIGES {
+            .file(try await geometry.verifiedIGES(bodies.map(\.item)).bytes)
+        } else if asZIP {
             .archive(try await STEPSet(bodies).prepare(using: geometry, documentID: manifest.documentId,
                                                        revision: request.modelRevision, problems: request.scope.problems))
         } else { .file(try await geometry.verifiedSTEPExchange(bodies.map { preserveAssembly ? $0.assemblyItem : $0.item }).bytes) }
         try Task.checkCancellation()
         guard request.id == exportRequest?.id, exportRevisionMatches(request) else {
-            throw SketchError.invalid("The model changed during verification. Reopen STEP export.")
+            throw SketchError.invalid("The model changed during verification. Reopen \(request.exchangeName) export.")
         }
         return STEPPreparation(requestID: request.id, bodyIDs: bodyIDs, payload: payload, preservesAssembly: preserveAssembly)
     }
@@ -3685,16 +3692,16 @@ final class SceneDocument: ObservableObject {
         guard !bodies.isEmpty, bodies.map(\.id) == job.bodyIDs, job.hasCurrentShellReview else {
             report(SketchError.invalid("Review the current body selection and any shell warnings before exporting.")); return nil
         }
-        guard job.hasPreparedSTEP else { report(SketchError.invalid("Verify the current STEP selection before saving it.")); return nil }
+        guard job.hasPreparedSTEP else { report(SketchError.invalid("Verify the current \(job.request.exchangeName) selection before saving it.")); return nil }
         let geometry = geometry, printing = bodies.map(\.printingBody)
-        let activity = job.request.format == .step ? "Saving verified STEP…"
+        let activity = job.request.format == .step ? "Saving verified \(job.request.exchangeName)…"
             : job.stlMode == .threeMF ? "Verifying 3MF objects…"
             : job.stlMode == .nativeUnion && printing.count > 1 ? "Union and STL verification…" : "Verifying STL meshes…"
         return startExchangeExport(evaluationID: job.request.evaluationID, revision: job.request.modelRevision,
                                    to: url, replacingExisting: true, activity: activity) { stage in
             switch job.request.format {
             case .step:
-                guard let payload = job.stepPreparation?.payload else { throw SketchError.invalid("The verified STEP bytes are unavailable.") }
+                guard let payload = job.stepPreparation?.payload else { throw SketchError.invalid("The verified \(job.request.exchangeName) bytes are unavailable.") }
                 try payload.write(to: stage)
             case .stl:
                 try await PrintingSTLExport.write(printing, mode: job.stlMode, to: stage, geometry: geometry, quality: job.stlQuality, plate: job.plate)

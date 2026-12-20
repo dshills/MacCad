@@ -27,7 +27,8 @@ struct SaveOrExportPanel: View {
             }
             Divider()
             outputRow("Other CAD", icon: "cube.transparent",
-                      detail: request.exchangeUnavailable ?? "Choose bodies and verify exact STEP geometry.") {
+                      detail: request.exchangeUnavailable ?? "Choose bodies and verify the exported solids.") {
+                Button("IGES…") { choose(.iges) }.disabled(!request.allows(.iges)).accessibilityIdentifier("file-output-iges")
                 Button("STEP…") { choose(.step) }.disabled(!request.allows(.step)).accessibilityIdentifier("file-output-step")
             }
             Divider()
@@ -138,8 +139,8 @@ struct ExportOptionsView: View {
         let items = switch mode { case .visible: visible; case .isolated: isolated; case .chosen: checklist.chosen }
         let ids = items.map(\.id)
         let needsZIP = items.count > GeometryService.maximumVerifiedSTEPExchangeBodies
-        let stepZIP = request.format == .step && (needsZIP || prefersSTEPSet)
-        let canGroup = request.format == .step && !stepZIP && items.contains { !$0.stepGroups.isEmpty }
+        let stepZIP = request.format == .step && !request.isIGES && (needsZIP || prefersSTEPSet)
+        let canGroup = request.format == .step && !request.isIGES && !stepZIP && items.contains { !$0.stepGroups.isEmpty }
         let preserve = canGroup && keepTree
         let arranged = threeMF && arrange
         let layout = arranged && !items.isEmpty ? Result { try plate.layout(items) } : nil
@@ -151,7 +152,7 @@ struct ExportOptionsView: View {
         let unionTooLarge = request.format == .stl && job.stlMode == .nativeUnion
             && items.count > PrintingSTLExport.maximumUnionBodies
         return VStack(alignment: .leading, spacing: 12) {
-            Text(request.format == .step ? "Export STEP" : "Export STL or 3MF").font(.headline)
+            Text(request.format == .step ? "Export \(request.exchangeName)" : "Export STL or 3MF").font(.headline)
             if request.format == .stl {
                 Picker("Format", selection: $threeMF) {
                     Text("STL").tag(false)
@@ -191,7 +192,9 @@ struct ExportOptionsView: View {
                     if let check { shellReview(for: check) }
                     if let layout { PrintPlatePreview(fields: $plate, result: layout, items: items) }
                     if request.format == .step, !items.isEmpty {
-                        if !needsZIP {
+                        if request.isIGES {
+                            Text("Up to 256 assembled solids. IGES omits names, colors and groups.").font(.callout)
+                        } else if !needsZIP {
                             Toggle("Include body manifest in a STEP ZIP", isOn: $prefersSTEPSet)
                         }
                         if canGroup {
@@ -220,7 +223,7 @@ struct ExportOptionsView: View {
                     if pendingSTEP != nil {
                         Button("Stop Verification") { pendingSTEP = nil }
                     } else {
-                        Button(stepZIP ? "Verify STEP Set" : "Verify STEP") {
+                        Button(stepZIP ? "Verify STEP Set" : "Verify \(request.exchangeName)") {
                             stepError = nil
                             pendingSTEP = STEPCheck(bodyIDs: ids, asZIP: stepZIP, preserveAssembly: preserve)
                         }
@@ -268,20 +271,20 @@ struct ExportOptionsView: View {
 
     private var saveTitle: String {
         if !request.scope.problems.isEmpty { return "Export Valid Bodies…" }
-        return request.format == .step ? "Save STEP…" : threeMF ? "Save 3MF…" : "Choose File…"
+        return request.format == .step ? "Save \(request.exchangeName)…" : threeMF ? "Save 3MF…" : "Choose File…"
     }
 
     @ViewBuilder private func stepReview(for job: SceneDocument.ExchangeSaveJob) -> some View {
         if pendingSTEP != nil {
-            ProgressView("Writing and reading back STEP…").controlSize(.small).font(.caption)
+            ProgressView("Writing and reading back \(request.exchangeName)…").controlSize(.small).font(.caption)
         } else if let stepError {
             Label(stepError, systemImage: "exclamationmark.circle").font(.callout)
         } else if let receipt = verifiedSTEP, job.hasPreparedSTEP {
             let size = ByteCountFormatter.string(fromByteCount: Int64(receipt.byteCount), countStyle: .file)
             VStack(alignment: .leading, spacing: 4) {
-                Label("STEP verified · \(receipt.occurrenceCount) bodies · \(size)", systemImage: "checkmark.circle")
+                Label("\(request.exchangeName) verified · \(receipt.occurrenceCount) bodies · \(size)", systemImage: "checkmark.circle")
                     .font(.callout.weight(.semibold))
-                Text("Read back as valid millimeter solids with matching bounds, volume, and supported names and colors.")
+                Text(request.isIGES ? "Read back in millimeters with matching bounds, area and volume." : "Read back as valid millimeter solids with matching bounds, volume, and supported names and colors.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

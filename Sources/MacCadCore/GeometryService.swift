@@ -3756,6 +3756,7 @@ public final class GeometryService: Sendable {
     public struct VerifiedSTEP: Sendable { public let bytes: Data; public let occurrences: [VerifiedSTEPOccurrence] }
 
     public func importSTEP(_ url: URL, budget: ImportedGeometryBudget = .init()) async throws -> STEPImport {
+        let iges = ["igs", "iges"].contains(url.pathExtension.lowercased())
         let access = STEPFileAccess()
         return try await runCancellable(onCancel: { access.cancel() }) { cancellation in
             let span = Self.performance.beginInterval("STEP decode and payloads")
@@ -3765,9 +3766,10 @@ public final class GeometryService: Sendable {
             try cancellation()
             var output: OpaquePointer?
             try data.withUnsafeBytes { bytes in
-                try Self.check(mcg_import_step(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &output))
+                let decode = iges ? mcg_import_iges : mcg_import_step
+                try Self.check(decode(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &output))
             }
-            guard let output else { throw GeometryFailure(.kernel, "OCCT returned no STEP import.") }
+            guard let output else { throw GeometryFailure(.kernel, "OCCT returned no imported geometry.") }
             defer { mcg_release_import(output) }
             var remaining = budget
             var solids: [ImportedSolid] = []
@@ -3836,24 +3838,29 @@ public final class GeometryService: Sendable {
         try verified.bytes.write(to: url)
     }
 
-    private func verifiedSTEP(_ bodies: [ExchangeBody], maximumByteCount: Int, fabrication: Bool) async throws -> VerifiedSTEP {
-        let maxBodies = fabrication ? 64 : Self.maximumVerifiedSTEPExchangeBodies
+    public func verifiedIGES(_ bodies: [ExchangeBody]) async throws -> VerifiedSTEP {
+        try await verifiedSTEP(bodies, maximumByteCount: 64 * 1024 * 1024, fabrication: false, iges: true)
+    }
+
+    private func verifiedSTEP(_ bodies: [ExchangeBody], maximumByteCount: Int, fabrication: Bool, iges: Bool = false) async throws -> VerifiedSTEP {
+        let maxBodies = iges ? 256 : fabrication ? 64 : Self.maximumVerifiedSTEPExchangeBodies
+        let label = iges ? "IGES" : "STEP"
         guard (1...maxBodies).contains(bodies.count), maximumByteCount > 0 else {
-            throw GeometryFailure(.invalidInput, "Verified STEP requires 1–\(maxBodies) bodies and a positive byte limit.")
+            throw GeometryFailure(.invalidInput, "Verified \(label) requires 1–\(maxBodies) bodies and a positive byte limit.")
         }
         return try await runCancellableContext { _, context in
             try Self.withSTEPItems(bodies) { items in
                 var proofs = Array(repeating: MCGSTEPProof(), count: bodies.count), encoded: OpaquePointer?
                 try proofs.withUnsafeMutableBufferPointer { output in
-                    let call = fabrication ? mcg_export_step_verified : mcg_export_step_exchange_verified
+                    let call = iges ? mcg_export_iges_verified : fabrication ? mcg_export_step_verified : mcg_export_step_exchange_verified
                     try Self.checkCancellable(call(items.baseAddress, items.count, maximumByteCount,
                                                    WorkerCancellation.nativeCheck, context, &encoded, output.baseAddress))
                 }
-                guard let encoded else { throw GeometryFailure(.kernel, "OCCT returned no verified STEP.") }
+                guard let encoded else { throw GeometryFailure(.kernel, "OCCT returned no verified \(label).") }
                 defer { mcg_release_bytes(encoded) }
                 let view = mcg_byte_view(encoded)
                 guard let bytes = view.data, view.count > 0, view.count <= maximumByteCount else {
-                    throw GeometryFailure(.file, "The verified STEP stream is missing or exceeds the byte limit.")
+                    throw GeometryFailure(.file, "The verified \(label) stream is missing or exceeds the byte limit.")
                 }
                 let mode = fabrication ? "native-common" : "native-properties"
                 return VerifiedSTEP(bytes: Data(bytes: bytes, count: view.count),
@@ -4202,10 +4209,12 @@ public final class GeometryService: Sendable {
                 guard descriptor >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
                 let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
                 defer { try? file.close() }
+                let iges = ["igs", "iges"].contains(url.pathExtension.lowercased())
+                let limit = iges ? 64 : 250
                 var metadata = stat()
                 guard fstat(descriptor, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFREG,
-                      metadata.st_size > 0, metadata.st_size <= 250 * 1024 * 1024 else {
-                    throw GeometryFailure(.file, "Choose a STEP file up to 250 MiB.")
+                      metadata.st_size > 0, metadata.st_size <= limit * 1024 * 1024 else {
+                    throw GeometryFailure(.file, "Choose a \(iges ? "IGES" : "STEP") file up to \(limit) MiB.")
                 }
 
                 struct VersionKey: Equatable {
@@ -4221,7 +4230,7 @@ public final class GeometryService: Sendable {
                 guard let data = try read(file, count + 1), data.count == count,
                       fstat(descriptor, &descriptorVersion) == 0, VersionKey(descriptorVersion) == initial,
                       try withPath(access, { stat($0, &pathVersion) == 0 }), VersionKey(pathVersion) == initial else {
-                    throw GeometryFailure(.file, "The STEP file changed while it was being read. Reopen the current file to try again.")
+                    throw GeometryFailure(.file, "The \(iges ? "IGES" : "STEP") file changed while it was being read. Reopen the current file to try again.")
                 }
                 return data
             }

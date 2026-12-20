@@ -247,6 +247,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         case .save: _ = save()
         case .saveCopy: saveCopy()
         case .step: sceneDocument.chooseExport(.step)
+        case .iges: sceneDocument.chooseExport(.step, iges: true)
         case .stl: sceneDocument.chooseExport(.stl)
         case .image(let subject): chooseImageExport(subject)
         case .library: openPartLibrary(.browse)
@@ -493,7 +494,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return ProcessInfo.processInfo.environment["MACCAD_BACKGROUND_TESTS"] == "1"
     }
 
-    private static let stepExtensions = ["step", "stp"]
+    private static let stepExtensions = ["step", "stp", "igs", "iges"]
     private static let sketchPasteboardType = NSPasteboard.PasteboardType("org.maccad.sketch-curves")
     private static let sketchClipboardLimit = 32 * 1024 * 1024
 
@@ -1462,10 +1463,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         docCmd("Save Component to Part Library…", to: file, noSheet: true, when: { $0.libraryComponentCaptureChoice != nil }) { [weak self] doc in
             self?.partLibraryWindow.show(for: doc, capturingComponent: true)
         }
-        cmd("Open STEP…", to: file) { [weak self] in self?.openSTEP() }
-        docCmd("Import STEP…", to: file, when: { !$0.editing }) { [weak self] doc in self?.chooseSTEP(addingTo: doc) }
+        cmd("Open STEP or IGES…", to: file) { [weak self] in self?.openSTEP() }
+        docCmd("Import STEP or IGES…", to: file, when: { !$0.editing }) { [weak self] doc in self?.chooseSTEP(addingTo: doc) }
         docCmd("Inspect STL Reference…", to: file, noSheet: true, when: { !$0.editing }) { [weak self] _ in self?.inspectSTL() }
         docCmd("Export STEP…", key: "e", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.chooseExport(.step) }
+        docCmd("Export IGES…", to: file, noSheet: true, when: \.canChooseExport) { doc in doc.chooseExport(.step, iges: true) }
         docCmd("Export STL or 3MF…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.chooseExport(.stl) }
         docCmd("Export GLB…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.exportReview("glb") }
         docCmd("Export USDZ…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.exportReview("usdz") }

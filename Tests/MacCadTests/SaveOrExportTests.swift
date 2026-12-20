@@ -32,7 +32,7 @@ final class SaveOrExportTests: XCTestCase {
         try await waitUntil(iterations: 600) { document.saveOrExportRequest != nil && window.attachedSheet != nil && window.attachedSheet !== search }
         let request = try XCTUnwrap(document.saveOrExportRequest)
         XCTAssertNotNil(window.attachedSheet); XCTAssertTrue(request.allows(.save))
-        XCTAssertTrue(request.allows(.library)); XCTAssertFalse(request.allows(.step))
+        XCTAssertTrue(request.allows(.library)); XCTAssertFalse(request.allows(.step)); XCTAssertFalse(request.allows(.iges))
         XCTAssertFalse(request.allows(.stl)); XCTAssertFalse(request.allows(.image(.viewport)))
         document.saveOrExportRequest = nil
         try await waitUntil(iterations: 600) { window.attachedSheet == nil }
@@ -166,7 +166,7 @@ final class SaveOrExportTests: XCTestCase {
         viewport.update(increasedContrast: false, light: false)
         let request = try takeRequest(for: document)
         XCTAssertTrue(request.includesRebuildIssues); XCTAssertTrue(request.allows(.save))
-        XCTAssertTrue(request.allows(.step)); XCTAssertFalse(request.allows(.image(.viewport)))
+        XCTAssertTrue(request.allows(.step)); XCTAssertTrue(request.allows(.iges)); XCTAssertFalse(request.allows(.image(.viewport)))
         XCTAssertTrue(request.imageOptions.first { $0.id == .viewport }?.detail.contains("rebuild issues") == true)
         let output = try temporaryFolder().appendingPathComponent("Repairable plate.maccad")
         await document.saveAndAssert(to: output)
