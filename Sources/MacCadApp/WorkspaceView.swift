@@ -6549,7 +6549,16 @@ private struct ModelingInspectorView: View {
                     }.pickerStyle(.segmented).labelsHidden()
                     note(command.outwardShell ? "Keep the inside fit. Walls grow outside the original solid."
                          : "Keep the outside size. Walls grow into the original solid.", wraps: false)
-                    Toggle("Sealed cavity", isOn: field(\.sealedShell)).disabled(!command.shellWalls.isEmpty)
+                    Toggle("Sealed cavity", isOn: bound(command.sealedShell) { sealed in
+                        document.changeCommand { value in
+                            value.sealedShell = sealed
+                            if !sealed {
+                                if let key = value.shellOpening, value.shellWalls.contains(key) { value.shellOpening = nil }
+                                value.extraShellOpenings = value.extraShellOpenings.filter { !value.shellWalls.contains($0) }
+                                if !value.shellWalls.isEmpty { value.roundedShell = false }
+                            }
+                        }
+                    })
                     note(command.sealedShell ? "Keep every face. Use Section to inspect the enclosed space."
                          : "Choose planes, cylinders or cones, or one torus on a hollow elbow. Shift-click to pick more faces.", wraps: false)
                     if command.outwardShell && !command.sealedShell {
@@ -6569,7 +6578,7 @@ private struct ModelingInspectorView: View {
                     .help(centered ? "Enter the full wall thickness. A 4 mm wall extends 2 mm on either side."
                           : "Measure perpendicular to the outside wall, including on tapered faces.")
             }
-            if command.shellMethod == .offset || command.shellMethod == .outward { independentShellWallFields }
+            if command.shellMethod?.allowsWallOverrides == true { independentShellWallFields }
             if !command.offsetShell {
                 Toggle("Independent Floor Thickness", isOn: bound(command.hasIndependentShellFloor) { enabled in
                     document.changeCommand { $0.setIndependentShellFloor(enabled, unit: unit) }
@@ -6597,9 +6606,9 @@ private struct ModelingInspectorView: View {
                 ForEach(choices, id: \.key) { choice in
                     Button(choice.label) { document.changeCommand { $0.addShellWall(choice.key, unit: document.unit) } }
                 }
-            }.disabled(command.shellOpening == nil || choices.isEmpty || command.shellWalls.count >= ShellParameters.maxWalls)
+            }.disabled((!command.sealedShell && command.shellOpening == nil) || choices.isEmpty || command.shellWalls.count >= ShellParameters.maxWalls)
             if !command.shellWalls.isEmpty {
-                note("Other walls use Wall Thickness. Remove independent walls to seal the cavity or round the corners.", wraps: false)
+                note("Other walls use Wall Thickness. Independent walls keep sharp corners.", wraps: false)
             }
         }
     }

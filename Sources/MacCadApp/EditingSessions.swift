@@ -2611,11 +2611,14 @@ struct ModelCommand: Equatable {
             guard !mountsEnabled || !offsetShell else {
                 throw ModelInputError("Turn off mounting bosses before switching shell methods.", fields: .support)
             }
-            guard shellWalls.isEmpty || shellMethod == .offset || shellMethod == .outward else {
+            guard shellWalls.isEmpty || shellMethod?.allowsWallOverrides == true else {
                 throw ModelInputError("Remove independent walls before changing the shell method.", fields: .support)
             }
+            let walls = shellWalls.isEmpty ? nil : try shellWalls.indices.map { try dimensionValue(.shellWall($0), unit: unit) }
             if shellMethod?.isSealed == true {
-                return .shell(try .init(thickness: dimensionValue(.amount, unit: unit), method: shellMethod))
+                guard let target else { throw ModelInputError("Choose a body to shell.", fields: .target) }
+                inputs += shellWalls.map { .face(target, $0) }
+                return .shell(try .init(thickness: dimensionValue(.amount, unit: unit), method: shellMethod, wallThicknesses: walls))
             }
             guard let support = modelFaceSupport else {
                 throw ModelInputError(thickenFace ? "Choose a face to thicken." : "Choose an opening face.", fields: .support)
@@ -2644,7 +2647,7 @@ struct ModelCommand: Equatable {
                 endClearance: rimKind == .groove ? dimensionValue(.rimEndClearance, unit: unit) : 0) : nil
             return .shell(try .init(thickness: dimensionValue(.amount, unit: unit), floorThickness: floor,
                                     method: shellMethod, outwardThickness: outward, mounts: mountsEnabled ? layout : nil, rim: rim,
-                                    wallThicknesses: shellWalls.isEmpty ? nil : shellWalls.indices.map { try dimensionValue(.shellWall($0), unit: unit) }))
+                                    wallThicknesses: walls))
         case .draft:
             guard let target, let support = modelFaceSupport else { throw ModelInputError("Choose a planar draft reference face.", fields: .support) }
             guard !draftWalls.isEmpty else { throw ModelInputError("Choose at least one wall to taper.", fields: .faces) }

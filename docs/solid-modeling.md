@@ -1328,9 +1328,13 @@ Make a hollow sweep of a circle along a single circular arc that turns less than
 
 ### Make a sealed cavity
 
-Choose **Model → Shell → General Offset**, enable **Sealed cavity**, then enter **Wall Thickness**. **Inward** preserves the exterior and any through bores. **Outward** treats the chosen solid as the enclosed space and builds around it. The shell uses a uniform thickness on every face. Use **Section** to inspect it.
+Choose **Model → Shell → General Offset**, enable **Sealed cavity**, then enter **Wall Thickness**. **Inward** preserves the exterior and any through bores. **Outward** treats the chosen solid as the enclosed space and builds around it. Use **Add Independent Wall…** to vary up to 16 planar faces. Use **Section** to inspect the result.
 
 Start with one solid without a sealed pocket. The offset must leave one connected cavity with no collapsed walls. If it fails, try a smaller thickness. For example, in [Delphinus](../Examples/README.md#68-delphinus-float-gauge) the center bore stays open while a sealed chamber runs around the guide.
+
+Try a sealed cavity on a copy of [First Plate](../Examples/01%20First%20Plate.maccad). Set **Inward** and **2 mm**, then give the bottom face an independent thickness of `plate_thickness / 8`. Section the part through the middle. The 1 mm floor leaves a 5 mm void below the 2 mm roof. Edit the shell to **Outward** to keep the original 60 × 40 × 8 mm cavity. Increasing `plate_thickness` to 12 mm now makes a 1.5 mm floor.
+
+For MCP, supply `body`, `method: "sealedInward"` or `"sealedOutward"`, `thickness` and an optional `walls` array to `maccad_shell`. Each entry pairs a `face` selector with a numeric or formula-driven `thickness`. Omit openings. Use `maccad_edit_shell` with the shell's `featureID` to preview a change of direction. Omit `walls` to keep overrides or supply `walls: []` to restore uniform thickness.
 
 ### Keep a fixed inside fit
 
@@ -1348,7 +1352,7 @@ To build the casting from a 132 × 86 × 42 mm block:
 2. Choose **Add Independent Wall…** and select the floor. Enter **6 mm**. Repeat for the left wall at **10 mm** and rear wall at **12 mm**. Use a named length in any field to keep an override parametric.
 3. Choose **Preview** and **Apply**. The cavity measures **118 × 70 × 36 mm** before finishing the corners. Remove any override with its minus button to use the default thickness on that face.
 
-Use up to 16 distinct retained planar faces and sharp joins. The default applies to all remaining walls. **Outward** keeps the cavity fixed instead. Clear the overrides before sealing the cavity, rounding the outside corners or changing methods.
+Use up to 16 distinct retained planar faces and sharp joins. The default applies to all remaining walls. **Outward** keeps the cavity fixed instead. Clear the overrides before rounding the outside corners or switching away from General Offset.
 
 Through MCP, use `maccad_shell` with `method` set to `offset` or `outward`. Give `walls` an array of pairs such as `{"face":{"body":"<body>","cap":"start"},"thickness":"foot"}`. A face can also be a planar selector from `maccad_get_topology`. For `maccad_edit_shell`, query the stock using `beforeFeatureID`. Omit `walls` to preserve the list, replace it as a whole or pass `[]` to clear it. The preview returns the resolved faces and thicknesses.
 

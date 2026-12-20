@@ -620,6 +620,39 @@ extension SurfaceShellPartBTests {
 }
 
 extension SurfaceShellPartBTests {
+    @MainActor func testSealedWallOverridesRoundTripAndRejectCollapse() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let base = try await stock.planarFace(normal: [0, 0, -1], geometry: geometry)
+        var command = ModelCommand(kind: .shell, target: stock.version, amount: "2")
+        command.offsetShell = true
+        command.sealedShell = true
+        command.addShellWall(base, thickness: 1, unit: .mm)
+        let shell = try command.feature(unit: .mm)
+        XCTAssertEqual(shell.inputs, [.target(stock.version), .face(stock.version, base)])
+        try await append([shell], to: history)
+        let inward = try firstBody(in: history)
+        assertSolid(inward.scene.properties, volume: 19_200 - 56 * 36 * 5, volumeAccuracy: 1e-5)
+        try await editFeature(shell.id, in: history) {
+            $0.parameters = .shell(try .init(thickness: 2, method: .sealedOutward, wallThicknesses: [1]))
+        }
+        let reopened = try await roundTrip(history)
+        let outward = try firstBody(in: reopened)
+        assertSolid(outward.scene.properties, volume: 64 * 44 * 11 - 19_200, volumeAccuracy: 1e-5)
+        let doc = try await openDocument(copyOf: reopened.package)
+        defer { doc.cancelOperations() }
+        doc.editFeature(shell.id)
+        XCTAssertNil(doc.command?.shellOpening)
+        XCTAssertEqual(doc.command?.shellWalls.count, 1)
+        doc.changeCommand { $0.outwardShell = false }
+        await doc.applyCommand { _ in }
+        XCTAssertEqual(try doc.firstBody().scene.properties.volume, inward.scene.properties.volume, accuracy: 1e-5)
+        do {
+            _ = try await geometry.shell(stock.scene.solid, opening: nil, frame: nil, thickness: 2,
+                                         method: .sealedInward, walls: [base], wallThicknesses: [7.5], id: CADID())
+            XCTFail("The heavy floor leaves no space below the 2 mm roof.")
+        } catch is GeometryFailure {}
+    }
+
     @MainActor func testUnequalCurvatureSetbacksTaperAndRoundTrip() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
         let end = try await stock.planarFace(normal: [1, 0, 0], geometry: geometry)

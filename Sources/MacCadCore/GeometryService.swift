@@ -2336,8 +2336,8 @@ public final class GeometryService: Sendable {
     func shell(_ solid: Solid, opening: String?, frame: SketchFrame?, additionalOpenings: [String] = [], thickness: Double,
                floorThickness: Double? = nil, method: ShellParameters.Method? = nil,
                outwardThickness: Double? = nil, walls: [String] = [], wallThicknesses: [Double] = [], id: CADID) async throws -> Solid {
-        guard walls.count == wallThicknesses.count, walls.isEmpty || method == .offset || method == .outward else {
-            throw GeometryFailure(.invalidInput, "Choose a thickness for each retained wall of an open shell.", fields: .support)
+        guard walls.count == wallThicknesses.count, walls.isEmpty || method?.allowsWallOverrides == true else {
+            throw GeometryFailure(.invalidInput, "Choose a thickness for each retained wall of a sharp offset shell.", fields: .support)
         }
         guard (method == .thickenTwoSided) == (outwardThickness != nil) else {
             throw GeometryFailure(.invalidInput, "Two Sides requires an independent outward thickness.", fields: .outwardThickness)

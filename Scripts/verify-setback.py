@@ -42,6 +42,26 @@ def lucca(s, image):
         s.call("export_image", subject="studio", resolution="hd", path=str(image.absolute()), overwrite=True)
 
 
+def sealed(s):
+    def volume():
+        return s.model()["document"]["bodies"][0]["volumeMM3"]
+
+    body = s.manifest()["bodies"][0]["id"]
+    s.edit("shell", body=body, method="sealedInward", thickness=2,
+           walls=[dict(face=dict(body=body, cap="start"), thickness="plate_thickness / 8")])
+    feature = s.manifest()["features"][-1]["id"]
+    near(volume(), 19200 - 56 * 36 * 5, .001)
+    s.run("edit_shell", featureID=feature, method="sealedOutward")
+    assert not s.reopen(compact=True)["rebuildIssues"]
+    near(volume(), 64 * 44 * 11 - 19200, .001)
+    s.run("edit_parameter", action="set", name="plate_thickness", formula=formula("12 mm"))
+    near(volume(), 64 * 44 * 15.5 - 2400 * 12, .001)
+    s.run("edit_shell", featureID=feature, walls=[])
+    assert not s.reopen(compact=True)["rebuildIssues"]
+    near(volume(), 64 * 44 * 16 - 2400 * 12, .001)
+    print("Sealed cavity, independent wall formula, direction, reopen, resize and reset passed.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable")
@@ -50,3 +70,5 @@ if __name__ == "__main__":
     with temp_client(args.executable, name="Setback", isolate_home=True) as (client, root):
         with DocSession.open_copy(client, EXAMPLES / "290 Lucca Oil Sump.maccad", root) as session:
             lucca(session, args.image)
+        with DocSession.open_copy(client, EXAMPLES / "01 First Plate.maccad", root) as session:
+            sealed(session)

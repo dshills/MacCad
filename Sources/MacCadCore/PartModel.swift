@@ -1262,6 +1262,7 @@ public struct ShellParameters: Codable, Equatable, Sendable {
             }
         }
         public var isSealed: Bool { self == .sealedInward || self == .sealedOutward }
+        public var allowsWallOverrides: Bool { self == .offset || self == .outward || isSealed }
         public var isOutward: Bool { self == .outward || self == .sealedOutward || self == .thickenOutward || self == .roundedOutward }
     }
     public let method: Method?
@@ -1270,8 +1271,8 @@ public struct ShellParameters: Codable, Equatable, Sendable {
                 outwardThickness: Double? = nil, mounts: Mounts? = nil, rim: Rim? = nil,
                 wallThicknesses: [Double]? = nil) throws {
         if let walls = wallThicknesses {
-            guard method == .offset || method == .outward, (1...Self.maxWalls).contains(walls.count) else {
-                throw ModelInputError("Use up to 16 independent walls on an open General Offset shell with sharp corners.", fields: .support)
+            guard method?.allowsWallOverrides == true, (1...Self.maxWalls).contains(walls.count) else {
+                throw ModelInputError("Use up to 16 independent walls on a General Offset shell with sharp corners.", fields: .support)
             }
             for (index, wall) in walls.enumerated() {
                 try requireInRange(wall, Self.thicknessRange, "Enter a wall thickness from 0.001 to 100,000 mm.", fields: .shellWall(index))
@@ -3489,18 +3490,17 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         guard case .shell(let shell) = parameters, case .target(let target)? = inputs.first else {
             throw GeometryFailure(.invalidInput, "Select a body to shell.", fields: .target)
         }
-        if shell.method?.isSealed == true {
-            guard inputs.count == 1 else {
-                throw GeometryFailure(.invalidInput, "A sealed shell cannot remove faces.", fields: .support)
-            }
-            return (target, [], [])
-        }
         if shell.method?.isThickening == true, inputs.count != 2 {
             throw GeometryFailure(.invalidInput, "Choose one face to thicken.", fields: .support)
         }
         let limit = shell.method != nil ? ShellParameters.maxOpenings : 1
         let wallCount = shell.wallThicknesses?.count ?? 0
-        guard (1...limit).contains(inputs.count - 1 - wallCount) else {
+        let openingCount = inputs.count - 1 - wallCount
+        if shell.method?.isSealed == true {
+            guard openingCount == 0 else {
+                throw GeometryFailure(.invalidInput, "A sealed shell cannot remove faces.", fields: .support)
+            }
+        } else if !(1...limit).contains(openingCount) {
             throw GeometryFailure(.invalidInput, "Choose one opening for Enclosure or up to 16 for General Offset.", fields: .support)
         }
         var seen = Set<String>()

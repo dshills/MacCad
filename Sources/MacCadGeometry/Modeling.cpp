@@ -10368,8 +10368,8 @@ MCGStatus mcg_shell_with_walls(const MCGShape *target, const char *const *openin
                                const double *wallThicknesses, size_t wallCount, const char *seed, MCGShape **out) {
     if (!out || !seed || !*seed) { return status(MCG_INVALID_INPUT, "Shell requires an output and feature ID."); }
     *out = nullptr;
-    if (wallCount && (!walls || !wallThicknesses || wallCount > 16 || rounded || !count)) {
-        return status(MCG_INVALID_INPUT, "Use up to sixteen independent walls on an open shell with sharp joins.", MCG_INPUT_SUPPORT);
+    if (wallCount && (!walls || !wallThicknesses || wallCount > 16 || rounded)) {
+        return status(MCG_INVALID_INPUT, "Use up to sixteen independent walls on a shell with sharp joins.", MCG_INPUT_SUPPORT);
     }
     if (rounded && (!outward || !count)) {
         return status(MCG_INVALID_INPUT, "Round joins require an outward shell with openings.", MCG_INPUT_SUPPORT);
@@ -10423,7 +10423,8 @@ MCGStatus mcg_shell_with_walls(const MCGShape *target, const char *const *openin
                 for (size_t i = 0; i < faces.size(); ++i) {
                     myOffsetShape.SetOffsetOnFace(faces[i], std::copysign(amounts[i], distance));
                 }
-                myOffsetShape.MakeThickSolid();
+                if (openings.IsEmpty()) { myOffsetShape.MakeOffsetShape(); }
+                else { myOffsetShape.MakeThickSolid(); }
                 if (!myOffsetShape.IsDone()) { return; }
                 myShape = myOffsetShape.Shape();
                 Done();
@@ -10444,10 +10445,10 @@ MCGStatus mcg_shell_with_walls(const MCGShape *target, const char *const *openin
                 return status();
             }
         }
-        if (!count) {
-            if (mapShapes(stock.solid, TopAbs_SHELL).Extent() != 1) {
-                return status(MCG_INVALID_INPUT, "Choose a solid without existing sealed cavities.", MCG_INPUT_TARGET);
-            }
+        if (!count && mapShapes(stock.solid, TopAbs_SHELL).Extent() != 1) {
+            return status(MCG_INVALID_INPUT, "Choose a solid without existing sealed cavities.", MCG_INPUT_TARGET);
+        }
+        if (!count && !wallCount) {
             operation.PerformByJoin(stock.solid, distance, tolerance, BRepOffset_Skin, false, false, GeomAbs_Intersection, true);
         } else if (wallCount) {
             std::vector<TopoDS_Face> chosen;
@@ -10513,7 +10514,9 @@ MCGStatus mcg_shell_with_walls(const MCGShape *target, const char *const *openin
             // Offsetting past a narrow section can produce an inverted but
             // otherwise valid inner solid. Reject a collapsed wall.
             BRepExtrema_DistShapeShape gap(shells(1), shells(2), Precision::Confusion());
-            if (!gap.IsDone() || !(gap.Value() >= thickness - tolerance)) {
+            double minimumGap = thickness;
+            for (size_t i = 0; i < wallCount; ++i) { minimumGap = std::min(minimumGap, wallThicknesses[i]); }
+            if (!gap.IsDone() || !(gap.Value() >= minimumGap - tolerance)) {
                 return status(MCG_INVALID_SHAPE, "The sealed shell has a thin spot. Reduce wall thickness.", MCG_INPUT_AMOUNT);
             }
         }

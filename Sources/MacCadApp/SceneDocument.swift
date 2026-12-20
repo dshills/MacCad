@@ -8216,7 +8216,7 @@ final class SceneDocument: ObservableObject {
                     let mesh = draft.target.flatMap { authoringPart.versions[$0]?.scene.mesh }
                     let keys = feature.inputs.compactMap { if case .face(_, let k) = $0 { mesh?.preferredFaceReference(k) ?? k } else { nil } }
                     let walls = p.wallThicknesses ?? []
-                    draft.shellOpening = keys.first; draft.extraShellOpenings = Array(keys.dropFirst().dropLast(walls.count))
+                    draft.shellOpening = keys.dropLast(walls.count).first; draft.extraShellOpenings = Array(keys.dropLast(walls.count).dropFirst())
                     for (key, thickness) in zip(keys.suffix(walls.count), walls) {
                         draft.addShellWall(key, thickness: thickness, unit: unit)
                     }
@@ -9452,9 +9452,10 @@ final class SceneDocument: ObservableObject {
 
     var independentShellWallChoices: [ShellOpeningChoice] {
         guard let command, let target = command.target, let mesh = authoringPart.versions[target]?.scene.mesh else { return [] }
-        let used = Set(command.shellWalls + command.extraShellOpenings)
+        let openings = command.sealedShell ? [] : [command.shellOpening].compactMap { $0 } + command.extraShellOpenings
+        let used = Set(command.shellWalls + openings)
         return shellOpeningChoices(for: target).filter { choice in
-            guard !used.contains(choice.key), choice.key != command.shellOpening,
+            guard !used.contains(choice.key),
                   let ordinal = mesh.faceOrdinal(for: choice.key) else { return false }
             return mesh.persistentPlanarFaceOrdinals.contains(ordinal)
         }
