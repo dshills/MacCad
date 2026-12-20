@@ -3810,6 +3810,12 @@ Use `maccad_frame` in the spatial catalog with the current `document` and `revis
 
 The saddle station lies on the through axis. Stock is the full rail outside diameter in mm. Choose one joint per end. Set `startGap` or `endGap` for axial shortening. Read `cut.start.saddleAxis`, `cut.end.saddleAxis`, `cut.blankMM` and `cutListCSV`. Repeat without preview to commit. Compare the brace and each rail with `maccad_measure` in clearance mode at the assembled pose.
 
+### Drive frame dimensions
+
+To link a through tube to its cuts, define a length parameter `rail_od`. Include `"formulas":{"width":"rail_od"}` on the rail row of `maccad_frame`. Add `"formulas":{"startStock":"rail_od","endStock":"rail_od"}` on a brace with two saddle joints. [Try it on Galileo](skeleton-frames.md#drive-matching-members-from-one-parameter).
+
+Each row still takes the regular member definition. Formulas override the numeric fields. Valid keys are `width`, `height`, `wall`, `flangeThickness`, `rollDegrees`, `startGap`, `endGap`, `startStock` and `endStock` where the profile and joint support them. Roll uses degrees, other values use mm. Read the returned `formulas` alongside `member`. Omit `formulas` on edit to retain existing links, send a complete object to replace them, or send `{}` to use only numeric values.
+
 ### Export a tube wrap
 
 In the full or spatial catalog, read `maccad_frame`. Choose a round member and pass its `featureID` with `revision`, `document` and an absolute `path` to `maccad_export_tube_pattern`. Use `.pdf` for [full-size tiled pages](skeleton-frames.md#print-a-full-size-tube-wrap), `.svg` for one outline in millimeters or `.csv` for sampled wrap coordinates. Set `overwrite: true` only to replace an existing file.

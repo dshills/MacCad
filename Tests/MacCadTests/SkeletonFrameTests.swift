@@ -196,3 +196,40 @@ extension SkeletonFrameTests {
         XCTAssertThrowsError(try FrameMember(profile:.channel,width:18,height:20,wall:2,flangeThickness:10).cut(on:points))
     }
 }
+
+extension SkeletonFrameTests {
+    @MainActor func testFrameFormulasFollowStockAndKeepBodyIdentityAcrossEdits() async throws {
+        let history = makeHistory(geometry:geometry)
+        func stock(_ n: Int) throws -> DocumentParameter {
+            try .init(name:"through_od",kind:.length,formula:.init("\(n) mm",unit:.mm))
+        }
+        try await setParameters([stock(22)],in:history)
+        let sketch = SpatialSketch([.init(.zero),.init([120,0,0]),.init([0,50,0])],smooth:false)
+        let root = try await add(.spatial(.path(sketch)),inputs:[],to:history)
+        var member = FrameMember(profile:.circle,width:14,wall:2)
+        member.startSaddle = 3
+        let formulas = ["startStock":"through_od","width":"through_od / 2","rollDegrees":"45","endGap":"2 mm"]
+        var op = FrameOperation(member:member,formulas:formulas)
+        let (resolved,links) = try op.resolved(in:history.current.package.manifest)
+        XCTAssertEqual(resolved.width,11)
+        XCTAssertEqual(try XCTUnwrap(resolved.rollDegrees),45,accuracy:1e-9)
+        let feature = try await add(.spatial(.member(resolved)),inputs:[.featureSource(root.id)],expressions:links,to:history)
+        let old = try XCTUnwrap(FramePiece.list(history.current).first)
+        try await setParameters([stock(26)],in:history,checkDownstream:true)
+        let row = try XCTUnwrap(FramePiece.list(history.current).first)
+        XCTAssertEqual(row.bodyID,old.bodyID)
+        XCTAssertEqual(row.formulas,formulas)
+        XCTAssertEqual(row.member.width,13)
+        XCTAssertEqual(row.cut.lengthMM,105,accuracy:1e-8)
+        XCTAssertLessThan(row.cut.blankMM,old.cut.blankMM)
+        let manifest = try JSONDecoder().decode(PartManifest.self,from:JSONEncoder().encode(history.current.package.manifest))
+        op = FrameOperation(member:resolved,editing:feature.id)
+        XCTAssertEqual(try op.resolved(in:manifest).0,row.member)
+        op.formulas = [:]
+        XCTAssertTrue(try op.resolved(in:manifest).1.isEmpty)
+        op.formulas = ["height":"5 mm"]
+        XCTAssertThrowsError(try op.resolved(in:manifest))
+        op.formulas = ["wall":"90°"]
+        XCTAssertThrowsError(try op.resolved(in:manifest))
+    }
+}

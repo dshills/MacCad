@@ -41,6 +41,51 @@ public struct FrameMember: Equatable, Codable, Sendable {
         self.wall = wall; self.rollDegrees = rollDegrees; self.flangeThickness = flangeThickness
     }
 
+    public enum Dimension: String, Codable, CaseIterable, Sendable {
+        case width, height, wall, flangeThickness, rollDegrees, startGap, endGap, startStock, endStock
+
+        public var title: String {
+            switch self {
+            case .width: "Width or diameter"
+            case .height: "Height"
+            case .wall: "Wall or web"
+            case .flangeThickness: "Flange"
+            case .rollDegrees: "Roll"
+            case .startGap: "Start gap"
+            case .endGap: "End gap"
+            case .startStock: "Start stock"
+            case .endStock: "End stock"
+            }
+        }
+        public var kind: ParameterKind { self == .rollDegrees ? .angle : .length }
+    }
+
+    public var dimensions: [Dimension] {
+        Dimension.allCases.filter {
+            switch $0 {
+            case .height: profile != .circle
+            case .flangeThickness: profile.openSection
+            case .startStock: startButt != nil || startSaddle != nil
+            case .endStock: endButt != nil || endSaddle != nil
+            default: true
+            }
+        }
+    }
+
+    public mutating func set(_ dimension: Dimension, to value: Double) {
+        switch dimension {
+        case .width: width = value
+        case .height: height = value
+        case .wall: wall = value
+        case .flangeThickness: flangeThickness = value
+        case .rollDegrees: rollDegrees = value * 180 / .pi
+        case .startGap: startGap = value
+        case .endGap: endGap = value
+        case .startStock: startStock = value
+        case .endStock: endStock = value
+        }
+    }
+
     public var references: [Int] {
         [from,to,startMiter,endMiter,startButt,endButt,startSaddle,endSaddle].compactMap { $0 }
     }

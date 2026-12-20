@@ -22,7 +22,7 @@ axes = [(Z, Y), (Y, Z), ((0,0,-1), Y), ((0,-1,0), Z)]
 
 def frame(client, directory):
     with DocSession.new(client) as s:
-        s.edit("set_parameters", parameters=[param("brace_spread", 54)])
+        s.edit("set_parameters", parameters=[param("brace_spread", 54),param("rail_od",24)])
         stations, links, members = [], [], []
         for i, (radial, tangent) in enumerate(axes):
             at = len(stations)
@@ -46,6 +46,9 @@ def frame(client, directory):
 
         source = s.edit("sketch_3d", name="Optical cage", smooth=False,
                         stations=[dict(point=p) for p in stations], coordinates=links)["featureID"]
+        for member in members:
+            member["formulas"] = ({"width":"rail_od","wall":"(rail_od - 20 mm) / 2"} if member["name"].startswith("Rail") else
+                                  {"startStock":"rail_od", "endStock":"rail_od"})
         options = dict(source=source, members=members)
         preview = s.edit("frame", preview=True, **options)
         assert not s.edit("frame")["members"]
@@ -193,19 +196,20 @@ def exercise(s, out, root):
             s.call("saved_view", action="recall",viewID=view["id"])
             name=view["name"].lower().replace(" ","-")
             s.call("export_image",subject="studio",resolution="hd",path=str(out/f"286-{name}.png"),overwrite=True)
-    def check(spread):
+    def check(spread, diameter=24):
+        tag = spread if diameter == 24 else f"{spread}-od{diameter}"
         rows = s.edit("frame")
         piece = rows["members"][2]
         setup = dict(stockMM=1050, kerfMM=2, trimMM=8, reuseMM=100, source=piece["source"])
         run = s.edit("frame_stock", **setup)
         plan = run["plan"]
-        assert run["barCount"] == (4 if spread == 54 else 5) == plan["lowerBound"]
+        assert run["barCount"] == (4 if spread == 54 and diameter == 24 else 5) == plan["lowerBound"]
         assert len(plan["sections"]) == 2 and plan["minimumProven"]
-        if spread == 61:
+        if spread == 61 and diameter == 24:
             assert s.edit("frame_stock", **dict(setup,stockMM=1052))["barCount"] == 4
         near(plan["blankMM"] + plan["wasteMM"] + plan["reusableMM"], 1050*run["barCount"])
         for ext in ("pdf","csv"):
-            target = (out or root) / f"286-stock-{spread}.{ext}"
+            target = (out or root) / f"286-stock-{tag}.{ext}"
             result = s.edit("frame_stock", **setup, path=str(target), overwrite=True)
             assert result["plan"] == plan
             if ext == "pdf":
@@ -215,7 +219,7 @@ def exercise(s, out, root):
                 assert sorted(r["Feature ID"] for r in placements) == sorted(r["featureID"] for r in rows["members"])
         print(f'{spread} mm spread • {run["barCount"]} bars • {plan["reusableMM"]} mm recovered', flush=True)
         for ext in ("csv", "svg", "pdf"):
-            target = (out or root) / f"286-brace-{spread}.{ext}"
+            target = (out or root) / f"286-brace-{tag}.{ext}"
             proof = s.edit("export_tube_pattern", featureID=piece["featureID"], path=str(target), overwrite=True)
             near(proof["blankMM"], piece["cut"]["blankMM"])
             near(proof["wrapMM"], 14*pi)
@@ -232,15 +236,22 @@ def exercise(s, out, root):
         assert "Saddle to" in rows["cutListCSV"] and len(rows["members"]) == 16
         for index in range(0,16,4):
             a,b,c,d=rows["members"][index:index+4]
+            for rail in [a,b]:
+                assert rail["formulas"] == {"width":"rail_od","wall":"(rail_od - 20 mm) / 2"}
+                near(rail["member"]["width"],diameter)
+                near(rail["member"]["wall"],(diameter-20)/2)
             for brace in [c,d]:
-                expected=(272-24)*hypot(272,spread-12)/272
+                assert brace["formulas"] == {"startStock":"rail_od","endStock":"rail_od"}
+                near(brace["member"]["startStock"],diameter)
+                near(brace["member"]["endStock"],diameter)
+                expected=(272-diameter)*hypot(272,spread-12)/272
                 near(brace["cut"]["lengthMM"],expected)
                 for rail in [a,b]:
                     fit=s.call("measure",kind="clearance",body=brace["bodyID"],otherBody=rail["bodyID"])
                     near(fit["overlapMM3"],0)
                     near(fit["distanceMM"],0)
         assembly=s.edit("check_assembly")
-        print(spread,rows["totalBlankMM"],"mm, first brace",c["cut"]["blankMM"], "mm, assembly",
+        print(tag,rows["totalBlankMM"],"mm, first brace",c["cut"]["blankMM"], "mm, assembly",
               assembly["scopePairCount"],"pairs",assembly["overlapCount"],"overlaps",flush=True)
         assert assembly["complete"] and assembly["passed"], assembly["overlaps"][:4]
         return [r["bodyID"] for r in rows["members"]]
@@ -248,6 +259,15 @@ def exercise(s, out, root):
     s.run("edit_parameter",action="set",name="brace_spread",formula=formula("61 mm"))
     assert not s.reopen(compact=True)["rebuildIssues"]
     assert check(61)==before
+    s.run("edit_parameter",action="set",name="rail_od",formula=formula("22 mm"))
+    assert not s.reopen(compact=True)["rebuildIssues"]
+    assert check(61,22)==before
+    old = s.edit("frame")["members"][2]
+    change = dict(source=old["source"],members=[dict(old["member"],featureID=old["featureID"])])
+    assert s.edit("frame",preview=True,**change)["members"][0]["formulas"] == old["formulas"]
+    change["members"][0]["formulas"] = {}
+    assert not s.edit("frame",preview=True,**change)["members"][0]["formulas"]
+    assert s.edit("frame")["members"][2]["formulas"] == old["formulas"]
 
 
 if __name__ == "__main__":

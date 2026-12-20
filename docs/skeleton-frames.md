@@ -75,9 +75,21 @@ On a copy of [Galileo](../Examples/README.md#286-galileo-reflector), compare **S
 2. For the start, station **1** gives the rail direction. For the end, station **3** gives the other rail direction. Each rail has a **24 mm** outside diameter. The notch follows the outside cylinder, including the slope where the tube meets the rail.
 3. Cancel the editor. Increase `brace_spread` from **54 mm** to **61 mm** in **Model → Parameters…**. Check the same brace again. Its blank length rises from **255.73 mm** to **256.88 mm**. All 16 ends update with the master stations.
 
-The rail diameter is a dimension of the cut. Update it if you change the rail size. Use a rail wider than the branch’s outside diameter or rectangular diagonal by more than 0.002 mm. The rail axis extends in both directions, so check that the physical rail covers the joint. Use **Measure → Interference** on the assembled parts.
+The rail diameter is a dimension of the cut. Use a shared expression to keep the notch and rail together when you resize them. Use a rail wider than the branch’s outside diameter or rectangular diagonal by more than 0.002 mm. The rail axis extends in both directions, so check that the physical rail covers the joint. Use **Measure → Interference** on the assembled parts.
 
 A gap shifts the entire notch along the branch axis. The shortest surface clearance can be smaller than that axial shift. The center length and end angles use the tangent at the centerline. The blank reaches the long points of the curved cuts and excludes shop allowances. [Edit the joint through MCP](mcp.md#fit-a-tubular-brace).
+
+## Drive matching members from one parameter
+
+With Galileo still at **61 mm** spread, open **Frame Designer…**. Select a rail in the saved cut list. Under **Driving expressions**, its diameter reads `rail_od`. The wall formula `(rail_od - 20 mm) / 2` holds the bore at **20 mm** for the 19.9 mm end inserts. Select a brace. **Start stock** and **End stock** both reference the same parameter.
+
+1. Cancel and set `rail_od` from **24 mm** to **22 mm** in **Model → Parameters…**.
+2. Check the eight rails and all 16 saddle cuts. Each rail now has a **1 mm** wall. The smaller rails let each brace extend farther toward the axis, increasing its blank length to **259.41 mm**. Export a fresh wrap and plan before marking the tubes.
+3. Restore **24 mm** for the original clamp sleeves. Their bores stay at 24 mm, leaving a 1 mm radial gap in the smaller-rail study.
+
+To build your own link, enter a named dimension or a formula such as `(rail_od - 20 mm) / 2` in **Wall or web**. Use millimeters for lengths and degrees for roll. Clear a formula to make the current value editable again. If a new profile or joint makes an expression unavailable, clear it before applying.
+
+[Drive member sizes through MCP](mcp.md#drive-frame-dimensions)
 
 ## Print a full-size tube wrap
 

@@ -9,6 +9,7 @@ struct FramePiece: Codable, Identifiable {
     let name: String
     let member: FrameMember
     let cut: FrameMember.Cut
+    var formulas: [String:String] = [:]
     var id: CADID { featureID }
 
     static func list(_ part:PartEvaluation, source:CADID? = nil) throws -> [Self] {
@@ -25,7 +26,7 @@ struct FramePiece: Codable, Identifiable {
             }
             if stations[id] == nil { stations[id] = try path.solved() }
             rows.append(Self(featureID:feature.id, bodyID:body, source:id, name:feature.name,
-                             member:member, cut:try member.cut(on:stations[id] ?? [])))
+                             member:member, cut:try member.cut(on:stations[id] ?? []),formulas:FrameOperation.links(feature.expressions)))
         }
         return rows
     }
@@ -63,6 +64,36 @@ struct FrameOperation {
     var member: FrameMember
     var name: String?
     var editing: CADID?
+    // Missing on an update preserves the existing links. An explicit map
+    // replaces them so a caller can also return to fixed dimensions.
+    var formulas: [String:String]?
+
+    static func links(_ expressions: [FeatureExpression]) -> [String:String] {
+        var result: [String:String] = [:]
+        for item in expressions {
+            if case .frame(let key) = item.field { result[key.rawValue] = item.formula.text }
+        }
+        return result
+    }
+
+    func resolved(in manifest: PartManifest) throws -> (FrameMember, [FeatureExpression]) {
+        let prior = editing.flatMap { id in manifest.features.first { $0.id == id }?.expressions } ?? []
+        let links = formulas ?? Self.links(prior)
+        var m = member
+        var expressions: [FeatureExpression] = []
+        for key in links.keys.sorted() {
+            guard let dimension = FrameMember.Dimension(rawValue:key), m.dimensions.contains(dimension),
+                  let text = links[key] else {
+                throw MCPFailure("Remove the unavailable frame expression “\(key)” or change the profile or joint.")
+            }
+            let field = ModelInputError.Field.frame(dimension)
+            let previous = prior.first { $0.field == field && $0.formula.text == text }?.formula
+            let f = try previous ?? ParameterFormula(text,unit:.mm,locale:Locale(identifier:"en_US_POSIX"))
+            m.set(dimension,to:try manifest.evaluateParameterFormula(f,as:dimension.kind))
+            expressions.append(FeatureExpression(field:field,formula:f))
+        }
+        return (m,expressions)
+    }
 
     @MainActor static func apply(_ operations:[Self], source:CADID, in document:SceneDocument,
                                  revision:UInt64, preview:Bool) async throws -> [FramePiece] {
@@ -76,10 +107,11 @@ struct FrameOperation {
         var ids = Set<CADID>()
         var selection:CADID?
         for op in operations {
-            _ = try op.member.cut(on:points)
+            let (resolved,expressions) = try op.resolved(in:document.part.package.manifest)
+            _ = try resolved.cut(on:points)
             let name = op.name?.trimmingCharacters(in:.whitespacesAndNewlines)
             guard name?.isEmpty != true else { throw MCPFailure("Enter a name or omit the field.") }
-            let parameters = Feature.Parameters.spatial(.member(op.member))
+            let parameters = Feature.Parameters.spatial(.member(resolved))
             if let id = op.editing {
                 guard ids.insert(id).inserted, let i = package.manifest.features.firstIndex(where: { $0.id == id }),
                       package.manifest.features[i].enabled, package.manifest.features[i].inputs == [.featureSource(source)],
@@ -87,11 +119,12 @@ struct FrameOperation {
                     throw MCPFailure("Edit each enabled member of this skeleton only once.")
                 }
                 package.manifest.features[i].parameters = parameters
+                package.manifest.features[i].expressions = expressions
                 if let name { package.manifest.features[i].name = name }
                 selection = id
             } else {
                 let label = name ?? "Member \(op.member.from)–\(op.member.to)"
-                let feature = Feature(parameters, inputs:[.featureSource(source)], name:label, componentID:root.componentID)
+                let feature = Feature(parameters, inputs:[.featureSource(source)], name:label, expressions:expressions, componentID:root.componentID)
                 ids.insert(feature.id)
                 package.manifest.features.append(feature)
                 selection = feature.id
@@ -121,8 +154,12 @@ extension MacCadMCP {
     For a cylindrical fishmouth use startSaddle or endSaddle with the neighboring station and startStock or
     endStock for the rail outside diameter, larger than the branch diameter or rectangular diagonal. Gaps
     shorten along the member. Supply featureID on a row to replace its geometry. Edits return affected pieces.
+    Optional formulas maps dimension keys to mm or degree expressions that override numeric values.
+    Omit to preserve links on an edit, or pass {} to remove them. Use the same length parameter for
+    rail width and the mating startStock/endStock. Return the complete formulas object to keep other links.
     """,["revision":integer,"source":string,"preview":boolean,
          "members":["type":"array","minItems":1,"maxItems":128,"items":modelingObject([
+            "formulas":formulaObject(FrameMember.Dimension.allCases.map(\.rawValue)),
             "featureID":string,"name":string,"from":integer,"to":integer,"profile":choice(FrameMember.Profile.allCases.map(\.rawValue)),
             "width":number,"height":number,"wall":number,"rollDegrees":number,"flangeThickness":number,
             "startGap":number,"endGap":number,"startMiter":integer,"endMiter":integer,
@@ -146,7 +183,7 @@ extension MacCadMCP {
             let ops = try entries.map { item in
                 let fields = Arguments(values:item)
                 return try FrameOperation(member:Arguments.decode(item),name:fields.optional("name"),
-                                          editing:fields.optional("featureID"))
+                                          editing:fields.optional("featureID"),formulas:fields.optional("formulas"))
             }
             rows = try await FrameOperation.apply(ops,source:source,in:doc,revision:args.required("revision"),preview:preview)
         } else {
@@ -171,6 +208,7 @@ private struct FrameJointPicker: View {
     @Binding var gap: Double?
     let title: String
     let options: [Int]
+    let stockDriven, gapDriven: Bool
 
     var body: some View {
         VStack(alignment:.leading) {
@@ -191,9 +229,9 @@ private struct FrameJointPicker: View {
                 })) { ForEach(options, id: \.self) { Text("\($0)").tag($0) } }
             }
             if stock != nil {
-                LabeledContent(saddle == nil ? "Through stock" : "Rail outside Ø") { TextField("mm", value: .optional($stock, default: 8), format: .number) }
+                LabeledContent(saddle == nil ? "Through stock" : "Rail outside Ø") { TextField("mm", value: .optional($stock, default: 8), format: .number) }.disabled(stockDriven)
             }
-            LabeledContent("Gap along axis") { TextField("mm", value: .optional($gap, default: 0), format: .number) }
+            LabeledContent("Gap along axis") { TextField("mm", value: .optional($gap, default: 0), format: .number) }.disabled(gapDriven)
         }
     }
 }
@@ -207,6 +245,8 @@ struct FrameDesigner: View {
     @State private var editing: CADID?
     @State private var pattern: FramePiece?
     @State private var planning = false
+    @State private var formulas: [String:String]
+    @State private var showFormulas: Bool
     @State private var name: String
     @State private var chain = false
     @State private var working = false
@@ -222,6 +262,9 @@ struct FrameDesigner: View {
             return false
         }
         self.paths = paths
+        let links = FrameOperation.links(manifest.features.first { $0.id == edit.id }?.expressions ?? [])
+        _formulas = State(initialValue:links)
+        _showFormulas = State(initialValue:!links.isEmpty)
         _member = State(initialValue:member)
         _source = State(initialValue:paths.first { $0.id == edit.sources.first }?.id ?? paths.last?.id)
         _editing = State(initialValue:edit.editing ? edit.id : nil)
@@ -235,7 +278,7 @@ struct FrameDesigner: View {
 
     private var operations: [FrameOperation] {
         let title = name.isEmpty ? nil : name
-        guard chain, let path else { return [.init(member:member,name:title,editing:editing)] }
+        guard chain, let path else { return [.init(member:member,name:title,editing:editing,formulas:formulas)] }
         let count = path.stations.count
         return (0..<(path.closed ? count : count-1)).map { i in
             var m = member
@@ -244,14 +287,19 @@ struct FrameDesigner: View {
             m.startButt = nil; m.endButt = nil; m.startSaddle = nil; m.endSaddle = nil; m.startStock = nil; m.endStock = nil
             m.startMiter = path.closed || i > 0 ? (i+count-1)%count+1 : nil
             m.endMiter = path.closed || i+2 < count ? (i+2)%count+1 : nil
-            return FrameOperation(member:m,name:title.map { "\($0) \(i+1)" })
+            return FrameOperation(member:m,name:title.map { "\($0) \(i+1)" },formulas:formulas)
         }
     }
 
     var body: some View {
         let points = (try? path?.solved()) ?? []
         let ops = operations
-        let checks = Result { try ops.map { try $0.member.cut(on:points) } }
+        let checks = Result { () throws -> [FrameMember.Cut] in
+            guard formulas.keys.allSatisfy({ key in available.contains { $0.rawValue == key } }) else {
+                throw MCPFailure("Clear the unavailable driving expression or restore the matching profile and joint.")
+            }
+            return try ops.map { try $0.resolved(in:document.part.package.manifest).0.cut(on:points) }
+        }
         let cuts = (try? checks.get()) ?? []
         let existing = Result { try FramePiece.list(document.part,source:source) }
         let pieces = (try? existing.get()) ?? []
@@ -308,6 +356,10 @@ struct FrameDesigner: View {
                 }
             }
         }.padding(20).frame(width:810,height:580).disabled(working)
+        .onChange(of:formulas) {
+            let op = FrameOperation(member:member,editing:editing,formulas:formulas)
+            if let value = try? op.resolved(in:document.part.package.manifest) { member = value.0 }
+        }
         .sheet(item:$pattern) { TubePatternPanel(piece:$0) }
         .sheet(isPresented:$planning) {
             FrameStockPanel(pieces:pieces,bodies:document.part.package.manifest.bodies,revision:revision)
@@ -316,6 +368,7 @@ struct FrameDesigner: View {
     }
 
     private func reset() {
+        formulas = [:]; showFormulas = false
         member = FrameMember(); name = ""; editing = nil; chain = false; error = ""
     }
 
@@ -324,7 +377,7 @@ struct FrameDesigner: View {
             HStack {
                 Text("Cut list · \(pieces.count)").font(.headline)
                 Spacer()
-                let selected = pieces.first { $0.id == editing && $0.member.profile == .circle && $0.member == member }
+                let selected = pieces.first { $0.id == editing && $0.member.profile == .circle && $0.member == member && $0.formulas == formulas }
                 Button("Tube Wrap…") { pattern = selected }
                     .disabled(selected == nil || chain || document.part.package.manifest.revision != revision)
                     .help("Select a saved round member in the cut list for a full-scale wrap.")
@@ -336,6 +389,7 @@ struct FrameDesigner: View {
             }
             List(pieces) { row in
                 Button {
+                    formulas = row.formulas; showFormulas = !formulas.isEmpty
                     member = row.member; name = row.name; editing = row.id; chain = false; error = ""
                 } label:{
                     HStack {
@@ -349,10 +403,33 @@ struct FrameDesigner: View {
         }
     }
 
+    private func expressionFields() -> some View {
+        DisclosureGroup("Driving expressions · \(formulas.count)", isExpanded:$showFormulas) {
+            Text("Use mm or degrees. Clear a formula to use the fixed value.").font(.caption).foregroundStyle(.secondary)
+            ForEach(FrameMember.Dimension.allCases.filter { dimension in
+                available.contains(dimension) || formulas[dimension.rawValue] != nil
+            },id:\.self) { key in
+                let active = available.contains(key)
+                LabeledContent(key.title) {
+                    TextField(active ? "Fixed" : "Clear to proceed",text:Binding(get:{ formulas[key.rawValue] ?? "" },
+                        set:{ text in formulas[key.rawValue] = text.isEmpty ? nil : text }))
+                        .foregroundStyle(active ? Color.primary : .orange)
+                }
+            }
+        }
+    }
+
+    private var available: [FrameMember.Dimension] {
+        member.dimensions.filter {
+            !chain || ![.startGap,.endGap,.startStock,.endStock].contains($0)
+        }
+    }
+
     private func controls(_ stations:[Int]) -> some View {
         let others = stations.filter { $0 != member.from && $0 != member.to }
         return VStack(alignment:.leading,spacing:12) {
             TextField("Member name",text:$name)
+            expressionFields()
             if editing == nil { Toggle("Miter every segment",isOn:$chain) }
             if !chain {
                 HStack {
@@ -369,31 +446,33 @@ struct FrameDesigner: View {
                     member.wall = max(0.001,min(member.width,member.height ?? member.width) / 10)
                 }
             }
-            LabeledContent(member.profile == .circle ? "Diameter" : "Width") { TextField("Width", value: $member.width, format: .number) }
+            LabeledContent(member.profile == .circle ? "Diameter" : "Width") { TextField("Width", value: $member.width, format: .number) }.disabled(formulas["width"] != nil)
             if member.profile != .circle {
-                LabeledContent("Height") { TextField("Height", value: .optional($member.height, default: member.width), format: .number) }
-                LabeledContent("Roll °") { TextField("Roll", value: .optional($member.rollDegrees, default: 0), format: .number) }
+                LabeledContent("Height") { TextField("Height", value: .optional($member.height, default: member.width), format: .number) }.disabled(formulas["height"] != nil)
+                LabeledContent("Roll °") { TextField("Roll", value: .optional($member.rollDegrees, default: 0), format: .number) }.disabled(formulas["rollDegrees"] != nil)
             }
             if member.profile.openSection {
                 FrameSectionPreview(member:member)
-                LabeledContent("Web") { TextField("Web", value: .optional($member.wall, default: 0), format: .number) }
+                LabeledContent("Web") { TextField("Web", value: .optional($member.wall, default: 0), format: .number) }.disabled(formulas["wall"] != nil)
                 Toggle("Use web thickness for flange", isOn: Binding(get:{ member.flangeThickness == nil },
-                        set:{ member.flangeThickness = $0 ? nil : (member.wall ?? 1) }))
+                        set:{ member.flangeThickness = $0 ? nil : (member.wall ?? 1) })).disabled(formulas["flangeThickness"] != nil)
                 if member.flangeThickness != nil {
-                    LabeledContent("Flange") { TextField("Flange",value:.optional($member.flangeThickness, default:1),format:.number) }
+                    LabeledContent("Flange") { TextField("Flange",value:.optional($member.flangeThickness, default:1),format:.number) }.disabled(formulas["flangeThickness"] != nil)
                 }
             } else {
-                LabeledContent("Wall · 0 for solid") { TextField("Wall", value: .optional($member.wall, default: 0), format: .number) }
+                LabeledContent("Wall · 0 for solid") { TextField("Wall", value: .optional($member.wall, default: 0), format: .number) }.disabled(formulas["wall"] != nil)
             }
             if chain {
                 Text("Each straight chord gets its own body. Adjacent cuts share a plane. Match rolls at nonplanar corners.").font(.callout)
             } else {
                 Divider()
                 FrameJointPicker(miter:$member.startMiter,butt:$member.startButt,saddle:$member.startSaddle,stock:$member.startStock,
-                                 gap:$member.startGap,title:"Start",options:others)
+                                 gap:$member.startGap,title:"Start",options:others,
+                                 stockDriven:formulas["startStock"] != nil,gapDriven:formulas["startGap"] != nil)
                 Divider()
                 FrameJointPicker(miter:$member.endMiter,butt:$member.endButt,saddle:$member.endSaddle,stock:$member.endStock,
-                                 gap:$member.endGap,title:"End",options:others)
+                                 gap:$member.endGap,title:"End",options:others,
+                                 stockDriven:formulas["endStock"] != nil,gapDriven:formulas["endGap"] != nil)
             }
         }
     }

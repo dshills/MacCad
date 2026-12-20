@@ -3771,6 +3771,8 @@ Select **Brace 1 • -1** and choose **Tube Wrap…**. [Print the A4 template](d
 
 Use [Plan Stock…](../docs/skeleton-frames.md#plan-cuts-from-stock-bars) with **1050 mm** bars, **8 mm** end trim and **2 mm** kerf. Compare the [four-bar plan](drawings/286-stock-plan.pdf) at the original spread with the five bars needed at 61 mm.
 
+At 61 mm spread, [set `rail_od` to 22 mm](../docs/skeleton-frames.md#drive-matching-members-from-one-parameter). The 16 saddle cuts follow the smaller rails and the wall drops to 1 mm to keep the bore at 20 mm. Restore 24 mm to fit the original outer sleeves.
+
 | Saddle joint | Lifted tube |
 | --- | --- |
 | [![Aluminum tube fitted around its rail](screenshots/286-saddles.webp)](screenshots/286-saddles.webp) | [![The hollow fishmouth ends separated from their rail](screenshots/286-fishmouth.webp)](screenshots/286-fishmouth.webp) |
