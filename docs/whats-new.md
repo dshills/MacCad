@@ -1,6 +1,19 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.26.0 preview](#maccad-0260-preview) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.26.0 preview
+
+**From model to workshop** · These exercises use the development build. [Download the current stable release](https://github.com/dshills/MacCad/releases/latest).
+
+[![The blue mirror cell and open truss of the Galileo reflector](../Examples/screenshots/286-galileo.webp)](skeleton-frames.md#fit-a-saddle-to-a-round-rail)
+
+- **Cut a telescope frame.** Widen [Galileo’s braces](../Examples/README.md#286-galileo-reflector) by 7 mm. The saddle cuts follow the rails. [Print a tube wrap](skeleton-frames.md#print-a-full-size-tube-wrap) and find out [when you need another bar](skeleton-frames.md#plan-cuts-from-stock-bars).
+- **Brace a shop crane.** Choose a [rolled section](skeleton-frames.md#choose-a-structural-section) for Brunel and [cut a gusset](skeleton-frames.md#add-a-gusset-plate) that follows its frame.
+- **Form sheet stock.** On Sonora, [change a flange angle](solid-modeling.md#angle-a-partial-flange), unfold one bend and [carry a window across it](solid-modeling.md#cut-a-window-across-a-bend). On Volta, [unroll a tapered liner](solid-modeling.md#develop-a-rolled-cylinder-or-cone) to an exact arc pattern.
+- **Fit a cover.** [Adjust the lip and groove](solid-modeling.md#fit-a-lip-and-groove) on the Rivoli tachometer. [Map wall thickness](inspection-and-exchange.md#find-thin-walls-across-a-face) to look for thin spots.
+- **Inspect a machined part.** [Tag the holes](shop-drawings.md#locate-holes-from-one-origin), print ordinate dimensions and [compare readings with the drawing](shop-drawings.md#check-a-first-article-against-the-hole-table).
+- **Hand off the model.** [Preserve subassemblies in STEP](inspection-and-exchange.md#keep-components-in-one-step-file) or [lay out separate parts on a 3MF print bed](inspection-and-exchange.md#arrange-parts-on-one-build-plate).
 
 ## MacCad 0.25.0
 

@@ -17,7 +17,7 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad&nbsp;0.25.0</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">283&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">288&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0250">What’s&nbsp;new</a>
 </p>
 
@@ -35,6 +35,12 @@
 **[Fly Leonardo in MacCad 0.22.0](docs/leonardo.md)**. Follow three turns of the pedals through the brass gears to one wingbeat. Pause on the upstroke to see the outer wings tilt, then widen both wings with a single dimension. Or [ask your AI to design a linkage](docs/mcp.md#drive-leonardo-through-mcp) from the motion you want.
 
 [Drive a linkage](docs/linkage-studies.md) · [Build a frame](docs/skeleton-frames.md) · [Rig cables and linen](docs/flexible-components.md)
+
+## Take the model to the shop
+
+[![Volta’s rolled steel liner opens to expose the copper channels and nozzle throat](Examples/screenshots/288-volta.webp)](Examples/README.md#288-volta-nozzle)
+
+**[0.26.0 development preview](docs/whats-new.md#maccad-0260-preview)** · Close the steel liner on the 497-part Volta nozzle, then [unroll it into a DXF cutting pattern](docs/solid-modeling.md#develop-a-rolled-cylinder-or-cone). Or widen [Galileo’s telescope frame](Examples/README.md#286-galileo-reflector) and see how seven millimeters can cost you a whole bar of stock.
 
 ## Index a 37-tooth gear
 
