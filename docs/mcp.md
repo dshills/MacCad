@@ -5315,6 +5315,16 @@ Check for 14 rows. H01 has `xMM:44`, `yMM:0`, `entryMM:12`, `cut.diameterMM:6.6`
 - Send the returned complete `settings` with `action: "saveLayout"` and the current `revision`. Save the document. After a parameter edit, repeat `holeTable` without settings to read updated rows and save the layout again to pin any new tags.
 - Use `action: "export"` with an absolute `.csv` path for the table alone, or `.pdf` for the [drawing and tagged maps](shop-drawings.md#locate-holes-from-one-origin). CSV lengths are always in mm. Set `overwrite:true` only to replace a file intentionally.
 
+### Compare hole readings
+
+Use `maccad_shop_drawing` with `document`, `revision`, `body` and the same hole table settings for both calls.
+
+1. Send `action: "inspectionTemplate"`. Read `templateCSV` or supply an absolute `.csv` output `path`. Use the returned settings on the next call. If you save the layout first, generate the template after saving so its revision matches.
+2. Keep each tag and the nominal fields. Fill columns E–J with measured X and Y, measured entry diameter, diametrical position limit and absolute minimum and maximum entry diameters. Use mm. Leave unknown measurements or limits blank. See the [practice data and report](shop-drawings.md#check-a-first-article-against-the-hole-table).
+3. Send `action: "inspectHoles"` and the complete CSV **text** as `readingsCSV` (UTF-8, up to 4 MB). Add an absolute `.pdf` output `path` for the report. Use `overwrite: true` to replace an existing output.
+
+The result groups tag outcomes into `within`, `outside` and `pending` counts. Inspect each row’s `positionErrorMM`, `position` and `entry` separately. A row can have one outside reading and one pending check. Position error is twice the Euclidean distance in the projected plane. Duplicate or missing tags, stale revisions, changed nominal values and incompatible origins stop the comparison.
+
 ### Read ordinate dimensions
 
 In the same `maccad_shop_drawing` request, set `settings.holeTable.ordinates` to `x`, `y` or `both`. Omit it to keep just the tagged maps.

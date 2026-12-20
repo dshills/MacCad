@@ -397,6 +397,7 @@ struct ShopDrawingPanel: View {
     @State private var showsToleranceEditor = false
     @State private var showsTurningEditor = false
     @State private var showsHoleTable = false
+    @State private var showsHoleInspection = false
     @State private var tableSource: ShopDrawingSheet?
     @State private var showsShaftFit = false
     @State private var showsDetailControls = false
@@ -498,7 +499,7 @@ struct ShopDrawingPanel: View {
            let resolved = try? ShopHoleTable(table, sheet: current.sheet), resolved.layout != table { return true }
         return activeDraft != ShopDrawingLayoutDraft(layout: layout)
     }
-    private var hasLayoutEditor: Bool { dimensionEditor != nil || showsTitleBlockEditor || showsToleranceEditor || showsHoleTable || showsTurningEditor || showsShaftFit }
+    private var hasLayoutEditor: Bool { dimensionEditor != nil || showsTitleBlockEditor || showsToleranceEditor || showsHoleTable || showsHoleInspection || showsTurningEditor || showsShaftFit }
 
     private var currentTableSource: ShopDrawingSheet? {
         guard let source = request?.source, let tableSource, tableSource.source == source else { return nil }
@@ -587,6 +588,11 @@ struct ShopDrawingPanel: View {
         .sheet(isPresented: $showsShaftFit) {
             ShopShaftFitCalculator(schedule: turningSchedule, tolerances: draft.turningTolerances, unit: document.unit).id(request?.source?.meshID)
         }
+        .sheet(isPresented: $showsHoleInspection) {
+            if let sheet = current?.sheet, let layout = draft.holeTable, let table = try? ShopHoleTable(layout, sheet: sheet) {
+                HoleInspectionPanel(document: document, check: .init(sheet: sheet, table: table)).id(sheet.source)
+            } else { Button("Drawing changed · Close") { showsHoleInspection = false }.padding() }
+        }
         .sheet(isPresented: $showsHoleTable) {
             if let sheet = currentTableSource {
                 ShopHoleTableEditor(sheet: sheet, layout: $draft.holeTable)
@@ -628,6 +634,7 @@ struct ShopDrawingPanel: View {
                         }
                         if draft.holeTable != nil {
                             Button("Hole Table CSV…", action: exportHoleCSV).disabled(!canExportDrawing)
+                            Button("Inspect Holes…") { showsHoleInspection = true }.disabled(!canExportDrawing || current?.sheet.sourceIssues.isEmpty != true)
                         }
                         if let openPartsList {
                             Divider()

@@ -5270,8 +5270,21 @@ def check_hole_table(client, scratch):
         assert saved["settings"]["holeTable"] == initial["settings"]["holeTable"]
         assert not s.reopen(compact=True)["rebuildIssues"]
         assert drawing("holeTable")["rows"] == initial["rows"]
+        path = scratch / "template.csv"
+        sheet = drawing("inspectionTemplate", revision=s.revision, path=str(path))
+        template = sheet["templateCSV"]
+        assert template.encode() == path.read_bytes()
+        filled = template.replace(",,,,,,,", ",44.03,0.04,12.01,0.1,11.98,12.02,", 1)
+        report = scratch / "inspection.pdf"
+        proof = drawing("inspectHoles", revision=s.revision, readingsCSV=filled, path=str(report))
+        assert report.read_bytes().startswith(PDF_SIGNATURE)
+        assert proof["within"] == 1 and proof["pending"] == 13 and not proof["outside"]
+        assert math.isclose(proof["rows"][0]["positionErrorMM"], .1)
+        assert drawing("inspectHoles", revision=s.revision, readingsCSV=filled, path=str(report), error=True)
+        assert drawing("inspectHoles", revision=s.revision, readingsCSV=filled.replace("H02,", "H01,"), error=True)
         s.run("edit_parameter", action="set", name="mounting_pcd", formula=formula("90 mm"))
         edited = drawing("holeTable")
+        assert drawing("inspectHoles", revision=s.revision, readingsCSV=filled, error=True)
         assert math.isclose(edited["ordinateSheets"][0]["x"][-1]["valueMM"], 45)
         for before, after in zip(initial["rows"], edited["rows"], strict=True):
             assert before["tag"] == after["tag"] and before["center"] == after["center"]

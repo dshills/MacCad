@@ -91,6 +91,20 @@ Choose only **X** or **Y** for a single setup direction. Use **Save Layout** to 
 
 [Read the grouped coordinates through MCP](mcp.md#read-ordinate-dimensions)
 
+### Check a first article against the hole table
+
+Open a fresh copy of [14 Blind Counterbore Grid](../Examples/14%20Blind%20Counterbore%20Grid.maccad). Choose **Drawing → Shop Drawing… → Hole Table…**, select **Top** and **Bounds center**, then **Add Table**. Leave the layout unsaved for this exercise so the revision matches the sample.
+
+1. Choose **Export → Inspect Holes…**. The blank report lists every visible tag. Choose **Load Readings…** and open the [practice CSV](../Examples/drawings/14-sample-readings.csv). These are simulated measurements.
+2. Compare H02 with H04. H02 has the correct opening size, but its center is displaced by +0.04 and +0.05 mm. Twice the radial error gives **0.12806 mm**, outside the **0.10 mm** diameter limit. H04 is centered within the limit, but its **10.06 mm** opening exceeds **10.03 mm**. H06 remains pending.
+3. For practice, change H02’s measured center to **26.02, −15.99** and H04’s measured entry to **10.02** in a copy of the CSV. Reload it. Five rows now fall within limits and H06 still needs measurements. Choose **Export PDF…**.
+
+[![MacCad first-article report with individual position targets and diameter checks](../Examples/screenshots/14-hole-inspection.webp)](../Examples/drawings/14-hole-inspection.pdf)
+
+For a real part, save the layout and export a fresh **Template CSV…**. Enter the measured center and visible mouth diameter in columns E–G. Supply the drawing’s diametrical position limit and absolute minimum and maximum mouth sizes in H–J. Use millimeters and decimal points. Keep every tag and leave unknown readings blank. A failed check takes priority if the other check is pending.
+
+The comparison assumes you measured in the drawing’s coordinate system. It checks projected center error and opening size only. Check bore depth, axis inclination and other requirements separately. A counterbore’s entry is its larger diameter. Use the [MCP inspection workflow](mcp.md#compare-hole-readings) to run the same checks from a spreadsheet.
+
 ## Draw a turning schedule
 
 1. Choose **File → New from Template → Stepped Shaft**. Select the shaft and choose **Views → Shop Drawing…**.

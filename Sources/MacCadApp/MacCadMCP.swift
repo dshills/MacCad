@@ -531,8 +531,8 @@ struct MacCadMCP {
               requiring: ["terms"], readOnly: true),
         .init("maccad_shaft_fit", "Compare a shaft and bore using diameterMM and signed lowerMM and upperMM deviations (default zero). Return signed diametral clearance limits in mm and fit type. Negative clearance means interference. No document needed.",
               ["shaft": fitDiameter, "bore": fitDiameter], requiring: ["shaft", "bore"], readOnly: true),
-        tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, DXF, or hole CSV with the export path extension. Set settings.holeTable with view (top/front/right), datum (lowerLeft/lowerRight/upperLeft/upperRight/center/hole), reference (row center for hole datum only), order (tag/xThenY/yThenX/diameter) and optional ordinates (x/y/both) for shared-datum PDF dimensions. Use holeTable to read rows in mm, ordinateSheets with coordinate values and tags, reserved tags, and settings for saveLayout. Preserve anchors to retain tags. PDF includes the tagged map. Set settings.turningAxis to x, y or z for extra PDF sheets of complete coaxial rim diameters. SVG and DXF export only sheet 1. Use turningSchedule to read stations in mm and persistent rim references. Set settings.turningTolerances by rim reference with upper and lower deviation magnitudes in mm. Use shaftDimensions for all station profiles, or rimCallouts keyed by rim reference for annotated ones. Callouts take datum A-Z, control circularity or circularRunout, toleranceMM, relativeTo (runout datum letter), raMicrometers.",
-             ["body": string, "action": choice(["show", "saveLayout", "export", "turningSchedule", "holeTable"]), "settings": object,
+        tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, DXF, or hole CSV with the export path extension. Set settings.holeTable with view (top/front/right), datum (lowerLeft/lowerRight/upperLeft/upperRight/center/hole), reference (row center for hole datum only), order (tag/xThenY/yThenX/diameter) and optional ordinates (x/y/both) for shared-datum PDF dimensions. Use holeTable to read rows in mm, ordinateSheets with coordinate values and tags, reserved tags, and settings for saveLayout. Preserve anchors to retain tags. Use inspectionTemplate for a CSV template and inspectHoles with readingsCSV (text, mm) to compare measured centers and visible entry sizes. Both require revision. Optionally set path for template CSV or report PDF. PDF includes the tagged map. Set settings.turningAxis to x, y or z for extra PDF sheets of complete coaxial rim diameters. SVG and DXF export only sheet 1. Use turningSchedule to read stations in mm and persistent rim references. Set settings.turningTolerances by rim reference with upper and lower deviation magnitudes in mm. Use shaftDimensions for all station profiles, or rimCallouts keyed by rim reference for annotated ones. Callouts take datum A-Z, control circularity or circularRunout, toleranceMM, relativeTo (runout datum letter), raMicrometers.",
+             ["body": string, "action": choice(["show", "saveLayout", "export", "turningSchedule", "holeTable", "inspectionTemplate", "inspectHoles"]), "settings": object, "readingsCSV": string,
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
     ] + designStudyTools + parameterTools + dimensionLinkTools + assemblyLinkTools + projectTools + configurationTools + libraryTools + explodedTools + partsListTools + motorTools
 
@@ -2733,7 +2733,12 @@ struct MacCadMCP {
         guard base.bodyID == bodyID else { throw MCPFailure("The layout body must match the selected body.") }
         let section = try (args.optional("useCurrentSection") ?? false) ? doc.currentDrawingSection(for: body.scene.properties) : nil
         let settings: ShopDrawingSettings = try section.map { var d = ShopDrawingLayoutDraft(layout: base); d.useSection($0); return try d.settings(for: bodyID) } ?? base
-        if action == "holeTable" || (action == "saveLayout" && settings.holeTable != nil) {
+        let inspection = action == "inspectionTemplate" || action == "inspectHoles"
+        guard (action == "inspectHoles") == args.has("readingsCSV") else {
+            throw MCPFailure("Supply readingsCSV only for inspectHoles, as UTF-8 CSV text.")
+        }
+        if inspection { try requireRevision(args, in: doc) }
+        if inspection || action == "holeTable" || (action == "saveLayout" && settings.holeTable != nil) {
             guard let layout = settings.holeTable else { throw MCPFailure("Set holeTable.view in the drawing settings.") }
             if action == "saveLayout" { try requireRevision(args, in: doc) }
             guard !doc.editing, let host = window.window else { throw MCPFailure("Finish editing before resolving hole centers.") }
@@ -2747,6 +2752,33 @@ struct MacCadMCP {
             var draft = ShopDrawingLayoutDraft(layout: settings)
             draft.holeTable = table.layout
             let pinned = try draft.settings(for: bodyID)
+            if inspection {
+                guard sheet.sourceIssues.isEmpty else { throw MCPFailure("Resolve the drawing’s source issues before inspection.") }
+                let check = ShopHoleInspection(sheet: sheet, table: table)
+                var result: Object = try ["revision": sheet.revision, "body": bodyID.description,
+                                          "datum": table.datumTitle, "reservedTags": table.missing, "settings": json(pinned)]
+                let rows: [ShopHoleInspection.Row]?
+                if action == "inspectHoles" {
+                    let items = try check.inspect(args.required("readingsCSV"))
+                    result["rows"] = try json(items)
+                    result["within"] = items.filter { $0.outcome == .within }.count
+                    result["outside"] = items.filter { $0.outcome == .outside }.count
+                    result["pending"] = items.filter { $0.outcome == .pending }.count
+                    rows = items
+                } else {
+                    rows = nil
+                    result["templateCSV"] = check.template
+                }
+                if args.has("path") {
+                    let url = try args.path(extensions: [rows == nil ? "csv" : "pdf"])
+                    try await writeExport(to: url, overwrite: args.overwrite(), in: window) {
+                        if let rows { return try check.pdf(rows) }
+                        return Data(check.template.utf8)
+                    }
+                    result["path"] = url.path
+                }
+                return result
+            }
             if action == "saveLayout" {
                 try requireRevision(args, in: doc)
                 guard doc.saveShopDrawing(pinned) else { throw MCPFailure(doc.error ?? "The drawing layout could not be saved.") }
