@@ -3685,9 +3685,17 @@ public final class GeometryService: Sendable {
 
     public struct STEPImport: Sendable { public let solids: [ImportedSolid], skipped: [String] }
 
+    public struct STEPGroup: Sendable, Hashable {
+        public let key: String, name: String
+        public init(key: String, name: String) { self.key = key; self.name = name }
+    }
+
     public struct ExchangeBody: Sendable {
         public let solid: Solid, name: String, rgba: [Double]?
-        public init(solid: Solid, name: String, rgba: [Double]? = nil) { self.solid = solid; self.name = name; self.rgba = rgba }
+        public let groups: [STEPGroup]
+        public init(solid: Solid, name: String, rgba: [Double]? = nil, groups: [STEPGroup] = []) {
+            self.solid = solid; self.name = name; self.rgba = rgba; self.groups = groups
+        }
     }
 
     public struct VerifiedSTEPOccurrence: Sendable {
@@ -3816,17 +3824,34 @@ public final class GeometryService: Sendable {
         guard bodies.allSatisfy({ !$0.name.utf8.contains(0) }) else {
             throw GeometryFailure(.invalidInput, "A STEP body name contains an unsupported null character.")
         }
-        return try withCStrings(bodies.map(\.name)) { names in
-            let items = try zip(bodies, names).map { body, name in
-                let color = body.rgba ?? [0, 0, 0, 1]
-                guard color.count == 4, color.allSatisfy({ (0...1).contains($0) }) else {
-                    throw GeometryFailure(.invalidInput, "A STEP body has invalid color components.")
+        var ids: [String:Int] = [:], groups: [STEPGroup] = []
+        var starts: [Int] = []
+        for item in bodies {
+            guard item.groups.count <= 64 else { throw GeometryFailure(.invalidInput,"STEP supports up to 64 assembly levels.") }
+            starts.append(groups.count)
+            for group in item.groups {
+                guard !group.name.isEmpty, !group.name.utf8.contains(0), !group.key.isEmpty else {
+                    throw GeometryFailure(.invalidInput,"Give each STEP assembly a nonempty name and identity.")
                 }
-                return MCGExportItem(shape: body.solid.pointer, name: name,
-                                     r: color[0], g: color[1], b: color[2], a: color[3], hasColor: body.rgba == nil ? 0 : 1)
+                if ids[group.key] == nil { ids[group.key] = ids.count }
+                groups.append(group)
             }
-            return try withExtendedLifetime(bodies) {
-                try items.withUnsafeBufferPointer(body)
+        }
+        return try withCStrings(bodies.map(\.name) + groups.map(\.name)) { names in
+            let nodes = groups.enumerated().map { i, group in
+                MCGSTEPGroup(number:ids[group.key]!,name:names[bodies.count+i])
+            }
+            return try nodes.withUnsafeBufferPointer { buffer in
+                let items = try bodies.enumerated().map { i, item in
+                    let color = item.rgba ?? [0,0,0,1]
+                    guard color.count == 4, color.allSatisfy({ (0...1).contains($0) }) else {
+                        throw GeometryFailure(.invalidInput,"A STEP body has invalid color components.")
+                    }
+                    return MCGExportItem(shape:item.solid.pointer,name:names[i],
+                        r:color[0],g:color[1],b:color[2],a:color[3],hasColor:item.rgba == nil ? 0 : 1,
+                        groups:item.groups.isEmpty ? nil : buffer.baseAddress?.advanced(by:starts[i]),groupCount:item.groups.count)
+                }
+                return try withExtendedLifetime(bodies) { try items.withUnsafeBufferPointer(body) }
             }
         }
     }

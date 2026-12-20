@@ -1787,6 +1787,12 @@ The tools available to a client come from the executable it starts. Use `tools/l
 4. Use `maccad_get_topology` to find persistent face, edge, and vertex references and their producing feature version. Pass those references to a feature input, measurement, or selection. Use `maccad_set_view` for orientation, projection, fit, Blueprint, and Section.
 5. Save the editable package with `maccad_save_document`. Use `maccad_import_step` and `maccad_export_model` for solids, [export verified STL files](#export-verified-stl-files) for printing, or use `maccad_shop_drawing` for PDF, SVG, DXF, and drawing layouts.
 
+### Preserve the STEP assembly tree
+
+Use `maccad_export_model` with `"format":"step"`, `"preserveAssembly":true` and an absolute `.step` or `.stp` path. Add `bodies` for an explicit selection. The selected bodies must include at least one native component group or imported STEP branch. Omit the option for a flat body list. It applies to a single file.
+
+The receipt includes `assemblyPaths` in export order. Each array lists the parent products of one occurrence. A loose body has an empty path. With [Gemini](../Examples/README.md#24-gemini-twin-screws), compare the left and right branches and the test stand, then use `maccad_import_step` in a fresh document and inspect `instanceNames` on the imported solids. [Replay the round trip](../Scripts/verify-step-tree.py).
+
 For STEP, `maccad_export_model` reads each generated file back and verifies each selected occurrence before publishing it. Each STEP stream supports up to 256 bodies and 64 MiB. Use a [verified STEP set](#export-a-verified-step-set) for larger assemblies.
 
 Pass the `revision` from `maccad_get_model` to export the same model you inspected. The receipt includes the exported revision. List each body ID once. If the document changes or closes during export, MacCad leaves the destination untouched.

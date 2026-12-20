@@ -409,6 +409,8 @@ Two hinges swing the arm and a slider lowers the vacuum pad. Seven fixed joints 
 | --- | --- |
 | [![Copper and brass nuts level on two steel screws beneath blue handwheels](screenshots/24-gemini-twin-screws.webp)](screenshots/24-gemini-twin-screws.webp) | [![Copper nut near the left handwheel and brass nut near the right bearing](screenshots/24-gemini-opposed.webp)](screenshots/24-gemini-opposed.webp) |
 
+For a STEP exercise, check [Preserve assembly tree](../docs/inspection-and-exchange.md#keep-components-in-one-step-file) and export all 14 bodies. Reopen the STEP in **By Assembly** and expand **Test stand**. The two spindles should have separate branches.
+
 Turn both handwheels in the same direction and watch the nuts travel in opposite directions. Each screw has two starts and a 4 mm pitch, so one turn moves its nut 8 mm. The copper nut rides a left-hand thread and the brass nut rides a right-hand thread.
 
 1. Open a copy and choose **Model → Assembly Motion…**. In the **Joint** menu, select **Left feed**. Set **Screw Angle** to **540°**.

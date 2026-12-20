@@ -104,11 +104,11 @@ struct ExportBodyChecklist {
 struct ExportOptionsView: View {
     private enum Mode: Hashable { case visible, isolated, chosen }
     private struct ShellCheck: Hashable { let bodyIDs: [CADID]; let attempt: Int }
-    private struct STEPCheck: Hashable { let id = UUID(); let bodyIDs: [CADID]; let asZIP: Bool }
+    private struct STEPCheck: Hashable { let id = UUID(); let bodyIDs: [CADID]; let asZIP, preserveAssembly: Bool }
 
     let request: SceneDocument.ExportRequest
     let inspect: ([CADID]) async throws -> SceneDocument.STLShellReview
-    let verifySTEP: ([CADID], Bool) async throws -> SceneDocument.STEPPreparation
+    let verifySTEP: ([CADID], Bool, Bool) async throws -> SceneDocument.STEPPreparation
     let chooseFile: (SceneDocument.ExchangeSaveJob) -> Void; let cancel: () -> Void
     @CurrentWorkspaceStyle private var style
     @State private var mode: Mode; @State private var checklist: ExportBodyChecklist
@@ -118,11 +118,12 @@ struct ExportOptionsView: View {
     @State private var stlMode: PrintingSTLExport.Mode = .perBody; @State private var stlQuality: STLQuality = .standard
     @State private var review: SceneDocument.STLShellReview?; @State private var reviewError: String?
     @State private var acknowledged = false; @State private var attempt = 0; @State private var prefersSTEPSet = false
+    @State private var keepTree = false
     @State private var pendingSTEP: STEPCheck?; @State private var verifiedSTEP: SceneDocument.STEPPreparation?; @State private var stepError: String?
     @FocusState private var filtering: Bool
 
     init(request: SceneDocument.ExportRequest, inspect: @escaping ([CADID]) async throws -> SceneDocument.STLShellReview,
-         verifySTEP: @escaping ([CADID], Bool) async throws -> SceneDocument.STEPPreparation,
+         verifySTEP: @escaping ([CADID], Bool, Bool) async throws -> SceneDocument.STEPPreparation,
          chooseFile: @escaping (SceneDocument.ExchangeSaveJob) -> Void,
          cancel: @escaping () -> Void) {
         self.request = request; self.inspect = inspect; self.verifySTEP = verifySTEP
@@ -138,10 +139,12 @@ struct ExportOptionsView: View {
         let ids = items.map(\.id)
         let needsZIP = items.count > GeometryService.maximumVerifiedSTEPExchangeBodies
         let stepZIP = request.format == .step && (needsZIP || prefersSTEPSet)
+        let canGroup = request.format == .step && !stepZIP && items.contains { !$0.stepGroups.isEmpty }
+        let preserve = canGroup && keepTree
         let arranged = threeMF && arrange
         let layout = arranged && !items.isEmpty ? Result { try plate.layout(items) } : nil
         let job = SceneDocument.ExchangeSaveJob(request: request, bodyIDs: ids, stlMode: threeMF ? .threeMF : stlMode, stlQuality: stlQuality,
-                                                review: review, acknowledged: acknowledged, stepPreparation: verifiedSTEP, stepZIP: stepZIP,
+                                                review: review, acknowledged: acknowledged, stepPreparation: verifiedSTEP, stepZIP: stepZIP, preserveAssembly: preserve,
                                                 plate: try? layout?.get())
         let check = request.format == .stl && !arranged && job.stlMode.checksShells && items.count > 1
             ? ShellCheck(bodyIDs: ids, attempt: attempt) : nil
@@ -191,6 +194,10 @@ struct ExportOptionsView: View {
                         if !needsZIP {
                             Toggle("Include body manifest in a STEP ZIP", isOn: $prefersSTEPSet)
                         }
+                        if canGroup {
+                            Toggle("Preserve assembly tree", isOn:$keepTree)
+                                .help("Keep native components and imported branches with their assembled geometry. Verify the exported product tree.")
+                        }
                         if stepZIP { STEPSetSummary(plan: STEPSet(items)) }
                         stepReview(for: job)
                     }
@@ -215,7 +222,7 @@ struct ExportOptionsView: View {
                     } else {
                         Button(stepZIP ? "Verify STEP Set" : "Verify STEP") {
                             stepError = nil
-                            pendingSTEP = STEPCheck(bodyIDs: ids, asZIP: stepZIP)
+                            pendingSTEP = STEPCheck(bodyIDs: ids, asZIP: stepZIP, preserveAssembly: preserve)
                         }
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                         .disabled(items.isEmpty)
@@ -240,11 +247,12 @@ struct ExportOptionsView: View {
             } catch { if !Task.isCancelled { reviewError = error.localizedDescription } }
         }
         .onChange(of: stepZIP) { resetSTEP() }
+        .onChange(of: preserve) { resetSTEP() }
         .onChange(of: ids) { resetSTEP() }
         .task(id: pendingSTEP) {
             guard let check = pendingSTEP else { return }
             do {
-                let result = try await verifySTEP(check.bodyIDs, check.asZIP)
+                let result = try await verifySTEP(check.bodyIDs, check.asZIP, check.preserveAssembly)
                 try Task.checkCancellation()
                 guard pendingSTEP == check else { return }
                 verifiedSTEP = result; pendingSTEP = nil

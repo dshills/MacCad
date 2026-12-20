@@ -3023,6 +3023,10 @@ final class SceneDocument: ObservableObject {
 
             var componentID: CADID? = nil
             var componentName: String? = nil
+            var stepGroups: [GeometryService.STEPGroup] = []
+            var assemblyItem: GeometryService.ExchangeBody {
+                .init(solid:item.solid,name:item.name,rgba:item.rgba,groups:stepGroups)
+            }
 
             var appearance: BodyAppearancePreset = .default
             var displayRGB: SIMD3<Float> {
@@ -3059,6 +3063,7 @@ final class SceneDocument: ObservableObject {
             }
         }
         fileprivate let payload: Payload
+        var preservesAssembly = false
         var byteCount: Int { switch payload { case .file(let data): data.count; case .archive(let set): set.byteCount } }
         var isArchive: Bool { if case .archive = payload { true } else { false } }
         var occurrenceCount: Int { bodyIDs.count }
@@ -3068,7 +3073,7 @@ final class SceneDocument: ObservableObject {
         let request: ExportRequest, bodyIDs: [CADID], stlMode: PrintingSTLExport.Mode
         var stlQuality: STLQuality = .standard
         let review: STLShellReview?, acknowledged: Bool
-        var stepPreparation: STEPPreparation? = nil, stepZIP = false
+        var stepPreparation: STEPPreparation? = nil, stepZIP = false, preserveAssembly = false
         var plate: PrintPlate? = nil
 
         var fileExtension: String {
@@ -3088,7 +3093,7 @@ final class SceneDocument: ObservableObject {
         var hasPreparedSTEP: Bool {
             guard request.format == .step else { return true }
             guard let stepPreparation else { return false }
-            return stepPreparation.requestID == request.id && stepPreparation.bodyIDs == bodyIDs && stepPreparation.isArchive == stepZIP
+            return stepPreparation.requestID == request.id && stepPreparation.bodyIDs == bodyIDs && stepPreparation.isArchive == stepZIP && stepPreparation.preservesAssembly == preserveAssembly
         }
     }
 
@@ -3440,7 +3445,8 @@ final class SceneDocument: ObservableObject {
     func exportScope() -> ExportScope {
         let selected = Set(picks.map(\.version.bodyId) + focusedBodies.map(\.id))
         let names = bodyDisplayNames, manifest = part.package.manifest
-        let assemblyPaths = assemblyNavigator.breadcrumbsByBody
+        let navigator = assemblyNavigator
+        let assemblyPaths = navigator.breadcrumbsByBody, imported = navigator.stepGroupsByBody
         let owners = manifest.componentOwnership.bodies
         let namesByComponent = Dictionary(uniqueKeysWithValues: manifest.components.map { ($0.id, $0.name) })
         let isolated = showsBodyIsolation ? (bodyIsolation?.bodyIDs ?? []) : []
@@ -3448,11 +3454,22 @@ final class SceneDocument: ObservableObject {
         var bodies = manifest.bodies.compactMap { record -> ExportScope.Body? in
             guard let version = part.active[record.id], !unavailable.contains(version), let body = part.assembledBody(version) else { return nil }
             let component = owners[record.id] ?? manifest.components.first?.id
+            var groups: [GeometryService.STEPGroup] = []
+            if manifest.components.count > 1, let root = manifest.components.first {
+                groups.append(.init(key:root.id.description,name:root.name))
+                if let component, component != root.id, let title = namesByComponent[component] {
+                    groups.append(.init(key:component.description,name:title))
+                }
+            }
+            if let path = imported[record.id] {
+                let prefix = groups.last?.key ?? ""
+                groups += path.map { .init(key:prefix + "/" + $0.key,name:$0.name) }
+            }
             return ExportScope.Body(id: record.id, label: names.label(for: record.id),
                                     assemblyPath: assemblyPaths[record.id] ?? [], visible: record.visible,
                                     item: .init(solid: body.scene.solid, name: record.name, rgba: body.rgba),
                                     properties: body.scene.properties, componentID: component,
-                                    componentName: component.flatMap { namesByComponent[$0] }, appearance: record.appearance)
+                                    componentName: component.flatMap { namesByComponent[$0] }, stepGroups: groups, appearance: record.appearance)
         }
         if bodies.isEmpty, manifest.features.isEmpty, let entry {
             bodies.append(.init(id: CADID(), label: entry.name, assemblyPath: [], visible: true,
@@ -3494,19 +3511,22 @@ final class SceneDocument: ObservableObject {
         return bodies
     }
 
-    func prepareSTEPExport(_ request: ExportRequest, bodyIDs: [CADID], asZIP: Bool = false) async throws -> STEPPreparation {
+    func prepareSTEPExport(_ request: ExportRequest, bodyIDs: [CADID], asZIP: Bool = false, preserveAssembly: Bool = false) async throws -> STEPPreparation {
         let bodies = try validateExportRequest(request, format: .step, bodyIDs: bodyIDs, requireNonEmpty: true,
             staleMessage: "The model changed. Reopen STEP export to verify its current bodies.",
             invalidMessage: "Choose current bodies for STEP export.")
+        guard !preserveAssembly || (!asZIP && bodies.contains { !$0.stepGroups.isEmpty }) else {
+            throw SketchError.invalid("Choose a single STEP file and bodies with assembly groups.")
+        }
         let payload: STEPPreparation.Payload = if asZIP {
             .archive(try await STEPSet(bodies).prepare(using: geometry, documentID: manifest.documentId,
                                                        revision: request.modelRevision, problems: request.scope.problems))
-        } else { .file(try await geometry.verifiedSTEPExchange(bodies.map(\.item)).bytes) }
+        } else { .file(try await geometry.verifiedSTEPExchange(bodies.map { preserveAssembly ? $0.assemblyItem : $0.item }).bytes) }
         try Task.checkCancellation()
         guard request.id == exportRequest?.id, exportRevisionMatches(request) else {
             throw SketchError.invalid("The model changed during verification. Reopen STEP export.")
         }
-        return STEPPreparation(requestID: request.id, bodyIDs: bodyIDs, payload: payload)
+        return STEPPreparation(requestID: request.id, bodyIDs: bodyIDs, payload: payload, preservesAssembly: preserveAssembly)
     }
 
     func inspectExportShells(_ request: ExportRequest, bodyIDs: [CADID]) async throws -> STLShellReview {

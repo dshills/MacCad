@@ -138,6 +138,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <set>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -3585,11 +3586,38 @@ MCGStatus transferSTEPBodies(const MCGExportItem *items, size_t count, STEPCAFCo
     const auto tool = XCAFDoc_DocumentTool::ShapeTool(document->Main());
     const auto colors = XCAFDoc_DocumentTool::ColorTool(document->Main());
     ShapeMap exportedShapes;
+    struct Branch { TDF_Label label, parent; std::string name; };
+    std::map<size_t, Branch> branches;
+    // Solids already use assembled coordinates. Use identity occurrences and
+    // label both product and occurrence so readers can surface either name.
+    auto attach = [&](const TDF_Label &label, const TDF_Label &parent, const char *name, size_t key) {
+        const auto placeholder = std::string(stepBodyLabel) + std::to_string(key + 1);
+        names.emplace("'" + placeholder + "'", STEPBodyName{stepNameLiteral(name), key});
+        TCollection_ExtendedString text(placeholder.c_str());
+        TDataStd_Name::Set(label, text);
+        if (!parent.IsNull()) {
+            const auto occurrence = tool->AddComponent(parent, label, TopLoc_Location());
+            if (occurrence.IsNull()) { return false; }
+            TDataStd_Name::Set(occurrence, text);
+        }
+        return true;
+    };
     for (size_t index = 0; index < count; ++index) {
         if (progress && progress->UserBreak()) { return progress->result(); }
         const auto &item = items[index];
         if (!item.shape || !item.name) { return status(MCG_INVALID_INPUT, "An export body is missing."); }
         auto shape = item.shape->solid;
+        if (item.groupCount) {
+            // XDE uses a component's placement in preference to the root
+            // location of its definition. Bake that location once, keeping
+            // grouped occurrences independent even for repeated components.
+            shape = singlePayloadSolid(shape);
+            if (shape.IsNull()) { return status(MCG_INVALID_INPUT,"A STEP component must be a single solid."); }
+            if (!shape.Location().IsIdentity()) {
+                const auto world = shape.Location().Transformation();
+                shape = BRepBuilderAPI_Transform(shape.Located(TopLoc_Location()),world,true,false).Shape();
+            }
+        }
         boundaryPrecision = boundaryPrecision || requiresSTEPBoundaryPrecision(shape);
         if (exportedShapes.Contains(shape)) {
             // XDE collapses equal shape keys into one product. Keep each
@@ -3600,15 +3628,34 @@ MCGStatus transferSTEPBodies(const MCGExportItem *items, size_t count, STEPCAFCo
         exportedShapes.Add(shape);
         const auto label = tool->NewShape();
         tool->SetShape(label, shape);
-        const auto placeholder = std::string(stepBodyLabel) + std::to_string(index + 1);
-        names.emplace("'" + placeholder + "'", STEPBodyName{stepNameLiteral(item.name), index});
-        TDataStd_Name::Set(label, TCollection_ExtendedString(placeholder.c_str()));
+        if (item.groupCount > 64 || (item.groupCount && !item.groups)) {
+            return status(MCG_INVALID_INPUT, "Invalid STEP assembly path.");
+        }
+        TDF_Label parent;
+        for (size_t n = 0; n < item.groupCount; ++n) {
+            const auto &g = item.groups[n];
+            if (!g.name || !*g.name || g.number >= 64 * count) { return status(MCG_INVALID_INPUT, "Invalid STEP branch."); }
+            const auto known = branches.find(g.number);
+            if (known == branches.end()) {
+                const auto group = tool->NewShape();
+                if (!attach(group, parent, g.name, count + g.number)) { return status(MCG_FILE_ERROR, "Could not add a STEP branch."); }
+                branches.emplace(g.number, Branch{group, parent, g.name});
+                parent = group;
+            } else {
+                if (known->second.name != g.name || known->second.parent != parent) {
+                    return status(MCG_INVALID_INPUT, "A STEP branch has conflicting names or parents.");
+                }
+                parent = known->second.label;
+            }
+        }
+        if (!attach(label, parent, item.name, index)) { return status(MCG_FILE_ERROR, "Could not add a STEP body occurrence."); }
         if (item.hasColor) {
             colors->SetColor(label, Quantity_ColorRGBA(static_cast<float>(item.r), static_cast<float>(item.g),
                                                       static_cast<float>(item.b), static_cast<float>(item.a)),
                              XCAFDoc_ColorSurf);
         }
     }
+    if (!branches.empty()) { tool->UpdateAssemblies(); }
     XCAFDoc_DocumentTool::SetLengthUnit(document, 0.001);
     DESTEP_Parameters parameters;
     parameters.WriteSchema = DESTEP_Parameters::WriteMode_StepSchema_AP242DIS;
@@ -3630,7 +3677,7 @@ MCGStatus readSTEPSource(const uint8_t *data, size_t count, STEPCAFControl_Reade
 }
 
 MCGStatus mcg_write_step(const MCGShape *shape, const char *path) {
-    const MCGExportItem item{shape, "MacCad solid", 0, 0, 0, 1, 0};
+    const MCGExportItem item{shape, "MacCad solid", 0, 0, 0, 1, 0, nullptr, 0};
     return mcg_export_step(&item, 1, path);
 }
 
@@ -4488,7 +4535,35 @@ MCGStatus proveSTEPOccurrence(const MCGExportItem &item, const TopoDS_Shape &sha
     }
     const auto volumeTolerance = std::max(1e-7, original.volume * 1e-8);
     if (std::abs(imported.volume - original.volume) > volumeTolerance) {
-        return stepProofFailure(item.name, "round trip changed native solid volume.");
+        // A trimmed helical surface can lose a little axial flux when STEP
+        // regenerates its trimming curves. For a marginal discrepancy only,
+        // require all four independent transverse measurements to agree
+        // within the original tolerance. Keep fabrication proof unchanged.
+        if (checkCommon || std::abs(imported.volume - original.volume) > 10 * volumeTolerance) {
+            return stepProofFailure(item.name, "round trip changed native solid volume.");
+        }
+        const gp_Pnt center(roundedCenter(original.minimum, original.maximum).XYZ());
+        double low = std::numeric_limits<double>::infinity(), high = 0;
+        double sums[2]{};
+        for (const auto &axis : {gp_Dir(1, 0, 0), gp_Dir(0, 1, 0)}) {
+            for (size_t i = 0; i < 2; ++i) {
+                if (progress.UserBreak()) { return progress.result(); }
+                GProp_GProps props;
+                const double error = BRepGProp::VolumePropertiesGK(i ? restored : authored, props,
+                                                                   gp_Pln(center, axis), 1e-10, true, true);
+                const double mass = props.Mass();
+                if (!std::isfinite(error) || error < 0 || !std::isfinite(mass) || mass <= 0
+                    || std::abs(mass - (i ? imported.volume : original.volume)) > 10 * volumeTolerance) {
+                    return stepProofFailure(item.name, "unable to confirm native solid volume.");
+                }
+                low = std::min(low, mass);
+                high = std::max(high, mass);
+                sums[i] += mass;
+            }
+        }
+        if (high - low > volumeTolerance) { return stepProofFailure(item.name, "round trip changed native solid volume."); }
+        original.volume = sums[0] / 2;
+        imported.volume = sums[1] / 2;
     }
     const double originalArea = surfaceArea(authored, 1e-8), importedArea = surfaceArea(restored, 1e-8);
     if (!(std::isfinite(originalArea) && originalArea > 0 && std::isfinite(importedArea) && importedArea > 0
@@ -4529,23 +4604,45 @@ MCGStatus proveSTEPExchangeRoots(const MCGExportItem *items, size_t count, STEPP
     const auto process = reader.Reader().WS()->TransferReader()->TransientProcess();
     const auto &labels = reader.GetShapeLabelMap();
     const auto colors = XCAFDoc_DocumentTool::ColorTool(document->Main());
-    NCollection_Map<TDF_Label> unused;
-    for (const auto &root : roots) { unused.Add(root); }
-    for (int index = 1; index <= static_cast<int>(count); ++index) {
+    const bool assembly = products.size() > count;
+    const size_t top = std::numeric_limits<size_t>::max();
+    struct Member { size_t parent; const char *name; };
+    std::map<size_t, Member> expected;
+    for (size_t i = 0; i < count; ++i) {
+        size_t parent = top;
+        for (size_t j = 0; j < items[i].groupCount; ++j) {
+            const auto &group = items[i].groups[j];
+            expected.emplace(count + group.number, Member{parent, group.name});
+            parent = count + group.number;
+        }
+        expected.emplace(i, Member{parent, items[i].name});
+    }
+    // Use the generated PRODUCT numbers as identities. Duplicate labels,
+    // including same-named sibling branches, must never collapse into one.
+    std::map<std::string, size_t> byDefinition;
+    const int limit = assembly ? model->NbEntities() : static_cast<int>(count);
+    for (int index = 1; index <= limit; ++index) {
         if (progress.UserBreak()) { return progress.result(); }
-        const auto definition = occ::down_cast<StepBasic_ProductDefinition>(reader.ChangeReader().RootForTransfer(index));
+        const auto definition = assembly ? occ::down_cast<StepBasic_ProductDefinition>(model->Value(index))
+            : occ::down_cast<StepBasic_ProductDefinition>(reader.ChangeReader().RootForTransfer(index));
+        if (assembly && !definition) { continue; }
         const auto formation = definition ? definition->Formation() : nullptr;
         const auto product = formation ? formation->OfProduct() : nullptr;
         const auto occurrence = product ? products.find(model->IdentLabel(product)) : products.end();
         const auto shape = transferredShape(process, definition);
         const auto label = shape.IsNull() ? nullptr : labels.Seek(shape);
-        if (occurrence == products.end() || !label || !unused.Remove(*label) || XCAFDoc_ShapeTool::IsAssembly(*label)) {
-            return status(MCG_INVALID_SHAPE, "STEP did not preserve each physical body as its own occurrence.");
+        if (occurrence == products.end() || !label || !byDefinition.emplace(labelEntry(*label),occurrence->second).second) {
+            return status(MCG_INVALID_SHAPE, "STEP did not preserve distinct product definitions.");
         }
         const size_t position = occurrence->second;
         products.erase(occurrence);
+        if (expected.find(position) == expected.end() || (position >= count) != XCAFDoc_ShapeTool::IsAssembly(*label)) {
+            return status(MCG_INVALID_SHAPE, "STEP changed the assembly structure.");
+        }
+        const auto name = expected.at(position).name;
+        if (labelName(*label) != name) { return stepProofFailure(name, "round trip changed its product name."); }
+        if (position >= count) { continue; }
         const auto &item = items[position];
-        if (labelName(*label) != item.name) { return stepProofFailure(item.name, "round trip changed its body name."); }
         const auto color = labelColor(colors, *label);
         if (item.hasColor) {
             if (!color) { return stepProofFailure(item.name, "round trip lost its uniform color."); }
@@ -4559,6 +4656,38 @@ MCGStatus proveSTEPExchangeRoots(const MCGExportItem *items, size_t count, STEPP
         if (const auto check = proveSTEPOccurrence(item, shape, progress, proofs[position], false);
             check.code != MCG_OK) { return check; }
     }
+    auto verifyTree = [&](auto &&visit, const TDF_Label &instance, size_t parent) -> bool {
+        if (progress.UserBreak()) { return false; }
+        TDF_Label definition;
+        if (!XCAFDoc_ShapeTool::GetReferredShape(instance,definition)) { definition = instance; }
+        const auto it = byDefinition.find(labelEntry(definition));
+        if (it == byDefinition.end()) { return false; }
+        const auto key = it->second;
+        byDefinition.erase(it);
+        const auto &branch = expected.at(key);
+        if (branch.parent != parent) { return false; }
+        if (parent != top) {
+            const auto occurrenceName = labelName(instance);
+            if (!occurrenceName.empty() && occurrenceName != branch.name) { return false; }
+            const auto t = XCAFDoc_ShapeTool::GetLocation(instance).Transformation();
+            for (int i = 1; i <= 3; ++i) for (int j = 1; j <= 4; ++j) {
+                if (!(std::abs(t.Value(i,j) - (i == j ? 1.0 : 0.0)) < 1e-10)) { return false; }
+            }
+        }
+        NCollection_Sequence<TDF_Label> children;
+        XCAFDoc_ShapeTool::GetComponents(definition, children);
+        for (const auto &child : children) {
+            if (!visit(visit,child,key)) { return false; }
+        }
+        return true;
+    };
+    for (const auto &root : roots) {
+        if (!verifyTree(verifyTree,root,top)) {
+            if (progress.UserBreak()) { return progress.result(); }
+            return status(MCG_INVALID_SHAPE,"STEP changed a parent, name or placement in the product tree.");
+        }
+    }
+    if (!products.empty() || !byDefinition.empty()) { return status(MCG_INVALID_SHAPE,"STEP lost product occurrences."); }
     return status();
 }
 
@@ -4576,7 +4705,7 @@ MCGStatus verifiedSTEP(const MCGExportItem *items, size_t count, size_t maximumB
         std::map<std::string_view, size_t> indices;
         for (size_t index = 0; fabrication && index < count; ++index) {
             const auto &item = items[index];
-            if (!item.shape || !item.name || !stepOccurrenceName(item.name) || !indices.emplace(item.name, index).second) {
+            if (item.groupCount || !item.shape || !item.name || !stepOccurrenceName(item.name) || !indices.emplace(item.name, index).second) {
                 return status(MCG_INVALID_INPUT, "Verified STEP requires unique ASCII body occurrence names.");
             }
         }
@@ -4606,7 +4735,12 @@ MCGStatus verifiedSTEP(const MCGExportItem *items, size_t count, size_t maximumB
         std::istream input(&generated);
         const auto read = reader.ReadStream("verified.step", input);
         if (progress->UserBreak()) { return progress->result(); }
-        if (read != IFSelect_RetDone || reader.NbRootsForTransfer() != static_cast<int>(count) || !stepUsesMillimeters(reader)) {
+        std::set<size_t> branchRoots;
+        int rootCount = 0;
+        for (size_t i = 0; i < count; ++i) {
+            if (!items[i].groupCount || branchRoots.insert(items[i].groups[0].number).second) { ++rootCount; }
+        }
+        if (read != IFSelect_RetDone || reader.NbRootsForTransfer() != rootCount || !stepUsesMillimeters(reader)) {
             return status(MCG_FILE_ERROR, "Verified STEP could not read the expected millimeter occurrence roots.");
         }
         STEPConstruct_ExternRefs references(reader.Reader().WS());
@@ -4618,7 +4752,7 @@ MCGStatus verifiedSTEP(const MCGExportItem *items, size_t count, size_t maximumB
         if (!transferred) { return status(MCG_FILE_ERROR, "OCCT could not restore the verified STEP geometry."); }
         NCollection_Sequence<TDF_Label> roots;
         XCAFDoc_DocumentTool::ShapeTool(document->Main())->GetFreeShapes(roots);
-        if (roots.Length() != static_cast<int>(count)) {
+        if (roots.Length() != rootCount) {
             return status(MCG_INVALID_SHAPE, "Verified STEP lost or merged physical occurrences.");
         }
         std::vector<MCGSTEPProof> verified(count);

@@ -862,11 +862,14 @@ typedef struct {
     double scale, r, g, b, a;
     int hasColor;
 } MCGImportInfo;
+typedef struct { size_t number; const char *name; } MCGSTEPGroup;
 typedef struct {
     const MCGShape *shape;
     const char *name;
     double r, g, b, a;
     int hasColor;
+    const MCGSTEPGroup *groups;
+    size_t groupCount;
 } MCGExportItem;
 typedef struct {
     MCGPoint minimum, maximum;

@@ -571,6 +571,16 @@ Choose **File → Export STEP…**, select the bodies, then choose **Verify STEP
 
 Choose **Save STEP…** after verification. Changing the selection discards the prepared file. If the model changes, reopen export and verify the new revision. **Stop Verification** keeps the options open so you can try a different selection. Each file supports up to 256 bodies, 64 MiB of STEP data and 60 seconds of native verification.
 
+### Keep components in one STEP file
+
+Try [Gemini Twin Screws](../Examples/README.md#24-gemini-twin-screws). Choose **File → Export STEP… → All Visible**. Check **Preserve assembly tree**, then **Verify STEP** and **Save STEP…**. Open the file and choose **By Assembly**. Expand **Test stand** to find **Left spindle** and **Right spindle**.
+
+The option appears for grouped bodies in a single STEP file. Native component names and imported STEP branches become assembly products. Bodies keep their assembled coordinates. The exported tree contains only selected occurrences and their ancestors. Even when two branches share a title, they keep distinct identities. Changing this option requires a fresh verification.
+
+Each body remains an independent solid. Design history, component links, joints, motion and the original editable placement transforms stay in the MacCad package. For a flat list, leave the option unchecked. For more than 256 bodies use the ZIP workflow below.
+
+[Export the product tree with MCP](mcp.md#preserve-the-step-assembly-tree)
+
 ### Share a large assembly as a STEP set
 
 Send the complete [Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe) to another CAD system in one ZIP. MacCad places each solid at its assembled position in millimeters.

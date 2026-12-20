@@ -330,6 +330,23 @@ struct AssemblyNavigator {
         return rows
     }
 
+    // The file node is a browser convenience. STEP product branches
+    // begin one level below it. Number by occurrence, never by title.
+    var stepGroupsByBody: [CADID:[GeometryService.STEPGroup]] {
+        var result: [CADID:[GeometryService.STEPGroup]] = [:]
+        var stack: [GeometryService.STEPGroup] = []
+        for (index,row) in rows(matching:Set(labelsByBody.keys),collapsed:[]).enumerated() {
+            let depth = max(0,row.depth-1)
+            if stack.count > depth { stack.removeLast(stack.count-depth) }
+            switch row.id {
+            case .group(let id):
+                if row.depth > 0, let title = groups[id]?.title { stack.append(.init(key:"step/\(index)",name:title)) }
+            case .body(let id): result[id] = stack
+            }
+        }
+        return result
+    }
+
     var breadcrumbsByBody: [CADID: [String]] {
         var result: [CADID: [String]] = [:], path: [String] = []
         for row in rows(matching: Set(labelsByBody.keys), collapsed: []) {
@@ -737,7 +754,7 @@ struct WorkspaceView: View {
         }
         .sheet(item: $document.exportRequest, onDismiss: openExportSavePanel) { request in
             ExportOptionsView(request: request, inspect: { try await document.inspectExportShells(request, bodyIDs: $0) },
-                              verifySTEP: { try await document.prepareSTEPExport(request, bodyIDs: $0, asZIP: $1) }) { job in
+                              verifySTEP: { try await document.prepareSTEPExport(request, bodyIDs: $0, asZIP: $1, preserveAssembly: $2) }) { job in
                 pendingExport = job; document.exportRequest = nil
             } cancel: { document.exportRequest = nil }
         }

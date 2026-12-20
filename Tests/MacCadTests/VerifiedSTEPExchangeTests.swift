@@ -147,12 +147,45 @@ final class VerifiedSTEPExchangeTests: XCTestCase {
         document.chooseExport(.step)
         let request = try XCTUnwrap(document.exportRequest)
         let panel = ExportOptionsView(request: request, inspect: { try await document.inspectExportShells(request, bodyIDs: $0) },
-            verifySTEP: { try await document.prepareSTEPExport(request, bodyIDs: $0, asZIP: $1) }, chooseFile: { _ in }, cancel: {})
+            verifySTEP: { try await document.prepareSTEPExport(request, bodyIDs: $0, asZIP: $1, preserveAssembly: $2) }, chooseFile: { _ in }, cancel: {})
         try await captureHiddenPanel(panel, delay: .milliseconds(300), toPath: path)
     }
 
     private func job(_ request: SceneDocument.ExportRequest, selected: [CADID],
                      proof: SceneDocument.STEPPreparation? = nil) -> SceneDocument.ExchangeSaveJob {
         .init(request: request, bodyIDs: selected, stlMode: .perBody, review: nil, acknowledged: false, stepPreparation: proof)
+    }
+}
+
+extension VerifiedSTEPExchangeTests {
+    @MainActor func testAP242TreePreservesCoincidentNamesRepeatedBranchesAndLooseBodies() async throws {
+        let service = geometry
+        let a = try await service.box(width:10,depth:8,height:2)
+        let b = try await service.transform(a,by:.init(rotation:[0,0,.pi/2],translation:[75,0,0]))
+        let root = GeometryService.STEPGroup(key:"0",name:"Étage d'essai")
+        let one = GeometryService.STEPGroup(key:"1",name:"Clamp")
+        let two = GeometryService.STEPGroup(key:"2",name:"Clamp")
+        let parts: [GeometryService.ExchangeBody] = [
+            .init(solid:a,name:"Shoe Ø8",rgba:[1,0,0,1],groups:[root,one]),
+            .init(solid:b,name:"Shoe Ø8",rgba:[0,0,1,1],groups:[root,two]),
+            .init(solid:a,name:"Pin",groups:[root,one]),
+            .init(solid:a,name:"Loose")]
+        let file = try temporaryFolder().appendingPathComponent("Tree.step")
+        try await service.writeVerifiedSTEPExchange(parts,to:file)
+        let read = try await service.importSTEP(file)
+        XCTAssertTrue(read.skipped.isEmpty)
+        XCTAssertEqual(read.solids.count,4)
+        let shoes = read.solids.filter { $0.name == "Shoe Ø8" }
+        XCTAssertEqual(shoes.count,2)
+        XCTAssertEqual(shoes.map(\.instanceNames),Array(repeating:[root.name,"Clamp","Shoe Ø8"],count:2))
+        XCTAssertEqual(Set(shoes.map { Array($0.instancePath.prefix(2)) }).count,2)
+        let pin = try XCTUnwrap(read.solids.first { $0.name == "Pin" })
+        XCTAssertEqual(pin.instanceNames,[root.name,"Clamp","Pin"])
+        XCTAssertEqual(Set(shoes.compactMap(\.rgba)),Set([[1.0,0,0,1],[0.0,0,1,1]]))
+        let bad = GeometryService.ExchangeBody(solid:a,name:"Other",groups:[one])
+        do {
+            _ = try await service.verifiedSTEPExchange([parts[0],bad])
+            XCTFail("Conflicting assembly parents")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("conflicting"),error.localizedDescription) }
     }
 }
