@@ -326,6 +326,25 @@ struct AssemblyDrawing: Sendable {
     let quality: Settings.Quality
     var items: [Item] { cuts[0].items }
 
+    // Keep nearby section labels in station order. Each end of a jog has a
+    // different station, so resolve the two margins independently.
+    static func labelLanes(_ stations: [Double], limit: Double) -> [Double] {
+        guard stations.count > 1 else { return stations }
+        let order = stations.indices.sorted { stations[$0] == stations[$1] ? $0 < $1 : stations[$0] < stations[$1] }
+        let pitch = min(14, 2 * limit / Double(order.count - 1))
+        var result = stations, next = -limit
+        for i in order {
+            result[i] = max(next, stations[i])
+            next = result[i] + pitch
+        }
+        next = limit
+        for i in order.reversed() {
+            result[i] = min(next, result[i])
+            next = result[i] - pitch
+        }
+        return result
+    }
+
     private struct CacheKey: Hashable, Sendable {
         let evaluationID: UUID
         let visibleIDs: [CADID]
@@ -599,7 +618,16 @@ private extension AssemblyDrawing {
                     try draw()
                 }
             }
-            let scale = fit(SIMD2(max(model.size.x, model.size.y), max(model.size.y, model.size.z)), 416, 240)
+            var extent = SIMD2(max(model.size.x, model.size.y), max(model.size.y, model.size.z))
+            for (section, cut) in zip(sections, model.cuts) where section.revolved == true {
+                let station = abs(cut.position - model.origin[section.axis.index])
+                switch section.axis {
+                case .x: extent.x = max(extent.x, 2 * station + model.size.z)
+                case .y: extent.y = max(extent.y, 2 * station + model.size.z)
+                case .z: extent.y = max(extent.y, 2 * station + model.size.x)
+                }
+            }
+            let scale = fit(extent, 416, 240)
             let angle = layout.projection == .firstAngle ? "FIRST ANGLE" : "THIRD ANGLE"
             let visibility = model.quality == .exact ? "EXACT HLR" : "SAMPLED"
             try sheet("General arrangement", "\(angle)    /    \(visibility)    /    \(model.items.count) VISIBLE COMPONENTS", ratio(scale)) {
@@ -627,6 +655,55 @@ private extension AssemblyDrawing {
                 if let jog = section.jog {
                     let split = cut.plane.splitAxis == 0 ? "X" : "Y"
                     note += " → \(number(jog.stationMM))    /    SPLIT \(split) = \(number(jog.splitMM))"
+                }
+                if let span = section.breakRange {
+                    let i = section.axis == .x ? 1 : 0
+                    let axis = i == 0 ? "X" : "Y"
+                    let keepWidth = model.size[i] - (span.upperMM - span.lowerMM)
+                    let vertices = cut.items.compactMap(\.cut)
+                    let left = vertices.contains { mesh in mesh.vertices.contains {
+                        mesh.worldPoint($0.position)[i] < span.lowerMM - 1e-7
+                    }}
+                    let right = vertices.contains { mesh in mesh.vertices.contains {
+                        mesh.worldPoint($0.position)[i] > span.upperMM + 1e-7
+                    }}
+                    guard left && right, keepWidth > 1e-6 else {
+                        let reason = "\(name) needs visible cut material on both sides of the break."
+                        issues.append(reason)
+                        try unavailable(name, reason)
+                        continue
+                    }
+                    // A tall boss wholly inside the omitted span must not force
+                    // both retained ends down into a corner of the sheet.
+                    let fullHeight = plane.extents(of: model.size).y
+                    let baseScale = fit(SIMD2(keepWidth, fullHeight), 900, 460)
+                    var low = Double.infinity, high = -Double.infinity
+                    for item in cut.items where item.cut != nil {
+                        let p = plane.project(item.center), half = plane.extents(of: item.size) / 2
+                        let world = p.x + model.origin[i]
+                        if world - half.x > span.lowerMM + 5 / baseScale,
+                           world + half.x < span.upperMM - 5 / baseScale { continue }
+                        low = min(low, p.y - half.y)
+                        high = max(high, p.y + half.y)
+                    }
+                    guard low.isFinite, high > low else { throw ShopDrawingError.message("No measurable broken section.") }
+                    let height = high - low
+                    let scale = fit(SIMD2(keepWidth, height), 900, 460)
+                    let delta = span.upperMM - span.lowerMM
+                    guard delta * scale > 28 else {
+                        let reason = "\(name) needs a wider omitted interval for the break symbols."
+                        issues.append(reason)
+                        try unavailable(name, reason)
+                        continue
+                    }
+                    let description = "\(name)   /   Broken view"
+                    try sheet(description, note, ratio(scale)) {
+                        try drawBreak(cut, section, scale: scale, middle: (span.upperMM + span.lowerMM) / 2 - model.origin[i],
+                                      removed: delta, height: height, centerY: (low + high) / 2)
+                        text("OMITTED INTERVAL    /    \(axis) = \(number(span.lowerMM)) TO \(number(span.upperMM)) \(model.unit.rawValue.uppercased())    /    FULL COMPONENTS IN REGISTER",
+                             46, 126, 11, 1090, bold: true, color: blue)
+                    }
+                    continue
                 }
                 let full = fit(plane.extents(of: model.size), 956, 460)
                 let detail = cut.items.first { $0.id == section.detailBodyID && $0.intersects }
@@ -877,7 +954,9 @@ private extension AssemblyDrawing {
                     s = min(450 / b.width, 269 / b.height)
                 }
                 let w = bounds.x * s / 2, h = bounds.y * s / 2
-                text(view.title.uppercased(), left ? 46 : 615, upper ? 740 : 410, 11, bold: true, color: blue)
+                let revolved = layout.sections.first { $0.revolved == true && view == ($0.axis == .z ? View.right : .top) }
+                let caption = view.title.uppercased() + (revolved.map { "    /    REVOLVED " + $0.label } ?? "")
+                text(caption, left ? 46 : 615, upper ? 740 : 410, 11, bold: true, color: blue)
                 if layout.hiddenEdges == true, view != .isometric {
                     c.saveGState()
                     defer { c.restoreGState() }
@@ -908,6 +987,26 @@ private extension AssemblyDrawing {
                     }
                     for region in regions { cloud(region, color: revisionInk) }
                 }
+                // Rotate the true cross section through 90° around its cutting
+                // line. Use the common scale, preserving the full cut on its sheet.
+                for (section, cut) in zip(layout.sections, model.cuts)
+                where section.revolved == true && view == (section.axis == .z ? View.right : .top) {
+                    let delta = (cut.position - model.origin[section.axis.index]) * s
+                    c.saveGState()
+                    defer { c.restoreGState() }
+                    switch section.axis {
+                    case .x:
+                        c.translateBy(x: x + delta, y: y)
+                        c.rotate(by: .pi / 2)
+                    case .y:
+                        c.translateBy(x: x, y: y + delta)
+                    case .z:
+                        c.translateBy(x: x, y: y + delta)
+                        c.rotate(by: -.pi / 2)
+                    }
+                    c.translateBy(x: -595, y: -436)
+                    try drawCut(cut, section, s, detail: nil)
+                }
                 var labeled = [Plane]()
                 for section in layout.sections where view == (section.axis == .z ? View.right : .top) {
                     let plane = Plane(section)
@@ -915,6 +1014,22 @@ private extension AssemblyDrawing {
                     guard !labeled.contains(plane) else { continue }
                     labeled.append(plane)
                     let letters = layout.sections.filter { Plane($0) == plane }.map(\.id).joined(separator: "/")
+                    var planes = [Plane]()
+                    for other in layout.sections where other.axis == section.axis {
+                        let p = Plane(other)
+                        if !planes.contains(p) { planes.append(p) }
+                    }
+                    let planeIndex = planes.firstIndex(of: plane) ?? 0
+                    func labelShift(_ positive: Bool) -> Double {
+                        let i = section.axis.index
+                        let stations = planes.map { p -> Double in
+                            let station = positive ? p.jog?.stationMM ?? p.stationMM : p.stationMM
+                            let dist = station.map { $0 - model.origin[i] } ?? ((p.fraction - 0.5) * model.size[i])
+                            return (section.axis == .x ? -dist : dist) * s
+                        }
+                        let lanes = AssemblyDrawing.labelLanes(stations, limit: section.axis == .x ? 214 : 125)
+                        return lanes[planeIndex] - stations[planeIndex]
+                    }
                     // The arrows point into the assembly in the section's viewing direction.
                     c.saveGState()
                     if section.axis == .x {
@@ -944,19 +1059,60 @@ private extension AssemblyDrawing {
                         let a = sign * radius
                         line(a, -dir * 21, a, 0, blue, 1.4)
                         for side in [-1.0, 1] { line(a + side * 3, -dir * 7, a, 0, blue, 1.4) }
-                        text(letters, a, dir > 0 ? -34 : 25, 11, 48, bold: true, color: blue, centered: true)
+                        if planes.count > 1 {
+                            let shift = labelShift(sign > 0)
+                            if abs(shift) > 0.5 { line(a, 0, a + sign * 6, shift, blue) }
+                            text(letters, a + sign * 11, shift - 3.5, 10, 13, bold: true, color: blue, centered: true)
+                        } else {
+                            text(letters, a, dir > 0 ? -34 : 25, 11, 48, bold: true, color: blue, centered: true)
+                        }
                     }
                     c.restoreGState()
                 }
             }
         }
 
-        func drawCut(_ cut: Cut, _ section: Settings.Section, _ s: Double, detail: Item?, detailSheet: Int? = nil) throws {
+        /// Clip the full cross section twice. Translation happens before
+        /// projection, so break widths never compress the retained geometry.
+        func drawBreak(_ cut: Cut, _ section: Settings.Section, scale: Double, middle: Double,
+                       removed: Double, height: Double, centerY: Double) throws {
+            let x = 595 + middle * scale
+            let h = height * scale / 2 + 18
+            for sign in [-1.0, 1.0] {
+                let u = x + sign * 14, outside = sign < 0 ? 35.0 : 1155.0
+                let path = CGMutablePath()
+                path.move(to: CGPoint(x: u, y: 436 - h))
+                path.addLine(to: CGPoint(x: u, y: 426))
+                path.addLine(to: CGPoint(x: u - 5, y: 433))
+                path.addLine(to: CGPoint(x: u + 5, y: 439))
+                path.addLine(to: CGPoint(x: u, y: 446))
+                path.addLine(to: CGPoint(x: u, y: 436 + h))
+                let mask = CGMutablePath()
+                mask.addPath(path)
+                mask.addLine(to: CGPoint(x: outside, y: 436 + h))
+                mask.addLine(to: CGPoint(x: outside, y: 436 - h))
+                mask.closeSubpath()
+                c.saveGState()
+                c.addPath(mask)
+                c.clip()
+                do {
+                    defer { c.restoreGState() }
+                    try drawCut(cut, section, scale, detail: nil, offset: sign * (14 - removed * scale / 2), centerY: centerY)
+                }
+                c.setStrokeColor(blue)
+                c.setLineWidth(1.1)
+                c.addPath(path)
+                c.strokePath()
+            }
+        }
+
+        func drawCut(_ cut: Cut, _ section: Settings.Section, _ s: Double, detail: Item?, detailSheet: Int? = nil,
+                     offset: Double = 0, centerY: Double = 0) throws {
             let enlarged = detailSheet == nil
             let plane = cut.plane.view
             let focus = enlarged ? plane.project(detail?.center ?? .zero) : .zero
             func point(_ uv: SIMD2<Double>) -> CGPoint {
-                CGPoint(x: 595 + (uv.x - focus.x) * s, y: 436 + (uv.y - focus.y) * s)
+                CGPoint(x: 595 + (uv.x - focus.x) * s + offset, y: 436 + (uv.y - focus.y - centerY) * s)
             }
             func boundary(_ item: Item) -> CGRect {
                 let r = plane.extents(of: item.size) * s

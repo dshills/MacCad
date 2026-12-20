@@ -259,7 +259,15 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
             self.splitMM = splitMM; self.stationMM = stationMM
         }
     }
+    public struct BreakRange: Codable, Hashable, Sendable {
+        public var lowerMM, upperMM: Double
+        public init(lowerMM: Double, upperMM: Double) {
+            self.lowerMM = lowerMM; self.upperMM = upperMM
+        }
+    }
     public var jog: Jog?
+    public var breakRange: BreakRange?
+    public var revolved: Bool?
     public struct Revision: Codable, Equatable, Sendable {
         public var code = "", date = "", author = "", change = ""
         public init() {}
@@ -278,6 +286,8 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
         public var fraction: Double
         public var stationMM: Double?
         public var jog: Jog?
+        public var breakRange: BreakRange?
+        public var revolved: Bool?
         public var detailBodyID: CADID?
         public var offsets: [String: Double]
         public var label: String { "\(id)–\(id)" }
@@ -286,8 +296,9 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
         }
 
         public init(id: String, axis: ShopDrawingSettings.SectionAxis, fraction: Double = 0.5, stationMM: Double? = nil,
-                    jog: Jog? = nil, detailBodyID: CADID? = nil, offsets: [String: Double] = [:]) {
-            self.jog = jog
+                    jog: Jog? = nil, breakRange: BreakRange? = nil, revolved: Bool? = nil,
+                    detailBodyID: CADID? = nil, offsets: [String: Double] = [:]) {
+            self.jog = jog; self.breakRange = breakRange; self.revolved = revolved
             self.id = id; self.axis = axis; self.fraction = fraction
             self.stationMM = stationMM; self.detailBodyID = detailBodyID; self.offsets = offsets
         }
@@ -299,6 +310,8 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
                           fraction: values.decodeIfPresent(Double.self, forKey: .fraction) ?? 0.5,
                           stationMM: values.decodeIfPresent(Double.self, forKey: .stationMM),
                           jog: values.decodeIfPresent(Jog.self, forKey: .jog),
+                          breakRange: values.decodeIfPresent(BreakRange.self, forKey: .breakRange),
+                          revolved: values.decodeIfPresent(Bool.self, forKey: .revolved),
                           detailBodyID: values.decodeIfPresent(CADID.self, forKey: .detailBodyID),
                           offsets: values.decodeIfPresent([String: Double].self, forKey: .offsets) ?? [:])
         }
@@ -328,7 +341,8 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
     // Keep A–A at the original wire keys so single-cut packages need no migration.
     public var additionalSections: [Section]?
     public var sections: [Section] {
-        [Section(id: "A", axis: axis, fraction: fraction, stationMM: stationMM, jog: jog, detailBodyID: detailBodyID, offsets: offsets)]
+        [Section(id: "A", axis: axis, fraction: fraction, stationMM: stationMM, jog: jog, breakRange: breakRange,
+                 revolved: revolved, detailBodyID: detailBodyID, offsets: offsets)]
             + (additionalSections ?? [])
     }
     public init() {}
@@ -357,7 +371,19 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
             throw SketchError.invalid("Choose a planar face for the auxiliary view.")
         }
         var letters = Set<String>()
+        var revolves = Set<Bool>()
         for section in sections {
+            if let span = section.breakRange {
+                guard span.lowerMM.isFinite, span.upperMM.isFinite, span.upperMM > span.lowerMM,
+                      section.jog == nil, section.detailBodyID == nil else {
+                    throw SketchError.invalid("Use increasing break coordinates on a straight section without a detail.")
+                }
+            }
+            if section.revolved == true {
+                guard section.jog == nil, revolves.insert(section.axis == .z).inserted else {
+                    throw SketchError.invalid("Use one straight revolved cut per locator view. X and Y share the top view.")
+                }
+            }
             guard Section.ids.contains(section.id), letters.insert(section.id).inserted else {
                 throw SketchError.invalid("Give each added section a unique letter from \(Section.ids.dropFirst().joined(separator: ", ")).")
             }

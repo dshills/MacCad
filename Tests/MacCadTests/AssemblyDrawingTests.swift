@@ -101,6 +101,23 @@ final class AssemblyDrawingTests: XCTestCase {
         var layout = AssemblyDrawingSettings()
         layout.stationMM = 0
         let straight = try await AssemblyDrawing.prepare(for: doc.part, geometry: doc.geometry, settings: layout)
+        var shorter = layout
+        shorter.revolved = true
+        shorter.breakRange = .init(lowerMM: -17, upperMM: 17)
+        let issued = try straight.render(shorter, title: "Carrier")
+        let broken = try XCTUnwrap(PDFDocument(data: issued.data))
+        XCTAssertTrue(try XCTUnwrap(broken.page(at: 0)?.string).contains("REVOLVED"))
+        XCTAssertTrue(try XCTUnwrap(broken.page(at: 1)?.string).contains("OMITTED INTERVAL"))
+        XCTAssertEqual(try JSONDecoder().decode(AssemblyDrawingSettings.self, from: JSONEncoder().encode(shorter)), shorter)
+        shorter.additionalSections = [.init(id: "C", axis: .x, revolved: true)]
+        XCTAssertThrowsError(try shorter.validate())
+        shorter.additionalSections = nil
+        shorter.breakRange = .init(lowerMM: -100, upperMM: 17)
+        XCTAssertThrowsError(try straight.render(shorter, title: "No left material"))
+        let lanes = AssemblyDrawing.labelLanes([99,100,99,-100,-99], limit: 100).sorted()
+        XCTAssertTrue(zip(lanes, lanes.dropFirst()).allSatisfy { $1 - $0 >= 14 })
+        XCTAssertEqual(lanes.first, -100)
+        XCTAssertEqual(lanes.last, 100)
         layout.jog = .init(splitMM: 0, stationMM: 8)
         let bent = try await AssemblyDrawing.prepare(for: doc.part, geometry: doc.geometry, settings: layout, reusing: straight)
         XCTAssertThrowsError(try straight.render(layout, title: "Wrong section"))

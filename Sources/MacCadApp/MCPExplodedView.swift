@@ -30,14 +30,15 @@ extension MacCadMCP {
                                    requiring: ["name", "bodyIDs", "direction", "distanceMM"])
         let localOffsets = uniformObject(AssemblyDrawingSettings.Dimension.allCases.filter { !$0.isOverall }.map(\.rawValue), requiring: [])
         let jog = uniformObject(["splitMM", "stationMM"])
-        let section = modelingObject(["jog": jog, "id": choice(ids), "axis": axis, "fraction": number, "stationMM": number, "detailBodyID": string, "offsets": localOffsets],
+        let span = uniformObject(["lowerMM", "upperMM"])
+        let section = modelingObject(["breakRange": span, "revolved": boolean, "jog": jog, "id": choice(ids), "axis": axis, "fraction": number, "stationMM": number, "detailBodyID": string, "offsets": localOffsets],
                                      requiring: ["id", "axis"])
         let face = uniformObject(["bodyID", "face"], type: string)
         let layout = modelingObject([
             "faceDimensions": array(modelingObject(["first": face, "second": face], requiring: ["first", "second"]), max: 12),
             "quality": choice(AssemblyDrawingSettings.Quality.self), "hiddenEdges": boolean,
             "projection": choice(AssemblyDrawingSettings.Projection.self),
-            "jog": jog, "clouds": choice(["capture", "keep", "off"]),
+            "breakRange": span, "revolved": boolean, "jog": jog, "clouds": choice(["capture", "keep", "off"]),
             "stationMM": number, "auxiliary": face, "axis": axis, "fraction": number,
             "detailBodyID": string, "additionalSections": array(section, max: ids.count), "title": string, "organization": string,
             "number": string, "drawnBy": string, "checkedBy": string,
@@ -45,7 +46,7 @@ extension MacCadMCP {
             "revisions": array(uniformObject(["code", "date", "author", "change"], type: string))
         ], requiring: [])
         return [
-            tool("assembly_drawing", "Get status, preview or save a complete replacement layout, clear it or export an assembled A3 PDF. Supply revision except for status. General arrangement defaults to sampled, thirdAngle. For exact solid visibility set quality to exact, optionally hiddenEdges true. Dense models fail explicitly. Set projection to firstAngle for top below front. Use stationMM to lock a world coordinate on any cut, overriding fraction. Offset cuts use jog.stationMM above jog.splitMM along X for a Y cut or Y for X and Z cuts. Set clouds to capture a drawing baseline, keep the saved one, or off to remove it. Merge returned template into a layout for shared title fields and style. Preview returns issues without changing the model. Main cut A has optional detail B. Each additionalSections entry has a unique section letter (C, E, … Y) and an optional detail using the next letter. Axis is plane normal, fraction spans visible bounds, detailBodyID must be cut, offsets are paper mm from -6 to 6. For an auxiliary true-shape sheet set auxiliary.bodyID and auxiliary.face to a visible body and a persistent planar reference from get_topology with space authored. Omit auxiliary to remove the sheet. For up to 12 faceDimensions, set first and second like auxiliary to parallel planes on different bodies. Each dimension sheet measures normal spacing, not body clearance. Export uses the saved or default layout and needs an absolute PDF path.",
+            tool("assembly_drawing", "Get status, preview or save a complete replacement layout, clear it or export an assembled A3 PDF. Supply revision except for status. General arrangement defaults to sampled, thirdAngle. For exact solid visibility set quality to exact, optionally hiddenEdges true. Dense models fail explicitly. Set projection to firstAngle for top below front. Use stationMM to lock a world coordinate on any cut, overriding fraction. For straight sections set revolved true to overlay the rotated cut on sheet 1 or breakRange.lowerMM and upperMM to omit a span on the section sheet (X for Y and Z cuts, Y for X cuts, no detail). Offset cuts use jog.stationMM above jog.splitMM along X for a Y cut or Y for X and Z cuts. Set clouds to capture a drawing baseline, keep the saved one, or off to remove it. Merge returned template into a layout for shared title fields and style. Preview returns issues without changing the model. Main cut A has optional detail B. Each additionalSections entry has a unique section letter (C, E, … Y) and an optional detail using the next letter. Axis is plane normal, fraction spans visible bounds, detailBodyID must be cut, offsets are paper mm from -6 to 6. For an auxiliary true-shape sheet set auxiliary.bodyID and auxiliary.face to a visible body and a persistent planar reference from get_topology with space authored. Omit auxiliary to remove the sheet. For up to 12 faceDimensions, set first and second like auxiliary to parallel planes on different bodies. Each dimension sheet measures normal spacing, not body clearance. Export uses the saved or default layout and needs an absolute PDF path.",
                  ["action": choice(["status", "preview", "save", "clear", "export"]), "revision": integer, "layout": layout, "path": string, "overwrite": boolean], requiring: ["action"]),
             tool("exploded_view", "Show a saved explosion with optional fraction from 0 (assembled) to 1 (full). Play from the current fraction or replay from the start at 1. Pause freezes the preview. Drawings always use full offsets. Preview a complete replacement groups array with revision. Keep saved group IDs, omit IDs for new groups, or use [] to clear. Apply or cancel with the returned previewID.",
                  ["action": choice(["status", "show", "play", "pause", "model", "preview", "apply", "cancel"]), "revision": integer,
@@ -138,6 +139,8 @@ extension MacCadMCP {
                 settings.projection = try input.choice("projection", as: AssemblyDrawingSettings.Projection.self)
                 settings.hiddenEdges = try input.optional("hiddenEdges")
                 settings.jog = try input.optional("jog")
+                settings.breakRange = try input.optional("breakRange")
+                settings.revolved = try input.optional("revolved")
                 switch try input.optional("clouds") as String? {
                 case "capture": settings.cloudBaseline = AssemblyDrawing.snapshot(part)
                 case "keep":
@@ -171,7 +174,8 @@ extension MacCadMCP {
                 let sections: [Object] = zip(settings.sections, drawing.cuts).map { section, cut -> Object in
                     let base = sheet; sheet += section.detailBodyID == nil ? 1 : 2
                     let jog: Object? = section.jog.map { ["splitMM": $0.splitMM, "stationMM": $0.stationMM] }
-                    return Self.compact(["jog": jog, "id": section.id, "sheet": base, "cutPositionMM": cut.position, "cutBodyIDs": cut.cutBodyIDs.map(\.description),
+                    let omitted: Object? = section.breakRange.map { ["lowerMM": $0.lowerMM, "upperMM": $0.upperMM] }
+                    return Self.compact(["breakRange": omitted, "revolved": section.revolved, "jog": jog, "id": section.id, "sheet": base, "cutPositionMM": cut.position, "cutBodyIDs": cut.cutBodyIDs.map(\.description),
                                          "detailID": section.detailBodyID != nil ? section.detailID : nil,
                                          "detailBodyID": section.detailBodyID?.description, "detailSheet": section.detailBodyID != nil ? base + 1 : nil])
                 }

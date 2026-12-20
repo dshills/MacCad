@@ -156,6 +156,7 @@ struct AssemblyDrawingPanel: View {
         return Binding(get: { layout.sections.first { $0.id == id } ?? layout.sections[0] }, set: { value in
             if id == "A" {
                 layout.axis = value.axis; layout.fraction = value.fraction; layout.stationMM = value.stationMM; layout.jog = value.jog
+                layout.breakRange = value.breakRange; layout.revolved = value.revolved
                 layout.detailBodyID = value.detailBodyID; layout.offsets = value.offsets
             } else if let i = layout.additionalSections?.firstIndex(where: { $0.id == id }) {
                 layout.additionalSections?[i] = value
@@ -234,6 +235,7 @@ struct AssemblyDrawingPanel: View {
                 section.jog.wrappedValue = .init(splitMM: anchor[current.axis == .y ? 0 : 1], stationMM: next)
                 targetSheet = sectionSheet
             }))
+            .disabled(current.breakRange != nil || current.revolved == true)
             if let bend = Binding(section.jog) {
                 let split = current.axis == .y ? "X" : "Y"
                 TextField("Split \(split) (mm)", value: bend.splitMM, format: .number.precision(.fractionLength(0...6)))
@@ -242,6 +244,7 @@ struct AssemblyDrawingPanel: View {
                 Text("Above the split coordinate, cut at the second station. Both fields use world coordinates.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            sectionViews(current)
             Picker("Detail \(current.detailID)", selection: section.detailBodyID) {
                 Text("None").tag(CADID?.none)
                 if let id = current.detailBodyID, !document.part.visibleBodies.contains(where: { $0.id == id }) {
@@ -249,12 +252,44 @@ struct AssemblyDrawingPanel: View {
                 }
                 ForEach(document.part.visibleBodies, id: \.id) { Text(document.bodyDisplayNames.label(for: $0.id)).tag(Optional($0.id)) }
             }
+            .disabled(current.breakRange != nil)
             HStack {
                 Button("Section · \(sectionSheet)") { targetSheet = sectionSheet }
                 if current.detailBodyID != nil { Button("Detail · \(sectionSheet + 1)") { targetSheet = sectionSheet + 1 } }
             }.controlSize(.small)
             Text("Enlarge a smaller component cut by \(current.label). The highlighted envelope follows that part.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func sectionViews(_ current: Layout.Section) -> some View {
+        let i = current.axis == .x ? 1 : 0
+        let reserved = layout.sections.contains {
+            $0.id != current.id && $0.revolved == true && ($0.axis == .z) == (current.axis == .z)
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            Toggle("Revolve onto sheet 1", isOn: Binding(get: { current.revolved == true }, set: { enabled in
+                section.revolved.wrappedValue = enabled ? true : nil
+                targetSheet = 1
+            }))
+            .disabled(current.jog != nil || (reserved && current.revolved != true))
+            .help("Turn the cut through 90° onto the locator. One revolved section per top or right view.")
+            Toggle("Break section", isOn: Binding(get: { current.breakRange != nil }, set: { enabled in
+                guard enabled else { section.breakRange.wrappedValue = nil; return }
+                let middle = cached?.1.origin[i] ?? 0
+                let delta = (cached?.1.size[i] ?? 10) / 5
+                section.breakRange.wrappedValue = .init(lowerMM: middle - delta, upperMM: middle + delta)
+                targetSheet = sectionSheet
+            }))
+            .disabled(current.jog != nil || current.detailBodyID != nil)
+            .help("Clear the detail and offset to remove a long middle span.")
+            if let gap = Binding(section.breakRange) {
+                let axis = i == 0 ? "X" : "Y"
+                TextField("From \(axis) (mm)", value: gap.lowerMM, format: .number.precision(.fractionLength(0...6)))
+                TextField("To \(axis) (mm)", value: gap.upperMM, format: .number.precision(.fractionLength(0...6)))
+                Text("Omit this world interval on the section sheet. Leave cut material on each side.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

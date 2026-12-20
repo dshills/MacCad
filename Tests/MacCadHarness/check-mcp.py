@@ -5403,6 +5403,11 @@ def check_exploded_view(client, scratch):
         assert exact["faceDimensions"] == [dict(sheet=5, distanceMM=4)] and exact["sheets"] == 6
         jog = dict(splitMM=5, stationMM=2)
         probe = dict(measured, jog=jog, clouds="capture")
+        omitted = dict(lowerMM=5, upperMM=13)
+        cropped = drawing("preview", revision=s.revision, layout=dict(measured, breakRange=omitted, revolved=True))
+        assert not cropped["issues"] and cropped["sections"][0]["breakRange"] == omitted and cropped["sections"][0]["revolved"]
+        drawing("preview", revision=s.revision, layout=dict(probe, breakRange=omitted), error=True)
+        drawing("preview", revision=s.revision, layout=dict(probe, revolved=True), error=True)
         preview = drawing("preview", revision=s.revision, layout=probe)
         assert preview["sections"][0]["jog"] == jog and preview["clouds"]["changedBodyIDs"] == []
         assert preview["clouds"]["baselineRevision"] == s.revision and not preview["saved"]

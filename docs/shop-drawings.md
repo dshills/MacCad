@@ -62,6 +62,22 @@ On a fresh copy of [Capella](../Examples/README.md#217-capella-bearing-carrier),
 
 Each section can make one step. Coordinates below the split use the original cut, coordinates above use the second station. XZ splits along X. YZ and XY split along Y. Split and second station stay fixed as the assembly grows. In MCP add `"jog": {"splitMM": 0, "stationMM": 8}` to the main layout or to an additional section. A split must fall inside visible bounds and the stations must differ. Remove `jog` for a straight cut.
 
+### Shorten a section or revolve it in place
+
+Open a copy of [Capella](../Examples/README.md#217-capella-bearing-carrier). On **Section A–A**, change **Detail B** to **None**, choose **XZ** and set the fixed station to **0 mm**. Keep **Offset section** off.
+
+1. Enable **Revolve onto sheet 1**. The top view shows the hatched section turned through 90° onto its cutting line. The independent section sheet stays available. X and Y cuts use the top view, while Z cuts use the right view. Choose one straight revolved cut per locator view.
+2. Enable **Break section**. Set **From X** to **−17 mm** and **To X** to **17 mm**. The two fastener seats move closer together on the section sheet. Zigzag lines mark the omitted interval. Both ends share the printed scale. The locator still shows the full component span.
+3. Move an end of the break past the carrier. The missing side triggers a preview warning and stops export. Restore the interval. The break needs visible material on each side and enough space at drawing scale for both break marks.
+
+A break spans the horizontal sheet direction in world coordinates, along X for XY and XZ sections or Y for YZ. The register includes every component intersected by the original plane. A broken view cannot also have a detail or offset cut. Use **Add section** for another cut at the same station if a separate detail is needed.
+
+Multiple nearby cuts on one axis share a label layout. MacCad moves the letters apart, keeps their station order and draws short leaders where needed. The stations and arrow points do not move.
+
+Through MCP, add `"revolved": true` or `"breakRange": {"lowerMM": -17, "upperMM": 17}`, or both, to the main `maccad_assembly_drawing` layout or an additional section. The preview returns these values in `sections`. Omit either field to clear it.
+
+[Inspect Capella’s revolved section and broken section in the native drawing](../Examples/drawings/217-capella-broken.pdf). The additional E and G cuts sit 1 mm apart. Check how the letters fan out at each end of the cutting lines.
+
 ### Compare revisions and share a drawing style
 
 Choose **Revision clouds → Set baseline** and save the layout. Lift the index ring by 2 mm, apply and reopen **Assembly Drawing**. Red scallops on sheet 1 enclose components whose placed geometry changed. Overlapping marks merge. Newly visible components are included. Hidden or removed components are counted separately because they have no current projection. Use **Reset baseline** after review to start a new comparison.
