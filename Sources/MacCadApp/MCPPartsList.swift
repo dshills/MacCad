@@ -5,7 +5,7 @@ import MacCadPersistence
 
 extension MacCadMCP {
     static let partsListTools = [
-        tool("parts_list", "Inspect the committed Parts List grouped by design version. Hidden bodies count toward quantities, volumes and saved-density mass. Rows with mixed densities retain one design and omit a shared unit mass. Check missingDensityCount and totalMassKg separately from geometry completeness. Use memberIDs to inspect or set individual densities.", readOnly: true),
+        tool("parts_list", "Inspect the committed Parts List grouped by design version. Nested assemblies separate rows by owner, with assemblyItem, assemblyPath and componentID. Numeric item matches exploded drawing balloons. Hidden bodies count toward quantities, volumes and saved-density mass. Rows with mixed densities retain one design and omit a shared unit mass. Check missingDensityCount and totalMassKg separately from geometry completeness. Use memberIDs to inspect or set individual densities.", readOnly: true),
         tool("export_parts_list_csv", "Write the complete Parts List at revision to an absolute local .csv path. Saved densities add density, unit mass, total mass and missing count columns. Unavailable values are blank. Set overwrite only to replace an existing file.",
              ["revision": integer, "path": string, "overwrite": boolean], requiring: ["revision", "path"])
     ]
@@ -25,12 +25,18 @@ extension MacCadMCP {
         return partsListTotals(list).merging([
             "complete": list.isComplete, "incompleteReasons": list.incompleteReasons,
             "hiddenQuantity": list.hiddenQuantity, "totalVolumeMM3": list.totalVolumeMM3,
-            "rows": list.rows.enumerated().map { i, r -> Object in
-                ["item": i + 1, "part": r.name, "quantity": r.quantity, "hiddenQuantity": r.hiddenQuantity,
+            "rows": list.rows.map { r -> Object in
+                var row: Object = ["item": r.item, "part": r.name, "quantity": r.quantity, "hiddenQuantity": r.hiddenQuantity,
                  "unitVolumeMM3": r.unitVolumeMM3, "solidCountPerUnit": r.solidCount, "densityKgM3": nullable(r.densityKgM3),
                  "unitMassKg": nullable(r.unitMassKg), "totalMassKg": nullable(r.totalMassKg), "missingDensityCount": r.missingDensityCount,
                  "hasMixedDensities": r.hasMixedDensities, "sourceBodyID": r.design.bodyId.description,
                  "sourceFeatureID": r.design.featureId.description, "memberIDs": r.memberIDs.map(\.description)]
+                if let item = r.assemblyItem {
+                    row["assemblyItem"] = item
+                    row["assemblyPath"] = r.assemblyPath
+                    row["componentID"] = r.componentID?.description ?? "root"
+                }
+                return row
             }
         ]) { _, v in v }
     }

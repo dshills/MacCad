@@ -6,7 +6,13 @@ public struct PartsList: Equatable, Sendable {
     public struct Row: Identifiable, Equatable, Sendable {
         /// The precise design version shared by the member occurrences.
         public let design: BodyVersion
-        public var id: BodyVersion { design }
+        public struct ID: Hashable, Sendable {
+            let design: BodyVersion, owner: CADID?
+        }
+        public var id: ID { ID(design: design, owner: componentID) }
+        /// The flat item always matches its drawing balloon. The dotted item
+        /// and path are present when the document contains nested components.
+        public let item: Int, assemblyItem: String?, assemblyPath: [String], componentID: CADID?
         public let name: String, hiddenQuantity: Int, unitVolumeMM3: Double, solidCount: Int, memberIDs: [CADID]
         /// Shared values require the same saved density on every occurrence; totalMassKg includes hidden occurrences.
         public let densityKgM3, unitMassKg, totalMassKg: Double?
@@ -28,7 +34,9 @@ public struct PartsList: Equatable, Sendable {
         let records = Dictionary(uniqueKeysWithValues: manifest.bodies.map { ($0.id, $0) })
         let ordered = manifest.bodies.lazy.filter { part.active[$0.id] != nil }
         var designs = DesignLookup(part)
-        var rowIndices: [BodyVersion: Int] = [:], groups: [Group] = []
+        let nested = manifest.components.contains { $0.parentID != nil }
+        let owners = nested ? manifest.componentOwnership.bodies : [:]
+        var rowIndices: [Row.ID: Int] = [:], groups: [Group] = []
         var visited = 0, unavailable = 0, unverified = 0
         for record in ordered.prefix(maximumOccurrences) {
             visited += 1
@@ -52,11 +60,13 @@ public struct PartsList: Equatable, Sendable {
                 properties = actual
             }
             let index: Int
-            if let previous = rowIndices[root] { index = previous }
+            let key = Row.ID(design: root, owner: owners[record.id])
+            if let previous = rowIndices[key] { index = previous }
             else {
                 index = groups.count
-                rowIndices[root] = index
-                groups.append(Group(design: root, name: records[root.bodyId]?.name ?? record.name, properties: properties))
+                rowIndices[key] = index
+                groups.append(Group(design: root, name: records[root.bodyId]?.name ?? record.name,
+                                    properties: properties, owner: key.owner))
             }
             groups[index].append(record)
         }
@@ -77,8 +87,33 @@ public struct PartsList: Equatable, Sendable {
         var rows = [Row]()
         var totalVolume = 0.0
         var totalMass = MassSum()
+        // Count direct items before assigning their sibling subassemblies.
+        // Traverse the existing hierarchy once, even when file order differs
+        // from tree order. Bound path growth on unusually deep trees.
+        var paths = [CADID: (number: String, names: [String], order: Int)]()
+        var lineNumbers = [CADID?: Int]()
+        if nested {
+            var slots = Dictionary(grouping: groups, by: \.owner).mapValues(\.count)
+            let nodes = manifest.componentHierarchy.ordered
+            for (i, node) in nodes.enumerated() {
+                guard node.depth < 64 else { continue }
+                let component = node.component, parent = component.parentID
+                slots[parent, default: 0] += 1
+                let prefix = parent.flatMap { paths[$0] }
+                paths[component.id] = ((prefix?.number ?? "") + String(slots[parent]!) + ".",
+                                       (prefix?.names ?? []) + [component.name], i + 1)
+            }
+            if groups.contains(where: { $0.owner.map { paths[$0] == nil } ?? false }) {
+                incomplete.append("Parts List supports up to 64 levels of subassemblies.")
+            }
+            func order(_ g: Group) -> Int { g.owner.flatMap { paths[$0]?.order } ?? 0 }
+            groups.sort { order($0) < order($1) }
+        }
         for group in groups {
-            let row = group.row
+            let path = group.owner.flatMap { paths[$0] }
+            lineNumbers[group.owner, default: 0] += 1
+            let number = nested ? (path?.number ?? "") + String(lineNumbers[group.owner]!) : nil
+            let row = group.row(item: rows.count + 1, number: number, path: path?.names ?? [])
             let next = totalVolume + row.unitVolumeMM3 * Double(row.quantity)
             guard next.isFinite else {
                 incomplete.append("The combined volume is outside the supported range.")
@@ -113,7 +148,7 @@ public struct PartsList: Equatable, Sendable {
     }
 
     private struct Group {
-        let design: BodyVersion, name: String, properties: SolidProperties
+        let design: BodyVersion, name: String, properties: SolidProperties, owner: CADID?
         var members: [CADID] = [], hidden = 0, density: Double?, mixed = false, missing = 0, mass = MassSum()
 
         private func unitMass(_ density: Double) -> Double? {
@@ -130,9 +165,10 @@ public struct PartsList: Equatable, Sendable {
             mass.add(unitMass(saved))
         }
 
-        var row: Row {
+        func row(item: Int, number: String?, path: [String]) -> Row {
             let shared = !mixed && missing == 0 ? density : nil
-            return Row(design: design, name: name, hiddenQuantity: hidden, unitVolumeMM3: properties.volume,
+            return Row(design: design, item: item, assemblyItem: number, assemblyPath: path, componentID: owner,
+                       name: name, hiddenQuantity: hidden, unitVolumeMM3: properties.volume,
                        solidCount: properties.solidCount, memberIDs: members,
                        densityKgM3: shared, unitMassKg: shared.flatMap(unitMass), totalMassKg: missing == 0 ? mass.value : nil,
                        missingDensityCount: missing, hasMixedDensities: mixed)

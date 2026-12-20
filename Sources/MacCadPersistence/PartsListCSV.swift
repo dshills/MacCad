@@ -22,15 +22,21 @@ public enum PartsListCSV {
         guard !list.rows.isEmpty else { throw Failure.empty }
         var header = "item,part,quantity,hidden_quantity,unit_volume_mm3,solid_count_per_unit,source_body_id,source_feature_id"
         if list.hasDensities { header += ",density_kg_m3,unit_mass_kg,total_mass_kg,missing_density_count" }
+        let nested = list.rows.first?.assemblyItem != nil
+        if nested { header += ",assembly_item,assembly_path,component_id" }
         var bytes = Data((header + "\r\n").utf8)
-        for (index, row) in list.rows.enumerated() {
+        for row in list.rows {
             try Task.checkCancellation()
-            var fields = [String(index + 1), CSVField.quote(CSVField.spreadsheetText(row.name)), String(row.quantity),
+            var fields = [String(row.item), CSVField.quote(CSVField.spreadsheetText(row.name)), String(row.quantity),
                           String(row.hiddenQuantity), String(row.unitVolumeMM3), String(row.solidCount),
                           CSVField.quote(row.design.bodyId.description), CSVField.quote(row.design.featureId.description)]
             if list.hasDensities {
                 fields += [row.densityKgM3, row.unitMassKg, row.totalMassKg].map { $0.map { String($0) } ?? "" }
                 fields.append(String(row.missingDensityCount))
+            }
+            if let item = row.assemblyItem {
+                fields += [CSVField.quote(item), CSVField.quote(CSVField.spreadsheetText(row.assemblyPath.joined(separator: " / "))),
+                           CSVField.quote(row.componentID?.description ?? "")]
             }
             let line = fields.joined(separator: ",") + "\r\n"
             guard line.utf8.count <= maximumBytes - bytes.count else { throw Failure.exceedsLimit }

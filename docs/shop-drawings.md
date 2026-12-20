@@ -359,7 +359,13 @@ Width remains available while the full rectangular floor and chosen visible edge
 
 Choose **File → Parts List…**, search for **Parts List** with Command-K, or choose **Parts List…** from the drawing's **Export** menu. The list follows the committed model and includes hidden solids. Verified linked instances and [Sketch Point Pattern](solid-modeling.md#pattern-a-body-at-sketch-points) copies of the same design version share a quantity row. Independently edited copies or copies using different versions of a source design appear separately. Move and assembly placement preserve the linked quantity.
 
-Choose **Export CSV…** for a spreadsheet-ready list with quantities, hidden counts, exact native volume per unit in cubic millimeters, and source body and feature IDs. MacCad 0.8.0 supports CSV files up to 4 MiB. If the list reports a failed rebuild or unverified body, repair the model before exporting. The configuration fabrication archive continues to provide one row for each exported body so every entry identifies its STEP occurrence and STL file.
+Choose **Export CSV…** for a spreadsheet-ready list with quantities, hidden counts, exact native volume per unit in cubic millimeters, and source body and feature IDs. CSV files can be up to 4 MiB. If the list reports a failed rebuild or unverified body, repair the model before exporting. The configuration fabrication archive continues to provide one row for each exported body so every entry identifies its STEP occurrence and STL file.
+
+### Trace a balloon to a subassembly
+
+On a copy of [Imperial Turret](../Examples/245%20Imperial%20Turret.maccad), [move Cartridge 1 and Cartridge 2 into Service Pair](assembly-motion.md#build-a-subassembly). Open **File → Parts List…**. Each nested part has a dotted number beside its name. Hover over the name to see the branch. Instances of the same design in separate branches now have separate subtotals. Check that the overall quantity and volume are unchanged.
+
+**Export CSV…** adds `assembly_item`, `assembly_path` and `component_id` for nested models. Open **Views → Exploded Assembly Drawing… → Style → Parts List**. Match the balloon to the numeric `item` and the branch label to `assembly_item`. Re-export after regrouping. The numbers reflect the current tree and can change when members move. For automated comparison, use `componentID` and the source design IDs from `maccad_parts_list`. [Reproduce the Imperial check through MCP](../Scripts/verify-hierarchy.py).
 
 ### Weigh a parts list
 

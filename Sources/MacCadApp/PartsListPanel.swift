@@ -44,7 +44,16 @@ struct PartsListPanel: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Table(list.rows) {
-                    TableColumn("Part", value: \.name).width(min: 145, ideal: 240)
+                    TableColumn("Item") { row in count(row.item) }.width(min: 35, ideal: 45)
+                    TableColumn("Part") { row in
+                        if let number = row.assemblyItem {
+                            let path = row.assemblyPath.joined(separator: " › ")
+                            HStack {
+                                Text(number).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                Text(row.name).lineLimit(1)
+                            }.help(path.isEmpty ? row.name : path + " › " + row.name)
+                        } else { Text(row.name).lineLimit(1) }
+                    }.width(min: 145, ideal: 240)
                     TableColumn("Quantity") { row in count(row.quantity) }.width(min: 65, ideal: 78)
                     TableColumn("Hidden") { row in count(row.hiddenQuantity) }.width(min: 60, ideal: 64)
                     TableColumn("Unit Volume") { row in
@@ -62,7 +71,7 @@ struct PartsListPanel: View {
             Divider()
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 13) {
-                    Text("\(list.rows.count) designs · \(list.totalQuantity) occurrences")
+                    Text("\(list.rows.count) items · \(list.totalQuantity) occurrences")
                     if list.hiddenQuantity > 0 { Text("\(list.hiddenQuantity) hidden") }
                     Spacer(minLength: 4)
                     Text(document.unit.formatVolume(list.totalVolumeMM3)).monospacedDigit()

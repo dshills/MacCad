@@ -254,8 +254,8 @@ struct ExplodedAssemblyDrawing: Sendable {
         guard list.isComplete, !list.rows.isEmpty else {
             throw ShopDrawingError.message(list.incompleteReasons.first ?? "No parts are available for this drawing.")
         }
-        let entries = list.rows.enumerated().map { index, row in
-            Balloon(item: index + 1, row: row, target: row.memberIDs.compactMap { anchors[$0] }.max { $0.x < $1.x })
+        let entries = list.rows.map { row in
+            Balloon(item: row.item, row: row, target: row.memberIDs.compactMap { anchors[$0] }.max { $0.x < $1.x })
         }
         return stride(from: 0, to: entries.count, by: 16).map { first in
             entries[first..<min(first + 16, entries.count)].sorted {
@@ -394,7 +394,8 @@ struct ExplodedAssemblyDrawing: Sendable {
                     let status = entry.row.hiddenQuantity == entry.row.quantity ? " · Hidden"
                         : entry.target == nil ? " · No visible edge"
                         : entry.row.hiddenQuantity > 0 ? " · \(entry.row.hiddenQuantity) hidden" : ""
-                    text("Item \(entry.item) · Qty \(entry.row.quantity)\(status)", x: legendX + 38, y: y - 13, size: 10,
+                    let address = entry.row.assemblyItem.map { "Branch " + $0 } ?? "Item \(entry.item)"
+                    text("\(address) · Qty \(entry.row.quantity)\(status)", x: legendX + 38, y: y - 13, size: 10,
                          color: secondary, width: 220)
                 }
                 return

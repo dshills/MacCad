@@ -8,11 +8,42 @@ import XCTest
 @testable import MacCad
 
 final class PartsListCSVTests: XCTestCase {
+    @MainActor func testNestedPartsUseOneNumberingForMCPAndCSVAndFollowUndo() async throws {
+        let (history, _, _) = try await makeStockHistory(thickness: 8)
+        let (create, part) = try await history.prepareCreateComponent(name: "Slide")
+        try history.commit(create)
+        let (parent, assembly) = try await history.prepareCreateComponent(name: "Column")
+        try history.commit(parent)
+        var sketch = try Feature.rectSketch(Point2(0,0), Point2(10,10))
+        sketch.componentID = part
+        var solid = Feature.extrude(sketch.id, distance: 3)
+        solid.componentID = part
+        try await append([sketch, solid], to: history)
+        let flat = PartsList.build(from: history.current)
+        try history.commit(await history.prepareComponentHierarchy(part, parentID: assembly, mode: .rigid))
+        let list = PartsList.build(from: history.current)
+        XCTAssertEqual(list.totalVolumeMM3, flat.totalVolumeMM3)
+        XCTAssertEqual(list.rows.map(\.item), [1, 2])
+        XCTAssertEqual(list.rows.map(\.assemblyItem), ["1", "2.1.1"])
+        XCTAssertEqual(list.rows.last?.assemblyPath, ["Column", "Slide"])
+        XCTAssertEqual(list.rows.last?.componentID, part)
+        let api = MacCadMCP(application: Application())
+        let rows = try XCTUnwrap(api.partsListSummary(list)["rows"] as? [MacCadMCP.Object])
+        XCTAssertEqual(rows.last?["assemblyItem"] as? String, "2.1.1")
+        let csv = String(decoding: try PartsListCSV.data(for: list), as: UTF8.self)
+        XCTAssertTrue(csv.contains("assembly_item,assembly_path,component_id"))
+        XCTAssertTrue(csv.contains("2.1.1") && csv.contains("Column / Slide"))
+        history.undo()
+        XCTAssertEqual(try PartsListCSV.data(for: PartsList.build(from: history.current)), try PartsListCSV.data(for: flat))
+    }
+
+
     func testExportsLargeAssemblyWithDistinctPartsAndMasses() throws {
         let count = GeometryService.maximumAssemblyBodyCount
         let rows = (1...count).map { index -> PartsList.Row in
             let id = CADID()
-            return .init(design: BodyVersion(id, CADID()), name: "Bearing cartridge \(index)", hiddenQuantity: 0,
+            return .init(design: BodyVersion(id, CADID()), item: index, assemblyItem: nil, assemblyPath: [],
+                         componentID: nil, name: "Bearing cartridge \(index)", hiddenQuantity: 0,
                          unitVolumeMM3: 1234.56789, solidCount: 1, memberIDs: [id], densityKgM3: 7800,
                          unitMassKg: 0.009629629542, totalMassKg: 0.009629629542, missingDensityCount: 0,
                          hasMixedDensities: false)

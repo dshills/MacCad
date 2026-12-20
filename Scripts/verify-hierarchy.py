@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Regroup an Imperial cartridge pair, lift both, then adjust one local position."""
+import csv
 from pathlib import Path
 import sys
 
@@ -13,6 +14,7 @@ def components(session):
 def verify(client, folder):
     with DocSession.open_copy(client, find_example("245"), folder) as doc:
         original = components(doc)
+        before = doc.call("parts_list")
         first, second = [original[f"Cartridge {i}"]["id"] for i in (1, 2)]
         plan = doc.preview(steps=[
             step("create_component", "pair", name="Service Pair"),
@@ -25,6 +27,22 @@ def verify(client, folder):
         lifted = components(doc)
         pair = lifted["Service Pair"]
         assert pair["childIDs"] == [first, second]
+        nested = doc.call("parts_list")
+        rows = nested["rows"]
+        assert nested["totalQuantity"] == before["totalQuantity"]
+        assert abs(nested["totalVolumeMM3"] - before["totalVolumeMM3"]) < 1e-5
+        assert len({r["assemblyItem"] for r in rows}) == len(rows)
+        assert {r["componentID"] for r in rows if r["assemblyPath"][:1] == ["Service Pair"]} == {first, second}
+        path = folder / "Nested.csv"
+        doc.edit("export_parts_list_csv", path=str(path))
+        with path.open(encoding="utf-8", newline="") as stream:
+            lines = list(csv.DictReader(stream))
+        for item, (row, line) in enumerate(zip(rows, lines, strict=True), 1):
+            assert item == row["item"] == int(line["item"])
+            assert row["assemblyItem"] == line["assembly_item"]
+            assert " / ".join(row["assemblyPath"]) == line["assembly_path"]
+            assert row["quantity"] == int(line["quantity"])
+        print(f'Nested BOM · {len(rows)} numbered rows, {nested["totalQuantity"]} occurrences · CSV and MCP agree')
         for i in range(1, 7):
             row = lifted[f"Cartridge {i}"]
             assert row["translationMM"] == [0, 0, 68 if i <= 2 else 48]
