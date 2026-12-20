@@ -531,8 +531,8 @@ struct MacCadMCP {
               requiring: ["terms"], readOnly: true),
         .init("maccad_shaft_fit", "Compare a shaft and bore using diameterMM and signed lowerMM and upperMM deviations (default zero). Return signed diametral clearance limits in mm and fit type. Negative clearance means interference. No document needed.",
               ["shaft": fitDiameter, "bore": fitDiameter], requiring: ["shaft", "bore"], readOnly: true),
-        tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, DXF, or hole CSV with the export path extension. Set settings.holeTable with view (top/front/right), datum (lowerLeft/lowerRight/upperLeft/upperRight/center/hole), reference (row center for hole datum only), order (tag/xThenY/yThenX/diameter) and optional ordinates (x/y/both) for shared-datum PDF dimensions. Use holeTable to read rows in mm, ordinateSheets with coordinate values and tags, reserved tags, and settings for saveLayout. Preserve anchors to retain tags. Use inspectionTemplate for a CSV template and inspectHoles with readingsCSV (text, mm) to compare measured centers and visible entry sizes. Both require revision. Optionally set path for template CSV or report PDF. PDF includes the tagged map. Set settings.turningAxis to x, y or z for extra PDF sheets of complete coaxial rim diameters. SVG and DXF export only sheet 1. Use turningSchedule to read stations in mm and persistent rim references. Set settings.turningTolerances by rim reference with upper and lower deviation magnitudes in mm. Use shaftDimensions for all station profiles, or rimCallouts keyed by rim reference for annotated ones. Callouts take datum A-Z, control circularity or circularRunout, toleranceMM, relativeTo (runout datum letter), raMicrometers.",
-             ["body": string, "action": choice(["show", "saveLayout", "export", "turningSchedule", "holeTable", "inspectionTemplate", "inspectHoles"]), "settings": object, "readingsCSV": string,
+        tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, DXF, or hole CSV with the export path extension. Set settings.holeTable with view (top/front/right), datum (lowerLeft/lowerRight/upperLeft/upperRight/center/hole), reference (row center for hole datum only), order (tag/xThenY/yThenX/diameter) and optional ordinates (x/y/both) for shared-datum PDF dimensions. Use holeTable to read rows in mm, ordinateSheets with coordinate values and tags, reserved tags, and settings for saveLayout. Preserve anchors to retain tags. Use inspectionTemplate for a CSV template and inspectHoles with readingsCSV (text, mm) to compare measured centers and visible entry sizes. Both require revision. For inspectHoles, optionally set fixtureOrigin and fixtureDirection to two measured tags for rigid XY alignment without scaling. Reference positions stay pending. Optionally set path for template CSV or report PDF. PDF includes the tagged map. Set settings.turningAxis to x, y or z for extra PDF sheets of complete coaxial rim diameters. SVG and DXF export only sheet 1. Use turningSchedule to read stations in mm and persistent rim references. Set settings.turningTolerances by rim reference with upper and lower deviation magnitudes in mm. Use shaftDimensions for all station profiles, or rimCallouts keyed by rim reference for annotated ones. Callouts take datum A-Z, control circularity or circularRunout, toleranceMM, relativeTo (runout datum letter), raMicrometers.",
+             ["body": string, "action": choice(["show", "saveLayout", "export", "turningSchedule", "holeTable", "inspectionTemplate", "inspectHoles"]), "settings": object, "readingsCSV": string, "fixtureOrigin": string, "fixtureDirection": string,
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
     ] + designStudyTools + parameterTools + dimensionLinkTools + assemblyLinkTools + projectTools + configurationTools + libraryTools + explodedTools + partsListTools + motorTools
 
@@ -2746,6 +2746,11 @@ struct MacCadMCP {
         guard (action == "inspectHoles") == args.has("readingsCSV") else {
             throw MCPFailure("Supply readingsCSV only for inspectHoles, as UTF-8 CSV text.")
         }
+        var fixture: ShopHoleInspection.Fixture?
+        if args.has("fixtureOrigin") || args.has("fixtureDirection") {
+            guard action == "inspectHoles" else { throw MCPFailure("Use fixture alignment only with inspectHoles.") }
+            fixture = try .init(origin: args.required("fixtureOrigin"), direction: args.required("fixtureDirection"))
+        }
         if inspection { try requireRevision(args, in: doc) }
         if inspection || action == "holeTable" || (action == "saveLayout" && settings.holeTable != nil) {
             guard let layout = settings.holeTable else { throw MCPFailure("Set holeTable.view in the drawing settings.") }
@@ -2766,22 +2771,24 @@ struct MacCadMCP {
                 let check = ShopHoleInspection(sheet: sheet, table: table)
                 var result: Object = try ["revision": sheet.revision, "body": bodyID.description,
                                           "datum": table.datumTitle, "reservedTags": table.missing, "settings": json(pinned)]
-                let rows: [ShopHoleInspection.Row]?
+                let inspectionReport: ShopHoleInspection.Report?
                 if action == "inspectHoles" {
-                    let items = try check.inspect(args.required("readingsCSV"))
+                    let report = try check.inspect(args.required("readingsCSV"), fixture: fixture)
+                    if let alignment = report.alignment { result["alignment"] = try json(alignment) }
+                    let items = report.rows
                     result["rows"] = try json(items)
                     result["within"] = items.filter { $0.outcome == .within }.count
                     result["outside"] = items.filter { $0.outcome == .outside }.count
                     result["pending"] = items.filter { $0.outcome == .pending }.count
-                    rows = items
+                    inspectionReport = report
                 } else {
-                    rows = nil
+                    inspectionReport = nil
                     result["templateCSV"] = check.template
                 }
                 if args.has("path") {
-                    let url = try args.path(extensions: [rows == nil ? "csv" : "pdf"])
+                    let url = try args.path(extensions: [inspectionReport == nil ? "csv" : "pdf"])
                     try await writeExport(to: url, overwrite: args.overwrite(), in: window) {
-                        if let rows { return try check.pdf(rows) }
+                        if let inspectionReport { return try check.pdf(inspectionReport) }
                         return Data(check.template.utf8)
                     }
                     result["path"] = url.path

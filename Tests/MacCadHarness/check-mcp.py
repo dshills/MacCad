@@ -5280,6 +5280,23 @@ def check_hole_table(client, scratch):
         assert report.read_bytes().startswith(PDF_SIGNATURE)
         assert proof["within"] == 1 and proof["pending"] == 13 and not proof["outside"]
         assert math.isclose(proof["rows"][0]["positionErrorMM"], .1)
+        fixture = dict(fixtureOrigin="H01", fixtureDirection="H05")
+        assert drawing("inspectHoles", revision=s.revision, readingsCSV=filled, **fixture, error=True)
+        assert drawing("inspectionTemplate", revision=s.revision, **fixture, error=True)
+        readings = []
+        for i, row in enumerate(template.splitlines()):
+            if i == 0:
+                readings.append(row)
+                continue
+            values = row.split(",")
+            x, y, opening = map(float, values[1:4])
+            values[4:10] = map(str, [100 - y, 200 + x, opening, .1, opening - .01, opening + .01])
+            readings.append(",".join(values))
+        aligned = drawing("inspectHoles", revision=s.revision, readingsCSV="\n".join(readings), **fixture)
+        assert math.isclose(aligned["alignment"]["rotationDegrees"], -90)
+        assert aligned["within"] == 12 and aligned["pending"] == 2
+        assert [r["tag"] for r in aligned["rows"] if r["reference"]] == ["H01", "H05"]
+        assert all(math.isclose(r["alignedYMM"], r["yMM"], abs_tol=1e-8) for r in aligned["rows"])
         assert drawing("inspectHoles", revision=s.revision, readingsCSV=filled, path=str(report), error=True)
         assert drawing("inspectHoles", revision=s.revision, readingsCSV=filled.replace("H02,", "H01,"), error=True)
         s.run("edit_parameter", action="set", name="mounting_pcd", formula=formula("90 mm"))

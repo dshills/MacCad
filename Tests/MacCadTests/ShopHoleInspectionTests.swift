@@ -22,6 +22,29 @@ final class ShopHoleInspectionTests: XCTestCase {
         func fill(_ i: Int, _ values: String) -> String {
             lines[i].replacingOccurrences(of: ",,,,,,,", with: "," + values + ",")
         }
+        var rotated = lines
+        rotated[1] = fill(1, "120,-10,7,0.1,6.99,7.03")
+        rotated[2] = fill(2, "120,0.2,7.2,0.1,6.99,7.03")
+        rotated[3] = fill(3, "119.96,10.03,7,0.1,6.99,7.03")
+        let fixture = ShopHoleInspection.Fixture(origin: "H01", direction: "H02")
+        let sample = rotated.joined(separator: "\n")
+        let aligned = try check.inspect(sample, fixture: fixture)
+        let alignment = try XCTUnwrap(aligned.alignment)
+        XCTAssertEqual(alignment.rotationDegrees, -90, accuracy: 1e-9)
+        XCTAssertEqual(alignment.spacingErrorMM, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(aligned.rows[0].outcome, .pending)
+        XCTAssertNil(aligned.rows[1].positionErrorMM)
+        XCTAssertEqual(aligned.rows[1].outcome, .outside)
+        XCTAssertEqual(aligned.rows[2].measuredXMM, 119.96)
+        XCTAssertEqual(try XCTUnwrap(aligned.rows[2].alignedXMM), 30.03, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(aligned.rows[2].positionErrorMM), 0.1, accuracy: 1e-9)
+        XCTAssertEqual(aligned.rows[2].outcome, .within)
+        XCTAssertThrowsError(try check.inspect(sample, fixture: .init(origin: "H01", direction: "H04")))
+        XCTAssertThrowsError(try check.inspect(sample, fixture: .init(origin: "H01", direction: "H01")))
+        XCTAssertThrowsError(try check.inspect(sample.replacingOccurrences(of: "120,0.2,", with: "120,-10,"), fixture: fixture))
+        let reportPDF = try XCTUnwrap(PDFDocument(data: check.pdf(aligned)))
+        XCTAssertTrue(reportPDF.page(at: 1)?.string?.contains("Spacing") == true)
+
         let first = fill(1, "10.03,14.04,7.03,0.10,6.99,7.03")
         let second = fill(2, "20.03,14.041,7,0.10,6.99,7.03")
         let third = fill(3, ",,6.98,,6.99,7.03")
@@ -30,7 +53,7 @@ final class ShopHoleInspectionTests: XCTestCase {
         }
         lines[1] = second; lines[2] = first; lines[3] = third
         let csv = "\u{feff}" + lines.joined(separator: "\r\n")
-        let rows = try check.inspect(csv)
+        let report = try check.inspect(csv), rows = report.rows
         XCTAssertEqual(rows[0].tag, "H01")
         XCTAssertEqual(rows[0].entryMM, 7)
         XCTAssertEqual(try XCTUnwrap(rows[0].positionErrorMM), 0.1, accuracy: 1e-8)
@@ -45,7 +68,7 @@ final class ShopHoleInspectionTests: XCTestCase {
         XCTAssertThrowsError(try check.inspect(csv.replacingOccurrences(of: "H01,", with: "H99,")))
         let shifted = try ShopHoleTable(.init(view: .top, datum: .center), sheet: sheet)
         XCTAssertThrowsError(try ShopHoleInspection(sheet: sheet, table: shifted).inspect(csv))
-        let pdf = try XCTUnwrap(PDFDocument(data: check.pdf(rows)))
+        let pdf = try XCTUnwrap(PDFDocument(data: check.pdf(report)))
         XCTAssertEqual(pdf.pageCount, 2)
         XCTAssertTrue(pdf.page(at: 1)?.string?.contains("H10") == true)
     }

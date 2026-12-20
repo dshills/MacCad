@@ -103,7 +103,18 @@ Open a fresh copy of [14 Blind Counterbore Grid](../Examples/14%20Blind%20Counte
 
 For a real part, save the layout and export a fresh **Template CSV…**. Enter the measured center and visible mouth diameter in columns E–G. Supply the drawing’s diametrical position limit and absolute minimum and maximum mouth sizes in H–J. Use millimeters and decimal points. Keep every tag and leave unknown readings blank. A failed check takes priority if the other check is pending.
 
-The comparison assumes you measured in the drawing’s coordinate system. It checks projected center error and opening size only. Check bore depth, axis inclination and other requirements separately. A counterbore’s entry is its larger diameter. Use the [MCP inspection workflow](mcp.md#compare-hole-readings) to run the same checks from a spreadsheet.
+By default, MacCad assumes you measured in the drawing’s coordinate system. It checks projected center error and opening size only. Check bore depth, axis inclination and other requirements separately. A counterbore’s entry is its larger diameter. Use the [MCP inspection workflow](mcp.md#compare-hole-readings) to run the same checks from a spreadsheet.
+
+### Align a rotated fixture
+
+Use two measured holes to bring a set of XY readings into the plane of the drawing. Pick an origin and another center far enough away to establish a clear direction. Use this only when those holes define your setup.
+
+1. In the same fresh **14 Blind Counterbore Grid** drawing, load [these simulated fixture readings](../Examples/drawings/14-fixture.csv). Five positions initially fall outside the limits. The plate is turned a quarter turn on the fixture.
+2. Select **Align by two holes**. Choose **H01** as **Origin** and **H02** as **Direction**. MacCad rotates the readings by −90° and seats H01 on its nominal center. The measured spacing is 52.02 mm, still 0.02 mm longer than nominal. The transformation preserves lengths and handedness.
+3. In the [aligned report](../Examples/drawings/14-fixture.pdf), H03 falls exactly on the limit. H04 has an oversized mouth and H05 misses its position. Change H04’s measured entry to **10.02** and H05’s measured X to **83.98**. Reload the copy and select the same alignment. Three rows now pass.
+4. H01 and H02 supply the reference frame. Their positions stay **pending** and the report marks them **REF**. Their opening sizes are still checked. H06 has no readings. Verify the reference features independently.
+
+Keep the original CSV with your report. The PDF shows aligned coordinates. Switching off alignment restores the original frame. Verify the plane, axis directions and units at the instrument before comparing. This two-center check cannot correct tilt, scale or a reflected setup.
 
 ## Draw a turning schedule
 

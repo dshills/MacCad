@@ -5391,6 +5391,8 @@ Use `maccad_shop_drawing` with `document`, `revision`, `body` and the same hole 
 2. Keep each tag and the nominal fields. Fill columns E–J with measured X and Y, measured entry diameter, diametrical position limit and absolute minimum and maximum entry diameters. Use mm. Leave unknown measurements or limits blank. See the [practice data and report](shop-drawings.md#check-a-first-article-against-the-hole-table).
 3. Send `action: "inspectHoles"` and the complete CSV **text** as `readingsCSV` (UTF-8, up to 4 MB). Add an absolute `.pdf` output `path` for the report. Use `overwrite: true` to replace an existing output.
 
+For [rotated fixture readings](shop-drawings.md#align-a-rotated-fixture), pass both `fixtureOrigin: "H01"` and `fixtureDirection: "H02"` with `inspectHoles`. Read `alignment.rotationDegrees`, `translationXMM` and `translationYMM` for the counterclockwise rotation followed by translation. Check `measuredSpacingMM` against `nominalSpacingMM`. The signed `spacingErrorMM` is measured minus nominal. Rows keep raw `measuredXMM` and `measuredYMM` alongside `alignedXMM` and `alignedYMM`. Both `reference` rows have pending positions and no position error. Entry size failures still count.
+
 The result groups tag outcomes into `within`, `outside` and `pending` counts. Inspect each row’s `positionErrorMM`, `position` and `entry` separately. A row can have one outside reading and one pending check. Position error is twice the Euclidean distance in the projected plane. Duplicate or missing tags, stale revisions, changed nominal values and incompatible origins stop the comparison.
 
 ### Read ordinate dimensions

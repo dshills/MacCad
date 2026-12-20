@@ -12,9 +12,32 @@ struct ShopHoleInspection {
         let tag: String
         let xMM, yMM, entryMM: Double
         let measuredXMM, measuredYMM, measuredEntryMM: Double?
+        let alignedXMM, alignedYMM: Double?
+        let reference: Bool
+        var x: Double? { alignedXMM ?? measuredXMM }
+        var y: Double? { alignedYMM ?? measuredYMM }
         let positionLimitMM, entryMinimumMM, entryMaximumMM: Double?
         let positionErrorMM: Double?
         let position, entry, outcome: Outcome
+    }
+
+    struct Fixture: Equatable {
+        let origin, direction: String
+    }
+
+    struct Alignment: Encodable {
+        let origin, direction: String
+        let rotationDegrees, translationXMM, translationYMM: Double
+        let nominalSpacingMM, measuredSpacingMM, spacingErrorMM: Double
+    }
+
+    struct Report {
+        let rows: [Row]
+        let alignment: Alignment?
+    }
+
+    private struct Reading {
+        let x, y, entry, limit, low, high: Double?
     }
 
     let sheet: ShopDrawingSheet
@@ -37,7 +60,7 @@ struct ShopHoleInspection {
         return ([Self.header] + lines).joined(separator: "\r\n") + "\r\n"
     }
 
-    func inspect(_ csv: String) throws -> [Row] {
+    func inspect(_ csv: String, fixture: Fixture? = nil) throws -> Report {
         guard csv.utf8.count <= Self.byteLimit else { throw Issue.message("Use an inspection CSV up to 4 MB.") }
         // Support spreadsheets that quote numeric fields or emit a UTF-8 BOM.
         // No permitted field contains a comma, newline or embedded quote.
@@ -56,7 +79,7 @@ struct ShopHoleInspection {
             throw Issue.message("Use a MacCad inspection template with its original column headers and comma separators.")
         }
         let byTag = Dictionary(uniqueKeysWithValues: table.rows.map { ($0.tag, $0) })
-        var checks: [String: Row] = [:]
+        var checks: [String: Reading] = [:]
         for (index, line) in lines.dropFirst().enumerated() {
             let f = try fields(line)
             guard f.count == 15, let item = byTag[f[0]], checks[f[0]] == nil else {
@@ -83,7 +106,50 @@ struct ShopHoleInspection {
             guard (limit ?? 0) >= 0, (measured ?? 1) > 0, (low ?? 1) > 0, (high ?? 1) >= (low ?? 1) else {
                 throw Issue.message("\(tag) needs positive entry sizes in increasing order and a nonnegative position tolerance.")
             }
-            let error = mx.flatMap { a in my.map { b in 2 * hypot(a - item.xMM, b - item.yMM) } }
+            checks[tag] = Reading(x: mx, y: my, entry: measured, limit: limit, low: low, high: high)
+        }
+
+        var alignment: Alignment?
+        var origin = SIMD2<Double>.zero, target = SIMD2<Double>.zero
+        var cosine = 1.0, sine = 0.0
+        if let fixture {
+            guard fixture.origin != fixture.direction,
+                  let a = byTag[fixture.origin], let b = byTag[fixture.direction],
+                  let ax = checks[a.tag]?.x, let ay = checks[a.tag]?.y,
+                  let bx = checks[b.tag]?.x, let by = checks[b.tag]?.y else {
+                throw Issue.message("Choose two different hole tags with measured X and Y coordinates.")
+            }
+            origin = SIMD2(ax, ay)
+            target = SIMD2(a.xMM, a.yMM)
+            let u = SIMD2(bx, by) - origin, v = SIMD2(b.xMM, b.yMM) - target
+            let actual = hypot(u.x, u.y), nominal = hypot(v.x, v.y)
+            guard actual > 1e-6, nominal > 1e-6 else {
+                throw Issue.message("The alignment needs two separated centers in the fixture and on the drawing.")
+            }
+            // Apply one proper rotation. Preserve the observed baseline error.
+            cosine = (u.x * v.x + u.y * v.y) / (actual * nominal)
+            sine = (u.x * v.y - u.y * v.x) / (actual * nominal)
+            alignment = Alignment(origin: a.tag, direction: b.tag, rotationDegrees: atan2(sine, cosine) * 180 / .pi,
+                                  translationXMM: target.x - cosine * ax + sine * ay,
+                                  translationYMM: target.y - sine * ax - cosine * ay,
+                                  nominalSpacingMM: nominal, measuredSpacingMM: actual, spacingErrorMM: actual - nominal)
+        }
+        let rows = try table.rows.map { item -> Row in
+            let tag = item.tag
+            guard let reading = checks[tag] else {
+                throw Issue.message("Missing \(tag). Keep every tag and leave unmeasured fields blank.")
+            }
+            let measured = reading.entry, limit = reading.limit, low = reading.low, high = reading.high
+            let reference = tag == fixture?.origin || tag == fixture?.direction
+            var aligned: SIMD2<Double>?
+            var error: Double?
+            if let mx = reading.x, let my = reading.y {
+                let q = SIMD2(mx, my) - origin
+                let point = target + SIMD2(cosine * q.x - sine * q.y, sine * q.x + cosine * q.y)
+                if alignment != nil { aligned = point }
+                // Reference centers cannot independently attest their own positions.
+                if !reference { error = 2 * hypot(point.x - item.xMM, point.y - item.yMM) }
+            }
             let position: Outcome, entry: Outcome
             if let error, let limit {
                 position = error <= limit + 1e-9 ? .within : .outside
@@ -93,23 +159,20 @@ struct ShopHoleInspection {
             } else { entry = .pending }
             let outcome: Outcome = position == .outside || entry == .outside ? .outside :
                 (position == .within && entry == .within ? .within : .pending)
-            checks[tag] = Row(tag: tag, xMM: item.xMM, yMM: item.yMM, entryMM: item.entryMM,
-                              measuredXMM: mx, measuredYMM: my, measuredEntryMM: measured,
+            return Row(tag: tag, xMM: item.xMM, yMM: item.yMM, entryMM: item.entryMM,
+                              measuredXMM: reading.x, measuredYMM: reading.y, measuredEntryMM: measured,
+                              alignedXMM: aligned?.x, alignedYMM: aligned?.y, reference: reference,
                               positionLimitMM: limit, entryMinimumMM: low, entryMaximumMM: high,
                               positionErrorMM: error, position: position, entry: entry, outcome: outcome)
         }
-        return try table.rows.map {
-            guard let reading = checks[$0.tag] else {
-                throw Issue.message("Missing \($0.tag). Keep every tag and leave unmeasured fields blank.")
-            }
-            return reading
-        }
+        return Report(rows: rows, alignment: alignment)
     }
 }
 
 
 extension ShopHoleInspection {
-    func pdf(_ rows: [Row]) throws -> Data {
+    func pdf(_ report: Report) throws -> Data {
+        let rows = report.rows
         typealias P = DrawingPDFPainter
         let red = CGColor(red: 0.72, green: 0.17, blue: 0.09, alpha: 1)
         let green = CGColor(red: 0.02, green: 0.40, blue: 0.34, alpha: 1)
@@ -145,7 +208,7 @@ extension ShopHoleInspection {
                         text(String(totals[status, default: 0]), x, 513, 100, 19, color(status), bold: true)
                     }
                     rect(475, 24, P.ink)
-                    let labels: [(String, Double)] = [("TAG", 34), ("NOMINAL X / Y", 83), ("MEASURED X / Y", 175),
+                    let labels: [(String, Double)] = [("TAG", 34), ("NOMINAL X / Y", 83), (report.alignment == nil ? "MEASURED X / Y" : "ALIGNED X / Y", 175),
                         ("POSITION Ø", 315), ("LIMIT Ø", 395), ("ENTRY Ø", 471), ("ACTUAL Ø", 545), ("ENTRY MIN / MAX", 622), ("RESULT", 735)]
                     for (label, x) in labels { text(label, x, 484, 100, 8.5, P.white, bold: true) }
                     for (i, r) in rows.dropFirst(page * perPage).prefix(perPage).enumerated() {
@@ -157,8 +220,10 @@ extension ShopHoleInspection {
                             text(n(b), x, y + 10, 80, 10, c)
                         }
                         pair(83, r.xMM, r.yMM)
-                        pair(175, r.measuredXMM, r.measuredYMM)
-                        if let mx = r.measuredXMM, let my = r.measuredYMM, let limit = r.positionLimitMM, limit > 0 {
+                        pair(175, r.x, r.y)
+                        if r.reference {
+                            text("REF", 271, y + 18, 33, 9, P.accent, bold: true)
+                        } else if let mx = r.x, let my = r.y, let limit = r.positionLimitMM, limit > 0 {
                             let center = CGPoint(x: 284, y: y + 21)
                             context.setStrokeColor(P.hatch)
                             context.setLineWidth(0.7)
@@ -181,6 +246,10 @@ extension ShopHoleInspection {
                     rect(91, 0.8, P.rule)
                     text("Position Ø = 2 × center offset in the selected view. Each target shows its own limit. Dots stop at 1.5× the radius.", 25, 74, 792, 9, P.secondary)
                     text("Entry is the visible mouth. Blank measurements or limits stay pending. An outside result takes priority. Values shown rounded.", 25, 58, 792, 9, P.secondary)
+                    if let a = report.alignment {
+                        text("Fixture   \(a.origin) → \(a.direction)    /    Rotate \(n(a.rotationDegrees))°    /    Spacing \(n(a.measuredSpacingMM)) mm, Δ \(n(a.spacingErrorMM)) mm    /    REF positions remain pending.",
+                             25, 42, 792, 9, P.accent, bold: true)
+                    }
                     text("Document  \(sheet.source.documentID)     /     Body  \(sheet.source.bodyID)", 25, 29, 792, 8, P.secondary)
                 }
             }
@@ -197,6 +266,14 @@ struct HoleInspectionPanel: View {
     @State private var bytes: Data?
     @State private var fileName: String?
     @State private var feedback: String?
+    @State private var readings: String?
+    @State private var align = false
+    @State private var origin = ""
+    @State private var direction = ""
+
+    private var fixture: ShopHoleInspection.Fixture? {
+        align ? .init(origin: origin, direction: direction) : nil
+    }
 
     private var current: Bool {
         let part = document.part
@@ -210,8 +287,22 @@ struct HoleInspectionPanel: View {
                 Spacer()
                 Text(fileName ?? "Blank inspection sheet").lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
             }
-            Text("Export the template. Fill columns E–J with measured X, Y, entry diameter, position Ø limit and minimum and maximum entry sizes in mm. Use the drawing datum and leave unknowns blank.")
+            Text("Export the template. Fill columns E–J with measured X, Y, entry diameter, position Ø limit and minimum and maximum entry sizes in mm. Leave unknowns blank. Use the drawing datum or align the fixture by two measured holes.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if readings != nil, check.table.rows.count >= 2 {
+                HStack {
+                    Toggle("Align by two holes", isOn: $align)
+                    if align {
+                        Picker("Origin", selection: $origin) {
+                            ForEach(check.table.rows, id: \.tag) { Text($0.tag).tag($0.tag) }
+                        }
+                        Picker("Direction", selection: $direction) {
+                            ForEach(check.table.rows, id: \.tag) { Text($0.tag).tag($0.tag) }
+                        }
+                        Text("Rigid XY · reference positions pending").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
             if let preview {
                 ShopDrawingPreview(document: preview).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else { Spacer() }
@@ -226,12 +317,16 @@ struct HoleInspectionPanel: View {
         }
         .padding(20).frame(width: 776, height: 595)
         .onAppear { display(check.template, name: nil) }
+        .onChange(of: fixture) {
+            if let readings { display(readings, name: fileName) }
+        }
         .onChange(of: current) { if !current { dismiss() } }
     }
 
     private func display(_ csv: String, name: String?) {
         do {
-            let data = try check.pdf(check.inspect(csv))
+            let report = try check.inspect(csv, fixture: fixture)
+            let data = try check.pdf(report)
             guard let pdf = PDFDocument(data: data) else { throw ShopDrawingError.message("Cannot open the report.") }
             preview = pdf; bytes = data; feedback = nil; fileName = name
         } catch { reject(error) }
@@ -239,7 +334,7 @@ struct HoleInspectionPanel: View {
 
     private func reject(_ error: Error) {
         feedback = error.localizedDescription
-        preview = nil; bytes = nil; fileName = nil
+        preview = nil; bytes = nil
     }
 
     private func load() {
@@ -247,11 +342,17 @@ struct HoleInspectionPanel: View {
         panel.allowedContentTypes = [.commaSeparatedText]
         panel.title = "Choose Inspection Readings"
         guard panel.runModal() == .OK, let url = panel.url, current else { return }
+        readings = nil; fileName = nil; align = false
         do {
             let file = try FileHandle(forReadingFrom: url)
             defer { try? file.close() }
             guard let data = try file.read(upToCount: ShopHoleInspection.byteLimit + 1),
                   let csv = String(data: data, encoding: .utf8) else { throw ShopDrawingError.message("Choose a UTF-8 CSV file.") }
+            let rows = try check.inspect(csv).rows
+            let measured = rows.filter { $0.measuredXMM != nil }
+            origin = measured.first?.tag ?? rows.first?.tag ?? ""
+            direction = measured.dropFirst().first?.tag ?? rows.first(where: { $0.tag != origin })?.tag ?? ""
+            readings = csv
             display(csv, name: url.lastPathComponent)
         } catch { reject(error) }
     }
