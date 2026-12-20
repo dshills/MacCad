@@ -148,7 +148,7 @@ struct CommandSearch: View {
             case .measureCenterDistance: Spec("Measure Center Distance", "hole spacing pitch chord between centers centre to centre rim arc", needSolid) { $0.measureCenterDistance() }
             case .measureSketchPointDistance: Spec("Measure Sketch Points", "world distance between two points coordinate delta", { $0.canMeasureSketchPoints ? nil : "Show a solved sketch with points" }) { $0.measureSketchPointDistance() }
             case .measurePitchCircle: Spec("Measure Pitch Circle", "bolt circle diameter PCD fit hole pattern center circle rim inspect", needSolid) { $0.measurePitchCircle() }
-            case .measureWallThickness: Spec("Measure Wall Thickness", "shell enclosure bore floor material thickness inspect", needSolid) { $0.measureWallThickness() }
+            case .measureWallThickness: Spec("Measure Wall Thickness", "shell enclosure bore floor material thickness inspect map heatmap grid", needSolid) { $0.measureWallThickness() }
             case .massProperties: Spec("Mass Properties", "measure assembly visible bodies combined total mass center centre centroid gravity balance weight density saved material inertia surface area volume", needSolid) { $0.measureMassProperties() }
             case .clearance: Spec("Check Interference", "overlap collision clash clearance minimum gap", { $0.part.bodies.count >= 2 ? nil : "Create or import two bodies" }) { $0.measure(); $0.setMeasurementMode(.clearance) }
             case .fit: Spec("Fit All", "zoom view all") { $0.fit() }

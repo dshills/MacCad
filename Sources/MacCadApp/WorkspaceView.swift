@@ -2740,6 +2740,9 @@ struct WorkspaceView: View {
                         else if result.distance > 0 { measurementValue(result.distanceReading, title: "Minimum Clearance") }
                         else { measurementValue(.init(mode: .distance, magnitude: 0), title: "Contact within Tolerance") }
                     }
+                    if mode == .wallThickness, document.picks.first?.kind == .face {
+                        WallMapButton(document: document)
+                    }
                     if let span = document.viewportReading?.span, span.first != span.second {
                         Button("Fit Reading", systemImage: "viewfinder", action: document.fitMeasurementSpan)
                             .disabled(!document.canFitMeasurementSpan)

@@ -323,7 +323,7 @@ struct MacCadMCP {
         traceDependenciesTool,
         briefTool, visualPickTool, probeStackTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
-        recognitionTool, topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizePlateTool, exportMillTool, recoverPlateTool, matchPlateTool, designAdapterTool, fitBoltCircleTool, exportBoltCircleTool, captureFixtureTool, inspectFixtureTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool,
+        recognitionTool, topologyTool, measureGeometryTool, exportWallMapTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizePlateTool, exportMillTool, recoverPlateTool, matchPlateTool, designAdapterTool, fitBoltCircleTool, exportBoltCircleTool, captureFixtureTool, inspectFixtureTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool,
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
         spurGearTool, gearRackTool, helicalCoilTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
@@ -880,6 +880,9 @@ struct MacCadMCP {
                 throw MCPFailure("The model or section changed. Measure the current cut again.")
             }
             return reading
+        case "maccad_export_wall_map":
+            try requireRevision(args, in: doc)
+            return try await exportWallMap(args, in: window)
         case "maccad_measure_geometry":
             try requireRevision(args, in: doc)
             let part = doc.part, reading = try await measureGeometry(args, in: part, geometry: doc.geometry)

@@ -5965,9 +5965,16 @@ Call `maccad_measure_geometry` with `document`, `revision`, `mode` and ordered `
 | `angle` | Two planar faces or two straight edges | `angleDegrees` between outward normals or the smaller angle between lines. Faces also return `supplementDegrees`. |
 | `diameter` | One circular rim, cylindrical wall or spherical wall | `diameterMM` |
 | `wallThickness` | One face and a separate `pointMM` on it | First material span along the inward normal |
+| `wallMap` | One planar or cylindrical face | Sampled normal thickness, counts and minimum witness points |
 | `pitchCircle` | At least three coplanar circular rims | `diameterMM`, `centerMM`, `normal`, rim `centersMM` and `maximumDeviationMM` |
 
 Distance and thickness readings include `distanceMM`, both endpoints (`firstPointMM` and `secondPointMM`) and the signed world vector `deltaMM`. These queries leave selections and document history alone.
+
+For a [wall map](inspection-and-exchange.md#find-thin-walls-across-a-face), filter the planar faces on example 14 by `nearPointMM: [41, 29, 0]` and `withinMM: 0.001`. Use the returned face selector in `selections` and pass `mode: "wallMap"`, `resolution: 96` and `minimumWallMM: 2.5`. The long side accepts 8–96 cells (default 48). The default threshold is 2 mm. Cylinders unroll along the circumference. `pitchMM` gives column and row spacing. The minimum sample's `firstPointMM` works as a `pointMM` for a single wall reading.
+
+Read `sampledMinimumMM`, `sampledMaximumMM` and `belowLimit` together with `measured`, `outside` and `unresolved`. The scan measures the first material interval at each grid center. Smaller features can fall between centers. After raising `hole_floor` from 2 to 3 mm, refresh the selector and scan again. The minimum rises to 3 mm.
+
+To save the result outside a plan, call `maccad_export_wall_map` with `document`, `revision`, one face `selector`, the same resolution and threshold, and an absolute `path` ending in `.png` or `.csv`. Use `overwrite: true` to replace an existing file. CSV rows start at the lower left, numbered from one. Coordinates are assembled millimeters. Unmeasured cells leave thickness and exit coordinates blank.
 
 On [Nova Inspection Gauge](../Examples/README.md#28-nova-inspection-gauge), look up the **Left gauge disc** and **Right gauge disc** body IDs. For each, query `kind: "face"` with a `surface: "plane"` filter, `withinMM: 0.001` and `nearPointMM` at [−36, 0, 10] or [36, 0, 10] respectively. Measuring between these two faces gives 8 mm. After reducing the left extrusion to 8 mm, refresh its face at [−36, 0, 8]. The distance becomes 8.246211 mm.
 

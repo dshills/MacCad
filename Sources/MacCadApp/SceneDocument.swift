@@ -11459,7 +11459,7 @@ final class SceneDocument: ObservableObject {
     private func clearanceSolid(_ id: CADID, in evaluation: PartEvaluation) -> Solid? {
         evaluation.active[id].flatMap { evaluation.assembledBody($0)?.scene.solid }
     }
-    private func measurementSolid(for pick: Pick) throws -> Solid {
+    func measurementSolid(for pick: Pick) throws -> Solid {
         guard !pick.key.isEmpty || pick.meshOrdinal != nil, part.active[pick.version.bodyId] == pick.version,
               let solid = part.assembledBody(pick.version)?.scene.solid else {
             throw SketchError.invalid("The selection is missing or ambiguous.")

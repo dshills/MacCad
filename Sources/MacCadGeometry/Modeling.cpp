@@ -16351,6 +16351,37 @@ MCGStatus mcg_line_spans(const MCGShape *shape, MCGPoint start, MCGPoint end,
     });
 }
 
+static MCGStatus wallExit(IntCurvesFace_ShapeIntersector &intersection, BRepClass3d_SolidClassifier &classifier,
+                          const gp_Pnt &entry, const gp_Dir &inward, double limit, const gp_Vec &origin, MCGFaceDistance *out) {
+    intersection.Perform(gp_Lin(entry, inward), 0, limit);
+    if (!intersection.IsDone()) { return status(MCG_KERNEL_ERROR, "OCCT could not intersect the wall normal with the body."); }
+
+    std::vector<double> cuts{0};
+    for (int i = 1; i <= intersection.NbPnt(); ++i) {
+        const auto distance = intersection.WParameter(i);
+        if (!std::isfinite(distance)) { return status(MCG_KERNEL_ERROR, "The wall normal returned a nonfinite intersection."); }
+        if (distance - cuts.back() > Precision::Confusion()) { cuts.push_back(distance); }
+    }
+    cuts.push_back(limit);
+
+    // Classify open intervals instead of trusting individual face intersections.
+    // A seam may be hit twice, and a tangent contact may leave material on both sides.
+    const gp_Vec direction(inward);
+    for (size_t i = 1; i < cuts.size(); ++i) {
+        const auto before = cuts[i - 1], span = cuts[i] - before;
+        if (span <= 2 * tolerance) { break; }
+        classifier.Perform(entry.Translated((before + span / 2) * direction), tolerance);
+        if (classifier.State() == TopAbs_IN) { continue; }
+        if (classifier.State() == TopAbs_OUT && i > 1) {
+            const auto world = entry.Translated(origin);
+            *out = {before, toPoint(world), toPoint(world.Translated(before * direction))};
+            return status();
+        }
+        break;
+    }
+    return status(MCG_UNSUPPORTED_TOPOLOGY, "The wall normal has no clear material exit. Pick another point.", MCG_INPUT_SUPPORT);
+}
+
 MCGStatus mcg_wall_thickness(const MCGShape *shape, const char *key, uint32_t meshOrdinal,
                              MCGPoint pickedPoint, MCGFaceDistance *out) {
     if (const auto r = initOut(out, "A wall thickness output is required."); r.code != MCG_OK) { return r; }
@@ -16468,34 +16499,72 @@ MCGStatus mcg_wall_thickness(const MCGShape *shape, const char *key, uint32_t me
         if (!std::isfinite(limit) || limit <= 0) { return status(MCG_INVALID_SHAPE, "The selected body needs finite bounds."); }
         IntCurvesFace_ShapeIntersector intersection;
         intersection.Load(solid, Precision::Confusion());
-        intersection.Perform(gp_Lin(entry, inward), 0, limit);
-        if (!intersection.IsDone()) { return status(MCG_KERNEL_ERROR, "OCCT could not intersect the wall normal with the body."); }
-
-        std::vector<double> cuts{0};
-        for (int i = 1; i <= intersection.NbPnt(); ++i) {
-            const auto distance = intersection.WParameter(i);
-            if (!std::isfinite(distance)) { return status(MCG_KERNEL_ERROR, "The wall normal returned a nonfinite intersection."); }
-            if (distance - cuts.back() > Precision::Confusion()) { cuts.push_back(distance); }
-        }
-        cuts.push_back(limit);
-
-        // Classify open intervals instead of trusting individual face intersections.
-        // A seam may be hit twice, and a tangent contact may leave material on both sides.
         BRepClass3d_SolidClassifier classifier(solid);
-        const gp_Vec direction(inward);
-        for (size_t i = 1; i < cuts.size(); ++i) {
-            const auto before = cuts[i - 1], span = cuts[i] - before;
-            if (span <= 2 * tolerance) { break; }
-            classifier.Perform(entry.Translated((before + span / 2) * direction), tolerance);
-            if (classifier.State() == TopAbs_IN) { continue; }
-            if (classifier.State() == TopAbs_OUT && i > 1) {
-                const auto world = entry.Translated(origin);
-                *out = {before, toPoint(world), toPoint(world.Translated(before * direction))};
-                return status();
-            }
-            break;
+        return wallExit(intersection, classifier, entry, inward, limit, origin, out);
+    });
+}
+
+MCGStatus mcg_wall_grid(const MCGShape *shape, const char *key, uint32_t meshOrdinal, uint32_t resolution,
+                        MCGShouldCancel cancel, const void *context, MCGWallGrid *grid, MCGFaceDistance *cells, size_t capacity) {
+    if (!grid || !cells || resolution < 8 || resolution > 96 || capacity < resolution * resolution) {
+        return status(MCG_INVALID_INPUT, "Choose a wall map resolution from 8 to 96.");
+    }
+    return guarded([&] {
+        const auto match = inspectionSubshape(shape, TopAbs_FACE, key, meshOrdinal);
+        if (match.IsNull()) { return status(MCG_REFERENCE_ERROR, "The selected face is missing or ambiguous.", MCG_INPUT_SUPPORT); }
+        const auto faces = mapShapes(shape->solid, TopAbs_FACE);
+        const auto ordinal = faces.FindIndex(match);
+        const auto bounds = boundedBox(shape->solid, true);
+        if (!ordinal || !bounds) { return status(MCG_INVALID_SHAPE, "Choose a face on a bounded solid."); }
+        const auto local = localCenterLocation(*bounds);
+        const auto origin = -gp_Vec(local.Transformation().TranslationPart());
+        const auto solid = shape->solid.Moved(local);
+        const auto face = TopoDS::Face(faces(ordinal).Moved(local));
+        const BRepAdaptor_Surface surface(face);
+        const bool cylinder = surface.GetType() == GeomAbs_Cylinder;
+        if (!isOriented(face) || (!cylinder && surface.GetType() != GeomAbs_Plane)) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose a planar or cylindrical face for the wall map.", MCG_INPUT_SUPPORT);
         }
-        return status(MCG_UNSUPPORTED_TOPOLOGY, "The wall normal has no clear material exit. Pick another point.", MCG_INPUT_SUPPORT);
+        double u0, u1, v0, v1;
+        BRepTools::UVBounds(face, u0, u1, v0, v1);
+        const double width = (u1 - u0) * (cylinder ? surface.Cylinder().Radius() : 1.0), height = v1 - v0;
+        const double limit = std::sqrt(bounds->SquareExtent()) + 8 * tolerance;
+        if (!std::isfinite(width + height + limit) || std::min(width, height) <= tolerance) {
+            return status(MCG_INVALID_SHAPE, "Choose a face with finite, measurable extents.");
+        }
+        const auto count = [&](double length) {
+            return uint32_t(std::max(1.0, std::round(resolution * length / std::max(width, height))));
+        };
+        *grid = {count(width), count(height), uint32_t(cylinder), width, height};
+        // Reuse both OCCT acceleration structures across the full grid. The
+        // face's own UV frame gives constant physical pitch on either surface.
+        IntCurvesFace_ShapeIntersector intersection;
+        intersection.Load(solid, Precision::Confusion());
+        BRepClass3d_SolidClassifier classifier(solid);
+        const bool reversed = face.Orientation() == TopAbs_REVERSED;
+        for (uint32_t row = 0; row < grid->rows; ++row) {
+            const double t = (row + 0.5) / grid->rows;
+            const double v = v0 + (v1 - v0) * (reversed ? 1 - t : t);
+            for (uint32_t column = 0; column < grid->columns; ++column) {
+                if (cancel && cancel(context)) { return status(MCG_CANCELLED, "Wall map canceled."); }
+                const double u = u0 + (u1 - u0) * ((column + 0.5) / grid->columns);
+                auto &cell = cells[row * grid->columns + column];
+                cell = {};
+                gp_Pnt entry;
+                gp_Vec du, dv;
+                surface.D1(u, v, entry, du, dv);
+                cell.first = toPoint(entry.Translated(origin));
+                BRepClass_FaceClassifier trim(face, gp_Pnt2d(u, v), tolerance);
+                if (trim.State() == TopAbs_OUT) { cell.distance = -1; continue; }
+                if (trim.State() != TopAbs_IN && !(trim.State() == TopAbs_ON && !trim.Edge().Edge().IsNull()
+                        && BRep_Tool::IsClosed(trim.Edge().Edge(), face))) { continue; }
+                const auto normal = du.Crossed(dv);
+                const gp_Dir inward(reversed ? normal : -normal);
+                const auto r = wallExit(intersection, classifier, entry, inward, limit, origin, &cell);
+                if (r.code != MCG_OK && r.code != MCG_UNSUPPORTED_TOPOLOGY) { return r; }
+            }
+        }
+        return status();
     });
 }
 

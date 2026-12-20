@@ -4811,6 +4811,26 @@ def check_geometry_measurements(client, scratch):
         measure("angle", corner, edge, error=True)
         measure("diameter", edge, error=True)
         measure("wallThickness", side, error=True)
+        scan = measure("wallMap", top, resolution=16, minimumWallMM=4)
+        assert scan["sampled"] and scan["measured"] == 128 and scan["belowLimit"] == scan["unresolved"] == 0
+        assert math.isclose(scan["sampledMinimumMM"], 4) and math.isclose(scan["sampledMaximumMM"], 4)
+        assert measure("wallMap", top, minimumWallMM=4.1)["belowLimit"] == 48 * 24
+        bore = measure("wallMap", cylinder, resolution=16)
+        assert bore["surface"] == "cylinder" and math.isclose(bore["sampledMinimumMM"], 6)
+        measure("wallMap", edge, error=True)
+        measure("wallMap", top, minimumWallMM=0, error=True)
+        measure("diameter", cylinder, resolution=16, error=True)
+        for ext in ["csv", "png"]:
+            file = scratch / ("Wall." + ext)
+            args = dict(selector=top["selector"], path=str(file), resolution=16)
+            result = s.edit("export_wall_map", **args)
+            assert result["measured"] == 128 and result["path"] == str(file)
+            if ext == "csv":
+                rows = list(csv.DictReader(file.read_text().splitlines()))
+                assert len(rows) == 128 and all(math.isclose(float(r["thickness_mm"]), 4) for r in rows)
+            else:
+                assert file.read_bytes().startswith(PNG_SIGNATURE)
+            s.edit("export_wall_map", error=True, **args)
         measure("distance", dict(top, selector=dict(top["selector"], featureID=str(uuid4()))), other, error=True)
         assert s.manifest() == before
         s.save(scratch / "Measured geometry.maccad")

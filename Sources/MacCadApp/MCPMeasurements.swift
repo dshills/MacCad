@@ -170,11 +170,19 @@ extension MacCadMCP {
                 "secondMomentsMM4": moments(totals.moments), "sumPerimeterMM": totals.perimeter.map { $0 as Any } ?? NSNull()]
     }
 
+    static var wallResolution: Object { ["type": "integer", "minimum": 8, "maximum": 96] }
+
+    static var exportWallMapTool: Tool {
+        tool("export_wall_map", "Export a sampled wall map of a planar or cylindrical face to an absolute .png or .csv path. Use the face selector from get_topology. Defaults to 48 cells on the longer side and a 2 mm lower limit.",
+             ["revision": integer, "selector": topologySelector, "resolution": wallResolution, "minimumWallMM": number,
+              "path": string, "overwrite": boolean], requiring: ["revision", "selector", "path"])
+    }
+
     static var measureGeometryTool: Tool {
         let selection = modelingObject(["kind": choice(["vertex", "edge", "face"]), "selector": topologySelector], requiring: ["kind", "selector"])
-        return tool("measure_geometry", "Measure exact assembled topology. Supply ordered {kind, selector} picks from maccad_get_topology. Use two picks for trimmed distance, circle center distance or angle, one for diameter or wall thickness (with pointMM), or three or more circular edges for pitch circle. Also available in plans.",
-                    ["revision": integer, "mode": choice(["distance", "centerDistance", "angle", "diameter", "wallThickness", "pitchCircle"]),
-                     "selections": array(selection, min: 1, max: 256), "pointMM": xyz],
+        return tool("measure_geometry", "Measure exact assembled topology. Supply ordered {kind, selector} picks from maccad_get_topology. Use two picks for trimmed distance, circle center distance or angle, one for diameter or wall thickness (with pointMM), or three or more circular edges for pitch circle. wallMap samples one planar or cylindrical face (resolution 8–96 across the long side, default 48, minimumWallMM default 2). Also available in plans.",
+                    ["revision": integer, "mode": choice(["distance", "centerDistance", "angle", "diameter", "wallThickness", "wallMap", "pitchCircle"]),
+                     "selections": array(selection, min: 1, max: 256), "pointMM": xyz, "resolution": wallResolution, "minimumWallMM": number],
                     requiring: ["revision", "mode", "selections"], readOnly: true)
     }
 
@@ -194,14 +202,48 @@ extension MacCadMCP {
         return (.init(kind: kind, version: body.version, key: s.reference), body.scene.solid)
     }
 
+    private func sampleWall(_ args: Arguments, face: SceneDocument.Pick, solid: Solid, geometry: GeometryService) async throws -> WallMap {
+        let limit: Double = try args.optional("minimumWallMM") ?? 2
+        guard face.kind == .face, limit.isFinite, limit > 0 else { throw MCPFailure("Choose one face and a positive minimumWallMM.") }
+        let grid = try await geometry.wallGrid(of: solid, faceKey: face.key, resolution: args.optional("resolution") ?? 48)
+        return try WallMap(grid, limit: limit)
+    }
+
+    private func wallSummary(_ map: WallMap) -> Object {
+        let grid = map.grid, sample = grid.cells[map.worst]
+        return ["sampled": true, "surface": grid.cylindrical ? "cylinder" : "plane", "columns": grid.columns, "rows": grid.rows,
+                "pitchMM": [grid.width / Double(grid.columns), grid.height / Double(grid.rows)],
+                "measured": map.measured, "outside": map.outside, "unresolved": map.unresolved,
+                "minimumWallMM": map.limit, "belowLimit": map.thin, "sampledMinimumMM": map.minimum, "sampledMaximumMM": map.maximum,
+                "firstPointMM": vector(sample.point), "secondPointMM": vector(sample.exit!)]
+    }
+
+    func exportWallMap(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
+        let doc = window.sceneDocument, part = doc.part
+        let url = try args.path(extensions: ["png", "csv"])
+        let (face, solid) = try measurementPick(.init(kind: "face", selector: args.required("selector")), in: part)
+        let map = try await sampleWall(args, face: face, solid: solid, geometry: doc.geometry)
+        guard doc.part.evaluationID == part.evaluationID else { throw MCPFailure("The model changed. Select the current face.") }
+        try await writeExport(to: url, overwrite: args.overwrite(), in: window) {
+            try map.data(png: url.pathExtension.lowercased() == "png")
+        }
+        var result = wallSummary(map)
+        result["path"] = url.path
+        result["revision"] = part.package.manifest.revision
+        return result
+    }
+
     func measureGeometry(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Object {
         let mode: String = try args.required("mode"), selectors: [MeasurementPick] = try args.required("selections")
-        let count = mode == "diameter" || mode == "wallThickness" ? 1 : 2
+        let count = mode == "diameter" || mode == "wallThickness" || mode == "wallMap" ? 1 : 2
         guard mode == "pitchCircle" ? selectors.count >= 3 : selectors.count == count else {
             throw MCPFailure(mode == "pitchCircle" ? "Select at least three circular rims." : "Choose exactly \(count) for \(mode).")
         }
         guard args.has("pointMM") == (mode == "wallThickness") else {
             throw MCPFailure("Supply pointMM only for wall thickness, on the selected face.")
+        }
+        guard mode == "wallMap" || (!args.has("resolution") && !args.has("minimumWallMM")) else {
+            throw MCPFailure("Use resolution and minimumWallMM only with wallMap.")
         }
         let picks = try selectors.map { try measurementPick($0, in: part) }, (first, from) = picks[0]
         var result: Object = ["revision": part.package.manifest.revision, "mode": mode]
@@ -212,6 +254,9 @@ extension MacCadMCP {
         case "diameter":
             guard first.kind == .edge || first.kind == .face else { throw MCPFailure("Choose a circular rim, cylindrical face or spherical face.") }
             result["diameterMM"] = try await geometry.diameter(of: from, key: first.key, source: first.kind == .face ? .face : .edge)
+        case "wallMap":
+            let map = try await sampleWall(args, face: first, solid: from, geometry: geometry)
+            result.merge(wallSummary(map)) { _, v in v }
         case "wallThickness":
             guard first.kind == .face else { throw MCPFailure("Choose a face to sample.") }
             let wall = try await geometry.wallThickness(of: from, faceKey: first.key, at: args.required("pointMM"))

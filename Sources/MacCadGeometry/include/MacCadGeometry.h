@@ -716,6 +716,13 @@ MCGStatus mcg_line_spans(const MCGShape *shape, MCGPoint start, MCGPoint end,
                          MCGLineSpan *spans, size_t capacity, size_t *count);
 MCGStatus mcg_wall_thickness(const MCGShape *shape, const char *key, uint32_t meshOrdinal,
                              MCGPoint pickedPoint, MCGFaceDistance *out);
+// Cell centers in surface parameters, u fastest. Negative = trimmed away, zero = unresolved.
+typedef struct {
+    uint32_t columns, rows, cylindrical;
+    double width, height;
+} MCGWallGrid;
+MCGStatus mcg_wall_grid(const MCGShape *shape, const char *key, uint32_t meshOrdinal, uint32_t resolution,
+                        MCGShouldCancel cancel, const void *context, MCGWallGrid *grid, MCGFaceDistance *cells, size_t capacity);
 // Measures the supporting circle of an edge or the supporting cylinder of a face.
 MCGStatus mcg_measure_diameter(const MCGShape *shape, MCGSubshape kind, const char *key, uint32_t meshOrdinal,
                                double *value);

@@ -3303,6 +3303,38 @@ public final class GeometryService: Sendable {
         }
     }
 
+    public struct WallGrid: Sendable {
+        public struct Cell: Sendable {
+            public let point: SIMD3<Double>
+            public let exit: SIMD3<Double>?
+            public let thickness: Double?
+            public let outside: Bool
+        }
+        public let columns, rows: Int
+        public let width, height: Double
+        public let cylindrical: Bool
+        /// Row-major, bottom to top as seen from outside the face.
+        public let cells: [Cell]
+    }
+
+    public func wallGrid(of solid: Solid, faceKey: String, meshOrdinal: UInt32? = nil, resolution: Int) async throws -> WallGrid {
+        guard (8...96).contains(resolution) else { throw SketchError.invalid("Choose a wall map resolution from 8 to 96.") }
+        return try await runCancellableContext { _, context in
+            var grid = MCGWallGrid()
+            let size = resolution * resolution
+            var cells = Array(repeating: MCGFaceDistance(), count: size)
+            try faceKey.withCString { key in
+                try Self.checkCancellable(mcg_wall_grid(solid.pointer, key, meshOrdinal ?? 0, UInt32(resolution),
+                                                        WorkerCancellation.nativeCheck, context, &grid, &cells, size))
+            }
+            return WallGrid(columns: Int(grid.columns), rows: Int(grid.rows), width: grid.width, height: grid.height,
+                            cylindrical: grid.cylindrical != 0, cells: cells.prefix(Int(grid.columns * grid.rows)).map {
+                WallGrid.Cell(point: $0.first.vector, exit: $0.distance > 0 ? $0.second.vector : nil,
+                              thickness: $0.distance > 0 ? $0.distance : nil, outside: $0.distance < 0)
+            })
+        }
+    }
+
     /// Measures the contiguous thickness of the solid along the inward face normal at a world-space pick.
     /// The result starts on the exact face and ends at the first exit from that solid.
     public func wallThickness(of solid: Solid, faceKey: String, meshOrdinal: UInt32? = nil, at pick: SIMD3<Double>) async throws

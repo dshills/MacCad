@@ -212,6 +212,21 @@ For travel, a minimum of zero allows contact. Enter a positive minimum when the 
 - Distance endpoints stay selected when unrelated bodies change. Hiding or replacing an endpoint’s geometry drops that endpoint so you can pick a new one.
 - Use **Fit Reading** to zoom to the measured span for Distance, Wall Thickness, or a positive clearance. In a single-pane Section, it frames the part of the span that the cut leaves visible. With Blueprint open, it frames the full span in the shaded pane. **Fit** returns to the model view.
 
+### Find thin walls across a face
+
+On [14 Blind Counterbore Grid](../Examples/14%20Blind%20Counterbore%20Grid.maccad), inspect all six floors from the solid underside.
+
+1. Turn the part over. Press **⌘K**, choose **Measure Wall Thickness** and click the large flat underside.
+2. Choose **Map Wall Thickness…** in the inspector. Set **96** samples and **Minimum wall** to **2.5 mm**.
+3. Move the pointer over a red patch. Each red center has just **2 mm** left under a blind hole. The surrounding counterbore leaves **9 mm**. Coordinates are in the assembled model, in mm.
+4. Choose **Done**. In **Model → Parameters…**, set `hole_floor` to **3 mm**. Repeat the scan. The sampled minimum rises to **3 mm** and the red patches disappear.
+
+[![Six thin floors under the counterbore plate](../Examples/screenshots/14-wall-map.webp)](../Examples/screenshots/14-wall-map.webp)
+
+MacCad spaces samples across the longer side of a planar face or an unwrapped cylinder. Each reading follows the inward normal to the first exit from that body. The white ring starts at a thinnest sample. Change the limit to recolor the same readings. Blank cells fall outside the face, including through openings. Yellow means the boundary or exit was ambiguous. **Export CSV…** keeps every cell and both ends of each measured span. **Save Image…** records the minimum and the distribution.
+
+The map can miss narrow details between samples. Increase the resolution and check critical locations individually with **Wall Thickness**. A count of zero below the limit only describes measured points.
+
 ### Measure assembly mass
 
 Open [Wasat Balance Beam](../Examples/README.md#176-wasat-balance-beam) to see how moving a weight changes the balance point without changing total mass.
