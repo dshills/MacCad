@@ -5377,6 +5377,14 @@ def check_exploded_view(client, scratch):
         faces = s.call("get_topology", body=cover, kind="face")["items"]
         cap = next(f["reference"] for f in faces if f.get("extrusionCap") == "end")
         proposed["auxiliary"] = dict(bodyID=cover, face=cap)
+        base = ready["results"][1]["bodyID"]
+        base_cap = next(f["reference"] for f in s.call("get_topology", body=base, kind="face")["items"] if f.get("extrusionCap") == "end")
+        pair = dict(first=dict(bodyID=base, face=base_cap), second=proposed["auxiliary"])
+        measured = dict(proposed, quality="exact", hiddenEdges=True, projection="firstAngle", faceDimensions=[pair])
+        exact = drawing("preview", revision=s.revision, layout=measured)
+        assert not exact["issues"] and exact["quality"] == "exact" and exact["projection"] == "firstAngle" and exact["hiddenEdges"]
+        assert exact["faceDimensions"] == [dict(sheet=5, distanceMM=4)] and exact["sheets"] == 6
+        drawing("save", revision=s.revision, layout=dict(measured, quality="sampled"), error=True)
         stale = dict(proposed, auxiliary=dict(bodyID=cover, face="shape/missing"))
         issue = drawing("preview", revision=s.revision, layout=stale)
         assert issue["auxiliary"]["sheet"] == 4 and issue["auxiliary"]["issue"] in issue["issues"]
