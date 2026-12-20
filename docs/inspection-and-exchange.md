@@ -541,6 +541,12 @@ Try a new shaft size or machine a different seating angle directly on the import
 
 [Rework Chara, Siena and Ferrara through MCP](mcp.md#inspect-an-stl-and-rework-a-step-plate).
 
+### Match a bore to a pin
+
+Use **Replace Face** to make a shaft and its seat share a diameter with a radial allowance. On a copy of [Modular Pin Fixture](../Examples/06%20Modular%20Pin%20Fixture.maccad), select the cylindrical wall of the **Fixture Base** hole at **X = 20, Y = 20 mm**. Shift-click the cylindrical side of **Seed Pin**. Choose **Model → Replace Face** and enter **0.1 mm**. The bore changes from Ø10.4 to **Ø10.2 mm** around the Ø10 pin. Edit the feature and try **0.05 mm** for a **Ø10.1 mm** bore.
+
+The two complete cylinders must share an axis in authored coordinates. The operation preserves axial lengths and follows the second cylinder's normal. Positive allowance increases the guide radius for an outer wall and reduces it for a bore. For MCP, pass the two authored selectors to `maccad_edit_face` as `support` and `replacement`, with `operation: "replace"` and `distance: 0.1`.
+
 ### Lay out a bore
 
 The entire indexing ring on [Como](../Examples/README.md#265-como-index-plate) comes from one counterbore. You can also do this on an imported STEP solid with no drilling history.

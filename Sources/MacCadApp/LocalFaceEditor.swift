@@ -102,7 +102,7 @@ extension SceneDocument {
     var localFaceSelection: LocalFaceEdit? {
         guard (1...32).contains(picks.count), let first = picks.first else { return nil }
         var keys: [String] = []
-        var planar = true, cylindrical = false
+        var planar = true, cylindrical = true
         for pick in picks {
             guard pick.kind == .face, part.active[pick.version.bodyId] == pick.version,
                   let mesh = part.versions[pick.version]?.scene.mesh else { return nil }
@@ -110,9 +110,9 @@ extension SceneDocument {
             guard let ordinal = mesh.faceOrdinal(for: key) else { return nil }
             keys.append(key)
             planar = planar && mesh.hasPersistentPlanarFace(for: key)
-            cylindrical = mesh.cylindricalFaceKeys.contains(ordinal)
+            cylindrical = cylindrical && mesh.cylindricalFaceKeys.contains(ordinal)
         }
-        let replace = keys.count == 2 && planar
+        let replace = keys.count == 2 && (planar || (cylindrical && first.version != picks[1].version))
         guard replace || picks.allSatisfy({ $0.version == first.version }) else { return nil }
         let single = keys.count == 1
         let op: LocalFaceParameters.Operation = replace ? .replace : single && planar ? .move : single && cylindrical ? .diameter : .remove
@@ -129,7 +129,7 @@ extension MacCadMCP {
         For curvatureBlend use two planes sharing one straight edge. Supply setback in mm on support, optional secondSetback on tangentFace (defaults to setback) and endScale (defaults to 1) scaling both at the far end. Direction follows first normal cross second. Edits with featureID and setback preserve optional values unless replaced. Set secondSetback to 0 to link it to setback again.
         For faceBlend select adjacent support and tangentFace on the same solid. Enter a positive radius in mm. To revise the radius, pass featureID and radius alone.
         For fullRound select the rectangular end as support and an adjacent perpendicular plane of the same body as tangentFace. Radius equals half the distance to its opposite wall. Omit distance and radius.
-        Edit authored get_topology face selectors on STEP or native solids. Move a plane by signed distance, replace it up to another plane with optional distance (a crossing plane can tilt the target up to 60°), heal a through-hole or remove faces by extending neighbors. With remove, connectedBore true follows a single bore wall to its coaxial steps, countersink and flat or pointed bottom. With boreLayout, pick one cylinder to move or pattern its entire connected bore. Set offsetMM in authored XYZ perpendicular to the axis. For 2–32 copies including the first, use pitchMM for a row or sweepDegrees and pivotMM for a circular array (right hand about the bore axis with dominant coordinate positive, ties X then Y). Full circles omit the duplicate endpoint. A partial sweep includes both ends. Size one complete cylindrical wall with operation diameter and either diameter or radius in mm. Tilt a plane with angleDegrees (±60). Positive angles lower the face along headingDegrees from projected +X (+Y near X normals), right-handed around its outward normal. pivotOffset shifts the hinge from the area centroid along that heading in mm. Supply featureID and changed dimensions to revise an edit. Preview without committing.
+        Edit authored get_topology face selectors on STEP or native solids. Move a plane by signed distance, match a complete cylinder to a coaxial cylinder using replace with distance along the guide normal (positive grows an outer guide or shrinks a bore), replace a plane up to another plane with optional distance (a crossing plane can tilt the target up to 60°), heal a through-hole or remove faces by extending neighbors. With remove, connectedBore true follows a single bore wall to its coaxial steps, countersink and flat or pointed bottom. With boreLayout, pick one cylinder to move or pattern its entire connected bore. Set offsetMM in authored XYZ perpendicular to the axis. For 2–32 copies including the first, use pitchMM for a row or sweepDegrees and pivotMM for a circular array (right hand about the bore axis with dominant coordinate positive, ties X then Y). Full circles omit the duplicate endpoint. A partial sweep includes both ends. Size one complete cylindrical wall with operation diameter and either diameter or radius in mm. Tilt a plane with angleDegrees (±60). Positive angles lower the face along headingDegrees from projected +X (+Y near X normals), right-handed around its outward normal. pivotOffset shifts the hinge from the area centroid along that heading in mm. Supply featureID and changed dimensions to revise an edit. Preview without committing.
         """,
         ["revision": integer, "support": faceSelector, "operation": choice(["move", "heal", "remove", "replace", "diameter", "tilt", "boreLayout", "fullRound", "faceBlend", "curvatureBlend", "ribs"]),
          "setback": number, "secondSetback": number, "endScale": number,
@@ -170,11 +170,11 @@ extension MacCadMCP {
                 throw MCPFailure("Supply tangentFace for fullRound, faceBlend, curvatureBlend or ribs, replacement for replace and additionalFaces only for remove.")
             }
             let support = Arguments(values: try args.object("support"))
-            let face = try supportFace(support, in: doc.part, shellMethod: (operation == .remove || operation == .faceBlend) ? .thickenInward : [.diameter, .heal, .boreLayout].contains(operation) ? .offset : nil)
+            let face = try supportFace(support, in: doc.part, shellMethod: (operation == .remove || operation == .faceBlend) ? .thickenInward : [.diameter, .heal, .boreLayout, .replace].contains(operation) ? .offset : nil)
             var edit = LocalFaceEdit(id: CADID(), version: face.body.version, key: face.key, operation: operation, editing: false, distance: distance)
             if operation == .replace || operation == .fullRound || operation == .faceBlend || operation == .curvatureBlend || operation == .ribs {
                 let selector = try args.sub(operation == .replace ? "replacement" : "tangentFace")
-                let other = try supportFace(selector, in: doc.part, shellMethod: operation == .faceBlend ? .thickenInward : nil)
+                let other = try supportFace(selector, in: doc.part, shellMethod: operation == .faceBlend ? .thickenInward : operation == .replace ? .offset : nil)
                 guard operation == .replace || other.body.version == face.body.version else {
                     throw MCPFailure("Choose the end and tangent side on the same body.")
                 }
@@ -376,9 +376,15 @@ struct LocalFaceEditor: View {
                 Text("Extend neighboring faces to close the gap. For a pocket, select the walls and floor together.").foregroundStyle(.secondary)
             } else if operation == .move || operation == .replace {
                 field("Offset (mm)", $distance)
-                Text(item.operation == .move ? "Positive extends the face. Negative trims it. Shift-click a second plane before opening Edit Faces to replace the first."
-                     : "Match the second plane in authored coordinates. A crossing plane can tilt the face up to 60°. Positive offsets follow the second face’s outward normal.")
-                    .foregroundStyle(.secondary)
+                if let mesh = document.part.versions[item.version]?.scene.mesh, let ordinal = mesh.faceOrdinal(for: item.key),
+                   mesh.cylindricalFaceKeys.contains(ordinal) {
+                    Text("Match the second cylinder on a shared axis. A positive radial offset adds to an outside radius or subtracts from a bore radius.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(item.operation == .move ? "Positive extends the face. Negative trims it. Shift-click a second plane before opening Edit Faces to replace the first."
+                         : "Match the second plane in authored coordinates. A crossing plane can tilt the face up to 60°. Positive offsets follow the second face’s outward normal.")
+                        .foregroundStyle(.secondary)
+                }
             } else {
                 Text("Fill the selected through-hole and merge both planar rims.").foregroundStyle(.secondary)
             }

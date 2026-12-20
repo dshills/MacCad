@@ -663,6 +663,39 @@ extension SurfaceShellPartBTests {
         XCTAssertEqual(edited.scene.properties.volume, 19_200 - loss, accuracy: 1e-4)
     }
 
+    @MainActor func testReplaceCylinderLinksInsideAndOutsideGuidesWithSignedAllowance() async throws {
+        let (history, blank, _) = try await makeStockHistory(thickness: 8)
+        _ = try await addHole(on: blank, at: [30, 20, 8], diameter: 10, in: history)
+        let stock = try firstBody(in: history)
+        let profile = Feature.sketch(.circleDraft(Point2(30, 20), radius: 4))
+        let extrusion = Feature.extrude(profile.id, distance: 22)
+        try await append([profile, extrusion], to: history)
+        let shaft = try bodyFor(extrusion.id, in: history)
+        func key(_ body: EvaluatedBody) throws -> String {
+            let mesh = body.scene.mesh
+            return try XCTUnwrap(mesh.cylindricalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        }
+        let wall = try key(stock), guide = try key(shaft)
+        let offset = try LocalFaceParameters(operation: .replace, distance: 0.25)
+        let fit = Feature(.localFace(offset), inputs: [.target(stock.version), .face(stock.version, wall), .face(shaft.version, guide)])
+        try await append([fit], to: history)
+        let reopened = try await roundTrip(history)
+        let matched = try bodyFor(fit.id, in: reopened)
+        assertSolid(matched.scene.properties, volume: 19200 - 8 * .pi * 4.25 * 4.25, volumeAccuracy: 1e-4)
+        let pin = try await geometry.localFace(shaft.scene.solid, key: guide, parameters: offset, additional: [wall],
+                                               reference: stock.scene.solid, id: CADID())
+        let pinProps = try await geometry.properties(of: pin)
+        assertSolid(pinProps, volume: 22 * .pi * 4.75 * 4.75, volumeAccuracy: 1e-4)
+        let shifted = try await geometry.transform(shaft.scene.solid, by: .init(translation: [0.1, 0, 0]))
+        do {
+            _ = try await geometry.localFace(stock.scene.solid, key: wall, parameters: offset, additional: [guide],
+                                             reference: shifted, id: CADID())
+            XCTFail("Skew or offset axes must not resize the stock.")
+        } catch let failure as GeometryFailure {
+            XCTAssertTrue(failure.message.contains("share an axis"), failure.message)
+        }
+    }
+
     @MainActor func testMoveStepAndReplaceWithLinkedPlane() async throws {
         let (history, blank, _) = try await makeStockHistory(thickness: 8)
         let step = try Feature.rectSketch(Point2(10, 10), Point2(30, 20))

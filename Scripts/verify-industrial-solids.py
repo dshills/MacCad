@@ -2,8 +2,9 @@
 """Exercise the solid tools on disposable examples through the native MCP host."""
 import argparse
 from math import pi
+from pathlib import Path
 
-from maccad_mcp import DocSession, EXAMPLES, near, temp_client
+from maccad_mcp import DocSession, EXAMPLES, expect_error, near, temp_client
 
 
 def hollow_pin(session):
@@ -24,7 +25,7 @@ def hollow_pin(session):
     print("Fixture pin, independent cylindrical wall, formula and reopen passed.")
 
 
-def corner(session):
+def corner(session, image):
     plate = session.manifest()["bodies"][0]["id"]
 
     def edge(point):
@@ -46,6 +47,10 @@ def corner(session):
         near(section["sumAreaMM2"], area - (1 - pi / 4) * row["radius"]**2, .005)
     assert not session.reopen(compact=True)["rebuildIssues"]
     near(session.model()["document"]["bodies"][0]["volumeMM3"], volume, .001)
+    if image:
+        session.call("select", feature=session.manifest()["features"][-1]["id"])
+        session.call("set_view", cameraAngles=dict(azimuth=-135, elevation=25), blueprintSplit=.7, fit="all")
+        session.call("export_image", subject="viewport", resolution="hd", path=str(image.resolve()), overwrite=True)
     print("First Plate, three-way corner, formula, disconnected pick rejection and reopen passed.")
 
 
@@ -94,16 +99,43 @@ def cell_cut(session):
     print("Cell cut with overlapping tools, kept stock, replay, measured gap and rejected edit passed.")
 
 
+def radial_fit(session):
+    ids = {body["name"]: body["id"] for body in session.manifest()["bodies"]}
+    base = ids["Fixture Base"]
+
+    def cylinder(body, at):
+        return session.call("get_topology", body=body, kind="face", expectedCount=1, space="authored",
+                            filter=dict(surface="cylinder", nearPointMM=at, withinMM=.01))["items"][0]["selector"]
+
+    def volume():
+        return next(b["volumeMM3"] for b in session.model()["document"]["bodies"] if b["id"] == base)
+
+    stock = volume()
+    pin = cylinder(ids["Seed Pin"], [20, 20, 11])
+    expect_error(lambda: session.edit("edit_face", operation="replace", support=cylinder(base, [43, 20, 5]),
+                                      replacement=pin, distance=.1, preview=True), "share an axis")
+    matched = session.edit("edit_face", operation="replace", support=cylinder(base, [20, 20, 5]),
+                           replacement=pin, distance=.1)
+    near(volume() - stock, 10 * pi * (5.2**2 - 5.1**2), .001)
+    session.edit("edit_face", featureID=matched["featureID"], distance=.05)
+    assert not session.reopen(compact=True)["rebuildIssues"]
+    near(volume() - stock, 10 * pi * (5.2**2 - 5.05**2), .001)
+    print("Fixture bore to pin fit, misaligned guide rejection, clearance edit and reopen passed.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable")
+    parser.add_argument("--corner-image", type=Path)
     args = parser.parse_args()
     with temp_client(args.executable, name="IndustrialSolids", isolate_home=True) as (client, root):
         with DocSession.open_copy(client, EXAMPLES / "06 Modular Pin Fixture.maccad", root) as session:
             hollow_pin(session)
         with DocSession.open_copy(client, EXAMPLES / "01 First Plate.maccad", root) as session:
-            corner(session)
+            corner(session, args.corner_image)
         with DocSession.open_copy(client, EXAMPLES / "01 First Plate.maccad", root, "Drilled.maccad") as session:
             pointed_bore(session)
         with DocSession.open_copy(client, EXAMPLES / "01 First Plate.maccad", root, "Pockets.maccad") as session:
             cell_cut(session)
+        with DocSession.open_copy(client, EXAMPLES / "06 Modular Pin Fixture.maccad", root, "Fit.maccad") as session:
+            radial_fit(session)

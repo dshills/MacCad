@@ -16112,13 +16112,14 @@ MCGStatus mcg_size_cylinder(const MCGShape *target, const char *key, double diam
         const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY,
             "Select one complete cylindrical wall with circular rims and flat shoulders. Split walls and blends cannot be resized.",
             MCG_INPUT_SUPPORT);
-        if (inspectThreadWall(TopoDS::Face(*original), wall).code != MCG_OK) { return unsupported; }
+        const ShellTopology topology(target->solid);
+        const int index = topology.faces.FindIndex(*original);
+        if (!index || inspectThreadWall(TopoDS::Face(topology.faces(index)), wall).code != MCG_OK) { return unsupported; }
         const double oldRadius = wall.cylinder.Radius(), radius = diameter / 2;
         if (std::abs(radius - oldRadius) < tolerance) {
             return status(MCG_NO_MATERIAL_EFFECT, "Enter a diameter different from the current size.", MCG_INPUT_AMOUNT);
         }
         const gp_Dir axis(gp_Vec(wall.centers[0], wall.centers[1]));
-        const ShellTopology topology(target->solid);
         for (const auto &rim : wall.rims) {
             const auto cap = topology.otherFace(rim, *original);
             gp_Pln shoulder;
@@ -16523,6 +16524,29 @@ MCGStatus mcg_replace_face(const MCGShape *target, const char *key, const MCGSha
     }
     *out = nullptr;
     return guarded([&] {
+        // A cylindrical guide transfers radius, not position or axial extent.
+        // Positive distance follows the guide's material normal, so selecting
+        // an inside wall reverses the sign of the radial allowance.
+        const auto *selected = resolve(target, TopAbs_FACE, key);
+        if (selected && BRepAdaptor_Surface(TopoDS::Face(*selected)).GetType() == GeomAbs_Cylinder) {
+            const auto *guide = resolve(reference, TopAbs_FACE, planeKey);
+            if (!guide || guide->IsSame(*selected)) {
+                return status(MCG_REFERENCE_ERROR, "Choose another cylindrical guide.", MCG_INPUT_SUPPORT);
+            }
+            const auto faces = mapShapes(reference->solid, TopAbs_FACE);
+            ThreadWall from, to;
+            if (!faces.Contains(*guide) || inspectThreadWall(TopoDS::Face(*selected), from).code != MCG_OK ||
+                inspectThreadWall(TopoDS::Face(faces(faces.FindIndex(*guide))), to).code != MCG_OK) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose two complete cylindrical walls with circular rims.", MCG_INPUT_SUPPORT);
+            }
+            const gp_Lin axis(from.cylinder.Axis());
+            if (!axis.Direction().IsParallel(to.cylinder.Axis().Direction(), Precision::Angular()) ||
+                axis.Distance(to.centers[0]) > tolerance || axis.Distance(to.centers[1]) > tolerance) {
+                return status(MCG_INVALID_INPUT, "The replacement cylinders must share an axis in authored coordinates.", MCG_INPUT_SUPPORT);
+            }
+            const double radial = to.cylinder.Radius() + (to.internal ? -offset : offset);
+            return mcg_size_cylinder(target, key, 2 * radial, seed, out);
+        }
         TopoDS_Face face, guide;
         gp_Pln start, stop;
         if (auto check = resolvePlanarFace(target, key, face, start, true); check.code != MCG_OK) { return check; }
