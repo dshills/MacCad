@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load the full catalog (259 tools in 0.27.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load the full catalog (260 tools in the 0.28.0 development build). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -45,6 +45,43 @@ Leave `args` as `["--mcp"]` to load the full catalog (259 tools in 0.27.0). For 
 To combine the studies and Studio tools, use `["--mcp","--mcp-tools","studies,studio"]`. Each command appears once. A focused session accepts only listed tools and limits the commands inside `maccad_preview_plan` to that same catalog. Misspelled or empty names stop startup. To use the full range of CAD operations, reconnect with `["--mcp"]`.
 
 These presets control the tools offered to the client. They do not isolate files or restrict native window controls. Some include edits, saves and exports. Use a trusted client and explicit paths.
+
+## Verify a tool change
+
+Open a disposable copy of [292 Stradivari](../Examples/292%20Stradivari%20Automatic%20Tool%20Changer.maccad). Include its open `document` and current `revision` in the following requests.
+
+1. Call `maccad_compound_motion` with `action: "inspect"` to read the saved rig. Use `action: "show"`, `steeringDegrees: -30`, `angleDegrees: 60` and `detail: true`. Station 3 on screen corresponds to zero-based station 2. Its holder and the spindle tool move −200 mm in Z. The other 23 remain at their axial positions.
+2. Set `angleDegrees` to 120 to inspect the exchange, 180 for the seated tool and 360 for home. Use `action: "close"` before modeling. The [native exercise](../Scripts/verify-stradivari.py) checks every station, previews saving the rig, and supports `--drawings` to generate the layout and PDF in an empty output directory.
+3. For a custom rig, `action: "save"` accepts a joint’s `track` as 2–32 increasing `{"phase":0,"value":0}` keys. The dot product of the joint ratios and drive, steer and pitch controls supplies phase in degrees. Use a final phase of 360 with zero slide displacement or whole rotary turns. Values ease between keys and repeat in either direction. Equal adjacent values hold a dwell. Omit swing, indicator and step on that joint.
+4. A payload can have `pickup: {"station":2,"transfer":1}`. Its parent is an indexed carrier with a step dividing 360°. At minus two steps, the payload follows joint 1 after the index transformation. Other payloads stay on the carrier. Use parent-first joint order and zero-based joint indices. These transforms describe commanded motion.
+
+### Search for a passing revision
+
+Call `maccad_project` on the assembled model with the following fields.
+
+```json
+{
+  "action": "regress",
+  "changes": [{"parameter": "gauge", "formula": {"text": "42 mm", "lengthUnit": "mm"}}],
+  "refinements": 4
+}
+```
+
+Check **both** flags. `targetPassed: false` reports that 42 mm failed. `ready: true` means the returned `changes` propose a passing edit, here 40 mm. Read `regression.trials` for applied fractions, values, failed checks, changed root body count, root volume delta and downstream sheets to review. Input values are in model units (mm, radians or scalar). Each trial starts on the original design graph. Failure triggers quarter-step probes toward the baseline, then 0–8 bisections of the adjacent interval. Sampling can miss other feasible regions.
+
+Specify one unlocked numeric parameter. It belongs to the root unless the change names a source `designID`. Add `minimumMM` to check root clearance or `images: true` for the proposed comparison. Only call `apply` with the returned `proposalID` after reviewing the actual formula. A change to any participating document invalidates the proposal. Use `cancel` to discard it. [Exercise the linked case](../Scripts/verify-project-regression.py) with Chertan and Kraz.
+
+### Open and simplify repeated components
+
+- Call `maccad_open_project` with `mode: "catalog"` to find source identities. Use `mode: "lightweight"` with optional `designIDs` to open only the root and selected source documents. Other documents remain deferred until `maccad_project` resolves them.
+- To array a plate, supply `action: "array"` and `grid: {"name":"Plate","bodies":["<body ID>"],"columns":3,"rows":2,"columnMM":83,"rowMM":55}`. Replace the placeholder with the actual ID. For six stations around world Z set columns to 6, rows to 1 and include `centerMM: [-120,0,0]`. Review and apply the proposal. A grid includes the seed. All seeds must belong to one component.
+- On [Murano](../Examples/293%20Murano%20Contact%20Array.maccad), `action: "performance"` reports 10,000 components, one definition and 9,999 shared occurrences. Use `action: "simplify", "minimumSizeMM": 0, "every": 10` to keep the seed and one in ten repeated placements. `action: "fullDetail"` clears the temporary isolation. [Run the benchmark](../Scripts/verify-murano.py) with `--saved` and a disposable output directory.
+
+### Geometry repair, solids and inspection
+
+- [Recover a support](assembly-motion.md#recover-a-support-after-resizing) with `maccad_edit_assembly_link`. Inspect `repairCandidates`, then preview `repair` with `autoMatch: true` and review the proposed references. Ambiguous choices need explicit selection. For native features inspect `maccad_reference_repair` targets by body ID before applying a fresh preview.
+- Use `maccad_edit_face` for [tapered curvature blends](solid-modeling.md#ease-a-blend-into-two-flat-walls) or [crossing replacement planes](solid-modeling.md#match-a-crossing-guide-plane). Use `maccad_shell` for [closed shells with individual wall sizes](solid-modeling.md#make-a-sealed-cavity).
+- Use `maccad_precision` for face and rim identifiers. `maccad_manufacturing_definition` supports preview, save, list, inspect, remove and export of [associative manufacturing definitions](precision-inspection.md#attach-tolerances-to-a-bore). Inspect with `image: true` for a 3D view or `mateID` for the [virtual clearance check](precision-inspection.md#check-a-spindle-fit). The semantic export is MacCad PMI JSON, separate from STEP geometry.
 
 ## Review a project with MCP
 
@@ -1827,7 +1864,7 @@ Use `maccad_export_model` with `"format":"step"`, `"preserveAssembly":true` and 
 
 The receipt includes `assemblyPaths` in export order. Each array lists the parent products of one occurrence. A loose body has an empty path. With [Gemini](../Examples/README.md#24-gemini-twin-screws), compare the left and right branches and the test stand, then use `maccad_import_step` in a fresh document and inspect `instanceNames` on the imported solids. [Replay the round trip](../Scripts/verify-step-tree.py).
 
-For STEP, `maccad_export_model` reads each generated file back and verifies each selected occurrence before publishing it. Each STEP stream supports up to 256 bodies and 64 MiB. Use a [verified STEP set](#export-a-verified-step-set) for larger assemblies.
+For STEP, `maccad_export_model` reads each generated file back and verifies each selected occurrence before publishing it. One STEP file supports up to 2,048 bodies and 192 MiB. Use a [verified STEP set](#export-a-verified-step-set) for smaller files and a body manifest. Each ZIP member contains at most 256 bodies. For a legacy solid handoff choose `format: "iges"` with a .igs or .iges path, up to 256 solids and 64 MiB. Call `maccad_import_step` on the IGES path to bring back geometry and placement. [See the limits on sewing and metadata](inspection-and-exchange.md#exchange-solids-with-iges).
 
 Pass the `revision` from `maccad_get_model` to export the same model you inspected. The receipt includes the exported revision. List each body ID once. If the document changes or closes during export, MacCad leaves the destination untouched.
 

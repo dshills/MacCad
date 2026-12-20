@@ -106,3 +106,37 @@ Keep multiple checkpoints side by side in one folder. Open the current project a
 For example, keep Imperial’s original cartridge and the taller revision. In the taller turret, select the cartridge and preview adoption of the original. Check the six screws in the parent assembly. **Apply Project** restores the source design and rebuilds its dependents against your current project. Other branches stay untouched. Use **Roll Back…** to reverse the transaction before further edits.
 
 MacCad reads the immediate project indexes in the folder, up to 256 at a time. It skips links and reports unreadable indexes. Older projects can identify a saved design without recording its consumers. An issue icon means a Workshop index is present. It does not verify those output files. Adoption requires the same design identity and direct dependencies. You can preview a revision from another parent project if those conditions hold.
+
+## Run the Stradivari tool changer
+
+[![The double-ended arm exchanges a reamer and face mill, then returns them](../Examples/screenshots/292-cycle.gif)](../Examples/292%20Stradivari%20Automatic%20Tool%20Changer.maccad)
+
+Open **292 Stradivari Automatic Tool Changer** from **Help → Example Gallery**. Recall **Twenty four** to look down the indexer, then **Exchange** for a close view of the grippers. Choose **Run Compound Motion** and pause. Pick **Station 3**. The magazine indexes the reamer into the left gripper and returns the drive to the start of the cycle. Each of the 24 pockets has its own holder. Selecting a station starts a fresh demonstration.
+
+| Cycle stop | What to look for |
+| --- | --- |
+| 0° → 15° | The pneumatic release strokes 7 mm before withdrawal. |
+| 20° → 60° | Both holders descend 200 mm. The other 23 remain in the magazine. |
+| 60° → 120° | The arm turns half a revolution while the slide dwells. |
+| 120° → 180° | Both tools seat and the drawbar returns. The reamer is in the spindle. |
+| 180° → 360° | The sequence repeats to restore the original tools. |
+
+Choose **Play** to run continuously. Use a negative speed for reverse playback. **Done** returns to the assembled model. Recall **Service** to separate the spring stack, drawbar, bearings and arm. The [A3 drawing set](../Examples/drawings/292-stradivari.pdf) starts with the assembled views. Sheets 2–4 cut through the changer at Y = 65, the spindle at X = 285 and the magazine at Z = 417 mm. The component register follows.
+
+### Find a passing edit
+
+In **Model → Engineering Project…**, select **gauge** on Stradivari and enter **42 mm**. Choose **Find passing edit**. The saved width checks on the spindle and first magazine tapers each allow 37–40 mm. MacCad checks the original 38 mm, reports both failures at 42 mm and suggests **40 mm**. Inspect the comparison. Enter **39 mm** instead and preview. The 25 tool tapers, 25 necks, 24 sockets, 24 liners and spindle receiver change together. Apply and save a copy.
+
+Repeat with the [Chertan and Kraz pitch exercise](#test-a-change-against-physical-limits). Select the source plate and enter **76 mm**. The linked checks lead to a **77.5 mm** proposal. Review both documents before applying. This search samples the path from one numeric value to another. A passing sample can miss an intervening failure or a better value elsewhere. The checks cover only the authored conditions and any requested clearance. Stradivari is a kinematic concept model. Its checks do not certify contact dynamics, tool retention or machining tolerances.
+
+## Build a shared component array
+
+![Murano pin tips](../Examples/screenshots/293-contacts.webp)
+
+1. Open a copy of **01 First Plate**. Choose **Model → Engineering Project… → Shared component array** and select the plate.
+2. For a matrix, enter **3** columns and **2** rows with X and Y pitches of **83** and **55 mm**. For a ring instead, enable **Around Z**, choose **6** stations and center **−120, 0 mm**. The source counts as one position.
+3. Choose **Preview Array** and inspect the placements before applying. Change `plate_thickness` to **12 mm**. The six placements share the changed geometry. Each copy has its own component identity and placement.
+
+Open [293 Murano](../Examples/293%20Murano%20Contact%20Array.maccad) to try a 100 × 100 field at 4 mm pitch. **Assembly detail and display cost** reports 10,000 components and one solid definition. Set **Minimum size** to **0** and **Show repeated components** to **1 in 10**. Choose **Simplify** to display the seed plus 1,000 repeated pins. **Full Detail** restores all occurrences. The display filter preserves the document and leaves unrelated parts above the size threshold visible.
+
+The component ceiling is 10,000 including the root. Each array uses active bodies from a single component. A rotary seed must be untilted about world Z. Studio PNG can capture up to 10,000 solids. Assembly drawings and exchange formats have [separate budgets](inspection-and-exchange.md#share-a-large-assembly-as-a-step-set). See [MCP controls and examples](mcp.md#verify-a-tool-change).

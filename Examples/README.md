@@ -3878,11 +3878,11 @@ Recall **Race stack**. Increase `bearing_width` from **18 mm** to **22 mm**. Bot
 
 ### 292 Stradivari Automatic Tool Changer
 
-[Editable machine](292%20Stradivari%20Automatic%20Tool%20Changer.maccad) · [70-sheet assembly drawing](drawings/292-stradivari.pdf) · [Pocket detail](screenshots/292-carousel.webp) · [Service view](screenshots/292-service.webp) · [Run the changer](../docs/project-engineering.md#run-the-stradivari-tool-changer)
+[Editable machine](292%20Stradivari%20Automatic%20Tool%20Changer.maccad) · [70-sheet assembly drawing](drawings/292-stradivari.pdf) · [Watch the cycle](screenshots/292-cycle.gif) · [Pocket detail](screenshots/292-carousel.webp) · [Service view](screenshots/292-service.webp) · [Run the changer](../docs/project-engineering.md#run-the-stradivari-tool-changer)
 
 ![The transfer arm between the magazine and the spindle](screenshots/292-exchange.webp)
 
-Recall **Exchange**, choose **Run Compound Motion**, pause and choose **Station 3**. In **Cycle stops**, select **60°** to withdraw the drill and face mill together, then **120°** to swap them and **180°** to see the drill seated in the spindle. Choose **360°** to return both tools.
+Recall **Exchange**, choose **Run Compound Motion**, pause and choose **Station 3**. In **Cycle stops**, select **60°** to withdraw the reamer and face mill together, then **120°** to swap them and **180°** to see the reamer seated in the spindle. Choose **360°** to return both tools.
 
 Choose **Done**. In **Engineering Project**, try `gauge` at **42 mm** with **Find passing edit**. The two taper checks fail and MacCad proposes **40 mm**. Compare the proposal before applying.
 
