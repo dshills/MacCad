@@ -184,7 +184,8 @@ extension FiveAxisMachine {
             let mid = (p.minimum+p.maximum)*0.5, half = (p.maximum-p.minimum)*0.5
             let radius = simd_length(half)
             let rC = g == 4 ? simd_distance(mid,C) + radius : 0
-            let rA = g == 4 ? simd_distance(C,A) + rC : simd_distance(mid,A) + radius
+            let rA = g == 4 ? simd_distance(C,A) + rC :
+                hypot(abs(mid.y-A.y)+half.y,abs(mid.z-A.z)+half.z)
             return Stock(body:body, group:g, center:mid, extent:half, rA:rA, rC:rC)
         }
         let selected = stock.indices.filter { moving?.contains(stock[$0].body.id) ?? (stock[$0].group >= 0 && !(against?.contains(stock[$0].body.id) ?? false)) }
@@ -229,8 +230,19 @@ extension FiveAxisMachine {
             let center = rot.act(s.center)+t
             let matrix = simd_double3x3(rot)
             var size = Point(repeating: bound(s,delta))
+            size.x = abs(delta.c) * s.rC * Self.radians
             for k in 0..<3 { size += simd_abs(matrix[k])*s.extent[k] }
             return Box(lo:center-size,hi:center+size)
+        }
+        var invariantPairs = Set<Int>()
+        var symmetric = [Int:Bool]()
+        func symmetricAboutOwnAxis(_ index: Int) async throws -> Bool {
+            if let hit = symmetric[index] { return hit }
+            let body = stock[index]
+            let axis = body.group == 3 ? AssemblyAxis(origin:A,direction:[1,0,0]) : AssemblyAxis(origin:C,direction:[0,0,1])
+            let result = try await geometry.isRotationInvariant(body.body.scene.solid,about:axis)
+            symmetric[index] = result
+            return result
         }
         let path = positions.count == 1 ? positions + positions : positions
         for (p,q) in zip(path,path.dropFirst()) {
@@ -247,23 +259,54 @@ extension FiveAxisMachine {
                 for j in obstacles where i != j && stock[i].group != stock[j].group {
                     if moving == nil && against == nil && stock[j].group >= 0 && i > j { continue }
                     guard boxes[i].near(boxes[j],gap) else { continue }
-                    report.candidatePairs += 1
                     let s = stock[i], t = stock[j]
+                    // Cancel the shared tilt. Relative C rotation cannot
+                    // change either part's Z interval in the tilted frame.
+                    if min(s.group,t.group) == 3 && max(s.group,t.group) == 4 &&
+                        abs(s.center.z-t.center.z) > s.extent.z+t.extent.z+gap+1e-7 { continue }
+                    let key = i * stock.count + j
+                    if invariantPairs.contains(key) { continue }
+                    let low = min(s.group,t.group), high = max(s.group,t.group)
+                    // Strip common slide travel, or cancel A for the relative table spin.
+                    let slides = low >= 0 && high < 3
+                    let table = low == 3 && high == 4
+                    var fixedGap = false
+                    if (low == -1 && high == 3) || table {
+                        fixedGap = try await symmetricAboutOwnAxis(s.group == high ? i : j)
+                    }
+                    report.candidatePairs += 1
                     var intervals = [(p,q,0)]
                     while let (l,h,depth) = intervals.popLast() {
                         try Task.checkCancellation()
                         let point = l.mix(h,0.5), d = radius(l,point)
-                        let travel = bound(s,d) + bound(t,d)
-                        if depth > 0 && !box(s,at:point,delta:d).near(box(t,at:point,delta:d),gap) { continue }
+                        var travel = bound(s,d) + bound(t,d)
+                        var relative = point, variation = d
+                        if slides {
+                            relative.x = 0; variation.x = 0
+                            if low == 1 { relative.y = 0; variation.y = 0 }
+                            travel = bound(s,variation) + bound(t,variation)
+                        } else if table {
+                            relative.a = 0; variation.a = 0
+                            travel = bound(s,variation) + bound(t,variation)
+                        }
+                        if fixedGap { travel = 0 }
+                        if (depth > 0 || table || slides) &&
+                            !box(s,at:relative,delta:variation).near(box(t,at:relative,delta:variation),gap) { continue }
                         if travel > 5 && depth < 7 {
                             intervals.append((point,h,depth+1))
                             intervals.append((l,point,depth+1))
                             continue
                         }
+                        if report.exactChecks >= budget {
+                            report.status = "inconclusive"; report.position = point
+                            report.pair = [s.body.id,t.body.id]
+                            return report
+                        }
                         let pose = rig.pose(.zero,axes:point)
                         let sample = try await geometry.clearance(between:s.body,and:t.body,in:pose)
                         report.exactChecks += 1
                         let hit = sample.distance <= 1e-7 || sample.fallsBelow(gap)
+                        if fixedGap && !hit { invariantPairs.insert(key) }
                         if !hit && (travel == 0 || sample.distance > gap + travel + 1e-7) { continue }
                         if hit || depth >= 20 || report.exactChecks >= budget {
                             report.status = hit ? "blocked" : "inconclusive"

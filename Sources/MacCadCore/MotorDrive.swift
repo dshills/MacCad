@@ -197,8 +197,15 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         public let pivot: SIMD3<Double>, axis: SIMD3<Double>, angle: Double, translation: SIMD3<Double>
         public let carrierPivot: SIMD3<Double>?
         public var transform: RigidTransform {
-            .init(rotation: axis * angle.remainder(dividingBy: 2 * .pi), translation: translation,
-                  pivot: angle == 0 ? nil : .custom(pivot))
+            // The viewport consumes an axis-angle. The kernel and MCP take
+            // ordered world X/Y/Z angles, which differ for composite axes.
+            let turn = angle.remainder(dividingBy: 2 * .pi)
+            var rotation = axis * turn
+            if turn != 0 && [axis.x,axis.y,axis.z].filter({ $0 != 0 }).count > 1 {
+                let q = simd_quatd(angle: turn, axis: simd_normalize(axis))
+                rotation = AssemblyRigidPose(rotation:q, translation:.zero).editableTransform.rotation
+            }
+            return .init(rotation: rotation, translation: translation, pivot: angle == 0 ? nil : .custom(pivot))
         }
     }
     public struct Resolved: Sendable {

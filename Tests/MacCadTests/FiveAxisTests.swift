@@ -30,6 +30,8 @@ final class FiveAxisTests: XCTestCase {
         let frame = try XCTUnwrap(rig.pose(.zero,axes:p)[part])
         let q = simd_quatd(angle:frame.angle,axis:frame.axis)
         XCTAssertLessThan(simd_distance(q.act(s.workPoint)+frame.translation,s.tip),1e-8)
+        let kernelPose = ComponentPlacement(translation:frame.translation, rotation:frame.transform.rotation).rigidPose
+        XCTAssertLessThan(simd_distance(kernelPose.point(s.workPoint),s.tip),1e-8)
         let options = try m.inverse(point:s.workPoint,direction:s.workDirection,seed:p,rig:rig)
         XCTAssertEqual(try XCTUnwrap(options.first).position.a,-32,accuracy:1e-8)
         XCTAssertTrue(options.contains { $0.position.a > 0 && $0.overtravel.isEmpty })
