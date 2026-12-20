@@ -52,6 +52,14 @@ Through MCP, read `maccad_assembly_drawing` with `action: "status"`, copy the re
 
 Read the printed dimensions at any print size. The drawing shows assembly envelopes and positions. **Sampled** uses a projection mesh that can adapt to dense assemblies. Auxiliary locator views remain sampled in either mode. The visibility choice leaves solid measurements and the section cut unchanged. Supply [part drawings](#create-a-shop-drawing) for machining dimensions, hole specifications and tolerances. Check visibility, units, fits and the revision before releasing the package.
 
+### Dimension parallel faces across components
+
+On a copy of [Capella](../Examples/README.md#217-capella-bearing-carrier), open **Assembly Drawing → Face spacing → Add dimension**. Choose **Carrier** under **From** and **Index ring** under **To**, using their top faces. Click **Add dimension sheet**, then check D1. The sheet shows just the two assembled solids, with blue witness lines through the selected face centers. Save the layout, move **Index lift** up 2 mm and reopen the drawing. D1 increases by 2 mm. No component needs a matching orientation before assembly. The assembled planes must be parallel.
+
+Each pair has a separate sheet after the sections and auxiliary view. D1 measures perpendicular distance between infinite planes. A zero means the planes coincide. Use **Check Clearances** to find the minimum gap between solids. A hidden body, lost face or tilted plane flags its sheet and blocks final export. Remove the pair with **−** or repair the model.
+
+Through MCP, choose two authored planar references as for an auxiliary view. Add `faceDimensions: [{first: {bodyID, face}, second: {bodyID, face}}]` to the layout, replacing the placeholders with the actual IDs and keys. Preview reports `sheet` and `distanceMM` or an `issue` for each pair. Use up to twelve unique pairs.
+
 ### Show an inclined face at true shape
 
 Open [Capella](../Examples/README.md#217-capella-bearing-carrier) and choose **Drawing → Assembly Drawing… → Auxiliary · 6**. The blue outline marks one flat inside the east screw’s hex socket, including edges hidden by the head. The angled view below shows where it sits on the screw. On the right, the view looks straight at the flat. Its width is **2.887 mm** and its depth is **3 mm**. The left projection uses 1:1 when it fits. Read the scale above each view before measuring on paper.

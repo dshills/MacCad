@@ -31,17 +31,19 @@ extension MacCadMCP {
         let localOffsets = uniformObject(AssemblyDrawingSettings.Dimension.allCases.filter { !$0.isOverall }.map(\.rawValue), requiring: [])
         let section = modelingObject(["id": choice(ids), "axis": axis, "fraction": number, "stationMM": number, "detailBodyID": string, "offsets": localOffsets],
                                      requiring: ["id", "axis"])
+        let face = uniformObject(["bodyID", "face"], type: string)
         let layout = modelingObject([
+            "faceDimensions": array(modelingObject(["first": face, "second": face], requiring: ["first", "second"]), max: 12),
             "quality": choice(AssemblyDrawingSettings.Quality.self), "hiddenEdges": boolean,
             "projection": choice(AssemblyDrawingSettings.Projection.self),
-            "stationMM": number, "auxiliary": uniformObject(["bodyID", "face"], type: string), "axis": axis, "fraction": number,
+            "stationMM": number, "auxiliary": face, "axis": axis, "fraction": number,
             "detailBodyID": string, "additionalSections": array(section, max: ids.count), "title": string, "organization": string,
             "number": string, "drawnBy": string, "checkedBy": string,
             "offsets": uniformObject(AssemblyDrawingSettings.Dimension.allCases.map(\.rawValue), requiring: []),
             "revisions": array(uniformObject(["code", "date", "author", "change"], type: string))
         ], requiring: [])
         return [
-            tool("assembly_drawing", "Get status, preview or save a complete replacement layout, clear it or export an assembled A3 PDF. Supply revision except for status. General arrangement defaults to sampled, thirdAngle. For exact solid visibility set quality to exact, optionally hiddenEdges true. Dense models fail explicitly. Set projection to firstAngle for top below front. Use stationMM to lock a world coordinate on any cut, overriding fraction. Preview returns issues without changing the model. Main cut A has optional detail B. Each additionalSections entry has a unique section letter (C, E, … Y) and an optional detail using the next letter. Axis is plane normal, fraction spans visible bounds, detailBodyID must be cut, offsets are paper mm from -6 to 6. For an auxiliary true-shape sheet set auxiliary.bodyID and auxiliary.face to a visible body and a persistent planar reference from get_topology with space authored. Omit auxiliary to remove the sheet. Export uses the saved or default layout and needs an absolute PDF path.",
+            tool("assembly_drawing", "Get status, preview or save a complete replacement layout, clear it or export an assembled A3 PDF. Supply revision except for status. General arrangement defaults to sampled, thirdAngle. For exact solid visibility set quality to exact, optionally hiddenEdges true. Dense models fail explicitly. Set projection to firstAngle for top below front. Use stationMM to lock a world coordinate on any cut, overriding fraction. Preview returns issues without changing the model. Main cut A has optional detail B. Each additionalSections entry has a unique section letter (C, E, … Y) and an optional detail using the next letter. Axis is plane normal, fraction spans visible bounds, detailBodyID must be cut, offsets are paper mm from -6 to 6. For an auxiliary true-shape sheet set auxiliary.bodyID and auxiliary.face to a visible body and a persistent planar reference from get_topology with space authored. Omit auxiliary to remove the sheet. For up to 12 faceDimensions, set first and second like auxiliary to parallel planes on different bodies. Each dimension sheet measures normal spacing, not body clearance. Export uses the saved or default layout and needs an absolute PDF path.",
                  ["action": choice(["status", "preview", "save", "clear", "export"]), "revision": integer, "layout": layout, "path": string, "overwrite": boolean], requiring: ["action"]),
             tool("exploded_view", "Show a saved explosion with optional fraction from 0 (assembled) to 1 (full). Play from the current fraction or replay from the start at 1. Pause freezes the preview. Drawings always use full offsets. Preview a complete replacement groups array with revision. Keep saved group IDs, omit IDs for new groups, or use [] to clear. Apply or cancel with the returned previewID.",
                  ["action": choice(["status", "show", "play", "pause", "model", "preview", "apply", "cancel"]), "revision": integer,
@@ -133,6 +135,10 @@ extension MacCadMCP {
                 settings.quality = try input.choice("quality", as: AssemblyDrawingSettings.Quality.self)
                 settings.projection = try input.choice("projection", as: AssemblyDrawingSettings.Projection.self)
                 settings.hiddenEdges = try input.optional("hiddenEdges")
+                settings.faceDimensions = try (input.optional("faceDimensions") as [AssemblyDrawingSettings.FacePair]?).map { pairs in
+                    pairs.map { .init(first: AssemblyDrawing.authoredPlane($0.first, in: part) ?? $0.first,
+                                      second: AssemblyDrawing.authoredPlane($0.second, in: part) ?? $0.second) }
+                }
                 settings.axis = try input.choice("axis", as: ShopDrawingSettings.SectionAxis.self) ?? .y
                 settings.fraction = try input.optional("fraction") ?? 0.5; settings.stationMM = try input.optional("stationMM")
                 settings.detailBodyID = try input.optional("detailBodyID"); settings.additionalSections = try input.optional("additionalSections")
@@ -142,11 +148,12 @@ extension MacCadMCP {
                 settings.checkedBy = try input.optional("checkedBy") ?? ""
                 settings.offsets = try input.optional("offsets") ?? [:]; settings.revisions = try input.optional("revisions") ?? []
             }
+            let reviewed = settings
             let title = doc.url?.deletingPathExtension().lastPathComponent ?? "Untitled Assembly"
             try await withModelExportTicket(in: window) { ticket in
                 let drawing = try await doc.drawingProjections.assembly(part, geometry: doc.geometry, settings: settings)
                 try ticket.validate()
-                let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render(settings, title: title, preview: action == "preview") }
+                let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render(reviewed, title: title, preview: action == "preview") }
                 try ticket.validate()
                 guard let pages = PDFDocument(data: pdf.data), pages.pageCount > 0 else { throw MCPFailure("Cannot open the drawing.") }
                 var sheet = 2
@@ -163,6 +170,13 @@ extension MacCadMCP {
                 }
                 result = Self.compact(["sheets": pages.pageCount, "issues": pdf.issues, "cutPositionMM": drawing.cuts[0].position,
                                        "cutBodyIDs": drawing.cuts[0].cutBodyIDs.map(\.description), "sections": sections, "auxiliary": aux])
+                if !drawing.spacings.isEmpty {
+                    let firstSheet = sheet + (aux == nil ? 0 : 1)
+                    let dimensions: [Object] = drawing.spacings.enumerated().map { index, spacing in
+                        Self.compact(["sheet": firstSheet + index, "distanceMM": spacing?.distance, "issue": drawing.spacingIssues[index]])
+                    }
+                    result["faceDimensions"] = dimensions
+                }
                 result["quality"] = drawing.quality.rawValue
                 result["projection"] = (settings.projection ?? .thirdAngle).rawValue
                 result["hiddenEdges"] = settings.hiddenEdges ?? false

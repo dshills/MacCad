@@ -1149,12 +1149,14 @@ public final class PartHistory {
 
     public func saveAssemblyDrawing(_ layout: AssemblyDrawingSettings?) throws -> Bool {
         try layout?.validate()
-        if let view = layout?.auxiliary {
+        var faces = (layout?.faceDimensions ?? []).flatMap { [$0.first, $0.second] }
+        if let auxiliary = layout?.auxiliary { faces.append(auxiliary) }
+        for view in faces {
             guard let body = current.visibleBodies.first(where: { $0.id == view.bodyID }),
                   body.scene.mesh.faceReferences.contains(where: {
                       body.scene.mesh.planarFaceKeys.contains($0.key) && $0.value == body.scene.mesh.preferredFaceReference(view.face)
                   }) else {
-                throw SketchError.invalid("Choose a visible planar face for the auxiliary view.")
+                throw SketchError.invalid("Choose a visible planar face for the assembly drawing.")
             }
         }
         for section in layout?.sections ?? [] {

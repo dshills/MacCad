@@ -177,6 +177,59 @@ struct AssemblyDrawing: Sendable {
         }
     }
 
+    struct FaceDimension: Sendable {
+        let names: [String]
+        let distance: Double
+        let outlines: [[SIMD2<Double>]]
+        let witnesses: [SIMD2<Double>]
+
+        static func prepare(_ pair: Settings.FacePair, part: PartEvaluation, geometry: GeometryService,
+                            quality: Settings.Quality) async throws -> FaceDimension {
+            var points = [SIMD3<Double>](), normals = [SIMD3<Double>]()
+            var names = [String](), solids = [Solid]()
+            let labels = BodyDisplayNames(part.package.manifest.bodies)
+            for endpoint in [pair.first, pair.second] {
+                guard let body = part.visibleBodies.first(where: { $0.id == endpoint.bodyID }),
+                      let placed = part.assembledBody(body.version) else {
+                    throw ShopDrawingError.message("Show both components or remove the face dimension.")
+                }
+                let mesh = body.scene.mesh, key = mesh.preferredFaceReference(endpoint.face)
+                guard mesh.hasPersistentPlanarFace(for: key) else {
+                    throw ShopDrawingError.message("A referenced plane has disappeared. Choose the faces again.")
+                }
+                let face = try await geometry.planarFaceCentroid(of: key, on: body.scene.solid)
+                let placement = part.placementFromComponentLocal(for: body.version)
+                normals.append(simd_normalize(placement.rotation.act(face.normal)))
+                points.append(placement.point(face.centroid))
+                solids.append(placed.scene.solid)
+                names.append(labels.label(for: endpoint.bodyID))
+            }
+            guard simd_length(simd_cross(normals[0], normals[1])) < 1e-8 else {
+                throw ShopDrawingError.message("Select two parallel planar faces in the assembled pose.")
+            }
+            let delta = points[1] - points[0]
+            let right = simd_dot(delta, normals[0]) < 0 ? -normals[0] : normals[0]
+            let distance = simd_dot(right, delta)
+            let upHint = abs(right.z) < 0.9 ? SIMD3(0.0, 0, 1) : SIMD3(0.0, 1, 0)
+            let toward = simd_normalize(simd_cross(right, upHint))
+            let up = simd_cross(toward, right)
+            let origin = (points[0] + points[1]) / 2
+            let witnesses = points.map { point in SIMD2(simd_dot(point - origin, right), simd_dot(point - origin, up)) }
+            let lines: [[SIMD2<Double>]]
+            if quality == .exact {
+                lines = try await geometry.exactAssemblyLines(of: solids, origin: origin, right: right, towardViewer: toward).lines
+            } else {
+                lines = try await geometry.assemblyDrawingProjection(of: solids.map { ($0, .zero) }, origin: origin,
+                                                                      right: right, towardViewer: toward).lines
+            }
+            guard !lines.isEmpty else { throw ShopDrawingError.message("The two components could not be projected.") }
+            return FaceDimension(names: names, distance: distance, outlines: lines, witnesses: witnesses)
+        }
+    }
+
+    let dimensionInputs: [Settings.FacePair]
+    let spacings: [FaceDimension?]
+    let spacingIssues: [Int: String]
     let auxiliaryInput: Settings.Auxiliary?
     let auxiliary: Auxiliary?
     let auxiliaryIssue: String?
@@ -198,6 +251,7 @@ struct AssemblyDrawing: Sendable {
         var views: [View: [[SIMD2<Double>]]] = [:]
         var hidden: [View: [[SIMD2<Double>]]] = [:]
         var cuts: [PlaneKey: Cut] = [:]
+        var spacings: [Settings.FacePair: FaceDimension] = [:]
         var auxiliaries: [Settings.Auxiliary: Auxiliary] = [:]
     }
     private struct PlaneKey: Hashable, Sendable {
@@ -338,9 +392,25 @@ struct AssemblyDrawing: Sendable {
         }
         let (auxiliary, issue) = try await auxTask
         if let input = settings.auxiliary, let auxiliary { entry.auxiliaries[input] = auxiliary }
+        let dimensionInputs = settings.faceDimensions ?? []
+        var spacingIssues: [Int: String] = [:]
+        let selected = Set(dimensionInputs)
+        entry.spacings = entry.spacings.filter { selected.contains($0.key) }
+        for (idx, pair) in dimensionInputs.enumerated() where entry.spacings[pair] == nil {
+            try Task.checkCancellation()
+            do {
+                entry.spacings[pair] = try await FaceDimension.prepare(pair, part: part, geometry: geometry, quality: quality)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+                spacingIssues[idx] = "D\(idx + 1) needs attention. \(error.localizedDescription)"
+            }
+        }
         cache.set(cacheKey, value: entry)
         let cuts = requestedPlanes.compactMap { entry.cuts[PlaneKey($0)] }
         return Self(evaluationID: part.evaluationID, origin: origin, size: size,
+                    dimensionInputs: dimensionInputs, spacings: dimensionInputs.map { entry.spacings[$0] }, spacingIssues: spacingIssues,
                     auxiliaryInput: settings.auxiliary, auxiliary: auxiliary, auxiliaryIssue: issue,
                     revision: manifest.revision, unit: manifest.displayLengthUnit, cuts: cuts, views: entry.views, hidden: entry.hidden, quality: quality)
     }
@@ -349,6 +419,9 @@ struct AssemblyDrawing: Sendable {
         try layout.validate()
         guard (layout.quality ?? .sampled) == quality else {
             throw ShopDrawingError.message("Regenerate the drawing after changing visibility quality.")
+        }
+        guard (layout.faceDimensions ?? []) == dimensionInputs else {
+            throw ShopDrawingError.message("Regenerate the drawing after changing face dimensions.")
         }
         guard layout.auxiliary == auxiliaryInput else {
             throw ShopDrawingError.message("Regenerate the drawing after changing the auxiliary face.")
@@ -424,7 +497,7 @@ private extension AssemblyDrawing {
             let rows = 20
             let partsPages = (model.items.count + rows - 1) / rows
             let logPages = (layout.revisions.count + rows - 1) / rows
-            let total = 1 + sections.count + sections.compactMap(\.detailBodyID).count + partsPages + logPages + (layout.auxiliary == nil ? 0 : 1)
+            let total = 1 + model.spacings.count + sections.count + sections.compactMap(\.detailBodyID).count + partsPages + logPages + (layout.auxiliary == nil ? 0 : 1)
             var index = 0
             func sheet(_ name: String, _ subtitle: String, _ scale: String, draw: () throws -> Void) throws {
                 try DrawingPDFPainter.page(c) {
@@ -485,6 +558,20 @@ private extension AssemblyDrawing {
             } else if let reason = model.auxiliaryIssue {
                 issues.append(reason)
                 try unavailable("Auxiliary view", reason)
+            }
+            for (i, spacing) in model.spacings.enumerated() {
+                let name = "Face spacing D\(i + 1)"
+                if let spacing {
+                    let bounds = DrawingPDFPainter.spanBounds(spacing.outlines)
+                    let scale = fit(SIMD2(bounds.width, bounds.height), 892, 432)
+                    try sheet(name, "PARALLEL PLANES    /    TWO COMPONENTS    /    \(visibility)", ratio(scale)) {
+                        try drawSpacing(spacing, scale)
+                    }
+                } else {
+                    let issue = model.spacingIssues[i] ?? "Choose the two faces again."
+                    issues.append(issue)
+                    try unavailable(name, issue)
+                }
             }
             for start in stride(from: 0, to: model.items.count, by: rows) {
                 try sheet("Component register", "ASSEMBLED ENVELOPES    /    \(model.unit.rawValue.uppercased())", "—") {
@@ -552,12 +639,12 @@ private extension AssemblyDrawing {
 
         /// Draw in a local frame. Rotating the frame keeps vertical labels readable from the right.
         func dimension(_ id: Settings.Dimension, length: Double, scale: Double, x: Double, y: Double, vertical: Bool = false,
-                       section: Settings.Section? = nil) {
+                       section: Settings.Section? = nil, paperOffset: Double? = nil) {
             c.saveGState()
             defer { c.restoreGState() }
             c.translateBy(x: x, y: y)
             if vertical { c.rotate(by: .pi / 2) }
-            let d = -(34 + ((section?.offsets ?? layout.offsets)[id.rawValue] ?? 0) * Self.mm)
+            let d = -(34 + (paperOffset ?? (section?.offsets ?? layout.offsets)[id.rawValue] ?? 0) * Self.mm)
             let half = length * scale / 2
             let outside = half < 10
             for sign in [-1.0, 1] {
@@ -570,6 +657,30 @@ private extension AssemblyDrawing {
             }
             line(-half - (outside ? 14 : 0), d, half + (outside ? 14 : 0), d, blue)
             text(number(length), 0, d + 4, 12, 104, bold: true, color: blue, centered: true, dimensionSpan: 2 * half)
+        }
+
+        func drawSpacing(_ spacing: FaceDimension, _ scale: Double) throws {
+            let bounds = DrawingPDFPainter.spanBounds(spacing.outlines)
+            let x = 595.0 - bounds.midX * scale, y = 465.0 - bounds.midY * scale
+            func point(_ p: SIMD2<Double>) -> CGPoint { .init(x: x + p.x * scale, y: y + p.y * scale) }
+            try DrawingPDFPainter.strokeOutlines(spacing.outlines, in: c, color: ink, width: 1.0, transform: point)
+            let base = 465.0 - bounds.height * scale / 2
+            for w in spacing.witnesses {
+                let p = point(w)
+                line(p.x, p.y, p.x, base - 3, blue)
+                c.setFillColor(blue)
+                c.fillEllipse(in: CGRect(x: p.x - 2.3, y: p.y - 2.3, width: 4.6, height: 4.6))
+            }
+            if spacing.distance * scale > 0.5 {
+                dimension(.width, length: spacing.distance, scale: scale, x: x, y: base, paperOffset: 0)
+            }
+            box(CGRect(x: 45, y: 119, width: 1100, height: 53), pale)
+            text("PLANE SPACING", 60, 150, 10, 200, bold: true, color: blue)
+            text("\(number(spacing.distance)) \(model.unit.rawValue)", 60, 129, 15, 203, bold: true)
+            text("FROM", 283, 150, 10, 398, bold: true, color: blue)
+            text(spacing.names[0], 283, 129, 13, 398, bold: true)
+            text("TO", 713, 150, 10, 408, bold: true, color: blue)
+            text(spacing.names[1], 713, 129, 13, 408, bold: true)
         }
 
         func drawAuxiliary(_ view: Auxiliary, scale: Double) throws {

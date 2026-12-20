@@ -297,6 +297,13 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
         public let bodyID: CADID, face: String
         public init(bodyID: CADID, face: String) { self.bodyID = bodyID; self.face = face }
     }
+    public struct FacePair: Codable, Hashable, Sendable {
+        public let first, second: Auxiliary
+        public init(first: Auxiliary, second: Auxiliary) {
+            self.first = first; self.second = second
+        }
+    }
+    public var faceDimensions: [FacePair]?
     public var auxiliary: Auxiliary?
 
     // Keep A–A at the original wire keys so single-cut packages need no migration.
@@ -308,6 +315,17 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
     public init() {}
 
     public func validate() throws {
+        if let pairs = faceDimensions {
+            var references = Set<Set<Auxiliary>>()
+            guard pairs.count <= 12 else { throw SketchError.invalid("Use up to twelve face dimensions.") }
+            for pair in pairs {
+                guard pair.first.bodyID != pair.second.bodyID,
+                      [pair.first, pair.second].allSatisfy({ !$0.face.isEmpty && $0.face.utf8.count <= 4096 }),
+                      references.insert([pair.first, pair.second]).inserted else {
+                    throw SketchError.invalid("Choose a unique pair of planar faces on separate components.")
+                }
+            }
+        }
         if hiddenEdges == true, quality != .exact {
             throw SketchError.invalid("Choose Exact to include hidden edges in the orthographic views.")
         }

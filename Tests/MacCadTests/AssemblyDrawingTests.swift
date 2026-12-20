@@ -30,6 +30,64 @@ final class AssemblyDrawingTests: XCTestCase {
     }
 
     @MainActor
+    func testFaceDimensionFollowsPlacedPlanesAndRejectsLostReferences() async throws {
+        let url = try temporaryFolder().appendingPathComponent("Capella.maccad")
+        try FileManager.default.copyItem(at: repoRoot.appendingPathComponent("Examples/217 Capella Bearing Carrier.maccad"), to: url)
+        let doc = try await openDocument(at: url)
+        defer { doc.cancelOperations() }
+        typealias Layout = AssemblyDrawingSettings
+        func top(_ name: String) async throws -> Layout.Auxiliary {
+            let id = try XCTUnwrap(doc.part.package.manifest.bodies.first { $0.name == name }?.id)
+            let body = try XCTUnwrap(doc.part.visibleBodies.first { $0.id == id })
+            let mesh = body.scene.mesh
+            for index in mesh.persistentPlanarFaceOrdinals.sorted() {
+                let reference = try XCTUnwrap(mesh.faceReferences[index])
+                let plane = try await doc.geometry.planarFaceCentroid(of: reference, on: body.scene.solid)
+                if plane.normal.z > 0.999999 { return .init(bodyID: id, face: reference) }
+            }
+            throw ShopDrawingError.message("No top plane on \(name).")
+        }
+        let first = try await top("Carrier"), second = try await top("Index ring")
+        var layout = Layout()
+        layout.faceDimensions = [.init(first: first, second: second)]
+        layout.quality = .exact
+        layout.hiddenEdges = true
+        layout.projection = .firstAngle
+        XCTAssertTrue(doc.saveAssemblyDrawing(layout), doc.error ?? "")
+        let drawing = try await AssemblyDrawing.prepare(for: doc.part, geometry: doc.geometry, settings: layout)
+        let spacing = try XCTUnwrap(drawing.spacings[0], drawing.spacingIssues[0] ?? "")
+        let pdf = try XCTUnwrap(PDFDocument(data: drawing.render(layout, title: "Capella Bearing Carrier").data))
+        if let folder = ProcessInfo.processInfo.environment["MACCAD_PRODUCTION_SHOT"] {
+            let out = URL(fileURLWithPath: folder)
+            try await capture(doc, to: out, sheet: 0)
+            try XCTUnwrap(pdf.dataRepresentation()).write(to: out.appendingPathComponent("spacing.pdf"))
+            let image = try XCTUnwrap(pdf.page(at: 2)).thumbnail(of: CGSize(width: 1200, height: 840), for: .mediaBox)
+            let pixels = NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation))
+            try XCTUnwrap(pixels?.representation(using: .png, properties: [:])).write(to: out.appendingPathComponent("spacing.png"))
+        }
+        XCTAssertTrue(try XCTUnwrap(pdf.page(at: 2)?.string).contains("Index ring"))
+        var joints = doc.part.package.manifest.assemblyJoints
+        let lift = try XCTUnwrap(joints.firstIndex { $0.name == "Index lift" })
+        joints[lift] = try joints[lift].withPosition(2)
+        doc.beginAssemblyMotion()
+        doc.previewAssemblyMotion(joints)
+        await doc.waitUntilIdle()
+        XCTAssertTrue(doc.canApplyAssemblyMotion(joints), doc.error ?? "")
+        doc.applyAssemblyMotion()
+        await doc.waitUntilIdle()
+        let moved = try await AssemblyDrawing.prepare(for: doc.part, geometry: doc.geometry, settings: layout, reusing: drawing)
+        let delta = try XCTUnwrap(moved.spacings[0]).distance - spacing.distance
+        XCTAssertEqual(delta, 2, accuracy: 1e-7)
+        layout.faceDimensions = [.init(first: first, second: .init(bodyID: second.bodyID, face: "missing"))]
+        let broken = try await AssemblyDrawing.prepare(for: doc.part, geometry: doc.geometry, settings: layout, reusing: moved)
+        XCTAssertThrowsError(try broken.render(layout, title: "Invalid dimension"))
+        let preview = try broken.render(layout, title: "Repair", preview: true)
+        XCTAssertTrue(try XCTUnwrap(preview.issues.first).contains("D1"))
+        layout.faceDimensions = [.init(first: second, second: first), .init(first: first, second: second)]
+        XCTAssertThrowsError(try layout.validate())
+    }
+
+    @MainActor
     func testCapellaSectionTracksJointAndPersistsDetail() async throws {
         let root = repoRoot, url = try temporaryFolder().appendingPathComponent("Capella.maccad")
         try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/217 Capella Bearing Carrier.maccad"), to: url)
@@ -182,7 +240,7 @@ final class AssemblyDrawingTests: XCTestCase {
     }
 
     @MainActor
-    private func capture(_ document: SceneDocument, to folder: URL) async throws {
+    private func capture(_ document: SceneDocument, to folder: URL, sheet: Int = 5) async throws {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1460, height: 900),
                               styleMask: [.titled], backing: .buffered, defer: false)
         let host = NSHostingView(rootView: AssemblyDrawingPanel(document: document).background(Color(nsColor: .windowBackgroundColor)))
@@ -202,7 +260,7 @@ final class AssemblyDrawingTests: XCTestCase {
             }
             return nil
         }
-        let viewer = try XCTUnwrap(findPDF(host)), page = try XCTUnwrap(viewer.document?.page(at: 5))
+        let viewer = try XCTUnwrap(findPDF(host)), page = try XCTUnwrap(viewer.document?.page(at: sheet))
         viewer.go(to: page)
         try await Task.sleep(for: .milliseconds(250))
         let slot = try XCTUnwrap(viewer.superview)

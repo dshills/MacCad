@@ -24,6 +24,7 @@ struct AssemblyDrawingPanel: View {
         let evaluation: UUID, revision: UInt64, visible: [CADID]
         let planes: [AssemblyDrawing.Plane], auxiliary: Layout.Auxiliary?
         let quality: Layout.Quality
+        let dimensions: [Layout.FacePair]
     }
     private struct Request: Equatable { let source: Source; let layout: Layout; let title: String }
 
@@ -36,7 +37,7 @@ struct AssemblyDrawingPanel: View {
     private func request(for part: PartEvaluation) -> Request {
         let source = Source(evaluation: part.evaluationID, revision: part.package.manifest.revision,
                             visible: part.visibleBodies.map(\.id), planes: layout.sections.map(AssemblyDrawing.Plane.init),
-                            auxiliary: layout.auxiliary, quality: layout.quality ?? .sampled)
+                            auxiliary: layout.auxiliary, quality: layout.quality ?? .sampled, dimensions: layout.faceDimensions ?? [])
         let title = document.url?.deletingPathExtension().lastPathComponent ?? "Untitled Assembly"
         return Request(source: source, layout: layout, title: title)
     }
@@ -65,6 +66,8 @@ struct AssemblyDrawingPanel: View {
                         sectionControls
                         Divider()
                         auxiliaryControls
+                        Divider()
+                        spacingControls
                         Divider()
                         dimensionControls
                         Divider()
@@ -253,19 +256,57 @@ struct AssemblyDrawingPanel: View {
         targetSheet = value == nil ? 1 : auxiliarySheet
     }
 
-    private var auxiliaryControls: some View {
+    @State private var fromPlane: Layout.Auxiliary?
+    @State private var toPlane: Layout.Auxiliary?
+
+    private var spacingControls: some View {
+        let pairs = layout.faceDimensions ?? []
+        let firstSheet = auxiliarySheet + (layout.auxiliary == nil ? 0 : 1)
+        return VStack(alignment: .leading, spacing: 9) {
+            Label("Face spacing", systemImage: "arrow.left.and.right").font(.headline)
+            Text("Measure between parallel planes on two components. Each pair gets its own sheet.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !pairs.isEmpty {
+                ForEach(Array(pairs.enumerated()), id: \.offset) { index, pair in
+                    HStack {
+                        Button("D\(index+1) · \(document.bodyDisplayNames.label(for: pair.first.bodyID)) → \(document.bodyDisplayNames.label(for: pair.second.bodyID))") {
+                            targetSheet = firstSheet + index
+                        }.lineLimit(1)
+                        Spacer()
+                        Button("Remove dimension", systemImage: "minus") {
+                            var updated = pairs
+                            updated.remove(at: index)
+                            layout.faceDimensions = updated.isEmpty ? nil : updated
+                            targetSheet = 1
+                        }.labelStyle(.iconOnly)
+                    }
+                }
+            }
+            if pairs.count < 12 {
+                DisclosureGroup("Add dimension") {
+                    faceControls("From", selected: fromPlane) { fromPlane = $0 }
+                    faceControls("To", selected: toPlane) { toPlane = $0 }
+                    Button("Add dimension sheet") {
+                        guard let fromPlane, let toPlane else { return }
+                        layout.faceDimensions = pairs + [.init(first: fromPlane, second: toPlane)]
+                        targetSheet = firstSheet + pairs.count
+                    }.disabled(fromPlane == nil || toPlane == nil || fromPlane?.bodyID == toPlane?.bodyID)
+                }
+            }
+        }
+    }
+
+    private func faceControls(_ label: String, selected: Layout.Auxiliary?, setPlane: @escaping (Layout.Auxiliary?) -> Void) -> some View {
         let bodies = document.part.visibleBodies.filter { $0.scene.mesh.hasPersistentPlanarFace }
-        let selected = layout.auxiliary
         let body = bodies.first { $0.id == selected?.bodyID }
-        return VStack(alignment: .leading, spacing: 10) {
-            Label("Auxiliary view", systemImage: "viewfinder").font(.headline)
-            if let pickedPlane { Button("Use selected face") { setAuxiliary(pickedPlane) } }
-            Picker("Component", selection: Binding(get: { layout.auxiliary?.bodyID }, set: { id in
+        return VStack(alignment: .leading, spacing: 9) {
+            if let pickedPlane { Button("Use selected face") { setPlane(pickedPlane) } }
+            Picker(label, selection: Binding(get: { selected?.bodyID }, set: { id in
                 guard let id, let mesh = bodies.first(where: { $0.id == id })?.scene.mesh,
                       let first = mesh.persistentPlanarFaceOrdinals.min(), let key = mesh.faceReferences[first] else {
-                    setAuxiliary(nil); return
+                    setPlane(nil); return
                 }
-                setAuxiliary(.init(bodyID: id, face: key))
+                setPlane(.init(bodyID: id, face: key))
             })) {
                 Text("None").tag(CADID?.none)
                 if let selected, body == nil { Text("Unavailable component").tag(Optional(selected.bodyID)) }
@@ -273,12 +314,21 @@ struct AssemblyDrawingPanel: View {
             }
             if let body, let selected {
                 let mesh = body.scene.mesh
-                Picker("Planar face", selection: Binding(get: { selected.face }, set: { setAuxiliary(.init(bodyID: body.id, face: $0)) })) {
+                Picker("Planar face", selection: Binding(get: { selected.face }, set: { setPlane(.init(bodyID: body.id, face: $0)) })) {
                     if !mesh.hasPersistentPlanarFace(for: selected.face) { Text("Unavailable face").tag(selected.face) }
                     ForEach(mesh.persistentPlanarFaceOrdinals.sorted(), id: \.self) { ordinal in
                         if let key = mesh.faceReferences[ordinal] { Text("Face \(ordinal)").tag(key) }
                     }
                 }
+            }
+        }
+    }
+
+    private var auxiliaryControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Auxiliary view", systemImage: "viewfinder").font(.headline)
+            faceControls("Component", selected: layout.auxiliary, setPlane: setAuxiliary)
+            if layout.auxiliary != nil {
                 Button("Auxiliary · \(auxiliarySheet)") { targetSheet = auxiliarySheet }.controlSize(.small)
             }
             Text("Look squarely at a planar face to see its true shape. Pick a face in the model first or choose one here.")
