@@ -32,6 +32,23 @@ Use [the native MCP verification script](../Scripts/verify-manufacturing-definit
 - Use `list` for authored entries and `inspect` with a `definitionID` for live geometry. Inspect, preview and save accept `image: true` with optional `angleDegrees`. Add a saved `mateID` for the MMC comparison. Use `remove` with a `definitionID` to delete one entry.
 - `export` resolves every saved reference in the current revision and returns `package`. Supply an absolute `.json` `path` to write a file. `MacCad.PMI/1` carries the document ID, revision, assembled target and datum geometry, frame axes, nominal coordinates in that frame, manufacturing controls and size limits. For [verified STEP AP242](inspection-and-exchange.md#exchange-tolerances-with-step-ap242), give the same action an absolute `.step` or `.stp` path. The `verifiedAP242` receipt counts annotated bodies, definitions and bytes. Reopen with `maccad_import_step` and list the definitions to retrieve their new IDs.
 
+## Predict endplay from actual faces
+
+Compare two [Leonardo wheel spindle](../Examples/291%20Leonardo%20Wheel%20Spindle.maccad) races before accepting a tolerance. This exercise treats their axial widths as two independent dimensions in a simplified fixture. It does not solve bearing contact.
+
+1. Open **Model → Precision Inspection… → Stack**. Choose **Front inner race** and its two end planes at Y = −18 and 0 mm. Choose **Add**, enter **−0.015** and **+0.015 mm**, then **Add face pair**.
+2. Choose **Front outer race**, the same two Y locations, **Subtract**, **−0.005** and **+0.005 mm**. Add this pair. Every term must use a different plane pair, aligned with the same measurement axis.
+3. Set the acceptance range to **−0.010 … +0.010 mm**. Switch on **Linear preload** and enter **2,000 N/mm**. Choose **Analyze stack**. The nominal difference is zero. Manufacturing limits permit **0.020 mm** endplay at one extreme and **40 N** of compression at the other.
+4. The inner race contributes **90%** of the variance. Remove the pairs and halve their deviations to **±0.0075** and **±0.0025 mm**. Recheck the study. Its worst case now just meets both limits.
+
+![MacCad axial stack histogram and sensitivity ranking](screenshots/leonardo-axial-stack.png)
+
+The study resolves the selected planes on the current assembled solids. Add available space, subtract occupied lengths. A positive balance means endplay. A negative balance means interference. Optional preload is interference multiplied by the supplied linear stiffness. Verify the actual force law and load path before relying on this estimate.
+
+Worst case uses the signed dimensional endpoints. Root-sum-square statistics assume independent lengths centered at each tolerance midpoint. **Normal** treats the endpoints as ±3σ, so random samples can fall outside manufacturing limits. **Uniform** stays within them. A fixed seed makes comparisons repeatable. A high simulated yield does not guarantee that every permissible assembly fits. The suggested correction first scales deviations, then shifts the signed nominal. This study leaves the model unchanged.
+
+For MCP, obtain the plane IDs with `maccad_precision` and call `maccad_stack_analysis` with `revision`, ordered `terms` and `targetMM`. Each term supplies `body`, `firstFace`, `secondFace`, `direction` (`add` or `subtract`) and `deviationsMM`. Optional inputs include `stiffnessNPerMM`, `distribution`, `samples`, `seed` and `image`. [Run both cases on a copy](../Scripts/verify-stack-analysis.py).
+
 ## Check the Nautilus hub
 
 1. Open **Nautilus**. Choose **GD&T** and **Hub race 3**. Pick a **Ø70** rim, leave **Position** selected and click **Check nominal**. The model supplies the nominal center and diameter. The status stays **Unmeasured** until you enter measurements.

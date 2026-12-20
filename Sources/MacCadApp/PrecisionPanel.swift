@@ -155,7 +155,10 @@ struct PrecisionPanel: View {
     let close: () -> Void
     @State private var catalog: PI.Catalog?
     @State private var faces = [UInt32:String]()
-    private enum Study { case inspection, definition, access }
+    private enum Study { case inspection, definition, access, stack }
+    private var stack: Bool { study == .stack }
+    @State private var chain = StackAnalysis.Study()
+    @State private var stackResult: StackAnalysis.Report?
     @State private var study = Study.inspection
     private var access: Bool { study == .access }
     private var pmi: Bool { study == .definition }
@@ -231,7 +234,7 @@ struct PrecisionPanel: View {
     }
 
     private func invalidate() {
-        graphic = nil; annotation = nil; fit = nil
+        graphic = nil; annotation = nil; fit = nil; stackResult = nil
         error = nil
         if busy { busy = false; job += 1 }
     }
@@ -243,6 +246,12 @@ struct PrecisionPanel: View {
         do {
             guard let body = document.part.active[choice].flatMap(document.part.assembledBody) else {
                 throw MCPFailure("Choose a current body.")
+            }
+            if stack {
+                let result = try await StackAnalysis.resolve(chain, in: document)
+                guard ticket == job && !Task.isCancelled else { return }
+                stackResult = result
+                return
             }
             if pmi {
                 let d = try ManufacturingDefinition(id: selectedID ?? CADID(), bodyID: choice, name: settings.name,
@@ -435,6 +444,7 @@ struct PrecisionPanel: View {
                     Picker("Study",selection:$study) {
                         Text("GD&T").tag(Study.inspection)
                         Text("3D PMI").tag(Study.definition)
+                        Text("Stack").tag(Study.stack)
                         Text("Tool access").tag(Study.access)
                     }.labelsHidden().pickerStyle(.segmented)
                     if pmi { definitionPicker }
@@ -442,13 +452,23 @@ struct PrecisionPanel: View {
                         choice = $0; resetSelection()
                         if pmi { selectedID = nil }
                     }))
-                    if access { toolControls }
+                    if stack {
+                        StackControls(document: document, bodyID: choice, planes: catalog?.planes ?? [],
+                                      picked: tool.face, study: $chain)
+                    } else if access { toolControls }
                     else if let catalog { inspectionControls(catalog) }
                 }.formStyle(.grouped).frame(width:346)
                 Divider()
                 VStack(spacing:16) {
                     Spacer()
-                    if let annotation, let scene = document.part.active[choice].flatMap(document.part.assembledBody)?.scene {
+                    if let stackResult {
+                        StackResultView(report: stackResult)
+                    } else if stack && !busy {
+                        Image(systemName: "ruler").font(.system(size: 45)).foregroundStyle(.secondary)
+                        Text("Find axial clearance").font(.title2)
+                        Text("Add a housing space, then subtract the lengths that fill it. Choose parallel faces on each body and enter signed deviations.")
+                            .multilineTextAlignment(.center).frame(maxWidth: 380)
+                    } else if let annotation, let scene = document.part.active[choice].flatMap(document.part.assembledBody)?.scene {
                         annotationView(annotation, scene: scene)
                     } else if let graphic {
                         graphic.clipShape(RoundedRectangle(cornerRadius:12))
@@ -468,7 +488,8 @@ struct PrecisionPanel: View {
                     }
                     if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                     Spacer()
-                    Text(access ? "Single-body mesh estimate. Verify fixtures, stock, adjacent parts and toolpaths separately." :
+                    Text(stack ? "Independent axial dimensions. Positive is endplay. Negative is compression. Study only." :
+                        access ? "Single-body mesh estimate. Verify fixtures, stock, adjacent parts and toolpaths separately." :
                         pmi ? "Design intent only. Export all definitions as JSON or verified STEP with the annotated bodies." :
                         "Study only. Measurements are entered manually and do not change the drawing.")
                         .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -488,11 +509,11 @@ struct PrecisionPanel: View {
                         if let d = annotation?.definition { save(d, id: d.id) }
                     }.disabled(annotation == nil)
                 }
-                Button(access ? "Check access" : pmi ? "Preview" : settings.measured ? "Compare" : "Check nominal") {
+                Button(stack ? "Analyze stack" : access ? "Check access" : pmi ? "Preview" : settings.measured ? "Compare" : "Check nominal") {
                     invalidate()
                     busy = true
                     job += 1
-                }.keyboardShortcut(.defaultAction).disabled(busy || (!access && settings.rim == nil))
+                }.keyboardShortcut(.defaultAction).disabled(busy || (stack ? chain.terms.count < 2 : !access && settings.rim == nil))
             }.padding()
         }
         .onAppear {
@@ -501,6 +522,7 @@ struct PrecisionPanel: View {
         }
         .onChange(of:document.part.evaluationID) { load(pmi ? selectedID : nil) }
         .onChange(of:settings.condition) { settings.mate = nil }
+        .onChange(of:chain) { invalidate() }
         .onChange(of:settings) { invalidate() }
         .onChange(of:tool) { invalidate() }
         .onChange(of:study) {

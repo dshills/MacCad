@@ -153,3 +153,34 @@ final class PrecisionInspectionTests: XCTestCase {
         XCTAssertEqual(doc.part.package.manifest.revision,revision)
     }
 }
+
+final class AxialStackTests: XCTestCase {
+    func testSeededAsymmetricStackRanksVarianceAndReallocatesWorstCase() async throws {
+        func span(_ sign: StackAnalysis.Direction, _ width: Double, _ d: SIMD2<Double>) -> StackAnalysis.Span {
+            let term = StackAnalysis.Term(body: CADID(), firstFace: "a", secondFace: "b", direction: sign, deviationsMM: d)
+            return .init(term: term, name: "Spacer", firstMM: .zero, secondMM: [0,0,width], axis: [0,0,1], lengthMM: width)
+        }
+        let spans = [span(.add, 18, [-0.01, 0.02]), span(.subtract, 18, [-0.005, 0.005])]
+        var study = StackAnalysis.Study(terms: spans.map(\.term), targetMM: [-0.01, 0.01], stiffnessNPerMM: 2000)
+        let r = try await StackAnalysis.compute(study, spans: spans)
+        XCTAssertFalse(r.worstCasePass)
+        XCTAssertEqual(r.worstCaseMM.x, -0.015, accuracy: 1e-12)
+        XCTAssertEqual(r.endplayMM.y, 0.025, accuracy: 1e-12)
+        XCTAssertEqual(try XCTUnwrap(r.preloadN).y, 30, accuracy: 1e-12)
+        XCTAssertEqual(r.contributors[0].variancePercent, 90, accuracy: 1e-9)
+        XCTAssertEqual(r.sigmaMM, sqrt(0.00025) / 3, accuracy: 1e-12)
+        XCTAssertEqual(r.toleranceScale, 0.5, accuracy: 1e-12)
+        XCTAssertEqual(r.centerCorrectionMM, -0.0025, accuracy: 1e-12)
+        XCTAssertEqual(r.bins.reduce(0,+), study.samples)
+        let repeatRun = try await StackAnalysis.compute(study, spans: spans)
+        XCTAssertEqual(r.bins, repeatRun.bins)
+        study.distribution = .uniform
+        let uniform = try await StackAnalysis.compute(study, spans: spans)
+        XCTAssertGreaterThan(uniform.sigmaMM, r.sigmaMM)
+        XCTAssertGreaterThanOrEqual(uniform.binLimitsMM.x, r.worstCaseMM.x)
+        XCTAssertLessThanOrEqual(uniform.binLimitsMM.y, r.worstCaseMM.y)
+        let exact = try await StackAnalysis.compute(study, spans: [span(.add, 10, .zero), span(.subtract, 10, .zero)])
+        XCTAssertEqual(exact.simulatedYieldPercent, 100)
+        XCTAssertEqual(exact.sigmaMM, 0)
+    }
+}
