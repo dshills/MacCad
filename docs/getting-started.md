@@ -8,7 +8,7 @@
 2. Double-click the ZIP in Finder and drag **MacCad.app** to **Applications**. Open it from there. To keep it in the Dock, Control-click its running icon and choose **Options → Keep in Dock**.
 3. For a guided first part, choose **Help → Start MacCad Tutorial**. For a ready-made design, follow the example below. You can also start with a [plate or box template](#start-from-a-part-template).
 
-**Upgrading to 0.25.0?** Save your work, quit MacCad and replace the app in **Applications**. Open that copy and check **MacCad → About MacCad** for **0.25.0** (build 28). If the Dock icon opens a different copy, remove the old icon and keep the running one. Choose **Help → Example Gallery**, search for **Universal Dividing Head** and open a copy to [index a 37-tooth gear](project-engineering.md#set-up-the-dividing-head).
+**Upgrading to 0.26.0?** Save your work, quit MacCad and replace the app in **Applications**. Open that copy and check **MacCad → About MacCad** for **0.26.0** (build 29). If the Dock icon opens a different copy, remove the old icon and keep the running one. Choose **Help → Example Gallery**, search for **Volta Nozzle** and open a copy to [develop a rolled liner](solid-modeling.md#develop-a-rolled-cylinder-or-cone).
 
 ## Explore at your own pace
 

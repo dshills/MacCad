@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load the full catalog (254 tools in 0.25.0, 252 in 0.24.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load the full catalog (259 tools in 0.26.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -48,7 +48,7 @@ These presets control the tools offered to the client. They do not isolate files
 
 ## Review a project with MCP
 
-Use the full 0.25.0 catalog, or `studies` for project review. [Open Imperial and its cartridge](project-engineering.md#change-a-source-and-all-its-occurrences-together) in one session. Work on Finder copies of the two packages to preserve their saved link identities.
+Use the full catalog, or `studies` for project review. [Open Imperial and its cartridge](project-engineering.md#change-a-source-and-all-its-occurrences-together) in one session. Work on Finder copies of the two packages to preserve their saved link identities.
 
 1. Call `maccad_project` on the turret with its open `document` handle, current `revision` and `action: "inspect"`. Results are in source-first order. Each row includes the session handle, persistent `designID`, revision, occurrences, feature dependencies, parameters, configurations, drawing count and `whereUsed`. Keep exactly one copy of each member open.
 2. Save the baseline with `action: "checkpoint"`, `branch: "original"` and an absolute, unused `path` ending in `.maccadproject`. Checkpoints include the native files. A stale link must be refreshed first.

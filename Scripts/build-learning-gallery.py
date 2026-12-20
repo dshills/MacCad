@@ -90,8 +90,14 @@ def metadata(model, lesson, document_ids, linked_sources):
     if linked_sources[int(number)]:
         tags.add("Linked designs")
     for feature in features:
+        if feature["type"] == "sheetMetal" and feature["parameters"].get("flanges"):
+            tags.add("Edge flanges")
+        if feature["type"] == "shell" and feature["parameters"].get("rim"):
+            tags.add("Lip and groove")
         if feature["type"] == "spatial":
-            tags.update(tag for key, tag in (("member", "Frame"), ("path", "3D sketch"), ("loft", "Loft"), ("surface", "Freeform"), ("sculpt", "Sculpt"))
+            if "rolled" in feature["parameters"]:
+                tags.update(("Sheet metal", "Rolled sheet"))
+            tags.update(tag for key, tag in (("member", "Frame"), ("gusset", "Gusset"), ("path", "3D sketch"), ("loft", "Loft"), ("surface", "Freeform"), ("sculpt", "Sculpt"))
                         if key in feature["parameters"])
     if design.get("mechanism", {}).get("study"):
         tags.add("Motion")

@@ -200,6 +200,27 @@ The baseline included the added timing loop. The updated run also included concu
 
 For preview coalescing, run `PhaseThreeTests/testLivePreviewCoalescesDraftsAndCannotApplyAnObsoleteSolid` and `PhaseThreeTests/testParameterScrubStartsProposedPreviewAndCommitsLatestLinkedValue`. They check kernel work counts and reuse of an already verified solid when a drag reverses.
 
+## Measure assembly and model queries
+
+Use the same configuration and machine for both builds. Preserve the earlier app outside DerivedData. Run `Scripts/benchmark-assembly.py` with the executable inside each app, and `Scripts/benchmark-rebuild.py` with the two bundles. Close competing builds while measuring.
+
+```sh
+python3 Scripts/with-maccad-scratch.py python3 Scripts/benchmark-assembly.py /path/to/MacCad.app/Contents/MacOS/MacCad
+python3 Scripts/with-maccad-scratch.py python3 Scripts/benchmark-rebuild.py Before.app After.app --runs 3 --models 273 204 218
+```
+
+The 0.26.0 pass compared Debug builds on an M4 Pro against `36c22f92`. Alternate which build runs first. In each run, sum the first three distinct poses for each assembly. Exclude the repeated pose and envelope queries. Compare the median of three sums per build. The complete 15-pose sweep fell from 10.83 to 7.15 seconds. All 30 result fingerprints per run matched, including repeats and envelopes.
+
+| Assembly | Before | After |
+| --- | ---: | ---: |
+| Atlas | 4.406 s | 4.032 s |
+| Hyperion | 4.298 s | 1.565 s |
+| Aurelia | 1.313 s | 0.962 s |
+| Monarch | 0.212 s | 0.210 s |
+| Mintaka | 0.581 s | 0.342 s |
+
+Repeated `maccad_get_model` reads fell from 40.84 to 30.86 ms for Maranello, 18.29 to 10.88 ms for Monarch and 11.63 to 7.95 ms for Aurelia. The benchmark verifies the manifest, feature states, body summaries and group restrictions. Median opening times were within 2.4% of baseline. Treat these figures as workload-specific observations.
+
 ## Release qualification
 
 The hosted tests use the Debug app. The Release candidate retains Hardened Runtime and uses one signing team for the app and all bundled libraries. Build a runnable internal candidate with an authorized Apple Development identity.
@@ -209,7 +230,7 @@ MACCAD_DEVELOPMENT_ID="Apple Development: Your Name (TEAMID)" Scripts/release-ca
 Scripts/qualify-release.sh /path/to/MacCad.app
 ```
 
-The first script reports the internal candidate directory. It contains the application, its archive, the build and dependency inventory, the corresponding OCCT source archive, and SHA-256 checksums. The second script records launch, part recompute, assembly import, cancel acknowledgment, and presented-frame timings against the fixed fixtures.
+The first script reports the internal candidate directory. It contains the application, its archive, the build and dependency inventory, the corresponding OCCT source archive, and SHA-256 checksums. The staged executable omits local symbols. Keep its matching `MacCad.app.dSYM` beside the candidate for crash reports. The script checks that their UUIDs match before signing. The second script records launch, part recompute, assembly import, cancel acknowledgment, and presented-frame timings against the fixed fixtures.
 
 Use `--observational` before the app path for displayed-frame timings on a different Mac. To work while it runs, use `Scripts/qualify-release.sh --background /path/to/MacCad.app`. The app leaves a small click-through corner visible without taking focus. Background reports use Metal command completion (`commandCompletion`) for the launch, recompute, import and orbit measurements. Display presentation can happen later. Only the standard foreground check on the reference setup qualifies a release.
 

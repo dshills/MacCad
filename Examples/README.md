@@ -2,7 +2,21 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Published releases](https://github.com/dshills/MacCad/releases)
 
-[Get the source ZIP matching your version](https://github.com/dshills/MacCad/releases) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
+Choose **Help → Example Gallery** to open an editable copy of any of the 288 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+
+## In the workshop · 0.26.0
+
+[![Brunel shop crane with the hoist suspended from the long yellow rail](screenshots/287-brunel.webp)](#287-brunel-shop-crane)
+
+**[287 Brunel Shop Crane](#287-brunel-shop-crane)** · Slide the trolley along the I-beam. Add 120 mm of span and check the clearance at the stops.
+
+| [284 Sonora](#284-sonora-monitor-baffle) | [285 Rivoli](#285-rivoli-tachometer) | [286 Galileo](#286-galileo-reflector) | [288 Volta](#288-volta-nozzle) |
+| --- | --- | --- | --- |
+| ![Red monitor baffle](screenshots/284-sonora.png) | ![Dial and case](screenshots/285-redline.webp) | ![Reflector tube](screenshots/286-galileo.webp) | ![Tapered liner](screenshots/288-volta.webp) |
+| Unfold a bend | Fit a lip | Cut a saddle | Roll a cone |
+
+<details>
+<summary>Browse earlier releases</summary>
 
 **New in 0.25.0** · [Index 37 teeth](#283-universal-dividing-head), [edit an Imperial cartridge in context](#245-imperial-turret) or [compare a loose and tensioned belt](#247-regent-automatic).
 
@@ -40,10 +54,15 @@
 
 **New in 0.7.0** · [Explore 12 new models](../docs/whats-new.md#maccad-070). Run [Monarch’s power feed](#209-monarch-open-drive), open the [Riverton spindle](#199-riverton-lathe-spindle) or light an exploded [Spica bearing](#210-spica-bearing-showcase).
 
+</details>
+
 ## Find an example by task
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Check measured holes | [Blind Counterbore Grid](14%20Blind%20Counterbore%20Grid.maccad) | [Align a rotated fixture](../docs/shop-drawings.md#align-a-rotated-fixture) |
+| Export an assembly to another CAD app | [Gemini Twin Screws](#24-gemini-twin-screws) | [Preserve the STEP hierarchy](../docs/inspection-and-exchange.md#keep-components-in-one-step-file) |
+| Estimate material for a frame | [Galileo Reflector](#286-galileo-reflector) | [Plan cuts](../docs/skeleton-frames.md#plan-cuts-from-stock-bars) |
 | Measure bump steer and compare rack heights | [Ascari Front Suspension](#270-ascari-front-suspension) | [Suspension Study](../docs/assembly-motion.md#measure-bump-steer-on-ascari) · [MCP](../docs/mcp.md#study-bump-steer-through-mcp) |
 | Drag a closed linkage | [Rivola Four Bar](#271-rivola-four-bar) | [Assembly Constraints](../docs/assembly-motion.md#close-a-four-bar-linkage) |
 | Shape an overhanging rear wing and bridge the center gap | [Mugello Rear Wing](#272-mugello-rear-wing) | [NURBS](../docs/solid-modeling.md#shape-an-overhanging-wing) · [MCP](../docs/mcp.md#inspect-and-adjust-mugello) |

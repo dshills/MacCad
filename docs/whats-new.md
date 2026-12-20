@@ -1,10 +1,10 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.26.0 preview](#maccad-0260-preview) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
-## MacCad 0.26.0 preview
+## MacCad 0.26.0
 
-**From model to workshop** · These exercises use the development build. [Download the current stable release](https://github.com/dshills/MacCad/releases/latest).
+**From model to workshop** · [Printable guide, pages 47–52](../output/pdf/MacCad-Users-Guide.pdf#page=47) · [Five workshop projects](../Examples/README.md#in-the-workshop--0260) · [Download MacCad](https://github.com/dshills/MacCad/releases/latest)
 
 [![The blue mirror cell and open truss of the Galileo reflector](../Examples/screenshots/286-galileo.webp)](skeleton-frames.md#fit-a-saddle-to-a-round-rail)
 
@@ -14,6 +14,8 @@
 - **Fit a cover.** [Adjust the lip and groove](solid-modeling.md#fit-a-lip-and-groove) on the Rivoli tachometer. [Map wall thickness](inspection-and-exchange.md#find-thin-walls-across-a-face) to look for thin spots.
 - **Inspect a machined part.** [Tag the holes](shop-drawings.md#locate-holes-from-one-origin), print ordinate dimensions and [compare readings with the drawing](shop-drawings.md#check-a-first-article-against-the-hole-table).
 - **Hand off the model.** [Preserve subassemblies in STEP](inspection-and-exchange.md#keep-components-in-one-step-file) or [lay out separate parts on a 3MF print bed](inspection-and-exchange.md#arrange-parts-on-one-build-plate).
+
+In [timed assembly checks](development.md#measure-assembly-and-model-queries), 15 poses took 34% less time across five models. Repeated model reads through MCP took 24–41% less time. Open a fresh copy of the [counterbore grid](shop-drawings.md#align-a-rotated-fixture) to try the new two-hole inspection alignment.
 
 ## MacCad 0.25.0
 
