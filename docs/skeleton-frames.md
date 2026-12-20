@@ -65,6 +65,19 @@ The rail diameter is a dimension of the cut. Update it if you change the rail si
 
 A gap shifts the entire notch along the branch axis. The shortest surface clearance can be smaller than that axial shift. The center length and end angles use the tangent at the centerline. The blank reaches the long points of the curved cuts and excludes shop allowances. [Edit the joint through MCP](mcp.md#fit-a-tubular-brace).
 
+## Print a full-size tube wrap
+
+Open [Galileo](../Examples/286%20Galileo%20Reflector.maccad) at the original 54 mm brace spread. In **Model → Frame Designer…**, select **Optical cage** and click **Brace 1 • -1** in the cut list. Choose **Tube Wrap…**. Select **A4** to put both ends on one sheet. Letter splits this member across two sheets.
+
+1. Export **PDF…** and print at **100%**. Disable page fitting. Check the **50 mm** bar with a ruler before marking any stock.
+2. If the pattern spans sheets, match the registration crosses. Row 1 starts at the bottom and column 1 at the left.
+3. Follow the black outline. Wrap with the ink outside, stations **5 → 6** running from left to right. The two horizontal edges meet along the width axis shown on the sheet. Clockwise angles are viewed from the end station.
+4. The 14 mm tube wraps once in **43.982 mm**. Mark both outside profiles before removing the paper. The template describes the original member. Allow separately for cutting width, inside-wall fit, bevels and later operations.
+
+**SVG…** writes a single full-size outline. **CSV…** gives wrap distance, clockwise angle and both cut coordinates measured from the left end of the blank. The first and last samples meet at the seam. Change the spread to **61 mm** and export again to see the revised ends.
+
+[Open the sample PDF](../Examples/drawings/286-tube-wrap.pdf) · [Export with MCP](mcp.md#export-a-tube-wrap)
+
 ## Replay through MCP
 
 Use the full catalog or `--mcp-tools spatial,studies`. Supply the open document ID and latest revision on each modeling call. Create the `span` length with `maccad_edit_parameter` and apply the ready plan. Send this to `maccad_sketch_3d`.

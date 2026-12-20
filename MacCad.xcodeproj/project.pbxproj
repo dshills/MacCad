@@ -72,6 +72,7 @@
 		8E4868C095A8DB49C4207C4E /* LinkedAssemblySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C41A1BA8FF2E5A6053B852AC /* LinkedAssemblySheet.swift */; };
 		EB079D397196E40FA91132C1 /* MCPLinkedAssembly.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1AA92F4D5D59EA3EB61406B /* MCPLinkedAssembly.swift */; };
 		4A56E53D425C42688D48378A /* InterfaceRepair.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3B3150330D94B779EA49C53 /* InterfaceRepair.swift */; };
+		3CEEF8F78B41424AB0060619 /* TubePattern.swift in Sources */ = {isa = PBXBuildFile; fileRef = 590B538A87D3423BBDCB1E99 /* TubePattern.swift */; };
 		6DC4153515454A378D0E049D /* ShopHoleInspection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AAA3E60CE9C402E98614440 /* ShopHoleInspection.swift */; };
 		72BE5263346E4621863FB86C /* WallThicknessMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF52056DE20C41A3ABA10467 /* WallThicknessMap.swift */; };
 		4E5047BFEEA143CBB74E03A5 /* PrintPlatePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1CAEFE1955F4DD9B0D84FF7 /* PrintPlatePreview.swift */; };
@@ -329,6 +330,7 @@
 		60A38D80021C48B398409959 /* DesignHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */; };
 		2D221DB559FA45B69BF5F4C8 /* LinkedDimensionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E4A73DEABFD4F6C81B8CA5D /* LinkedDimensionTests.swift */; };
 		F8AFC4A694584F8990BB9084 /* EngineeringProjectTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CA092CB38B84858B7CEDE65 /* EngineeringProjectTests.swift */; };
+		75EF4BB6847F490A863E21C6 /* TubePatternTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F0DDAC7C3BD47178E1C6F77 /* TubePatternTests.swift */; };
 		DBF5B7FED9204D8697BC44C9 /* ShopHoleInspectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFB116C23C51454FAF28712F /* ShopHoleInspectionTests.swift */; };
 		566484C392DE4095B16783F8 /* WallThicknessMapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 527EFF4DC3B940FCBBE95A64 /* WallThicknessMapTests.swift */; };
 		611664CFC61A4E01BCCF53FE /* ShopHoleTableTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F962DDD8D2E4A289A27AAE5 /* ShopHoleTableTests.swift */; };
@@ -605,6 +607,7 @@
 		C41A1BA8FF2E5A6053B852AC /* LinkedAssemblySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedAssemblySheet.swift; sourceTree = "<group>"; };
 		B1AA92F4D5D59EA3EB61406B /* MCPLinkedAssembly.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPLinkedAssembly.swift; sourceTree = "<group>"; };
 		F3B3150330D94B779EA49C53 /* InterfaceRepair.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceRepair.swift; sourceTree = "<group>"; };
+		590B538A87D3423BBDCB1E99 /* TubePattern.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TubePattern.swift; sourceTree = "<group>"; };
 		0AAA3E60CE9C402E98614440 /* ShopHoleInspection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopHoleInspection.swift; sourceTree = "<group>"; };
 		EF52056DE20C41A3ABA10467 /* WallThicknessMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WallThicknessMap.swift; sourceTree = "<group>"; };
 		C1CAEFE1955F4DD9B0D84FF7 /* PrintPlatePreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintPlatePreview.swift; sourceTree = "<group>"; };
@@ -904,6 +907,7 @@
 		1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignHistoryTests.swift; sourceTree = "<group>"; };
 		3E4A73DEABFD4F6C81B8CA5D /* LinkedDimensionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedDimensionTests.swift; sourceTree = "<group>"; };
 		5CA092CB38B84858B7CEDE65 /* EngineeringProjectTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineeringProjectTests.swift; sourceTree = "<group>"; };
+		9F0DDAC7C3BD47178E1C6F77 /* TubePatternTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TubePatternTests.swift; sourceTree = "<group>"; };
 		CFB116C23C51454FAF28712F /* ShopHoleInspectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopHoleInspectionTests.swift; sourceTree = "<group>"; };
 		527EFF4DC3B940FCBBE95A64 /* WallThicknessMapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WallThicknessMapTests.swift; sourceTree = "<group>"; };
 		8F962DDD8D2E4A289A27AAE5 /* ShopHoleTableTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopHoleTableTests.swift; sourceTree = "<group>"; };
@@ -1096,6 +1100,7 @@
 				1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */,
 				3E4A73DEABFD4F6C81B8CA5D /* LinkedDimensionTests.swift */,
 				5CA092CB38B84858B7CEDE65 /* EngineeringProjectTests.swift */,
+				9F0DDAC7C3BD47178E1C6F77 /* TubePatternTests.swift */,
 				CFB116C23C51454FAF28712F /* ShopHoleInspectionTests.swift */,
 				527EFF4DC3B940FCBBE95A64 /* WallThicknessMapTests.swift */,
 				8F962DDD8D2E4A289A27AAE5 /* ShopHoleTableTests.swift */,
@@ -1442,6 +1447,7 @@
 				C41A1BA8FF2E5A6053B852AC /* LinkedAssemblySheet.swift */,
 				B1AA92F4D5D59EA3EB61406B /* MCPLinkedAssembly.swift */,
 				F3B3150330D94B779EA49C53 /* InterfaceRepair.swift */,
+				590B538A87D3423BBDCB1E99 /* TubePattern.swift */,
 				0AAA3E60CE9C402E98614440 /* ShopHoleInspection.swift */,
 				EF52056DE20C41A3ABA10467 /* WallThicknessMap.swift */,
 				C1CAEFE1955F4DD9B0D84FF7 /* PrintPlatePreview.swift */,
@@ -1996,6 +2002,7 @@
 				8E4868C095A8DB49C4207C4E /* LinkedAssemblySheet.swift in Sources */,
 				EB079D397196E40FA91132C1 /* MCPLinkedAssembly.swift in Sources */,
 				4A56E53D425C42688D48378A /* InterfaceRepair.swift in Sources */,
+				3CEEF8F78B41424AB0060619 /* TubePattern.swift in Sources */,
 				6DC4153515454A378D0E049D /* ShopHoleInspection.swift in Sources */,
 				72BE5263346E4621863FB86C /* WallThicknessMap.swift in Sources */,
 				4E5047BFEEA143CBB74E03A5 /* PrintPlatePreview.swift in Sources */,
@@ -2240,6 +2247,7 @@
 				60A38D80021C48B398409959 /* DesignHistoryTests.swift in Sources */,
 				2D221DB559FA45B69BF5F4C8 /* LinkedDimensionTests.swift in Sources */,
 				F8AFC4A694584F8990BB9084 /* EngineeringProjectTests.swift in Sources */,
+				75EF4BB6847F490A863E21C6 /* TubePatternTests.swift in Sources */,
 				DBF5B7FED9204D8697BC44C9 /* ShopHoleInspectionTests.swift in Sources */,
 				566484C392DE4095B16783F8 /* WallThicknessMapTests.swift in Sources */,
 				611664CFC61A4E01BCCF53FE /* ShopHoleTableTests.swift in Sources */,

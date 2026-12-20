@@ -3767,6 +3767,8 @@ To try [3MF plate layout](../docs/inspection-and-exchange.md#arrange-parts-on-on
 
 Compare the saved **Saddles** and **Fishmouth** views. The top two braces lift away to expose their curved ends. Change `brace_spread` from **54 mm** to **61 mm** in **Model → Parameters…**. In **Model → Frame Designer…**, select **Optical cage**. Each brace blank grows from **255.73 mm** to **256.88 mm** while the eight rails stay put. This model demonstrates the mechanical frame. The optics are illustrative.
 
+Select **Brace 1 • -1** and choose **Tube Wrap…**. [Print the A4 template](drawings/286-tube-wrap.pdf) at 100%. The [two end curves](../docs/skeleton-frames.md#print-a-full-size-tube-wrap) meet at a seam after **43.982 mm**.
+
 | Saddle joint | Lifted tube |
 | --- | --- |
 | [![Aluminum tube fitted around its rail](screenshots/286-saddles.webp)](screenshots/286-saddles.webp) | [![The hollow fishmouth ends separated from their rail](screenshots/286-fishmouth.webp)](screenshots/286-fishmouth.webp) |

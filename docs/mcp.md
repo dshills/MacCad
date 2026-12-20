@@ -3800,6 +3800,12 @@ Use `maccad_frame` in the spatial catalog with the current `document` and `revis
 
 The saddle station lies on the through axis. Stock is the full rail outside diameter in mm. Choose one joint per end. Set `startGap` or `endGap` for axial shortening. Read `cut.start.saddleAxis`, `cut.end.saddleAxis`, `cut.blankMM` and `cutListCSV`. Repeat without preview to commit. Compare the brace and each rail with `maccad_measure` in clearance mode at the assembled pose.
 
+### Export a tube wrap
+
+In the full or spatial catalog, read `maccad_frame`. Choose a round member and pass its `featureID` with `revision`, `document` and an absolute `path` to `maccad_export_tube_pattern`. Use `.pdf` for [full-size tiled pages](skeleton-frames.md#print-a-full-size-tube-wrap), `.svg` for one outline in millimeters or `.csv` for sampled wrap coordinates. Set `overwrite: true` only to replace an existing file.
+
+For PDF, `paperSize` accepts `A4` (default), `A3`, `Letter` or `Tabloid`. The result includes `columns`, `rows` and `pages`. Up to 64 pages fit in one template. Check `widthAxis` for seam orientation and `blankMM` and `wrapMM` for the stock dimensions. The template follows the member before downstream machining.
+
 ### Pattern a body at sketch points
 
 In [Wezen Valve Cover](../Examples/README.md#192-wezen-valve-cover), change `spread` from 26 mm to 32 mm with [`maccad_edit_parameter`](#edit-a-single-parameter). The holes and M4 screws follow the same irregular layout. To build a similar assembly, use the same sketch entity IDs for the Hole centers and for `maccad_point_pattern`. Put the center of the [seated fastener](#seat-a-fastener) first.

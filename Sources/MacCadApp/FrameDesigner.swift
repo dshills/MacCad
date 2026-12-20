@@ -203,6 +203,7 @@ struct FrameDesigner: View {
     @State private var source: CADID?
     @State private var member: FrameMember
     @State private var editing: CADID?
+    @State private var pattern: FramePiece?
     @State private var name: String
     @State private var chain = false
     @State private var working = false
@@ -301,6 +302,8 @@ struct FrameDesigner: View {
                 }
             }
         }.padding(20).frame(width:810,height:580).disabled(working)
+        .sheet(item:$pattern) { TubePatternPanel(piece:$0) }
+        .onChange(of:document.part.package.manifest.revision) { pattern = nil }
     }
 
     private func reset() {
@@ -312,6 +315,10 @@ struct FrameDesigner: View {
             HStack {
                 Text("Cut list · \(pieces.count)").font(.headline)
                 Spacer()
+                let selected = pieces.first { $0.id == editing && $0.member.profile == .circle && $0.member == member }
+                Button("Tube Wrap…") { pattern = selected }
+                    .disabled(selected == nil || chain || document.part.package.manifest.revision != revision)
+                    .help("Select a saved round member in the cut list for a full-scale wrap.")
                 Button("New",action:reset)
                 Button("Copy CSV") {
                     NSPasteboard.general.clearContents()

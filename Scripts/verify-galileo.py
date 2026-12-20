@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Create and inspect the Galileo reflector's eight saddle-ended truss members."""
 import argparse
+import csv
 import json
 from math import cos, sin, radians, hypot, pi
 from pathlib import Path
@@ -182,7 +183,7 @@ class Galileo(Nautilus):
         return model
 
 
-def exercise(s, out):
+def exercise(s, out, root):
     assert not s.opened["rebuildIssues"], s.opened["rebuildIssues"][:3]
     manifest=s.manifest()
     print(len(manifest["bodies"]), "bodies",len(manifest["features"]), "features",flush=True)
@@ -194,6 +195,22 @@ def exercise(s, out):
             s.call("export_image",subject="studio",resolution="hd",path=str(out/f"286-{name}.png"),overwrite=True)
     def check(spread):
         rows = s.edit("frame")
+        piece = rows["members"][2]
+        for ext in ("csv", "svg", "pdf"):
+            target = (out or root) / f"286-brace-{spread}.{ext}"
+            proof = s.edit("export_tube_pattern", featureID=piece["featureID"], path=str(target), overwrite=True)
+            near(proof["blankMM"], piece["cut"]["blankMM"])
+            near(proof["wrapMM"], 14*pi)
+            if ext == "pdf":
+                assert proof["pages"] == 1 and target.read_bytes().startswith(b"%PDF-")
+            elif ext == "svg":
+                assert "<polygon" in target.read_text()
+            else:
+                samples = list(csv.DictReader(target.read_text().splitlines()))
+                assert samples[0]["Start_from_left_mm"] == samples[-1]["Start_from_left_mm"]
+                near(float(samples[-1]["Wrap_mm"]), 14*pi)
+                near(min(float(p["Start_from_left_mm"]) for p in samples), 0)
+                near(max(float(p["End_from_left_mm"]) for p in samples), proof["blankMM"])
         assert "Saddle to" in rows["cutListCSV"] and len(rows["members"]) == 16
         for index in range(0,16,4):
             a,b,c,d=rows["members"][index:index+4]
@@ -229,4 +246,4 @@ if __name__ == "__main__":
             result=Galileo().assemble(frame(client,root))
             (package/"manifest.json").write_text(json.dumps(result,ensure_ascii=False,sort_keys=True,separators=(",",":"))+"\n")
         with DocSession.open_copy(client,(args.build or EXAMPLES)/MODEL,root) as s:
-            exercise(s,args.output)
+            exercise(s,args.output,root)
