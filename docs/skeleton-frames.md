@@ -92,6 +92,21 @@ Open [Galileo](../Examples/286%20Galileo%20Reflector.maccad) at the original 54 
 
 [Open the sample PDF](../Examples/drawings/286-tube-wrap.pdf) · [Export with MCP](mcp.md#export-a-tube-wrap)
 
+## Plan cuts from stock bars
+
+On [Galileo](../Examples/286%20Galileo%20Reflector.maccad), eight braces nearly fit on two bars. An extra millimeter per brace changes the shopping list.
+
+1. Choose **Model → Frame Designer…**, select **Optical cage** and choose **Plan Stock…**. This uses the saved cut list. Apply pending member edits first.
+2. Enter **1050** for bar length, **2** for kerf per blank, **8** for trim at each end and **100** for the shortest tail to keep. Use one set.
+3. At the original **54 mm** spread you need four bars. Two supply the 24 mm rails. Each of the other two yields four 14 mm braces. Open the [sample cutting plan](../Examples/drawings/286-stock-plan.pdf).
+4. Close both panels. Change `brace_spread` to **61 mm** and repeat. Only three longer braces fit each bar, so buy a fifth bar. Try **1052 mm** stock to fit four braces again.
+
+The blue and teal blocks are square blanks rounded up to 0.001 mm, including any material needed for miters and saddles. Measure **Start** and **Stop** from one raw end. Reserve one kerf after every blank, even the last. Include any end-cleanup kerfs in your trim allowance. Shape the joints after cutting. Amber tails meet the reuse threshold. Waste includes kerfs, trims and short tails.
+
+The planner keeps section sizes, appearances and densities separate. Confirm material grades and workholding before cutting. It assumes a single bar length, with fresh stock for each group. **Minimum bar count** means the count is proven for those assumptions. **Best found** shows the lower bound when the search could not close the gap. The reuse threshold classifies tails without changing the packing.
+
+[Run a batch through MCP](mcp.md#plan-frame-stock)
+
 ## Replay through MCP
 
 Use the full catalog or `--mcp-tools spatial,studies`. Supply the open document ID and latest revision on each modeling call. Create the `span` length with `maccad_edit_parameter` and apply the ready plan. Send this to `maccad_sketch_3d`.

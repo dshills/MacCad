@@ -3816,6 +3816,18 @@ In the full or spatial catalog, read `maccad_frame`. Choose a round member and p
 
 For PDF, `paperSize` accepts `A4` (default), `A3`, `Letter` or `Tabloid`. The result includes `columns`, `rows` and `pages`. Up to 64 pages fit in one template. Check `widthAxis` for seam orientation and `blankMM` and `wrapMM` for the stock dimensions. The template follows the member before downstream machining.
 
+### Plan frame stock
+
+With the full, spatial or motion catalog, call `maccad_frame_stock` with `document`, `revision` and these [Galileo settings](skeleton-frames.md#plan-cuts-from-stock-bars).
+
+```json
+{"stockMM":1050,"kerfMM":2,"trimMM":8,"reuseMM":100,"copies":1}
+```
+
+Add a sketch `source` from `maccad_frame` to restrict the order. Omit it to include all enabled members. For export, add an absolute `path` ending in `.pdf` or `.csv`. To replace a file, include `overwrite: true`. Defaults are 2 mm kerf, 5 mm trim at each end, 100 mm recovery threshold and one set. Use up to three decimal places and 1–100 sets with at most 2,048 blanks in total.
+
+Compare `barCount` with `plan.lowerBound` and check `plan.minimumProven`. Each bar’s one-based `group` identifies a section in `plan.sections`. Each cut carries its member feature ID, copy number and absolute start and stop in mm. Recompute after changing the model. The plan leaves the document untouched.
+
 ### Pattern a body at sketch points
 
 In [Wezen Valve Cover](../Examples/README.md#192-wezen-valve-cover), change `spread` from 26 mm to 32 mm with [`maccad_edit_parameter`](#edit-a-single-parameter). The holes and M4 screws follow the same irregular layout. To build a similar assembly, use the same sketch entity IDs for the Hole centers and for `maccad_point_pattern`. Put the center of the [seated fastener](#seat-a-fastener) first.

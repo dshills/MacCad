@@ -206,6 +206,7 @@ struct FrameDesigner: View {
     @State private var member: FrameMember
     @State private var editing: CADID?
     @State private var pattern: FramePiece?
+    @State private var planning = false
     @State private var name: String
     @State private var chain = false
     @State private var working = false
@@ -291,6 +292,9 @@ struct FrameDesigner: View {
             if !error.isEmpty { Text(error).foregroundStyle(.red).lineLimit(3).help(error) }
             HStack {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Plan Stock…") { planning = true }
+                    .disabled(pieces.isEmpty || document.part.package.manifest.revision != revision)
+                    .help("Lay out saved members from this skeleton on stock bars.")
                 Spacer()
                 if paths.isEmpty {
                     Button("New 3D Sketch") {
@@ -305,7 +309,10 @@ struct FrameDesigner: View {
             }
         }.padding(20).frame(width:810,height:580).disabled(working)
         .sheet(item:$pattern) { TubePatternPanel(piece:$0) }
-        .onChange(of:document.part.package.manifest.revision) { pattern = nil }
+        .sheet(isPresented:$planning) {
+            FrameStockPanel(pieces:pieces,bodies:document.part.package.manifest.bodies,revision:revision)
+        }
+        .onChange(of:document.part.package.manifest.revision) { pattern = nil; planning = false }
     }
 
     private func reset() {

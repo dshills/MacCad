@@ -196,6 +196,24 @@ def exercise(s, out, root):
     def check(spread):
         rows = s.edit("frame")
         piece = rows["members"][2]
+        setup = dict(stockMM=1050, kerfMM=2, trimMM=8, reuseMM=100, source=piece["source"])
+        run = s.edit("frame_stock", **setup)
+        plan = run["plan"]
+        assert run["barCount"] == (4 if spread == 54 else 5) == plan["lowerBound"]
+        assert len(plan["sections"]) == 2 and plan["minimumProven"]
+        if spread == 61:
+            assert s.edit("frame_stock", **dict(setup,stockMM=1052))["barCount"] == 4
+        near(plan["blankMM"] + plan["wasteMM"] + plan["reusableMM"], 1050*run["barCount"])
+        for ext in ("pdf","csv"):
+            target = (out or root) / f"286-stock-{spread}.{ext}"
+            result = s.edit("frame_stock", **setup, path=str(target), overwrite=True)
+            assert result["plan"] == plan
+            if ext == "pdf":
+                assert target.read_bytes().startswith(b"%PDF-")
+            else:
+                placements = list(csv.DictReader(target.read_text().splitlines()))
+                assert sorted(r["Feature ID"] for r in placements) == sorted(r["featureID"] for r in rows["members"])
+        print(f'{spread} mm spread • {run["barCount"]} bars • {plan["reusableMM"]} mm recovered', flush=True)
         for ext in ("csv", "svg", "pdf"):
             target = (out or root) / f"286-brace-{spread}.{ext}"
             proof = s.edit("export_tube_pattern", featureID=piece["featureID"], path=str(target), overwrite=True)
