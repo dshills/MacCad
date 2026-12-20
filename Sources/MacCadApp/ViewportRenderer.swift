@@ -297,7 +297,7 @@ final class ViewportRenderer {
     // Both packed and instanced draws support frustum-culled subsets in exact document order.
     private enum AssemblyDraws {
         case packed(AssemblyBatch)
-        case instanced
+        case instanced([Range<Int>])
 
         var ready: Bool {
             if case .packed(let mesh) = self { return mesh.preparation.status == .completed }
@@ -306,13 +306,13 @@ final class ViewportRenderer {
 
         var isInstanced: Bool { if case .instanced = self { true } else { false } }
 
-        static func instances(_ bodies: [ActiveBody]) -> Self? {
-            var runs = 0, first = 0
+        static func instances(_ bodies: [ActiveBody], includeShortRuns: Bool = false) -> Self? {
+            var runs = [Range<Int>](), first = 0
             for i in 1...bodies.count where i == bodies.count || bodies[i].bufferID != bodies[first].bufferID {
-                guard runs < bodies.count / 4, bodies[first].mesh.origins.count <= 65536 else { return nil }
-                runs += 1; first = i
+                guard includeShortRuns || runs.count < bodies.count / 4, bodies[first].mesh.origins.count <= 65536 else { return nil }
+                runs.append(first..<i); first = i
             }
-            return .instanced
+            return .instanced(runs)
         }
 
         func encode(_ encoder: MTLRenderCommandEncoder, bodies: [ActiveBody], drawIndices: [Int], wires: Bool) {
@@ -339,9 +339,8 @@ final class ViewportRenderer {
                     }
                     runStart = i
                 }
-            case .instanced:
-                var first = 0
-                for i in 1...drawIndices.count where i == drawIndices.count || bodies[drawIndices[i]].bufferID != bodies[drawIndices[first]].bufferID {
+            case .instanced(let runs):
+                func drawRun(_ first: Int, _ i: Int) {
                     let mesh = bodies[drawIndices[first]].mesh
                     if wires {
                         if let edges = mesh.edges {
@@ -355,7 +354,15 @@ final class ViewportRenderer {
                                                       indexBuffer: mesh.indices, indexBufferOffset: 0,
                                                       instanceCount: i - first, baseVertex: 0, baseInstance: first)
                     }
-                    first = i
+                }
+                if drawIndices.count == bodies.count {
+                    for run in runs { drawRun(run.lowerBound, run.upperBound) }
+                } else {
+                    var first = 0
+                    for i in 1...drawIndices.count where i == drawIndices.count || bodies[drawIndices[i]].bufferID != bodies[drawIndices[first]].bufferID {
+                        drawRun(first, i)
+                        first = i
+                    }
                 }
             }
         }
@@ -364,6 +371,18 @@ final class ViewportRenderer {
     private lazy var packPipeline: MTLComputePipelineState? = programs.compute("packAssembly")
     private var assemblyBatch: AssemblyDraws?
     private var triedBatch = false
+    private var navigationBatch: AssemblyDraws?
+    private var triedNavigationBatch = false
+
+    // The first frame uses the dynamic rings. A second camera-only draw earns
+    // immutable buffers, which may safely outlive any number of in-flight frames.
+    private struct Stationary {
+        var started = false
+        var saved: (poses: MTLBuffer, styles: MTLBuffer, base: UInt32)?
+    }
+    private var stationary = Stationary(), navigationStationary = Stationary()
+    var allowsStationaryReuse = true
+    private(set) var reusedFrameCount = 0
     var allowsAssemblyBatch = true
     var allowsInstancing = true
     private(set) var instancedDrawCount = 0
@@ -562,7 +581,9 @@ final class ViewportRenderer {
     private var poseRing = BufferRing()
     private var styleRing = BufferRing()
     private var traceMaterialRing = BufferRing()
-    var bodyAppearance = BodyAppearance()
+    var bodyAppearance = BodyAppearance() {
+        didSet { stationary = Stationary(); navigationStationary = Stationary() }
+    }
     var flexibleScene: FlexibleScene?
     private var flexibleInputs = [FlexibleComponent]()
     private var flexibleDraws: [(vertices: MTLBuffer, indices: MTLBuffer, count: Int, preset: BodyAppearancePreset)] = []
@@ -786,7 +807,7 @@ final class ViewportRenderer {
 
     func captureViewport(width: Int, height: Int, camera: Camera, framing: CaptureFraming?,
                          blueprintSplit: Double?, section: ViewportSection?, clearColor: MTLClearColor,
-                         contourWidth: Int, studio: StudioSettings? = nil, preview: PathPreview? = nil) async throws -> CGImage {
+                         contourWidth: Int, studio: StudioSettings? = nil, navigating: Bool = false, preview: PathPreview? = nil) async throws -> CGImage {
         try Task.checkCancellation()
         let samples = studio?.rayTracing == true && studio?.inspectingSurface == false && blueprintSplit == nil ? (studio?.pathSamples ?? 0) : 0
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
@@ -814,7 +835,7 @@ final class ViewportRenderer {
             guard encode(on: command, pass: pass, camera: camera, aspect: Float(width) / Float(height),
                          blueprintSplit: blueprintSplit, section: section, light: bodyAppearance.light,
                          contourWidth: contourWidth, framing: framing,
-                         allowsBlueprintMultisampling: width * height <= 5_000_000, studio: settings) else {
+                         allowsBlueprintMultisampling: width * height <= 5_000_000, studio: settings, navigating: navigating) else {
                 throw settings?.rayTracing == true && settings?.inspectingSurface != true ? Failure.rayTracing : Failure.viewportImage
             }
             let showProof = preview != nil && index < samples && (index == 1 || index.isMultiple(of: 4))
@@ -1021,7 +1042,10 @@ final class ViewportRenderer {
         writeBodyOrigins(using: [])
     }
 
-    func clearNavigationMeshes() { navigationBodies = []; navigationOrigins = []; navigationTriangleCount = 0 }
+    func clearNavigationMeshes() {
+        navigationBodies = []; navigationOrigins = []; navigationTriangleCount = 0
+        navigationBatch = nil; triedNavigationBatch = false; navigationStationary = Stationary()
+    }
 
     func prepareNavigationMeshes(_ replacements: [UUID: NavigationMesh]) async {
         guard !replacements.isEmpty else { return }
@@ -1059,6 +1083,9 @@ final class ViewportRenderer {
     }
 
     private func swapNavigationBuffers() {
+        swap(&assemblyBatch, &navigationBatch)
+        swap(&triedBatch, &triedNavigationBatch)
+        swap(&stationary, &navigationStationary)
         swap(&activeBodies, &navigationBodies)
         swap(&origins[OriginBatch.bodies.rawValue], &navigationOrigins)
     }
@@ -1078,6 +1105,7 @@ final class ViewportRenderer {
     }
 
     private func writeBodyOrigins(using offsets: [SIMD3<Double>]) {
+        stationary = Stationary()
         traceGeometry = nil; rotatedBounds.removeAll(keepingCapacity: true); bodyOffsets = offsets
         var bodyOrigins: [SIMD3<Double>] = []; bodyOrigins.reserveCapacity(activeBodies.count)
         var originOffsets: [BodyOriginKey: Int] = [:]
@@ -1085,6 +1113,13 @@ final class ViewportRenderer {
             let body = activeBodies[index]
             let translation = offsets.indices.contains(index) ? offsets[index] : .zero
             let rotation = bodyRotations[index]
+            // A single origin needs less space than its hash-table entry. Retain
+            // deduplication for large precision grids that span multiple cells.
+            if rotation == nil, body.mesh.origins.count == 1 {
+                activeBodies[index].originOffset = bodyOrigins.count
+                bodyOrigins.append(body.mesh.origins[0] + translation)
+                continue
+            }
             let key = BodyOriginKey(meshID: body.id, translation: translation, rotation: rotation)
             activeBodies[index].originOffset = originOffsets[key] ?? {
                 let start = bodyOrigins.count; originOffsets[key] = start
@@ -1858,7 +1893,7 @@ final class ViewportRenderer {
             }
         } else {
             draw(with: encoder, originStarts: frame.starts, pipelines: surfaces, section: sectionEquation,
-                 studio: studio, trace: trace, allowBatch: !reduce)
+                 studio: studio, trace: trace, allowBatch: true)
             if let shadow {
                 studioGroundShadow?.draw(shadow, camera: camera, projection: shadedProjection, pipeline: receiverPipeline, in: encoder)
             }
@@ -2046,21 +2081,42 @@ final class ViewportRenderer {
             }
             // Batch both full and frustum-culled opaque assemblies via reusable triple-buffered pose/style rings.
             var packed: (mesh: AssemblyDraws, poses: MTLBuffer, styles: MTLBuffer, pipeline: MTLRenderPipelineState)?
-            if allowBatch, allowsAssemblyBatch, (8...GeometryService.maximumAssemblyBodyCount).contains(activeBodies.count),
+            var reuse = false
+            // The renderer uses independent draw slots. The OCCT interference
+            // limit applies to authored solids, not repeated display instances.
+            if allowBatch, allowsAssemblyBatch, (8...65_536).contains(activeBodies.count),
                !drawIndices.isEmpty, selectedFaces.isEmpty, trace == nil, studio?.decal == nil,
                let pipeline = pipelines.batch, !style.presets.values.contains(where: \.translucent) {
                 if !triedBatch {
                     if allowsInstancing { assemblyBatch = .instances(activeBodies) }
-                    if assemblyBatch == nil, activeBodies.count >= 64, let packPipeline,
+                    if assemblyBatch == nil, (64...GeometryService.maximumAssemblyBodyCount).contains(activeBodies.count), let packPipeline,
                        let mesh = AssemblyBatch.prepare(activeBodies, device: device, queue: queue, pipeline: packPipeline) {
                         assemblyBatch = .packed(mesh)
+                    }
+                    // Oversized mixed assemblies can still share a pose/material
+                    // table while drawing directly from the original buffers.
+                    if assemblyBatch == nil, allowsInstancing, allowsStationaryReuse, activeBodies.count >= 64 {
+                        assemblyBatch = .instances(activeBodies, includeShortRuns: true)
                     }
                     triedBatch = true
                 }
                 if let mesh = assemblyBatch, mesh.ready {
                     let count = mesh.isInstanced ? drawIndices.count : activeBodies.count
-                    if let poses = poseRing.next(device: device, length: count * MemoryLayout<AssemblyTransform>.stride),
-                       let styles = styleRing.next(device: device, length: count * MemoryLayout<SurfaceStyle>.stride) {
+                    let poseBytes = count * MemoryLayout<AssemblyTransform>.stride
+                    let styleBytes = count * MemoryLayout<SurfaceStyle>.stride
+                    let stable = allowsStationaryReuse && studio == nil && comparisonMeshes.isEmpty && drawIndices.count == activeBodies.count
+                    if stable, let saved = stationary.saved, saved.base == bodiesOriginBase {
+                        packed = (mesh, saved.poses, saved.styles, pipeline)
+                        reuse = true
+                        reusedFrameCount += 1
+                    } else if stable, stationary.started,
+                              let poses = device.makeBuffer(length: poseBytes, options: .storageModeShared),
+                              let styles = device.makeBuffer(length: styleBytes, options: .storageModeShared) {
+                        stationary.saved = (poses, styles, bodiesOriginBase)
+                        packed = (mesh, poses, styles, pipeline)
+                    } else if let poses = poseRing.next(device: device, length: poseBytes),
+                              let styles = styleRing.next(device: device, length: styleBytes) {
+                        if stable { stationary.started = true }
                         packed = (mesh, poses, styles, pipeline)
                     }
                 }
@@ -2070,7 +2126,7 @@ final class ViewportRenderer {
             let styles = packed?.styles.contents().bindMemory(to: SurfaceStyle.self, capacity: batchCount)
             let compactSlots = packed?.mesh.isInstanced == true
             var blending = false
-            for (slot, index) in drawIndices.enumerated() {
+            for (slot, index) in drawIndices.prefix(reuse ? 0 : drawIndices.count).enumerated() {
                 let body = activeBodies[index]
                 if !blending, !skipFinish, studio != nil, style.presets[index]?.translucent == true {
                     blending = true; encoder.setRenderPipelineState(pipelines.datum)

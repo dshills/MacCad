@@ -646,7 +646,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         })
         renderer.flexibleScene = FlexibleScene(document.part)
         renderer.setBodyTransforms(offsets: displayedBodyTranslations, rotations: bodyRotations)
-        renderer.bodyAppearance.showsTangentEdges = document.viewportShowsTangentEdges
+        if renderer.bodyAppearance.showsTangentEdges != document.viewportShowsTangentEdges {
+            renderer.bodyAppearance.showsTangentEdges = document.viewportShowsTangentEdges
+        }
         let holeCommand = !exploded && document.showsModelInputs && document.command?.hole != nil ? document.command : nil
         let picks: [SceneDocument.Pick] = if exploded || renderingFailed { [] }
             else if showsDirectPlacement && document.componentPlacementVisual == nil {
@@ -705,11 +707,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             navigationPreparation = Task(priority: .utility) { [weak self] in
                 let replacements: [UUID: NavigationMesh]
                 if refined {
-                    replacements = Dictionary(uniqueKeysWithValues: zip(bodies, originals).compactMap { body, base in
+                    replacements = Dictionary(zip(bodies, originals).compactMap { body, base in
                         let source = body.scene.mesh
                         guard body.id == base.id, base.scene.mesh.indices.count < source.indices.count else { return nil }
                         return (source.bufferID, NavigationMesh(sourceOrigin: source.origin, mesh: base.scene.mesh))
-                    })
+                    }, uniquingKeysWith: { first, _ in first })
                 } else {
                     guard bodies.reduce(0, { $0 + $1.scene.mesh.faceKeys.count }) >= 24_000 else { return }
                     do {

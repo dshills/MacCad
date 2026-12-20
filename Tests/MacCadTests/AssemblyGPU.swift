@@ -112,6 +112,10 @@ final class AssemblyGPU: XCTestCase {
     // Opt in with TEST_RUNNER_MACCAD_GPU_REPORT set to an absolute output file.
     // Timings include Metal completion and image readback. No displays or PNG encoding.
     @MainActor func testAssemblyRenderBenchmark() async throws {
+        if let path = ProcessInfo.processInfo.environment["MACCAD_ORBIT_REPORT"] {
+            try await orbitReport(at: path)
+            return
+        }
         if let path = ProcessInfo.processInfo.environment["MACCAD_COLLISION_REPORT"] {
             try await benchmarkCollision(at: path)
             return
@@ -372,5 +376,118 @@ final class AssemblyGPU: XCTestCase {
         try renderer.setMesh(mesh)
         _ = try await frame(nil)
         XCTAssertEqual(renderer.batchDrawCount, totalDraws)
+    }
+}
+
+extension AssemblyGPU {
+    // Alternate cold-order bias on every camera step. GPU completion and pixel
+    // readback are inside the elapsed time. The comparison itself is outside.
+    @MainActor private func orbitReport(at path: String) async throws {
+        var reports = [[String: Any]]()
+        func orbit(_ title: String, _ meshes: [DisplayMesh], _ offsets: [SIMD3<Double>], _ camera: Camera,
+                   navigation: [UUID: NavigationMesh] = [:]) async throws {
+            let renderers = try [ViewportRenderer(), ViewportRenderer()]
+            for (index, renderer) in renderers.enumerated() {
+                try renderer.setMeshes(meshes)
+                if !navigation.isEmpty { await renderer.prepareNavigationMeshes(navigation) }
+                renderer.setBodyOffsets(offsets)
+                if index == 0 {
+                    // Prior to 0.27 the renderer fell back to per-solid draws
+                    // for reduced navigation meshes and over-limit assemblies.
+                    renderer.allowsAssemblyBatch = meshes.count <= GeometryService.maximumAssemblyBodyCount && !renderer.hasNavigationMeshes
+                    renderer.allowsStationaryReuse = false
+                }
+            }
+            var camera = camera
+            var times = [[Double](), [Double]()]
+            let clock = ContinuousClock()
+            for frame in 0..<20 {
+                camera.angles.x += 0.025
+                var reference: Data?
+                for i in frame.isMultiple(of: 2) ? [0, 1] : [1, 0] {
+                    let start = clock.now
+                    let image = try await renderers[i].captureViewport(width: 1920, height: 1080, camera: camera,
+                        framing: nil, blueprintSplit: nil, section: nil, clearColor: ViewportRenderer.background,
+                        contourWidth: 1, navigating: true)
+                    let data = try XCTUnwrap(image.dataProvider?.data) as Data
+                    if frame >= 4 { times[i].append(milliseconds(start.duration(to: clock.now))) }
+                    if let reference { XCTAssertTrue(reference == data, "\(title) frame \(frame)") }
+                    else { reference = data }
+                }
+            }
+            let fast = renderers[1]
+            if meshes.count == 10_000 {
+                XCTAssertEqual(fast.submittedBodyCount, 10_000)
+                XCTAssertEqual(fast.instancedDrawCount, 20)
+                XCTAssertEqual(fast.reusedFrameCount, 18)
+            }
+            func median(_ t: [Double]) -> Double { let s = t.sorted(); return (s[7] + s[8]) / 2 }
+            reports.append(["model": title, "bodies": meshes.count, "lastVisible": fast.submittedBodyCount,
+                            "batchFrames": fast.batchDrawCount, "reused": fast.reusedFrameCount,
+                            "reduced": fast.hasNavigationMeshes, "triangles": fast.hasNavigationMeshes ? fast.navigationTriangleCount : meshes.reduce(0) { $0 + $1.indices.count/3 },
+                            "beforeMS": median(times[0]), "afterMS": median(times[1]), "rawMS": times])
+            try JSONSerialization.data(withJSONObject: reports, options: [.prettyPrinted, .sortedKeys])
+                .write(to: URL(fileURLWithPath: path), options: .atomic)
+        }
+        let stock = try await geometry.box(width: 12, depth: 12, height: 6)
+        let mesh = try await geometry.scene(for: stock).mesh
+        let offsets = (0..<10_000).map { index -> SIMD3<Double> in
+            let x = index % 100, y = index / 100
+            return SIMD3(Double(x * 20), Double(y * 20), Double(index % 7))
+        }
+        var camera = Camera()
+        camera.fit(minimum: .zero, maximum: SIMD3(2000, 2000, 12))
+        try await orbit("10,000 repeated blocks", Array(repeating: mesh, count: offsets.count), offsets, camera)
+        for name in ["204 Monarch Toolroom Lathe", "218 Aurelia Chronograph", "273 Maranello Grand Prix"] {
+            let doc = try await openDocument(at: copyExample(name))
+            defer { doc.cancelOperations() }
+            let bodies = doc.part.visibleBodies
+            let lo = bodies.reduce(SIMD3<Double>(repeating: .infinity)) { simd_min($0, $1.scene.properties.minimum) }
+            let hi = bodies.reduce(SIMD3<Double>(repeating: -.infinity)) { simd_max($0, $1.scene.properties.maximum) }
+            var fit = Camera()
+            fit.fit(minimum: lo, maximum: hi)
+            let reduced = try await NavigationMesh.prepare(bodies, using: geometry)
+            try await orbit(name, bodies.map(\.scene.mesh), [], fit, navigation: reduced)
+        }
+    }
+
+    @MainActor func testRepeatedDisplayInstancesPreserveAppearanceAfterCameraAndPoseChanges() async throws {
+        let count = GeometryService.maximumAssemblyBodyCount + 1
+        let stock = try await geometry.box(width: 12, depth: 12, height: 6)
+        let mesh = try await geometry.scene(for: stock).mesh
+        let renderer = try ViewportRenderer()
+        try renderer.setMeshes(Array(repeating: mesh, count: count))
+        var offsets = (0..<count).map { index -> SIMD3<Double> in
+            SIMD3(Double(index % 48) * 20, Double(index / 48) * 20, 0)
+        }
+        renderer.setBodyOffsets(offsets)
+        var camera = Camera()
+        camera.fit(minimum: .zero, maximum: SIMD3(960, 900, 20))
+        func frame() async throws -> Data {
+            let image = try await renderer.captureViewport(width: 480, height: 360, camera: camera, framing: nil,
+                blueprintSplit: nil, section: nil, clearColor: ViewportRenderer.background, contourWidth: 1)
+            return try XCTUnwrap(image.dataProvider?.data) as Data
+        }
+        _ = try await frame()
+        _ = try await frame()
+        camera.angles.x += 0.08
+        let reused = try await frame()
+        XCTAssertEqual(renderer.instancedDrawCount, 3)
+        XCTAssertEqual(renderer.reusedFrameCount, 1)
+        renderer.allowsAssemblyBatch = false
+        let reference = try await frame()
+        XCTAssertTrue(reused == reference)
+        renderer.allowsAssemblyBatch = true
+        renderer.bodyAppearance.presets = [1: .brass, count - 1: .anodizedBlue]
+        let painted = try await frame()
+        XCTAssertTrue(painted != reused)
+        _ = try await frame()
+        offsets[1].z += 140
+        renderer.setBodyOffsets(offsets)
+        let moved = try await frame()
+        XCTAssertTrue(moved != painted)
+        renderer.allowsAssemblyBatch = false
+        let individual = try await frame()
+        XCTAssertTrue(moved == individual)
     }
 }
