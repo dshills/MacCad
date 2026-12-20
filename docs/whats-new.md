@@ -1,10 +1,10 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.28.0 preview](#maccad-0280-preview) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
-## MacCad 0.28.0 preview
+## MacCad 0.28.0
 
-**Build 31** · [Run the tool changer](project-engineering.md#run-the-stradivari-tool-changer) · [Open its 70-sheet drawing set](../Examples/drawings/292-stradivari.pdf) · [Control it with MCP](mcp.md#verify-a-tool-change)
+**Build 31** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.28.0) · [Printable exercises, pages 57–60](../output/pdf/MacCad-Users-Guide.pdf#page=57) · [Run the tool changer](project-engineering.md#run-the-stradivari-tool-changer) · [Open its 70-sheet drawing set](../Examples/drawings/292-stradivari.pdf) · [Control it with MCP](mcp.md#verify-a-tool-change)
 
 [![Stradivari’s 24-pocket rotary magazine](../Examples/screenshots/292-carousel.webp)](../Examples/README.md#292-stradivari-automatic-tool-changer)
 
