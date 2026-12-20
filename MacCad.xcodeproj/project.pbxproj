@@ -256,6 +256,7 @@
 		47793774B874D9AA5479032C /* PrecisionInspection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A223F33590306097EA97DE9 /* PrecisionInspection.swift */; };
 		C067BD3944C69C488B92F05D /* CompoundMotionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 931F01DFA00BBB18E967D12F /* CompoundMotionPanel.swift */; };
 		98AC2E30C384B7C27BF09B03 /* MCPCompoundMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36A9EAA815AA89B449EA2FC4 /* MCPCompoundMotion.swift */; };
+		7A3412D7BAD74294BEE48834 /* StackAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = 550D973A214246E5802AC626 /* StackAnalysis.swift */; };
 		72ADC86AC6E0468ABE1CD2AE /* MCPFiveAxis.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22D284651CB64304B289DCBB /* MCPFiveAxis.swift */; };
 		8D0895E06A969DA72FA645AE /* RightAngleDriveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C93983524B9ADDE217549F3 /* RightAngleDriveView.swift */; };
 		69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */; };
@@ -774,6 +775,7 @@
 		9A223F33590306097EA97DE9 /* PrecisionInspection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrecisionInspection.swift; sourceTree = "<group>"; };
 		931F01DFA00BBB18E967D12F /* CompoundMotionPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompoundMotionPanel.swift; sourceTree = "<group>"; };
 		36A9EAA815AA89B449EA2FC4 /* MCPCompoundMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPCompoundMotion.swift; sourceTree = "<group>"; };
+		550D973A214246E5802AC626 /* StackAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StackAnalysis.swift; sourceTree = "<group>"; };
 		22D284651CB64304B289DCBB /* MCPFiveAxis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPFiveAxis.swift; sourceTree = "<group>"; };
 		1C93983524B9ADDE217549F3 /* RightAngleDriveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightAngleDriveView.swift; sourceTree = "<group>"; };
 		176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDocument.swift; sourceTree = "<group>"; };
@@ -1599,6 +1601,7 @@
 				9A223F33590306097EA97DE9 /* PrecisionInspection.swift */,
 				931F01DFA00BBB18E967D12F /* CompoundMotionPanel.swift */,
 				36A9EAA815AA89B449EA2FC4 /* MCPCompoundMotion.swift */,
+				550D973A214246E5802AC626 /* StackAnalysis.swift */,
 				22D284651CB64304B289DCBB /* MCPFiveAxis.swift */,
 				1C93983524B9ADDE217549F3 /* RightAngleDriveView.swift */,
 				176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */,
@@ -2109,6 +2112,7 @@
 				47793774B874D9AA5479032C /* PrecisionInspection.swift in Sources */,
 				C067BD3944C69C488B92F05D /* CompoundMotionPanel.swift in Sources */,
 				98AC2E30C384B7C27BF09B03 /* MCPCompoundMotion.swift in Sources */,
+				7A3412D7BAD74294BEE48834 /* StackAnalysis.swift in Sources */,
 				72ADC86AC6E0468ABE1CD2AE /* MCPFiveAxis.swift in Sources */,
 				8D0895E06A969DA72FA645AE /* RightAngleDriveView.swift in Sources */,
 				69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */,

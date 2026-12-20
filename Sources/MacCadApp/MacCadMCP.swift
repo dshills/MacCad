@@ -292,8 +292,8 @@ struct MacCadMCP {
              requiring: ["revision", "steps"])
     }
 
-    static let tools: [Tool] = [
-        driveEngineeringTool, precisionTool, manufacturingDefinitionTool, cutterAccessTool, compoundMotionTool, fiveAxisTool,
+    private static let primaryTools: [Tool] = [
+        driveEngineeringTool, precisionTool, manufacturingDefinitionTool, cutterAccessTool, compoundMotionTool, fiveAxisTool, stackAnalysisTool,
         gearDriveTool, helpTool, examplesTool, tourTool,
         sketch3DTool, spatialLoftTool, mechanismTool, flexibleTool, frameTool, frameStockTool, rolledSheetTool, gussetTool, tubePatternTool, linkageTool, synthesisTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry.", ["compact": boolean], readOnly: true),
@@ -536,7 +536,13 @@ struct MacCadMCP {
         tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, DXF, or hole CSV with the export path extension. Set settings.holeTable with view (top/front/right), datum (lowerLeft/lowerRight/upperLeft/upperRight/center/hole), reference (row center for hole datum only), order (tag/xThenY/yThenX/diameter) and optional ordinates (x/y/both) for shared-datum PDF dimensions. Use holeTable to read rows in mm, ordinateSheets with coordinate values and tags, reserved tags, and settings for saveLayout. Preserve anchors to retain tags. Use inspectionTemplate for a CSV template and inspectHoles with readingsCSV (text, mm) to compare measured centers and visible entry sizes. Both require revision. For inspectHoles, optionally set fixtureOrigin and fixtureDirection to two measured tags for rigid XY alignment without scaling. Reference positions stay pending. Optionally set path for template CSV or report PDF. PDF includes the tagged map. Set settings.turningAxis to x, y or z for extra PDF sheets of complete coaxial rim diameters. SVG and DXF export only sheet 1. Use turningSchedule to read stations in mm and persistent rim references. Set settings.turningTolerances by rim reference with upper and lower deviation magnitudes in mm. Use shaftDimensions for all station profiles, or rimCallouts keyed by rim reference for annotated ones. Callouts take datum A-Z, control circularity or circularRunout, toleranceMM, relativeTo (runout datum letter), raMicrometers.",
              ["body": string, "action": choice(["show", "saveLayout", "export", "turningSchedule", "holeTable", "inspectionTemplate", "inspectHoles"]), "settings": object, "readingsCSV": string, "fixtureOrigin": string, "fixtureDirection": string,
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
-    ] + [exportConfigurationDrawingsTool] + designStudyTools + parameterTools + dimensionLinkTools + assemblyLinkTools + projectTools + configurationTools + libraryTools + explodedTools + partsListTools + motorTools
+    ]
+
+    static let tools: [Tool] = [
+        primaryTools, [exportConfigurationDrawingsTool], designStudyTools, parameterTools,
+        dimensionLinkTools, assemblyLinkTools, projectTools, configurationTools, libraryTools,
+        explodedTools, partsListTools, motorTools
+    ].flatMap { $0 }
 
     private static let toolsByName = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
 
@@ -640,6 +646,7 @@ struct MacCadMCP {
         switch name {
         case "maccad_manufacturing_definition": return try await manufacturingDefinition(args, in: doc, pngs: &pngs)
         case "maccad_precision", "maccad_cutter_access": return try await precisionCall(name, args: args, in: doc, pngs: &pngs)
+        case "maccad_stack_analysis": return try await stackAnalysis(args, in: doc, pngs: &pngs)
         case "maccad_five_axis": return try await fiveAxis(args, in: doc)
         case "maccad_compound_motion": return try await compoundMotion(args, in: doc)
         case "maccad_focus_document":
