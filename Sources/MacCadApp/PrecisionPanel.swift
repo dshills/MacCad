@@ -155,7 +155,15 @@ struct PrecisionPanel: View {
     let close: () -> Void
     @State private var catalog: PI.Catalog?
     @State private var faces = [UInt32:String]()
-    @State private var access = false
+    private enum Study { case inspection, definition, access }
+    @State private var study = Study.inspection
+    private var access: Bool { study == .access }
+    private var pmi: Bool { study == .definition }
+    @State private var selectedID: CADID?
+    @State private var annotation: PI.Annotation?
+    @State private var fit: PI.Fit?
+    @State private var angle = 32.0
+    private var saved: [ManufacturingDefinition] { document.part.package.manifest.manufacturingDefinitions }
     @State private var tool = CutterAccess()
     @State private var settings = Settings()
     @State private var graphic: PrecisionGraphic?
@@ -165,6 +173,10 @@ struct PrecisionPanel: View {
 
     private struct Settings: Equatable {
         var rim: String?
+        var name = "Pilot bore"
+        var deviations = SIMD2(-0.01, 0.02)
+        var ra = 1.6
+        var mate: CADID?
         var control = PI.Control.position
         var tolerance = 0.1
         var useFrame = false
@@ -219,7 +231,7 @@ struct PrecisionPanel: View {
     }
 
     private func invalidate() {
-        graphic = nil
+        graphic = nil; annotation = nil; fit = nil
         error = nil
         if busy { busy = false; job += 1 }
     }
@@ -231,6 +243,26 @@ struct PrecisionPanel: View {
         do {
             guard let body = document.part.active[choice].flatMap(document.part.assembledBody) else {
                 throw MCPFailure("Choose a current body.")
+            }
+            if pmi {
+                let d = try ManufacturingDefinition(id: selectedID ?? CADID(), bodyID: choice, name: settings.name,
+                                                    rim: settings.rim ?? "", datums: settings.useFrame ? settings.datums : [],
+                                                    control: settings.control, condition: settings.condition,
+                                                    toleranceMM: settings.tolerance, deviationsMM: settings.deviations,
+                                                    raMicrometers: settings.ra)
+                let value = try await PI.annotate(d, on: body.scene, geometry: document.geometry, catalog: catalog)
+                var comparison: PI.Fit?
+                if let id = settings.mate {
+                    guard let mate = saved.first(where: { $0.id == id && $0.id != d.id }),
+                          let target = document.part.active[mate.bodyID].flatMap(document.part.assembledBody) else {
+                        throw MCPFailure("Choose an available mating feature.")
+                    }
+                    let other = try await PI.annotate(mate, on: target.scene, geometry: document.geometry)
+                    comparison = try value.fit(with: other)
+                }
+                guard ticket == job, !Task.isCancelled, evaluation == document.part.evaluationID else { return }
+                annotation = value; fit = comparison
+                return
             }
             let result: PrecisionGraphic.Result
             if access { result = .access(try await tool.analyze(scene:body.scene)) }
@@ -262,8 +294,21 @@ struct PrecisionPanel: View {
                 }
                 Text("Pick three perpendicular planes or an axis rim, shoulder plane and off-axis rim.").font(.caption).foregroundStyle(.secondary)
             }
-            Toggle("Compare measurements", isOn: $settings.measured)
-            if settings.measured {
+            if pmi {
+                CasePicker("Size", selection: $settings.condition, label: \.title)
+                input("Lower deviation (mm)", $settings.deviations.x)
+                input("Upper deviation (mm)", $settings.deviations.y)
+                input("Finish Ra (µm)", $settings.ra)
+                if settings.condition != .regardless {
+                    Picker("Compare fit", selection: $settings.mate) {
+                        Text("None").tag(CADID?.none)
+                        ForEach(saved.filter { $0.id != selectedID && $0.condition != .regardless && $0.condition != settings.condition }) {
+                            Text($0.name).tag(Optional($0.id))
+                        }
+                    }
+                }
+            } else { Toggle("Compare measurements", isOn: $settings.measured) }
+            if !pmi && settings.measured {
                 if settings.centers {
                     input("Near ΔX (mm)", $settings.near.x); input("Near ΔY (mm)", $settings.near.y)
                     if settings.control == .position { Toggle("Include far end", isOn: $settings.both) }
@@ -298,22 +343,99 @@ struct PrecisionPanel: View {
         }
     }
 
+    private func load(_ id: CADID?) {
+        selectedID = id
+        guard let entry = saved.first(where: { $0.id == id }) else { resetSelection(); return }
+        if document.part.active[entry.bodyID] != nil { choice = entry.bodyID }
+        resetSelection()
+        settings.name = entry.name
+        settings.rim = entry.rim
+        settings.control = entry.control
+        settings.tolerance = entry.toleranceMM
+        settings.condition = entry.condition
+        settings.deviations = entry.deviationsMM
+        settings.ra = entry.raMicrometers
+        settings.useFrame = !entry.datums.isEmpty
+        if settings.useFrame { settings.datums = entry.datums }
+        if entry.bodyID != choice || catalog?.rims.contains(where: { $0.id == entry.rim }) != true {
+            settings.rim = nil
+        }
+    }
+
+    private func save(_ value: ManufacturingDefinition?, id: CADID) {
+        do {
+            try document.saveManufacturingDefinition(value, id: id)
+            load(value?.id)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func exportDefinitions() async {
+        let part = document.part
+        do {
+            let report = try await PI.Package.resolve(part, using: document.geometry)
+            guard part.evaluationID == document.part.evaluationID else { throw MCPFailure("Refresh the model before exporting.") }
+            error = StudySheet.saveFile(name: "Manufacturing definition.json", types: [.json]) {
+                try report.encoded().write(to: $0, options: .atomic)
+            }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    @ViewBuilder private func annotationView(_ item: PI.Annotation, scene: SolidScene) -> some View {
+        let view = ManufacturingGraphic(item: item, scene: scene, angle: angle)
+        view.clipShape(RoundedRectangle(cornerRadius: 12))
+        HStack {
+            Image(systemName: "rotate.3d")
+            Slider(value: $angle, in: -180...180).frame(maxWidth: 185).accessibilityLabel("View angle")
+            Button("Export PNG…") {
+                error = StudySheet.saveFile(name: "3D definition.png", types: [.png]) { try view.png().write(to: $0, options: .atomic) }
+            }
+            Button("Use for inspection") {
+                settings.limits = item.limitsMM
+                study = .inspection
+            }
+        }
+        if let fit {
+            Text(String(format: "Diametral clearance  %.4g … %.4g mm    ·    Virtual  %.4g mm",
+                        fit.diametralClearanceMM.x, fit.diametralClearanceMM.y, fit.virtualClearanceMM))
+                .monospacedDigit().foregroundStyle(fit.virtualClearanceMM < 0 ? style.count : style.linear)
+            Text("Assumes coaxial placement. Check datum alignment separately.").font(.caption)
+        }
+    }
+
+    @ViewBuilder private var definitionPicker: some View {
+        Picker("Definition", selection: Binding(get: { selectedID }, set: { load($0) })) {
+            Text("New…").tag(CADID?.none)
+            ForEach(saved) { Text($0.name).tag(Optional($0.id)) }
+        }
+        TextField("Name", text: $settings.name)
+        if selectedID != nil && settings.rim == nil {
+            Text("Reference unavailable. Select a replacement rim or remove this definition.").foregroundStyle(style.count)
+        }
+    }
+
     var body: some View {
         VStack(spacing:0) {
             HStack(spacing:0) {
                 Form {
-                    Picker("Study",selection:$access) {
-                        Text("GD&T").tag(false)
-                        Text("Tool access").tag(true)
+                    Picker("Study",selection:$study) {
+                        Text("GD&T").tag(Study.inspection)
+                        Text("3D PMI").tag(Study.definition)
+                        Text("Tool access").tag(Study.access)
                     }.labelsHidden().pickerStyle(.segmented)
-                    StudyBodyPicker(document:document,selection:$choice)
+                    if pmi { definitionPicker }
+                    StudyBodyPicker(document:document,selection:Binding(get: { choice }, set: {
+                        choice = $0; resetSelection()
+                        if pmi { selectedID = nil }
+                    }))
                     if access { toolControls }
                     else if let catalog { inspectionControls(catalog) }
                 }.formStyle(.grouped).frame(width:346)
                 Divider()
                 VStack(spacing:16) {
                     Spacer()
-                    if let graphic {
+                    if let annotation, let scene = document.part.active[choice].flatMap(document.part.assembledBody)?.scene {
+                        annotationView(annotation, scene: scene)
+                    } else if let graphic {
                         graphic.clipShape(RoundedRectangle(cornerRadius:12))
                         if case .access(let r) = graphic.result {
                             Text(r.recommendation).font(.headline)
@@ -323,14 +445,16 @@ struct PrecisionPanel: View {
                         ProgressView(access ? "Checking tool approaches…" : "Resolving geometry…")
                     } else {
                         Image(systemName:access ? "move.3d" : "scope").font(.system(size:45)).foregroundStyle(.secondary)
-                        Text(access ? "Find reachable surfaces" : "Inspect a circular feature").font(.title2)
+                        Text(access ? "Find reachable surfaces" : pmi ? "Define a machined feature" : "Inspect a circular feature").font(.title2)
                         Text(access ? "Rank six indexed approaches and probe tilted alternatives for difficult regions." :
+                                pmi ? "Select a rim, add a datum frame and set deviations from the current diameter. Preview before saving." :
                                 "Check the nominal center first. Supply readings to test the tolerance zone.")
                             .multilineTextAlignment(.center).frame(maxWidth:380)
                     }
                     if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                     Spacer()
                     Text(access ? "Single-body mesh estimate. Verify fixtures, stock, adjacent parts and toolpaths separately." :
+                        pmi ? "Design intent only. The nominal follows the model. Export JSON includes all saved definitions." :
                         "Study only. Measurements are entered manually and do not change the drawing.")
                         .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }.padding().frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -339,7 +463,14 @@ struct PrecisionPanel: View {
             HStack {
                 Button("Done",action:close).keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(access ? "Check access" : settings.measured ? "Compare" : "Check nominal") {
+                if pmi {
+                    if let selectedID { Button("Remove", role: .destructive) { save(nil, id: selectedID) } }
+                    Button("Export JSON…") { Task { await exportDefinitions() } }.disabled(saved.isEmpty || busy)
+                    Button(selectedID == nil ? "Save Definition" : "Update Definition") {
+                        if let d = annotation?.definition { save(d, id: d.id) }
+                    }.disabled(annotation == nil)
+                }
+                Button(access ? "Check access" : pmi ? "Preview" : settings.measured ? "Compare" : "Check nominal") {
                     invalidate()
                     busy = true
                     job += 1
@@ -348,13 +479,16 @@ struct PrecisionPanel: View {
         }
         .onAppear {
             resetSelection()
-            access = tool.face != nil && document.picks.last?.kind == .face || settings.rim == nil
+            if tool.face != nil && document.picks.last?.kind == .face || settings.rim == nil { study = .access }
         }
-        .onChange(of:choice) { resetSelection() }
-        .onChange(of:document.part.evaluationID) { resetSelection() }
+        .onChange(of:document.part.evaluationID) { load(pmi ? selectedID : nil) }
+        .onChange(of:settings.condition) { settings.mate = nil }
         .onChange(of:settings) { invalidate() }
         .onChange(of:tool) { invalidate() }
-        .onChange(of:access) { invalidate() }
+        .onChange(of:study) {
+            invalidate()
+            if pmi { settings.measured = false; selectedID = nil }
+        }
         .drawingWindowBackground(style)
         .task(id: job) { await solve() }
     }
@@ -363,5 +497,106 @@ struct PrecisionPanel: View {
         error = StudySheet.saveFile(name: access ? "Cutter access.png" : "Inspection.png", types: [.png]) {
             try graphic.png().write(to: $0, options: .atomic)
         }
+    }
+}
+
+/// Orthographic inspection view of the assembled body and its exact annotation.
+/// Keep the labels in screen space as the user rotates the geometry.
+struct ManufacturingGraphic: View {
+    let item: PrecisionInspection.Annotation
+    let scene: SolidScene
+    let angle: Double
+    private let mint = Color(red: 0.27, green: 0.96, blue: 0.81)
+    private let blue = Color(red: 0.51, green: 0.76, blue: 0.98)
+    private let gold = Color(red: 1, green: 0.79, blue: 0.38)
+
+    var body: some View {
+        Canvas { context, size in
+            context.scaleBy(x: size.width / 800, y: size.height / 500)
+            draw(&context)
+        }.aspectRatio(1.6, contentMode: .fit)
+    }
+
+    @MainActor func png() throws -> Data {
+        try renderPNG(width: 800, height: 500, error: "Couldn’t render the 3D definition.")
+    }
+
+    private func draw(_ c: inout GraphicsContext) {
+        typealias P = PrecisionInspection.Point
+        let mesh = scene.mesh, box = scene.properties, d = item.definition
+        let phi = angle * .pi / 180, right = P(cos(phi), sin(phi), 0)
+        let down = P(0.5 * sin(phi), -0.5 * cos(phi), -sqrt(0.75))
+        let center = (box.minimum + box.maximum) / 2, extent = box.maximum - box.minimum
+        let scale = min(408 / max(simd_dot(abs(right), extent), 1e-6), 305 / max(simd_dot(abs(down), extent), 1e-6))
+        func project(_ world: P) -> CGPoint {
+            CGPoint(x: 235 + scale * simd_dot(world - center, right), y: 229 + scale * simd_dot(world - center, down))
+        }
+        func label(_ text: String, _ x: Double, _ y: Double, _ size: Double, _ color: Color = .white, _ width: Double = 280) {
+            let t = Text(verbatim: text).font(.system(size: size, weight: .semibold, design: .rounded).monospacedDigit())
+            c.draw(t.foregroundColor(color), in: CGRect(x: x, y: y - size * 0.7, width: width, height: size * 1.4))
+        }
+        func mm(_ x: Double) -> String { String(format: "%.7g", abs(x) < 1e-9 ? 0 : x) }
+        let colors = [Color(red: 0.08, green: 0.17, blue: 0.25), Color(red: 0.025, green: 0.047, blue: 0.086)]
+        c.fill(Path(CGRect(x: 0, y: 0, width: 800, height: 500)),
+               with: .linearGradient(Gradient(colors: colors), startPoint: .zero, endPoint: CGPoint(x: 470, y: 500)))
+        for y in [58.0, 407.0] { c.strokeLine(.init(x: 24, y: y), .init(x: 776, y: y), color: blue.opacity(0.45)) }
+        label("3D PMI    /    " + d.name, 24, 29, 19, mint, 580)
+        label("Ø    E\(item.target.ordinal)     ·     mm", 625, 29, 16, blue, 150)
+        let tint = [gold, blue, Color(red: 0.84, green: 0.65, blue: 1)]
+        for (index, datum) in item.datums.enumerated() where datum.diameterMM == nil {
+            var region = Path()
+            for (triangle, key) in mesh.faceKeys.enumerated() where key == datum.ordinal {
+                let start = triangle * 3
+                func point(_ i: Int) -> CGPoint { project(mesh.worldPoint(mesh.vertices[Int(mesh.indices[start + i])].position)) }
+                region.move(to: point(0)); region.addLine(to: point(1)); region.addLine(to: point(2)); region.closeSubpath()
+            }
+            c.fill(region, with: .color(tint[index].opacity(0.16)))
+        }
+        var rim = Path()
+        for edge in mesh.edges {
+            var path = Path()
+            mesh.forEachDisplaySegment(of: edge) { a, b in
+                if path.isEmpty { path.move(to: project(mesh.worldPoint(a))) }
+                path.addLine(to: project(mesh.worldPoint(b)))
+            }
+            if edge.key == item.target.ordinal { rim = path }
+            else if let i = item.datums.firstIndex(where: { $0.diameterMM != nil && $0.ordinal == edge.key }) {
+                c.stroke(path, with: .color(tint[i]), lineWidth: 2.4)
+            } else { c.stroke(path, with: .color(blue.opacity(0.52)), lineWidth: 1.1) }
+        }
+        let anchor = project(item.target.centerMM), elbow = CGPoint(x: 452, y: 106)
+        c.strokeLine(anchor, elbow, color: mint); c.strokeLine(elbow, .init(x: 482, y: elbow.y), color: mint)
+        c.stroke(rim, with: .color(mint), lineWidth: 3)
+        c.fill(.circle(center: anchor, radius: 3), with: .color(mint))
+        label("Ø " + mm(item.nominalDiameterMM), 494, 103, 32)
+        label(mm(item.limitsMM.x) + "   –   " + mm(item.limitsMM.y) + " mm", 494, 145, 19, blue)
+        let control: String = switch d.control {
+        case .position: "⌖"
+        case .perpendicularity: "⊥"
+        case .circularRunout: "↗"
+        case .parallelism: "∥"
+        }
+        label(d.control.title.uppercased(), 494, 193, 13, gold)
+        let zone = (d.control == .position || d.control == .perpendicularity ? "Ø " : "") + mm(d.toleranceMM)
+        let cells: [(String, Double)] = [(control, 42), (zone + (d.condition == .regardless ? "" : " Ⓜ"), 130)]
+            + Array(["A", "B", "C"].prefix(item.datums.count)).map { ($0, 36.0) }
+        var x = 494.0
+        for (text, width) in cells {
+            c.stroke(Path(CGRect(x: x, y: 211, width: width, height: 40)), with: .color(gold), lineWidth: 1)
+            c.draw(Text(text).font(.system(size: 19, weight: .medium)).foregroundColor(.white),
+                   at: .init(x: x + width * 0.5, y: 231))
+            x += width
+        }
+        label(d.condition.title, 494, 279, 17, blue)
+        if let vc = item.virtualConditionDiameterMM { label("Virtual Ø " + mm(vc), 494, 310, 18) }
+        label("Ra   " + mm(d.raMicrometers) + " µm", 494, 362, 23, mint)
+        if item.datums.isEmpty { label("RIM FRAME", 24, 457, 18, blue) }
+        for (index, datum) in item.datums.enumerated() {
+            let key = (datum.diameterMM == nil ? "F" : "E") + String(datum.ordinal)
+            label(["A", "B", "C"][index] + "   " + key, 24 + Double(index) * 144, 457, 18, tint[index], 138)
+        }
+        let p = item.nominalMM
+        label("FRAME COORDINATES", 494, 438, 13, blue)
+        label("X " + mm(p.x) + "    Y " + mm(p.y) + "    Z " + mm(p.z), 494, 468, 16)
     }
 }

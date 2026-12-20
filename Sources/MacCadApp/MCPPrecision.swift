@@ -1,5 +1,6 @@
 import Foundation
 import MacCadCore
+import MacCadPersistence
 import MacCadSketch
 
 extension MacCadMCP {
@@ -69,5 +70,110 @@ extension MacCadMCP {
         guard evaluation == doc.part.evaluationID else { throw MCPFailure("The model changed during analysis.") }
         if image { pngs.append(try graphic.png()) }
         return output
+    }
+}
+
+extension MacCadMCP {
+    static var manufacturingDefinitionTool: Tool {
+        tool("manufacturing_definition", """
+            Author associative 3D PMI. Use list to find saved definition IDs, inspect with definitionID to resolve live limits,
+            preview or save with name, body, rim and optional datums A/B/C from maccad_precision plus control, toleranceMM,
+            signed deviationsMM [lower,upper] spanning zero and raMicrometers. Optional condition defaults to regardless.
+            Supply definitionID to replace an existing entry. inspect, preview and save accept image, angleDegrees and
+            mateID for a coaxial hole/shaft MMC fit, using size limits and virtual conditions. Save and remove are one
+            undoable edit, save the document to persist. Export all resolved definitions as MacCad.PMI/1 JSON in the result
+            and optionally to an absolute .json path. Finish and GD&T describe design intent, never measured results.
+            """, ["revision": integer, "action": choice(["list", "inspect", "preview", "save", "remove", "export"]),
+                  "definitionID": string, "name": string, "body": string, "rim": string, "datums": array(string, min: 3, max: 3),
+                  "control": choice(PrecisionInspection.Control.self), "condition": choice(PrecisionInspection.Condition.self),
+                  "toleranceMM": number, "deviationsMM": array(number, min: 2, max: 2), "raMicrometers": number,
+                  "mateID": string, "image": boolean, "angleDegrees": number, "path": string, "overwrite": boolean],
+             requiring: ["revision", "action"])
+    }
+
+    func manufacturingDefinition(_ args: Arguments, in doc: SceneDocument, pngs: inout [Data]) async throws -> Object {
+        try requireRevision(args, in: doc)
+        let action: String = try args.required("action")
+        let part = doc.part, manifest = part.package.manifest
+        let saved = manifest.manufacturingDefinitions
+        let common: Set<String> = ["document", "revision", "action"]
+        let invalid = "Remove the unrelated fields for this 3D PMI action."
+        var response: Object = ["revision": manifest.revision]
+        func unchanged() throws {
+            try Task.checkCancellation()
+            try requireRevision(args, in: doc)
+            guard part.evaluationID == doc.part.evaluationID else { throw MCPFailure("The model changed during analysis.") }
+        }
+        if action == "list" {
+            try args.requireKeys(common, invalid)
+            response["items"] = try json(saved)
+            return response
+        }
+        if action == "export" {
+            try args.requireKeys(common.union(["path", "overwrite"]), invalid)
+            let report = try await PrecisionInspection.Package.resolve(part, using: doc.geometry)
+            try unchanged()
+            response["package"] = try json(report)
+            if args.has("path") {
+                let url = try args.path(extensions: ["json"])
+                let window = try openWindow(for: args.required("document")), overwrite = try args.overwrite()
+                try await withModelExportTicket(in: window) { ticket in
+                    try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) {
+                        try report.encoded().write(to: $0)
+                    }
+                }
+                response["path"] = url.path
+            } else if args.has("overwrite") { throw MCPFailure("Supply a .json path to overwrite.") }
+            return response
+        }
+        func selected(_ field: String) throws -> ManufacturingDefinition {
+            let id: CADID = try args.required(field)
+            guard let entry = saved.first(where: { $0.id == id }) else { throw MCPFailure("Choose a saved 3D definition.") }
+            return entry
+        }
+        if action == "remove" {
+            try args.requireKeys(common.union(["definitionID"]), invalid)
+            try doc.saveManufacturingDefinition(nil, id: selected("definitionID").id)
+            return ["revision": doc.part.package.manifest.revision]
+        }
+        let entry: ManufacturingDefinition
+        if action == "inspect" {
+            try args.requireKeys(common.union(["definitionID", "mateID", "image", "angleDegrees"]), invalid)
+            entry = try selected("definitionID")
+        } else {
+            guard ["preview", "save"].contains(action), !args.hasAny(["path", "overwrite"]) else { throw MCPFailure(invalid) }
+            let id = args.has("definitionID") ? try selected("definitionID").id : CADID()
+            entry = try ManufacturingDefinition(id: id, bodyID: args.required("body"), name: args.required("name"),
+                                                rim: args.required("rim"), datums: args.optional("datums") ?? [],
+                                                control: args.required("control"), condition: args.optional("condition") ?? .regardless,
+                                                toleranceMM: args.required("toleranceMM"), deviationsMM: args.required("deviationsMM"),
+                                                raMicrometers: args.required("raMicrometers"))
+        }
+        func scene(_ definition: ManufacturingDefinition) throws -> SolidScene {
+            guard let body = part.active[definition.bodyID].flatMap(part.assembledBody) else {
+                throw MCPFailure("Restore the body for “\(definition.name)” or choose another body.")
+            }
+            return body.scene
+        }
+        let target = try scene(entry)
+        let value = try await PrecisionInspection.annotate(entry, on: target, geometry: doc.geometry)
+        response["item"] = try json(value)
+        if args.has("mateID") {
+            let mate = try selected("mateID")
+            guard mate.id != entry.id else { throw MCPFailure("Select a separate mating part.") }
+            let other = try await PrecisionInspection.annotate(mate, on: scene(mate), geometry: doc.geometry)
+            response["fit"] = try json(value.fit(with: other))
+        }
+        try unchanged()
+        if try args.optional("image") ?? false {
+            let angle: Double = try args.optional("angleDegrees") ?? 32
+            guard (-360...360).contains(angle) else { throw MCPFailure("Use an image angle between −360° and 360°.") }
+            pngs.append(try ManufacturingGraphic(item: value, scene: target, angle: angle).png())
+        } else if args.has("angleDegrees") { throw MCPFailure("Request an image to set a view angle.") }
+        if action == "save" {
+            try doc.saveManufacturingDefinition(entry, id: entry.id)
+            response["revision"] = doc.part.package.manifest.revision
+        }
+        return response
     }
 }
