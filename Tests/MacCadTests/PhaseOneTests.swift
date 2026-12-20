@@ -718,6 +718,28 @@ final class PhaseOneTests: XCTestCase {
         }
     }
 
+    func testBooleanCutRejectsTwoOpenPocketsTouchingAtOneVertex() async throws {
+        let stock = try await geometry.box(width: 20, depth: 20, height: 20)
+        let cutter = try await geometry.box(width: 8, depth: 8, height: 11)
+        let low = try await geometry.transform(cutter, by: .init(translation: [2, 2, -1]))
+        for gap in [-0.02, 0, 0.02] {
+            let high = try await geometry.transform(cutter, by: .init(translation: SIMD3(repeating: 10 + gap)))
+            if gap == 0 {
+                try await expectGeometryFailure("Opposite pockets cannot share just one vertex in a single shell.") {
+                    _ = try await geometry.cut(stock, with: [low, high])
+                } verify: { failure in
+                    XCTAssertEqual(failure.kind, .invalidShape)
+                    XCTAssertTrue(failure.message.contains("zero-thickness point"), failure.message)
+                }
+            } else {
+                let result = try await geometry.cut(stock, with: [low, high])
+                let overlap = pow(max(0, -gap), 3)
+                let measured = try await geometry.properties(of: result)
+                XCTAssertEqual(measured.volume, 8000 - 64 * (20 - gap) + overlap, accuracy: 1e-6)
+            }
+        }
+    }
+
     func testBooleanCutRejectsCavityThatTouchesTheExteriorAtOneVertex() async throws {
         let stock = try await geometry.box(width: 50, depth: 40, height: 5)
         let axis = SketchEntity(.line(Point2(0, -2), Point2(0, 2)), construction: true)

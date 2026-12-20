@@ -1733,6 +1733,12 @@ When replacing an end face from the viewport, the picker shows the input bodies.
 2. Choose **Direction** and set the extent. A fixed **Symmetric** extrusion centers its total depth on the shifted plane. **To Face** measures travel from that plane. A one-direction **Through All** cut starts there and continues through the target on the selected side.
 3. **Preview** and **Apply**. Edit the extrusion to move its start while keeping the sketch available to other features.
 
+### Avoid a zero-thickness point between pockets
+
+Two open cuts can meet at a single corner and leave a pinched solid. MacCad checks for this contact before applying the Boolean. Leave a gap, or extend the pockets until they share a real volume.
+
+Try two **8 × 8 mm** squares on XY in a copy of [First Plate](../Examples/01%20First%20Plate.maccad). Center the first at (6, 6) and cut upward **4 mm**. Center the other at (14, 14) and cut **4 mm** starting at **+4 mm**. Their corners meet at (10, 10, 4) and the second cut fails. Set its **Start Offset** to **+4.2 mm** and depth to **3.8 mm**. The pockets now have **0.2 mm** of clearance in Z.
+
 ## Extrude or cut in two directions
 
 1. Set the extent to **Fixed Depth** and the **Direction** to **Two Sides**. Enter **Forward Depth** along the sketch normal and **Reverse Depth** in the opposite direction. Both accept named parameters.

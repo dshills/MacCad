@@ -6792,21 +6792,6 @@ std::vector<uint32_t> uniqueStockDescendants(const TopoDS_Shape &stock, const To
     return descendants;
 }
 
-bool hasNonManifoldBoundaryEdge(const TopoDS_Shape &solid) {
-    NCollection_DataMap<TopoDS_Shape, int, TopTools_ShapeMapHasher> uses;
-    for (TopExp_Explorer faces(solid, TopAbs_FACE); faces.More(); faces.Next()) {
-        if (!isOriented(faces.Current())) { continue; }
-        for (TopExp_Explorer edges(faces.Current(), TopAbs_EDGE); edges.More(); edges.Next()) {
-            const auto &edge = TopoDS::Edge(edges.Current());
-            if (!isOriented(edge) || BRep_Tool::Degenerated(edge)) { continue; }
-            // Count uses, including both appearances of a periodic seam on one face.
-            // More than two uses leave zero-thickness stock even when BRepCheck accepts it.
-            if (++upsertMap(uses, edge) > 2) { return true; }
-        }
-    }
-    return false;
-}
-
 bool boundaryShellsShareVertex(const TopoDS_Shape &solid) {
     if (shapeCount(solid, TopAbs_SHELL) < 2) { return false; }
 
@@ -6821,8 +6806,68 @@ bool boundaryShellsShareVertex(const TopoDS_Shape &solid) {
     return false;
 }
 
+enum class BoundaryContact { none, edge, point };
+
+BoundaryContact boundaryContact(const TopoDS_Shape &solid) {
+    // Two edge uses can still conceal a pinched vertex. A small sphere around
+    // a regular solid vertex intersects its boundary in one connected ring,
+    // even at periodic seams. Record face adjacency separately at each vertex.
+    NCollection_DataMap<TopoDS_Shape, int, TopTools_ShapeMapHasher> uses, heads;
+    struct Link { int first, second, next; };
+    std::vector<Link> links;
+    const auto connect = [&](const TopoDS_Vertex &vertex, int first, int second) {
+        if (vertex.IsNull()) { return; }
+        auto &head = upsertMap(heads, vertex);
+        links.push_back({first, second, head});
+        head = static_cast<int>(links.size());
+    };
+    int face = 0;
+    for (TopExp_Explorer faces(solid, TopAbs_FACE); faces.More(); faces.Next()) {
+        if (!isOriented(faces.Current())) { continue; }
+        ++face;
+        for (TopExp_Explorer edges(faces.Current(), TopAbs_EDGE); edges.More(); edges.Next()) {
+            const auto &edge = TopoDS::Edge(edges.Current());
+            if (!isOriented(edge) || BRep_Tool::Degenerated(edge)) { continue; }
+            auto &owner = upsertMap(uses, edge);
+            if (!owner) { owner = face; continue; }
+            if (owner < 0) { return BoundaryContact::edge; }
+            TopoDS_Vertex first, last;
+            TopExp::Vertices(edge, first, last);
+            connect(first, owner, face);
+            if (!last.IsSame(first)) { connect(last, owner, face); }
+            owner = -1;
+        }
+    }
+    // A tangency can insert an isolated vertex in the outer face with
+    // no edges. Keep the shell ownership check for closed inner cavities.
+    if (boundaryShellsShareVertex(solid)) { return BoundaryContact::point; }
+    // Reuse the face table, initializing only the current vertex's incident faces.
+    std::vector<int> parent(face + 1);
+    const auto root = [&](int i) {
+        while (parent[i] != i) { i = parent[i] = parent[parent[i]]; }
+        return i;
+    };
+    for (const int head : heads) {
+        int components = 0;
+        for (int i = head; i; i = links[i - 1].next) {
+            const auto &link = links[i - 1];
+            for (int f : {link.first, link.second}) {
+                if (!parent[f]) { parent[f] = f; ++components; }
+            }
+            const int a = root(link.first), b = root(link.second);
+            if (a != b) { parent[b] = a; --components; }
+        }
+        if (components > 1) { return BoundaryContact::point; }
+        for (int i = head; i; i = links[i - 1].next) {
+            const auto &link = links[i - 1];
+            parent[link.first] = parent[link.second] = 0;
+        }
+    }
+    return BoundaryContact::none;
+}
+
 bool hasZeroThickness(const TopoDS_Shape &solid) {
-    return hasNonManifoldBoundaryEdge(solid) || boundaryShellsShareVertex(solid);
+    return boundaryContact(solid) != BoundaryContact::none;
 }
 
 bool cutExceedsToolBounds(const std::vector<const MCGShape *> &inputs, double removed, double margin) {
@@ -7104,12 +7149,13 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                     }
                 }
                 auto result = makeResultShape(soleSolid(operation.Shape()), target->bodyKey);
-                if (hasNonManifoldBoundaryEdge(result->solid)) {
+                const auto contact = boundaryContact(result->solid);
+                if (contact == BoundaryContact::edge) {
                     return status(MCG_INVALID_SHAPE, "The operation creates a zero-thickness edge. Adjust the inputs to leave material or cut through it.");
                 }
-                if (boundaryShellsShareVertex(result->solid)) {
-                    return status(MCG_INVALID_SHAPE, "The operation creates a zero-thickness point where boundary shells touch. "
-                                                     "Adjust the inputs to leave material or cut through it.");
+                if (contact == BoundaryContact::point) {
+                    return status(MCG_INVALID_SHAPE, "The operation creates a zero-thickness point. "
+                                                     "Leave a gap or overlap the cuts beyond the touching corner.");
                 }
                 mapHistory(*result, operation, placedInputs);
                 if constexpr (cut || std::is_same_v<Algorithm, BRepAlgoAPI_Fuse>) {

@@ -4,7 +4,7 @@ import argparse
 from math import atan, cos, degrees
 from pathlib import Path
 
-from maccad_mcp import DocSession, EXAMPLES, formula, near, temp_client
+from maccad_mcp import DocSession, EXAMPLES, expect_error, formula, near, temp_client
 
 
 def lucca(s, image):
@@ -86,6 +86,26 @@ def crossing_guide(s):
     print("Crossing guide, replacement offset, reopen and equal-volume edit passed.")
 
 
+def opposite_pockets(s):
+    body = s.manifest()["bodies"][0]["id"]
+
+    def sketch(center):
+        plan, _ = s.run("create_sketch_geometry", name="Pocket", plane="XY", entities=[],
+                        profiles=[dict(id="outline", shape="rectangle", anchor="center",
+                                       x=center, y=center, width=8, height=8)])
+        return dict(sketch=plan["results"][0]["featureID"], mode="cut", target=body)
+
+    s.edit("extrude", **sketch(6), distance=4)
+    upper = sketch(14)
+    revision = s.revision
+    expect_error(lambda: s.edit("extrude", **upper, startOffset=4, distance=4), "zero-thickness point")
+    assert s.revision == revision
+    s.edit("extrude", **upper, startOffset=4.2, distance=3.8)
+    assert not s.reopen(compact=True)["rebuildIssues"]
+    near(s.model()["document"]["bodies"][0]["volumeMM3"], 19200 - 64 * 7.8, .001)
+    print("Opposite pocket point contact rejected without changes, 0.2 mm separation accepted.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable")
@@ -98,3 +118,5 @@ if __name__ == "__main__":
             sealed(session)
         with DocSession.open_copy(client, EXAMPLES / "01 First Plate.maccad", root, "Guide.maccad") as session:
             crossing_guide(session)
+        with DocSession.open_copy(client, EXAMPLES / "01 First Plate.maccad", root, "Pockets.maccad") as session:
+            opposite_pockets(session)
