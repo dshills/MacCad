@@ -1232,6 +1232,14 @@ public final class PartHistory {
         }
     }
 
+    public func saveManufacturingDefinitions(_ definitions: [ManufacturingDefinition]) throws -> Bool {
+        try commitMetadata {
+            guard $0.package.manifest.manufacturingDefinitions != definitions else { return false }
+            try $0.setDefinitions(definitions)
+            return true
+        }
+    }
+
     public func saveDesignChecks(_ checks: SavedDesignChecks?) throws -> Bool {
         try commitMetadata {
             guard $0.package.manifest.designRequirements != checks else { return false }

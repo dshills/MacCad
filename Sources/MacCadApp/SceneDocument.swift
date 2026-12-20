@@ -10081,6 +10081,18 @@ final class SceneDocument: ObservableObject {
 
     func setUnits(_ unit: LengthUnit) { mutate { $0.manifest.displayLengthUnit = unit } }
 
+    func saveManufacturingDefinition(_ value: ManufacturingDefinition?, id: CADID) throws {
+        guard isIdleForEdit, !isExporting, canStartFeature else {
+            throw SketchError.invalid("Finish the current operation before changing 3D PMI.")
+        }
+        var entries = part.package.manifest.manufacturingDefinitions
+        if let index = entries.firstIndex(where: { $0.id == id }) {
+            if let value { entries[index] = value } else { entries.remove(at: index) }
+        } else if let value { entries.append(value) }
+        else { throw SketchError.invalid("Choose an existing definition.") }
+        if try history.saveManufacturingDefinitions(entries) { refresh(retainingVisiblePicks: true) }
+    }
+
     func saveDesignChecks(_ checks: SavedDesignChecks?) throws {
         guard isIdleForEdit, !isExporting, canStartFeature else {
             throw SketchError.invalid("Finish the current operation before changing saved design checks.")

@@ -213,6 +213,11 @@ public struct PartEvaluation: Sendable {
     mutating func setAssemblyDrawing(_ layout: AssemblyDrawingSettings?) { package.manifest.assemblyDrawing = layout }
     mutating func setShopDrawing(_ settings: ShopDrawingSettings) throws { try package.manifest.setShopDrawing(settings) }
     mutating func setSavedCameraViews(_ views: [SavedCameraView]) { package.manifest.setSavedCameraViews(views) }
+    mutating func setDefinitions(_ definitions: [ManufacturingDefinition]) throws {
+        package.manifest.savedDefinitions = definitions.isEmpty ? nil : definitions
+        try package.manifest.validate()
+    }
+
     mutating func setDesignChecks(_ checks: SavedDesignChecks?) { package.manifest.designRequirements = checks }
     mutating func setMotorDrive(_ drive: MotorDrive?) { package.manifest.motorDrive = drive }
     mutating func setExplodedView(_ layout: ExplodedViewLayout?) { package.manifest.explodedView = layout }

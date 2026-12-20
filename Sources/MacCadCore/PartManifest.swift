@@ -976,6 +976,57 @@ public struct PartComponent: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+/// An authored dimensional specification. Store persistent topology and deviations,
+/// never tessellation ordinals, measurements, or a nominal captured before a rebuild.
+public struct ManufacturingDefinition: Identifiable, Equatable, Codable, Sendable {
+    public enum Control: String, Codable, CaseIterable, Sendable {
+        case position, perpendicularity, circularRunout, parallelism
+    }
+    public enum Condition: String, Codable, CaseIterable, Sendable {
+        case regardless, hole, shaft
+    }
+
+    public let id, bodyID: CADID
+    public let name, rim: String
+    public let datums: [String]
+    public let control: Control
+    public let condition: Condition
+    public let toleranceMM, raMicrometers: Double
+    public let deviationsMM: SIMD2<Double>
+
+    public init(id: CADID = CADID(), bodyID: CADID, name: String, rim: String, datums: [String],
+                control: Control, condition: Condition, toleranceMM: Double,
+                deviationsMM: SIMD2<Double>, raMicrometers: Double) throws {
+        guard name == name.trimmingCharacters(in: .whitespacesAndNewlines), (1...64).contains(name.unicodeScalars.count),
+              name.rangeOfCharacter(from: .controlCharacters) == nil else {
+            throw SketchError.invalid("Enter a definition name with 1 to 64 characters.")
+        }
+        guard datums.isEmpty || datums.count == 3, Set(datums + [rim]).count == datums.count + 1,
+              (datums + [rim]).allSatisfy({ (1...4096).contains($0.utf8.count) }) else {
+            throw SketchError.invalid("Choose a full rim and, optionally, three distinct datum references.")
+        }
+        guard (0.000001...1000).contains(toleranceMM), (0.001...1000).contains(raMicrometers),
+              (-1000...0).contains(deviationsMM.x), (0...1000).contains(deviationsMM.y), deviationsMM.x < deviationsMM.y else {
+            throw SketchError.invalid("Use positive tolerance and Ra and ordered size deviations spanning zero.")
+        }
+        guard condition == .regardless || control == .position || control == .perpendicularity else {
+            throw SketchError.invalid("Use maximum material condition with position or perpendicularity.")
+        }
+        self.id = id; self.bodyID = bodyID; self.name = name; self.rim = rim; self.datums = datums
+        self.control = control; self.condition = condition; self.toleranceMM = toleranceMM
+        self.deviationsMM = deviationsMM; self.raMicrometers = raMicrometers
+    }
+
+    public init(from decoder: Decoder) throws {
+        let o = try decoder.wireContainer(requiring: ["id", "bodyID", "name", "rim", "datums", "control",
+                                                      "condition", "toleranceMM", "raMicrometers", "deviationsMM"])
+        try self.init(id: o.get("id"), bodyID: o.get("bodyID"), name: o.get("name"), rim: o.get("rim"),
+                      datums: o.get("datums"), control: o.get("control"), condition: o.get("condition"),
+                      toleranceMM: o.get("toleranceMM"), deviationsMM: o.get("deviationsMM"),
+                      raMicrometers: o.get("raMicrometers"))
+    }
+}
+
 public struct PartManifest: Codable, Equatable, Sendable {
     public static let maximumManifestBytes = 32 * 1024 * 1024
     public private(set) var schemaVersion = 1
@@ -1005,6 +1056,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
     private var cameraViews: [SavedCameraView]?
     public var savedCameraViews: [SavedCameraView] { cameraViews ?? [] }
     public internal(set) var motorDrive: MotorDrive?
+    var savedDefinitions: [ManufacturingDefinition]?
+    public var manufacturingDefinitions: [ManufacturingDefinition] { savedDefinitions ?? [] }
     public internal(set) var designRequirements: SavedDesignChecks?
     var savedDimensionLinks: [DimensionLink]?
     private var explodedLayout: ExplodedViewLayout?
@@ -1028,6 +1081,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case assemblyDrawing
         case drawingLayouts = "shopDrawings"
         case cameraViews = "savedCameraViews"
+        case savedDefinitions = "manufacturingDefinitions"
         case motorDrive, designRequirements
         case savedDimensionLinks = "dimensionLinks"
         case explodedLayout = "explodedView"
@@ -1159,7 +1213,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     private static let allowedKeys: Set<String> = [
         "schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
         "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
-        "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "dimensionLinks",
+        "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "dimensionLinks", "manufacturingDefinitions",
         "explodedView", "mechanism", "suspension", "compoundMotion", "flexibleComponents",
         "assemblyJoints", "screwDrives", "parameterIdentities", "lockedParameterIds",
         "configurations", "configurationRules", "savedCameraViews", "components"
@@ -1187,6 +1241,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         assemblyDrawing = try o.getPresent("assemblyDrawing"); try assemblyDrawing?.validate()
         drawingLayouts = try nonEmpty("shopDrawings"); cameraViews = try nonEmpty("savedCameraViews")
         motorDrive = try o.getPresent("motorDrive"); designRequirements = try o.getPresent("designRequirements")
+        savedDefinitions = try nonEmpty("manufacturingDefinitions")
         savedDimensionLinks = try o.getPresent("dimensionLinks")
         explodedView = try o.getPresent("explodedView")
         mechanism = try o.getPresent("mechanism"); suspension = try o.getPresent("suspension")
@@ -1491,6 +1546,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         ids.formUnion(assemblyJoints.map(\.id))
         ids.formUnion(screwDrives.map(\.id))
         ids.formUnion(savedCameraViews.map(\.id))
+        ids.formUnion(manufacturingDefinitions.map(\.id))
         if let identities = savedParameterIdentities { ids.formUnion(identities.values) }
         if let designRequirements { ids.formUnion(designRequirements.bindings.values) }
         for formula in authoredParameterFormulas {
@@ -1880,6 +1936,18 @@ public struct PartManifest: Codable, Equatable, Sendable {
             throw SketchError.invalid("A saved view with this name already exists.")
         }
         for view in savedCameraViews { try define(view.id) }
+        if let definitions = savedDefinitions {
+            let validBodies = Set(bodies.map(\.id))
+            guard definitions.count <= 256, Set(definitions.map { $0.name.lowercased() }).count == definitions.count else {
+                throw SketchError.invalid("Use up to 256 uniquely named manufacturing definitions.")
+            }
+            for definition in definitions {
+                try define(definition.id)
+                guard validBodies.contains(definition.bodyID) else {
+                    throw SketchError.invalid("Remove the 3D PMI “\(definition.name)” before deleting its body.")
+                }
+            }
+        }
         let parameterIdentities = savedParameterIdentities ?? [:]
         let parameterIDs = Set(parameterIdentities.values)
         let parameterNames = Set((parameters ?? []).map(\.name))

@@ -7,20 +7,8 @@ import simd
 /// separate from the CAD revision, so a model by itself cannot pass an inspection.
 enum PrecisionInspection {
     typealias Point = SIMD3<Double>
-    enum Control: String, Codable, CaseIterable {
-        case position, perpendicularity, circularRunout, parallelism
-        var title: String { self == .circularRunout ? "Circular runout" : rawValue.capitalized }
-    }
-    enum Condition: String, Codable, CaseIterable {
-        case regardless, hole, shaft
-        var title: String {
-            switch self {
-            case .regardless: "Regardless of size"
-            case .hole: "Hole at MMC"
-            case .shaft: "Shaft at MMC"
-            }
-        }
-    }
+    typealias Control = ManufacturingDefinition.Control
+    typealias Condition = ManufacturingDefinition.Condition
 
     struct Reference: Identifiable, Codable, Sendable {
         let id: String
@@ -187,7 +175,12 @@ enum PrecisionInspection {
     }
 
     static func evaluate(_ input: Request, scene: SolidScene, geometry: GeometryService) async throws -> Report {
-        let catalog = Catalog(scene.mesh)
+        try await resolve(input, scene: scene, geometry: geometry).report
+    }
+
+    private static func resolve(_ input: Request, scene: SolidScene, geometry: GeometryService,
+                                catalog: Catalog? = nil) async throws -> (report: Report, rim: Reference, datums: [Reference]) {
+        let catalog = catalog ?? Catalog(scene.mesh)
         func exact(_ ref: String) async throws -> Reference {
             if let rim = catalog.rims.first(where: { $0.id == ref }) {
                 let plane = try await geometry.circularEdgePlane(scene.solid,key:ref,meshOrdinal:rim.ordinal)
@@ -207,7 +200,116 @@ enum PrecisionInspection {
         var refs = [Reference]()
         for ref in input.datums { refs.append(try await exact(ref)) }
         let rim = try await exact(name)
-        return try compare(input,rim:rim,frame:frame(refs,normal:rim.direction))
+        return (try compare(input, rim: rim, frame: frame(refs, normal: rim.direction)), rim, refs)
+    }
+
+    struct Annotation: Encodable, Sendable {
+        let definition: ManufacturingDefinition
+        let target: Reference
+        let datums: [Reference]
+        let frame: Frame
+        let nominalMM: Point
+        let nominalDiameterMM: Double
+        let limitsMM: SIMD2<Double>
+        let maximumMaterialDiameterMM: Double?
+        let virtualConditionDiameterMM: Double?
+
+        init(_ definition: ManufacturingDefinition, target: Reference, datums: [Reference], report: Report) throws {
+            let limits = definition.deviationsMM + report.nominalDiameterMM
+            guard limits.x > 0, limits.y <= 1e6 else {
+                throw MCPFailure("Choose size deviations that keep the finished diameter positive and within 1,000,000 mm.")
+            }
+            self.definition = definition; self.target = target; self.datums = datums
+            frame = report.frame; nominalMM = report.nominalMM; nominalDiameterMM = report.nominalDiameterMM
+            limitsMM = limits
+            switch definition.condition {
+            case .regardless:
+                maximumMaterialDiameterMM = nil; virtualConditionDiameterMM = nil
+            case .hole:
+                guard limits.x > definition.toleranceMM else { throw MCPFailure("The virtual hole diameter must be positive.") }
+                maximumMaterialDiameterMM = limits.x; virtualConditionDiameterMM = limits.x - definition.toleranceMM
+            case .shaft:
+                maximumMaterialDiameterMM = limits.y; virtualConditionDiameterMM = limits.y + definition.toleranceMM
+            }
+        }
+
+        /// Worst case for a coaxial hole/shaft pair. No statistical assumptions.
+        func fit(with other: Annotation) throws -> Fit {
+            let (hole, shaft) = definition.condition == .hole ? (self, other) : (other, self)
+            guard hole.definition.condition == .hole, shaft.definition.condition == .shaft,
+                  let bore = hole.virtualConditionDiameterMM, let pin = shaft.virtualConditionDiameterMM else {
+                throw MCPFailure("Select one hole and one shaft, both at MMC.")
+            }
+            return Fit(hole: hole.definition.id, shaft: shaft.definition.id,
+                       diametralClearanceMM: SIMD2(hole.limitsMM.x - shaft.limitsMM.y, hole.limitsMM.y - shaft.limitsMM.x),
+                       virtualClearanceMM: bore - pin)
+        }
+    }
+
+    struct Fit: Encodable, Sendable {
+        let hole, shaft: CADID
+        let diametralClearanceMM: SIMD2<Double>
+        let virtualClearanceMM: Double
+    }
+
+    static func annotate(_ definition: ManufacturingDefinition, on scene: SolidScene, geometry: GeometryService,
+                         catalog: Catalog? = nil) async throws -> Annotation {
+        let mesh = scene.mesh, refs = catalog ?? Catalog(mesh)
+        let rim = mesh.preferredEdgeReference(definition.rim)
+        let datums = definition.datums.map { key in
+            let face = mesh.preferredFaceReference(key)
+            return refs.planes.contains(where: { $0.id == face }) ? face : mesh.preferredEdgeReference(key)
+        }
+        let input = Request(control: definition.control, rim: rim, datums: datums, toleranceMM: definition.toleranceMM)
+        let resolved = try await resolve(input, scene: scene, geometry: geometry, catalog: refs)
+        return try Annotation(definition, target: resolved.rim, datums: resolved.datums, report: resolved.report)
+    }
+
+    struct Package: Encodable, Sendable {
+        let schema = "MacCad.PMI/1"
+        let documentID: CADID
+        let revision: UInt64
+        let coordinates = "assembled"
+        let items: [Annotation]
+
+        func encoded() throws -> Data {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            return try encoder.encode(self)
+        }
+
+        static func resolve(_ part: PartEvaluation, using geometry: GeometryService) async throws -> Package {
+            let m = part.package.manifest
+            guard !m.manufacturingDefinitions.isEmpty else { throw MCPFailure("Save a 3D definition first.") }
+            var items = [Annotation](), catalogs = [CADID: Catalog]()
+            for entry in m.manufacturingDefinitions {
+                try Task.checkCancellation()
+                guard let scene = part.active[entry.bodyID].flatMap(part.assembledBody)?.scene else {
+                    throw MCPFailure("Restore the body for “\(entry.name)” before exporting.")
+                }
+                if catalogs[entry.bodyID] == nil { catalogs[entry.bodyID] = Catalog(scene.mesh) }
+                do {
+                    items.append(try await annotate(entry, on: scene, geometry: geometry, catalog: catalogs[entry.bodyID]))
+                } catch {
+                    throw MCPFailure("Review “\(entry.name)”. \(error.localizedDescription)")
+                }
+            }
+            return Package(documentID: m.documentId, revision: m.revision, items: items)
+        }
+    }
+}
+
+extension ManufacturingDefinition.Control {
+    var title: String { self == .circularRunout ? "Circular runout" : rawValue.capitalized }
+}
+
+extension ManufacturingDefinition.Condition {
+    var title: String {
+        switch self {
+        case .regardless: "Regardless of size"
+        case .hole: "Hole at MMC"
+        case .shaft: "Shaft at MMC"
+        }
     }
 }
 
