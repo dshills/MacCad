@@ -6,7 +6,7 @@ import MacCadSketch
 extension MacCadMCP {
     static let libraryTools: [Tool] = [
         .init("maccad_list_library_parts", "List verified local Part Library copies, optionally filtering names. Includes recovery diagnostics.", ["search": string], readOnly: true),
-        tool("save_library_part", "Save an independent copy in the local Part Library. Choose either a complete componentID (including unused sketches) or a nonempty set of active body IDs in bodies. Leaves the document unchanged.", ["revision": integer, "name": string, "componentID": string, "bodies": strings], requiring: ["revision", "name"]),
+        tool("save_library_part", "Save an independent copy in the local Part Library. Choose one scope: a complete componentID, active bodies, or featureIDs of solid operations to replay up to, including their dependencies and named parameters. Feature groups exclude assembly constraints and downstream edits. Leaves the document unchanged.", ["revision": integer, "name": string, "componentID": string, "bodies": strings, "featureIDs": strings], requiring: ["revision", "name"]),
         tool("insert_library_part", "Preview an editable library copy at originMM (world XYZ, default zero). A component keeps its rotation. A body group uses its first authored body as anchor. Apply or cancel the plan.", ["revision": integer, "partID": string, "originMM": xyz], requiring: ["revision", "partID"]),
         .init("maccad_rename_library_part", "Rename a saved library copy. Inserted copies retain their names.", ["partID": string, "name": string], requiring: ["partID", "name"]),
         .init("maccad_remove_library_part", "Permanently remove one library copy by ID and its exact current name. Document Undo cannot restore it.", ["partID": string, "confirmName": string], requiring: ["partID", "confirmName"]),
@@ -75,14 +75,25 @@ extension MacCadMCP {
     func saveLibraryPart(_ args: Arguments, from document: SceneDocument) async throws -> Object {
         let name: String = try args.required("name"), bodies: [CADID]? = try args.optional("bodies")
         let capture: PartLibraryWindow.Capture
-        if let bodies, !args.has("componentID"), !bodies.isEmpty, Set(bodies).count == bodies.count {
+        if let ids: [CADID] = try args.optional("featureIDs") {
+            guard bodies == nil, !args.has("componentID"), !ids.isEmpty, Set(ids).count == ids.count else {
+                throw MCPFailure("Supply distinct solid feature IDs without bodies or componentID.")
+            }
+            capture = try await document.captureLibraryFeatureGroup(featureIDs: Set(ids))
+        } else if let bodies, !args.has("componentID"), !bodies.isEmpty, Set(bodies).count == bodies.count {
             capture = try await document.captureLibraryPart(bodyIDs: Set(bodies))
         } else if bodies == nil, args.has("componentID") {
             let m = document.part.package.manifest
             let owner = try componentOwner(args, in: document.part) ?? m.components.first?.id ?? m.documentId
             capture = try await document.captureLibraryComponent(owner, requireActive: false)
-        } else { throw MCPFailure("Choose one componentID or a nonempty list of distinct body IDs.") }
-        return librarySummary(try await application.componentLibrary.add(name: name, package: capture.package, thumbnail: capture.thumbnail, componentID: capture.componentID))
+        } else { throw MCPFailure("Choose one componentID, distinct bodies or distinct featureIDs.") }
+        var result = librarySummary(try await application.componentLibrary.add(name: name, package: capture.package,
+                                                                               thumbnail: capture.thumbnail, componentID: capture.componentID))
+        if args.has("featureIDs") {
+            result["features"] = capture.package.manifest.features.map(\.name)
+            result["parameters"] = (capture.package.manifest.parameters ?? []).map(\.name)
+        }
+        return result
     }
 
     func insertLibraryPart(_ args: Arguments, history: PartHistory, componentID: CADID?) async throws -> Object {

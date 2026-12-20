@@ -1107,6 +1107,18 @@ The copy has its own editable sketches, features, and named parameters. Componen
 
 ## Keep a reusable Part Library
 
+### Save a reusable feature group
+
+Make a spindle housing that has its flange holes but still needs the retainer pattern. Open [16 Spindle Cartridge](../Examples/16%20Spindle%20Cartridge.maccad) and choose **File → Part Library… → Feature Group…**. Select **Flange Mounting Bolt Circle**. The summary should show three features and one solid. Name the group **Housing blank** and save it.
+
+In a new document insert **Housing blank** at the origin and apply the preview. Change `mounting_pcd` from **88 mm** to **90 mm**. The holes move outward **1 mm** each. The original cartridge stays unchanged.
+
+You can choose several operations from different branches. MacCad includes each operation’s required sketches, upstream solids, sibling outputs and named formulas. If one selection already depends on another, their common history is copied once. Later machining and assembly joints stay in the source. The library stores an independent copy of the resulting bodies. Inserting it creates editable features with fresh IDs and preserves any unrelated parameters in the destination. Use Undo to remove the entire insertion.
+
+For MCP, pass `revision`, `name` and a nonempty list of distinct solid operation IDs as `featureIDs` to `maccad_save_library_part`. Use `featureIDs` alone without `componentID` or `bodies`. The result includes the saved part ID, feature names and parameter names. Preview `maccad_insert_library_part` with that `partID`, then apply the plan. Run [the exercise](../Scripts/verify-feature-group.py) against a Debug build with the scratch wrapper.
+
+### Save bodies or a component
+
 Activate a component and choose **File → Save Component to Part Library…** to save all of its editable history, including unused sketches. A sketch-only component can use this command and appears with a sketch icon. If the component references geometry owned by another component, the capture explains which history must be included.
 
 1. In the source document, choose **File → Save to Part Library…**, select the solids to keep, and enter a name for the copy. Include the active dependencies and both endpoints of internal assembly relationships. MacCad rebuilds the selection’s editable history and named parameters and shows a shaded thumbnail of the group when its meshes fit the thumbnail budget.

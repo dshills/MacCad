@@ -611,12 +611,28 @@ public final class PartHistory {
 
     /// Copy a closed set of committed solids and its editable history into a new document.
     public func captureLibraryPart(bodyIDs: Set<CADID>) async throws -> PartEvaluation {
-        let source = current, preparing = generation
+        try await captureLibrarySolids(bodyIDs, from: current)
+    }
+
+    /// Replay the selected operations and only their dependencies into a fresh package.
+    public func captureLibraryFeatureGroup(featureIDs: Set<CADID>) async throws -> PartEvaluation {
+        let group = try current.libraryFeatureGroup(endingAt: featureIDs)
+        let captured = try await captureLibrarySolids(Set(group.solids.keys), from: current.librarySource(for: group),
+                                                      featureGroup: true)
+        guard captured.package.manifest.features.count == group.featureIDs.count else {
+            throw SketchError.invalid("The selected group did not preserve every required operation.")
+        }
+        return captured
+    }
+
+    private func captureLibrarySolids(_ bodyIDs: Set<CADID>, from source: PartEvaluation,
+                                      featureGroup: Bool = false) async throws -> PartEvaluation {
+        let preparing = generation
         let selected = source.assembledBodies.filter { bodyIDs.contains($0.id) }
         guard !bodyIDs.isEmpty, selected.count == bodyIDs.count else {
             throw SketchError.invalid("Choose active solids to save to the part library.")
         }
-        let selection: NativePartInsertion.Selection = selected.count == 1 ? .body(selected[0].id) : .bodies(bodyIDs)
+        let selection: NativePartInsertion.Selection = !featureGroup && selected.count == 1 ? .body(selected[0].id) : .bodies(bodyIDs)
         let insertion = try NativePartInsertion(source: source, selection: selection, destination: emptyLibraryDestination(like: source))
         var captured = try await insertion.replay(using: evaluator)
         try checkGeneration(preparing, message: "The document changed while capturing the library part.")

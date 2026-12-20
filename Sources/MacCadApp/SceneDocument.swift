@@ -3266,6 +3266,15 @@ final class SceneDocument: ObservableObject {
             staleMessage: "The source document changed. Choose the bodies again to save their current version.")
     }
 
+    func captureLibraryFeatureGroup(featureIDs: Set<CADID>) async throws -> PartLibraryWindow.Capture {
+        guard canInsertReusablePart, !commandSearch else { throw SketchError.invalid("Finish the current edit first.") }
+        let source = part.evaluationID, revision = manifest.revision, document = manifest.documentId
+        return try await finalizeLibraryCapture(
+            saved: try await history.captureLibraryFeatureGroup(featureIDs: featureIDs), requireBodies: true,
+            source: source, revision: revision, document: document, stillValid: { self.canInsertReusablePart && !self.commandSearch },
+            staleMessage: "The source document changed. Choose the features again.")
+    }
+
     func captureLibraryComponent(_ componentID: CADID, requireActive: Bool = true) async throws -> PartLibraryWindow.Capture {
         func canCapture() -> Bool { canInsertReusablePart && !commandSearch && (!requireActive || libraryComponentCaptureChoice?.id == componentID) }
         guard canCapture() else { throw SketchError.invalid("Activate a component with editable geometry before saving it to the library.") }

@@ -3,10 +3,76 @@ import MacCadPersistence
 import MacCadSketch
 import simd
 import XCTest
+import SwiftUI
 @testable import MacCad
 @testable import MacCadCore
 
 final class PartLibraryGeometryTests: XCTestCase {
+    @MainActor func testSpindleFeaturePickerCanStopBeforeTheRetainerAndThread() async throws {
+        let history = makeHistory()
+        try await history.reopen(NativePackage.open(copyExample("16 Spindle Cartridge")))
+        let source = history.current, choices = LibraryFeaturePicker.choices(in: history.current)
+        let tip = try XCTUnwrap(choices.first { $0.name.hasSuffix("Flange Mounting Bolt Circle") })
+        let selected: Set<CADID> = [tip.id]
+        let group = try source.libraryFeatureGroup(endingAt: selected)
+        XCTAssertEqual(group.featureIDs.count, 3)
+        XCTAssertEqual(group.solids.count, 1)
+        if let path = ProcessInfo.processInfo.environment["MACCAD_GROUP_SCREENSHOT"] {
+            let picker = LibraryFeaturePicker(source: source, choices: choices, selected: .constant(selected))
+            let view = NSHostingView(rootView: picker.padding(18).frame(width: 355))
+            let window = hostView(view, size: view.fittingSize, styleMask: [.borderless], hidden: true)
+            defer { window.contentView = nil; window.close() }
+            try await Task.sleep(for: .milliseconds(350))
+            try view.capturePNGData().write(to: URL(fileURLWithPath: path))
+        }
+        let saved = try await history.captureLibraryFeatureGroup(featureIDs: selected)
+        XCTAssertEqual(saved.package.manifest.parameters?.map(\.name), ["mounting_pcd"])
+        XCTAssertEqual(saved.package.manifest.features.map(\.name), source.package.manifest.features.prefix(3).map(\.name))
+    }
+
+    @MainActor func testFeatureGroupReplaysIndependentIntermediateStagesAndOnlyRequiredFormulas() async throws {
+        let source = makeHistory(), destination = makeHistory()
+        try await setParameters([length("base", "3 mm"), length("thickness", "2 * base"), length("unused", "9 mm")], in: source)
+        let sketch = try await add(Feature.rectSketch(.zero, Point2(10, 20), offset: 0), to: source)
+        let extrusion = try await add(Feature.extrude(sketch.id, distance: 6, expressions: [
+            .init(field: .amount, formula: .init("thickness", unit: .mm))
+        ]), to: source)
+        let stock = try bodyFor(extrusion.id, in: source)
+        let move = try await add(.transform(.init(rotation: .zero, translation: SIMD3(40, 0, 0))),
+                                 inputs: [.target(stock.version)], to: source)
+        let (_, other) = try await makeStock(in: source, size: Point2(2, 3), origin: Point2(-20, -20), thickness: 2)
+        let original = source.current
+        XCTAssertThrowsError(try original.libraryFeatureGroup(endingAt: []))
+        XCTAssertThrowsError(try original.libraryFeatureGroup(endingAt: [sketch.id]))
+        XCTAssertThrowsError(try original.libraryFeatureGroup(endingAt: [CADID(), extrusion.id]))
+        let saved = try await source.captureLibraryFeatureGroup(featureIDs: [extrusion.id, other.id])
+        XCTAssertEqual(saved.package.manifest.features.count, 4)
+        XCTAssertEqual(saved.package.manifest.parameters?.map(\.name), ["base", "thickness"])
+        XCTAssertEqual(saved.package.manifest.features.map(\.name), original.package.manifest.features.filter { $0.id != move.id }.map(\.name))
+        checkBounds(try XCTUnwrap(saved.assembledBodies.first), against: stock)
+        XCTAssertEqual(source.current.package.manifest, original.package.manifest)
+        let reopened = try await destination.prepareOpen(saved.package)
+        try await setParameters([length("base", "14 mm")], in: destination)
+        let insertion = try await destination.prepareNativeInsertion(reopened, selection: .all, libraryOrigin: .zero)
+        XCTAssertTrue(destination.current.active.isEmpty)
+        try destination.commit(insertion)
+        XCTAssertEqual(destination.current.active.count, 2)
+        destination.undo()
+        XCTAssertTrue(destination.current.active.isEmpty)
+        destination.redo()
+        let definitions = try XCTUnwrap(destination.current.package.manifest.parameters)
+        let copied = try XCTUnwrap(definitions.first { $0.name.hasPrefix("base_") }?.name)
+        try await setParameters(try definitions.map { $0.name == copied ? try length(copied, "5 mm") : $0 }, in: destination)
+        XCTAssertEqual(destination.current.assembledBodies.first?.scene.properties.volume ?? 0, 2000, accuracy: 1e-6)
+        XCTAssertEqual(try destination.current.package.manifest.parameterValues()["base"]?.value, 14)
+        let single = try await source.captureLibraryFeatureGroup(featureIDs: [extrusion.id])
+        XCTAssertEqual(single.package.manifest.parameters?.map(\.name), ["base", "thickness"])
+        XCTAssertEqual(single.package.manifest.features.count, 2)
+        let moved = try await source.captureLibraryFeatureGroup(featureIDs: [extrusion.id, move.id])
+        XCTAssertEqual(moved.assembledBodies.count, 1)
+        checkBounds(try XCTUnwrap(moved.assembledBodies.first), against: try bodyFor(move.id, in: source))
+    }
+
     @MainActor func testLibraryCaptureAndPlacementPreserveEditableStockInOneUndo() async throws {
         let service = geometry, source = makeHistory(geometry: service)
         let dimensions = try [length("plate_thickness", "6 mm"), length("other_size", "11 mm")]

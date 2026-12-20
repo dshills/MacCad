@@ -604,6 +604,55 @@ public struct PartEvaluation: Sendable {
         return delta ?? .identity
     }
 
+    /// A group ends at the selected operations. Each branch follows its own input
+    /// versions, so an unrelated later cut cannot leak in through a shared body ID.
+    public struct LibraryFeatureGroup: Sendable {
+        public let featureIDs: Set<CADID>
+        public let solids: [CADID: BodyVersion]
+    }
+
+    public func libraryFeatureGroup(endingAt tips: Set<CADID>) throws -> LibraryFeatureGroup {
+        guard !tips.isEmpty else { throw SketchError.invalid("Choose at least one solid feature.") }
+        var required = Set<CADID>(), pending = Array(tips)
+        var solids: [CADID: BodyVersion] = [:]
+        while let id = pending.popLast() {
+            try Task.checkCancellation()
+            guard required.insert(id).inserted else { continue }
+            guard let operation = feature(id: id), states[id] == .valid else {
+                throw SketchError.invalid("Repair missing or unavailable features before saving this group.")
+            }
+            let outputs = operation.outputs.map { BodyVersion($0.bodyId, id) }
+            if tips.contains(id), !outputs.contains(where: { versions[$0] != nil }) {
+                throw SketchError.invalid("Choose a solid-producing feature. Required sketches are included automatically.")
+            }
+            pending.append(contentsOf: operation.inputs.compactMap(\.producer))
+        }
+        for operation in package.manifest.features where required.contains(operation.id) {
+            for output in operation.outputs {
+                let version = BodyVersion(output.bodyId, operation.id)
+                guard versions[version] != nil, consumer(of: version).map(required.contains) != true else { continue }
+                guard solids.updateValue(version, forKey: output.bodyId) == nil else {
+                    throw SketchError.invalid("Choose compatible stages of each solid.")
+                }
+            }
+        }
+        guard !solids.isEmpty else { throw SketchError.invalid("Choose a group that produces a solid.") }
+        return LibraryFeatureGroup(featureIDs: required, solids: solids)
+    }
+
+    /// Reuse the evaluated historical geometry without rewinding the live document.
+    /// Assembly constraints and their final poses belong to the completed model.
+    func librarySource(for group: LibraryFeatureGroup) -> PartEvaluation {
+        var source = self
+        source.active = group.solids
+        source.states = states.filter { group.featureIDs.contains($0.key) }
+        source.assembly = .empty
+        source.package.manifest.clearAssembly()
+        source.consumers = consumers.filter { group.featureIDs.contains($0.value) }
+        source.fittedPartFeatures = fittedPartFeatures.filter(group.featureIDs.contains)
+        return source
+    }
+
     /// A historical view for choosing geometry and profiles before inserting a feature.
     public func historyPrefix(before anchor: CADID) -> PartEvaluation? {
         guard let boundary = featureIndices[anchor] else { return nil }

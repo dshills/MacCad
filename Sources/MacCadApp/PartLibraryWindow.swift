@@ -113,11 +113,14 @@ private final class PartLibraryModel: ObservableObject {
 
     struct NameEditor: Identifiable {
         enum Kind {
-            case bodies, component(PartLibraryWindow.ComponentCaptureChoice)
+            case bodies, features(PartEvaluation), component(PartLibraryWindow.ComponentCaptureChoice)
             var componentChoice: PartLibraryWindow.ComponentCaptureChoice? { if case .component(let c) = self { c } else { nil } }
             var staleMessage: String {
-                componentChoice == nil ? "The source document changed. Choose the bodies again."
-                    : "The source document or active component changed. Choose the component again."
+                switch self {
+                case .features: "The source document changed. Choose the features again."
+                case .bodies: "The source document changed. Choose the bodies again."
+                case .component: "The source document or active component changed. Choose the component again."
+                }
             }
         }
         enum Purpose { case capture(Kind, evaluationID: UUID, revision: UInt64), rename(entryID: UUID) }
@@ -127,7 +130,10 @@ private final class PartLibraryModel: ObservableObject {
         let bodies: [ReusableBodiesPicker.Choice], selectedBodyIDs: Set<CADID>
         var groupName = "", issue: String?
 
-        var selectsBodies: Bool { if case .capture(.bodies, _, _) = purpose { true } else { false } }
+        var featureSource: PartEvaluation? {
+            if case .capture(.features(let source), _, _) = purpose { source } else { nil }
+        }
+        var needsSelection: Bool { !renaming && component == nil }
         var renaming: Bool { if case .rename = purpose { true } else { false } }
         var component: PartLibraryWindow.ComponentCaptureChoice? {
             if case .capture(let kind, _, _) = purpose { kind.componentChoice } else { nil }
@@ -237,6 +243,19 @@ private final class PartLibraryModel: ObservableObject {
                                 initialName: initialName, bodies: bodies, selectedBodyIDs: Set(initial.map(\.id)), groupName: groupName)
     }
 
+    func startFeatureCapture() {
+        guard canCapture, let target else { return }
+        let source = target.part
+        let choices = LibraryFeaturePicker.choices(in: source)
+        let selected = Set(target.picks.map(\.version.featureId))
+        let initial = choices.filter { selected.contains($0.id) }
+        let groupName = target.url?.deletingPathExtension().lastPathComponent ?? "Feature Group"
+        nameEditor = NameEditor(purpose: .capture(.features(source), evaluationID: source.evaluationID,
+                                                  revision: source.package.manifest.revision),
+                                initialName: initial.count > 1 ? groupName : initial.first?.name ?? "",
+                                bodies: choices, selectedBodyIDs: Set(initial.map(\.id)), groupName: groupName)
+    }
+
     func startComponentCapture() {
         guard canCaptureComponent, let target, let choice = target.libraryComponentCaptureChoice else { return }
         nameEditor = NameEditor(purpose: .capture(.component(choice), evaluationID: target.part.evaluationID,
@@ -263,6 +282,7 @@ private final class PartLibraryModel: ObservableObject {
                 let result: PartLibraryWindow.Capture
                 do {
                     result = switch kind {
+                    case .features: try await target.captureLibraryFeatureGroup(featureIDs: bodies)
                     case .bodies: try await model.capture(target, bodies)
                     case .component(let choice): try await model.captureComponent(target, choice.id)
                     }
@@ -299,6 +319,7 @@ private final class PartLibraryModel: ObservableObject {
                                 evaluationID: UUID, revision: UInt64) -> Bool {
         guard source.part.evaluationID == evaluationID, source.part.package.manifest.revision == revision else { return false }
         switch kind {
+        case .features: return (try? source.part.libraryFeatureGroup(endingAt: bodies)) != nil
         case .bodies: return !bodies.isEmpty && bodies.allSatisfy { source.part.active[$0] != nil }
         case .component(let choice): return source.libraryComponentCaptureChoice?.id == choice.id
         }
@@ -469,9 +490,12 @@ private struct PartLibraryEditor: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 TextField("Search Saved Parts", text: $model.query).textFieldStyle(.roundedBorder)
-                Button("Save to Part Library…", systemImage: "plus", action: model.startCapture)
+                Button("Save Bodies…", systemImage: "plus", action: model.startCapture)
                     .disabled(!model.canCapture).help("Save a copy of a body and its editable features from the current document")
                     .accessibilityIdentifier("library-save-bodies")
+                Button("Feature Group…", systemImage: "list.bullet.indent", action: model.startFeatureCapture)
+                    .disabled(!model.canCapture).help("Save the model up to selected features with their sketches and parameters")
+                    .accessibilityIdentifier("library-save-features")
                 Button("Save Component…", systemImage: "square.stack.3d.up", action: model.startComponentCapture)
                     .disabled(!model.canCaptureComponent).help("Save the active component, including its unused sketches")
                     .accessibilityIdentifier("library-save-component")
@@ -703,6 +727,34 @@ private struct PartLibraryResetEditor: View {
     }
 }
 
+struct LibraryFeaturePicker: View {
+    let source: PartEvaluation
+    let choices: [ReusableBodiesPicker.Choice]
+    @Binding var selected: Set<CADID>
+
+    static func choices(in source: PartEvaluation) -> [ReusableBodiesPicker.Choice] {
+        source.package.manifest.features.enumerated().compactMap { index, feature in
+            guard source.states[feature.id] == .valid,
+                  feature.outputs.contains(where: { source.versions[BodyVersion($0.bodyId, feature.id)] != nil }) else { return nil }
+            return .init(id: feature.id, name: "\(index + 1) · \(feature.name)")
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Choose where each branch ends. Earlier operations and required parameters travel with it. Later edits and assembly constraints stay here.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ReusableBodiesPicker(choices: choices, selected: $selected)
+            if !selected.isEmpty, let group = try? source.libraryFeatureGroup(endingAt: selected) {
+                let operations = group.featureIDs.count, bodies = group.solids.count
+                Label("\(operations) \(operations == 1 ? "feature" : "features") · \(bodies) \(bodies == 1 ? "solid" : "solids")",
+                      systemImage: "square.stack.3d.up")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
 private struct PartLibraryNameEditor: View {
     let editor: PartLibraryModel.NameEditor; let cancel: () -> Void; let submit: (String, Set<CADID>) -> Void
     @State private var name: String; @State private var selectedBodies: Set<CADID>
@@ -717,17 +769,20 @@ private struct PartLibraryNameEditor: View {
     }
 
     private var title: String {
-        editor.renaming ? "Rename Saved Part" : editor.component == nil ? "Save to Part Library" : "Save Component to Part Library"
+        if editor.featureSource != nil { return "Save Feature Group" }
+        return editor.renaming ? "Rename Saved Part" : editor.component == nil ? "Save to Part Library" : "Save Component to Part Library"
     }
 
     private var canSubmit: Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (!editor.selectsBodies || !selectedBodies.isEmpty)
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (!editor.needsSelection || !selectedBodies.isEmpty)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             Text(title).font(.headline)
-            if editor.selectsBodies {
+            if let source = editor.featureSource {
+                LibraryFeaturePicker(source: source, choices: editor.bodies, selected: $selectedBodies)
+            } else if editor.needsSelection {
                 ReusableBodiesPicker(choices: editor.bodies, selected: $selectedBodies)
             } else if let component = editor.component {
                 LabeledContent("Component", value: component.name).lineLimit(1).help(component.name)
@@ -742,7 +797,7 @@ private struct PartLibraryNameEditor: View {
                             primaryDisabled: !canSubmit, primary: save)
         }
         .padding(18).frame(width: 355)
-        .onAppear { nameFocused = !editor.selectsBodies || !selectedBodies.isEmpty }
+        .onAppear { nameFocused = !editor.needsSelection || !selectedBodies.isEmpty }
         .onChange(of: selectedBodies) { _, selection in
             let updated = Self.suggestedName(for: selection, editor: editor)
             if name == defaultName { name = updated }

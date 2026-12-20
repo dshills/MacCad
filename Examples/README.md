@@ -319,6 +319,8 @@ On a copy, hide the upper plate to see the base. Edit **Pocket Profile** and cho
 
 [![Spindle and housing with flange mounting holes](screenshots/16-spindle-cartridge.webp)](screenshots/16-spindle-cartridge.webp)
 
+Try a [reusable feature group](../docs/solid-modeling.md#save-a-reusable-feature-group). In **File → Part Library… → Feature Group…**, save **Flange Mounting Bolt Circle**. Insert it in a blank document and set `mounting_pcd` to **90 mm**. Only the turned housing and its flange holes appear. Each mounting hole moves out **1 mm**.
+
 Trace **Affected Outputs** for `mounting_pcd`. The first stop is **Flange Mounting Bolt Circle**. The drawing depends on that feature through a hole dimension. The other branch reaches the aluminum housing through **Retainer Bolt Circle**. Switch to the drawing’s **Inputs** to follow the path back to the parameter. Neither trace edits the part.
 
 On a copy, [rename the parameter](../docs/mcp.md#edit-a-single-parameter) to `mount_circle`, set it to **90 mm** and lock it. Reopen the copy and trace its outputs. The same four items follow the new name. The thread length remains **15 mm**. [Dimensions and parameters](../docs/solid-modeling.md#dimensions-and-parameters)
