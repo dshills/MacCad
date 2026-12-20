@@ -78,7 +78,7 @@ For a smooth freeform guide, [draw a spline curve](#draw-and-edit-a-spline). For
 
 ## Open and finish a sketch
 
-Choose **File → Import Sketch DXF…** to turn an ASCII DXF profile into a regular sketch on the XY, XZ, or YZ datum. Use the file's units or choose the source units explicitly when the file lacks a usable declaration. MacCad opens lines, arcs, circles, and zero-width lightweight polylines with their original scale and local coordinates. Edit the curves and choose **Finish Sketch** to commit them as one undoable change.
+Choose **File → Import Sketch DXF…** to turn an ASCII DXF profile into a regular sketch on the XY, XZ, or YZ datum. Use the file's units or choose the source units explicitly when the file lacks a usable declaration. MacCad opens lines, arcs, circles and zero-width 2D polylines with their original scale and local coordinates. Lightweight `LWPOLYLINE` and legacy `POLYLINE` paths both keep straight runs and bulged arcs editable. For older files, export the vertices on the XY plane, with no curve fitting, mesh flags or elevation. A closed path includes the segment from the last vertex back to the first. Edit the curves and choose **Finish Sketch** to commit them as one undoable change.
 
 To send a cutting profile, select a finished sketch or leave the sketch editor open and choose **File → Export Sketch DXF…**. **All Contours** exports the non-construction outlines. If you selected whole curves in the sketch editor, **Selected Contours** exports the chosen outlines and expects each to be complete.
 

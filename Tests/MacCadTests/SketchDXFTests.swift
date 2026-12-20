@@ -28,6 +28,22 @@ final class SketchDXFTests: XCTestCase {
         XCTAssertEqual(firstSweep, .pi, accuracy: 1e-10); XCTAssertEqual(secondSweep, -.pi, accuracy: 1e-10)
     }
 
+    func testLegacyPolylineReadsVerticesBulgesAndClosureThenContinuesAtNextEntity() throws {
+        let start = ["0", "POLYLINE", "66", "1", "70", "1", "10", "0", "20", "0", "30", "0"]
+        let vertices = ["0", "VERTEX", "10", "0", "20", "0", "42", "-1",
+                        "0", "VERTEX", "10", "10", "20", "0",
+                        "0", "VERTEX", "10", "10", "20", "10"]
+        let end = ["0", "SEQEND", "8", "0"]
+        let tail = ["0", "CIRCLE", "10", "1", "20", "8", "40", "0.5"]
+        let draft = try SketchDXF.decode(dxf(start + vertices + end + tail))
+        XCTAssertEqual(draft.entities.map(\.curve.kind), [.arc, .line, .line, .circle])
+        XCTAssertEqual(draft.constraints.count, 3)
+        XCTAssertThrowsError(try SketchDXF.decode(dxf(start + vertices)))
+        for invalid in [["70", "32"], ["30", "1"], ["40", "1"]] {
+            XCTAssertThrowsError(try SketchDXF.decode(dxf(start + vertices + invalid + end)))
+        }
+    }
+
     func testUnitsOpenPolylinesAndSeparateLineRemainEditable() throws {
         let polyline = ["0", "LWPOLYLINE", "90", "3", "70", "0",
                         "10", "0", "20", "0",

@@ -26,13 +26,16 @@ public enum SketchDXF {
         while let marker = records.popFirst() {
             try Task.checkCancellation()
             guard marker.code == 0, let kind = EntityKind(rawValue: marker.value) else {
-                throw SketchError.invalid("Unsupported sketch DXF entity \(marker.value.prefix(40)). Use LINE, ARC, CIRCLE, or LWPOLYLINE.")
+                throw SketchError.invalid("Unsupported sketch DXF entity \(marker.value.prefix(40)). Use LINE, ARC, CIRCLE, POLYLINE, or LWPOLYLINE.")
             }
             let fields = records.prefix { $0.code != 0 }
             records = records.dropFirst(fields.count)
             let remaining = maximumCurveCount - entities.count
             guard remaining > 0 else { throw curveLimit }
-            for curve in try kind.curves(from: fields, scale: unit.millimeters, remaining: remaining) {
+            let curves = kind == .legacy
+                ? try EntityKind.legacyPolyline(fields, records: &records, scale: unit.millimeters, remaining: remaining)
+                : try kind.curves(from: fields, scale: unit.millimeters, remaining: remaining)
+            for curve in curves {
                 try validate(curve)
                 entities.append(SketchEntity(curve))
             }
@@ -231,7 +234,7 @@ public enum SketchDXF {
     }
 
     private enum EntityKind: String {
-        case line = "LINE", circle = "CIRCLE", arc = "ARC", polyline = "LWPOLYLINE"
+        case line = "LINE", circle = "CIRCLE", arc = "ARC", polyline = "LWPOLYLINE", legacy = "POLYLINE"
         private static let planarCodes: Set<Int> = [30, 31, 38, 39, 67, 210, 220, 230, 410]
         private static let vertexCodes: Set<Int> = [10, 20, 40, 41, 42]
 
@@ -250,6 +253,37 @@ public enum SketchDXF {
             return [.arc(center: origin, radius: radius, startAngle: Curve.positiveAngle(start * (.pi / 180)), sweep: sweep)]
         }
 
+        // R12 stores each point as a VERTEX record, terminated by SEQEND.
+        // Reuse the lightweight path's analytic arc and closure rules.
+        static func legacyPolyline(_ groups: ArraySlice<Group>, records: inout ArraySlice<Group>,
+                                   scale: Double, remaining: Int) throws -> [Curve] {
+            let keys = planarCodes.union([40, 41, 66, 70])
+            var header = try Fields("POLYLINE", groups: groups.filter { keys.contains($0.code) }[...])
+            guard try header.integer(66, default: 1) == 1, try header.number(40, default: 0) == 0,
+                  try header.number(41, default: 0) == 0 else {
+                throw SketchError.invalid("Choose a zero-width 2D POLYLINE with vertices.")
+            }
+            var vertices = [Fields]()
+            let vertexKeys = planarCodes.union(vertexCodes).union([70])
+            while let marker = records.popFirst() {
+                let values = records.prefix { $0.code != 0 }
+                records = records.dropFirst(values.count)
+                if marker.code == 0, marker.value == "SEQEND" {
+                    try header.insert(Group(code: 90, value: String(vertices.count)))
+                    return try Self.segments(header, vertices, scale: scale, remaining: remaining)
+                }
+                guard marker.code == 0, marker.value == "VERTEX" else { break }
+                guard vertices.count <= remaining else { throw curveLimit }
+                let point = try Fields("VERTEX", groups: values.filter { vertexKeys.contains($0.code) }[...])
+                try point.modelPlane()
+                guard try point.integer(70, default: 0) == 0 else {
+                    throw SketchError.invalid("Choose a simple 2D POLYLINE without mesh, fit or spline vertices.")
+                }
+                vertices.append(point)
+            }
+            throw SketchError.invalid("The POLYLINE must end with SEQEND.")
+        }
+
         private func polyline(from groups: ArraySlice<Group>, scale: Double, remaining: Int) throws -> [Curve] {
             let keys = Self.planarCodes.union([43, 70, 90])
             var header = try Fields(rawValue), vertices: [Fields] = []
@@ -265,6 +299,10 @@ public enum SketchDXF {
                     try vertices[index].insert(group)
                 } else if keys.contains(group.code) { try header.insert(group) }
             }
+            return try Self.segments(header, vertices, scale: scale, remaining: remaining)
+        }
+
+        private static func segments(_ header: Fields, _ vertices: [Fields], scale: Double, remaining: Int) throws -> [Curve] {
             try header.modelPlane()
             let flags = try header.integer(70, default: 0), count = try header.integer(90)
             guard count >= 2, count == vertices.count, flags >= 0, flags & ~129 == 0 else {
