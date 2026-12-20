@@ -3789,6 +3789,16 @@ Try `maccad_edit_body_pattern` with the saved feature ID and `"formulas":{"axial
 
 The helical formula keys are `instances`, `patternCenterX`, `patternCenterY`, `angleStepDegrees` and `axialStep`. To return to a circular pattern, supply a complete circular layout with a total `sweepDegrees` and use `sweep` for its angle formula. Helical steps apply only to Body Pattern.
 
+### Create open frame sections
+
+On [Brunel](skeleton-frames.md#choose-a-structural-section), call `maccad_frame` with the open document and current revision. The 13 rows include `iBeam`, `channel`, `angle` and `tee` profiles. Read the `source` of the Runway row to identify the master sketch. The runway uses the following member dimensions.
+
+```json
+{"from":1,"to":2,"profile":"iBeam","width":76,"height":94,"wall":6,"flangeThickness":9}
+```
+
+To edit the member, include its `featureID` in that object and pass it in the `members` array with the master `source` and `preview: true`. The web uses `wall`. Omitting `flangeThickness` gives the flanges the web thickness. Width and height are outside dimensions in mm. The path passes through the bounds center. Use `rollDegrees` to turn the profile around its axis.
+
 ### Fit a tubular brace
 
 Use `maccad_frame` in the spatial catalog with the current `document` and `revision`. Read the cut list on [Galileo](skeleton-frames.md#fit-a-saddle-to-a-round-rail) and locate **Brace 1 • -1**. Send that row’s `source` and a `members` array. Include the row’s `featureID` to update it. Start with `preview: true`.

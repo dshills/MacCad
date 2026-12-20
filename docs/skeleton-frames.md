@@ -51,6 +51,20 @@ Use **Round** for rods or tubing. Set wall to zero for solid stock. Rectangular 
 
 The cut list reports one row per enabled member before any later machining. **Center** measures between the two cut-plane intersections along the axis. **Blank** includes enough length for both long points. Angles are measured from a square cut, so a right-angle miter reads 45°. The CSV includes inward plane normals in component coordinates. Add saw kerf and any shop allowances separately.
 
+## Choose a structural section
+
+[![Brunel’s beam end and trolley rollers](../Examples/screenshots/287-sections.webp)](../Examples/287%20Brunel%20Shop%20Crane.maccad)
+
+Open [Brunel](../Examples/README.md#287-brunel-shop-crane). Choose **Model → Frame Designer…** and select the **Portal** skeleton.
+
+1. Click **Runway** in the cut list. The I-beam is **76 mm** wide and **94 mm** high with a **6 mm** web and **9 mm** flanges. The dot in the section preview marks the center of the outside bounds.
+2. Select **Foot 425**. The channel uses a vertical web and two horizontal flanges. Try **Roll** at **180°** and watch the opening reverse. Cancel to keep the original orientation.
+3. Set `rail_end` to **580 mm** under **Model → Parameters…**. The **Runway** blank goes from **1040 to 1160 mm** in the cut list. Choose **Copy CSV** to compare the new lengths.
+
+For new members, choose **Angle**, **Channel**, **Tee** or **I-beam** under **Profile**. Set the overall envelope and **Web**. Clear **Use web thickness for flange** to enter another thickness. Positive roll follows the right-hand rule from the start station to the end. The preview looks from the end toward the start.
+
+These sections have sharp corners. Verify mill radii and tolerances against the stock you plan to use. The skeleton follows the center of the outside bounds even on asymmetric sections. End trims account for the actual flange tips. [Create open sections with MCP](mcp.md#create-open-frame-sections).
+
 ## Fit a saddle to a round rail
 
 [![The optical cage of Galileo with eight tubular braces](../Examples/screenshots/286-galileo.webp)](../Examples/286%20Galileo%20Reflector.maccad)

@@ -3773,6 +3773,20 @@ Select **Brace 1 • -1** and choose **Tube Wrap…**. [Print the A4 template](d
 | --- | --- |
 | [![Aluminum tube fitted around its rail](screenshots/286-saddles.webp)](screenshots/286-saddles.webp) | [![The hollow fishmouth ends separated from their rail](screenshots/286-fishmouth.webp)](screenshots/286-fishmouth.webp) |
 
+### 287 Brunel Shop Crane
+
+[Open Brunel](287%20Brunel%20Shop%20Crane.maccad) · [Edit frame sections](../docs/skeleton-frames.md#choose-a-structural-section) · [Frame profiles through MCP](../docs/mcp.md#create-open-frame-sections) · [Hook detail](screenshots/287-hook.webp)
+
+[![Brunel with a yellow runway, chain hoist and four angle braces in MacCad](screenshots/287-brunel.webp)](screenshots/287-brunel.webp)
+
+Select **Sections** and look down the I-beam at the tee stops. **Knee** shows the channel feet and angle braces. In **Model → Parameters…**, change `rail_end` from **520 mm** to **580 mm**. The beam grows by 60 mm at each end. The supports and stops stay in place.
+
+Choose **Model → Compound Motion…**. Pause and move **Drive** between **−90°** and **90°**. Watch the trolley roll 276 mm across the beam. Change **Steer** to turn the hook. This is a motion and geometry example with no load rating.
+
+| I-beam and stop | Angle brace and channel | Trolley |
+| --- | --- | --- |
+| [![Open beam end and tee](screenshots/287-sections.webp)](screenshots/287-sections.webp) | [![Angle knee on a channel](screenshots/287-knee.webp)](screenshots/287-knee.webp) | [![Hoist rollers and guards](screenshots/287-hoist.webp)](screenshots/287-hoist.webp) |
+
 ## Precision exercises
 
 Start each exercise with a fresh copy of [01 First Plate](01%20First%20Plate.maccad).

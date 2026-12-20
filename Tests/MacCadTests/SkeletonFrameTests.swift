@@ -144,7 +144,7 @@ extension SkeletonFrameTests {
         let points: [SIMD3<Double>] = [[0,0,0],[30,0,80],[-35,0,0],[35,0,0]]
         let path = SpatialSketch(points.map { .init($0) },smooth:false)
         let rail = try await service.frameMember(.init(from:3,to:4,profile:.circle,width:20,wall:1.5),on:path,id:CADID())
-        for profile in FrameMember.Profile.allCases {
+        for profile in [FrameMember.Profile.rectangle, .circle] {
             var brace = FrameMember(from:1,to:2,profile:profile,width:12,height:profile == .rectangle ? 8 : nil,wall:1,rollDegrees:32)
             brace.startSaddle = 4; brace.startStock = 20
             let cut = try brace.cut(on:points)
@@ -163,5 +163,36 @@ extension SkeletonFrameTests {
             }
             XCTAssertEqual(cut.blankMM,simd_length(points[1]) - shortest,accuracy:1e-5)
         }
+    }
+}
+
+extension SkeletonFrameTests {
+    @MainActor func testStructuralSectionsHavePhysicalWebFlangeAndLongPoints() async throws {
+        let service = geometry
+        let points: [SIMD3<Double>] = [[0,0,0],[100,0,0],[0,-10,-10]]
+        let path = SpatialSketch(points.map { .init($0) },smooth:false)
+        for profile in FrameMember.Profile.allCases where profile.openSection {
+            var m = FrameMember(profile:profile, width:24, height:30, wall:2, flangeThickness:4)
+            let straight = try await service.frameMember(m,on:path,id:CADID())
+            let props = try await service.properties(of:straight)
+            let flanges = profile == .channel || profile == .iBeam ? 2.0 : 1.0
+            XCTAssertEqual(props.volume,100*(30*2+22*4*flanges),accuracy:1e-5)
+            XCTAssertEqual(props.maximum.y,12,accuracy:1e-5)
+            XCTAssertEqual(props.minimum.z,-15,accuracy:1e-5)
+            m.startMiter = 3
+            let trimmed = try await service.frameMember(m,on:path,id:CADID())
+            let bounds = try await service.properties(of:trimmed)
+            let cut = try m.cut(on:points)
+            XCTAssertEqual(cut.blankMM,bounds.maximum.x-bounds.minimum.x,accuracy:1e-5)
+            let rise = profile == .angle ? 5.0 : 27.0
+            XCTAssertEqual(cut.blankMM,100+rise/sqrt(2),accuracy:1e-6)
+            XCTAssertEqual(try JSONDecoder().decode(FrameMember.self,from:JSONEncoder().encode(m)),m)
+            m.wall = 0
+            XCTAssertThrowsError(try m.cut(on:points))
+            m.wall = 2; m.flangeThickness = 30
+            XCTAssertThrowsError(try m.cut(on:points))
+        }
+        XCTAssertThrowsError(try FrameMember(profile:.rectangle,flangeThickness:1).cut(on:points))
+        XCTAssertThrowsError(try FrameMember(profile:.channel,width:18,height:20,wall:2,flangeThickness:10).cut(on:points))
     }
 }

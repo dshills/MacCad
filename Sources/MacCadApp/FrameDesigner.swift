@@ -31,7 +31,7 @@ struct FramePiece: Codable, Identifiable {
     }
 
     static func csv(_ pieces:[Self]) -> String {
-        var lines = ["Member,Feature ID,Body ID,Skeleton ID,From,To,Profile,Width mm,Height mm,Wall mm,Roll deg,Center mm,Blank mm,Start deg,End deg,Start normal X,Y,Z,End normal X,Y,Z,Start joint,End joint,Start stock mm,End stock mm,Start gap mm,End gap mm"]
+        var lines = ["Member,Feature ID,Body ID,Skeleton ID,From,To,Profile,Width mm,Height mm,Wall mm,Roll deg,Center mm,Blank mm,Start deg,End deg,Start normal X,Y,Z,End normal X,Y,Z,Start joint,End joint,Start stock mm,End stock mm,Start gap mm,End gap mm,Flange mm"]
         func number(_ n:Double) -> String { String(format:"%.6f", locale:Locale(identifier:"en_US_POSIX"), n) }
         for row in pieces {
             let m = row.member, c = row.cut
@@ -50,7 +50,8 @@ struct FramePiece: Codable, Identifiable {
                 return "Square"
             }
             let ends = [kind(m.startMiter,m.startButt,m.startSaddle), kind(m.endMiter,m.endButt,m.endSaddle),
-                        m.startStock.map(number) ?? "", m.endStock.map(number) ?? "", number(m.startGap ?? 0), number(m.endGap ?? 0)]
+                        m.startStock.map(number) ?? "", m.endStock.map(number) ?? "", number(m.startGap ?? 0), number(m.endGap ?? 0),
+                        m.profile.openSection ? number(m.flangeThickness ?? m.wall ?? 0) : ""]
             let fields = keys + dims.map(number) + angles.map(number)
             lines.append((fields + ends).joined(separator:","))
         }
@@ -112,8 +113,9 @@ extension MacCadMCP {
     static let frameTool = tool("frame", """
     Read the current frame cut list and CSV. Optionally filter by source (3D sketch feature ID). To create or
     replace straight members in one revision, give source and members. from/to are one-based master stations.
-    Width is the full size or circle diameter in mm, rectangular height defaults to width. Positive wall creates
-    tubing. Height points toward projected +Z (+X for vertical axes) before roll. A startMiter or endMiter is
+    Width is the full size or circle diameter in mm. Height defaults to width. Positive wall creates tubing on
+    round or rectangular stock. For angle, channel, tee or iBeam use wall for web thickness and optional
+    flangeThickness (defaults to wall). The path runs through the section bounds center. Height points toward projected +Z (+X for vertical axes) before roll. A startMiter or endMiter is
     the third station on the adjacent member, use on both meeting pieces. For a butt joint use startButt or
     endButt with the neighboring station and startStock or endStock for the through member thickness.
     For a cylindrical fishmouth use startSaddle or endSaddle with the neighboring station and startStock or
@@ -121,8 +123,8 @@ extension MacCadMCP {
     shorten along the member. Supply featureID on a row to replace its geometry. Edits return affected pieces.
     """,["revision":integer,"source":string,"preview":boolean,
          "members":["type":"array","minItems":1,"maxItems":128,"items":modelingObject([
-            "featureID":string,"name":string,"from":integer,"to":integer,"profile":choice(["rectangle","circle"]),
-            "width":number,"height":number,"wall":number,"rollDegrees":number,
+            "featureID":string,"name":string,"from":integer,"to":integer,"profile":choice(FrameMember.Profile.allCases.map(\.rawValue)),
+            "width":number,"height":number,"wall":number,"rollDegrees":number,"flangeThickness":number,
             "startGap":number,"endGap":number,"startMiter":integer,"endMiter":integer,
             "startButt":integer,"endButt":integer,"startSaddle":integer,"endSaddle":integer,"startStock":number,"endStock":number
          ],requiring:["from","to","profile","width"])] as Object],requiring:["revision"])
@@ -352,14 +354,30 @@ struct FrameDesigner: View {
                 }
             }
             Picker("Profile", selection: $member.profile) {
-                Text("Rectangle").tag(FrameMember.Profile.rectangle); Text("Round").tag(FrameMember.Profile.circle)
-            }.pickerStyle(.segmented).onChange(of: member.profile) { _, p in if p == .circle { member.height = nil } }
+                ForEach(FrameMember.Profile.allCases, id: \.self) { Text($0.title).tag($0) }
+            }.onChange(of: member.profile) { _, p in
+                if p == .circle { member.height = nil }
+                if !p.openSection { member.flangeThickness = nil }
+                if p.openSection, (member.wall ?? 0) <= 0 {
+                    member.wall = max(0.001,min(member.width,member.height ?? member.width) / 10)
+                }
+            }
             LabeledContent(member.profile == .circle ? "Diameter" : "Width") { TextField("Width", value: $member.width, format: .number) }
-            if member.profile == .rectangle {
+            if member.profile != .circle {
                 LabeledContent("Height") { TextField("Height", value: .optional($member.height, default: member.width), format: .number) }
                 LabeledContent("Roll °") { TextField("Roll", value: .optional($member.rollDegrees, default: 0), format: .number) }
             }
-            LabeledContent("Wall · 0 for solid") { TextField("Wall", value: .optional($member.wall, default: 0), format: .number) }
+            if member.profile.openSection {
+                FrameSectionPreview(member:member)
+                LabeledContent("Web") { TextField("Web", value: .optional($member.wall, default: 0), format: .number) }
+                Toggle("Use web thickness for flange", isOn: Binding(get:{ member.flangeThickness == nil },
+                        set:{ member.flangeThickness = $0 ? nil : (member.wall ?? 1) }))
+                if member.flangeThickness != nil {
+                    LabeledContent("Flange") { TextField("Flange",value:.optional($member.flangeThickness, default:1),format:.number) }
+                }
+            } else {
+                LabeledContent("Wall · 0 for solid") { TextField("Wall", value: .optional($member.wall, default: 0), format: .number) }
+            }
             if chain {
                 Text("Each straight chord gets its own body. Adjacent cuts share a plane. Match rolls at nonplanar corners.").font(.callout)
             } else {
@@ -383,6 +401,37 @@ struct FrameDesigner: View {
                 dismiss()
             } catch { self.error = error.localizedDescription }
         }
+    }
+}
+
+private struct FrameSectionPreview: View {
+    let member: FrameMember
+
+    var body: some View {
+        Canvas { c, size in
+            let width = member.width, height = member.height ?? width
+            guard width > 0, height > 0, width.isFinite, height.isFinite, (member.rollDegrees ?? 0).isFinite,
+                  member.sectionVertices.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { return }
+            let angle = (member.rollDegrees ?? 0) * .pi / 180
+            let spanX = abs(width*cos(angle)) + abs(height*sin(angle))
+            let spanY = abs(width*sin(angle)) + abs(height*cos(angle))
+            let zoom = min((size.width-40)/spanX,(size.height-24)/spanY)
+            guard zoom.isFinite, zoom > 0 else { return }
+            c.translateBy(x:size.width/2,y:size.height/2)
+            var axes = Path()
+            axes.move(to:CGPoint(x:-size.width/2+10,y:0)); axes.addLine(to:CGPoint(x:size.width/2-10,y:0))
+            axes.move(to:CGPoint(x:0,y:5-size.height/2)); axes.addLine(to:CGPoint(x:0,y:size.height/2-5))
+            c.stroke(axes,with:.color(.secondary.opacity(0.55)),style:StrokeStyle(lineWidth:0.7,dash:[4,3]))
+            c.rotate(by:.radians(-angle))
+            var path = Path()
+            path.addLines(member.sectionVertices.map { CGPoint(x:zoom*$0.x,y: -zoom*$0.y) })
+            path.closeSubpath()
+            c.fill(path,with:.color(.accentColor.opacity(0.52)))
+            c.stroke(path,with:.color(.accentColor),lineWidth:1.3)
+            c.fill(Path(ellipseIn:CGRect(x:-2,y:-2,width:4,height:4)),with:.color(.primary))
+        }
+        .frame(height:105).background(.primary.opacity(0.045), in:RoundedRectangle(cornerRadius:7))
+        .accessibilityLabel("Cross section viewed from end toward start")
     }
 }
 
