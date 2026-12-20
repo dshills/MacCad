@@ -7,6 +7,26 @@ import XCTest
 @testable import MacCadCore
 
 final class MotorDriveTests: XCTestCase {
+    func testTimedExchangeDwellsAndReversesAcrossCycleBoundary() throws {
+        let tool = CADID()
+        var rig = CompoundMotion(joints: [
+            .init(name: "Withdraw", axis: .init(0,0,1), pivot: .zero, ratios: .init(1,0,0), linear: true, bodies: [],
+                  track: [.init(phase: 0,value: 0), .init(phase: 60,value: -140), .init(phase: 300,value: -140), .init(phase: 360,value: 0)]),
+            .init(name: "Swap", parent: 0, axis: .init(0,0,1), pivot: .init(100,0,0), ratios: .init(1,0,0), linear: false,
+                  bodies: [tool], track: [.init(phase: 0,value: 0), .init(phase: 60,value: 0),
+                  .init(phase: 300,value: 360), .init(phase: 360,value: 360)])])
+        try rig.validate(members: [tool])
+        func at(_ angle: Double) throws -> SIMD3<Double> { try XCTUnwrap(rig.pose(.init(angle,0,0))[tool]).translation }
+        XCTAssertEqual(try at(15).z, -21.875, accuracy: 1e-8)
+        XCTAssertEqual(try at(180).x, 200, accuracy: 1e-8)
+        XCTAssertEqual(try at(-180).z, -140, accuracy: 1e-8)
+        XCTAssertEqual(try at(360), .zero)
+        rig.joints[0].track?[2].phase = 60
+        XCTAssertThrowsError(try rig.validate(members: [tool]))
+        rig.joints[0].track = [.init(phase: 0,value: 0), .init(phase: 360,value: 1)]
+        XCTAssertThrowsError(try rig.validate(members: [tool]))
+    }
+
     func testRotorAndThermalAndContactLimits() throws {
         func sample(_ kind: MechanicalCalculation, _ edits: [String:Double] = [:]) throws -> [String: Double] {
             let values = Dictionary(uniqueKeysWithValues: kind.fields.map { ($0.key,$0.sample) })

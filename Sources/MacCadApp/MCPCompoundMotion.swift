@@ -4,7 +4,9 @@ import MacCadSketch
 
 extension MacCadMCP {
     static let compoundMotionTool: Tool = {
-        let joint = modelingObject(["name": string, "parent": integer, "axis": coordinates, "pivot": coordinates, "ratios": coordinates, "linear": boolean, "bodies": strings, "swing": range(0.001...360), "stepDegrees": range(0.001...360), "indicator": choice(CompoundMotion.Indicator.self)],
+        let key = modelingObject(["phase": range(0...360), "value": number], requiring: ["phase", "value"])
+        let pickup = modelingObject(["station": integer, "transfer": integer], requiring: ["station", "transfer"])
+        let joint = modelingObject(["pickup": pickup, "track": array(key, min: 2, max: 32), "name": string, "parent": integer, "axis": coordinates, "pivot": coordinates, "ratios": coordinates, "linear": boolean, "bodies": strings, "swing": range(0.001...360), "stepDegrees": range(0.001...360), "indicator": choice(CompoundMotion.Indicator.self)],
                                    requiring: ["name", "axis", "pivot", "ratios", "linear", "bodies"])
         return tool("compound_motion", """
             Inspect, author or run an articulated assembly. Save joints in parent-first order, omitting parent for roots.
@@ -14,6 +16,10 @@ extension MacCadMCP {
             zero ratios and a rotary axis. Calendar epoch is 2000-01-01 UTC plus angleDegrees/3110400 days,
             steeringDegrees days and pitchDegrees Gregorian years. Moon age and equation of time are illustrative.
             Optional stepDegrees rounds continuous rotary travel to the nearest increment for an indexed drive.
+            Alternatively supply track keys {phase,value} from (0,0) to (360,0 or whole rotary turns). Values in mm
+            or degrees ease between stops, dwell for equal adjacent values, and repeat for each 360° of weighted input.
+            Set pickup on a child of a stepped carrier with zero-based station and transfer (another earlier joint index).
+            When the carrier rotates by minus station × stepDegrees, the transfer frame moves that indexed child too.
             Index pauses and moves the drive to station × 360 / divisions. Station is zero-based.
             Save and clear accept preview. Show and play set controls. Pause freezes the current preview. Close restores
             assembly. Inspect with detail returns world transforms for the current pose. RPM controls the drive input.

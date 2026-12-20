@@ -47,6 +47,17 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
 
     public var hasAlmanac: Bool { joints.contains { $0.indicator != nil } }
 
+    /// Displacement in mm (slide) or degrees (rotary) over one input revolution.
+    public struct Key: Codable, Equatable, Sendable {
+        public var phase, value: Double
+        public init(phase: Double, value: Double) { self.phase = phase; self.value = value }
+    }
+
+    /// An indexed carrier hands one payload to a second, independently driven frame.
+    public struct Pickup: Codable, Equatable, Sendable {
+        public var station, transfer: Int
+    }
+
     public struct Joint: Codable, Equatable, Sendable {
         public var name: String
         public var parent: Int?
@@ -56,6 +67,19 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
         public var swing: Double? = nil
         public var indicator: Indicator? = nil
         public var stepDegrees: Double? = nil
+        public var track: [Key]? = nil
+        public var pickup: Pickup? = nil
+
+        fileprivate func displacement(at phase: Double) -> Double? {
+            guard let track else { return nil }
+            let r = phase.truncatingRemainder(dividingBy: 360)
+            let position = r < 0 ? r + 360 : r
+            for (a,b) in zip(track, track.dropFirst()) where position <= b.phase && b.phase > a.phase {
+                let t = (position - a.phase) / (b.phase - a.phase)
+                return a.value + (b.value - a.value) * t * t * (3 - 2 * t)
+            }
+            return 0
+        }
     }
     public var joints: [Joint]
     public init(joints: [Joint]) { self.joints = joints }
@@ -71,6 +95,24 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
                   (1e-9...1e9).contains(simd_length(joint.axis)), simd_length(joint.pivot) <= 1e7,
                   simd_length(joint.ratios) <= 1e4 else {
                 throw ModelInputError("Joint \(index) needs a name, a nonzero axis, finite pivot and ratios, and an earlier parent or no parent.")
+            }
+            if let pick = joint.pickup {
+                guard let parent = joint.parent, let step = joints[parent].stepDegrees, step >= 0.1,
+                      abs((360 / step).rounded() * step - 360) < 1e-7,
+                      (0..<Int((360 / step).rounded())).contains(pick.station),
+                      (0..<index).contains(pick.transfer), pick.transfer != parent else {
+                    throw ModelInputError("Give \(joint.name) an indexed parent dividing a full turn, a zero-based station and a separate earlier transfer joint.")
+                }
+            }
+            if let keys = joint.track {
+                guard (2...32).contains(keys.count), joint.swing == nil, joint.stepDegrees == nil,
+                      joint.indicator == nil, joint.ratios != .zero,
+                      keys.first == Key(phase: 0, value: 0), let end = keys.last, end.phase == 360,
+                      joint.linear ? end.value == 0 : end.value.remainder(dividingBy: 360) == 0,
+                      keys.allSatisfy({ abs($0.value) <= 100_000 }),
+                      zip(keys,keys.dropFirst()).allSatisfy({ $0.phase < $1.phase }) else {
+                    throw ModelInputError("Give \(joint.name) a drive ratio and 2–32 increasing keys from (0°, 0) to 360° at home or whole turns. Omit swing, indexing and calendar settings.")
+                }
             }
             if let amplitude = joint.swing, !(0.001...360).contains(amplitude) {
                 throw ModelInputError("Choose an oscillation amplitude from 0.001 to 360 degrees or mm.")
@@ -103,7 +145,7 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
             if let indicator = joint.indicator, let calendar { value = calendar.angle(indicator) }
             else if let swing = joint.swing { value = swing * sin(phase.remainder(dividingBy: 360) * .pi / 180) }
             else if let step = joint.stepDegrees { value = (phase / step).rounded() * step }
-            else { value = phase }
+            else { value = joint.displacement(at: phase) ?? phase }
             let axis = simd_normalize(joint.axis)
             var q = simd_quatd(angle: joint.linear ? 0 : value.remainder(dividingBy: 360) * .pi / 180, axis: axis)
             var t = joint.linear ? axis * value : joint.pivot - q.act(joint.pivot)
@@ -112,6 +154,16 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
                 let base = frames[parent]
                 t = base.translation + base.rotation.act(t)
                 q = simd_normalize(base.rotation * q)
+            }
+            if let pick = joint.pickup, let parent = joint.parent, let step = joints[parent].stepDegrees,
+               frames.indices.contains(pick.transfer) {
+                let angle = simd_dot(joints[parent].ratios, input)
+                let delta = ((angle / step).rounded() + Double(pick.station)) * step
+                if abs(delta.remainder(dividingBy: 360)) < 1e-7 {
+                    let transfer = frames[pick.transfer]
+                    t = transfer.translation + transfer.rotation.act(t)
+                    q = simd_normalize(transfer.rotation * q)
+                }
             }
             frames.append((q, t))
             let rotates = simd_length_squared(q.imag) > 1e-28

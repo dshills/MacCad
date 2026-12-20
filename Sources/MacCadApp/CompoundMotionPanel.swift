@@ -122,11 +122,46 @@ struct CompoundMotionPanel: View {
                         control("Days", \.steering, -180...180, suffix: " d")
                         control("Years", \.pitch, -65...45, suffix: " y")
                     } else {
-                        control("Steer", \.steering, -180...180)
+                        if let rig = document.part.package.manifest.compoundMotion,
+                           let parent = rig.joints.first(where: { $0.pickup != nil })?.parent,
+                           rig.joints[parent].ratios == SIMD3(0,1,0), let step = rig.joints[parent].stepDegrees {
+                            let divisions = Int((360 / step).rounded())
+                            let slot = (divisions - Int((current.steering / step).rounded())) % divisions
+                            Menu("Station \(slot + 1)") {
+                                ForEach(0..<divisions, id: \.self) { i in
+                                    Button("Station \(i + 1)") {
+                                        var state = current
+                                        state.angle = 0
+                                        state.steering = (-Double(i) * step).remainder(dividingBy: 360)
+                                        state.playing = false
+                                        document.showCompound(state)
+                                    }
+                                }
+                            }
+                        } else {
+                            control("Steer", \.steering, -180...180)
+                        }
                         control("Pitch", \.pitch, -65...45)
                     }
                 }
-                if !isClock && !current.playing { indexRow(current) }
+                if !isClock && !current.playing {
+                    HStack {
+                        let stops = document.part.package.manifest.compoundMotion?.joints
+                            .filter { $0.ratios == SIMD3(1,0,0) }.flatMap { $0.track?.map(\.phase) ?? [] } ?? []
+                        if !stops.isEmpty {
+                            Menu("Cycle stops") {
+                                ForEach(Set(stops).sorted(), id: \.self) { phase in
+                                    Button("\(phase.formatted())°") {
+                                        var state = current
+                                        state.angle = phase
+                                        document.showCompound(state)
+                                    }
+                                }
+                            }.fixedSize()
+                        }
+                        indexRow(current)
+                    }
+                }
                 if isClock {
                     let a = CompoundMotion.Almanac(current.channels)
                     Text(String(format: "%04d-%02d-%02d UTC   ·   Moon age %.1f d   ·   Equation of time %+.1f min",

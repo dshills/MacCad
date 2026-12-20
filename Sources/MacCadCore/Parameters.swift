@@ -729,6 +729,8 @@ extension Feature.Parameters {
         case .spatial(.surface(let panel)): return panel.cage.map { stationFields($0.poles.count) } ?? []
         case .spatial(.rolled): return RolledSheet.Dimension.allCases.map { (.rolled($0), $0.kind) }
         case .spatial(.member(let member)): return member.dimensions.map { (.frame($0), $0.kind) }
+        case .spatial(.loft(let loft)) where loft.profile == .circle:
+            return loft.wall > 0 ? [(.diameter, .length), (.amount, .length)] : [(.diameter, .length)]
         case .spatial(.path(let path)): return stationFields(path.stations.count)
         case .spatial, .loft, .boolean, .importSTEP, .pointPattern, .localFace: return []
         }
@@ -1049,6 +1051,14 @@ extension Feature.Parameters {
             for (field, v) in values { if case .frame(let key) = field { member.set(key,to:v) } }
             try member.validate()
             return .spatial(.member(member))
+        case .spatial(.loft(var loft)) where loft.profile == .circle:
+            loft.width = value(.diameter, loft.width)
+            if loft.wall > 0 {
+                loft.wall = value(.amount, loft.wall)
+                guard loft.wall > 0 else { throw ModelInputError("Keep the circular wall above zero.") }
+            }
+            try loft.validate(count: 1)
+            return .spatial(.loft(loft))
         case .spatial(.path(var path)):
             for i in path.stations.indices { for axis in 0..<3 { path.stations[i].point[axis] = value(.stationCoordinate(i + 1, axis), path.stations[i].point[axis]) } }
             return .spatial(.path(path))
