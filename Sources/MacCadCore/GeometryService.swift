@@ -1815,6 +1815,60 @@ public final class GeometryService: Sendable {
                            entranceDiameter: seat?.diameter ?? 0, entranceDepth: seat?.depth ?? 0, entrance: entrance)
     }
 
+    /// Explicit Booleans can retain the cell-selection method for replay. Never
+    /// retry a design failure (a gap, point contact, split result, or thin wall).
+    func combine(_ target: Solid, tools: [Solid], operation: BooleanOperation, partition: Bool) async throws -> Solid {
+        do {
+            if !partition {
+                do {
+                    switch operation {
+                    case .union, .cut: return try await cut(target, with: tools, joining: operation == .union)
+                    case .intersect: return try await intersect(target, with: tools)
+                    }
+                } catch let failure as GeometryFailure where failure.kind == .kernel {
+                    // Multi-tool intersection already uses all-member cell selection.
+                    if operation == .intersect && tools.count > 1 { throw failure }
+                    try Task.checkCancellation()
+                }
+            }
+            return try await run {
+                try Self.withSolidPointers(tools) { buffer in
+                    let mode = switch operation {
+                    case .union: MCG_CELL_UNION
+                    case .cut: MCG_CELL_CUT
+                    case .intersect: MCG_CELL_INTERSECT
+                    }
+                    return try self.makeSolid { mcg_boolean_cells(target.pointer, buffer.baseAddress, buffer.count, mode, $0) }
+                }
+            }
+        } catch let failure as GeometryFailure {
+            // Preserve the original error kind. The clearance check runs only on
+            // failure and only when a single separated pair proves the cause.
+            if failure.kind == .noMaterialEffect, tools.count == 1 || operation == .intersect {
+                for (i, tool) in tools.enumerated() {
+                    try Task.checkCancellation()
+                    guard let gap = try? await clearance(between: target, and: tool, includeOverlapMesh: false),
+                          gap.overlapVolume == 0 else { continue }
+                    let detail = gap.distance > 0
+                        ? "Tool \(i + 1) is \(String(format: "%.6g", gap.distance)) mm from the target."
+                        : "Tool \(i + 1) only touches the target."
+                    throw GeometryFailure(failure.kind, "\(failure.message) \(detail) Move or extend the tool into the target.",
+                                          fields: .tool, inputIndex: i)
+                }
+                try Task.checkCancellation()
+            }
+            if failure.kind == .emptyResult && operation == .cut {
+                throw GeometryFailure(failure.kind, "The cut removes the entire target. Shorten the tools or reverse the target and tool.", fields: .tool)
+            }
+            if failure.kind == .multipleResults {
+                let hint = operation == .cut ? "Leave a connecting web or use Split Body to keep the pieces."
+                    : "Adjust the tools so the remaining material connects into one solid."
+                throw GeometryFailure(failure.kind, "\(failure.message) \(hint)", fields: .tool)
+            }
+            throw failure
+        }
+    }
+
     public func cut(_ target: Solid, with tools: [Solid], joining: Bool = false) async throws -> Solid {
         try await run { try self.boolean(target, tools: tools, joining: joining) }
     }

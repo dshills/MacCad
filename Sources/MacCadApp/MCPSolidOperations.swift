@@ -7,9 +7,9 @@ extension MacCadMCP {
     private static let supportFields = solidTarget.merging(["plane": choice(DatumPlane.self), "face": faceSelector]) { $1 }
 
     static var booleanTool: Tool {
-        tool("boolean", "Preview union, cut or intersect with ordered tool body IDs. The target keeps its ID. Tools are consumed unless keepTools is true. Apply or cancel the plan.",
+        tool("boolean", "Preview union, cut or intersect with ordered tool body IDs. Set partition true for exact cell selection and internal seam removal, useful for overlapping tools. Default uses direct operations with cell recovery on kernel failure. The target keeps its ID. Tools are consumed unless keepTools is true. Apply or cancel the plan.",
              solidTarget.merging(["operation": choice(BooleanOperation.self),
-                                  "tools": array(string, min: 1, max: Feature.booleanToolLimit, unique: true), "keepTools": boolean]) { $1 },
+                                  "tools": array(string, min: 1, max: Feature.booleanToolLimit, unique: true), "keepTools": boolean, "partition": boolean]) { $1 },
              requiring: ["revision", "target", "operation", "tools"])
     }
 
@@ -201,7 +201,8 @@ extension MacCadMCP {
             throw MCPFailure("Choose distinct tool bodies other than the target.")
         }
         let tools = try ids.map { try activeBody($0, in: part, authored: true).version }
-        return try Feature(.boolean(args.required("operation"), keepTool: args.optional("keepTools") ?? false),
+        return try Feature(.boolean(args.required("operation"), keepTool: args.optional("keepTools") ?? false,
+                                    partition: args.optional("partition") ?? false),
                            inputs: [.target(target)] + tools.map(FeatureInput.tool), name: args.optional("name"),
                            componentID: part.package.manifest.componentOwner(ofFeature: target.featureId))
     }

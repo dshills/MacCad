@@ -8269,8 +8269,8 @@ final class SceneDocument: ObservableObject {
                 draft.chamferMethod = .distanceAngle; draft.chamferAngle = ModelCommand.angleText(c.angle); draft.storedChamferAngle = c.angle
                 if case .face(_, let k)? = feature.inputs.dropFirst().first { draft.chamferReferenceFace = k }
             }
-        case .boolean(let op, let keepTool):
-            return configured(.boolean) { $0.operation = op; $0.keepBooleanTool = keepTool; $0.booleanTools = feature.booleanTools }
+        case .boolean(let op, let keepTool, let partition):
+            return configured(.boolean) { $0.operation = op; $0.keepBooleanTool = keepTool; $0.partitionBoolean = partition; $0.booleanTools = feature.booleanTools }
         case .transform(let t), .bodyInstance(let t):
             let kind: ModelCommand.Kind = if case .bodyInstance = feature.parameters { .bodyInstance } else { .transform }
             return configured(kind) { draft in

@@ -1404,7 +1404,7 @@ struct ModelCommand: Equatable {
         let forward: String, reverse: String
     }
     private var splitRevolveAngle: SplitRevolveAngle?
-    var booleanTools: [BodyVersion] = [], operation = BooleanOperation.union, keepBooleanTool = false
+    var booleanTools: [BodyVersion] = [], operation = BooleanOperation.union, keepBooleanTool = false, partitionBoolean = false
     var storedTransform: RigidTransform? {
         didSet {
             for i in 0..<3 {
@@ -2565,7 +2565,7 @@ struct ModelCommand: Equatable {
                 throw ModelInputError("Select distinct tool bodies other than the target.", fields: .tool)
             }
             inputs += booleanTools.map(FeatureInput.tool)
-            return .boolean(operation, keepTool: keepBooleanTool)
+            return .boolean(operation, keepTool: keepBooleanTool, partition: partitionBoolean)
         case .transform, .bodyInstance:
             if kind == .transform && alignsReferences {
                 let circular = transformMode == .circularEdges, reference = circular ? "circular edge" : "planar face"

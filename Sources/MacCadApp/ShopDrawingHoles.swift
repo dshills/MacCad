@@ -274,7 +274,7 @@ struct ShopDrawingThread: Sendable {
         for step in steps {
             try Task.checkCancellation()
             let current = step.body.scene.solid
-            let intersects = if case .boolean(.intersect, _) = step.feature.parameters { true } else { false }
+            let intersects = if case .boolean(.intersect, _, _) = step.feature.parameters { true } else { false }
             if !intersects { intersectionOperands.removeAll(keepingCapacity: true) }
             if let copy = step.copy {
                 placement.place(copy)
@@ -338,7 +338,7 @@ struct ShopDrawingThread: Sendable {
                     }
                 }
                 var otherOperands = part.joinedBodyCopies[step.feature.id]?.map(\.solid) ?? []
-                if case .boolean(.union, _) = step.feature.parameters, issue == nil {
+                if case .boolean(.union, _, _) = step.feature.parameters, issue == nil {
                     guard case .target(let target)? = step.feature.inputs.first else {
                         return .changed("The Union target could not be verified.")
                     }

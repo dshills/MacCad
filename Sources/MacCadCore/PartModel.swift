@@ -3074,7 +3074,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case socketHeadFastener(SocketHeadFastenerParameters)
         case leadScrew(LeadScrewParameters), matchingNut(MatchingNutParameters)
         case loft, hollowLoft(wallThickness: Double), loftOnBody(LoftOnBodyParameters), sweep(SweepParameters)
-        case boolean(BooleanOperation, keepTool: Bool = false)
+        case boolean(BooleanOperation, keepTool: Bool = false, partition: Bool = false)
         case localFace(LocalFaceParameters)
         case fillet(Double), chamfer(Double), shell(ShellParameters), draft(DraftParameters)
         case cornerFillet(CornerFilletParameters)
@@ -3115,7 +3115,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .helicalCoil: "Helical Coil"
             case .socketHeadFastener: "Socket Head Fastener Blank"
             case .leadScrew: "Lead Screw"; case .matchingNut: "Matching Nut"
-            case .boolean(let operation, _): "Boolean \(operation.title)"
+            case .boolean(let operation, _, _): "Boolean \(operation.title)"
             case .fillet, .cornerFillet, .variableFillet: "Fillet"
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "Chamfer"
             case .localFace(let p): p.operation.title
@@ -3647,7 +3647,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         "id", "type", "name", "enabled", "inputs", "parameters", "outputs", "expressions", "componentId", "contextAnchor", "instanceFamily"
     ]
     private static let loftKeys: Set<String> = ["mode", "wallThickness"]
-    private static let booleanKeys: Set<String> = ["operation", "keepTool"]
+    private static let booleanKeys: Set<String> = ["operation", "keepTool", "partition"]
     private static let chamferKeys: Set<String> = ["distance", "explicitTangentEdges", "otherDistance", "angle"]
     private static let filletKeys: Set<String> = [
         "radius", "explicitTangentEdges", "cornerArms", "endRadius", "startVertexKey", "endVertexKey",
@@ -3694,7 +3694,8 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             } else { parameters = .loft }
         case "boolean":
             try body.requireKeys(Self.booleanKeys)
-            parameters = .boolean(try body.get("operation"), keepTool: try body.get("keepTool", default: false))
+            parameters = .boolean(try body.get("operation"), keepTool: try body.get("keepTool", default: false),
+                                  partition: try body.get("partition", default: false))
         case "chamfer", "fillet":
             let amountKey: WireKey = type == "fillet" ? "radius" : "distance"
             try body.requireKeys(type == "chamfer" ? Self.chamferKeys : Self.filletKeys)
@@ -3772,8 +3773,12 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             try nested("loft") { try $0.encodeIfPresent(parameters.loftWallThickness, forKey: "wallThickness") }
         case .loftOnBody(let p):
             try nested("loft") { try $0.encode(p.mode, forKey: "mode"); try $0.encodeIfPresent(p.wallThickness, forKey: "wallThickness") }
-        case .boolean(let operation, let keepTool):
-            try nested("boolean") { try $0.encode(operation, forKey: "operation"); try $0.encodeIfTrue(keepTool, forKey: "keepTool") }
+        case .boolean(let operation, let keepTool, let partition):
+            try nested("boolean") {
+                try $0.encode(operation, forKey: "operation")
+                try $0.encodeIfTrue(keepTool, forKey: "keepTool")
+                try $0.encodeIfTrue(partition, forKey: "partition")
+            }
         case .fillet(let amount), .chamfer(let amount):
             let isFillet = if case .fillet = parameters { true } else { false }
             try nested(isFillet ? "fillet" : "chamfer") {

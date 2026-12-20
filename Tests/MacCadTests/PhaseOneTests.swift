@@ -718,6 +718,30 @@ final class PhaseOneTests: XCTestCase {
         }
     }
 
+    func testCellPartitionSelectsExactMaterialAndExplainsMissingOverlap() async throws {
+        let stock = try await geometry.box(width: 20, depth: 20, height: 20)
+        let cutter = try await geometry.box(width: 10, depth: 8, height: 10)
+        let left = try await geometry.transform(cutter, by: .init(translation: [8, 2, 14]))
+        let right = try await geometry.transform(cutter, by: .init(translation: [14, 2, 14]))
+        for (op, expected) in [(BooleanOperation.union, 8704.0), (.cut, 7424), (.intersect, 192)] {
+            for partition in [false, true] {
+                let result = try await geometry.combine(stock, tools: [left, right], operation: op, partition: partition)
+                let props = try await geometry.properties(of: result)
+                assertSolid(props, volume: expected, volumeAccuracy: 1e-5)
+            }
+        }
+        for offset in [20.0, 23.5] {
+            let miss = try await geometry.transform(cutter, by: .init(translation: [offset, 2, 14]))
+            try await expectGeometryFailure("An intersect must include every tool.") {
+                _ = try await geometry.combine(stock, tools: [left, miss], operation: .intersect, partition: true)
+            } verify: { failure in
+                XCTAssertEqual(failure.kind, .noMaterialEffect)
+                XCTAssertEqual(failure.inputIndex, 1)
+                XCTAssertTrue(failure.message.contains(offset == 20 ? "touches" : "3.5 mm"), failure.message)
+            }
+        }
+    }
+
     func testBooleanCutRejectsTwoOpenPocketsTouchingAtOneVertex() async throws {
         let stock = try await geometry.box(width: 20, depth: 20, height: 20)
         let cutter = try await geometry.box(width: 8, depth: 8, height: 11)

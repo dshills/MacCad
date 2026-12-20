@@ -2524,7 +2524,8 @@ struct WorkspaceView: View {
                 v += [t("Wall Side", p.wallPlacement.rawValue.capitalized), len("Wall Thickness", wall, .amount), len("Inward Offset", p.inwardThickness), len("Outward Offset", p.outwardThickness)]
             }
             return v
-        case .boolean(let op, let keep): return [t("Operation", op.title), t("Keep Tools", keep ? "On" : "Off")]
+        case .boolean(let op, let keep, let partition):
+            return [t("Operation", op.title), t("Method", partition ? "Cell Partition" : "Automatic"), t("Keep Tools", keep ? "On" : "Off")]
         case .localFace(let p):
             if let r = p.relief { return [len("Relief", r.depth)] }
             if let d = p.diameter { return [len("Diameter", d)] }
@@ -4958,6 +4959,9 @@ private struct ModelingInspectorView: View {
                     Button("Fit Operands", systemImage: "viewfinder", action: document.fitSelection).disabled(!document.canFitSelection)
                 }
             }
+            Toggle("Use Cell Partition", isOn: field(\.partitionBoolean))
+                .help("Split all operands into cells and merge the selected material. Useful with overlapping tools.")
+                .disabled(picking)
             Toggle("Keep Tools", isOn: field(\.keepBooleanTool))
                 .help("Retain the selected tools as separate bodies for later features").disabled(picking)
         }

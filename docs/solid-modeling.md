@@ -244,6 +244,23 @@ Open **Product Configurations → Design Table…** on a copy of First Plate. Ad
 
 Each row can also turn features or components on or off. An empty choice inherits the current model, so explicitly set both states when switching between variants. Keep dependent features together. The table validates the definitions as a batch. Compare to rebuild the solids and diagnose incompatible geometry before applying a row.
 
+### Derive a family of assemblies
+
+Open [Galvani](../Examples/README.md#294-galvani-five-axis-machining-center). Choose **Product Configurations → Design Table…**. Production has a 38 mm gauge. Service inherits that gauge and overrides the guard flag. Large taper inherits the guard and sets its own 40 mm gauge.
+
+1. Change Production to **39 mm**. Save the table and compare all three rows. Production and Service now share the new gauge. Large taper remains at **40 mm**. Preview Service to see the entire enclosure branch disappear.
+2. Pick a saved row under **Derived from** to inherit its captured dimensions. Click the link next to a cell to use its own formula, or relink it to follow later parent edits. The Design Table keeps the local formula for when you unlink it. The parent must remain in the document until its children are detached.
+3. Give each row its own **Part number**. Enter custom **Properties** as one `key=value` pair per line. Child properties override matching parent keys. Use `title` for the sheet title. [Export drawings and BOMs together](shop-drawings.md#export-a-drawing-set-for-multiple-configurations).
+
+Use **Add Column** for assembly and geometry choices.
+
+- **Component** or **Feature** can follow a Number parameter with **If**. Its formula must evaluate to 1 for enabled or 0 for suppressed. A component choice includes all descendants.
+- **Joint Position** sets the primary coordinate in degrees or millimeters within the joint's stops. Try **Main pivot** at 0° and 30° in **224 Mirzam Slotted Crank**.
+- **Pattern Count** sets a free instance count or the column count of a rectangular pattern. Configure the driving parameter instead if that field already has a formula.
+- **Substitute** suppresses a component branch and enables a different branch already positioned in the model. Set up the reverse pair on the independent return row. This does not remap mates to unrelated geometry. Compare both rows and resolve missing supports before exporting.
+
+A blank option follows its parent, then the active model. Use explicit choices on independent rows for repeatable switching. Table edits are applied together. Duplicate part numbers, cycles and conflicting suppression targets are rejected.
+
 ### Export one configuration for fabrication
 
 1. Compare the configurations and choose **Preview** on the variant you want to send.
@@ -1736,6 +1753,14 @@ When replacing an end face from the viewport, the picker shows the input bodies.
 1. In **Extrude** or **Cut**, set **Start** to **Offset Plane**. Enter a signed **Start Offset** or a named parameter. Positive values follow the sketch normal. The amber outline shows the shifted start.
 2. Choose **Direction** and set the extent. A fixed **Symmetric** extrusion centers its total depth on the shifted plane. **To Face** measures travel from that plane. A one-direction **Through All** cut starts there and continues through the target on the selected side.
 3. **Preview** and **Apply**. Edit the extrusion to move its start while keeping the sketch available to other features.
+
+### Combine overlapping tools with Cell Partition
+
+Select **Boolean** and choose **Union**, **Cut** or **Intersect**. **Use Cell Partition** splits all operands where they meet and combines the selected regions into one solid. **Cut** removes every region covered by a tool, even where several tools overlap. **Union** keeps all regions and **Intersect** keeps only material shared by every body. The setting stays with the feature when you reopen it.
+
+Try two pocket cutters on [First Plate](../Examples/01%20First%20Plate.maccad). Draw two **10 × 12 mm** rectangles in separate XY sketches, centered at **(30, 20)** and **(36, 20)**. Extrude each by **4 mm** as a new body. Choose **Boolean → Cut** with the plate as target, both cutters as tools, **Keep Tools** and **Use Cell Partition**. Hide the cutters after applying. One **16 × 12 mm** pocket removes **768 mm³**.
+
+Automatic mode retries a kernel failure with cell selection. It leaves gaps and zero-thickness contacts for you to resolve. For a missed single tool, inspect the reported separation and extend the tool past that distance. A cut that removes the target completely or leaves separate solids still fails. Through MCP, add `"partition": true` to `maccad_boolean` for the same explicit method.
 
 ### Avoid a zero-thickness point between pockets
 

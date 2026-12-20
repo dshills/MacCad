@@ -6985,15 +6985,17 @@ void mapTaperWalls(MCGShape &output, Algorithm &operation, const std::vector<con
     }
 }
 
-enum class BooleanPolicy { standard, addingPattern, mirrorJoin, bodyPatternJoin, targetedSweep, continuingPattern };
+enum class BooleanPolicy { standard, cellUnion, cellCut, addingPattern, mirrorJoin, bodyPatternJoin, targetedSweep, continuingPattern };
 
 template <typename Algorithm, BooleanPolicy policy = BooleanPolicy::standard>
 MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out,
                         const CutPositionInputs *pattern = nullptr, const MCGProperties *knownBefore = nullptr,
                         MCGProperties *outAfter = nullptr) {
-    constexpr bool allMembers = std::is_same_v<Algorithm, BOPAlgo_CellsBuilder>;
+    constexpr bool cells = std::is_same_v<Algorithm, BOPAlgo_CellsBuilder>;
+    constexpr bool allMembers = cells && policy == BooleanPolicy::standard;
     constexpr bool intersect = std::is_same_v<Algorithm, BRepAlgoAPI_Common> || allMembers;
-    constexpr bool cut = std::is_same_v<Algorithm, BRepAlgoAPI_Cut>;
+    constexpr bool cut = std::is_same_v<Algorithm, BRepAlgoAPI_Cut> || policy == BooleanPolicy::cellCut;
+    constexpr bool fuse = std::is_same_v<Algorithm, BRepAlgoAPI_Fuse> || policy == BooleanPolicy::cellUnion;
     constexpr bool mirrorJoin = policy == BooleanPolicy::mirrorJoin;
     constexpr bool bodyPatternJoin = policy == BooleanPolicy::bodyPatternJoin;
     constexpr bool joinsCopies = mirrorJoin || bodyPatternJoin;
@@ -7020,7 +7022,7 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                 combinedVolume += part.volume;
                 referenceVolume = std::min(referenceVolume, part.volume);
             }
-        } else if constexpr (std::is_same_v<Algorithm, BRepAlgoAPI_Fuse> && !joinsCopies) {
+        } else if constexpr (fuse && !joinsCopies) {
             if (count == 1) {
                 MCGProperties part{};
                 if (oneValidSolid(*inputs[1], part).code == MCG_OK) { singleFuseToolVolume = part.volume; }
@@ -7045,7 +7047,7 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                     }
                     return status();
                 };
-                constexpr bool singleJoinCheck = std::is_same_v<Algorithm, BRepAlgoAPI_Fuse> && !joinsCopies;
+                constexpr bool singleJoinCheck = fuse && !joinsCopies;
                 const bool deferOverlapCheck = singleJoinCheck && singleFuseToolVolume.has_value();
                 if constexpr (singleJoinCheck) {
                     if (!deferOverlapCheck) {
@@ -7053,15 +7055,21 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                     }
                 }
                 Algorithm operation;
-                if constexpr (allMembers) {
-                    // An all-body intersection keeps only cells shared by every individual input.
-                    for (const auto &profile : profiles) { arguments.Append(profile); }
-                    operation.SetArguments(arguments); operation.SetNonDestructive(true); operation.SetRunParallel(false);
+                if constexpr (cells) {
+                    // Partition everything at once. Keep the original argument lists
+                    // intact for the overlap check and ancestry of the rebuilt faces.
+                    auto all = arguments;
+                    for (const auto &profile : profiles) { all.Append(profile); }
+                    operation.SetArguments(all); operation.SetNonDestructive(true); operation.SetRunParallel(false);
                     operation.Perform();
-                    if (operation.HasErrors()) { return status(MCG_KERNEL_ERROR, "OCCT could not find the volume shared by all the bodies."); }
-                    operation.AddToResult(arguments, {}, 1);
+                    if (operation.HasErrors()) { return status(MCG_KERNEL_ERROR, "Cannot partition the selected solids. Check for slivers or self-intersections."); }
+                    if constexpr (cut) { operation.AddToResult(arguments, profiles, 1); }
+                    else if constexpr (fuse) { operation.AddAllToResult(1); }
+                    else { operation.AddToResult(all, {}, 1); }
                     operation.RemoveInternalBoundaries();
-                    if (operation.HasErrors()) { return status(MCG_KERNEL_ERROR, "OCCT could not combine the shared volumes."); }
+                    if (operation.HasErrors() || (!allMembers && operation.HasWarnings())) {
+                        return status(MCG_KERNEL_ERROR, "The selected cells cannot form a clean solid. Check coincident or near-tangent faces.");
+                    }
                 } else if (!runBoolean(operation, arguments, profiles)) {
                     if (deferOverlapCheck) {
                         if (const auto ov = checkCommonOverlap(); ov.code != MCG_OK) { return ov; }
@@ -7148,6 +7156,19 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                         return status(MCG_INVALID_SHAPE, "The cut result exceeds the space covered by its tools. Adjust the cut inputs.");
                     }
                 }
+                if constexpr (cells && fuse) {
+                    double limit = before.volume, largest = before.volume;
+                    for (size_t i = 1; i < inputs.size(); ++i) {
+                        MCGProperties tool{};
+                        if (auto valid = oneValidSolid(*inputs[i], tool); valid.code != MCG_OK) { return valid; }
+                        limit += tool.volume;
+                        largest = std::max(largest, tool.volume);
+                    }
+                    const auto slack = std::max(minimum, limit * 1e-7);
+                    if (after.volume + slack < largest || after.volume > limit + slack) {
+                        return status(MCG_INVALID_SHAPE, "Partitioned union does not preserve the input material.");
+                    }
+                }
                 auto result = makeResultShape(soleSolid(operation.Shape()), target->bodyKey);
                 const auto contact = boundaryContact(result->solid);
                 if (contact == BoundaryContact::edge) {
@@ -7158,11 +7179,11 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                                                      "Leave a gap or overlap the cuts beyond the touching corner.");
                 }
                 mapHistory(*result, operation, placedInputs);
-                if constexpr (cut || std::is_same_v<Algorithm, BRepAlgoAPI_Fuse>) {
+                if constexpr (cut || fuse) {
                     mapTaperWalls(*result, operation, placedInputs, policy == BooleanPolicy::continuingPattern);
                 }
                 if constexpr (joinsCopies || targetedSweep) { aliasBooleanSource(*result, operation, *placedInputs.front()); }
-                if constexpr (cut) {
+                if constexpr (cut && !cells) {
                     if (pattern) {
                         // A diagnostic with insufficient evidence must not reject a valid cut.
                         guarded([&] {
@@ -7220,6 +7241,16 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
     });
 }
 
+}
+
+MCGStatus mcg_boolean_cells(const MCGShape *target, const MCGShape *const *tools, size_t count,
+                            MCGCellOperation operation, MCGShape **out) {
+    switch (operation) {
+        case MCG_CELL_UNION: return booleanResult<BOPAlgo_CellsBuilder, BooleanPolicy::cellUnion>(target, tools, count, out);
+        case MCG_CELL_CUT: return booleanResult<BOPAlgo_CellsBuilder, BooleanPolicy::cellCut>(target, tools, count, out);
+        case MCG_CELL_INTERSECT: return booleanResult<BOPAlgo_CellsBuilder>(target, tools, count, out);
+        default: return status(MCG_INVALID_INPUT, "Choose Union, Cut or Intersect.");
+    }
 }
 
 MCGStatus mcg_cut(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out) {

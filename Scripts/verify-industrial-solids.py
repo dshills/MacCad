@@ -69,6 +69,31 @@ def pointed_bore(session):
     print("Countersink, drill point, connected heal, bore array and replay passed.")
 
 
+def cell_cut(session):
+    plate = session.manifest()["bodies"][0]["id"]
+
+    def tool(x):
+        plan, _ = session.run("create_sketch_geometry", name="Rectangle", plane="XY", entities=[],
+                              profiles=[dict(id="outline", shape="rectangle", anchor="center", x=x, y=20,
+                                             width=10, height=12)])
+        solid = session.edit("extrude", sketch=plan["results"][0]["featureID"], distance=4)
+        return solid["bodies"][-1]["id"]
+
+    tools = [tool(30), tool(36)]
+    session.run("boolean", target=plate, tools=tools, operation="cut", partition=True, keepTools=True)
+    assert not session.reopen(compact=True)["rebuildIssues"]
+    bodies = session.model()["document"]["bodies"]
+    assert len(bodies) == 3
+    near(next(b["volumeMM3"] for b in bodies if b["id"] == plate), 19200 - 16 * 12 * 4, .001)
+    assert session.manifest()["features"][-1]["parameters"]["partition"]
+    miss = tool(68.5)
+    session.save()
+    before = session.revision
+    failed = session.preview("boolean", "failed", target=plate, tools=[miss], operation="cut")
+    assert session.revision == before and "3.5 mm" in str(failed), failed
+    print("Cell cut with overlapping tools, kept stock, replay, measured gap and rejected edit passed.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable")
@@ -80,3 +105,5 @@ if __name__ == "__main__":
             corner(session)
         with DocSession.open_copy(client, EXAMPLES / "01 First Plate.maccad", root, "Drilled.maccad") as session:
             pointed_bore(session)
+        with DocSession.open_copy(client, EXAMPLES / "01 First Plate.maccad", root, "Pockets.maccad") as session:
+            cell_cut(session)

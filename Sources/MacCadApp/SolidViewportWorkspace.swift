@@ -1509,7 +1509,7 @@ struct BodyFeatureGraph: Sendable {
                   let (step, target) = BodyFeatureHistory.step(of: current, producedBy: feature, in: part,
                                                               followingSplitOutputs: true) else { continue }
             let absorbed: [BodyVersion] = switch feature.parameters {
-            case .boolean(.union, _), .boolean(.intersect, _): feature.booleanTools
+            case .boolean(.union, _, _), .boolean(.intersect, _, _): feature.booleanTools
             default: feature.isScopedProfileJoin ? Array(feature.profileOperationTargets.dropFirst()) : []
             }
             let tools = absorbed.sorted { $0.bodyId.description < $1.bodyId.description }
@@ -1572,7 +1572,7 @@ struct BodyFeatureGraph: Sendable {
                 var step = node.step
                 if node.tools.contains(prior) { step.booleanTool = prior }
                 let group: Int?
-                if case .boolean(.union, _) = step.feature.parameters { group = downstreamOfUnion }
+                if case .boolean(.union, _, _) = step.feature.parameters { group = downstreamOfUnion }
                 else { group = routeSteps.count }
                 pending.append((prior, routeSteps.count, group))
                 routeSteps.append(.init(step: step, downstream: downstream))
@@ -1713,7 +1713,7 @@ struct BlueprintHolePath: Sendable {
         }
         for step in steps {
             let solid = step.body.scene.solid
-            if case .boolean(.intersect, _) = step.feature.parameters, case .target(let target)? = step.feature.inputs.first {
+            if case .boolean(.intersect, _, _) = step.feature.parameters, case .target(let target)? = step.feature.inputs.first {
                 let operands = [target] + step.feature.booleanTools
                 let incoming = step.booleanTool ?? target
                 let others = operands.filter { $0 != incoming }
@@ -1757,10 +1757,10 @@ struct BlueprintHolePath: Sendable {
             } else if let split = step.splitSide {
                 requiresEvidence = true
                 operation = .split(origin: split.origin, inward: split.inward)
-            } else if case .boolean(.union, _) = step.feature.parameters {
+            } else if case .boolean(.union, _, _) = step.feature.parameters {
                 requiresEvidence = true
                 operation = .union
-            } else if case .boolean(.intersect, _) = step.feature.parameters {
+            } else if case .boolean(.intersect, _, _) = step.feature.parameters {
                 requiresEvidence = true
                 operation = .intersection
             } else {
@@ -1995,7 +1995,7 @@ struct BlueprintHolePath: Sendable {
 
     private static func canInspectCavityAfter(_ parameters: Feature.Parameters) -> Bool {
         switch parameters {
-        case .hole, .repeatFeature, .thread, .boolean(.cut, _), .fillet, .cornerFillet, .variableFillet,
+        case .hole, .repeatFeature, .thread, .boolean(.cut, _, _), .fillet, .cornerFillet, .variableFillet,
              .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: true
         case .extrude(let e): e.mode != .newBody
         case .revolve(let r): r.mode != .newBody

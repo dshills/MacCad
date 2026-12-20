@@ -1913,7 +1913,7 @@ public struct PartEvaluator: Sendable {
                                       blockingReference: .init(featureID: input.target.featureId, field: field, reason: .missingReference))
             }
             try await publishUpdate(solid, of: input.target, feature, index, &result)
-        case .boolean(let operation, _):
+        case .boolean(let operation, _, let partition):
             let inputs = try feature.validatedBooleanInputs(), target = try result.target(inputs.target)
             var tools: [Solid] = []
             for (toolIndex, tool) in inputs.tools.enumerated() {
@@ -1923,10 +1923,7 @@ public struct PartEvaluator: Sendable {
                 let body = try result.targetBody(tool, role: .tool, inputIndex: toolIndex, label: label)
                 try await tools.append(solidInComponent(body, componentID: feature.componentID, in: result))
             }
-            let solid = switch operation {
-            case .union, .cut: try await geometry.cut(target, with: tools, joining: operation == .union)
-            case .intersect: try await geometry.intersect(target, with: tools)
-            }
+            let solid = try await geometry.combine(target, tools: tools, operation: operation, partition: partition)
             try await publishUpdate(solid, of: inputs.target, feature, index, &result)
         case .sheetMetal(let parameters):
             try await publishGeneratedBody(parameters.makeSolid(id: feature.id, using: geometry), feature, index, &result)
@@ -3007,7 +3004,7 @@ private extension GeometryFailure {
 extension Feature {
     var consumedOperands: [BodyVersion] {
         if isScopedProfileJoin { return Array(profileJoinTargets.dropFirst()) }
-        guard case .boolean(_, keepTool: false) = parameters else { return [] }
+        guard case .boolean(_, keepTool: false, _) = parameters else { return [] }
         return booleanTools
     }
 
