@@ -9,7 +9,7 @@ In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace),
 | What you need | Where to export it |
 | --- | --- |
 | Dimensioned views, a section and hole callouts for one body | [Shop Drawing](#create-a-shop-drawing) as PDF, SVG or DXF at the drawing scale |
-| Tagged hole locations from a common origin | [Hole Table](#locate-holes-from-one-origin) as extra PDF sheets or millimeter CSV |
+| Tagged hole locations from a common origin | [Hole Table](#locate-holes-from-one-origin) as extra PDF sheets or millimeter CSV, with optional [ordinate dimensions](#dimension-aligned-holes-from-a-datum) |
 | Axial shoulder positions and concentric diameters | [Turning Schedule](#draw-a-turning-schedule) on additional PDF sheets |
 | A full-size sheet-metal outline with optional bend lines | [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal) for DXF or [Blank Layout](solid-modeling.md#inspect-the-blank-layout) for SVG |
 | Bend locations and punch coordinates | [Bend Table](solid-modeling.md#read-a-bend-table) and [Blank Layout](solid-modeling.md#export-punch-coordinates) as separate CSV files |
@@ -71,7 +71,7 @@ To check the spindle fit before and after the change, use [Measure → Interfere
 
 Use a single setup to locate the two rings of holes in the [Spindle Cartridge](../Examples/README.md#trace-the-bolt-circle-on-example-16). Start with a fresh copy at 88 mm.
 
-1. Select **Aluminum Bearing Housing**. Open **Views → Shop Drawing… → Hole Table…**. Choose **Top**, **Bounds center** and **Tag**. The preview counts 14 entries.
+1. Select **Aluminum Bearing Housing**. Open **Drawing → Shop Drawing… → Hole Table…**. Choose **Top**, **Bounds center** and **Tag**. The preview counts 14 entries.
 2. Choose **Add Table**. Use the sheet arrows to open sheet 2. H01 is at X 44, Y 0 mm. Its 6.6 mm bore opens into a 12 mm counterbore, 5 mm deep. H09 is on the inner ring at X 26 mm.
 3. Choose **Save Layout**, save the part and reopen it. [Increase the bolt circle to 90 mm](#update-a-bolt-circle-on-a-saved-sheet). H01 moves to X 45 and H05 moves to X −45. H09 stays at X 26. Sort by bore diameter to put the smaller holes first while keeping their tags.
 4. For a setup located by a pin, choose **Edit Hole Table… → Hole center** and select the first mounting hole. H01 becomes zero and H05 reads X −90 mm. Check the reference with the blue tags before machining.
@@ -80,6 +80,16 @@ Use a single setup to locate the two rings of holes in the [Spindle Cartridge](.
 Each body layout holds one table for Top, Front or Right. X increases rightward and Y upward, including from upper and right corners. Corner origins use projected body bounds. Only verified, end-on entries from Hole features appear. A stacked cut marked **Entry only** has a verified opening but insufficient evidence for local bore size or depth. A missing reference blocks the table until you choose another origin.
 
 Save the layout after adding holes to reserve new tags. Hidden or removed centers leave their numbers reserved. **Renumber all tags** releases them and can change references on existing shop paperwork. [Read the same table through MCP](mcp.md#read-a-hole-table).
+
+### Dimension aligned holes from a datum
+
+On [14 Blind Counterbore Grid](../Examples/14%20Blind%20Counterbore%20Grid.maccad), choose **Drawing → Shop Drawing… → Hole Table…**. Set **Top**, **Bounds center** and **Ordinate sheets → X and Y**. Choose **Add Table** and go to the last sheet.
+
+Each column shares one X dimension and each row shares one Y dimension. Read X across the top and Y down the left. The origin is marked with a ring. X increases to the right and Y increases upward. On this plate, the two columns sit at X −26 and +26 mm. The center row lies at Y 0 and the outer rows at ±16 mm. Use the tagged map to identify the cut at each location.
+
+Choose only **X** or **Y** for a single setup direction. Use **Save Layout** to keep the origin and axis choices with the part. More crowded patterns continue on additional pages. The labels move apart outside the profile while the lines remain attached to the projected centers. See how the 75 and 76 mm stations separate on [Chertan’s fifth sheet](../Examples/drawings/233-ordinates.pdf#page=5).
+
+[Read the grouped coordinates through MCP](mcp.md#read-ordinate-dimensions)
 
 ## Draw a turning schedule
 

@@ -1018,7 +1018,8 @@ struct ShopDrawingPDF: Sendable {
         }
         let table = try holeTable.map { try ShopHoleTable($0, sheet: sheet) }
         let groups = table?.ranges(on: paperSize) ?? []
-        let pageCount = 1 + ranges.count + profiles.count + groups.count
+        let ordinates = table?.ordinateSheets(on: paperSize) ?? []
+        let pageCount = 1 + ranges.count + profiles.count + groups.count + ordinates.count
         let (data, outcome) = try DrawingPDFPainter.makePDF(
             size: sheetSize,
             title: sheet.bodyName + " - Shop Drawing",
@@ -1057,7 +1058,13 @@ struct ShopDrawingPDF: Sendable {
                 for (index, range) in groups.enumerated() {
                     try DrawingPDFPainter.page(context) {
                         try pages.drawHoleTable(sheet, table: table, rows: range, page: page,
-                                                pageNumber: pageCount - groups.count + index + 1, pageCount: pageCount)
+                                                pageNumber: pageCount - ordinates.count - groups.count + index + 1, pageCount: pageCount)
+                    }
+                }
+                for (index, dimensions) in ordinates.enumerated() {
+                    try DrawingPDFPainter.page(context) {
+                        try pages.drawOrdinates(sheet, table: table, dimensions: dimensions, page: page,
+                                                pageNumber: pageCount - ordinates.count + index + 1, pageCount: pageCount)
                     }
                 }
             }
@@ -1356,6 +1363,94 @@ struct ShopDrawingPDF: Sendable {
                       CGPoint(x: start + 14, y: y + 8), CGPoint(x: right, y: y + 8)], color: ink)
                 text("Ra " + Dimensions.formatMeasurement(ra, fractionDigits: 6, grouped: false), x: start + 16, y: y - 4, size: 9)
             }
+        }
+
+        func drawOrdinates(_ sheet: ShopDrawingSheet, table: ShopHoleTable, dimensions: ShopHoleTable.OrdinateSheet,
+                           page: CGRect, pageNumber: Int, pageCount: Int) throws {
+            let margin = 28.0, top = page.height - margin, right = page.width - margin
+            let datum = CGColor(red: 0.65, green: 0.24, blue: 0.06, alpha: 1)
+            let teal = CGColor(red: 0.02, green: 0.39, blue: 0.35, alpha: 1)
+            let white = DrawingPDFPainter.white
+            fillRect(page, color: white)
+            let axes = dimensions.x.isEmpty ? "Y" : dimensions.y.isEmpty ? "X" : "X + Y"
+            text("ORDINATE DIMENSIONS    /    \(table.view.title.uppercased()) VIEW    /    \(axes)",
+                 x: margin, y: top - 9, size: 12, bold: true, color: accent)
+            text(sheet.bodyName, x: margin, y: top - 37, size: 22, bold: true, maxWidth: right - margin - 225)
+            text("MODEL REVISION \(sheet.revision)", x: right - 185, y: top - 9, size: 10, bold: true, color: secondary)
+            text("Sheet \(pageNumber) of \(pageCount)    /    \(sheet.unit.rawValue)    /    NTS",
+                 x: right - 185, y: top - 34, size: 11, color: secondary)
+            line([CGPoint(x: margin, y: top - 51), CGPoint(x: right, y: top - 51)], color: rule)
+
+            // Reserve label gutters outside the maximum possible part bounds,
+            // independent of aspect ratio. Fan out only beyond the silhouette.
+            let xGutter = dimensions.y.isEmpty ? 15.0 : 116.0
+            let yGutter = dimensions.x.isEmpty ? 15.0 : 116.0
+            let frame = CGRect(x: margin + xGutter, y: margin + 44, width: right - margin - xGutter - 15,
+                               height: top - 60 - yGutter - margin - 44)
+            let mid = CGPoint(x: frame.midX, y: frame.midY)
+            let extents = table.view.extents(of: sheet.size)
+            let scale = min(frame.width / extents.x, frame.height / extents.y)
+            let zero = CGPoint(x: mid.x + scale * table.offset.x, y: mid.y + scale * table.offset.y)
+            let left = mid.x - extents.x * scale / 2, upper = mid.y + extents.y * scale / 2
+            let byTag = Dictionary(uniqueKeysWithValues: table.rows.map { row in
+                (row.tag, CGPoint(x: zero.x + scale * row.xMM, y: zero.y + scale * row.yMM))
+            })
+            func ordinate(_ stations: [ShopHoleTable.Station], alongX: Bool) throws {
+                let anchors = stations.map { Double(alongX ? zero.x : zero.y) + scale * $0.valueMM }
+                let limits = alongX ? Double(frame.minX)...Double(frame.maxX) : Double(frame.minY)...Double(frame.maxY)
+                let labels = ShopHoleTable.spread(anchors, in: limits)
+                let regular = alongX ? accent : teal
+                var seen = Set<String>()
+                for (index, station) in stations.enumerated() {
+                    let label = ShopHoleTable.number(station.valueMM, sheet.unit)
+                    guard seen.insert(label).inserted else {
+                        throw ShopDrawingError.message("Distinct ordinates round to \(label) \(sheet.unit.rawValue). Use the full-precision hole CSV or turn off ordinate sheets.")
+                    }
+                    let color = station.isDatum ? datum : regular
+                    let along = anchors[index], end = labels[index]
+                    let centers = station.tags.compactMap { byTag[$0] }
+                    let start: CGPoint
+                    if alongX {
+                        start = CGPoint(x: along, y: station.isDatum ? 2 * mid.y - upper : centers.map(\.y).min() ?? zero.y)
+                    } else {
+                        start = CGPoint(x: station.isDatum ? 2 * mid.x - left : centers.map(\.x).max() ?? zero.x, y: along)
+                    }
+                    let edge = alongX ? CGPoint(x: along, y: upper + 4) : CGPoint(x: left - 4, y: along)
+                    context.saveGState()
+                    context.setLineDash(phase: 0, lengths: station.isDatum ? [9, 3, 2, 3] : [4, 2])
+                    line([start, edge], color: color.copy(alpha: 0.65) ?? color, width: station.isDatum ? 0.9 : 0.55)
+                    context.restoreGState()
+                    let elbow = alongX ? CGPoint(x: end, y: upper + 24) : CGPoint(x: left - 24, y: end)
+                    let tip = alongX ? CGPoint(x: end, y: upper + 33) : CGPoint(x: left - 33, y: end)
+                    line([edge, elbow, tip], color: color, width: 0.85)
+                    let run = textLine(label, size: 10, bold: true, color: color)
+                    guard run.width <= 78 else { throw ShopDrawingError.message("Ordinate label too long. Change drawing units.") }
+                    if alongX {
+                        context.saveGState()
+                        context.translateBy(x: tip.x + 3.4, y: tip.y + 4)
+                        context.rotate(by: .pi / 2)
+                        drawText(run, x: 0, y: 0)
+                        context.restoreGState()
+                    } else {
+                        drawText(run, x: tip.x - 4 - run.width, y: tip.y - 3.4)
+                    }
+                    for point in centers {
+                        let d = 3.2
+                        let a = alongX ? CGPoint(x: point.x - d, y: point.y) : CGPoint(x: point.x, y: point.y - d)
+                        let b = alongX ? CGPoint(x: point.x + d, y: point.y) : CGPoint(x: point.x, y: point.y + d)
+                        line([a, b], color: color, width: 1.1)
+                    }
+                }
+            }
+            try ordinate(dimensions.x, alongX: true)
+            try ordinate(dimensions.y, alongX: false)
+            try drawRotatedOutlines(sheet.outlines[table.view] ?? [], center: mid, vertical: false, scale: scale, color: ink, width: 0.9)
+            context.setStrokeColor(datum)
+            context.setLineWidth(1.3)
+            context.strokeEllipse(in: CGRect(x: zero.x - 4, y: zero.y - 4, width: 8, height: 8))
+            line([CGPoint(x: margin, y: margin + 20), CGPoint(x: right, y: margin + 20)], color: rule)
+            text("Origin    /    " + table.datumTitle, x: margin, y: margin, size: 11, bold: true, color: datum)
+            text("+X right    /    +Y up    /    See hole table for tags and sizes", x: right - 295, y: margin, size: 10, color: secondary)
         }
 
         func drawHoleTable(_ sheet: ShopDrawingSheet, table: ShopHoleTable, rows: Range<Int>,

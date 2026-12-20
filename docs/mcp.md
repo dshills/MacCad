@@ -5315,6 +5315,18 @@ Check for 14 rows. H01 has `xMM:44`, `yMM:0`, `entryMM:12`, `cut.diameterMM:6.6`
 - Send the returned complete `settings` with `action: "saveLayout"` and the current `revision`. Save the document. After a parameter edit, repeat `holeTable` without settings to read updated rows and save the layout again to pin any new tags.
 - Use `action: "export"` with an absolute `.csv` path for the table alone, or `.pdf` for the [drawing and tagged maps](shop-drawings.md#locate-holes-from-one-origin). CSV lengths are always in mm. Set `overwrite:true` only to replace a file intentionally.
 
+### Read ordinate dimensions
+
+In the same `maccad_shop_drawing` request, set `settings.holeTable.ordinates` to `x`, `y` or `both`. Omit it to keep just the tagged maps.
+
+```json
+{"holeTable":{"view":"top","datum":"center","order":"tag","ordinates":"both"}}
+```
+
+With `action: "holeTable"`, read `ordinateSheets` in PDF order. Each axis lists signed `valueMM` coordinates and the `tags` at that position. A zero can have an empty list when no center lies on that datum axis. The Spindle Cartridge housing produces nine X and seven Y positions. The outer X coordinate changes from 44 to 45 mm when `mounting_pcd` grows to 90 mm. The CSV still contains one row per hole.
+
+Use the returned complete `settings` with `saveLayout` or export a [dimensioned PDF](shop-drawings.md#dimension-aligned-holes-from-a-datum). SVG and DXF contain the main sheet only.
+
 ### Export a shop drawing
 
 Call `maccad_shop_drawing` with `action: "export"`, the active solid's ID as `body`, and an absolute `path` ending in `.pdf`, `.svg`, or `.dxf`. Omit `settings` to use the saved drawing layout, or pass a complete layout with the same `bodyId`. Set `useCurrentSection: true` on `show`, `saveLayout`, or `export` to copy the current viewport section onto the drawing. The section must be aligned to a world axis and pass inside the body’s bounds. All three formats use the current verified sheet. The tool returns the destination and model revision. Set `overwrite: true` to replace an existing file. See the [shop drawing guide](shop-drawings.md) for format details.

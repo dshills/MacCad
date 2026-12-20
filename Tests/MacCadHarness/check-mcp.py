@@ -5237,16 +5237,22 @@ def check_hole_table(client, scratch):
         def drawing(action, **kwargs):
             return s.call("shop_drawing", action=action, body=body, **kwargs)
 
-        layout["holeTable"] = dict(view="top", datum="center")
+        layout["holeTable"] = dict(view="top", datum="center", ordinates="both")
         initial = drawing("holeTable", settings=layout)
         assert len(initial["rows"]) == 14 and not initial["reservedTags"]
         assert initial["rows"][0]["cut"]["counterboreDepthMM"] == 5
+        sheet, = initial["ordinateSheets"]
+        assert len(sheet["x"]) == 9 and len(sheet["y"]) == 7
+        assert sheet["x"][4]["valueMM"] == 0 and set(sheet["x"][4]["tags"]) == {"H03", "H07"}
+        assert set(sheet["y"][3]["tags"]) == {"H01", "H05", "H09", "H12"}
+        assert math.isclose(sheet["x"][-1]["valueMM"], 44)
         saved = drawing("saveLayout", settings=layout, revision=s.revision)
         assert saved["settings"]["holeTable"] == initial["settings"]["holeTable"]
         assert not s.reopen(compact=True)["rebuildIssues"]
         assert drawing("holeTable")["rows"] == initial["rows"]
         s.run("edit_parameter", action="set", name="mounting_pcd", formula=formula("90 mm"))
         edited = drawing("holeTable")
+        assert math.isclose(edited["ordinateSheets"][0]["x"][-1]["valueMM"], 45)
         for before, after in zip(initial["rows"], edited["rows"], strict=True):
             assert before["tag"] == after["tag"] and before["center"] == after["center"]
             radius = math.hypot(before["xMM"], before["yMM"])
@@ -5259,7 +5265,11 @@ def check_hole_table(client, scratch):
         assert float(rows[8]["Countersink_deg"]) == 90
         assert drawing("export", path=str(target), error=True)
         layout["holeTable"].update(datum="hole", reference=initial["rows"][0]["center"])
-        assert drawing("holeTable", settings=layout)["rows"][4]["xMM"] == -90
+        layout["holeTable"]["ordinates"] = "x"
+        shifted = drawing("holeTable", settings=layout)
+        assert shifted["rows"][4]["xMM"] == -90
+        assert not shifted["ordinateSheets"][0]["y"]
+        assert shifted["ordinateSheets"][0]["x"][0] == {"valueMM": -90, "tags": ["H05"]}
         pdf = scratch / "housing-table.pdf"
         drawing("export", path=str(pdf))
         assert pdf.read_bytes().startswith(PDF_SIGNATURE)

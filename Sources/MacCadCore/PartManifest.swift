@@ -546,6 +546,8 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
             case lowerLeft, lowerRight, upperLeft, upperRight, center, hole
         }
         public enum Order: String, Codable, CaseIterable, Sendable { case tag, xThenY, yThenX, diameter }
+        public enum Ordinates: String, Codable, CaseIterable, Sendable { case x, y, both }
+        public let ordinates: Ordinates?
         public let view: ShopDrawingDimension.View
         public let datum: Datum
         public let reference: ShopDrawingHoleCenter?
@@ -555,7 +557,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
 
         public init(view: ShopDrawingDimension.View, datum: Datum = .lowerLeft,
                     reference: ShopDrawingHoleCenter? = nil, order: Order = .tag,
-                    anchors: [ShopDrawingHoleCenter] = []) throws {
+                    anchors: [ShopDrawingHoleCenter] = [], ordinates: Ordinates? = nil) throws {
             guard (datum == .hole) == (reference != nil) else {
                 throw SketchError.invalid("Provide a reference center only for a hole datum.")
             }
@@ -569,13 +571,14 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
             self.reference = reference
             self.order = order
             self.anchors = anchors
+            self.ordinates = ordinates
         }
 
         public init(from decoder: Decoder) throws {
-            let o = try decoder.wireContainer(requiring: ["view", "datum", "reference", "order", "anchors"])
+            let o = try decoder.wireContainer(requiring: ["view", "datum", "reference", "order", "anchors", "ordinates"])
             try self.init(view: o.get("view"), datum: o.get("datum", default: .lowerLeft),
                           reference: o.getPresent("reference"), order: o.get("order", default: .tag),
-                          anchors: o.get("anchors", default: []))
+                          anchors: o.get("anchors", default: []), ordinates: o.getPresent("ordinates"))
         }
     }
 

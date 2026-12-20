@@ -269,7 +269,7 @@ struct IndependentInstance {
                 isometricView: drawing.isometricView, turningAxis: drawing.turningAxis,
                 holeTable: drawing.holeTable.map {
                     try .init(view: $0.view, datum: $0.datum, reference: $0.reference.map(center), order: $0.order,
-                              anchors: $0.anchors.map(center))
+                              anchors: $0.anchors.map(center), ordinates: $0.ordinates)
                 }, turningTolerances: drawing.turningTolerances,
                 shaftDimensions: drawing.shaftDimensions, rimCallouts: drawing.rimCallouts,
                 paperSize: drawing.paperSize, printScale: drawing.printScale,

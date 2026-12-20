@@ -108,7 +108,7 @@ struct ShopHoleTable: Sendable {
             throw ShopDrawingError.message("No visible end-on hole entries in \(projection.title). Choose a different view or turn off Hole Table.")
         }
         layout = try Layout(view: request.view, datum: request.datum, reference: request.reference,
-                            order: request.order, anchors: anchors)
+                            order: request.order, anchors: anchors, ordinates: request.ordinates)
         func tag(_ i: Int) -> String { String(format: "H%02d", i) }
         missing = (1...anchors.count).filter { !used.contains($0) }.map(tag)
         let origin: SIMD2<Double>
@@ -179,6 +179,7 @@ struct ShopHoleTableEditor: View {
     @State private var datum: Layout.Datum
     @State private var reference: ShopDrawingHoleCenter?
     @State private var order: Layout.Order
+    @State private var ordinates: Layout.Ordinates?
     @State private var reset = false
 
     init(sheet: ShopDrawingSheet, layout: Binding<Layout?>) {
@@ -190,12 +191,13 @@ struct ShopHoleTableEditor: View {
         _datum = State(initialValue: value?.datum ?? .lowerLeft)
         _reference = State(initialValue: value?.reference)
         _order = State(initialValue: value?.order ?? .tag)
+        _ordinates = State(initialValue: value?.ordinates)
     }
 
     private var result: Result<ShopHoleTable, Error> {
         Result {
             let layout = try Layout(view: view, datum: datum, reference: datum == .hole ? reference : nil,
-                                    order: order, anchors: reset ? [] : layout?.anchors ?? [])
+                                    order: order, anchors: reset ? [] : layout?.anchors ?? [], ordinates: ordinates)
             return try ShopHoleTable(layout, sheet: sheet)
         }
     }
@@ -223,6 +225,13 @@ struct ShopHoleTableEditor: View {
                     Text("Bore diameter").tag(Layout.Order.diameter)
                 }
             }
+            Picker("Ordinate sheets", selection: $ordinates) {
+                Text("Off").tag(Layout.Ordinates?.none)
+                Text("X").tag(Optional(Layout.Ordinates.x))
+                Text("Y").tag(Optional(Layout.Ordinates.y))
+                Text("X and Y").tag(Optional(Layout.Ordinates.both))
+            }.pickerStyle(.segmented)
+                .help("Add PDF sheets with dimensions from the same origin. Aligned holes share an ordinate.")
             if datum == .hole {
                 let centers = sheet.centers(for: view)
                 Picker("Reference", selection: $reference) {
@@ -338,5 +347,69 @@ extension ShopHoleTable {
             }
         }
         return result
+    }
+}
+
+extension ShopHoleTable {
+    struct Station: Encodable, Sendable {
+        let valueMM: Double
+        var tags: [String]
+        var isDatum: Bool { valueMM == 0 }
+    }
+
+    struct OrdinateSheet: Encodable, Sendable {
+        let x, y: [Station]
+    }
+
+    /// One extension line per distinct projected coordinate. Include a zero
+    /// even when the chosen datum is not itself a hole center.
+    func ordinateSheets(on paper: ShopDrawingSettings.PaperSize) -> [OrdinateSheet] {
+        guard let option = layout.ordinates else { return [] }
+        let capacity = (paper == .letter || paper == .a4) ? 17 : 26
+        func group(_ value: (Row) -> Double) -> [[Station]] {
+            var zero = Station(valueMM: 0, tags: []), values: [Station] = []
+            for row in rows.sorted(by: { value($0) < value($1) }) {
+                let mm = value(row)
+                if abs(mm) < 1e-7 { zero.tags.append(row.tag) }
+                else if let last = values.last, abs(mm - last.valueMM) < 1e-7 {
+                    values[values.count - 1].tags.append(row.tag)
+                } else { values.append(Station(valueMM: mm, tags: [row.tag])) }
+            }
+            if values.isEmpty { return [[zero]] }
+            return stride(from: 0, to: values.count, by: capacity).map { start in
+                var stations = Array(values[start..<min(start + capacity, values.count)])
+                stations.insert(zero, at: stations.firstIndex { $0.valueMM > 0 } ?? stations.endIndex)
+                return stations
+            }
+        }
+        let xs = option == .y ? [] : group { $0.xMM }
+        let ys = option == .x ? [] : group { $0.yMM }
+        return (0..<max(xs.count, ys.count)).map { index in
+            OrdinateSheet(x: index < xs.count ? xs[index] : [], y: index < ys.count ? ys[index] : [])
+        }
+    }
+
+    /// Project the sorted label positions onto a minimum-spacing constraint.
+    /// Pool adjacent collisions so the jogs fan out around each dense cluster.
+    static func spread(_ anchors: [Double], in range: ClosedRange<Double>, spacing: Double = 17) -> [Double] {
+        guard anchors.count > 1 else { return anchors }
+        let gap = min(spacing, (range.upperBound - range.lowerBound) / Double(anchors.count - 1))
+        let upper = range.upperBound - gap * Double(anchors.count - 1)
+        var blocks = [(mean: Double, count: Int)]()
+        for (i, anchor) in anchors.enumerated() {
+            var mean = anchor - Double(i) * gap, count = 1
+            while let last = blocks.last, last.mean > mean {
+                mean = (last.mean * Double(last.count) + mean * Double(count)) / Double(last.count + count)
+                count += last.count
+                blocks.removeLast()
+            }
+            blocks.append((mean, count))
+        }
+        var labels = [Double]()
+        for block in blocks {
+            let start = min(upper, max(range.lowerBound, block.mean))
+            for _ in 0..<block.count { labels.append(start + Double(labels.count) * gap) }
+        }
+        return labels
     }
 }
