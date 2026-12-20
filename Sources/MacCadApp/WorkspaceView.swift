@@ -695,6 +695,7 @@ struct WorkspaceView: View {
         .sheet(isPresented: $document.mechanismOpen) { AssemblyMechanismEditor(document: document) }
         .sheet(item: $document.spatialEditor) { item in
             if case .loft(let loft) = item.value { SpatialLoftEditor(document: document, edit: item, loft: loft) }
+            else if case .gusset(let plate) = item.value { FrameGussetPanel(document:document,edit:item,plate:plate) }
             else if case .member(let member) = item.value { FrameDesigner(document: document, edit: item, member: member) }
             else { SpatialEditor(document: document, edit: item) }
         }

@@ -13,7 +13,7 @@ private extension SpatialSketch {
 
 private extension SpatialFeature {
     func isCompatible(with replacement: Self) -> Bool {
-        switch (self, replacement) { case (.path, .path), (.loft, .loft): true; default: false }
+        switch (self, replacement) { case (.path, .path), (.loft, .loft), (.gusset, .gusset): true; default: false }
     }
 }
 
@@ -42,6 +42,7 @@ struct SpatialEdit: Identifiable {
         let driven = expressions.contains { if case .stationCoordinate(let n, _) = $0.field { return n >= firstChanged }; return false }
         let used = manifest.features.contains { f in
             guard f.inputs.contains(.featureSource(id)) else { return false }
+            if case .spatial(.gusset(let g)) = f.parameters { return g.references.contains { $0 >= firstChanged } }
             if case .spatial(.member(let m)) = f.parameters { return m.references.contains { $0 >= firstChanged } }
             if case .spatial(.path(let p)) = f.parameters { return p.constraints?.contains { $0.pin?.source == id && ($0.pin?.station ?? 0) >= firstChanged } == true }
             return false

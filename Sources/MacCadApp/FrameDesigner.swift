@@ -521,10 +521,11 @@ private struct FrameSectionPreview: View {
     }
 }
 
-private struct FrameDiagram: View {
+struct FrameDiagram: View {
     let points: [SIMD3<Double>]
     let existing, proposed: [FrameMember.Cut]
     let focus: [Int]
+    var plate: FrameGusset.Layout? = nil
     @State private var angle = SIMD2<Double>(-.pi/4, .pi/6)
     @GestureState private var delta = SIMD2<Double>.zero
 
@@ -534,7 +535,8 @@ private struct FrameDiagram: View {
         let v = SIMD3<Double>(-u.y*sin(view.y),u.x*sin(view.y),-cos(view.y))
         return Canvas { context,size in
             func project(_ p:SIMD3<Double>) -> SIMD2<Double> { [simd_dot(u,p),simd_dot(v,p)] }
-            let q = points.map(project)
+            var q = points.map(project)
+            if let plate { q += plate.polygon.map { project(plate.point($0)) } }
             guard var low = q.first else { return }
             var high = low
             for p in q { low = simd_min(low,p); high = simd_max(high,p) }
@@ -552,6 +554,29 @@ private struct FrameDiagram: View {
             }
             render(existing,.cyan.opacity(0.72),3)
             render(proposed,.orange,5)
+            if let plate {
+                if focus.count == 3, focus.allSatisfy({ (1...points.count).contains($0) }) {
+                    var guides = Path()
+                    for end in focus.dropFirst() {
+                        guides.move(to:map(points[focus[0]-1]))
+                        guides.addLine(to:map(points[end-1]))
+                    }
+                    context.stroke(guides,with:.color(.white.opacity(0.65)),style:StrokeStyle(lineWidth:1,dash:[4,4]))
+                }
+                var platePath = Path()
+                platePath.addLines(plate.polygon.map { map(plate.point($0)) })
+                platePath.closeSubpath()
+                if let h = plate.holeCenter {
+                    platePath.addLines((0..<64).map { i -> CGPoint in
+                        let a = Double(i) * .pi / 32
+                        let delta = SIMD2<Double>(cos(a),sin(a)) * (plate.holeDiameter/2)
+                        return map(plate.point(h+delta))
+                    })
+                    platePath.closeSubpath()
+                }
+                context.fill(platePath,with:.color(.orange.opacity(0.8)),style:FillStyle(eoFill:true))
+                context.stroke(platePath,with:.color(.white),lineWidth:1)
+            }
             let ink = Color(red:0.055,green:0.09,blue:0.13)
             let radius = points.count > 24 ? 2.8 : 4.0
             let centers = points.map(map)

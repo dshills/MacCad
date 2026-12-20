@@ -65,6 +65,27 @@ For new members, choose **Angle**, **Channel**, **Tee** or **I-beam** under **Pr
 
 These sections have sharp corners. Verify mill radii and tolerances against the stock you plan to use. The skeleton follows the center of the outside bounds even on asymmetric sections. End trims account for the actual flange tips. [Create open sections with MCP](mcp.md#create-open-frame-sections).
 
+## Add a gusset plate
+
+[![View under the Brunel crane runway](../Examples/screenshots/287-gusset.webp)](../Examples/287%20Brunel%20Shop%20Crane.maccad)
+
+Recall **Gusset** on [Brunel](../Examples/README.md#287-brunel-shop-crane). Edit **East web plate** in History to inspect the connection. Reduce **Opening Ø** from 42 mm to 30 mm. The minimum distance from the opening to the nearest edge increases by 6 mm. Choose **Export Preview DXF…** to save the flat outline and circle in millimeters, then **Update Plate** to apply the change.
+
+To create one from scratch, use **Model → Gusset Plate…** and choose a 3D sketch. The Brunel recipe below recreates a saved plate, so cancel the preview before it duplicates the original.
+
+| Setting | East web plate | What it controls |
+| --- | --- | --- |
+| Corner, Along A, Along B | 18, 6, 17 | Two rays from the corner follow the bottom of the beam and the column axis. |
+| Inset from A, Inset from B | 0, 3.5 mm | Move each line into the angle. Half the 7 mm web thickness brings the plate flush with the web. |
+| Leg A, Leg B | 128, 112 mm | Lengths from the intersection of the two inset lines, before clipping. |
+| Thickness, Center offset | 9, 0 mm | Center the plate on the skeleton plane. A positive offset follows the right-hand rule from A to B. |
+| Root relief, Clip tips | 12, 8 mm | Trim the corner back along both legs. Trim each free tip along the leg and diagonal. |
+| Opening Ø | 42 mm | Cut a circle at the original triangle’s incenter. Enter zero for a solid plate. |
+
+Drag the diagram to orbit. The plate follows the master stations when they move. Legs have independent lengths and can extend beyond the direction stations. Check both contacts with **Measure** and run an assembly interference check after changing the support sizes. The design describes plate geometry only. Weld sizing and load capacity require separate engineering review.
+
+[Inspect and export plates with MCP](mcp.md#make-a-gusset-plate)
+
 ## Fit a saddle to a round rail
 
 [![The optical cage of Galileo with eight tubular braces](../Examples/screenshots/286-galileo.webp)](../Examples/286%20Galileo%20Reflector.maccad)

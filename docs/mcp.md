@@ -3799,6 +3799,23 @@ On [Brunel](skeleton-frames.md#choose-a-structural-section), call `maccad_frame`
 
 To edit the member, include its `featureID` in that object and pass it in the `members` array with the master `source` and `preview: true`. The web uses `wall`. Omitting `flangeThickness` gives the flanges the web thickness. Width and height are outside dimensions in mm. The path passes through the bounds center. Use `rollDegrees` to turn the profile around its axis.
 
+### Make a gusset plate
+
+Call `maccad_gusset` in the spatial or motion catalog with `document` and `revision`. On [Brunel](skeleton-frames.md#add-a-gusset-plate), find **East web plate** in `gussets`. To preview an edit, include its `source` and `featureID` with the following fields.
+
+```json
+{
+  "preview": true,
+  "plate": {
+    "corner": 18, "armA": 6, "armB": 17,
+    "legA": 128, "legB": 112, "thickness": 9,
+    "insetB": 3.5, "relief": 12, "tipClip": 8, "holeDiameter": 30
+  }
+}
+```
+
+Omit `featureID` only to create a new plate. Omitted optional dimensions default to zero, including `offset` and `insetA`. Compare `layout.edgeClearanceMM`, `areaMM2`, `volumeMM3` and `polygon`. Repeat without preview to apply. For DXF export, make a separate read with the latest revision, saved feature ID and absolute `path` ending in `.dxf`. Use `overwrite: true` to replace an existing file. The profile is local to the plate with X along arm A.
+
 ### Fit a tubular brace
 
 Use `maccad_frame` in the spatial catalog with the current `document` and `revision`. Read the cut list on [Galileo](skeleton-frames.md#fit-a-saddle-to-a-round-rail) and locate **Brace 1 • -1**. Send that row’s `source` and a `members` array. Include the row’s `featureID` to update it. Start with `preview: true`.

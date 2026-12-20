@@ -3787,6 +3787,10 @@ Select **Sections** and look down the I-beam at the tee stops. **Knee** shows th
 
 Choose **Model → Compound Motion…**. Pause and move **Drive** between **−90°** and **90°**. Watch the trolley roll 276 mm across the beam. Change **Steer** to turn the hook. This is a motion and geometry example with no load rating.
 
+Recall **Gusset** and edit **East web plate** in History. Change **Opening Ø** from **42 mm** to **30 mm** to add 6 mm of edge clearance. [See the plate dimensions](../docs/skeleton-frames.md#add-a-gusset-plate) · [Original flat DXF](drawings/287-gusset.dxf) · [Edit through MCP](../docs/mcp.md#make-a-gusset-plate)
+
+[![Red gusset plate between the column web and the runway](screenshots/287-gusset.webp)](screenshots/287-gusset.webp)
+
 | I-beam and stop | Angle brace and channel | Trolley |
 | --- | --- | --- |
 | [![Open beam end and tee](screenshots/287-sections.webp)](screenshots/287-sections.webp) | [![Angle knee on a channel](screenshots/287-knee.webp)](screenshots/287-knee.webp) | [![Hoist rollers and guards](screenshots/287-hoist.webp)](screenshots/287-hoist.webp) |

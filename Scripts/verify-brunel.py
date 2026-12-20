@@ -18,6 +18,19 @@ scarlet = dict(hex="#DD3523", metallic=.48, roughness=.24)
 gray = dict(hex="#435D76", metallic=.68, roughness=.29)
 
 
+def add_plates(s, master):
+    plates = []
+    for label,corner,arm in [("West",6,18),("East",18,6)]:
+        plate = dict(corner=corner, armA=arm, armB=corner-1, legA=128,legB=112,thickness=9,
+                     insetB=3.5,relief=12,tipClip=8,holeDiameter=42)
+        args = dict(source=master,name=label+" web plate",plate=plate)
+        preview = s.edit("gusset",preview=True,**args)["gussets"][0]
+        actual = s.edit("gusset",**args)["gussets"][0]
+        assert actual["layout"]==preview["layout"]
+        plates.append(actual)
+    return plates
+
+
 def frame(client, root):
     with DocSession.new(client) as s:
         stations, members, colors = [], [], {}
@@ -47,10 +60,14 @@ def frame(client, root):
         actual = s.edit("frame",source=master,members=members)
         near(preview["totalBlankMM"],actual["totalBlankMM"])
         print("Portal",len(actual["members"]),actual["totalBlankMM"],flush=True)
+        plates = add_plates(s, master)
         path = root / "Portal.maccad"
         s.save(path)
         model = json.loads((path/"manifest.json").read_bytes())
         names = {row["bodyID"]:row["name"] for row in actual["members"]}
+        for plate in plates:
+            names[plate["bodyID"]] = plate["name"]
+            colors[plate["name"]] = scarlet
         for b in model["bodies"]:
             b.update(name=names[b["id"]],appearance=colors[names[b["id"]]])
         return model
@@ -68,7 +85,8 @@ class Brunel(Nautilus):
                 view("Hoist",[0,0,430],176,-62,17),
                 view("Sections",[434,0,502],140,-23,22),
                 view("Knee",[425,-82,145],196,-35,11),
-                view("Hook",[0,0,178],112,-74,17)]
+                view("Hook",[0,0,178],112,-74,17),
+                view("Gusset",[365,0,447],104,-129,-12,exposure=.72,lightRotation=36)]
 
     def box(self,name,x,y,z,w,d,h,color):
         self.ring(name,z,z+h,w/2,color,axis=Z,base=(x,y,0),profile="rectangle",height=d,up=X)
@@ -178,7 +196,7 @@ class Brunel(Nautilus):
         return model
 
 
-def exercise(s,out):
+def exercise(s,out,root):
     assert not s.opened["rebuildIssues"],s.opened["rebuildIssues"][:3]
     m=s.manifest()
     print(len(m["bodies"]),"bodies",len(m["features"]),"features",flush=True)
@@ -197,6 +215,21 @@ def exercise(s,out):
     s.edit("compound_motion",action="close")
 
     def read(span):
+        plates=s.edit("gusset")["gussets"]
+        assert len(plates)==2
+        for i,p in enumerate(plates):
+            near(p["layout"]["angleDegrees"],90)
+            assert p["layout"]["edgeClearanceMM"] > 10
+            target=(out or root)/f"287-plate-{i}-{span}.dxf"
+            reply=s.edit("gusset",featureID=p["featureID"],path=str(target),overwrite=True)
+            assert reply["gussets"]==[p]
+            drawing=target.read_text().splitlines()
+            assert drawing.count("LINE")==6 and drawing.count("CIRCLE")==1
+            for support in ["Runway","Column 425" if i else "Column -425"]:
+                body=next(b["id"] for b in m["bodies"] if b["name"]==support)
+                fit=s.call("measure",kind="clearance",body=p["bodyID"],otherBody=body)
+                near(fit["overlapMM3"],0)
+                near(fit["distanceMM"],0)
         cut=s.edit("frame")
         rows=cut["members"]
         assert len(rows)==13 and {r["member"]["profile"] for r in rows}=={"angle","channel","tee","iBeam"}
@@ -207,11 +240,22 @@ def exercise(s,out):
         fit=s.edit("check_assembly")
         print("Assembly",span,cut["totalBlankMM"],fit["scopePairCount"],fit["overlapCount"],flush=True)
         assert fit["complete"] and fit["passed"],fit["overlaps"][:6]
-        return [r["bodyID"] for r in rows]
+        return [r["bodyID"] for r in rows+plates]
     original=read(1040)
     s.run("edit_parameter",action="set",name="rail_end",formula=formula("580 mm"))
     assert not s.reopen(compact=True)["rebuildIssues"]
     assert original==read(1160)
+    p=s.edit("gusset")["gussets"][1]
+    smaller=dict(p["plate"],holeDiameter=30)
+    args=dict(featureID=p["featureID"],source=p["source"],plate=smaller)
+    preview=s.edit("gusset",preview=True,**args)["gussets"][0]
+    assert s.edit("gusset")["gussets"][1]==p
+    saved=s.edit("gusset",**args)["gussets"][0]
+    near(saved["layout"]["areaMM2"]-p["layout"]["areaMM2"],pi*(21**2-15**2))
+    assert preview==saved and saved["bodyID"]==p["bodyID"]
+    assert not s.reopen(compact=True)["rebuildIssues"]
+    assert s.edit("gusset")["gussets"][1]==saved
+    print("Gusset edge clearance",p["layout"]["edgeClearanceMM"],"to",saved["layout"]["edgeClearanceMM"],flush=True)
 
 
 if __name__=="__main__":
@@ -228,4 +272,4 @@ if __name__=="__main__":
             model=Brunel().assemble(frame(client,root))
             (package/"manifest.json").write_text(json.dumps(model,ensure_ascii=False,sort_keys=True,separators=(",",":"))+"\n")
         with DocSession.open_copy(client,(args.build or EXAMPLES)/MODEL,root) as s:
-            exercise(s,args.output)
+            exercise(s,args.output,root)
