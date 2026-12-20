@@ -922,6 +922,42 @@ extension SurfaceShellPartBTests {
         return try await openSTEPDocument(at: file)
     }
 
+    @MainActor func testConnectedBoreFollowsCountersinkAndDrillPointAfterSTEP() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 12)
+        let support = try await stock.topFace(at: 12, geometry: geometry)
+        let center = SIMD3<Double>(30, 20, 12) - support.frame.origin
+        let hole = try HoleParameters(frame: support.frame,
+            center: .init(simd_dot(center, support.frame.xDirection), simd_dot(center, support.frame.yDirection)),
+            diameter: 4, depth: .blind(6), entrance: .countersink(diameter: 8, angle: .pi / 2), drillPointAngle: .pi / 2)
+        try await append(Feature(.hole(hole), inputs: [.target(stock.version), .face(stock.version, support.key)]), to: history)
+        let file = try temporaryFolder().appendingPathComponent("Countersunk.step")
+        try await geometry.writeSTEP(firstBody(in: history).scene.solid, to: file)
+        let doc = try await openSTEPDocument(at: file)
+        defer { doc.cancelOperations() }
+        let seat = try doc.firstBody(), mesh = seat.scene.mesh
+        let key = try XCTUnwrap(mesh.cylindricalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        let revision = doc.part.package.manifest.revision
+        let remove = try await LocalFaceEdit(id: CADID(), version: seat.version, key: key, operation: .remove,
+                                             editing: false).includingConnectedBore(in: doc)
+        XCTAssertEqual(Set(remove.additional), Set(mesh.conicalFaceKeys.compactMap { mesh.faceReferences[$0] }))
+        XCTAssertEqual(remove.additional.count, 2)
+        let healed = try await remove.run(in: doc, revision: revision, preview: true)
+        XCTAssertEqual(healed.body.scene.properties.volume, 28800, accuracy: 1e-5)
+        var row = try await LocalFaceEdit(id: CADID(), version: seat.version, key: key, operation: .boreLayout,
+                                          editing: false).includingConnectedBore(in: doc)
+        row.bore = .init(copies: 2, pitch: [7, 0, 0])
+        do {
+            _ = try await row.run(in: doc, revision: revision, preview: false)
+            XCTFail("Overlapping countersinks must fail even when the shafts are clear.")
+        } catch { XCTAssertEqual(doc.part.package.manifest.revision, revision) }
+        row.bore = .init(copies: 2, pitch: [12, 0, 0])
+        let copied = try await row.run(in: doc, revision: revision, preview: false)
+        XCTAssertEqual(copied.change, -healed.change, accuracy: 1e-5)
+        let reopened = try await openDocument(copyOf: doc.part.package)
+        defer { reopened.cancelOperations() }
+        XCTAssertEqual(try reopened.firstBody().scene.mesh.conicalFaceKeys.count, 4)
+    }
+
     @MainActor func testConnectedBoreRepairStopsAtPlateAndPersistsExactStepSet() async throws {
         let doc = try await importedBlindSeat()
         defer { doc.cancelOperations() }

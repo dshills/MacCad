@@ -49,6 +49,26 @@ def corner(session):
     print("First Plate, three-way corner, formula, disconnected pick rejection and reopen passed.")
 
 
+def pointed_bore(session):
+    plate = session.manifest()["bodies"][0]["id"]
+    session.run("hole", placement=dict(type="face", face=dict(body=plate, cap="end"), origin="faceCentroid",
+                                       center=[0, 0]), diameter=4,
+                depth=dict(type="blind", distance=5, drillPointAngleDegrees=90),
+                entrance=dict(type="countersink", diameter=8, angleDegrees=90))
+    shaft = session.call("get_topology", body=plate, kind="face", space="authored", expectedCount=1,
+                         filter=dict(surface="cylinder"))["items"][0]["selector"]
+    missing = 19200 - session.model()["document"]["bodies"][0]["volumeMM3"]
+    rev = session.revision
+    healed = session.edit("edit_face", operation="remove", support=shaft, connectedBore=True, preview=True)
+    near(healed["volumeChangeMM3"], missing, .001)
+    assert rev == session.revision
+    changed = session.edit("edit_face", operation="boreLayout", support=shaft, copies=2, pitchMM=[12, 0, 0])
+    near(changed["volumeChangeMM3"], -missing, .001)
+    assert not session.reopen(compact=True)["rebuildIssues"]
+    session.call("get_topology", body=plate, kind="face", expectedCount=4, filter=dict(surface="cone"))
+    print("Countersink, drill point, connected heal, bore array and replay passed.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable")
@@ -58,3 +78,5 @@ if __name__ == "__main__":
             hollow_pin(session)
         with DocSession.open_copy(client, EXAMPLES / "01 First Plate.maccad", root) as session:
             corner(session)
+        with DocSession.open_copy(client, EXAMPLES / "01 First Plate.maccad", root, "Drilled.maccad") as session:
+            pointed_bore(session)

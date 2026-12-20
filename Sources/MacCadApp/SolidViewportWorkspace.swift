@@ -2087,7 +2087,7 @@ struct BlueprintFaceCallout: Sendable {
         init?(feature: Feature, bodies: [EvaluatedBody], in part: PartEvaluation) {
             switch feature.parameters {
             case .fillet(let radius): definition = .fillet(radius, nil)
-            case .cornerFillet(let corner): definition = .fillet(corner.radius, nil)
+            case .cornerFillet(let corner): definition = .corner(corner)
             case .variableFillet(let fillet): definition = .fillet(fillet.startRadius, fillet)
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: definition = .chamfer(feature.parameters)
             case .draft(let draft):
@@ -2113,7 +2113,7 @@ struct BlueprintFaceCallout: Sendable {
                       let path = BlueprintFacePath(from: origin.body.version, to: body, in: part, history: history) else { continue }
                 let anchors: BlueprintFaceAnchors
                 switch definition {
-                case .fillet: anchors = try await path.filletAnchors(using: geometry)
+                case .fillet, .corner: anchors = try await path.filletAnchors(using: geometry)
                 case .chamfer: anchors = try await path.chamferAnchors(using: geometry)
                 case .draft(_, let walls?): anchors = try await path.draftAnchors(walls: walls, using: geometry)
                 case .draft(_, nil): anchors = try await path.extrudeDraftAnchors(using: geometry)
@@ -2127,11 +2127,12 @@ struct BlueprintFaceCallout: Sendable {
     }
 
     private enum Definition: Sendable {
+        case corner(CornerFilletParameters)
         case fillet(Double, VariableFilletParameters?), chamfer(Feature.Parameters), draft(Double, walls: Set<String>?)
 
         var usesAngle: Bool {
             switch self {
-            case .fillet: false
+            case .fillet, .corner: false
             case .chamfer(let parameters): BlueprintChamferAnnotation(parameters)?.usesAngle == true
             case .draft: true
             }
@@ -2139,6 +2140,11 @@ struct BlueprintFaceCallout: Sendable {
 
         func lines(unit: LengthUnit, scale: Double) -> [String]? {
             switch self {
+            case .corner(let corner):
+                func length(_ value: Double) -> String { Dimensions.format(value * scale, unit: unit) }
+                return [String(localized: "Corner R \(length(corner.radius)) \(unit.rawValue)")] + corner.arms.enumerated().map { i, arm in
+                    String(localized: "Edge \(i + 1) · R \(length(arm.radius)) at \(length(arm.setback))")
+                }
             case .fillet(let radius, let profile):
                 let value = Dimensions.format(radius * scale, unit: unit)
                 guard let profile else { return [String(localized: "R \(value) \(unit.rawValue)")] }

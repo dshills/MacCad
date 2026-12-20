@@ -16136,9 +16136,56 @@ MCGStatus mcg_size_cylinder(const MCGShape *target, const char *key, double diam
     });
 }
 
-// Walk only the two rims of each complete internal cylinder. A planar mouth is
-// left in place. Only an annulus between coaxial internal walls or a circular
-// blind floor belongs to the bore. A concentric exterior boss is never followed.
+namespace {
+// A terminal flare may end on an inner loop of a planar mouth or at
+// the drill apex. Never follow a partial cone, an external chamfer, a
+// concentric boss, or a cone with additional openings.
+struct BoreCone {
+    TopoDS_Edge small, large;
+    double radius, volume;
+};
+
+std::optional<BoreCone> inspectBoreCone(const TopoDS_Face &face) {
+    const BRepAdaptor_Surface surface(face);
+    if (surface.GetType() != GeomAbs_Cone || !isOriented(face)
+        || std::abs(surface.LastUParameter() - surface.FirstUParameter() - kTwoPi) > 1e-6) { return std::nullopt; }
+    const auto cone = surface.Cone();
+    const auto axis = cone.Axis();
+    gp_Pnt point;
+    gp_Vec du, dv;
+    surface.D1((surface.FirstUParameter() + surface.LastUParameter()) / 2,
+               (surface.FirstVParameter() + surface.LastVParameter()) / 2, point, du, dv);
+    auto normal = du.Crossed(dv);
+    if (face.Orientation() == TopAbs_REVERSED) { normal.Reverse(); }
+    if (normal.Dot(radialFrom(axis, point)) >= 0) { return std::nullopt; }
+    struct Rim { TopoDS_Edge edge; gp_Pnt center; double radius; };
+    std::vector<Rim> rims;
+    for (const auto &shape : mapShapes(face, TopAbs_EDGE)) {
+        const auto edge = TopoDS::Edge(shape);
+        if (BRep_Tool::Degenerated(edge)) {
+            rims.push_back({{}, cone.Apex(), 0});
+            continue;
+        }
+        if (BRep_Tool::IsClosed(edge, face)) { continue; }
+        const BRepAdaptor_Curve curve(edge);
+        if (curve.GetType() != GeomAbs_Circle ||
+            std::abs(curve.LastParameter() - curve.FirstParameter() - kTwoPi) > 1e-6) { return std::nullopt; }
+        const auto circle = curve.Circle();
+        if (!circle.Axis().Direction().IsParallel(axis.Direction(), 1e-8)
+            || gp_Lin(axis).Distance(circle.Location()) > tolerance) { return std::nullopt; }
+        rims.push_back({edge, circle.Location(), circle.Radius()});
+    }
+    if (rims.size() != 2) { return std::nullopt; }
+    if (rims.front().radius > rims.back().radius) { std::swap(rims.front(), rims.back()); }
+    const auto &a = rims.front(), &b = rims.back();
+    const double length = a.center.Distance(b.center);
+    if (length <= tolerance || b.radius <= a.radius + tolerance) { return std::nullopt; }
+    return BoreCone{a.edge, b.edge, b.radius, circularFrustumVolume(a.radius, b.radius, length)};
+}
+}
+
+// Walk complete internal cylinders and their end treatments. Leave the
+// planar mouth in place and follow an annulus only to another coaxial bore.
 MCGStatus mcg_connected_bore_faces(const MCGShape *target, const char *key,
                                    uint32_t *ordinals, size_t capacity, size_t *count) {
     if (!target || !key || !count || (!ordinals && capacity)) { return status(MCG_INVALID_INPUT, "Select a bore wall."); }
@@ -16150,11 +16197,11 @@ MCGStatus mcg_connected_bore_faces(const MCGShape *target, const char *key,
             return status(MCG_REFERENCE_ERROR, "The selected bore is missing or ambiguous.", MCG_INPUT_SUPPORT);
         }
         const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY,
-            "Select an uninterrupted bore with flat steps or a flat bottom. Select intersecting walls and blends manually.",
+            "Select one complete bore with flat steps, a countersink or a drill point. Select intersections and blends manually.",
             MCG_INPUT_SUPPORT);
         ShapeMap selected;
         selected.Add(*seed);
-        std::vector<TopoDS_Face> pending{TopoDS::Face(*seed)};
+        std::vector<TopoDS_Face> pending{TopoDS::Face(topology.faces(topology.faces.FindIndex(*seed)))};
         int mouths = 0;
         while (!pending.empty()) {
             const auto face = pending.back();
@@ -16163,10 +16210,23 @@ MCGStatus mcg_connected_bore_faces(const MCGShape *target, const char *key,
             if (inspectThreadWall(face, wall).code != MCG_OK || !wall.internal) { return unsupported; }
             for (const auto &rim : wall.rims) {
                 const auto cap = topology.otherFace(rim, face);
-                gp_Pln plane;
-                if (cap.IsNull() || !supportPlane(cap, plane)
-                    || !plane.Axis().Direction().IsParallel(wall.cylinder.Axis().Direction(), 1e-8)) { return unsupported; }
+                if (cap.IsNull()) { return unsupported; }
                 if (selected.Contains(cap)) { continue; }
+                gp_Pln plane;
+                if (const auto cone = inspectBoreCone(cap)) {
+                    if (!cone->small.IsNull()) {
+                        if (!cone->small.IsSame(rim)) { return unsupported; }
+                        const auto mouth = topology.otherFace(cone->large, cap);
+                        if (mouth.IsNull() || !supportPlane(mouth, plane)
+                            || !plane.Axis().Direction().IsParallel(wall.cylinder.Axis().Direction(), 1e-8)
+                            || mapShapes(BRepTools::OuterWire(mouth), TopAbs_EDGE).Contains(cone->large)) { return unsupported; }
+                        ++mouths;
+                    } else if (!cone->large.IsSame(rim)) { return unsupported; }
+                    selected.Add(cap);
+                    continue;
+                }
+                if (!supportPlane(cap, plane)
+                    || !plane.Axis().Direction().IsParallel(wall.cylinder.Axis().Direction(), 1e-8)) { return unsupported; }
                 const bool outer = mapShapes(BRepTools::OuterWire(cap), TopAbs_EDGE).Contains(rim);
                 const auto edges = mapShapes(cap, TopAbs_EDGE);
                 if (outer && edges.Extent() == 1) {
@@ -16263,10 +16323,14 @@ MCGStatus mcg_bore_layout(const MCGShape *target, const char *const *keys, size_
         if (count != size) { return stale; }
         for (size_t i = 0; i < count; ++i) {
             const auto *face = keys[i] ? resolve(target, TopAbs_FACE, keys[i]) : nullptr;
-            if (!face || chosen.Contains(*face)) { return stale; }
-            chosen.Add(*face);
+            if (!face || !source.Contains(*face) || chosen.Contains(*face)) { return stale; }
+            const auto original = TopoDS::Face(source(source.FindIndex(*face)));
+            chosen.Add(original);
             ThreadWall step;
-            if (inspectThreadWall(TopoDS::Face(*face), step).code == MCG_OK) {
+            if (const auto cone = inspectBoreCone(original)) {
+                radius = std::max(radius, cone->radius);
+                volume += cone->volume;
+            } else if (inspectThreadWall(original, step).code == MCG_OK) {
                 const auto r = step.cylinder.Radius();
                 volume += kPi * r * r * step.length;
                 radius = std::max(radius, r);
