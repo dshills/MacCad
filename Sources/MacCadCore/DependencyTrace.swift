@@ -485,6 +485,7 @@ private extension ModelInputError.Field {
                 return "Punch \(i + 1) \(dimension)"
             }
             return "Punch \(dimension)"
+        case .rolled(let key): return "Roll " + key.title.lowercased()
         case .frame(let key): return "Frame " + key.title.lowercased()
         case .stationCoordinate(let station, let axis):
             let prefix = if case .spatial(.surface) = feature.parameters { "Surface pole" } else { "Station" }

@@ -1524,6 +1524,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         docCmd("Make Independent…", to: modeling, noSheet: true, when: \.canMakeInstanceIndependent) { $0.beginMakeInstanceIndependent() }
         docCmd("Motor Drive…", to: modeling, when: \.canBeginMotor) { $0.beginMotor() }
         docCmd("Assembly Constraints…", to: modeling, when: { $0.canStartFeature && !$0.part.active.isEmpty }) { $0.mechanismOpen = true }
+        docCmd("Rolled Sheet…", to: modeling, when: \.canStartFeature) { $0.startRolledSheet() }
         docCmd("Gusset Plate…", to: modeling, when: \.canStartFeature) { $0.startGussetPlate() }
         docCmd("Frame Designer…", to: modeling, when: \.canStartFeature) { $0.startFrameDesigner() }
         docCmd("Flexible Components…", to: modeling, when: \.canStartFeature) { $0.flexibleOpen = true }

@@ -297,7 +297,7 @@ struct MacCadMCP {
     static let tools: [Tool] = [
         driveEngineeringTool, precisionTool, cutterAccessTool, compoundMotionTool,
         gearDriveTool, helpTool, examplesTool, tourTool,
-        sketch3DTool, spatialLoftTool, mechanismTool, flexibleTool, frameTool, frameStockTool, gussetTool, tubePatternTool, linkageTool, synthesisTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
+        sketch3DTool, spatialLoftTool, mechanismTool, flexibleTool, frameTool, frameStockTool, rolledSheetTool, gussetTool, tubePatternTool, linkageTool, synthesisTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry.", ["compact": boolean], readOnly: true),
         .init("maccad_new_document", "Create an untitled document. Omit template for an empty part or choose an editable File → New from Template design.",
               ["template": choice(PartTemplate.self)]),
@@ -904,6 +904,7 @@ struct MacCadMCP {
         case "maccad_inspect_stl": return try await inspectSTL(args)
         case "maccad_spatial_loft": return try await spatialLoft(args, in: doc)
         case "maccad_frame": return try await frame(args, in: doc)
+        case "maccad_rolled_sheet": return try await rolledSheet(args,in:window)
         case "maccad_gusset": return try await gusset(args, in:window)
         case "maccad_frame_stock": return try await frameStock(args, in: window)
         case "maccad_export_tube_pattern": return try await exportTubePattern(args, in: window)

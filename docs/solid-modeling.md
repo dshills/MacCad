@@ -1334,6 +1334,22 @@ Use **General Offset** to turn a solid prism into a tube. Choose one end in **Op
 - Select up to 16 distinct planar, cylindrical or conical faces on one solid. Leave enough material to make one connected shell. If Preview fails, reduce thickness or remove an opening. Changing the target clears the extra faces.
 - In [Hydra](../Examples/README.md#56-hydra-flow-straightener), nine two-ended shells drive 61 tubes. Each seed starts as a solid hexagon. The shared `foil` parameter changes the inside dimensions.
 
+## Develop a rolled cylinder or cone
+
+[![Volta’s copper lines and steel liner from below](../Examples/screenshots/288-copper.webp)](../Examples/288%20Volta%20Nozzle.maccad)
+
+Open [Volta](../Examples/README.md#288-volta-nozzle) and edit **Expansion liner**. The two stations of **Nozzle axis** are 180 mm apart. The inside diameter tapers from 240 mm to 88 mm, giving a 195.387 mm slant length. **Preview PDF…** shows a dimensioned diagram. Use **Flat DXF…** for full-size arcs and straight edges.
+
+1. Find **Driving expressions**. The sweep follows `skin_sweep`. Cancel and change the parameter from **275°** to **360°**. The [partial blank](../Examples/drawings/288-liner-275.pdf) covers **106.967°** of a ring. The [closed roll](../Examples/drawings/288-liner-360.pdf) uses **140.030°**. The slant length stays fixed.
+2. Edit the liner again. Increase **K-factor** from **0.45** to **0.5**. Both arc lengths increase as the neutral layer moves away from the inside wall. The solid keeps its original diameters and thickness.
+3. To preview a cylinder, give both ends the same diameter. The blank becomes a rectangle. Cancel to leave the nozzle unchanged.
+
+For a new part, draw a two-station [3D sketch](skeleton-frames.md). Choose **Model → Rolled Sheet…** and select the axis. **From** and **To** mark the centers of the inside rims. The thickness is normal to the sloping wall. Both end cuts are square to the wall, so the outside rims shift axially on a taper.
+
+**Seam start** rotates around the axis from projected +X, or +Y for an X axis. **Sweep** sets how much of the turn to form. A full turn creates a closed solid with a theoretical seam for development. Choose a smaller sweep for an opening. Enter named expressions for the diameters, thickness, K-factor or angles to keep them linked.
+
+The blank follows the original roll. Allow separately for seam preparation, weld shrinkage, trim and any later machining. DXF export uses MacCad’s sketch limits. Extremely shallow tapers can require arcs beyond its 100,000 mm radius limit. [Develop rolled stock through MCP](mcp.md#develop-rolled-stock).
+
 ## Fold and unfold sheet metal
 
 Choose **Model → Sheet Metal**. Select **Strip** for a channel or bracket, or [**Edge Flanges** for a tray](#fold-an-instrument-tray). The first straight run follows X, the width runs along Y, and a positive bend turns the strip toward +Z.

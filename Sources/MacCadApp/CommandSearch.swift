@@ -48,7 +48,7 @@ struct CommandSearch: View {
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges, moveBodies, addComponent, startNamedPart, moveComponent
         case thinExtrude, thinRevolve, symmetricRevolve, twoSidedRevolve, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
-        case frameDesigner, gussetPlate, flexibleComponents, linkageStudy, synthesis, rightAngleDrive, driveEngineering, precisionInspection, compoundMotion
+        case frameDesigner, rolledSheet, gussetPlate, flexibleComponents, linkageStudy, synthesis, rightAngleDrive, driveEngineering, precisionInspection, compoundMotion
         case vertexPlaneSketch, explodedView, assemblyMotion, mechanism, suspension, structural, loadOptimization, moveJoint, screwDrive, motorDrive, playDrive, playExplosion, exportAnimation
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, zebraStripes, draftAnalysis, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
@@ -158,6 +158,7 @@ struct CommandSearch: View {
             case .playExplosion: Spec("Play Exploded View", "motion animate animation explosion playback", { $0.part.package.manifest.explodedView == nil ? "Save an exploded layout first" : nil }) { $0.playSavedExplosion() }
             case .exportAnimation: Spec("Export Animation", "video mp4 movie turntable motion", { $0.canExportMovie ? nil : "Show a solid without Section or Blueprint" }) { d in Task { @MainActor in d.chooseMovie() } }
             case .motorDrive: Spec("Motor Drive", "motion animate animation rpm gear mate pulley belt rack pinion playback", { $0.part.bodies.isEmpty ? "Create or import a solid first" : needNoSplit($0) }) { $0.beginMotor() }
+            case .rolledSheet: Spec("Rolled Sheet", "cone cylinder duct frustum hopper develop sector sheet metal flat pattern") { $0.startRolledSheet() }
             case .gussetPlate: Spec("Gusset Plate", "truss brace frame weld reinforcement corner triangular plate dxf") { $0.startGussetPlate() }
             case .frameDesigner: Spec("Frame Designer", "skeleton truss miter beam member cut list") { $0.startFrameDesigner() }
             case .flexibleComponents: Spec("Flexible Components", "spring belt pulley cable membrane linen") { $0.flexibleOpen = true }
@@ -281,6 +282,7 @@ struct CommandSearch: View {
             case .imageExport: "photo"
             case .saveOrExport: "square.and.arrow.up"
             case .moveJoint: "hand.draw"
+            case .rolledSheet: "cone"
             case .gussetPlate: "triangle"
             case .frameDesigner: "square.split.diagonal.2x2"
             case .flexibleComponents: "waveform.path"
@@ -359,7 +361,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measureSketchPointDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .playDrive, .playExplosion, .explodedView,
-                       .frameDesigner, .gussetPlate, .flexibleComponents, .linkageStudy, .synthesis, .rightAngleDrive, .driveEngineering, .precisionInspection, .compoundMotion,
+                       .frameDesigner, .rolledSheet, .gussetPlate, .flexibleComponents, .linkageStudy, .synthesis, .rightAngleDrive, .driveEngineering, .precisionInspection, .compoundMotion,
                        .assemblyMotion, .mechanism, .suspension, .structural, .loadOptimization, .moveJoint, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
                        .savedViews, .studio, .zebraStripes, .draftAnalysis, .blueprint, .section, .focusMode,
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []

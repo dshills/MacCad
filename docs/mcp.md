@@ -5447,6 +5447,24 @@ For the [standard fits and stack exercise](shop-drawings.md#try-a-standard-fit-o
 }
 ```
 
+## Develop rolled stock
+
+With the spatial catalog, use `maccad_sketch_3d` to place stations at `[0,0,0]` and `[0,0,180]`. Give `maccad_rolled_sheet` the open document, revision and these fields, replacing `AXIS` with the sketch feature ID.
+
+```json
+{
+  "source":"AXIS",
+  "name":"Expansion liner",
+  "preview":true,
+  "sheet":{"from":1,"to":2,"startDiameter":240,"endDiameter":88,
+           "thickness":2,"kFactor":0.45,"sweepDegrees":275,"seamDegrees":0}
+}
+```
+
+Inspect `development.slantMM`, `startLengthMM`, `endLengthMM` and `sectorDegrees`. Repeat without preview to commit. To link sweep to an existing angle parameter, add `"formulas":{"sweepDegrees":"skin_sweep"}` at the top level. The same map accepts diameters, thickness, K-factor and seam angle. On replacement, include `featureID`, `source` and the full sheet. Omit formulas to keep them or pass an empty object to remove them.
+
+On a copy of [Volta](solid-modeling.md#develop-a-rolled-cylinder-or-cone), look up **Expansion liner**. Call the tool with its `featureID`, document and revision. Supply an absolute `path` ending in `.dxf` or `.pdf` to export. Change `skin_sweep` to **360 deg** with `maccad_edit_parameter`, apply and export again at the new revision. The large arc increases to **759.192 mm**. [Replay the native checks](../Scripts/verify-volta.py).
+
 ## Sheet metal and flat DXF
 
 Call `maccad_sheet_metal` with the document and revision plus the following fields for a channel. Lengths are in millimeters. Runs are the straight portions between bend tangencies. Negative angles reverse the bend.

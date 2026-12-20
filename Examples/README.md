@@ -3795,6 +3795,18 @@ Recall **Gusset** and edit **East web plate** in History. Change **Opening Ø** 
 | --- | --- | --- |
 | [![Open beam end and tee](screenshots/287-sections.webp)](screenshots/287-sections.webp) | [![Angle knee on a channel](screenshots/287-knee.webp)](screenshots/287-knee.webp) | [![Hoist rollers and guards](screenshots/287-hoist.webp)](screenshots/287-hoist.webp) |
 
+### 288 Volta Nozzle
+
+[Open Volta](288%20Volta%20Nozzle.maccad) · [Form a rolled sheet](../docs/solid-modeling.md#develop-a-rolled-cylinder-or-cone) · [Change the sweep through MCP](../docs/mcp.md#develop-rolled-stock) · [Exploded view](screenshots/288-service.webp) · [Throat](screenshots/288-throat.webp)
+
+[![Volta with a partial steel liner, copper channels and an exposed nozzle throat](screenshots/288-volta.webp)](screenshots/288-volta.webp)
+
+Recall **Seam** in Saved Views. Change `skin_sweep` from **275°** to **360°** in **Model → Parameters…**. The liner closes behind the copper lines. Edit **Expansion liner** in History. The outer arc of the flat pattern grows from **579.938** to **759.192 mm**. This 497-body model illustrates sheet development and assembly clearances. The plumbing is illustrative.
+
+| [Cutaway · PDF](drawings/288-liner-275.pdf) · [DXF](drawings/288-liner-275.dxf) | [Full roll · PDF](drawings/288-liner-360.pdf) · [DXF](drawings/288-liner-360.dxf) |
+| --- | --- |
+| [![The opening at the roll seam](screenshots/288-seam.webp)](screenshots/288-seam.webp) | [![The closed roll in the original assembly](screenshots/288-closed.webp)](screenshots/288-closed.webp) |
+
 ## Precision exercises
 
 Start each exercise with a fresh copy of [01 First Plate](01%20First%20Plate.maccad).

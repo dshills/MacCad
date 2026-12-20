@@ -576,11 +576,13 @@ public enum SpatialFeature: Codable, Equatable, Sendable {
     case loft(SpatialLoft)
     case member(FrameMember)
     case gusset(FrameGusset)
+    case rolled(RolledSheet)
 
     public var title: String {
         switch self {
         case .member: "Frame Member"
         case .gusset: "Gusset Plate"
+        case .rolled: "Rolled Sheet"
         case .path: "3D Sketch"
         case .surface: "Surface"
         case .sculpt: "Sculpt"
@@ -607,6 +609,11 @@ public enum SpatialFeature: Codable, Equatable, Sendable {
         case .surface(let design):
             guard inputs == design.surfaceSources.map(FeatureInput.featureSource) else { throw SketchError.invalid("Unexpected spatial input.") }
             try design.validate()
+        case .rolled(let roll):
+            guard inputs.count == 1, case .featureSource = inputs[0] else {
+                throw SketchError.invalid("A rolled sheet needs a single axis sketch.")
+            }
+            try roll.validate()
         case .gusset(let g):
             guard inputs.count == 1, case .featureSource = inputs[0] else {
                 throw SketchError.invalid("A gusset plate needs a single master 3D sketch.")

@@ -1890,6 +1890,11 @@ public struct PartEvaluator: Sendable {
                 source = try result.targetBody(version).scene.mesh
             }
             try await publishGeneratedBody(geometry.sculpt(design, source:source, id:feature.id), feature, index, &result)
+        case .spatial(.rolled(let roll)):
+            let source = try loftPaths(for:feature,in:result,pathPoints:pathPoints)
+            guard let path = source.paths.first else { throw SketchError.invalid("Select a roll axis.") }
+            let points = try source.solved[0] ?? path.solved()
+            try await publishGeneratedBody(geometry.rolledSheet(roll,on:points,id:feature.id),feature,index,&result,name:feature.name)
         case .spatial(.gusset(let plate)):
             let source = try loftPaths(for: feature, in: result, pathPoints: pathPoints)
             guard let path = source.paths.first else { throw SketchError.invalid("Select a gusset skeleton.") }

@@ -724,6 +724,7 @@ extension Feature.Parameters {
                 + p.circularPatterns.flatMap { sketchPatternFields($0.id, SketchPatternDimension.circularFields) }
                 + p.constraints.flatMap { c in SketchDimensionField.fields(of: c).map { (.sketchDimension($0), c.kind == .angle ? .angle : .length) } }
         case .spatial(.surface(let panel)): return panel.cage.map { stationFields($0.poles.count) } ?? []
+        case .spatial(.rolled): return RolledSheet.Dimension.allCases.map { (.rolled($0), $0.kind) }
         case .spatial(.member(let member)): return member.dimensions.map { (.frame($0), $0.kind) }
         case .spatial(.path(let path)): return stationFields(path.stations.count)
         case .spatial, .loft, .boolean, .importSTEP, .pointPattern, .localFace: return []
@@ -1036,6 +1037,10 @@ extension Feature.Parameters {
             guard var cage = panel.cage else { return self }
             for (field, coordinate) in values { if case .stationCoordinate(let station, let axis) = field { cage.poles[station - 1][axis] = coordinate } }
             panel.cage = cage; try panel.validate(); return .spatial(.surface(panel))
+        case .spatial(.rolled(var roll)):
+            for (field, v) in values { if case .rolled(let key) = field { roll.set(key,to:v) } }
+            try roll.validate()
+            return .spatial(.rolled(roll))
         case .spatial(.member(var member)):
             for (field, v) in values { if case .frame(let key) = field { member.set(key,to:v) } }
             try member.validate()

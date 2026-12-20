@@ -32,6 +32,7 @@ public struct ModelInputError: LocalizedError, Equatable, Sendable {
         case flange(SheetMetalParameters.Edge, SheetMetalParameters.Flange.Dimension)
         case sheetWidth, sheetRadius, sheetKFactor, sheetRun(Int), sheetBend(Int), sheetBendRadius(Int), sheetBendKFactor(Int), sheetBendAllowance(Int), sheetBendDeduction(Int)
         case frame(FrameMember.Dimension)
+        case rolled(RolledSheet.Dimension)
         case stationCoordinate(Int, Int) // One-based station, zero-based axis.
         case rotation(Int), translation(Int), pivot(Int), sketchDimension(SketchDimensionField)
     }
