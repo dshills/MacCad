@@ -9512,7 +9512,7 @@ final class SceneDocument: ObservableObject {
         return shellOpeningChoices(for: target).filter { choice in
             guard !used.contains(choice.key),
                   let ordinal = mesh.faceOrdinal(for: choice.key) else { return false }
-            return mesh.persistentPlanarFaceOrdinals.contains(ordinal)
+            return mesh.persistentPlanarFaceOrdinals.contains(ordinal) || mesh.isRoundWall(ordinal)
         }
     }
     func setShellMode(_ mode: ModelCommand.ShellMode) {

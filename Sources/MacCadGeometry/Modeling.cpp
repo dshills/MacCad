@@ -10409,6 +10409,50 @@ MCGStatus mcg_shell_with_join(const MCGShape *target, const char *const *opening
     return mcg_shell_with_walls(target, openingKeys, count, thickness, outward, rounded, nullptr, nullptr, 0, seed, out);
 }
 
+// Check each image against the signed offset of the original supporting
+// surface. A valid solid alone doesn't prove that a wall override survived.
+static bool matchesWallOffset(const TopoDS_Face &source, const TopoDS_Face &image, double distance) {
+    const auto matches = [](double a, double b) { return std::abs(a - b) <= tolerance; };
+    const auto parallel = [](const gp_Ax1 &a, const gp_Ax1 &b) {
+        return a.Direction().IsParallel(b.Direction(), Precision::Angular());
+    };
+    gp_Pln plane, offset;
+    if (supportPlane(source, plane)) {
+        return supportPlane(image, offset) && parallel(plane.Axis(), offset.Axis())
+            && matches(gp_Vec(plane.Location(), offset.Location()).Dot(gp_Vec(plane.Axis().Direction())), distance);
+    }
+    const BRepAdaptor_Surface from(source), to(image);
+    if (from.GetType() != to.GetType()) { return false; }
+    const auto coaxial = [&](const gp_Ax1 &a, const gp_Ax1 &b) {
+        return parallel(a, b) && gp_Lin(a).Distance(b.Location()) <= tolerance;
+    };
+    // The outward normal reverses on a bore or an indirect parameter frame.
+    const auto delta = [&](const gp_Ax3 &axes) {
+        return (source.Orientation() == TopAbs_FORWARD) == axes.Direct() ? distance : -distance;
+    };
+    switch (from.GetType()) {
+        case GeomAbs_Cylinder: {
+            const auto a = from.Cylinder(), b = to.Cylinder();
+            return coaxial(a.Axis(), b.Axis()) && matches(a.Radius() + delta(a.Position()), b.Radius());
+        }
+        case GeomAbs_Cone: {
+            const auto a = from.Cone(), b = to.Cone();
+            const auto axis = gp_Vec(a.Axis().Direction());
+            const auto angle = axis.Dot(gp_Vec(b.Axis().Direction())) < 0 ? -b.SemiAngle() : b.SemiAngle();
+            // Compare both radii in the same axial plane, then project onto the normal.
+            const double z = gp_Vec(a.Location(), b.Location()).Dot(axis);
+            return coaxial(a.Axis(), b.Axis()) && std::abs(angle - a.SemiAngle()) <= Precision::Angular()
+                && matches((b.RefRadius() - a.RefRadius()) * std::cos(angle) - z * std::sin(angle), delta(a.Position()));
+        }
+        case GeomAbs_Torus: {
+            const auto a = from.Torus(), b = to.Torus();
+            return parallel(a.Axis(), b.Axis()) && a.Location().Distance(b.Location()) <= tolerance
+                && matches(a.MajorRadius(), b.MajorRadius()) && matches(a.MinorRadius() + delta(a.Position()), b.MinorRadius());
+        }
+        default: return false;
+    }
+}
+
 MCGStatus mcg_shell_with_walls(const MCGShape *target, const char *const *openingKeys, size_t count,
                                double thickness, int32_t outward, int32_t rounded, const char *const *walls,
                                const double *wallThicknesses, size_t wallCount, const char *seed, MCGShape **out) {
@@ -10498,17 +10542,22 @@ MCGStatus mcg_shell_with_walls(const MCGShape *target, const char *const *openin
             operation.PerformByJoin(stock.solid, distance, tolerance, BRepOffset_Skin, false, false, GeomAbs_Intersection, true);
         } else if (wallCount) {
             std::vector<TopoDS_Face> chosen;
+            const auto stockFaces = mapShapes(stock.solid, TopAbs_FACE);
             for (size_t i = 0; i < wallCount; ++i) {
                 const auto *face = walls[i] && *walls[i] ? resolve(&stock, TopAbs_FACE, walls[i]) : nullptr;
                 gp_Pln plane;
-                if (!face || !supportPlane(TopoDS::Face(*face), plane)) {
-                    return status(MCG_REFERENCE_ERROR, "Select a persistent planar face for each independent wall.", MCG_INPUT_SUPPORT);
+                const auto type = face ? BRepAdaptor_Surface(TopoDS::Face(*face)).GetType() : GeomAbs_OtherSurface;
+                if (!face || (!supportPlane(TopoDS::Face(*face), plane) && type != GeomAbs_Cylinder
+                              && type != GeomAbs_Cone && type != GeomAbs_Torus)) {
+                    return status(MCG_REFERENCE_ERROR, "Select a retained plane, cylinder, cone or torus for each independent wall.", MCG_INPUT_SUPPORT);
                 }
                 if (!dimension(wallThicknesses[i]) || remove.Contains(*face)
                     || std::any_of(chosen.begin(), chosen.end(), [&](const auto &other){ return other.IsSame(*face); })) {
                     return status(MCG_INVALID_INPUT, "Use distinct retained walls and positive thicknesses.", MCG_INPUT_SUPPORT);
                 }
-                chosen.push_back(TopoDS::Face(*face));
+                const int index = stockFaces.FindIndex(*face);
+                if (!index) { return invalid; }
+                chosen.push_back(TopoDS::Face(stockFaces(index)));
             }
             operation.build(stock.solid, remove, distance, chosen, wallThicknesses);
             if (!operation.IsDone()) { return invalid; }
@@ -10516,13 +10565,12 @@ MCGStatus mcg_shell_with_walls(const MCGShape *target, const char *const *openin
             // Never return a successful preview with a missing or shifted override.
             for (size_t i = 0; i < chosen.size(); ++i) {
                 const auto &images = operation.Generated(chosen[i]);
-                gp_Pln from, to;
-                supportPlane(chosen[i], from);
                 if (images.IsEmpty()) { return invalid; }
                 for (const auto &image : images) {
-                    if (image.ShapeType() != TopAbs_FACE || !supportPlane(TopoDS::Face(image), to)
-                        || !from.Axis().Direction().IsParallel(to.Axis().Direction(), Precision::Angular())
-                        || std::abs(from.Distance(to.Location()) - wallThicknesses[i]) > tolerance) { return invalid; }
+                    if (image.ShapeType() != TopAbs_FACE ||
+                        !matchesWallOffset(chosen[i], TopoDS::Face(image), std::copysign(wallThicknesses[i], distance))) {
+                        return status(MCG_INVALID_SHAPE, "An independent wall lost its requested offset. Reduce its thickness or move it away from a tangent join.", MCG_INPUT_SUPPORT, i + 1);
+                    }
                 }
             }
         } else {

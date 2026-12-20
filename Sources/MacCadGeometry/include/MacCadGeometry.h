@@ -397,7 +397,7 @@ MCGStatus mcg_shell_face_options(const MCGShape *target, MCGShellOpening *openin
 // Zero openings explicitly requests a sealed shell with one interior cavity.
 MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *openingKeys, size_t count,
                                  double thickness, int32_t outward, const char *seed, MCGShape **out);
-// Wall keys select retained planar faces with independent normal offsets.
+// Wall keys select retained planes, cylinders, cones or tori with independent normal offsets.
 MCGStatus mcg_shell_with_walls(const MCGShape *target, const char *const *openingKeys, size_t count,
                                double thickness, int32_t outward, int32_t rounded, const char *const *walls,
                                const double *wallThicknesses, size_t wallCount, const char *seed, MCGShape **out);

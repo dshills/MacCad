@@ -1328,7 +1328,7 @@ Make a hollow sweep of a circle along a single circular arc that turns less than
 
 ### Make a sealed cavity
 
-Choose **Model → Shell → General Offset**, enable **Sealed cavity**, then enter **Wall Thickness**. **Inward** preserves the exterior and any through bores. **Outward** treats the chosen solid as the enclosed space and builds around it. Use **Add Independent Wall…** to vary up to 16 planar faces. Use **Section** to inspect the result.
+Choose **Model → Shell → General Offset**, enable **Sealed cavity**, then enter **Wall Thickness**. **Inward** preserves the exterior and any through bores. **Outward** treats the chosen solid as the enclosed space and builds around it. Use **Add Independent Wall…** to vary up to 16 planes, cylinders, cones or tori. Use **Section** to inspect the result.
 
 Start with one solid without a sealed pocket. The offset must leave one connected cavity with no collapsed walls. If it fails, try a smaller thickness. For example, in [Delphinus](../Examples/README.md#68-delphinus-float-gauge) the center bore stays open while a sealed chamber runs around the guide.
 
@@ -1352,9 +1352,13 @@ To build the casting from a 132 × 86 × 42 mm block:
 2. Choose **Add Independent Wall…** and select the floor. Enter **6 mm**. Repeat for the left wall at **10 mm** and rear wall at **12 mm**. Use a named length in any field to keep an override parametric.
 3. Choose **Preview** and **Apply**. The cavity measures **118 × 70 × 36 mm** before finishing the corners. Remove any override with its minus button to use the default thickness on that face.
 
-Use up to 16 distinct retained planar faces and sharp joins. The default applies to all remaining walls. **Outward** keeps the cavity fixed instead. Clear the overrides before rounding the outside corners or switching away from General Offset.
+Use up to 16 retained planes, cylinders, cones or tori and sharp joins. Measure a curved wall normal to the surface. Inward offsets shrink an outside cylinder and grow the radius of a bore. Keep connected tangent faces at the same thickness if the preview reports a lost offset. The default applies to all remaining walls. **Outward** keeps the cavity fixed instead. Clear the overrides before rounding the outside corners or switching away from General Offset.
 
-Through MCP, use `maccad_shell` with `method` set to `offset` or `outward`. Give `walls` an array of pairs such as `{"face":{"body":"<body>","cap":"start"},"thickness":"foot"}`. A face can also be a planar selector from `maccad_get_topology`. For `maccad_edit_shell`, query the stock using `beforeFeatureID`. Omit `walls` to preserve the list, replace it as a whole or pass `[]` to clear it. The preview returns the resolved faces and thicknesses.
+Through MCP, use `maccad_shell` with `method` set to `offset` or `outward`. Give `walls` an array of pairs such as `{"face":{"body":"<body>","cap":"start"},"thickness":"foot"}`. A face can also be a selector for a plane, cylinder, cone or torus from `maccad_get_topology`. For `maccad_edit_shell`, query the stock using `beforeFeatureID`. Omit `walls` to preserve the list, replace it as a whole or pass `[]` to clear it. The preview returns the resolved faces and thicknesses.
+
+### Lighten a pin while retaining heavy end caps
+
+On a copy of [Modular Pin Fixture](../Examples/06%20Modular%20Pin%20Fixture.maccad), select **Seed Pin**. Choose **Shell → General Offset → Sealed cavity**, **Inward**, and **2 mm** for the default wall. Choose **Add Independent Wall… → Cylinder** and enter **1 mm**. The outer diameter stays 10 mm. In **Section** through the pin axis, the void measures **8 × 18 mm**. Change the cylinder thickness to `row_pitch / 12` to narrow the cavity to 7 mm while keeping both 2 mm end caps.
 
 ### Open several faces with one Shell
 

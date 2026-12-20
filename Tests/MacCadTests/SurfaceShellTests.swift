@@ -268,6 +268,39 @@ final class SurfaceShellTests: XCTestCase {
         } catch let failure as GeometryFailure { XCTAssertEqual(failure.kind, .invalidShape) }
     }
 
+    @MainActor func testIndependentCylinderAndFloorRetainGaugeAcrossDirectionChanges() async throws {
+        let history = makeHistory(), sketch = Feature.sketch(.circleDraft(.zero, radius: 20))
+        try await append([sketch, .extrude(sketch.id, distance: 12)], to: history)
+        let stock = try firstBody(in: history), mesh = stock.scene.mesh
+        let side = try XCTUnwrap(mesh.cylindricalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        let base = try await stock.planarFace(normal: [0, 0, -1], geometry: geometry)
+        let cap = try await stock.planarFace(normal: [0, 0, 1], geometry: geometry)
+        var command = ModelCommand(kind: .shell, target: stock.version, amount: "2")
+        command.offsetShell = true
+        command.shellOpening = cap
+        command.addShellWall(side, thickness: 3, unit: .mm)
+        command.addShellWall(base, thickness: 1, unit: .mm)
+        let shell = try command.feature(unit: .mm)
+        try await append([shell], to: history)
+        assertSolid(try firstBody(in: history).scene.properties, volume: (4800 - 289 * 11) * .pi, volumeAccuracy: 1e-4)
+        try await editFeature(shell.id, in: history) {
+            $0.inputs = [.target(stock.version), .face(stock.version, side)]
+            $0.parameters = .shell(try .init(thickness: 2, method: .sealedOutward, wallThicknesses: [3]))
+        }
+        let reopened = try await roundTrip(history)
+        assertSolid(try firstBody(in: reopened).scene.properties, volume: (529 * 16 - 4800) * .pi, volumeAccuracy: 1e-4)
+        let doc = try await openDocument(copyOf: reopened.package)
+        defer { doc.cancelOperations() }
+        doc.editFeature(shell.id)
+        doc.changeCommand { $0.removeShellWall(side) }
+        XCTAssertTrue(doc.independentShellWallChoices.contains { $0.key == side })
+        do {
+            _ = try await geometry.shell(stock.scene.solid, opening: cap, frame: nil, thickness: 2,
+                                         method: .offset, walls: [side], wallThicknesses: [20], id: CADID())
+            XCTFail("An independent wall must stop before the axis.")
+        } catch is GeometryFailure {}
+    }
+
     @MainActor func testDraftedConeThickensOnTheRequestedSide() async throws {
         let history = makeHistory(), sketch = Feature.sketch(.circleDraft(.zero, radius: 32))
         try await append([sketch, .extrude(sketch.id, distance: 48)], to: history)
@@ -279,6 +312,13 @@ final class SurfaceShellTests: XCTestCase {
         try await append([draft], to: history)
         let stock = try firstBody(in: history), mesh = stock.scene.mesh
         let cone = try XCTUnwrap(mesh.conicalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        let top = try await stock.planarFace(normal: [0, 0, 1], geometry: geometry)
+        let cup = try await geometry.shell(stock.scene.solid, opening: top, frame: nil, thickness: 2,
+                                           method: .offset, walls: [cone], wallThicknesses: [3], id: CADID())
+        let shape = try await geometry.properties(of: cup)
+        let shifted = 3 / cos(atan(0.25)), r0 = 31.5 - shifted, r1 = 20 - shifted
+        let cavity = Double.pi * 46 / 3 * (r0 * r0 + r0 * r1 + r1 * r1)
+        assertSolid(shape, volume: stock.scene.properties.volume - cavity, volumeAccuracy: 1e-4)
         for method in [ShellParameters.Method.thickenInward, .thickenOutward, .thickenSymmetric] {
             let layer = try await geometry.shell(stock.scene.solid, opening: cone, frame: nil,
                                                  thickness: 1.25, method: method, id: CADID())
