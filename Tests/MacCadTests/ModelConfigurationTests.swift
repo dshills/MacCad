@@ -6,6 +6,33 @@ import XCTest
 @testable import MacCadCore
 
 final class ModelConfigurationTests: XCTestCase {
+    @MainActor func testDerivedFamilyChangesAreOrderIndependentAndAtomic() async throws {
+        let history = makeHistory()
+        try await setParameters([parameter("depth","4 mm")],in:history)
+        let plate = try await addPlate(to:history,drivenBy:"depth")
+        var m = history.current.package.manifest
+        let parent = try m.captureConfiguration(name:"Standard")
+        let child = try m.captureConfiguration(name:"Export")
+        let depth = try XCTUnwrap(m.parameterIdentity(named:"depth"))
+        let link = ModelConfiguration.Family(parentID:parent.id,inherited:[depth],partNumber:"P-02")
+        try m.updateDesignTable([
+            .init(configurationID:child.id,name:child.name,values:[],options:nil,family:link),
+            .init(configurationID:parent.id,name:parent.name,values:[.init(parameter:"depth",formula:try ParameterFormula("8 mm",unit:.mm))],
+                  options:[.init(kind:.density,target:plate.id,value:"8000")],family:.init(partNumber:"P-01",properties:["stock":"bar"]))])
+        m = try JSONDecoder().decode(PartManifest.self,from:JSONEncoder().encode(m))
+        let original = m
+        XCTAssertEqual(try m.resolvedConfiguration(child.id).properties,["stock":"bar"])
+        XCTAssertThrowsError(try m.removeConfiguration(parent.id))
+        XCTAssertThrowsError(try m.updateDesignTable([.init(configurationID:parent.id,name:parent.name,values:[],options:nil,
+                                                            family:.init(parentID:child.id))]))
+        XCTAssertThrowsError(try m.updateDesignTable([.init(configurationID:parent.id,name:parent.name,values:[],options:nil,
+                                                            family:.init(partNumber:"P-02"))]))
+        XCTAssertEqual(m,original)
+        try m.applyConfiguration(child.id)
+        XCTAssertEqual(try m.parameterValues()["depth"]?.value,8)
+        XCTAssertEqual(m.bodies.first?.densityKgM3,8000)
+    }
+
     @MainActor func testDesignTableOptionsSurviveReopenAndRejectPartialUpdates() async throws {
         let history = makeHistory()
         try await setParameters([parameter("depth", "4 mm")], in: history)

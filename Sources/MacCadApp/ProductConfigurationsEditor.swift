@@ -460,6 +460,10 @@ private struct FamilyTable: View {
         var formulas: [String: String]
         var units: [String: LengthUnit]
         var options: [Column: String]
+        var number = ""
+        var parent: CADID?
+        var inherited = Set<CADID>()
+        var properties = ""
     }
     let manifest: PartManifest
     let apply: ([DesignTableRow]) -> Void
@@ -476,6 +480,10 @@ private struct FamilyTable: View {
         var list: [Column] = []
         let drafts = manifest.configurations.map { configuration in
             var row = Row(saved: configuration.id, name: configuration.name, formulas: [:], units: [:], options: [:])
+            row.number = configuration.partNumber ?? ""
+            row.parent = configuration.family?.parentID
+            row.inherited = Set(configuration.family?.inherited ?? [])
+            row.properties = (configuration.properties ?? [:]).map { "\($0.key)=\($0.value)" }.sorted().joined(separator:"\n")
             for entry in configuration.overrides {
                 if let name = manifest.parameterName(for: entry.parameterID),
                    let formula = try? entry.resolvedFormula(in: manifest) {
@@ -497,7 +505,11 @@ private struct FamilyTable: View {
     private func targets(_ kind: Option.Kind) -> [(id: CADID, name: String)] {
         switch kind {
         case .feature: manifest.features.map { ($0.id, $0.name) }
-        case .component: manifest.components.filter { $0.id != manifest.documentId }.map { ($0.id, $0.name) }
+        case .component, .substitute: manifest.components.dropFirst().map { ($0.id, $0.name) }
+        case .jointPosition: manifest.assemblyJoints.map { ($0.id, $0.name + ($0.kind.isAngular ? " (°)" : " (mm)")) }
+        case .patternCount: manifest.features.filter { f in
+            f.parameters.expressionFields.contains { $0.0 == .columns || $0.0 == .instances || $0.0 == .rows }
+        }.map { ($0.id, $0.name) }
         case .density, .finish: manifest.bodies.map { ($0.id, $0.name) }
         }
     }
@@ -522,7 +534,16 @@ private struct FamilyTable: View {
                     guard let value = row.options[col], !value.isEmpty else { return nil }
                     return Option(kind: col.kind, target: col.id, value: value)
                 }
-                return DesignTableRow(configurationID: row.saved, name: row.name, values: values, options: options)
+                var properties = [String:String]()
+                for line in row.properties.split(separator:"\n") {
+                    let pair = line.split(separator:"=",maxSplits:1).map { $0.trimmingCharacters(in:.whitespaces) }
+                    guard pair.count == 2, properties.updateValue(pair[1], forKey:pair[0]) == nil else {
+                        throw SketchError.invalid("Use one unique key=value per line in \(row.name).")
+                    }
+                }
+                let family = ModelConfiguration.Family(parentID:row.parent, inherited:row.inherited.isEmpty ? nil : row.inherited.sorted(),
+                    partNumber:row.number.isEmpty ? nil : row.number, properties:properties.isEmpty ? nil : properties)
+                return DesignTableRow(configurationID: row.saved, name: row.name, values: values, options: options, family:family)
             }
             var trial = manifest
             try trial.updateDesignTable(changes)
@@ -533,17 +554,66 @@ private struct FamilyTable: View {
 
     @ViewBuilder private func option(_ col: Column, value: Binding<String>) -> some View {
         if col.kind == .density { TextField("kg/m³", text: value) }
+        else if col.kind == .jointPosition { TextField("Position", text: value) }
+        else if col.kind == .patternCount { TextField("Count", text: value) }
         else {
             Picker("", selection: value) {
                 Text("Keep current").tag("")
                 if col.kind == .finish {
                     ForEach(BodyAppearancePreset.allCases, id: \.self) { Text($0.rawValue).tag($0.rawValue) }
                 } else {
+                    if col.kind == .substitute {
+                        ForEach(manifest.components.dropFirst().filter { $0.id != col.id }) { c in
+                            Text(c.name).tag(c.id.description)
+                        }
+                    } else {
+                    ForEach((manifest.parameters ?? []).filter { $0.kind == .number }, id: \.name) { p in
+                        if let id = manifest.parameterIdentity(named:p.name) { Text("If " + p.name).tag("if:" + id.description) }
+                    }
                     Text("Enabled").tag("on")
                     Text("Suppressed").tag("off")
+                    }
                 }
             }.labelsHidden()
         }
+    }
+
+    private func familyCells(_ binding: Binding<Row>) -> some View {
+        let row = binding.wrappedValue
+        return Group {
+            TextField("Part number", text: binding.number).frame(width: 126)
+            Picker("Derived from", selection: Binding(get: { row.parent }, set: { id in
+                binding.parent.wrappedValue = id
+                let cells = manifest.configurations.first(where: { $0.id == id })?.overrides.map(\.id) ?? []
+                let own = Set(row.formulas.keys.compactMap { manifest.parameterIdentity(named:$0) })
+                binding.inherited.wrappedValue = own.intersection(cells)
+            })) {
+                Text("Independent").tag(CADID?.none)
+                ForEach(manifest.configurations.filter { $0.id != row.saved }) { p in Text(p.name).tag(Optional(p.id)) }
+            }.labelsHidden().frame(width: 136)
+            TextField("key=value",text:binding.properties,axis:.vertical).lineLimit(1...4).frame(width:145)
+                .help("Custom properties, one key=value per line")
+        }
+    }
+
+    private func formulaCell(_ binding: Binding<Row>, _ name: String) -> some View {
+        let row = binding.wrappedValue
+        let id = manifest.parameterIdentity(named:name)
+        let linked = id.map(row.inherited.contains) ?? false
+        return HStack(spacing: 4) {
+            if let id, row.parent != nil {
+                Button {
+                    if linked { binding.wrappedValue.inherited.remove(id) }
+                    else { binding.wrappedValue.inherited.insert(id) }
+                } label: { Image(systemName: linked ? "link" : "link.badge.plus") }
+                    .buttonStyle(.borderless).help(linked ? "Override this cell" : "Inherit from parent")
+            }
+            if linked { Text("Inherited").foregroundStyle(.secondary) }
+            else {
+                TextField("Unbound",text:Binding(get:{ binding.wrappedValue.formulas[name] ?? "" },
+                    set:{ binding.wrappedValue.formulas[name] = $0 })).disabled(row.units[name] == nil)
+            }
+        }.frame(width:138,alignment:.leading)
     }
 
     private var grid: some View {
@@ -551,6 +621,9 @@ private struct FamilyTable: View {
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
                 GridRow {
                     Text("Configuration").frame(width: 165, alignment: .leading)
+                    Text("Part number")
+                    Text("Derived from")
+                    Text("Properties")
                     ForEach(parameters, id: \.self) { Text($0).frame(width: 138, alignment: .leading) }
                     ForEach(columns, id: \.self) { col in
                         VStack(alignment: .leading) {
@@ -563,11 +636,8 @@ private struct FamilyTable: View {
                 ForEach($rows) { $row in
                     GridRow {
                         TextField("Name", text: $row.name).frame(width: 165)
-                        ForEach(parameters, id: \.self) { name in
-                            TextField("Unbound", text: Binding(get: { row.formulas[name] ?? "" }, set: { row.formulas[name] = $0 }))
-                                .disabled(row.units[name] == nil).frame(width: 138)
-                                .help(row.units[name]?.rawValue ?? "Recapture this configuration to bind the parameter")
-                        }
+                        familyCells($row)
+                        ForEach(parameters, id: \.self) { name in formulaCell($row,name) }
                         ForEach(columns, id: \.self) { col in
                             option(col, value: Binding(get: { row.options[col] ?? "" }, set: { row.options[col] = $0 })).frame(width: 158)
                         }
@@ -601,7 +671,7 @@ private struct FamilyTable: View {
             grid
             if let error { Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             HStack {
-                Text("Empty options keep the current model value.").font(.caption).foregroundStyle(.secondary)
+                Text("Blank options inherit from the parent or keep the current model value.").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save Table", action: submit).keyboardShortcut(.defaultAction).disabled(rows.isEmpty)

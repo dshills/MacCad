@@ -9,8 +9,10 @@ extension MacCadMCP {
         let change = modelingObject(["parameterID": string, "formula": formulaSchema], requiring: ["parameterID", "formula"])
         let option = modelingObject(["kind": choice(ModelConfiguration.Option.Kind.self), "target": string, "value": string], requiring: ["kind", "target", "value"])
         let cell = modelingObject(["parameter": string, "formula": formulaSchema], requiring: ["parameter", "formula"])
+        let family = modelingObject(["parentID": string, "inherited": strings, "partNumber": string,
+                                     "properties": ["type":"object","additionalProperties":string] as Object], requiring: [])
         let row = modelingObject(["name": string, "configurationID": string, "values": array(cell, max: 128),
-                                  "options": array(option, max: 128)], requiring: ["name", "values"])
+                                  "options": array(option, max: 128), "family": family], requiring: ["name", "values"])
         let rule = modelingObject(["left": string, "right": string, "relation": choice(ConfigurationRule.Relation.self)], requiring: ["left", "relation", "right"])
         let selection: Object = ["revision": integer, "configurationID": string]
         return [
@@ -25,7 +27,7 @@ extension MacCadMCP {
                  ["revision": integer, "configurationID": string, "drawingBodyID": string, "path": string, "overwrite": boolean], requiring: ["revision", "configurationID", "path"]),
             tool("capture_configuration", "Preview saving all unlocked parameter formulas. Supply configurationID to recapture in place. Apply or cancel the plan.",
                  ["revision": integer, "name": string, "configurationID": string], requiring: ["revision", "name"]),
-            tool("edit_configuration", "Preview edits by configurationID and parameterID, or pass rows alone to update a design table atomically. Each row needs name and values (parameter name and formula). Omit configurationID for a new row based on current unlocked formulas. Optional options replace the row choices. Target a feature or component ID with on/off, or a body ID with finish preset or density in kg/m³ as a string. Compare the saved rows to check the solids.",
+            tool("edit_configuration", "Preview edits by configurationID and parameterID, or pass rows alone to update a design table atomically. Each row needs name and values (parameter name and formula). Omit configurationID for a new row based on current unlocked formulas. Optional options replace the row choices. Target a feature or component ID with on/off, or a body ID with finish preset or density in kg/m³ as a string. Use if:PARAMETER_ID for numeric 0/1 suppression, jointPosition (primary in mm/degrees), patternCount (unbound count or columns), substitute (replace target branch with a preplaced alternative component ID). Family replaces parentID, inherited parameter IDs, unique partNumber and string properties. A derived row inherits parent choices and properties with local overrides. Pass family {} to detach. Compare saved rows to check the solids.",
                  ["revision": integer, "configurationID": string, "name": string, "overrides": array(change), "rows": array(row, min: 1, max: 16)], requiring: ["revision"]),
             tool("remove_configuration", "Preview deleting a saved configuration without changing active parameter values. Apply or cancel the plan.", selection, requiring: ["revision", "configurationID"]),
             tool("preview_configuration", "Rebuild a saved configuration and stage the verified geometry. Review plan_status, then apply_plan or cancel_plan.", selection, requiring: ["revision", "configurationID"])
@@ -42,6 +44,7 @@ extension MacCadMCP {
                                  "locked": name.map { manifest.isParameterLocked($0) }, "diagnostic": diagnostic,
                                  "formula": ["text": formula.text, "lengthUnit": formula.lengthUnit.rawValue] as Object])
         }]
+        if let family = configuration.family { result["family"] = try? json(family) }
         if let options = configuration.options {
             result["options"] = options.map { ["kind": $0.kind.rawValue, "target": $0.target.description, "value": $0.value] }
         }

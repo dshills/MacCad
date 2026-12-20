@@ -71,9 +71,42 @@ public struct ModelConfiguration: Codable, Equatable, Identifiable, Sendable {
     public let name: String
     public let overrides: [Override]
 
+    /// Saved formulas are retained as independent fallbacks when a cell is
+    /// unlinked. Linked cells resolve by identity against the current parent.
+    public struct Family: Equatable, Codable, Sendable {
+        public var parentID: CADID?
+        public var inherited: [CADID]?
+        public var partNumber: String?
+        public var properties: [String:String]?
+        public init(parentID: CADID? = nil, inherited: [CADID]? = nil, partNumber: String? = nil,
+                    properties: [String:String]? = nil) {
+            self.parentID = parentID; self.inherited = inherited
+            self.partNumber = partNumber; self.properties = properties
+        }
+
+        func validate(_ overrides: [Override]) throws {
+            let cells = inherited ?? []
+            guard cells.isEmpty || parentID != nil, Set(cells).count == cells.count,
+                  Set(cells).isSubset(of: overrides.map(\.id)) else {
+                throw SketchError.invalid("Inherited cells need a parent and distinct captured parameters.")
+            }
+            func valid(_ s: String, _ size: Int) -> Bool {
+                (1...size).contains(s.utf8.count) && s == s.trimmingCharacters(in:.whitespacesAndNewlines)
+                    && s.rangeOfCharacter(from:.controlCharacters) == nil
+            }
+            guard partNumber.map({ valid($0,80) }) ?? true, (properties?.count ?? 0) <= 24,
+                  properties?.allSatisfy({ valid($0.key,64) && valid($0.value,256) }) ?? true else {
+                throw SketchError.invalid("Use a short part number and up to 24 nonempty single-line properties.")
+            }
+        }
+    }
+    public let family: Family?
+    public var partNumber: String? { family?.partNumber }
+    public var properties: [String:String]? { family?.properties }
+
     /// Optional columns are sparse, so older documents retain their original wire format.
     public struct Option: Codable, Equatable, Sendable {
-        public enum Kind: String, Codable, Sendable, CaseIterable { case feature, component, finish, density }
+        public enum Kind: String, Codable, Sendable, CaseIterable { case feature, component, finish, density, jointPosition, patternCount, substitute }
         public let kind: Kind
         public let target: CADID
         public let value: String
@@ -87,7 +120,18 @@ public struct ModelConfiguration: Codable, Equatable, Identifiable, Sendable {
         func validate() throws {
             switch kind {
             case .component, .feature:
-                guard ["on", "off"].contains(value) else { throw SketchError.invalid("Choose on or off.") }
+                guard ["on", "off"].contains(value) || (value.hasPrefix("if:") && UUID(uuidString:String(value.dropFirst(3))) != nil)
+                else { throw SketchError.invalid("Choose on, off or if: followed by a numeric flag's parameter ID.") }
+            case .jointPosition:
+                guard let v = Double(value), v.isFinite else { throw SketchError.invalid("Enter a finite mate position in mm or degrees.") }
+            case .patternCount:
+                guard let count = Int(value), count >= 2, count <= CutPattern.maximumInstances else {
+                    throw SketchError.invalid("Enter a whole pattern count from 2 to \(CutPattern.maximumInstances).")
+                }
+            case .substitute:
+                guard let id = UUID(uuidString:value), id.uuidString.lowercased() != target.description else {
+                    throw SketchError.invalid("Choose a different pre-positioned alternative component.")
+                }
             case .finish:
                 guard BodyAppearancePreset.allCases.contains(where: { $0.rawValue == value }) else {
                     throw SketchError.invalid("Choose a built-in body finish.")
@@ -101,7 +145,7 @@ public struct ModelConfiguration: Codable, Equatable, Identifiable, Sendable {
     public let options: [Option]?
     public var choices: [Option] { options ?? [] }
 
-    init(id: CADID, name: String, overrides: [Override], options: [Option] = []) throws {
+    init(id: CADID, name: String, overrides: [Override], options: [Option] = [], family: Family? = nil) throws {
         guard Self.isValidName(name) else {
             throw SketchError.invalid("Enter a configuration name from 1 to \(Self.maximumNameLength) characters.")
         }
@@ -113,14 +157,16 @@ public struct ModelConfiguration: Codable, Equatable, Identifiable, Sendable {
             throw SketchError.invalid("Choose at most 128 distinct option columns.")
         }
         for option in options { try option.validate() }
+        try family?.validate(overrides)
+        self.family = family == Family() ? nil : family
         self.options = options.isEmpty ? nil : options
         self.id = id; self.name = name; self.overrides = overrides
     }
 
-    private static let allowedKeys: Set<String> = ["id", "name", "overrides", "options"]
+    private static let allowedKeys: Set<String> = ["id", "name", "overrides", "options", "family"]
     public init(from decoder: Decoder) throws {
         let o = try decoder.wireContainer(requiring: Self.allowedKeys)
-        try self.init(id: o.get("id"), name: o.get("name"), overrides: o.get("overrides"), options: o.get("options", default: []))
+        try self.init(id: o.get("id"), name: o.get("name"), overrides: o.get("overrides"), options: o.get("options", default: []), family: o.getPresent("family"))
     }
 
     static func isValidName(_ name: String) -> Bool {
@@ -209,7 +255,9 @@ public struct DesignTableRow: Decodable, Sendable {
     public let name: String
     public let values: [Cell]
     public let options: [ModelConfiguration.Option]?
-    public init(configurationID: CADID?, name: String, values: [Cell], options: [ModelConfiguration.Option]?) {
+    public let family: ModelConfiguration.Family?
+    public init(configurationID: CADID?, name: String, values: [Cell], options: [ModelConfiguration.Option]?, family: ModelConfiguration.Family? = nil) {
+        self.family = family
         self.configurationID = configurationID; self.name = name; self.values = values; self.options = options
     }
 }
@@ -233,12 +281,128 @@ extension PartManifest {
                         throw SketchError.invalid("Unknown or repeated parameter “\(cell.parameter)”.")
                     }
                 }
-                try next.editConfiguration(id, name: row.name, overriding: edits, options: row.options)
-                var check = next
-                try check.applyConfiguration(id)
-                _ = try check.parameterValues()
+                try next.editConfiguration(id, name: row.name, overriding: edits, options: row.options, family: row.family)
             } catch { throw SketchError.invalid("“\(row.name)” — \(error.localizedDescription)") }
         }
+        try next.validateFamilies()
+        // Resolve after staging the whole table so order never affects a child.
+        for variant in next.configurations {
+            let chain = try next.familyChain(variant.id)
+            guard chain.contains(where: { changed.contains($0.id) }) else { continue }
+            do {
+                var check = next
+                try check.applyConfiguration(variant.id)
+                _ = try check.parameterValues()
+            } catch { throw SketchError.invalid("“\(variant.name)” — \(error.localizedDescription)") }
+        }
         self = next
+    }
+}
+
+extension PartManifest {
+    func familyChain(_ id: CADID) throws -> [ModelConfiguration] {
+        var seen = Set<CADID>(), chain = [ModelConfiguration]()
+        var next: CADID? = id
+        while let key = next {
+            guard seen.insert(key).inserted, let item = configurations.first(where: { $0.id == key }) else {
+                throw SketchError.invalid("Choose an existing parent without a configuration cycle.")
+            }
+            chain.append(item)
+            next = item.family?.parentID
+        }
+        return chain.reversed()
+    }
+
+    public func resolvedConfiguration(_ id: CADID) throws -> ModelConfiguration {
+        let chain = try familyChain(id)
+        guard var result = chain.first else { throw SketchError.invalid("Choose a configuration.") }
+        for row in chain.dropFirst() {
+            let inherited = Set(row.family?.inherited ?? [])
+            let cells = try row.overrides.map { cell in
+                guard inherited.contains(cell.id) else { return cell }
+                guard let source = result.overrides.first(where: { $0.id == cell.id }) else {
+                    throw SketchError.invalid("Recapture the parent to inherit “\(cell.parameterName)”.")
+                }
+                return source
+            }
+            var family = row.family
+            if let properties = result.properties {
+                family?.properties = properties.merging(row.properties ?? [:]) { _,child in child }
+            }
+            let options = result.choices.filter { old in
+                !row.choices.contains(where: { $0.kind == old.kind && $0.target == old.target })
+            } + row.choices
+            result = try ModelConfiguration(id:row.id,name:row.name,overrides:cells,options:options,family:family)
+        }
+        return result
+    }
+
+    func validateFamilies() throws {
+        var numbers = Set<String>()
+        for row in configurations {
+            if let number = row.partNumber, !numbers.insert(ModelConfiguration.nameKey(number)).inserted {
+                throw SketchError.invalid("Part number “\(number)” is already in use.")
+            }
+            if row.family?.parentID != nil { _ = try resolvedConfiguration(row.id) }
+        }
+    }
+
+    mutating func configureChoice(_ option: ModelConfiguration.Option, switches: inout Set<CADID>) throws {
+        let id = option.target
+        func toggle(_ selector: CADID, branch: Bool, enabled: Bool, in manifest: inout PartManifest) throws {
+            let ids = branch ? manifest.componentHierarchy.branch(selector) : []
+            let indices = manifest.features.indices.filter {
+                branch ? ids.contains(manifest.features[$0].componentID) : manifest.features[$0].id == selector
+            }
+            guard !indices.isEmpty else { throw SketchError.invalid("Missing or empty configuration target \(selector).") }
+            for i in indices {
+                guard switches.insert(manifest.features[i].id).inserted else {
+                    throw SketchError.invalid("Configure a feature or its component, not both.")
+                }
+                manifest.features[i].enabled = enabled
+            }
+        }
+        switch option.kind {
+        case .feature, .component:
+            var enabled = option.value == "on"
+            if option.value.hasPrefix("if:") {
+                let key = option.value.dropFirst(3).lowercased()
+                guard let parameter = parameters?.first(where: { parameterIdentity(named:$0.name)?.description == key }),
+                      parameter.kind == .number, let n = try parameterValues()[parameter.name]?.value, n == 0 || n == 1 else {
+                    throw SketchError.invalid("Conditional suppression needs an existing Number equal to 0 or 1.")
+                }
+                enabled = n == 1
+            }
+            try toggle(id,branch:option.kind == .component,enabled:enabled,in:&self)
+        case .substitute:
+            guard let other = components.dropFirst().first(where: { $0.id.description == option.value.lowercased() }) else {
+                throw SketchError.invalid("Choose an alternative component.")
+            }
+            try toggle(id,branch:true,enabled:false,in:&self)
+            try toggle(other.id,branch:true,enabled:true,in:&self)
+        case .jointPosition:
+            var joints = assemblyJoints
+            guard let i = joints.firstIndex(where: { $0.id == id }), let n = Double(option.value) else {
+                throw SketchError.invalid("Choose an existing joint and its primary position.")
+            }
+            joints[i] = try joints[i].withPosition(joints[i].kind.isAngular ? n * .pi / 180 : n)
+            try setAssemblyConfiguration(.init(joints:joints,drives:screwDrives))
+        case .patternCount:
+            let fields: Set<ModelInputError.Field> = [.instances,.columns,.rows]
+            guard let i = features.firstIndex(where: { $0.id == id }),
+                  let field = features[i].parameters.expressionFields.first(where: { fields.contains($0.0) })?.0, !features[i].expressions.contains(where: { $0.field == field }) else {
+                throw SketchError.invalid("Choose a pattern with a free count. For a bound count configure its driving parameter.")
+            }
+            let value = try ParameterFormula(option.value,unit:.mm)
+            features[i].parameters = try features[i].parameters.resolving([.init(field:field,formula:value)],parameters:[:])
+        case .finish, .density:
+            guard let i = bodies.firstIndex(where: { $0.id == id }) else {
+                throw SketchError.invalid("The configured body \(id) is missing.")
+            }
+            if option.kind == .density { bodies[i].densityKgM3 = Double(option.value) }
+            else if let preset = BodyAppearancePreset.allCases.first(where: { $0.rawValue == option.value }) {
+                bodies[i].appearance = preset
+            }
+        }
     }
 }

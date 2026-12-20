@@ -1476,7 +1476,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         var occupied = staged.configurationIdentityReservations()
         let captured = try ModelConfiguration(id: id ?? Self.allocateConfigurationIdentity(reserving: &occupied), name: name,
                                               overrides: editable.map { try .init(parameter: $0, formula: $0.formula, in: staged) },
-                                              options: index.map { configurations[$0].choices } ?? [])
+                                              options: index.map { configurations[$0].choices } ?? [],
+                                              family: index.flatMap { configurations[$0].family })
         var variants = configurations
         if let index { variants[index] = captured }
         else { variants.append(captured) }
@@ -1486,7 +1487,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     public mutating func editConfiguration(_ id: CADID, name: String, overriding edits: [CADID: ParameterFormula],
-                                           options: [ModelConfiguration.Option]? = nil) throws {
+                                           options: [ModelConfiguration.Option]? = nil, family: ModelConfiguration.Family? = nil) throws {
         let index = try configurationIndex(id)
         let name = try checkedConfigurationName(name, excluding: id)
         var variants = configurations
@@ -1506,7 +1507,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
             }
             return try ModelConfiguration.Override(parameter: definition, formula: formula, in: staged)
         }
-        variants[index] = try ModelConfiguration(id: id, name: name, overrides: revised, options: options ?? original.choices)
+        variants[index] = try ModelConfiguration(id: id, name: name, overrides: revised, options: options ?? original.choices, family: family ?? original.family)
         staged.savedConfigurations = variants
         self = staged
     }
@@ -1514,6 +1515,9 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public mutating func removeConfiguration(_ id: CADID) throws {
         let index = try configurationIndex(id)
         var variants = configurations
+        guard !variants.contains(where: { $0.family?.parentID == id }) else {
+            throw SketchError.invalid("Detach derived variants before removing their parent.")
+        }
         variants.remove(at: index)
         savedConfigurations = variants.isEmpty ? nil : variants
     }
@@ -1539,7 +1543,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     public mutating func applyConfiguration(_ id: CADID) throws {
-        let variant = configurations[try configurationIndex(id)]
+        let variant = try resolvedConfiguration(id)
         var overrides: [String: ParameterFormula] = [:]
         for entry in variant.overrides {
             guard let name = parameterName(for: entry.parameterID) else {
@@ -1559,30 +1563,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         try staged.bindParameterReferences()
         try staged.validateConfigurationRules()
         var switches = Set<CADID>()
-        for option in variant.choices {
-            let id = option.target
-            switch option.kind {
-            case .feature, .component:
-                let indices = staged.features.indices.filter {
-                    option.kind == .feature ? staged.features[$0].id == id : staged.features[$0].componentID == id
-                }
-                guard !indices.isEmpty else { throw SketchError.invalid("Missing or empty configuration target \(id).") }
-                for i in indices {
-                    guard switches.insert(staged.features[i].id).inserted else {
-                        throw SketchError.invalid("Configure a feature or its component, not both.")
-                    }
-                    staged.features[i].enabled = option.value == "on"
-                }
-            case .finish, .density:
-                guard let i = staged.bodies.firstIndex(where: { $0.id == id }) else {
-                    throw SketchError.invalid("The configured body \(id) is missing.")
-                }
-                if option.kind == .density { staged.bodies[i].densityKgM3 = Double(option.value) }
-                else if let preset = BodyAppearancePreset.allCases.first(where: { $0.rawValue == option.value }) {
-                    staged.bodies[i].appearance = preset
-                }
-            }
-        }
+        for option in variant.choices { try staged.configureChoice(option, switches: &switches) }
         self = staged
     }
 
@@ -2062,6 +2043,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         }
         for id in parameterIDs { try define(id) }
         for configuration in configurations { try define(configuration.id) }
+        try validateFamilies()
         func requireIdentityKind(_ ids: some Sequence<CADID>, in allowed: Set<CADID>, _ message: String) throws {
             guard Set(ids).intersection(identities).isSubset(of: allowed) else { throw SketchError.invalid(message) }
         }
