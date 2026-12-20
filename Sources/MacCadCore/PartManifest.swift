@@ -947,7 +947,7 @@ public struct ComponentPlacement: Codable, Equatable, Sendable {
 }
 
 public struct PartComponent: Identifiable, Codable, Equatable, Sendable {
-    public static let maximumCount = 100
+    public static let maximumCount = 10_000
     public static let rootName = "Root"
     public let id: CADID
     public var name: String
@@ -1151,6 +1151,10 @@ public struct PartManifest: Codable, Equatable, Sendable {
 
     func validateComponentScope(of feature: Feature, componentIDs: Set<CADID>, knownFeatures: Set<CADID>, knownBodies: Set<CADID>,
                                 ownership: (features: [CADID: CADID], bodies: [CADID: CADID])) throws {
+        if let family = feature.instanceFamily {
+            guard case .bodyInstance = feature.parameters, feature.componentID != nil,
+                  family != feature.id else { throw SketchError.invalid("A shared instance needs a placed component.") }
+        }
         if let id = feature.componentID, !componentIDs.contains(id) {
             throw SketchError.invalid("‘\(feature.name)’ references a component that does not exist.")
         }

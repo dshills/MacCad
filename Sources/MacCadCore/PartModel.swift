@@ -3126,6 +3126,8 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public var componentID: CADID?
     public internal(set) var assemblySource: LinkedAssemblySource?
     public var contextAnchor: AssemblyReferenceAnchor?
+    /// Shared occurrences reference definition-space geometry. Their component owns the world pose.
+    public var instanceFamily: CADID?
     public private(set) var requiresExplicitTangentEdges = true
 
     public static func bodyInstanceOutputKey(for source: CADID) -> String { "instance/\(source)" }
@@ -3613,7 +3615,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     }
 
     private static let allowedKeys: Set<String> = [
-        "id", "type", "name", "enabled", "inputs", "parameters", "outputs", "expressions", "componentId", "contextAnchor"
+        "id", "type", "name", "enabled", "inputs", "parameters", "outputs", "expressions", "componentId", "contextAnchor", "instanceFamily"
     ]
     private static let loftKeys: Set<String> = ["mode", "wallThickness"]
     private static let booleanKeys: Set<String> = ["operation", "keepTool"]
@@ -3634,6 +3636,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         expressions = try o.getIfPresent("expressions", default: [])
         componentID = try o.getPresent("componentId")
         contextAnchor = try o.getPresent("contextAnchor")
+        instanceFamily = try o.getPresent("instanceFamily")
         let body = try o.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
         let type: String = try o.get("type")
         func decode<T: Decodable>(_ make: (T) -> Parameters) throws -> Parameters { make(try o.get("parameters")) }
@@ -3708,6 +3711,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         try o.encode(id, forKey: "id"); try o.encode(name, forKey: "name"); try o.encode(enabled, forKey: "enabled")
         try o.encode(inputs, forKey: "inputs"); try o.encode(outputs, forKey: "outputs")
         try o.encodeIfPresent(contextAnchor, forKey: "contextAnchor")
+        try o.encodeIfPresent(instanceFamily, forKey: "instanceFamily")
         try o.encodeIfPresent(componentID, forKey: "componentId"); try o.encodeIfNonEmpty(expressions, forKey: "expressions")
         func payload<T: Encodable>(_ type: String, _ value: T) throws { try o.encode(type, forKey: "type"); try o.encode(value, forKey: "parameters") }
         func nested(_ type: String, _ write: (inout KeyedEncodingContainer<WireKey>) throws -> Void) throws {

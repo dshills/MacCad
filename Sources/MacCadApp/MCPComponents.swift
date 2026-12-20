@@ -203,7 +203,8 @@ extension MacCadMCP {
     }
 
     func componentList(in part: PartEvaluation) -> Object {
-        let m = part.package.manifest, groups = Dictionary(grouping: part.active.keys) { m.componentOwnership.bodies[$0] }
+        let m = part.package.manifest, owners = m.componentOwnership.bodies
+        let groups = Dictionary(grouping: part.active.keys) { owners[$0] }
         return ["revision": m.revision,
                 "components": componentRecords(m).enumerated().map { componentSummary($1, root: $0 == 0, bodies: groups[$0 == 0 ? nil : $1.id] ?? []) }]
     }
@@ -230,7 +231,8 @@ extension MacCadMCP {
         guard let record = manifest.components.first(where: { $0.id == (owner ?? manifest.components.first?.id) }) else {
             throw MCPFailure("The component is unavailable after rebuilding the plan.")
         }
-        let bodies = part.assembledBodies.filter { manifest.componentOwnership.bodies[$0.id] == owner }
+        let owners = manifest.componentOwnership.bodies
+        let bodies = part.assembledBodies.filter { owners[$0.id] == owner }
         return componentSummary(record, root: owner == nil, bodies: bodies.map(\.id))
             .merging(Self.compact(["bodies": (command == .placeComponent || command == .alignComponent) ? bodies.map(Self.bodySummary) : nil])) { _, v in v }
     }

@@ -5,6 +5,32 @@ import MacCadPersistence
 @testable import MacCad
 
 final class EngineeringProjectTests: XCTestCase {
+    @MainActor func testComponentArraySharesGeometryAndPersists() async throws {
+        let dir = try temporaryFolder()
+        let app = Application(documentRecoveryRoot: dir.appendingPathComponent("Recovery"))
+        let root = try await app.mcpOpen(copyExample("01 First Plate", to: dir))
+        defer { root.window?.close() }
+        let doc = root.sceneDocument
+        let id = try XCTUnwrap(doc.part.active.keys.first)
+        var array = ComponentArray(bodies: [id], name: "Plate", columns: 3, rows: 2, columnMM: 83, rowMM: 55)
+        let package = try array.package(in: doc.part)
+        let result = try await doc.projectHistory.prepareOpen(package)
+        XCTAssertEqual(result.active.count, 6)
+        XCTAssertTrue(result.rebuildIssues.isEmpty)
+        let cost = try ProjectDisplay(result, minimumSizeMM: 0)
+        XCTAssertEqual(cost.definitions, 1)
+        XCTAssertEqual(cost.sharedOccurrences, 5)
+        let x = result.assembledBodies.map { $0.scene.properties.minimum.x }
+        XCTAssertEqual(x.max()! - x.min()!, 166, accuracy: 1e-6)
+        XCTAssertEqual(try JSONDecoder().decode(PartManifest.self, from: JSONEncoder().encode(package.manifest)), package.manifest)
+        array.rows = 10_000
+        XCTAssertThrowsError(try array.package(in: doc.part))
+        array.rows = 1
+        array.centerMM = SIMD3(-120,0,0)
+        let ring = try array.package(in: doc.part)
+        XCTAssertEqual(ring.manifest.components[1].placement!.translation.x, -180, accuracy: 1e-6)
+    }
+
     @MainActor func testLightweightSourcesValidateOnDemandAndRecover() async throws {
         let dir = try temporaryFolder()
         let app = Application(documentRecoveryRoot: dir.appendingPathComponent("Recovery"))

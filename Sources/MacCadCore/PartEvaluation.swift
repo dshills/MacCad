@@ -2016,9 +2016,13 @@ public struct PartEvaluator: Sendable {
             }
         case .bodyInstance(let transform):
             let source = try requireTarget(feature, in: result, role: .source, message: "Select a source body to instance.")
-            let relative = result.relativeComponentPlacement(from: source.version, to: feature.componentID)
+            let relative: AssemblyRigidPose = feature.instanceFamily == nil
+                ? result.relativeComponentPlacement(from: source.version, to: feature.componentID) : .identity
             let scene: SolidScene, placement: ResolvedAxisMove
-            if relative.isIdentity, transform.rotation == .zero, transform.pivot == nil {
+            if feature.instanceFamily != nil && transform == RigidTransform() {
+                scene = source.scene
+                placement = .init(pivot: .zero, rotation: .init(real: 1, imag: .zero), translation: .zero)
+            } else if relative.isIdentity, transform.rotation == .zero, transform.pivot == nil {
                 scene = try await geometry.translatedScene(of: source.scene, by: transform.translation)
                 placement = .init(pivot: .zero, rotation: simd_quatd(real: 1, imag: .zero), translation: transform.translation)
             } else {

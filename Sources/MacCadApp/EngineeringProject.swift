@@ -239,11 +239,15 @@ struct ProjectDisplay: Encodable {
     struct Item: Encodable, Identifiable {
         let id: CADID, name: String, triangles: Int, extentMM: Double
     }
+    let components: Int, definitions: Int, sharedOccurrences: Int
     let bodies: Int, triangles: Int, mostDetailed: [Item]
     let retained: [CADID], retainedTriangles: Int
 
     init(_ part: PartEvaluation, minimumSizeMM: Double) throws {
         guard minimumSizeMM.isFinite, minimumSizeMM >= 0 else { throw MCPFailure("Use a nonnegative display size.") }
+        components = max(part.package.manifest.components.count, 1)
+        definitions = Set(part.bodies.map { ObjectIdentifier($0.scene.solid) }).count
+        sharedOccurrences = part.active.count - definitions
         let names = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0.name) })
         let items = part.visibleAssembledBodies.map { body -> Item in
             let bounds = body.scene.properties
@@ -321,5 +325,78 @@ extension EngineeringProject.Member {
             reached.insert(candidate.id)
             return true
         }
+    }
+}
+
+/// Each station gets a persistent component. All its bodies refer to the same
+/// definition-space source versions, so moving one station never moves the others.
+struct ComponentArray: Codable {
+    var bodies: [CADID]
+    var name: String
+    var columns: Int
+    var rows: Int
+    var columnMM: Double
+    var rowMM: Double
+    var centerMM: SIMD3<Double>?
+
+    func package(in part: PartEvaluation) throws -> PartPackage {
+        var result = part.package
+        var components = result.manifest.components
+        if components.isEmpty { components = [PartComponent(name: PartComponent.rootName)] }
+        guard (1...10_000).contains(rows), (1...10_000).contains(columns),
+              rows * columns > 1, components.count + rows * columns - 1 <= PartComponent.maximumCount,
+              !bodies.isEmpty, Set(bodies).count == bodies.count, bodies.count <= 10_000 / (rows * columns),
+              columnMM.isFinite, rowMM.isFinite else {
+            throw MCPFailure("Select distinct source bodies. Include the seed in a grid of 2–10,000 positions and at most 10,000 resulting solids.")
+        }
+        let prefix = try PartComponent.validatedName(name)
+        let records = Dictionary(uniqueKeysWithValues: result.manifest.bodies.map { ($0.id, $0) })
+        let owners = result.manifest.componentOwnership.bodies
+        let owner = owners[bodies[0]]
+        let pose = result.manifest.componentPlacement(owner)
+        let seed = try bodies.map { id -> (BodyRecord, BodyVersion) in
+            guard let record = records[id], let version = part.active[id], owners[id] == owner else {
+                throw MCPFailure("Use active solids from one source component.")
+            }
+            return (record, version)
+        }
+        if let centerMM {
+            guard rows == 1, pose.rotation.x == 0, pose.rotation.y == 0,
+                  centerMM.indices.allSatisfy({ centerMM[$0].isFinite }) else {
+                throw MCPFailure("A rotary array uses one row around world Z with an untilted source.")
+            }
+        } else if columns > 1 && abs(columnMM) < 0.001 || rows > 1 && abs(rowMM) < 0.001 {
+            throw MCPFailure("Set a nonzero pitch of at least 0.001 mm for each repeated direction.")
+        }
+        let family = CADID()
+        for index in 1..<(columns * rows) {
+            try Task.checkCancellation()
+            let placement: ComponentPlacement
+            if let centerMM {
+                let t = 2 * Double.pi * Double(index) / Double(columns)
+                let p = pose.translation - centerMM
+                let translation = centerMM + SIMD3(p.x*cos(t) - p.y*sin(t), p.y*cos(t) + p.x*sin(t), p.z)
+                placement = .init(translation: translation, rotation: SIMD3(0,0,(pose.rotation.z+t).remainder(dividingBy: 2 * .pi)))
+            } else {
+                let offset = SIMD3(Double(index % columns) * columnMM, Double(index / columns) * rowMM, 0)
+                placement = .init(translation: pose.translation + offset, rotation: pose.rotation)
+            }
+            try placement.validate()
+            let label = "\(prefix) \(index + 1)"
+            let component = PartComponent(name: try PartComponent.validatedName(label), placement: placement)
+            components.append(component)
+            for (record, source) in seed {
+                let body = CADID()
+                let output = FeatureOutput(body, .create, Feature.bodyInstanceOutputKey(for: record.id))
+                var feature = Feature(.bodyInstance(.init()), inputs: [.target(source)], name: label,
+                                      outputs: [output], componentID: component.id)
+                feature.instanceFamily = family
+                result.manifest.features.append(feature)
+                result.manifest.bodies.append(.init(id: body, name: record.name, visible: record.visible,
+                                                      appearance: record.appearance, densityKgM3: record.densityKgM3))
+            }
+        }
+        result.manifest.components = components
+        return result
     }
 }

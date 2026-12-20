@@ -16,6 +16,13 @@ import SwiftUI
     @State private var objective = "volume"
     @State private var shared = false
     @State private var minimum = ""
+    @State private var arrayIDs = Set<CADID>()
+    @State private var columns = "4"
+    @State private var rows = "2"
+    @State private var pitchX = "100"
+    @State private var pitchY = "60"
+    @State private var circular = false
+    @State private var instanceName = "Station"
     @State private var targets = Set<CADID>()
     @State private var point = "0, 0, 0"
     @State private var axis = "0, 0, 1"
@@ -78,6 +85,7 @@ import SwiftUI
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         displayOptions
+                        if deferred.isEmpty { arrayEditor }
                         if let node {
                             revisionBrowser(node)
                             let parents = node.downstream(in: nodes)
@@ -291,6 +299,34 @@ import SwiftUI
         }
     }
 
+    private var arrayEditor: some View {
+        DisclosureGroup("Shared component array") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Choose one or more solids from the same component. Locations include the original. Each copy can move independently.").foregroundStyle(.secondary)
+                List(document.part.package.manifest.bodies.filter { document.part.active[$0.id] != nil }) { body in
+                    Toggle(body.name, isOn: Binding(get: { arrayIDs.contains(body.id) }, set: { value in
+                        if value { arrayIDs.insert(body.id) } else { arrayIDs.remove(body.id) }
+                        clear()
+                    }))
+                }.frame(height: 100)
+                HStack {
+                    TextField("Name", text: $instanceName)
+                    Toggle("Around Z", isOn: $circular)
+                }
+                HStack {
+                    Text(circular ? "Stations" : "Columns")
+                    TextField("", text: $columns)
+                    if !circular { Text("Rows"); TextField("", text: $rows) }
+                    Text(circular ? "Center X, Y" : "Pitch X, Y")
+                    TextField("X", text: $pitchX)
+                    TextField("Y", text: $pitchY)
+                    Text("mm")
+                }
+                Button("Preview Array") { review("array") }.disabled(arrayIDs.isEmpty)
+            }.padding(.top, 6).onChange(of: [columns, rows, pitchX, pitchY, instanceName, String(circular)]) { _, _ in clear() }
+        }
+    }
+
     private var stackEditor: some View {
         DisclosureGroup("Drill through the assembled stack") {
             VStack(alignment: .leading) {
@@ -420,6 +456,12 @@ import SwiftUI
                 }
                 guard let best = scores.best else { throw MCPFailure("No combination passed.") }
                 changes = best.changes
+             } else if action == "array" {
+                guard let x = Double(pitchX), let y = Double(pitchY) else { throw MCPFailure("Enter X and Y in mm.") }
+                let array = ComponentArray(bodies: arrayIDs.sorted(), name: instanceName, columns: Int(columns) ?? 0,
+                                           rows: circular ? 1 : (Int(rows) ?? 0), columnMM: x, rowMM: y,
+                                           centerMM: circular ? SIMD3(x,y,0) : nil)
+                drilling[document.part.package.manifest.documentId] = try array.package(in: document.part)
             } else if action == "drill" { drilling = try await drilledPackages() }
             else if action == "rollback" { restoring = try service.prior(nodes) }
             else if action == "adopt", let path, let selected {
