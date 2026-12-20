@@ -8224,6 +8224,10 @@ final class SceneDocument: ObservableObject {
             }
         case .fillet(let r): return edgeFinish(.fillet, distance: r)
         case .chamfer(let r): return edgeFinish(.chamfer, distance: r)
+        case .cornerFillet(let p):
+            return edgeFinish(.fillet, distance: p.radius) { draft in
+                draft.setCornerFillet(true, unit: unit, arms: p.arms)
+            }
         case .variableFillet(let p):
             return edgeFinish(.fillet, distance: p.startRadius) { draft in
                 draft.variableFillet = true; draft.filletEndRadius = Dimensions.format(p.endRadius, unit: unit)
@@ -9089,6 +9093,7 @@ final class SceneDocument: ObservableObject {
     func setVariableFillet(_ enabled: Bool) {
         guard let command, command.kind == .fillet, command.variableFillet != enabled else { return }
         changeCommand {
+            if enabled { $0.cornerFillet = false }
             $0.variableFillet = enabled
             if enabled && $0.filletEndRadius.isEmpty {
                 let radius = (try? $0.dimensionValue(.amount, unit: unit)) ?? 1

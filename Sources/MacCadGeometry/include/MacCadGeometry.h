@@ -580,6 +580,10 @@ typedef struct { const char *key; MCGPoint point; } MCGFilletEndpoint;
 // Endpoints bound the full open tangent chain. The edge count output is optional.
 MCGStatus mcg_variable_fillet_contour(const MCGShape *target, const char *edge,
                                      MCGFilletEndpoint *start, MCGFilletEndpoint *end, size_t *edgeCount);
+// Setback is arc length from the common vertex to the full arm radius.
+typedef struct { double radius, setback; } MCGCornerArm;
+MCGStatus mcg_corner_fillet(const MCGShape *target, const char *const *edges, size_t count, double radius,
+                            const MCGCornerArm *arms, MCGShape **out);
 typedef struct { double radius; double percent; } MCGFilletStation;
 // Zero to eight interior radii at strictly increasing percentages (1...99)
 // of the full tangent chain from startVertex. Zero stations gives a linear taper.

@@ -2338,7 +2338,7 @@ struct WorkspaceView: View {
             if !h.omittedPositions.isEmpty { v.append(cnt("Omitted positions", h.pattern?.holePositions.filter(h.omittedPositions.contains).count ?? 0)) }
             return v + patternValues(h.pattern)
         case .fillet(let r): return [len("Radius", r, .amount)]
-        case .variableFillet:
+        case .cornerFillet, .variableFillet:
             return InlineSolidDimension.fields(of: feature.parameters).map { f, title, val in
                 if case .filletMiddlePercent = f { num(title, val, f) } else if case .filletStationPercent = f { num(title, val, f) } else { len(title, val, f) }
             }
@@ -4406,8 +4406,18 @@ private struct ModelingInspectorView: View {
                             }.disabled(document.isPickingProfileCutTargets || document.isPickingProfileJoinTargets)
                         }
                         if command.kind == .fillet {
-                            Picker("Method", selection: binding(command.variableFillet, document.setVariableFillet)) {
-                                Text("Constant Radius").tag(false); Text("Variable Radius").tag(true)
+                            Picker("Method", selection: binding(command.variableFillet ? 1 : command.cornerFillet ? 2 : 0, { mode in
+                                if mode == 1 { document.setVariableFillet(true) }
+                                else {
+                                    document.changeCommand {
+                                        $0.variableFillet = false
+                                        $0.setCornerFillet(mode == 2, unit: document.unit)
+                                    }
+                                }
+                            })) {
+                                Text("Constant Radius").tag(0)
+                                Text("Variable Radius").tag(1)
+                                Text("Three-Edge Corner").tag(2)
                             }
                         }
                         if command.kind.usesEdges { edgeFields }
@@ -4432,6 +4442,7 @@ private struct ModelingInspectorView: View {
                         else if command.kind == .helicalCoil { helicalCoilFields }
                         else if command.kind == .matchingNut { matchingNutFields }
                         else if command.kind == .chamfer { chamferFields }
+                        else if command.cornerFillet { cornerFilletFields }
                         else if command.variableFillet { variableFilletFields }
                         else if command.kind == .revolve { revolveAngleFields }
                         else if command.isToFace { sweepEndFaceFields }
@@ -4790,6 +4801,15 @@ private struct ModelingInspectorView: View {
                 if options.isEmpty { Text("No straight reference edges lie in this sketch plane.").font(.caption).foregroundStyle(.secondary) }
             }
         }
+    }
+
+    @ViewBuilder private var cornerFilletFields: some View {
+        unitDim("Corner Radius", label: "Corner radius", input: .amount)
+        ForEach(0..<3, id: \.self) { i in
+            unitDim("Edge \(i + 1) Radius", label: "Edge \(i + 1) radius", input: .cornerRadius(i))
+            unitDim("Setback", label: "Edge \(i + 1) setback", input: .cornerSetback(i))
+        }
+        note("Pick three edges meeting at one vertex. In pick order, set the radius each edge reaches at its setback from that corner.")
     }
 
     @ViewBuilder private var edgeFields: some View {

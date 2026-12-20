@@ -2653,6 +2653,34 @@ public enum BooleanOperation: String, CaseIterable, Codable, Sendable {
     public var title: String { rawValue.capitalized }
 }
 
+/// The arms are ordered exactly like the three selected edge references.
+public struct CornerFilletParameters: Sendable, Equatable {
+    public struct Arm: Codable, Equatable, Sendable {
+        public let radius: Double, setback: Double
+        public init(radius: Double, setback: Double) {
+            self.radius = radius
+            self.setback = setback
+        }
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.wireContainer(requiring: ["radius", "setback"])
+            try self.init(radius: object.get("radius"), setback: object.get("setback"))
+        }
+    }
+    public let radius: Double, arms: [Arm]
+
+    public init(radius: Double, arms: [Arm]) throws {
+        self.radius = try requireInRange(radius, ModelLimits.positiveLength, "Choose a positive corner radius.", fields: .amount)
+        guard arms.count == 3 else { throw ModelInputError("Give each of three edges a radius and setback.", fields: .edges) }
+        for (i, arm) in arms.enumerated() {
+            try requireInRange(arm.radius, ModelLimits.positiveLength, "Choose a positive radius.", fields: .cornerRadius(i))
+            guard ModelLimits.positiveLength.contains(arm.setback), arm.setback > radius else {
+                throw ModelInputError("Set the setback beyond the corner radius.", fields: .cornerSetback(i), .amount)
+            }
+        }
+        self.arms = arms
+    }
+}
+
 public struct VariableFilletParameters: Equatable, Sendable {
     public static let radiusRange = ModelLimits.positiveLength
     public static let percentRange = 1.0...99.0
@@ -3049,6 +3077,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case boolean(BooleanOperation, keepTool: Bool = false)
         case localFace(LocalFaceParameters)
         case fillet(Double), chamfer(Double), shell(ShellParameters), draft(DraftParameters)
+        case cornerFillet(CornerFilletParameters)
         case variableFillet(VariableFilletParameters)
         case twoDistanceChamfer(TwoDistanceChamferParameters), distanceAngleChamfer(DistanceAngleChamferParameters)
         case transform(RigidTransform), bodyScale(BodyScaleParameters)
@@ -3087,7 +3116,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .socketHeadFastener: "Socket Head Fastener Blank"
             case .leadScrew: "Lead Screw"; case .matchingNut: "Matching Nut"
             case .boolean(let operation, _): "Boolean \(operation.title)"
-            case .fillet, .variableFillet: "Fillet"
+            case .fillet, .cornerFillet, .variableFillet: "Fillet"
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "Chamfer"
             case .localFace(let p): p.operation.title
             case .shell: "Shell"; case .draft: "Draft Faces"; case .transform: "Move / Rotate"
@@ -3621,7 +3650,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     private static let booleanKeys: Set<String> = ["operation", "keepTool"]
     private static let chamferKeys: Set<String> = ["distance", "explicitTangentEdges", "otherDistance", "angle"]
     private static let filletKeys: Set<String> = [
-        "radius", "explicitTangentEdges", "endRadius", "startVertexKey", "endVertexKey",
+        "radius", "explicitTangentEdges", "cornerArms", "endRadius", "startVertexKey", "endVertexKey",
         "middleRadius", "middlePercent", "stations"
     ]
     private static let variableFilletKeys: [WireKey] = [
@@ -3674,6 +3703,13 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             requiresExplicitTangentEdges = body.contains("explicitTangentEdges")
             if requiresExplicitTangentEdges, try !(body.get("explicitTangentEdges") as Bool) {
                 throw SketchError.invalid("The explicit tangent edge marker must be true.")
+            }
+            if type == "fillet", body.contains("cornerArms") {
+                guard requiresExplicitTangentEdges, !Self.variableFilletKeys.contains(where: body.contains) else {
+                    throw SketchError.invalid("Use three separate edges without variable fillet stations.")
+                }
+                parameters = .cornerFillet(try .init(radius: amount, arms: body.get("cornerArms")))
+                break
             }
             if type == "fillet", Self.variableFilletKeys.contains(where: body.contains) {
                 let end: Double = try body.get("endRadius"), startKey: String = try body.get("startVertexKey"), endKey: String = try body.get("endVertexKey")
@@ -3748,6 +3784,12 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             try nested("chamfer") { try $0.encode(c.distance, forKey: "distance"); try $0.encode(c.otherDistance, forKey: "otherDistance"); try $0.encode(true, forKey: "explicitTangentEdges") }
         case .distanceAngleChamfer(let c):
             try nested("chamfer") { try $0.encode(c.distance, forKey: "distance"); try $0.encode(c.angle, forKey: "angle"); try $0.encode(true, forKey: "explicitTangentEdges") }
+        case .cornerFillet(let f):
+            try nested("fillet") {
+                try $0.encode(f.radius, forKey: "radius")
+                try $0.encode(f.arms, forKey: "cornerArms")
+                try $0.encode(true, forKey: "explicitTangentEdges")
+            }
         case .variableFillet(let f):
             try nested("fillet") {
                 try $0.encode(f.startRadius, forKey: "radius"); try $0.encode(f.endRadius, forKey: "endRadius")

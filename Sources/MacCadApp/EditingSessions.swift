@@ -42,7 +42,7 @@ private extension ModelInputError.Field {
 
     var isCommandDimension: Bool {
         switch self {
-        case .amount, .filletEndRadius, .filletMiddleRadius, .filletStationRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .reverseAngle, .extrudeDraftAngle, .otherChamferDistance,
+        case .amount, .cornerRadius, .cornerSetback, .filletEndRadius, .filletMiddleRadius, .filletStationRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .reverseAngle, .extrudeDraftAngle, .otherChamferDistance,
              .chamferAngle, .floorThickness, .shellWall, .outwardThickness, .rimWidth, .rimHeight, .rimClearance, .rimEndClearance, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .gridAngle, .patternCenterX, .patternCenterY, .sweep, .axialStep, .pathDistance, .pathEndPitch,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
@@ -1345,6 +1345,22 @@ struct ModelCommand: Equatable {
         activeThinWallPlacement == .left || activeThinWallPlacement == .right ? thinWallAnchor : nil
     }
     var edgeSlots: [EdgeSlot] = [], replacingEdgeIndex: Int?
+    var cornerFillet = false
+    mutating func setCornerFillet(_ enabled: Bool, unit: LengthUnit, arms: [CornerFilletParameters.Arm]? = nil) {
+        cornerFillet = enabled
+        guard enabled else { return }
+        variableFillet = false
+        let radius = (try? dimensionValue(.amount, unit: unit)) ?? 1
+        for i in 0..<3 {
+            if let arms {
+                fields.setLoaded(arms[i].radius, for: .cornerRadius(i), unit: unit)
+                fields.setLoaded(arms[i].setback, for: .cornerSetback(i), unit: unit)
+            } else if fields[.cornerRadius(i)].isEmpty {
+                fields.copy(.amount, to: .cornerRadius(i))
+                fields.setLoaded(radius * 4, for: .cornerSetback(i), unit: unit)
+            }
+        }
+    }
     var variableFillet = false, filletStartVertex: String?, filletEndVertex: String?
     private(set) var filletStationCount = 0
     var hasMiddleRadius: Bool { filletStationCount > 0 }
@@ -2521,6 +2537,11 @@ struct ModelCommand: Equatable {
                 let stations = try (0..<filletStationCount).map { try filletStation(at: $0, unit: unit) }
                 params = .variableFillet(try .init(startRadius: distance, endRadius: endRadius,
                                                    startVertexKey: start, endVertexKey: end, stations: stations))
+            } else if cornerFillet {
+                guard edgeSlots.count == 3 else { throw ModelInputError("Select exactly three edges meeting at one corner.", fields: .edges) }
+                params = .cornerFillet(try .init(radius: distance, arms: (0..<3).map { i in
+                    try .init(radius: dimensionValue(.cornerRadius(i), unit: unit), setback: dimensionValue(.cornerSetback(i), unit: unit))
+                }))
             } else if usesChamferReferenceFace {
                 guard let chamferReferenceFace, chamferReferenceFace.isProvenanceKey else {
                     throw ModelInputError("Choose a planar reference face shared by the selected edges.", fields: .support)
@@ -3431,6 +3452,9 @@ struct ModelNumericInput {
             default: length
             }
             self.init(field, angle ? .angle : .length, range, keepSign: angle)
+        case .cornerRadius(let i), .cornerSetback(let i):
+            guard command.kind == .fillet, command.cornerFillet, (0..<3).contains(i) else { return nil }
+            self.init(field, .length, VariableFilletParameters.radiusRange)
         case .filletEndRadius where command.kind == .fillet && command.variableFillet: self.init(field, .length, VariableFilletParameters.radiusRange)
         case .filletMiddleRadius, .filletMiddlePercent, .filletStationRadius, .filletStationPercent:
             guard command.kind == .fillet, command.variableFillet else { return nil }

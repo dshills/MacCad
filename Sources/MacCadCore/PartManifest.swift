@@ -2003,6 +2003,10 @@ public struct PartManifest: Codable, Equatable, Sendable {
             case .fillet(let radius), .chamfer(let radius):
                 let edgeOp = try feature.validatedEdgeInputs()
                 guard ModelLimits.positiveLength.contains(radius), validUpdate(feature.outputs, edgeOp.target) else { throw invalidRoles() }
+            case .cornerFillet:
+                let edgeOp = try feature.validatedEdgeInputs()
+                guard edgeOp.edges.count == 3, Set(edgeOp.edges).count == 3,
+                      validUpdate(feature.outputs, edgeOp.target) else { throw invalidRoles() }
             case .variableFillet:
                 guard validUpdate(feature.outputs, try feature.validatedVariableFilletInputs().target) else { throw invalidRoles() }
             case .twoDistanceChamfer, .distanceAngleChamfer:

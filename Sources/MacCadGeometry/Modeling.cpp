@@ -13187,6 +13187,77 @@ MCGStatus mcg_variable_fillet_contour(const MCGShape *target, const char *edge,
     });
 }
 
+MCGStatus mcg_corner_fillet(const MCGShape *target, const char *const *edges, size_t count, double radius,
+                            const MCGCornerArm *arms, MCGShape **out) {
+    if (const auto r = initOut(out, "A shape output is required."); r.code != MCG_OK) { return r; }
+    if (!target || !edges || count != 3 || !arms || !dimension(radius)) {
+        return status(MCG_INVALID_INPUT, "Choose three edges meeting at a vertex and a corner radius.", MCG_INPUT_EDGES);
+    }
+    return guarded([&] {
+        BRepFilletAPI_MakeFillet fillet(target->solid);
+        std::array<VariableFilletContour, 3> paths;
+        std::set<int> seen;
+        for (size_t i = 0; i < paths.size(); ++i) {
+            auto &path = paths[i];
+            if (!edges[i]) { return status(MCG_MISSING_INPUT, "Choose three edges.", MCG_INPUT_EDGES, i + 1); }
+            if (const auto r = prepareVariableFillet(target, edges[i], fillet, path); r.code != MCG_OK) { return r; }
+            if (!seen.insert(path.index).second || path.spanEnds.size() != 1) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose three distinct edges without tangent extensions.", MCG_INPUT_EDGES, i + 1);
+            }
+            if (!dimension(arms[i].radius) || !dimension(arms[i].setback) ||
+                arms[i].setback <= radius || arms[i].setback > fillet.Length(path.index) + Precision::Confusion()) {
+                return status(MCG_INVALID_INPUT, "Set each setback above the corner radius and within the edge length.", MCG_INPUT_EDGES, i + 1);
+            }
+        }
+        TopoDS_Vertex vertex;
+        for (const auto &v : paths[0].endpoints) {
+            if (std::all_of(paths.begin() + 1, paths.end(), [&](const auto &p) {
+                return v.IsSame(p.endpoints[0]) || v.IsSame(p.endpoints[1]);
+            })) {
+                if (!vertex.IsNull()) { return status(MCG_INVALID_INPUT, "Choose edges sharing just one vertex.", MCG_INPUT_EDGES); }
+                vertex = v;
+            }
+        }
+        if (vertex.IsNull()) { return status(MCG_INVALID_INPUT, "The three fillet edges must meet at one corner.", MCG_INPUT_EDGES); }
+
+        // Solve all three contours together. Hold the shared radius for the
+        // corner patch, then ease to each arm radius at its own setback.
+        for (size_t i = 0; i < paths.size(); ++i) {
+            const auto &path = paths[i];
+            const auto &arm = arms[i];
+            if (arm.radius == radius) { fillet.SetRadius(radius, path.index, 1); continue; }
+            const double length = fillet.Length(path.index);
+            const bool reversed = path.endpoints[1].IsSame(vertex);
+            const auto end = std::min(length, arm.setback);
+            std::vector<gp_Pnt2d> samples;
+            const auto append = [&](double x, double r) {
+                samples.emplace_back(reversed ? 1 - x / length : x / length, r);
+            };
+            if (end - radius < 0.001) {
+                return status(MCG_INVALID_INPUT, "Leave at least 0.001 mm between corner radius and setback.", MCG_INPUT_EDGES, i + 1);
+            }
+            // Resolve the flat spans near each endpoint too. A very long
+            // final span can otherwise overshoot the requested arm radius.
+            const auto step = (end - radius) / 32;
+            for (double dx = radius; dx > step; dx *= 0.5) { append(radius - dx, radius); }
+            if (samples.empty()) { append(0, radius); }
+            for (int j = 0; j <= 32; ++j) {
+                const double t = j / 32.;
+                append(radius + t * (end - radius), radius + (arm.radius - radius) * t * t * (3 - 2 * t));
+            }
+            if (length - end > Precision::Confusion()) {
+                for (double dx = step; dx < (length - end) * 0.75; dx *= 2) { append(end + dx, arm.radius); }
+                append(length, arm.radius);
+            }
+            if (reversed) { std::reverse(samples.begin(), samples.end()); }
+            NCollection_Array1<gp_Pnt2d> law(1, int(samples.size()));
+            for (int j = 1; j <= law.Length(); ++j) { law.SetValue(j, samples[j-1]); }
+            fillet.SetRadius(law, path.index, 1);
+        }
+        return buildEdgeFinish(target, fillet, "The three blends cannot meet. Increase the setbacks or reduce the radii.", out);
+    });
+}
+
 MCGStatus mcg_variable_fillet_with_stations(const MCGShape *target, const char *edge,
                                           const char *startVertex, const char *endVertex,
                                           double startRadius, double endRadius,

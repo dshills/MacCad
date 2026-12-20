@@ -84,7 +84,7 @@ struct NativeInsertionSketches {
         // Loft's stations and projected/path-normal sketch links are represented by FeatureInput.
         // The importer remaps import occurrences and their immutable payload paths separately.
         case .loft, .hollowLoft, .loftOnBody, .thread, .sheetMetal, .spurGear, .gearRack, .spatial, .helicalCoil, .socketHeadFastener, .leadScrew, .matchingNut,
-             .boolean, .fillet, .chamfer, .shell, .draft, .localFace, .variableFillet,
+             .boolean, .fillet, .chamfer, .shell, .draft, .localFace, .cornerFillet, .variableFillet,
              .twoDistanceChamfer, .distanceAngleChamfer, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit,
              .bodyInstance, .fittedPart, .importSTEP, .repeatFeature:
             return sourceFeature.parameters

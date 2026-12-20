@@ -9,9 +9,12 @@ extension MacCadMCP {
         let length = range(VariableFilletParameters.radiusRange), percent = range(VariableFilletParameters.percentRange)
         let station = modelingObject(["radius": length, "percent": percent, "formulas": formulaObject(["radius", "percent"])],
                                      requiring: ["radius", "percent"])
-        return tool("fillet", "Stage a native Fillet on persistent solid edges. Set endRadius for a variable fillet along one open tangent path. Optionally supply middleRadius at middlePercent (default 50), or 1–8 stations with radius and strictly increasing percent (1–99) along the full path from the start. Put station formulas in each row. Omit both endpoints to use the native contour direction, or supply both persistent endpoint references. Apply or cancel the returned modeling plan.",
+        let arm = modelingObject(["radius": length, "setback": length, "formulas": formulaObject(["radius", "setback"])],
+                                 requiring: ["radius", "setback"])
+        return tool("fillet", "Stage a native Fillet on persistent solid edges. For three edges meeting at one vertex, supply cornerArms in selection order. Each radius is reached at its setback in mm from the vertex, beyond the shared radius. Each arm accepts formulas. Otherwise set endRadius for a variable fillet along one open tangent path. Optionally supply middleRadius at middlePercent (default 50), or 1–8 stations with radius and strictly increasing percent (1–99) along the full path from the start. Put station formulas in each row. Omit both endpoints to use the native contour direction, or supply both persistent endpoint references. Apply or cancel the returned modeling plan.",
                     finishTarget.merging(["radius": length, "endRadius": length, "startVertex": string, "endVertex": string,
                                           "middleRadius": length, "middlePercent": percent,
+                                          "cornerArms": array(arm, min: 3, max: 3),
                                           "stations": array(station, min: 1, max: VariableFilletParameters.maxStations),
                                           "formulas": formulaObject(["radius", "endRadius", "middleRadius", "middlePercent"])]) { cur, _ in cur },
                     requiring: ["revision", "target", "edges", "radius"])
@@ -55,7 +58,21 @@ extension MacCadMCP {
         }
         let startVertex: String? = try args.optional("startVertex"), endVertex: String? = try args.optional("endVertex")
         let parameters: Feature.Parameters
-        if let endRadius {
+        if args.has("cornerArms") {
+            let rows = try args.array("cornerArms")
+            guard edges.count == 3, rows.count == 3, endRadius == nil, startVertex == nil, endVertex == nil else {
+                throw MCPFailure("Choose three edges with three cornerArms. Omit variable fillet options.")
+            }
+            let arms = try rows.enumerated().map { i, value -> CornerFilletParameters.Arm in
+                let message = "Each corner arm needs radius and setback in mm, with optional formulas."
+                guard let row = value as? Object else { throw MCPFailure(message) }
+                let item = Arguments(values: row)
+                try item.requireKeys(["radius", "setback", "formulas"], message)
+                stationExpressions += try finishExpressions(item, fields: ["radius": .cornerRadius(i), "setback": .cornerSetback(i)])
+                return try .init(radius: item.required("radius"), setback: item.required("setback"))
+            }
+            parameters = .cornerFillet(try .init(radius: radius, arms: arms))
+        } else if let endRadius {
             guard edges.count == 1, let edge = edges.first else { throw MCPFailure("Choose one edge to start the variable-radius fillet.") }
             guard (startVertex == nil) == (endVertex == nil) else { throw MCPFailure("Supply both persistent fillet endpoints or omit both.") }
             let contour = try await geometry.variableFilletEndpoints(on: target.scene.solid, edge: edge)

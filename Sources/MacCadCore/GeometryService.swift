@@ -2010,6 +2010,15 @@ public final class GeometryService: Sendable {
         }
     }
 
+    public func cornerFillet(_ target: Solid, edges: [String], parameters: CornerFilletParameters) async throws -> Solid {
+        try await run {
+            try Self.withCStringBuffer(edges) { buffer in
+                let arms = parameters.arms.map { MCGCornerArm(radius: $0.radius, setback: $0.setback) }
+                return try self.makeSolid { mcg_corner_fillet(target.pointer, buffer.baseAddress, buffer.count, parameters.radius, arms, $0) }
+            }
+        }
+    }
+
     public func variableFillet(_ target: Solid, edge: String, parameters: VariableFilletParameters) async throws -> Solid {
         try await runWithCString(edge) { edgeKey in
             try parameters.startVertexKey.withCString { start in

@@ -461,7 +461,7 @@ private extension ModelInputError.Field {
             return switch feature.parameters {
             case .extrude: "Extrude depth"
             case .revolve: "Revolve angle"
-            case .fillet, .variableFillet: "Fillet radius"
+            case .fillet, .cornerFillet, .variableFillet: "Fillet radius"
             case .loft, .hollowLoft, .loftOnBody, .sweep, .shell, .fittedPart: "Wall thickness"
             case .draft: "Draft angle"
             case .sheetMetal: "Sheet thickness"
@@ -490,6 +490,8 @@ private extension ModelInputError.Field {
         case .stationCoordinate(let station, let axis):
             let prefix = if case .spatial(.surface) = feature.parameters { "Surface pole" } else { "Station" }
             return "\(prefix) \(station) " + ([0: "X", 1: "Y", 2: "Z"][axis] ?? "?")
+        case .cornerRadius(let i): return "Corner edge \(i + 1) radius"
+        case .cornerSetback(let i): return "Corner edge \(i + 1) setback"
         case .sheetWidth: return "Sheet width"; case .sheetRadius: return "Inside bend radius"; case .sheetKFactor: return "K-factor"
         case .flange(let edge, let key): return "\(edge.rawValue.capitalized) flange \(key.title)"
         case .sheetRun(let index):

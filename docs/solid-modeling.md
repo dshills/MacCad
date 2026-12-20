@@ -1890,6 +1890,16 @@ After Preview, **Pick Walls** shows the input solid. Escape restores the previou
 
 If an earlier edit makes a wall ineligible, choose **Replace Reference**. Keep the neutral face assigned, remove the unavailable wall, and choose an eligible replacement before previewing again.
 
+### Round a three-edge corner
+
+Choose **Model → Fillet → Three-Edge Corner** for a blend where three straight or circular edges meet. Choose three distinct edges in order. Each must end at the shared vertex without running on into a tangent chain.
+
+1. In [First Plate](../Examples/01%20First%20Plate.maccad), start at the upper corner above the sketch origin. Select the **60 mm**, **40 mm** and **8 mm** edges that meet there, in that order.
+2. Set **Corner Radius** to **1 mm**. For each edge, enter its radius and setback. Use **1.5 / 12 mm**, **2 / 10 mm** and **1.25 / 6 mm**. Each setback is measured from the vertex along its edge. Leave room beyond the shared corner radius for the transition.
+3. Preview and apply. The three blends start at a common radius and ease to their separate radii. In a section at **X = 30 mm**, the long edge has a **1.5 mm** round. Edit the third setback to `plate_thickness * 0.75` to follow the plate height.
+
+For MCP, pass three ordered `edges` to `maccad_fillet`, with `radius: 1` and `cornerArms: [{"radius":1.5,"setback":12},{"radius":2,"setback":10},{"radius":1.25,"setback":6}]`. A row can also contain `formulas` for either dimension. Use the returned plan to preview before applying.
+
 ### Draft both sides of a parting line
 
 On a copy of [First Plate](../Examples/01%20First%20Plate.maccad), choose the bottom face, **Select All Walls**, and turn on **Parting Line**. Enter `plate_thickness / 2` for **Parting Depth** and `12°` for the draft angle. Preview from the front. The 60 × 40 mm section stays fixed at mid-height and both ends narrow. Apply, then change `plate_thickness` from 8 to 12 mm. The ridge moves from 4 to 6 mm above the bottom face.

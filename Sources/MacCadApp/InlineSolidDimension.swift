@@ -94,6 +94,10 @@ struct InlineSolidDimension: Identifiable, Equatable {
             fields.append((.coilPitch, p.endPitch == nil ? "Pitch" : "Start Pitch", p.pitch))
             if let end = p.endPitch { fields.append((.coilEndPitch, "End Pitch", end)) }
             return fields + [(.coilTurns, "Turns", p.turns), (.coilPhase, "Phase", p.phase)]
+        case .cornerFillet(let p):
+            return [(.amount, "Corner Radius", p.radius)] + p.arms.enumerated().flatMap { i, arm in
+                [(.cornerRadius(i), "Edge \(i + 1) Radius", arm.radius), (.cornerSetback(i), "Edge \(i + 1) Setback", arm.setback)]
+            }
         case .variableFillet(let p):
             var fields: [(ModelInputError.Field, String, Double)] = [(.amount, "Start Radius", p.startRadius)]
             for (index, station) in p.stations.enumerated() {

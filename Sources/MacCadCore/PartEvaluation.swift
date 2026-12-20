@@ -2140,6 +2140,12 @@ public struct PartEvaluator: Sendable {
                                            requiresExplicitTangentEdges: feature.requiresExplicitTangentEdges)
             }
             try await publishUpdate(rounded, of: version, feature, index, &result)
+        case .cornerFillet(let parameters):
+            let (version, edges) = try feature.validatedEdgeInputs(), solid = try result.target(version)
+            let rounded = try await resolvingReference(from: version.featureId, role: .edges) {
+                try await geometry.cornerFillet(solid, edges: edges, parameters: parameters)
+            }
+            try await publishUpdate(rounded, of: version, feature, index, &result)
         case .variableFillet(let parameters):
             let inputs = try feature.validatedVariableFilletInputs(), target = try result.target(inputs.target)
             let rounded = try await resolvingReference(from: inputs.target.featureId, role: .edges) {
@@ -3024,7 +3030,7 @@ extension Feature {
         case .bodyPattern(let p) where p.result == .joinSource: break
         case .bodyMirror(let p) where p.result == .joinSource: break
         case .loftOnBody, .bodySplit, .hole, .repeatFeature, .thread, .shell, .draft, .localFace, .boolean, .bodyScale,
-             .fillet, .variableFillet, .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: break
+             .fillet, .cornerFillet, .variableFillet, .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: break
         default: return []
         }
         return inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }
@@ -3045,7 +3051,7 @@ extension Feature {
         case .pathPattern: .pathPattern; case .pointPattern: .pointPattern; case .bodyPattern: .bodyPattern
         case .bodyMirror: .bodyMirror; case .bodySplit: .bodySplit; case .bodyScale: .bodyScale
         case .bodyInstance: .bodyInstance; case .fittedPart: .fittedPart
-        case .fillet, .variableFillet: .fillet; case .importSTEP: .stepImport
+        case .fillet, .cornerFillet, .variableFillet: .fillet; case .importSTEP: .stepImport
         }
     }
 }

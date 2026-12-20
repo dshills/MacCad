@@ -1995,7 +1995,7 @@ struct BlueprintHolePath: Sendable {
 
     private static func canInspectCavityAfter(_ parameters: Feature.Parameters) -> Bool {
         switch parameters {
-        case .hole, .repeatFeature, .thread, .boolean(.cut, _), .fillet, .variableFillet,
+        case .hole, .repeatFeature, .thread, .boolean(.cut, _), .fillet, .cornerFillet, .variableFillet,
              .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: true
         case .extrude(let e): e.mode != .newBody
         case .revolve(let r): r.mode != .newBody
@@ -2087,6 +2087,7 @@ struct BlueprintFaceCallout: Sendable {
         init?(feature: Feature, bodies: [EvaluatedBody], in part: PartEvaluation) {
             switch feature.parameters {
             case .fillet(let radius): definition = .fillet(radius, nil)
+            case .cornerFillet(let corner): definition = .fillet(corner.radius, nil)
             case .variableFillet(let fillet): definition = .fillet(fillet.startRadius, fillet)
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: definition = .chamfer(feature.parameters)
             case .draft(let draft):
@@ -3002,7 +3003,7 @@ extension Feature.Parameters {
         case .draft: "angle"
         case .loft, .hollowLoft, .loftOnBody: "square.stack.3d.up"
         case .sweep: "point.topleft.down.to.point.bottomright.curvepath"
-        case .fillet, .variableFillet: "link"
+        case .fillet, .cornerFillet, .variableFillet: "link"
         case .localFace(let edit) where edit.operation == .wrap: "textformat"
         case .localFace(let edit) where edit.operation == .diameter: "circle.dashed"
         case .localFace(let edit) where edit.operation == .tilt: "angle"

@@ -3742,6 +3742,39 @@ final class SolidEditingPartCTests: XCTestCase {
         return try XCTUnwrap(mesh.edgeReferences[edge.key])
     }
 
+    @MainActor func testCornerFilletKeepsArmOrderAndSetbacksThroughReplay() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 16)
+        let mesh = stock.scene.mesh
+        let keys = mesh.edges.compactMap { edge -> String? in
+            guard edge.isStraight, mesh.edgePoints[edge.points].contains(where: { simd_length(mesh.worldPoint($0)) < 1e-6 }) else { return nil }
+            return mesh.edgeReferences[edge.key]
+        }
+        guard keys.count == 3 else { return XCTFail("Expected three stock edges") }
+        let arms = [CornerFilletParameters.Arm(radius: 1.5, setback: 7), .init(radius: 2, setback: 10), .init(radius: 1.25, setback: 8)]
+        let p = try CornerFilletParameters(radius: 1, arms: arms)
+        let fillet = Feature(.cornerFillet(p), inputs: [.target(stock.version)] + keys.map { .edge(stock.version, $0) })
+        try await append([fillet], to: history)
+        let finished = try firstBody(in: history)
+        XCTAssertLessThan(finished.scene.properties.volume, stock.scene.properties.volume)
+        let reopened = try await roundTrip(history)
+        let doc = try await openDocument(copyOf: reopened.package)
+        defer { doc.cancelOperations() }
+        doc.editFeature(fillet.id)
+        let command = try XCTUnwrap(doc.command)
+        XCTAssertTrue(command.cornerFillet)
+        XCTAssertEqual(try command.feature(unit: .mm).parameters, .cornerFillet(p))
+        XCTAssertEqual(command.edgeSlots.map(\.key), keys)
+        let swapped = try CornerFilletParameters(radius: 1, arms: arms.reversed())
+        let reversed = try await geometry.cornerFillet(stock.scene.solid, edges: keys.reversed(), parameters: swapped)
+        let shape = try await geometry.properties(of: reversed)
+        XCTAssertEqual(shape.volume, finished.scene.properties.volume, accuracy: 0.01)
+        XCTAssertThrowsError(try CornerFilletParameters(radius: 8, arms: arms))
+        do {
+            _ = try await geometry.cornerFillet(stock.scene.solid, edges: [keys[0], keys[1], keys[1]], parameters: p)
+            XCTFail("A repeated path cannot form a three-way corner.")
+        } catch is GeometryFailure {}
+    }
+
     func testVariableFilletRejectsUnorderedAndExcessStations() throws {
         func profile(_ positions: [Double]) throws -> VariableFilletParameters {
             try .init(startRadius: 1, endRadius: 2, startVertexKey: "left", endVertexKey: "right",

@@ -680,6 +680,8 @@ extension Feature.Parameters {
         case .matchingNut: return [(.threadLength, .length), (.nutClearance, .length)]
         case .sweep(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
         case .loftOnBody(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
+        case .cornerFillet(let p):
+            return [(.amount, .length)] + p.arms.indices.flatMap { [(.cornerRadius($0), .length), (.cornerSetback($0), .length)] }
         case .fillet, .chamfer, .bodyMirror, .bodySplit, .hollowLoft: return [(.amount, .length)]
         case .variableFillet(let p):
             return [(.amount, .length), (.filletEndRadius, .length)] + p.stations.indices.flatMap { [(.filletRadius(at: $0), .length), (.filletPercent(at: $0), .number)] }
@@ -1000,6 +1002,10 @@ extension Feature.Parameters {
             _ = try RevolveParameters.angularLimits(angle: p.angle, symmetric: p.symmetric, reverseAngle: p.reverseAngle)
             p.pattern = try p.pattern.map(resolvedPattern)
             return .revolve(p)
+        case .cornerFillet(let p):
+            return .cornerFillet(try .init(radius: length(p.radius), arms: p.arms.enumerated().map { i, arm in
+                .init(radius: value(.cornerRadius(i), arm.radius), setback: value(.cornerSetback(i), arm.setback))
+            }))
         case .fillet(let p): return .fillet(try length(p))
         case .variableFillet(let p):
             return .variableFillet(try .init(startRadius: value(.amount, p.startRadius), endRadius: value(.filletEndRadius, p.endRadius),

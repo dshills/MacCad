@@ -16,6 +16,7 @@ public struct ModelInputError: LocalizedError, Equatable, Sendable {
         case gearHubDiameter, gearHubStart, gearHubEnd
         case gearSpokeCount, gearSpokeWidth, gearSpokeInner, gearSpokeOuter, gearSpokeRadius, gearSpokeAngle
         case rackBase, rackTravel, rackLeftExtension, rackRightExtension
+        case cornerRadius(Int), cornerSetback(Int)
         case filletMiddleRadius, filletMiddlePercent, filletStationRadius(Int), filletStationPercent(Int)
 
         // Station zero keeps the field identifiers used by single-station documents.
