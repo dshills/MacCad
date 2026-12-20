@@ -2,7 +2,13 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Published releases](https://github.com/dshills/MacCad/releases)
 
-Choose **Help → Example Gallery** to open an editable copy of any of the 293 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+Choose **Help → Example Gallery** to open an editable copy of any of the 294 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+
+## Five-axis workshop · 0.29.0
+
+[![Galvani in motion, from tool exchange to trunnion tilt](screenshots/294-galvani.gif)](#294-galvani-five-axis-machining-center)
+
+[Run Galvani](#294-galvani-five-axis-machining-center) · [Nest Imperial cartridges](#245-imperial-turret) · [Measure bearing preload](#291-leonardo-wheel-spindle) · [Blend a corner](#blend-three-edges-on-example-01)
 
 ## At the spindle · 0.28.0
 
@@ -218,6 +224,12 @@ Choose **Help → Example Gallery** to open an editable copy of any of the 293 m
 | [08 Split Transition Duct](08%20Split%20Transition%20Duct.maccad)<br><a href="screenshots/08-split-transition-duct.png"><img src="screenshots/08-split-transition-duct.png" width="420" alt="Blue hollow duct lofted between offset round and rounded rectangular profiles"></a> | Very complex | Inspect the four loft profiles, including a rounded rectangle and an offset round outlet. Change `duct_wall` from 2.5 to 3 mm to rebuild both halves of the split duct. |
 | [09 100-Body STEP Assembly](09%20100-Body%20STEP%20Assembly.maccad)<br><a href="screenshots/09-100-body-step-assembly.png"><img src="screenshots/09-100-body-step-assembly.png" width="420" alt="Isometric view of the 100 imported solids arranged in a ten-by-ten grid"></a> | Very complex | Switch the body navigator to **By Assembly**. Search for `Plate-r6` and isolate or hide matching bodies. The STEP solids and assembly hierarchy are embedded in the package. |
 
+### Blend three edges on example 01
+
+![Variable corner on the First Plate](screenshots/01-corner.webp)
+
+On [First Plate](01%20First%20Plate.maccad), pick a top corner and select its 60, 40 and 8 mm edges in that order. In **Fillet → Three-Edge Corner**, set a 1 mm center radius. Use arm radii 1.5, 2 and 1.25 mm with setbacks 12, 10 and 6 mm. Inspect the transition on each side of the shared corner in [Solid modeling](../docs/solid-modeling.md).
+
 ### Finish opposite corners on example 01
 
 [Editable plate](01%20First%20Plate.maccad) · [Sketch corners](../docs/sketching.md#trim-extend-and-finish-corners) · [Corner edits through MCP](../docs/mcp.md#round-or-bevel-a-sketch-corner)
@@ -252,6 +264,10 @@ Choose **Help → Example Gallery** to open an editable copy of any of the 293 m
 2. Select the circle, press **⌘C** then **⌘V**, and place the copy at (48, 10) mm. Apply the paste. Copy both circles together and place their first center at (12, 30) mm.
 3. Finish the sketch. Increase `plate_thickness` from 8 to 12 mm. All four holes grow from 8 to 12 mm in diameter while their centers stay fixed. The new volume is 23,371.328 mm³.
 
+### Round-trip a toleranced bore on example 02
+
+On [Counterbored Mounting Plate](02%20Counterbored%20Mounting%20Plate.maccad), set the pilot to 6 mm. Choose **3D PMI → Export PMI → STEP AP242**. Import the STEP into a fresh document and check the **6.000–6.035 mm** limits, virtual **Ø5.970** and datum order A, B, C. See [Precision inspection](../docs/precision-inspection.md).
+
 ### Reverse the counterbores on example 02
 
 Open a copy of [Counterbored Mounting Plate](02%20Counterbored%20Mounting%20Plate.maccad). Select **Four Counterbored Holes** in History and choose **Replace Face**. Pick the underside, then choose **Preview Repair → Apply Repair**. The four 10 mm recesses move to the bottom of the plate. Each shaft stays **5.2 mm** across and the pattern stays **56 × 31 mm**. Undo returns the recesses to the top.
@@ -282,6 +298,12 @@ On a fresh copy, insert **Draft Faces** just before **Open-Top Shell**. Choose t
 | Straight walls | 8° inward taper |
 | --- | --- |
 | [![Straight enclosure section](screenshots/04-enclosure-straight.webp)](screenshots/04-enclosure-straight.webp) | [![Tapered enclosure section with unchanged floor](screenshots/04-enclosure-taper.webp)](screenshots/04-enclosure-taper.webp) |
+
+### Change a curved wall on example 06
+
+On a fresh copy, pick the Fixture Base bore at (20, 20, 5) and Shift-click the Seed Pin side. Use **Replace Face** with a 0.1 mm radial allowance. Change it to 0.05 mm to reduce the bore from Ø10.2 to Ø10.1 mm.
+
+Choose **Seed Pin** in [Modular Pin Fixture](06%20Modular%20Pin%20Fixture.maccad). Choose **Shell → General Offset → Sealed cavity → Inward**, thickness 2 mm. Add an independent cylindrical wall at 1 mm. Section through X = 20 mm. Change the wall to `row_pitch / 12`. The void shrinks from Ø8 to Ø7 mm and both end caps stay 2 mm thick. See [Solid modeling](../docs/solid-modeling.md).
 
 ## Recent modeling and drawing features
 
@@ -336,6 +358,8 @@ On a copy, [rename the parameter](../docs/mcp.md#edit-a-single-parameter) to `mo
 On another copy, [add a Top hole table](../docs/shop-drawings.md#locate-holes-from-one-origin) with **Bounds center** as the origin. Save the layout and increase `mounting_pcd` from **88 to 90 mm**. H01 moves from X 44 to 45 mm. The inner ring stays put. Compare the [original two-sheet PDF](drawings/16-hole-table.pdf) or [read all 14 centers through MCP](../docs/mcp.md#read-a-hole-table).
 
 ### Try the Meridian Screw Lift
+
+Compare both guard configurations and choose **Export Drawings & BOMs**. Open the ZIP to check two three-page assembly drawings and their 14-part bills of materials. [Export a drawing set](../docs/shop-drawings.md#export-a-drawing-set-for-multiple-configurations).
 
 Open a copy of [18 Meridian Screw Lift](18%20Meridian%20Screw%20Lift.maccad) and switch to **Front**. Watch the teal guard and the plate beneath it. One turn of the handwheel exposes more of the screw above the guard.
 
@@ -3408,6 +3432,8 @@ Open a copy in MacCad 0.14.0 or later. Recall **Playback** and choose **Motion �
 
 ### 245 Imperial Turret
 
+Add a component named **Service Pair**. In Assembly, Control-click **Cartridge 1** and **Cartridge 2** in turn and choose **Move Into → Service Pair**. Use **Move Component** to set the pair’s Z to **20 mm**. Those cartridges rise from Z48 to Z68 while the other four stay put. [Try rigid and flexible assemblies](../docs/assembly-motion.md#build-a-subassembly).
+
 [Open the editable turret](245%20Imperial%20Turret.maccad) · [Watch the film](videos/245-imperial.mp4) · [Run the MCP checks](../docs/mcp.md#refresh-the-imperial-through-mcp)
 
 [![Imperial in cobalt, brass and steel with six indexed tools](screenshots/245-imperial-turret.webp)](videos/245-imperial.mp4)
@@ -3876,6 +3902,10 @@ Recall **Race stack**. Increase `bearing_width` from **18 mm** to **22 mm**. Bot
 
 [Check the spindle fit](../docs/precision-inspection.md#check-a-spindle-fit). Compare the nominal shaft fit with the virtual clearance after position tolerance.
 
+[Predict endplay](../docs/precision-inspection.md#predict-endplay-from-actual-faces) from the Y end planes at −18 and 0 mm. Choose **Model → Precision Inspection → Stack**. Add **Front inner race** ±0.015 mm and subtract **Front outer race** ±0.005 mm. Use ±0.010 mm as the target and 2,000 N/mm stiffness. The range is ±0.020 mm, maximum preload 40 N. The inner race accounts for 90% of variance.
+
+![Axial stack contributions and worst-case limits](../docs/screenshots/leonardo-axial-stack.png)
+
 ### 292 Stradivari Automatic Tool Changer
 
 [Editable machine](292%20Stradivari%20Automatic%20Tool%20Changer.maccad) · [70-sheet assembly drawing](drawings/292-stradivari.pdf) · [Watch the cycle](screenshots/292-cycle.gif) · [Pocket detail](screenshots/292-carousel.webp) · [Service view](screenshots/292-service.webp) · [Run the changer](../docs/project-engineering.md#run-the-stradivari-tool-changer)
@@ -3893,6 +3923,24 @@ Choose **Done**. In **Engineering Project**, try `gauge` at **42 mm** with **Fin
 ![A square matrix of 10,000 gold contacts](screenshots/293-murano.webp)
 
 Recall **Individual contacts**. In **Model → Engineering Project… → Assembly detail and display cost**, set **Minimum size** to **0** and **Show repeated components** to **1 in 10**. Choose **Simplify**. The seed and 1,000 copies remain visible. Return to **Full Detail** for all 10,000 pins.
+
+### 294 Galvani Five-Axis Machining Center
+
+[Editable machine](294%20Galvani%20Five-Axis%20Machining%20Center.maccad) · [Watch the cycle](screenshots/294-galvani.gif) · [83-sheet drawing set](drawings/294-assembly.pdf) · [Exploded presentation](drawings/294-exploded.pdf) · [Run the solver](../docs/mcp.md#solve-and-check-five-axis-travel)
+
+![The Galvani machining center during traverse with the sliding doors hidden](screenshots/294-galvani.webp)
+
+Recall **Work zone**, choose **Run Compound Motion** and pause. Choose **Cycle stops → 193°** for the upright approach. Advance to **221°** to see the A cradle tilt 16° and the C platter turn 85°. Jog Z up 10 mm and watch the tool-center coordinates change. **Reset** returns the machine to the changer. **Done** closes the preview.
+
+![Tool center over the tilted impeller](screenshots/294-work.webp)
+
+Choose **Travel** while paused. Compare the long X traverse in the top view with the spindle plunge in the front view. **Check Clearance** tests the saved axis path with the doors and changer parked.
+
+![Top and front projections of Galvani’s five-axis travel](screenshots/294-travel.png)
+
+Compare **Production**, **Service** and **Large taper** in **Product Configurations**. Change the Production gauge from 38 to 39 mm in the design table. Service inherits the new gauge and hides the enclosure. Large taper keeps its 40 mm gauge. [Derive a family](../docs/solid-modeling.md#derive-a-family-of-assemblies).
+
+Open **Assembly Drawing** to compare the spindle section C–C with the trunnion section E–E. [Drive the axes](../docs/assembly-motion.md#drive-a-five-axis-machining-center) or recall **Service** in Saved Views to see the exploded groups. The animation uses native Studio frames with the sliding doors hidden for visibility.
 
 ## Precision exercises
 

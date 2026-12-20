@@ -6278,3 +6278,24 @@ MACCAD_BACKGROUND_TESTS=1 python3 Scripts/with-maccad-scratch.py \
 - [Scrub turning and milling](solid-modeling.md#simulate-through-mcp) with `maccad_simulate_stock`. Check stock, time, cost and contact warnings at the requested fraction.
 - [Present a bearing](inspection-and-exchange.md#illustrate-and-present-a-bearing) with `maccad_set_body` finishes `groundSteel`, `amberGrease` and `frostedGlass`. Use the `interactive` and `illustration` presets with `maccad_studio`. In a visible document use `present`, `nextSlide`, `previousSlide` and `endPresentation`.
 - [Animate an assembly](inspection-and-exchange.md#animate-the-camera-and-exploded-groups). Use `maccad_export_animation` with mode `stagedExplosion` for ordered separation and return or `storyboard` with optional `viewIDs` for travel through saved Studio views.
+
+## Solve and check five-axis travel
+
+Open a disposable [Galvani](../Examples/294%20Galvani%20Five-Axis%20Machining%20Center.maccad) and use its current revision on every `maccad_five_axis` call. The tool is also available in the motion and studio catalogs.
+
+1. Call `inspect` to read the setup and tool center. To create a setup, first save a [compound rig](assembly-motion.md#set-up-a-machine) and pass `save` with `setup` and `preview: true`. The `axes` array gives five zero-based joint indices in X, Y, Z, A, C order. Repeat without preview to commit a single undoable change. Use `clear` to remove just the machine setup.
+2. Call `forward` with `position` set to `{"x":476,"y":-34,"z":-14,"a":16,"c":85}`. Read `solution.workPoint` and `solution.workDirection` (unit vector toward the spindle). Pass those two fields to `inverse`. Inspect the alternatives, singularity and overtravel axes. Out-of-range solutions are diagnostics only.
+3. Use `search` with the same point and direction, `seed` set to `{"x":450,"y":0,"z":35,"a":0,"c":0}`, and `gapMM` set to 0.5. For the cutter exercise, take `moving` from **Spindle tool** and `against` from **Impeller** plus **Low profile vise** in the manifest's exploded groups. Each list contains body IDs. Search checks straight moves in joint space in order of normalized travel cost. Only a clear trial can return `selected`. Pass its position to `show` and use `maccad_compound_motion` with `close` to restore the model.
+4. Use `sweep` with those same lists and gap to check the saved axis path. A single entry in `positions` checks a static pose. Multiple entries check every intervening joint-linear move. Leave both lists out to compare different moving groups with one another and with stationary parts. Rigid pairs within a group are excluded. Touching counts as blocked, including intended contact.
+
+5. Use `envelope` with `image: true` for top and front projections. Supply optional `positions` and `moving` to limit the path or bodies. The result includes `envelope.minimum` and `maximum` in mm, `occupiedCells`, and `upperVolumeMM3`. The 64 × 64 × 64 grid stores each Z column as a hexadecimal string at `columns[y * 64 + x]`. Bit zero starts at minimum Z. These cells bound the motion conservatively. Use `sweep` for a clearance verdict.
+
+The sweep report bounds the swept region with a conservative box. Interval bounds reject separated solids before exact distances are needed. In unresolved intervals the solver subdivides using a bound on the maximum point travel. **Blocked** identifies a witness pair. **Inconclusive** means a limit was reached and clearance remains unproven. The report covers the listed bodies and the axis path with other channels parked. Use `Scripts/verify-galvani.py` to repeat the positive and negative controls.
+
+## Rebuild product families
+
+Read `maccad_list_configurations`. On Galvani, use `maccad_edit_configuration` with a `rows` array. Each entry has a name, an optional existing `configurationID`, and `values` (parameter name and formula). The optional `family` object holds `parentID`, an `inherited` array of parameter IDs, a unique `partNumber` and a string dictionary of `properties`. Omit the object to preserve it. An empty object detaches the row and clears family metadata.
+
+A row's `options` replace its local choices. Each contains `target`, `kind` and a string `value`. For a component or feature, `if:` followed by a Number parameter ID reads its 0/1 value. Use `jointPosition` with a joint ID and degrees or mm, `patternCount` with a pattern feature ID and an integer, or `substitute` with an original component ID and a replacement component ID as the value. See the [design table exercise](solid-modeling.md#derive-a-family-of-assemblies).
+
+Check the plan and apply it. Pass up to eight IDs to `maccad_compare_configurations` and review each diagnostic. Use `maccad_export_configuration_drawings` with the ordered `configurationIDs` and an absolute ZIP path. The manifest links each rebuilt variant to its drawings and bill of materials. The active configuration stays put.

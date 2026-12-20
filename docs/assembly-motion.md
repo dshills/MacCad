@@ -799,3 +799,23 @@ Raise stiffness from **2** to **3 N/mm**. Scrub to 3 seconds under **Simulate**.
 ### Export the sequence
 
 Recall **Regent**, then export a **Motor drive** animation. Recall **Section light** for a **Cinematic cutaway** with transparent covers. [The film](../Examples/videos/247-regent.mp4) combines two eight-second 24 fps native exports with a half-second crossfade. It shows transfer of a pre-modeled brass component. Cutting forces and material removal belong to a separate [stock study](solid-modeling.md#plan-machining-and-inspection). [Automate the motion through MCP](mcp.md#run-regent-through-mcp).
+
+## Drive a five-axis machining center
+
+Open [294 Galvani](../Examples/294%20Galvani%20Five-Axis%20Machining%20Center.maccad) and recall **Work zone**. Start **Run Compound Motion**, then pause. Choose **Cycle stops → 221°**. The spindle sits above the impeller with A tilted 16° and C indexed 85°. Step back to **193°** for the upright approach. A complete turn runs the Stradivari exchange and return, traverses to the fixture, tilts and indexes the work, retracts and parks.
+
+![Galvani's inclined table under the face mill](../Examples/screenshots/294-work.webp)
+
+Use the five jog sliders while paused. X, Y and Z move the tool in millimeters. A tilts the cradle about X and C turns the platter about its local Z. The tool-center readout uses the workpiece's untilted frame. At A = 0°, spinning C no longer changes the approach direction. The singularity notice explains why an inverse solve can retain the starting C angle. Jogging parks the auxiliary channels. **Play**, **Reset** or choosing another stop returns to the saved program. **Done** closes the preview without moving the design geometry.
+
+While paused, open **Travel** to see the top and front projections of the saved five-axis program. Gold marks columns where moving bodies may occupy at least 60% of the depth. The map uses conservative boxes, so empty space inside a part can count toward its volume. Jogging changes the current pose only.
+
+Choose **Check Clearance** for a separate geometry check. The Galvani axis program should report clear with the doors and tool changer parked. A blocked move identifies the touching pair. If the result is inconclusive, check a shorter interval or a smaller group of parts through MCP before drawing conclusions.
+
+![Galvani travel seen from above and in front](../Examples/screenshots/294-travel.png)
+
+### Set up a machine
+
+The [MCP workflow](mcp.md#solve-and-check-five-axis-travel) binds a machine to a saved compound rig. Use two chains of zero-ratio joints. The head chain has three positive X → Y → Z slides and the table chain has a positive X rotation followed by a local Z rotation. Define the tool tip in assembly coordinates, axis limits including zero, and 2–256 stops. Each stop specifies all five absolute displacements. Begin at zero displacement at 0° and finish there at 360°. All axes ease together between stops. Attach the tool directly to Z or identify the payload on an independent exchange arm.
+
+For interference checks the other channels stay at their zero inputs. A check of the XYZAC program does not cover the independent door or tool-change cycle. Tool reach and clearance are geometric checks, with no material removal, feed planning, machine controller or cutting loads.
