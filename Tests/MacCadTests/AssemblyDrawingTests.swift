@@ -7,6 +7,29 @@ import XCTest
 
 final class AssemblyDrawingTests: XCTestCase {
     @MainActor
+    func testExactAssemblyCannotReuseSampledLinework() async throws {
+        let url = try temporaryFolder().appendingPathComponent("Capella.maccad")
+        try FileManager.default.copyItem(at: repoRoot.appendingPathComponent("Examples/217 Capella Bearing Carrier.maccad"), to: url)
+        let doc = try await openDocument(at: url)
+        defer { doc.cancelOperations() }
+        var layout = AssemblyDrawingSettings()
+        let sampled = try await AssemblyDrawing.prepare(for: doc.part, geometry: doc.geometry, settings: layout)
+        layout.hiddenEdges = true
+        XCTAssertThrowsError(try layout.validate())
+        layout.quality = .exact
+        layout.projection = .firstAngle
+        XCTAssertThrowsError(try sampled.render(layout, title: "Stale"))
+        let exact = try await AssemblyDrawing.prepare(for: doc.part, geometry: doc.geometry, settings: layout, reusing: sampled)
+        XCTAssertFalse(try XCTUnwrap(exact.hidden[.top]).isEmpty)
+        XCTAssertNotEqual(exact.views[.front], sampled.views[.front])
+        let pdf = try exact.render(layout, title: "Exact")
+        let page = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
+        XCTAssertTrue(page.contains("FIRST ANGLE"))
+        XCTAssertTrue(page.contains("EXACT HLR"))
+        XCTAssertEqual(try JSONDecoder().decode(AssemblyDrawingSettings.self, from: JSONEncoder().encode(layout)), layout)
+    }
+
+    @MainActor
     func testCapellaSectionTracksJointAndPersistsDetail() async throws {
         let root = repoRoot, url = try temporaryFolder().appendingPathComponent("Capella.maccad")
         try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/217 Capella Bearing Carrier.maccad"), to: url)

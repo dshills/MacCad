@@ -185,14 +185,18 @@ struct AssemblyDrawing: Sendable {
     let unit: LengthUnit
     let cuts: [Cut]
     let views: [View: [[SIMD2<Double>]]]
+    let hidden: [View: [[SIMD2<Double>]]]
+    let quality: Settings.Quality
     var items: [Item] { cuts[0].items }
 
     private struct CacheKey: Hashable, Sendable {
         let evaluationID: UUID
         let visibleIDs: [CADID]
+        let quality: Settings.Quality
     }
     private struct CacheEntry: Sendable {
         var views: [View: [[SIMD2<Double>]]] = [:]
+        var hidden: [View: [[SIMD2<Double>]]] = [:]
         var cuts: [PlaneKey: Cut] = [:]
         var auxiliaries: [Settings.Auxiliary: Auxiliary] = [:]
     }
@@ -224,11 +228,17 @@ struct AssemblyDrawing: Sendable {
         }
         let size = high - low, origin = low + size / 2
         let visibleIDs = bodies.map(\.id)
-        let cacheKey = CacheKey(evaluationID: part.evaluationID, visibleIDs: visibleIDs)
+        let quality = settings.quality ?? .sampled
+        let cacheKey = CacheKey(evaluationID: part.evaluationID, visibleIDs: visibleIDs, quality: quality)
         var entry = cache.get(cacheKey) ?? CacheEntry()
         if let prior = previous, prior.evaluationID == part.evaluationID, prior.revision == manifest.revision,
            prior.items.map(\.id) == visibleIDs {
-            for (v, lines) in prior.views where entry.views[v] == nil { entry.views[v] = lines }
+            if prior.quality == quality {
+                for (v, lines) in prior.views where entry.views[v] == nil {
+                    entry.views[v] = lines
+                    entry.hidden[v] = prior.hidden[v]
+                }
+            }
             for cut in prior.cuts where entry.cuts[PlaneKey(cut.plane)] == nil { entry.cuts[PlaneKey(cut.plane)] = cut }
             if let auxInput = prior.auxiliaryInput, let aux = prior.auxiliary { entry.auxiliaries[auxInput] = aux }
         }
@@ -256,8 +266,25 @@ struct AssemblyDrawing: Sendable {
         let cachedAux = settings.auxiliary.flatMap { entry.auxiliaries[$0] }
         let bodyInfos = bodies.map { (id: $0.id, name: names.label(for: $0.id), props: $0.scene.properties, solid: $0.scene.solid) }
 
-        async let viewsTask: [GeometryService.AssemblyDrawingProjection] = missingViews.isEmpty ? []
-            : try await geometry.assemblyDrawingProjections(of: solids, origin: origin, views: missingViews.map { ($0.right, $0.towardViewer) })
+        struct Projection: Sendable {
+            let lines: [[SIMD2<Double>]]
+            let hidden: [[SIMD2<Double>]]
+        }
+        async let viewsTask: [Projection] = {
+            if quality == .exact {
+                var views = [Projection]()
+                for view in missingViews {
+                    try Task.checkCancellation()
+                    let result = try await geometry.exactAssemblyLines(of: solids.map(\.0), origin: origin,
+                                                                       right: view.right, towardViewer: view.towardViewer)
+                    views.append(Projection(lines: result.lines, hidden: result.hiddenLines))
+                }
+                return views
+            }
+            return try await geometry.assemblyDrawingProjections(of: solids, origin: origin, views: missingViews.map {
+                ($0.right, $0.towardViewer)
+            }).map { Projection(lines: $0.lines, hidden: []) }
+        }()
 
         async let cutsTask: [PlaneKey: Cut] = withThrowingTaskGroup(of: (Int, Int, DisplayMesh?).self) { group in
             for (pIdx, (plane, point)) in uncachedPlanes.enumerated() {
@@ -307,6 +334,7 @@ struct AssemblyDrawing: Sendable {
         for (view, result) in zip(missingViews, projections) {
             guard !result.lines.isEmpty else { throw ShopDrawingError.message("Could not project the \(view.title) view.") }
             entry.views[view] = result.lines
+            entry.hidden[view] = result.hidden
         }
         let (auxiliary, issue) = try await auxTask
         if let input = settings.auxiliary, let auxiliary { entry.auxiliaries[input] = auxiliary }
@@ -314,11 +342,14 @@ struct AssemblyDrawing: Sendable {
         let cuts = requestedPlanes.compactMap { entry.cuts[PlaneKey($0)] }
         return Self(evaluationID: part.evaluationID, origin: origin, size: size,
                     auxiliaryInput: settings.auxiliary, auxiliary: auxiliary, auxiliaryIssue: issue,
-                    revision: manifest.revision, unit: manifest.displayLengthUnit, cuts: cuts, views: entry.views)
+                    revision: manifest.revision, unit: manifest.displayLengthUnit, cuts: cuts, views: entry.views, hidden: entry.hidden, quality: quality)
     }
 
     func render(_ layout: Settings, title: String, preview: Bool = false) throws -> ShopDrawingPDF {
         try layout.validate()
+        guard (layout.quality ?? .sampled) == quality else {
+            throw ShopDrawingError.message("Regenerate the drawing after changing visibility quality.")
+        }
         guard layout.auxiliary == auxiliaryInput else {
             throw ShopDrawingError.message("Regenerate the drawing after changing the auxiliary face.")
         }
@@ -403,7 +434,9 @@ private extension AssemblyDrawing {
                 }
             }
             let scale = fit(SIMD2(max(model.size.x, model.size.y), max(model.size.y, model.size.z)), 416, 240)
-            try sheet("General arrangement", "THIRD ANGLE    /    \(model.items.count) VISIBLE COMPONENTS", ratio(scale)) {
+            let angle = layout.projection == .firstAngle ? "FIRST ANGLE" : "THIRD ANGLE"
+            let visibility = model.quality == .exact ? "EXACT HLR" : "SAMPLED"
+            try sheet("General arrangement", "\(angle)    /    \(visibility)    /    \(model.items.count) VISIBLE COMPONENTS", ratio(scale)) {
                 try overview(scale)
             }
             // Preserve numbering in a damaged preview and keep all unrelated sheets readable.
@@ -595,8 +628,9 @@ private extension AssemblyDrawing {
             line(595, 120, 595, 750, light)
             for view in View.orthographic + [.isometric] {
                 try Task.checkCancellation()
-                let left = view == .front || view == .top
-                let upper = view == .top || view == .isometric
+                let first = layout.projection == .firstAngle
+                let left = (view == .front || view == .top) != first
+                let upper = (view == .top || view == .isometric) != first
                 let x = left ? 294.0 : 856.0, y = upper ? 582.0 : 283.0
                 let bounds = view.extents(of: model.size)
                 var s = scale
@@ -608,6 +642,14 @@ private extension AssemblyDrawing {
                 }
                 let w = bounds.x * s / 2, h = bounds.y * s / 2
                 text(view.title.uppercased(), left ? 46 : 615, upper ? 740 : 410, 11, bold: true, color: blue)
+                if layout.hiddenEdges == true, view != .isometric {
+                    c.saveGState()
+                    defer { c.restoreGState() }
+                    c.setLineDash(phase: 0, lengths: [4, 2])
+                    try DrawingPDFPainter.strokeOutlines(model.hidden[view] ?? [], in: c, color: ink, width: 0.47) {
+                        CGPoint(x: x + s * $0.x, y: y + s * $0.y)
+                    }
+                }
                 try DrawingPDFPainter.strokeOutlines(model.views[view] ?? [], in: c, color: ink, width: 0.95) {
                     CGPoint(x: x + s * ($0.x - center.x), y: y + s * ($0.y - center.y))
                 }

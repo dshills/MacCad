@@ -238,6 +238,12 @@ public struct ShopDrawingPocketDimension: Codable, Equatable, Identifiable, Send
 
 /// Paper settings only. The drawing always measures the current assembled solids.
 public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
+    public enum Quality: String, Codable, CaseIterable, Sendable { case sampled, exact }
+    public enum Projection: String, Codable, CaseIterable, Sendable { case firstAngle, thirdAngle }
+    // Existing layouts omit these keys and retain sampled third-angle views.
+    public var quality: Quality?
+    public var projection: Projection?
+    public var hiddenEdges: Bool?
     public struct Revision: Codable, Equatable, Sendable {
         public var code = "", date = "", author = "", change = ""
         public init() {}
@@ -302,6 +308,9 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
     public init() {}
 
     public func validate() throws {
+        if hiddenEdges == true, quality != .exact {
+            throw SketchError.invalid("Choose Exact to include hidden edges in the orthographic views.")
+        }
         if let auxiliary, auxiliary.face.isEmpty || auxiliary.face.utf8.count > 4096 {
             throw SketchError.invalid("Choose a planar face for the auxiliary view.")
         }

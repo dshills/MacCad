@@ -42,7 +42,15 @@ The register gives each visible component’s X, Y and Z extents, bounding box c
 
 For a larger example, [inspect Riverton’s front bearing](../Examples/README.md#199-riverton-lathe-spindle). The spindle has 228 visible components. Its [16-sheet drawing set](../Examples/drawings/199-riverton-assembly.pdf) includes a 12-page component register.
 
-Read the printed dimensions at any print size. The drawing shows assembly envelopes and positions. Projected linework is sampled. On very dense assemblies MacCad can reduce the projection mesh resolution to fit the drawing budget. This leaves solid measurements and the section cut unchanged. Supply [part drawings](#create-a-shop-drawing) for machining dimensions, hole specifications and tolerances. Check visibility, units, fits and the revision before releasing the package.
+### Resolve hidden edges across components
+
+Open [Capella](../Examples/README.md#217-capella-bearing-carrier). Under **General arrangement**, choose **Exact** and enable **Show hidden edges**. On sheet 1 the front, right and top views now include dashed edges behind visible material. Switch **Projection** to **First angle** to move the top view below the front view and the right view to its left. **Third angle** restores the original layout. Save the layout to keep both choices with the model.
+
+**Exact** computes visibility against all visible assembled solids at once. The isometric uses the same operation, with hidden lines omitted. The PDF traces curved results as vectors at drawing tolerance. The heading identifies the visibility method. A dense spline or more than two million face–edge pairs can make an exact view unavailable. Isolate the subassembly or select **Sampled** explicitly. MacCad never silently substitutes sampled visibility for an exact request. Projection placement alone does not apply every convention of a national drafting standard.
+
+Through MCP, read `maccad_assembly_drawing` with `action: "status"`, copy the returned layout, then set `quality: "exact"`, `hiddenEdges: true` and `projection: "firstAngle"`. Send the complete layout and current revision with `action: "preview"`. Save the same layout with `action: "save"`, then export with the returned revision. To restore the defaults use `quality: "sampled"`, `hiddenEdges: false` and `projection: "thirdAngle"`.
+
+Read the printed dimensions at any print size. The drawing shows assembly envelopes and positions. **Sampled** uses a projection mesh that can adapt to dense assemblies. Auxiliary locator views remain sampled in either mode. The visibility choice leaves solid measurements and the section cut unchanged. Supply [part drawings](#create-a-shop-drawing) for machining dimensions, hole specifications and tolerances. Check visibility, units, fits and the revision before releasing the package.
 
 ### Show an inclined face at true shape
 
@@ -308,7 +316,7 @@ For the same PDF over MCP, pass `style:"figure"` to `maccad_export_exploded_pdf`
 
 Engineering uses sampled visible outlines at a fitted reference scale. Presentation embeds shaded views and keeps labels and leaders as PDF text and linework. Hidden bodies are omitted from both views. If a saved group member is unavailable or a visible body's history needs repair, the sheet shows the available geometry and names the issue. Restore the source geometry or update the group before exporting.
 
-One sheet supports up to 1,000 visible bodies and 24 group labels. Visible bodies outside the exploded groups also count toward the body limit. Very detailed meshes or linework can still exceed a sheet's geometry budget. Hide unnecessary detail or isolate the components you want to illustrate.
+One sheet supports up to 2,048 visible bodies and 24 group labels. Visible bodies outside the exploded groups also count toward the body limit. Very detailed meshes or linework can still exceed a sheet's geometry budget. Hide unnecessary detail or isolate the components you want to illustrate.
 
 ### Match balloons to the parts list
 

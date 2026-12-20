@@ -23,6 +23,7 @@ struct AssemblyDrawingPanel: View {
     private struct Source: Equatable {
         let evaluation: UUID, revision: UInt64, visible: [CADID]
         let planes: [AssemblyDrawing.Plane], auxiliary: Layout.Auxiliary?
+        let quality: Layout.Quality
     }
     private struct Request: Equatable { let source: Source; let layout: Layout; let title: String }
 
@@ -35,7 +36,7 @@ struct AssemblyDrawingPanel: View {
     private func request(for part: PartEvaluation) -> Request {
         let source = Source(evaluation: part.evaluationID, revision: part.package.manifest.revision,
                             visible: part.visibleBodies.map(\.id), planes: layout.sections.map(AssemblyDrawing.Plane.init),
-                            auxiliary: layout.auxiliary)
+                            auxiliary: layout.auxiliary, quality: layout.quality ?? .sampled)
         let title = document.url?.deletingPathExtension().lastPathComponent ?? "Untitled Assembly"
         return Request(source: source, layout: layout, title: title)
     }
@@ -59,6 +60,8 @@ struct AssemblyDrawingPanel: View {
             HStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
+                        arrangementControls
+                        Divider()
                         sectionControls
                         Divider()
                         auxiliaryControls
@@ -113,6 +116,34 @@ struct AssemblyDrawingPanel: View {
             if let ticket, preview?.0 != request(for: part) { ticket.stop(.drawingChanged) }
         }
         .onDisappear { ticket?.stop(.closed) }
+    }
+
+    private var arrangementControls: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Label("General arrangement", systemImage: "square.grid.2x2").font(.headline)
+            Picker("Visibility", selection: Binding(get: { layout.quality ?? .sampled }, set: { quality in
+                layout.quality = quality
+                if quality == .sampled { layout.hiddenEdges = nil }
+                targetSheet = 1
+            })) {
+                Text("Sampled").tag(Layout.Quality.sampled)
+                Text("Exact").tag(Layout.Quality.exact)
+            }.pickerStyle(.segmented).labelsHidden()
+            if layout.quality == .exact {
+                Toggle("Show hidden edges", isOn: Binding(get: { layout.hiddenEdges ?? false }, set: { layout.hiddenEdges = $0 }))
+            }
+            Text(layout.quality == .exact
+                 ? "Resolve occlusion on the assembled solids. Dense models may require Sampled."
+                 : "Fast outlines for large assemblies. Choose Exact for solid visibility and hidden edges.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Picker("Projection", selection: Binding(get: { layout.projection ?? .thirdAngle }, set: {
+                layout.projection = $0
+                targetSheet = 1
+            })) {
+                Text("Third angle").tag(Layout.Projection.thirdAngle)
+                Text("First angle").tag(Layout.Projection.firstAngle)
+            }
+        }
     }
 
     private var selectedIndex: Int { layout.sections.firstIndex { $0.id == selectedID } ?? 0 }

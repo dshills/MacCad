@@ -818,8 +818,11 @@ MCGStatus mcg_rectangular_pocket_witness(const MCGShape *shape, const MCGPoint e
 // The view borrows the drawing handle.
 MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint right,
                             MCGPoint towardViewer, int32_t includesHiddenEdges, int32_t usesFacetedVisibility, MCGDrawing **out);
-#define MCG_MAX_ASSEMBLY_BODIES 1000
+#define MCG_MAX_ASSEMBLY_BODIES 2048
 
+// Exact occlusion across all already placed bodies. No sampled fallback.
+MCGStatus mcg_exact_assembly_lines(const MCGShape *const *shapes, size_t count, MCGPoint origin,
+                                   MCGPoint right, MCGPoint towardViewer, MCGDrawing **out);
 // One private drawing mesh per batch. Release after projecting the last view.
 MCGStatus mcg_prepare_assembly_drawing(const MCGShape *const *shapes, const MCGPoint *offsets, size_t count,
                                        MCGDrawingMesh **out);

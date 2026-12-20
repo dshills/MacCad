@@ -3236,8 +3236,8 @@ MCGStatus mcg_rectangular_pocket_witness(const MCGShape *shape, const MCGPoint e
     });
 }
 
-MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint right,
-                            MCGPoint towardViewer, int32_t includesHiddenEdges, int32_t usesFacetedVisibility, MCGDrawing **out) {
+static MCGStatus drawingLines(const MCGShape *shape, MCGPoint origin, MCGPoint right, MCGPoint towardViewer,
+                              bool includesHiddenEdges, bool usesFacetedVisibility, bool assembly, MCGDrawing **out) {
     if (const auto r = initOut(out, "A drawing output is required."); r.code != MCG_OK) { return r; }
     if (!shape || shape->solid.IsNull()) { return status(MCG_INVALID_INPUT, "A solid and a valid drawing view are required."); }
     return guarded([&] {
@@ -3253,7 +3253,9 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
         const auto faceCount = static_cast<size_t>(faces.Extent());
         const auto edgeCount = static_cast<size_t>(shapeCount(shape->solid, TopAbs_EDGE));
         if (edgeCount == 0 || faceCount == 0 || faceCount > maxFaceEdgePairs / edgeCount) {
-            return status(MCG_UNSUPPORTED_TOPOLOGY, "This body has too much geometry for an exact drawing view.");
+            return status(MCG_UNSUPPORTED_TOPOLOGY, assembly ?
+                "This assembly exceeds the exact visibility budget. Hide detailed components or choose Sampled." :
+                "This body has too much geometry for an exact drawing view.");
         }
 
         Bnd_Box bounds;
@@ -3261,6 +3263,9 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
         const auto span = bounds.CornerMin().Distance(bounds.CornerMax());
         const auto deflection = std::max(Precision::Confusion(), span * 0.00005);
         if (usesFacetedVisibility || hasComplexDrawingSurfaces(faces)) {
+            if (assembly) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "Exact visibility cannot resolve dense splines. Hide them or choose Sampled.");
+            }
             MCGDrawingMesh mesh;
             const auto prepared = prepareDrawingMesh(shape->solid, span, mesh);
             if (prepared.code != MCG_OK) { return prepared; }
@@ -3320,6 +3325,11 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
             }
         }
 
+        if (assembly) {
+            *out = drawing.release();
+            return status();
+        }
+
         // Use the same visibility result before projection so coincident circles at different
         // depths do not make a hidden opening appear visible.
         const auto visibleEdges = linework.CompoundOfEdges(HLRBRep_Sharp, true, true);
@@ -3344,6 +3354,34 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
         }
         *out = drawing.release();
         return status();
+    });
+}
+
+MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint right,
+                            MCGPoint towardViewer, int32_t includesHiddenEdges, int32_t usesFacetedVisibility, MCGDrawing **out) {
+    return drawingLines(shape, origin, right, towardViewer, includesHiddenEdges, usesFacetedVisibility, false, out);
+}
+
+MCGStatus mcg_exact_assembly_lines(const MCGShape *const *shapes, size_t count, MCGPoint origin,
+                                   MCGPoint right, MCGPoint towardViewer, MCGDrawing **out) {
+    if (const auto r = initOut(out, "A drawing output is required."); r.code != MCG_OK) { return r; }
+    if (!shapes || !count || count > MCG_MAX_ASSEMBLY_BODIES) {
+        return status(MCG_INVALID_INPUT, "Select a supported number of visible assembly bodies.");
+    }
+    return guarded([&] {
+        // One HLR operation so a foreground component hides edges of every component behind it.
+        TopoDS_Compound compound;
+        BRep_Builder builder;
+        builder.MakeCompound(compound);
+        for (size_t i = 0; i < count; ++i) {
+            if (!shapes[i] || shapes[i]->solid.IsNull()) {
+                return status(MCG_INVALID_INPUT, "An exact assembly body is unavailable.");
+            }
+            builder.Add(compound, shapes[i]->solid);
+        }
+        MCGShape assembly;
+        assembly.solid = compound;
+        return drawingLines(&assembly, origin, right, towardViewer, true, false, true, out);
     });
 }
 

@@ -1255,11 +1255,26 @@ public final class GeometryService: Sendable {
     public func drawingProjection(of solid: Solid, origin: SIMD3<Double>, right: SIMD3<Double>,
                                   towardViewer: SIMD3<Double>, includesHiddenEdges: Bool = false,
                                   usesFacetedVisibility: Bool = false) async throws -> DrawingProjection {
+        try await projectedLines { output in
+            mcg_drawing_lines(solid.pointer, MCGPoint(origin), MCGPoint(right), MCGPoint(towardViewer),
+                              includesHiddenEdges ? 1 : 0, usesFacetedVisibility ? 1 : 0, output)
+        }
+    }
+
+    public func exactAssemblyLines(of bodies: [Solid], origin: SIMD3<Double>, right: SIMD3<Double>,
+                                   towardViewer: SIMD3<Double>) async throws -> DrawingProjection {
+        try await projectedLines { output in
+            withExtendedLifetime(bodies) {
+                let pointers: [OpaquePointer?] = bodies.map(\.pointer)
+                return mcg_exact_assembly_lines(pointers, pointers.count, MCGPoint(origin), MCGPoint(right), MCGPoint(towardViewer), output)
+            }
+        }
+    }
+
+    private func projectedLines(_ project: @escaping @Sendable (UnsafeMutablePointer<OpaquePointer?>) -> MCGStatus) async throws -> DrawingProjection {
         try await runCancellable { checkCancellation in
             var output: OpaquePointer?
-            try Self.check(mcg_drawing_lines(solid.pointer, MCGPoint(origin), MCGPoint(right),
-                                             MCGPoint(towardViewer), includesHiddenEdges ? 1 : 0,
-                                             usesFacetedVisibility ? 1 : 0, &output))
+            try Self.check(project(&output))
             guard let output else { throw GeometryFailure(.kernel, "OCCT returned no drawing linework.") }
             defer { mcg_release_drawing(output) }
             try checkCancellation()
