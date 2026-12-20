@@ -40,13 +40,6 @@ def verify(app, source, output, views, drawings=False, whole=False):
         def gauges(rows):
             return [round(next(b["sizeMM"][0] for b in r["bodies"] if b["id"] == taper),4) for r in rows]
         assert gauges(compared) == [38,38,40]
-        s.run("edit_configuration",configurationID=ids[0],overrides=[
-            dict(parameterID=data["parameterIdentities"]["gauge"],formula=formula("39 mm"))])
-        changed = s.edit("compare_configurations",configurationIDs=ids)["rows"]
-        print("Holder gauges",gauges(compared),gauges(changed))
-        assert gauges(changed) == [39,39,40]
-        s.undo()
-        assert s.call("list_configurations")["configurations"] == variants
         for view in data["savedCameraViews"][:views]:
             s.call("saved_view",action="recall",viewID=view["id"])
             if view["name"] == "Work zone":
@@ -83,6 +76,14 @@ def verify(app, source, output, views, drawings=False, whole=False):
         print("Negative control",blocked["status"])
         assert blocked["status"] == "blocked"
         assert report["status"] == "clear"
+        # Keep all export checks at the original revision. Undo advances the revision too.
+        s.run("edit_configuration",configurationID=ids[0],overrides=[
+            dict(parameterID=data["parameterIdentities"]["gauge"],formula=formula("39 mm"))])
+        changed = s.edit("compare_configurations",configurationIDs=ids)["rows"]
+        print("Holder gauges",gauges(compared),gauges(changed))
+        assert gauges(changed) == [39,39,40]
+        s.undo()
+        assert s.call("list_configurations")["configurations"] == variants
         # Exercise both directions of a pre-positioned component swap on a copy.
         components = {c["name"]:c["id"] for c in data["components"]}
         alternatives = ["Control pendant","Safety screen"]

@@ -7,7 +7,7 @@ from pathlib import Path
 import shutil
 import time
 
-from maccad_mcp import DocSession, EXAMPLES, expect_error, formula, temp_client
+from maccad_mcp import DocSession, EXAMPLES, check_joint_rotation, expect_error, formula, temp_client
 
 MODEL = EXAMPLES / "278 Portofino Runabout.maccad"
 
@@ -32,10 +32,12 @@ def exercise(client, model, output):
             s.call("saved_view", action="recall", viewID=design["savedCameraViews"][0]["id"])
 
         motion = s.edit("compound_motion", action="show", angleDegrees=30, steeringDegrees=25, detail=True)
-        turns = {names[t["body"].lower()]: math.degrees(math.hypot(*t["transform"]["rotation"]))
+        turns = {names[t["body"].lower()]: t["transform"]["rotation"]
                  for t in motion["transforms"]}
-        for name, degrees in [("Crank", 60), ("Tailshaft", 30), ("Wheel rim", 25), ("Rudder foil", 6)]:
-            assert math.isclose(turns[name], degrees, abs_tol=1e-6), turns
+        axes = {j["name"]: j["axis"] for j in design["compoundMotion"]["joints"]}
+        for name, joint, degrees in [("Crank", "Crankshaft", 60), ("Tailshaft", "Propeller", 30),
+                                     ("Wheel rim", "Steering", 25), ("Rudder foil", "Rudder", -6)]:
+            check_joint_rotation(turns[name], axes[joint], degrees)
         assert not s.edit("compound_motion", action="close")["active"]
         print(motion["movingBodies"], "moving bodies, crank 60°, shaft 30°, wheel 25°, rudder 6°")
 

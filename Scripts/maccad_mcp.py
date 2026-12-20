@@ -21,6 +21,21 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 PDF_SIGNATURE = b"%PDF-"
 
 
+def check_joint_rotation(rotation, axis, degrees):
+    """Compare MCP world X/Y/Z angles with a signed turn around a joint axis."""
+    x, y, z = (angle / 2 for angle in rotation)
+    cx, cy, cz = math.cos(x), math.cos(y), math.cos(z)
+    sx, sy, sz = math.sin(x), math.sin(y), math.sin(z)
+    # Compose qz * qy * qx. The two signs of a unit quaternion are equivalent.
+    actual = (sx*cy*cz - cx*sy*sz, cx*sy*cz + sx*cy*sz,
+              cx*cy*sz - sx*sy*cz, cx*cy*cz + sx*sy*sz)
+    half = math.radians(degrees) / 2
+    scale = math.sin(half) / math.hypot(*axis)
+    expected = (*[v * scale for v in axis], math.cos(half))
+    error = min(math.dist(actual, expected), math.dist(actual, [-v for v in expected]))
+    check(error < 1e-10, f"Expected {degrees}° about {axis}, got XYZ angles {rotation}")
+
+
 def resolve_executable(path):
     path = Path(path).resolve()
     return path / "Contents/MacOS/MacCad" if path.suffix == ".app" else path

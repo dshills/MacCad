@@ -50,6 +50,8 @@ These presets control the tools offered to the client. They do not isolate files
 
 Open a disposable copy of [292 Stradivari](../Examples/292%20Stradivari%20Automatic%20Tool%20Changer.maccad). Include its open `document` and current `revision` in the following requests.
 
+With `detail: true`, each body transform reports three rotation angles in radians. Apply rotations about world X, then Y, then Z. For an inclined shaft, compose those rotations to recover the physical turn. Taking the length of the three angles gives the wrong result.
+
 1. Call `maccad_compound_motion` with `action: "inspect"` to read the saved rig. Use `action: "show"`, `steeringDegrees: -30`, `angleDegrees: 60` and `detail: true`. Station 3 on screen corresponds to zero-based station 2. Its holder and the spindle tool move −200 mm in Z. The other 23 remain at their axial positions.
 2. Set `angleDegrees` to 120 to inspect the exchange, 180 for the seated tool and 360 for home. Use `action: "close"` before modeling. The [native exercise](../Scripts/verify-stradivari.py) checks every station, previews saving the rig, and supports `--drawings` to generate the layout and PDF in an empty output directory.
 3. For a custom rig, `action: "save"` accepts a joint’s `track` as 2–32 increasing `{"phase":0,"value":0}` keys. The dot product of the joint ratios and drive, steer and pitch controls supplies phase in degrees. Use a final phase of 360 with zero slide displacement or whole rotary turns. Values ease between keys and repeat in either direction. Equal adjacent values hold a dwell. Omit swing, indicator and step on that joint.

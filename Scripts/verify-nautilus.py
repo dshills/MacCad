@@ -7,7 +7,7 @@ from pathlib import Path
 import shutil
 import time
 
-from maccad_mcp import DEFAULT_APP, DocSession, EXAMPLES, decode_png, expect_error, temp_client
+from maccad_mcp import DEFAULT_APP, DocSession, EXAMPLES, check_joint_rotation, decode_png, expect_error, temp_client
 
 MODEL = EXAMPLES / '275 Nautilus Azimuth Thruster.maccad'
 
@@ -82,8 +82,10 @@ def check(client, source, folder, output):
         assert ids['Turntable'] in transforms and ids['Annulus'] not in transforms
         pitch = pose('show', angleDegrees=0, steeringDegrees=0, pitchDegrees=-45, detail=True)
         rotations = {item['body']: item['transform'] for item in pitch['transforms']}
+        axes = {j['name']: j['axis'] for j in design['compoundMotion']['joints']}
         for blade in range(1, 6):
-            assert math.isclose(math.hypot(*rotations[ids[f'Blade {blade} · swept foil']]['rotation']), math.pi / 4)
+            turn = rotations[ids[f'Blade {blade} · swept foil']]['rotation']
+            check_joint_rotation(turn, axes[f'Trunnion {blade}'], -45)
         assert math.isclose(rotations[ids['Pitch yoke']]['translation'][0], -.37 * 45)
         pose('show', angleDegrees=24, steeringDegrees=26, pitchDegrees=-45)
         render('steer')
