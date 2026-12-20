@@ -15,8 +15,13 @@ extension MacCadMCP {
         }
         let id: CADID = try args.required("body")
         let image: Bool = try args.optional("includeImage") ?? true
-        let camera = doc.camera
         let (before, source) = try await comparisonPair(args, in: doc)
+        return try await materialReport(id, in: doc, before: before, source: source, image: image)
+    }
+
+    func materialReport(_ id: CADID, in doc: SceneDocument, before: PartEvaluation, source: InspectionSource,
+                        image: Bool) async throws -> (Object, [Data]) {
+        let camera = doc.camera
         let delta = try await Self.compareMaterial(id, from: before, to: source, geometry: doc.geometry, image: image)
         var result = source.details.merging(delta.report) { _, new in new }
         let (old, new, removed, added) = (delta.old, delta.new, delta.removed, delta.added)

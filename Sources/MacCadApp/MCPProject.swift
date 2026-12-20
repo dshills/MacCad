@@ -12,14 +12,14 @@ extension MacCadMCP {
                                       requiring: ["parameter", "formulas"])
         let options: Object = [
             "axes": array(variable, min: 1, max: 6), "objective": choice(["volume", "fewestChanges", "mass"]),
-            "action": choice(["inspect", "resolve", "history", "adopt", "performance", "simplify", "fullDetail", "preview", "drill", "rank", "optimize", "apply", "cancel", "rollback", "checkpoint", "issue", "restore"]),
-            "designID": string, "folder": string, "minimumSizeMM": number, "revision": integer, "stack": stackSchema, "changes": changes, "alternatives": array(variant, min: 1, max: 12),
+            "action": choice(["inspect", "resolve", "history", "adopt", "material", "performance", "simplify", "fullDetail", "preview", "drill", "rank", "optimize", "apply", "cancel", "rollback", "checkpoint", "issue", "restore"]),
+            "designID": string, "folder": string, "body": string, "minimumSizeMM": number, "revision": integer, "stack": stackSchema, "changes": changes, "alternatives": array(variant, min: 1, max: 12),
             "proposalID": string, "minimumMM": number, "images": boolean, "branch": string, "path": string
         ]
         return [
             Tool("maccad_open_project", "Open a .maccadproject. mode all (default) opens sources first. lightweight rebuilds the root only. catalog reads only the checkpoint index. Use project resolve for deferred designs.",
                  ["path": string, "mode": choice(["all", "lightweight", "catalog"])], requiring: ["path"]),
-            tool("project", "Inspect a root and all open linked sources. Resolve one deferred designID or all. Performance reports largest meshes and estimates the effect of minimumSizeMM on visible bodies (longest bounding-box side). Simplify isolates those retained bodies. fullDetail exits isolation. Preview shared parameter formulas (omit designID), targeted formulas or configurations. Drill uses stack with root body IDs, pointMM on the drill line, axis toward tool and diameterMM. Checks saved requirements and optional root minimumMM. Rank alternatives by passing checks then least assembled root volume. Optimize evaluates a grid of axes (parameter, optional designID, formulas) up to 64 combinations. Objectives volume (default), fewestChanges (root bodies), or mass (requires complete saved densities). Review ranking and selected changes before applying. Preview, rank, restore and rollback only stage proposals. Review the graph and optional images, then apply by proposalID before any member changes. Cancel discards a proposal. Checkpoint writes a new absolute .maccadproject directory. Issue writes a new checkpoint and a Workshop folder with revision-indexed parts lists and saved assembly PDF and shop PDF/DXF drawings. History scans immediate checkpoints in an absolute folder for designID, including consumers in closed projects. Adopt stages one designID from a checkpoint path with current dependencies. Restore compares a complete checkpoint. See delta for affected sheets and parts-list differences. Save separately after applying.",
+            tool("project", "Inspect a root and all open linked sources. Resolve one deferred designID or all. Performance reports largest meshes and estimates the effect of minimumSizeMM on visible bodies (longest bounding-box side). Simplify isolates those retained bodies. fullDetail exits isolation. Preview shared parameter formulas (omit designID), targeted formulas or configurations. Drill uses stack with root body IDs, pointMM on the drill line, axis toward tool and diameterMM. Checks saved requirements and optional root minimumMM. Rank alternatives by passing checks then least assembled root volume. Optimize evaluates a grid of axes (parameter, optional designID, formulas) up to 64 combinations. Objectives volume (default), fewestChanges (root bodies), or mass (requires complete saved densities). Review ranking and selected changes before applying. Preview, rank, restore and rollback only stage proposals. Review the graph and optional images, then apply by proposalID before any member changes. Cancel discards a proposal. Checkpoint writes a new absolute .maccadproject directory. Issue writes a new checkpoint and a Workshop folder with revision-indexed parts lists and saved assembly PDF and shop PDF/DXF drawings. History scans immediate checkpoints in an absolute folder for designID, including consumers in closed projects. Adopt stages one designID from a checkpoint path with current dependencies. Restore compares a complete checkpoint. See delta for affected sheets and parts-list differences. Material takes proposalID, designID and body for verified added, removed and retained material in a changed member. Set images true for a comparison sheet. Save separately after applying.",
                  options, requiring: ["action", "revision"])
         ]
     }
@@ -147,6 +147,7 @@ extension MacCadMCP {
             if action == "rank" { allowed.insert("alternatives") }
             if action == "preview" { allowed.insert("changes") }
             if action == "restore" { allowed.insert("path") }
+        case "material": allowed.formUnion(["proposalID", "designID", "body", "images"])
         case "history": allowed.formUnion(["designID", "folder"])
         case "adopt": allowed.formUnion(["designID", "path", "images", "minimumMM"])
         case "resolve": allowed.insert("designID")
@@ -155,6 +156,13 @@ extension MacCadMCP {
         default: throw MCPFailure("Unknown project action.")
         }
         try args.requireKeys(allowed, "Remove unrelated project arguments.")
+        if action == "material" {
+            let (doc, source) = try service.proposed(args.required("proposalID"), root: doc, design: args.required("designID"), in: application)
+            let (report, frames) = try await materialReport(args.required("body"), in: doc, before: doc.part, source: source,
+                                                            image: args.optional("images") ?? false)
+            pngs += frames
+            return report
+        }
         if action == "history" {
             let folder: String = try args.required("folder")
             guard folder.hasPrefix("/"), !folder.contains("\0") else { throw MCPFailure("Choose an absolute local folder.") }

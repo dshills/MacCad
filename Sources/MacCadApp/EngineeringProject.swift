@@ -97,6 +97,22 @@ final class EngineeringProject {
     func stage(_ proposal: Proposal) { pending = proposal }
     func cancel(_ id: CADID) { if pending?.id == id { pending = nil } }
 
+    func proposed(_ id: CADID, root: SceneDocument, design: CADID, in app: Application) throws -> (SceneDocument, MacCadMCP.InspectionSource) {
+        guard let plan = pending, plan.id == id, plan.ready, plan.stamps.last?.session == root.projectHistory.sessionId,
+              let candidate = plan.updates[design],
+              let member = app.mcpWindows.first(where: { $0.sceneDocument.part.package.manifest.documentId == design }) else {
+            throw MCPFailure("Select a changed design in a passing, staged proposal.")
+        }
+        try Self.validate(plan.stamps, in: app)
+        let doc = member.sceneDocument
+        let result = try doc.projectHistory.projectResult(candidate)
+        let details: MacCadMCP.Object = ["designID": design.description, "proposalID": id.description]
+        return (doc, MacCadMCP.InspectionSource(part: result, details: details) {
+            try Self.validate(plan.stamps, in: app)
+            guard self.pending?.id == id else { throw MCPFailure("The project proposal changed.") }
+        })
+    }
+
     func apply(_ id: CADID, root: SceneDocument, in app: Application) throws -> [Member] {
         guard let plan = pending, plan.id == id, plan.ready,
               plan.stamps.last?.session == root.projectHistory.sessionId else {

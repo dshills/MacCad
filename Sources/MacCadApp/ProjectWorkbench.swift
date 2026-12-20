@@ -28,6 +28,7 @@ import SwiftUI
     @State private var busy = false
     @State private var message = ""
     @State private var preview: EngineeringProject.Proposal?
+    @State private var difference: NSImage?
     @State private var frames = [CGImage]()
     @State private var ranking = [String]()
     private var service: EngineeringProject { client.application.engineeringProject }
@@ -125,6 +126,9 @@ import SwiftUI
                                         }
                                     }
                                 }
+                                if let difference {
+                                    Image(nsImage: difference).resizable().scaledToFit().cornerRadius(6)
+                                }
                                 ForEach(preview.impacts, id: \.id) { item in
                                     let r = item.comparison.report
                                     let delta = r.current.volumeMM3 - r.snapshot.volumeMM3
@@ -139,7 +143,13 @@ import SwiftUI
                                                 .monospacedDigit()
                                         }
                                         ForEach(r.changes) { change in
-                                            Text("\(change.name) · \(change.reasons.joined(separator: ", "))").frame(maxWidth: .infinity, alignment: .leading)
+                                            HStack {
+                                                Text("\(change.name) · \(change.kind == "changed" ? change.reasons.joined(separator: ", ") : change.kind)")
+                                                Spacer()
+                                                if preview.ready && change.kind == "changed" {
+                                                    Button("Material…") { compareBody(change.id, in: item.id, plan: preview.id) }
+                                                }
+                                            }
                                         }
                                         Text("\(item.drawingCount) associative drawing layouts · \(item.checks.count) check groups")
                                     } label: {
@@ -320,9 +330,21 @@ import SwiftUI
         return try await drill.packages(root: document.part, designs: Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, $0.original) }), geometry: document.geometry)
     }
 
+    private func compareBody(_ body: CADID, in design: CADID, plan: CADID) {
+        difference = nil
+        run {
+            let (doc, source) = try service.proposed(plan, root: document, design: design, in: client.application)
+            let (report, pngs) = try await client.materialReport(body, in: doc, before: doc.part, source: source, image: true)
+            difference = pngs.first.flatMap { NSImage(data: $0) }
+            let removed = (report["removedMM3"] as? Double)?.formatted() ?? "—"
+            let added = (report["addedMM3"] as? Double)?.formatted() ?? "—"
+            message = "\(removed) mm³ removed · \(added) mm³ added. " + (report["imageUnavailable"] as? String ?? "")
+        }
+    }
+
     private func clear() {
         if let preview { service.cancel(preview.id) }
-        preview = nil; ranking = []; frames = []
+        preview = nil; ranking = []; frames = []; difference = nil
     }
 
     private func reload() {

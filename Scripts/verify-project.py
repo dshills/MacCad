@@ -65,6 +65,10 @@ def verify(client, root):
             plan = project("rank", alternatives=choices, images=True)
             assert plan["selected"] == "7.6 mm" and not plan["ranking"][-1]["ready"], plan["ranking"]
             assert all(len(i["images"]) == 2 for i in plan["members"])
+            report = project("material",proposalID=plan["proposalID"],designID=nodes[-1]["designID"],
+                             body=next(iter(original)),images=True)
+            assert report["addedMM3"] > 0 and abs(report["addedMM3"]-report["netChangeMM3"]) < 1e-6
+            assert report["removedMM3"] < 1e-6 and "imageUnavailable" not in report
             assert caps() == original
             assert all(row["delta"]["complete"] and row["delta"]["parts"] for row in plan["members"])
             assert nodes[0]["allConsumers"] == [nodes[-1]["designID"]]
