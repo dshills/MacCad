@@ -76,3 +76,16 @@ Open copies of **245 Imperial Turret** and **246 Imperial Cartridge**. In the tu
 3. Minimize **Bodies changed** and click **Optimize**. Inspect the four trials and the winning preview. Each trial starts from the same accepted design, checks the saved requirements and optionally checks root clearance. An unchanged trial cannot win. **Done** discards the proposed changes. **Apply Project** changes all affected documents together.
 
 Choose **Volume** for the sum of root solid volumes, or **Mass** if every root body has a saved density. **Bodies changed** counts changed root occurrences, including metadata and pose changes. Ties retain input order. A search can include six parameters, twelve choices per parameter and 64 combinations in total. It explores discrete choices. It cannot infer conditions you did not specify, such as acceptable stress or interference between motion samples.
+
+## Run the Leonardo grinder
+
+![Helical tool, wheel face and feed nozzle](../Examples/screenshots/289-tool-point.webp)
+
+Open disposable copies of the [grinder](../Examples/289%20Leonardo%20Precision%20Tool%20Grinder.maccad) and its [wheel spindle](../Examples/291%20Leonardo%20Wheel%20Spindle.maccad) in the same MacCad instance. The grinder can open on its own with the last accepted cartridge.
+
+1. Recall **Tool point**. Choose **Run Compound Motion**. Turn the drive through 30°. Set **Steer** to 90° to advance the table by 18 mm, rotating the cutter about 12.1°. **Pitch** at 40° turns the cross-feed dial and advances the saddle by 2 mm. Reset and exit. This is a prescribed kinematic demonstration with clearance at the cutter, not a grinding or safety simulation.
+2. In **Model → Engineering Project…**, select the spindle, choose `bearing_width` and enter **22 mm**. Preview the change in both documents. The two bearing packs gain 4 mm each, taking up the same amount in their companion bushes. The spindle envelope stays fixed. Choose **Apply Project**. Save both documents together as a new checkpoint.
+3. In the assembly drawing, compare **A–A** through the work arbor, **C–C** through the wheel spindle and **E–E** across the workhead. The [original package](../Examples/drawings/289-leonardo-grinder.pdf) uses sampled general views and solid sections. The component register lists 18 mm race widths and 16 mm bushes. Reissue the sheets and look for 22 and 12 mm respectively.
+4. Return to **Engineering Project** and expand **Assembly detail and display cost**. Set **15 mm** and choose **Simplify**. The canvas keeps 382 of the 1,631 bodies in the original design. The parts list still includes every visible and hidden component.
+
+For automation use [the native MCP exercise](../Scripts/verify-grinder.py). It checks the assembled rest pose, three input changes, the linked race and bush lengths and the edited cartridge. It does not certify clearance throughout the machine’s travel.

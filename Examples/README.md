@@ -2,7 +2,13 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Published releases](https://github.com/dshills/MacCad/releases)
 
-Choose **Help → Example Gallery** to open an editable copy of any of the 288 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+Choose **Help → Example Gallery** to open an editable copy of any of the 291 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+
+## On the grinder · 0.27.0
+
+[![Leonardo tool grinder, helical cutter and amber wheel guard](screenshots/289-leonardo-grinder.webp)](#289-leonardo-precision-tool-grinder)
+
+[Run Leonardo](#289-leonardo-precision-tool-grinder) · [Change its bearings](#291-leonardo-wheel-spindle) · [Reinforce Lucca](#290-lucca-oil-sump) · [Repair shared references](../docs/assembly-motion.md#repair-several-native-references-together) · [Review Capella’s changes](drawings/217-capella-revised.pdf)
 
 ## In the workshop · 0.26.0
 
@@ -2912,6 +2918,8 @@ Recall **Pitch circles**. In **Model → Parameters…**, change `output_teeth` 
 
 ### 217 Capella Bearing Carrier
 
+Under **Drawing → Assembly Drawing…**, choose [Exact](../docs/shop-drawings.md#resolve-hidden-edges-across-components), show hidden edges and switch to first-angle projection. The top view moves below the front. Add a **Face spacing** dimension between the top planes of Carrier and Index ring, save the layout and lift the ring 2 mm. The new D1 sheet follows the movement.
+
 [Light Capella in Cinema](../docs/inspection-and-exchange.md#shoot-capella-in-cinema). Recall **Capella • North light**, choose **Preset → Cinema** and change **Face Decal → Ink finish** to **Foil**. Lower **Opacity** to 40% to see cobalt behind the lettering, then rotate the Atelier dome from 25° to −35°.
 
 [![Capella with warm Atelier reflections and foil lettering](screenshots/217-capella-cinema.webp)](screenshots/217-capella-cinema.webp)
@@ -3829,6 +3837,32 @@ Recall **Seam** in Saved Views. Change `skin_sweep` from **275°** to **360°** 
 | [Cutaway · PDF](drawings/288-liner-275.pdf) · [DXF](drawings/288-liner-275.dxf) | [Full roll · PDF](drawings/288-liner-360.pdf) · [DXF](drawings/288-liner-360.dxf) |
 | --- | --- |
 | [![The opening at the roll seam](screenshots/288-seam.webp)](screenshots/288-seam.webp) | [![The closed roll in the original assembly](screenshots/288-closed.webp)](screenshots/288-closed.webp) |
+
+### 289 Leonardo Precision Tool Grinder
+
+[Editable grinder](289%20Leonardo%20Precision%20Tool%20Grinder.maccad) · [Wheel spindle](#291-leonardo-wheel-spindle) · [86-sheet assembly PDF](drawings/289-leonardo-grinder.pdf) · [Workshop exercise](../docs/project-engineering.md#run-the-leonardo-grinder)
+
+![The grinding wheel, tailstock and motor separated from the bed](screenshots/289-service.webp)
+
+Recall **Officina**, then run **Compound Motion**. Turn the drive to **30°** to rotate the grinding wheel. Set **Steer** to **90°** and watch the table travel **18 mm** as the workpiece turns. Set **Pitch** to **40°** for **2 mm** of cross feed. Exit the motion preview and recall **Service** to identify the replaceable wheel spindle.
+
+### 290 Lucca Oil Sump
+
+[Editable model](290%20Lucca%20Oil%20Sump.maccad) · [Lift out both strainers](screenshots/290-lift.webp) · [Independent walls](../docs/solid-modeling.md#give-each-wall-its-own-thickness) · [Face Blend](../docs/solid-modeling.md#blend-two-adjacent-faces)
+
+![Teal casting with two copper strainers](screenshots/290-lucca.webp)
+
+Recall **Port wall** and change `port_wall` from **12 mm** to **16 mm**. The rear wall grows 4 mm inward, adding 16,992 mm³ of metal. The outer footprint stays fixed and the strainers still clear. Recall **Lift out** or edit the last **Face Blend** from 6 mm to 5 mm to sharpen one exterior corner.
+
+Try a [curvature blend](../docs/solid-modeling.md#ease-a-blend-into-two-flat-walls) on the left inside edge, then add [six evenly spaced ribs](../docs/solid-modeling.md#reinforce-a-corner-with-ribs) at the rear. Reduce the count to four and check the new spacing.
+
+### 291 Leonardo Wheel Spindle
+
+[Editable cartridge](291%20Leonardo%20Wheel%20Spindle.maccad) · [Parent assembly](#289-leonardo-precision-tool-grinder) · [Linked changes](../docs/project-engineering.md#run-the-leonardo-grinder)
+
+![Shaft, sleeve and two bearing packs in Race stack](screenshots/291-race-stack.webp)
+
+Recall **Race stack**. Increase `bearing_width` from **18 mm** to **22 mm**. Both outer races grow 4 mm. Each adjacent bush shortens to 12 mm. The sleeve and mounting envelope stay fixed. Use **Engineering Project** on the grinder with both copies open to preview both designs together.
 
 ## Precision exercises
 
