@@ -3789,6 +3789,17 @@ Try `maccad_edit_body_pattern` with the saved feature ID and `"formulas":{"axial
 
 The helical formula keys are `instances`, `patternCenterX`, `patternCenterY`, `angleStepDegrees` and `axialStep`. To return to a circular pattern, supply a complete circular layout with a total `sweepDegrees` and use `sweep` for its angle formula. Helical steps apply only to Body Pattern.
 
+### Fit a tubular brace
+
+Use `maccad_frame` in the spatial catalog with the current `document` and `revision`. Read the cut list on [Galileo](skeleton-frames.md#fit-a-saddle-to-a-round-rail) and locate **Brace 1 • -1**. Send that row’s `source` and a `members` array. Include the row’s `featureID` to update it. Start with `preview: true`.
+
+```json
+{"from":5,"to":6,"profile":"circle","width":14,"wall":1.5,
+ "startSaddle":1,"startStock":24,"endSaddle":3,"endStock":24}
+```
+
+The saddle station lies on the through axis. Stock is the full rail outside diameter in mm. Choose one joint per end. Set `startGap` or `endGap` for axial shortening. Read `cut.start.saddleAxis`, `cut.end.saddleAxis`, `cut.blankMM` and `cutListCSV`. Repeat without preview to commit. Compare the brace and each rail with `maccad_measure` in clearance mode at the assembled pose.
+
 ### Pattern a body at sketch points
 
 In [Wezen Valve Cover](../Examples/README.md#192-wezen-valve-cover), change `spread` from 26 mm to 32 mm with [`maccad_edit_parameter`](#edit-a-single-parameter). The holes and M4 screws follow the same irregular layout. To build a similar assembly, use the same sketch entity IDs for the Hole centers and for `maccad_point_pattern`. Put the center of the [seated fastener](#seat-a-fastener) first.

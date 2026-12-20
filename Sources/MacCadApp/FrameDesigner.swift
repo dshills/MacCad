@@ -31,7 +31,7 @@ struct FramePiece: Codable, Identifiable {
     }
 
     static func csv(_ pieces:[Self]) -> String {
-        var lines = ["Member,Feature ID,Body ID,Skeleton ID,From,To,Profile,Width mm,Height mm,Wall mm,Roll deg,Center mm,Blank mm,Start deg,End deg,Start normal X,Y,Z,End normal X,Y,Z"]
+        var lines = ["Member,Feature ID,Body ID,Skeleton ID,From,To,Profile,Width mm,Height mm,Wall mm,Roll deg,Center mm,Blank mm,Start deg,End deg,Start normal X,Y,Z,End normal X,Y,Z,Start joint,End joint,Start stock mm,End stock mm,Start gap mm,End gap mm"]
         func number(_ n:Double) -> String { String(format:"%.6f", locale:Locale(identifier:"en_US_POSIX"), n) }
         for row in pieces {
             let m = row.member, c = row.cut
@@ -43,7 +43,16 @@ struct FramePiece: Codable, Identifiable {
                         String(m.from),String(m.to),m.profile.rawValue]
             let dims = [m.width,m.height ?? m.width,m.wall ?? 0,m.rollDegrees ?? 0,c.lengthMM,c.blankMM]
             let angles = [c.start.angleDegrees,c.end.angleDegrees,n.x,n.y,n.z,e.x,e.y,e.z]
-            lines.append((keys + dims.map(number) + angles.map(number)).joined(separator:","))
+            func kind(_ miter:Int?, _ butt:Int?, _ saddle:Int?) -> String {
+                if let saddle { return "Saddle to " + String(saddle) }
+                if let butt { return "Butt to " + String(butt) }
+                if let miter { return "Miter to " + String(miter) }
+                return "Square"
+            }
+            let ends = [kind(m.startMiter,m.startButt,m.startSaddle), kind(m.endMiter,m.endButt,m.endSaddle),
+                        m.startStock.map(number) ?? "", m.endStock.map(number) ?? "", number(m.startGap ?? 0), number(m.endGap ?? 0)]
+            let fields = keys + dims.map(number) + angles.map(number)
+            lines.append((fields + ends).joined(separator:","))
         }
         return lines.joined(separator:"\r\n") + "\r\n"
     }
@@ -106,14 +115,16 @@ extension MacCadMCP {
     Width is the full size or circle diameter in mm, rectangular height defaults to width. Positive wall creates
     tubing. Height points toward projected +Z (+X for vertical axes) before roll. A startMiter or endMiter is
     the third station on the adjacent member, use on both meeting pieces. For a butt joint use startButt or
-    endButt with the neighboring station and startStock or endStock for the through member thickness. Gaps
+    endButt with the neighboring station and startStock or endStock for the through member thickness.
+    For a cylindrical fishmouth use startSaddle or endSaddle with the neighboring station and startStock or
+    endStock for the rail outside diameter, larger than the branch diameter or rectangular diagonal. Gaps
     shorten along the member. Supply featureID on a row to replace its geometry. Edits return affected pieces.
     """,["revision":integer,"source":string,"preview":boolean,
          "members":["type":"array","minItems":1,"maxItems":128,"items":modelingObject([
             "featureID":string,"name":string,"from":integer,"to":integer,"profile":choice(["rectangle","circle"]),
             "width":number,"height":number,"wall":number,"rollDegrees":number,
             "startGap":number,"endGap":number,"startMiter":integer,"endMiter":integer,
-            "startButt":integer,"endButt":integer,"startStock":number,"endStock":number
+            "startButt":integer,"endButt":integer,"startSaddle":integer,"endSaddle":integer,"startStock":number,"endStock":number
          ],requiring:["from","to","profile","width"])] as Object],requiring:["revision"])
 
     func frame(_ args:Arguments, in doc:SceneDocument) async throws -> Object {
@@ -153,6 +164,7 @@ extension SceneDocument {
 private struct FrameJointPicker: View {
     @Binding var miter: Int?
     @Binding var butt: Int?
+    @Binding var saddle: Int?
     @Binding var stock: Double?
     @Binding var gap: Double?
     let title: String
@@ -162,20 +174,22 @@ private struct FrameJointPicker: View {
         VStack(alignment:.leading) {
             HStack {
                 Text(title).font(.headline)
-                Picker("Joint", selection: Binding(get: { miter != nil ? 1 : butt != nil ? 2 : 0 }, set: { kind in
+                Picker("Joint", selection: Binding(get: { miter != nil ? 1 : butt != nil ? 2 : saddle != nil ? 3 : 0 }, set: { kind in
                     miter = kind == 1 ? options.first : nil; butt = kind == 2 ? options.first : nil
-                    stock = butt == nil ? nil : 8
+                    saddle = kind == 3 ? options.first : nil
+                    stock = kind == 3 ? 25 : kind == 2 ? 8 : nil
                 })) {
                     Text("Square").tag(0); Text("Miter").tag(1).disabled(options.isEmpty); Text("Butt").tag(2).disabled(options.isEmpty)
-                }.labelsHidden().pickerStyle(.segmented)
+                    Text("Saddle").tag(3).disabled(options.isEmpty)
+                }.labelsHidden().pickerStyle(.segmented).controlSize(.small)
             }
-            if miter != nil || butt != nil {
-                Picker("Adjoining station", selection: Binding(get: { miter ?? butt ?? 0 }, set: {
-                    if miter != nil { miter = $0 } else { butt = $0 }
+            if miter != nil || butt != nil || saddle != nil {
+                Picker("Adjoining station", selection: Binding(get: { miter ?? butt ?? saddle ?? 0 }, set: {
+                    if miter != nil { miter = $0 } else if saddle != nil { saddle = $0 } else { butt = $0 }
                 })) { ForEach(options, id: \.self) { Text("\($0)").tag($0) } }
             }
             if stock != nil {
-                LabeledContent("Through stock") { TextField("mm", value: .optional($stock, default: 8), format: .number) }
+                LabeledContent(saddle == nil ? "Through stock" : "Rail outside Ø") { TextField("mm", value: .optional($stock, default: 8), format: .number) }
             }
             LabeledContent("Gap along axis") { TextField("mm", value: .optional($gap, default: 0), format: .number) }
         }
@@ -223,7 +237,7 @@ struct FrameDesigner: View {
             var m = member
             m.from = i+1; m.to = (i+1)%count+1
             m.startGap = nil; m.endGap = nil
-            m.startButt = nil; m.endButt = nil; m.startStock = nil; m.endStock = nil
+            m.startButt = nil; m.endButt = nil; m.startSaddle = nil; m.endSaddle = nil; m.startStock = nil; m.endStock = nil
             m.startMiter = path.closed || i > 0 ? (i+count-1)%count+1 : nil
             m.endMiter = path.closed || i+2 < count ? (i+2)%count+1 : nil
             return FrameOperation(member:m,name:title.map { "\($0) \(i+1)" })
@@ -257,8 +271,12 @@ struct FrameDesigner: View {
                                 .font(.headline.monospacedDigit())
                         }
                         if let cut = cuts.first, cuts.count == 1 {
-                            Text("Center \(cut.lengthMM,specifier:"%.2f") mm    •    Saw angles \(cut.start.angleDegrees,specifier:"%.2f")° / \(cut.end.angleDegrees,specifier:"%.2f")°")
+                            Text("Center \(cut.lengthMM,specifier:"%.2f") mm    •    End angles \(cut.start.angleDegrees,specifier:"%.2f")° / \(cut.end.angleDegrees,specifier:"%.2f")°")
                                 .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                            if cut.start.saddleAxis != nil || cut.end.saddleAxis != nil {
+                                Text("Saddle angles follow the tangent at the center. Match the rail diameter before cutting.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                         if case .failure(let problem) = existing {
                             Text(problem.localizedDescription).foregroundStyle(.orange)
@@ -339,10 +357,10 @@ struct FrameDesigner: View {
                 Text("Each straight chord gets its own body. Adjacent cuts share a plane. Match rolls at nonplanar corners.").font(.callout)
             } else {
                 Divider()
-                FrameJointPicker(miter:$member.startMiter,butt:$member.startButt,stock:$member.startStock,
+                FrameJointPicker(miter:$member.startMiter,butt:$member.startButt,saddle:$member.startSaddle,stock:$member.startStock,
                                  gap:$member.startGap,title:"Start",options:others)
                 Divider()
-                FrameJointPicker(miter:$member.endMiter,butt:$member.endButt,stock:$member.endStock,
+                FrameJointPicker(miter:$member.endMiter,butt:$member.endButt,saddle:$member.endSaddle,stock:$member.endStock,
                                  gap:$member.endGap,title:"End",options:others)
             }
         }

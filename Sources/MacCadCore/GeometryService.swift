@@ -1632,6 +1632,12 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func saddleTool(frame: SketchFrame, diameter: Double, length: Double, seed: String) async throws -> Solid {
+        let tool = MCGHoleTool(center: MCGPoint2(), diameter: diameter, length: length,
+                               entranceDiameter: 0, entranceDepth: 0, entrance: MCG_HOLE_STANDARD)
+        return try await runWithCStringSolid(seed) { mcg_make_hole_tool(frame.native, tool, $0, $1) }
+    }
+
     func holeTool(_ parameters: HoleParameters, frame: SketchFrame, length: Double, id: CADID) async throws -> Solid {
         let tool = Self.holeToolDefinition(parameters, length: length), pointDepth = parameters.drillPointDepth
         return try await runWithCStringSolid(id.description) { seed, output in

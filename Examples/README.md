@@ -3759,6 +3759,18 @@ Recall **Redline** for the assembled instrument. Switch to **Locating lip** to s
 
 To try [3MF plate layout](../docs/inspection-and-exchange.md#arrange-parts-on-one-build-plate), select only **Instrument case** and **Dial cover**. Both fit on a 220 × 220 mm plate. Review the orientation and supports before printing.
 
+### 286 Galileo Reflector
+
+[Open Galileo](286%20Galileo%20Reflector.maccad) · [Fit the tubular braces](../docs/skeleton-frames.md#fit-a-saddle-to-a-round-rail) · [Cut list through MCP](../docs/mcp.md#fit-a-tubular-brace) · [Mirror cell](screenshots/286-cell.webp) · [Exploded optical train](screenshots/286-optical-train.webp)
+
+[![Galileo’s aluminum truss, blue mirror cell, collimation screws and spider in Photo Studio](screenshots/286-galileo.webp)](screenshots/286-galileo.webp)
+
+Compare the saved **Saddles** and **Fishmouth** views. The top two braces lift away to expose their curved ends. Change `brace_spread` from **54 mm** to **61 mm** in **Model → Parameters…**. In **Model → Frame Designer…**, select **Optical cage**. Each brace blank grows from **255.73 mm** to **256.88 mm** while the eight rails stay put. This model demonstrates the mechanical frame. The optics are illustrative.
+
+| Saddle joint | Lifted tube |
+| --- | --- |
+| [![Aluminum tube fitted around its rail](screenshots/286-saddles.webp)](screenshots/286-saddles.webp) | [![The hollow fishmouth ends separated from their rail](screenshots/286-fishmouth.webp)](screenshots/286-fishmouth.webp) |
+
 ## Precision exercises
 
 Start each exercise with a fresh copy of [01 First Plate](01%20First%20Plate.maccad).

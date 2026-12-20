@@ -108,3 +108,60 @@ extension SkeletonFrameTests {
         for body in cold.bodies { XCTAssertEqual(body.scene.properties.volume,120,accuracy:1e-5) }
     }
 }
+
+extension SkeletonFrameTests {
+    @MainActor func testSaddlesMatchRoundStockAndPreserveAxialGap() async throws {
+        let service = geometry
+        let points: [SIMD3<Double>] = [[0,0,0],[0,0,100],[-30,0,0],[30,0,0],[-30,0,100],[30,0,100]]
+        let path = SpatialSketch(points.map { .init($0) },smooth:false)
+        var post = FrameMember(from:1,to:2,profile:.circle,width:12,wall:1)
+        post.startSaddle = 3; post.startStock = 20
+        post.endSaddle = 6; post.endStock = 20
+        let cut = try post.cut(on:points)
+        XCTAssertEqual(cut.lengthMM,80,accuracy:1e-7)
+        XCTAssertEqual(cut.blankMM,84,accuracy:1e-7)
+        let branch = try await service.frameMember(post,on:path,id:CADID())
+        let props = try await service.properties(of:branch)
+        XCTAssertEqual(props.minimum.z,8,accuracy:1e-4)
+        XCTAssertEqual(props.maximum.z,92,accuracy:1e-4)
+        let lower = try await service.frameMember(.init(from:3,to:4,profile:.circle,width:20),on:path,id:CADID())
+        let touching = try await service.clearance(between:lower,and:branch)
+        XCTAssertEqual(touching.distance,0,accuracy:1e-6)
+        XCTAssertEqual(touching.overlapVolume,0,accuracy:1e-6)
+        post.startGap = 1
+        let raised = try await service.frameMember(post,on:path,id:CADID())
+        let gap = try await service.clearance(between:lower,and:raised)
+        XCTAssertEqual(gap.distance,hypot(6,9)-10,accuracy:1e-5)
+        XCTAssertEqual(try post.cut(on:points).blankMM,83,accuracy:1e-6)
+        post.startButt = 3
+        XCTAssertThrowsError(try post.cut(on:points))
+        post.startButt = nil; post.endStock = 12
+        XCTAssertThrowsError(try post.cut(on:points))
+    }
+
+    @MainActor func testObliqueSaddleLongPointAndRolledBoxFit() async throws {
+        let service = geometry
+        let points: [SIMD3<Double>] = [[0,0,0],[30,0,80],[-35,0,0],[35,0,0]]
+        let path = SpatialSketch(points.map { .init($0) },smooth:false)
+        let rail = try await service.frameMember(.init(from:3,to:4,profile:.circle,width:20,wall:1.5),on:path,id:CADID())
+        for profile in FrameMember.Profile.allCases {
+            var brace = FrameMember(from:1,to:2,profile:profile,width:12,height:profile == .rectangle ? 8 : nil,wall:1,rollDegrees:32)
+            brace.startSaddle = 4; brace.startStock = 20
+            let cut = try brace.cut(on:points)
+            let solid = try await service.frameMember(brace,on:path,id:CADID())
+            let contact = try await service.clearance(between:rail,and:solid)
+            XCTAssertEqual(contact.distance,0,accuracy:1e-5)
+            XCTAssertEqual(contact.overlapVolume,0,accuracy:1e-6)
+            let axis = simd_normalize(points[1]), y = simd_cross(axis,cut.widthAxis)
+            var shortest = Double.infinity
+            for i in 0..<3600 {
+                let a = Double(i) * .pi / 1800
+                let u = profile == .circle ? 6*cos(a) : (cos(a) > 0 ? 6.0 : -6.0)
+                let v = profile == .circle ? 6*sin(a) : (sin(a) > 0 ? 4.0 : -4.0)
+                let offset = u * cut.widthAxis + v * y
+                shortest = min(shortest,(sqrt(100 - offset.y * offset.y) - offset.z) / axis.z)
+            }
+            XCTAssertEqual(cut.blankMM,simd_length(points[1]) - shortest,accuracy:1e-5)
+        }
+    }
+}

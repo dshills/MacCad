@@ -45,10 +45,25 @@ For individual members choose **From** and **To** stations. These can be noncons
 | Square | Cut perpendicular to the member. A positive gap shortens that end along the member axis. |
 | Miter | Select the station across the joint on the neighboring member. For 1 → 2 → 3, give the first member end station 3 and the second member start station 1. Their common cut plane bisects the corner. |
 | Butt | Select a second station on the through member. Enter its full thickness in the joint plane. The cut follows the near side of the through member. Update the thickness if that stock changes. |
+| Saddle | Select a second station along a round rail. Enter its outside diameter. A cylindrical cut fits the branch end around the rail. |
 
-Use **Round** for rods or tubing. Set wall to zero for solid stock. Rectangular height initially follows projected Z, or X on a vertical member. Roll rotates the profile about its axis. Match the rolls at nonplanar corners and inspect the fit. Miter planes alone do not ensure matching faces when profiles or rolls differ. Butt cuts use a flat contact plane. They do not cut a curved saddle.
+Use **Round** for rods or tubing. Set wall to zero for solid stock. Rectangular height initially follows projected Z, or X on a vertical member. Roll rotates the profile about its axis. Match the rolls at nonplanar corners and inspect the fit. Miter planes alone do not ensure matching faces when profiles or rolls differ. Butt cuts use a flat contact plane. Choose **Saddle** to wrap a branch around a round rail.
 
 The cut list reports one row per enabled member before any later machining. **Center** measures between the two cut-plane intersections along the axis. **Blank** includes enough length for both long points. Angles are measured from a square cut, so a right-angle miter reads 45°. The CSV includes inward plane normals in component coordinates. Add saw kerf and any shop allowances separately.
+
+## Fit a saddle to a round rail
+
+[![The optical cage of Galileo with eight tubular braces](../Examples/screenshots/286-galileo.webp)](../Examples/286%20Galileo%20Reflector.maccad)
+
+On a copy of [Galileo](../Examples/README.md#286-galileo-reflector), compare **Saddles** and **Fishmouth** in Saved Views. Two braces lift off their rails in the second view.
+
+1. Open **Model → Frame Designer…**, select **Optical cage** and choose **Brace 1 • -1** in the cut list. Stations 5 and 6 lie on the two rail axes. Both ends of this 14 mm tube use **Saddle**.
+2. For the start, station **1** gives the rail direction. For the end, station **3** gives the other rail direction. Each rail has a **24 mm** outside diameter. The notch follows the outside cylinder, including the slope where the tube meets the rail.
+3. Cancel the editor. Increase `brace_spread` from **54 mm** to **61 mm** in **Model → Parameters…**. Check the same brace again. Its blank length rises from **255.73 mm** to **256.88 mm**. All 16 ends update with the master stations.
+
+The rail diameter is a dimension of the cut. Update it if you change the rail size. Use a rail wider than the branch’s outside diameter or rectangular diagonal by more than 0.002 mm. The rail axis extends in both directions, so check that the physical rail covers the joint. Use **Measure → Interference** on the assembled parts.
+
+A gap shifts the entire notch along the branch axis. The shortest surface clearance can be smaller than that axial shift. The center length and end angles use the tangent at the centerline. The blank reaches the long points of the curved cuts and excludes shop allowances. [Edit the joint through MCP](mcp.md#fit-a-tubular-brace).
 
 ## Replay through MCP
 
