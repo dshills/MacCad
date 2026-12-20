@@ -332,10 +332,14 @@ struct MacCadMCP {
              ["revision": integer, "action": choice(["append", "replace", "suppress", "restore", "move", "delete"]),
               "featureID": string, "feature": object, "index": integer, "preview": boolean,
               "allowDownstreamProblems": boolean], requiring: ["revision", "action"]),
-        tool("reference_repair", "Open, inspect, select, preview, apply, or cancel a native reference repair. Open with revision and featureID. Use referenceRole endFace for the stop of a To Face extrusion or Hole. Holes default to entryFace. Select with repairId and choiceId for a sketch support, Hole entry face or treatment edge. Historical face choices can identify the extrusionCap. For midplanes use ordered choiceIds [first face, second face]. For angled sketches use [face] to discover hinges, then [face, hinge]. Preview or cancel with repairId. Apply with repairId and the current proofId.",
+        tool("reference_repair", "Open, inspect, select, preview, apply, or cancel a native reference repair. Open with revision and featureID. Use referenceRole endFace for the stop of a To Face extrusion or Hole. Holes default to entryFace. Select with repairId and choiceId for a sketch support, Hole entry face or treatment edge. Historical face choices can identify the extrusionCap. For midplanes use ordered choiceIds [first face, second face]. For angled sketches use [face] to discover hinges, then [face, hinge]. Preview or cancel with repairId. Apply with repairId and the current proofId. Or audit all enabled topology inputs with revision, then targets with revision, featureID and input for earlier bodies. Add bodyID for planar face, edge or vertex ordinals. Use batch with revision and changes using bodyID, producerID and ordinal from targets. Set shared to include identical references across features. Review with plan_status and apply_plan or cancel_plan.",
              ["action": choice(ReferenceRepairAction.self), "revision": integer, "featureID": string,
               "referenceRole": choice(["entryFace", "endFace"]), "edgeSlot": integer, "repairId": string, "choiceId": integer, "proofId": string,
               "choiceIds": array(integer, min: 1, max: 2, unique: true),
+              "input": integer, "bodyID": string,
+              "changes": array(modelingObject(["featureID": string, "input": integer, "bodyID": string, "producerID": string,
+                                              "ordinal": integer, "shared": boolean],
+                                             requiring: ["featureID", "input", "bodyID", "producerID", "ordinal"]), min: 1, max: 256),
               "offset": ["type": "integer", "minimum": 0, "default": 0],
               "limit": ["type": "integer", "minimum": 1, "maximum": 100, "default": 50]], requiring: ["action"]),
         tool("create_sketch", "Create a dimensioned datum-plane rectangle or circle. Use create_sketch_geometry for general sketches and constraints.",
@@ -1135,9 +1139,12 @@ struct MacCadMCP {
     }
 
     private enum ReferenceRepairAction: String, CaseIterable, Decodable {
-        case open, status, select, preview, apply, cancel
+        case open, status, select, preview, apply, cancel, audit, targets, batch
         var arguments: Set<String> {
             switch self {
+            case .audit: ["revision", "featureID", "offset", "limit"]
+            case .targets: ["revision", "featureID", "input", "bodyID", "offset", "limit"]
+            case .batch: ["revision", "changes"]
             case .open: ["revision", "featureID", "edgeSlot", "referenceRole", "offset", "limit"]
             case .status: ["repairId", "offset", "limit"]
             case .select: ["repairId", "choiceId", "choiceIds"]
@@ -1156,6 +1163,8 @@ struct MacCadMCP {
         let offset: Int = try args.optional("offset") ?? 0, limit: Int = try args.optional("limit") ?? 50
         guard offset >= 0, (1...100).contains(limit) else { throw MCPFailure("Use a nonnegative offset and a limit from 1 to 100.") }
         switch action {
+        case .audit, .targets, .batch:
+            return try batchReferences(args, action: action.rawValue, in: doc, offset: offset, limit: limit)
         case .open:
             let edgeSlot: Int? = try args.optional("edgeSlot")
             if let edgeSlot, edgeSlot < 0 { throw MCPFailure("Use a nonnegative edgeSlot.") }

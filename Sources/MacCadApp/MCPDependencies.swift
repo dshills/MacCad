@@ -79,3 +79,179 @@ extension MacCadMCP {
                 "offset": offset, "limit": limit, "total": trace.entries.count, "items": entries, "revision": part.package.manifest.revision]
     }
 }
+
+/// Every row identifies one authored input, including unavailable bodies. Batches
+/// expand shared references against this immutable snapshot, never their own edits.
+struct ReferenceAudit {
+    typealias Kind = InterfaceRepair.Support.Kind
+    struct ID: Hashable { let feature: CADID, input: Int }
+    struct Anchor: Hashable {
+        let version: BodyVersion, kind: Kind, key: String
+    }
+    struct Row: Identifiable {
+        let id: ID, anchor: Anchor, name: String, bodyName: String
+        let issue: String?
+        var title: String { "\(name) · \(anchor.kind.rawValue.capitalized) \(id.input + 1)" }
+    }
+    struct Target: Hashable {
+        let version: BodyVersion, ordinal: UInt32
+    }
+    let part: PartEvaluation
+    let rows: [Row]
+    let shared: [Anchor: [ID]]
+    let names: [CADID: String]
+
+    init(_ part: PartEvaluation) {
+        self.part = part
+        let manifest = part.package.manifest
+        let names = Dictionary(uniqueKeysWithValues: manifest.bodies.map { ($0.id, $0.name) })
+        self.names = names
+        var rows = [Row](), uses = [Anchor: [ID]]()
+        for feature in manifest.features where feature.enabled {
+            for (i, input) in feature.inputs.enumerated() {
+                guard let version = input.bodyVersion else { continue }
+                let kind: Kind, key: String
+                switch input {
+                case .face(_, let saved): kind = .face; key = saved
+                case .edge(_, let saved), .projectedEdge(_, let saved, _): kind = .edge; key = saved
+                case .vertex(_, let saved): kind = .vertex; key = saved
+                default: continue
+                }
+                let id = ID(feature: feature.id, input: i)
+                let anchor = Anchor(version: version, kind: kind, key: key)
+                let issue = part.versions[version] == nil ? "Source unavailable" : part.states[feature.id]?.message
+                rows.append(Row(id: id, anchor: anchor, name: feature.name, bodyName: names[version.bodyId] ?? "Missing solid", issue: issue))
+                uses[anchor, default: []].append(id)
+            }
+        }
+        self.rows = rows
+        shared = uses
+    }
+
+    func bodies(_ row: Row) -> [EvaluatedBody] {
+        let model = part.package.manifest
+        let owners = model.componentOwnership
+        let owner = owners.features[row.id.feature]
+        return part.bodies(before: row.id.feature).filter { owners.bodies[$0.id] == owner }
+    }
+
+    func targets(_ row: Row, on body: EvaluatedBody) -> [InterfaceRepair.Choice] {
+        InterfaceRepair.choices(row.anchor.kind, in: body.scene.mesh)
+    }
+
+    func proposal(_ replacements: [ID: Target]) throws -> PartPackage {
+        guard (1...256).contains(replacements.count) else { throw MCPFailure("Choose between one and 256 inputs for review.") }
+        var result = part.package
+        let indices = Dictionary(uniqueKeysWithValues: result.manifest.features.enumerated().map { ($1.id, $0) })
+        let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+        var history: [CADID: Set<BodyVersion>] = [:]
+        for (id, target) in replacements {
+            guard let row = byID[id], let index = indices[id.feature], let body = part.versions[target.version] else {
+                throw MCPFailure("Reload the reference list and choose an available input and body.")
+            }
+            if history[id.feature] == nil { history[id.feature] = Set(bodies(row).map(\.version)) }
+            guard history[id.feature]?.contains(target.version) == true else {
+                throw MCPFailure("‘\(row.name)’ needs an earlier solid from its own component.")
+            }
+            let input = result.manifest.features[index].inputs[id.input]
+            let version = target.version, ordinal = target.ordinal, mesh = body.scene.mesh
+            let selected: String?
+            switch row.anchor.kind {
+            case .face: selected = mesh.planarFaceKeys.contains(ordinal) ? mesh.faceReferences[ordinal] : nil
+            case .edge: selected = mesh.edgeReferences[ordinal]
+            case .vertex: selected = mesh.vertexReferences[ordinal]
+            }
+            guard let selected else { throw MCPFailure("Choose a valid \(row.anchor.kind.rawValue) for ‘\(row.name)’.") }
+            let updated: FeatureInput
+            switch input {
+            case .face: updated = .face(version, selected)
+            case .edge: updated = .edge(version, selected)
+            case .projectedEdge(_, _, let entity): updated = .projectedEdge(version, selected, entity)
+            case .vertex: updated = .vertex(version, selected)
+            default: throw MCPFailure("Choose a topology input for ‘\(row.name)’.")
+            }
+            guard updated != input else { throw MCPFailure("Choose a different \(row.anchor.kind.rawValue) for ‘\(row.name)’.") }
+            result.manifest.features[index].inputs[id.input] = updated
+        }
+        return result
+    }
+
+    @MainActor func preview(_ replacements: [ID: Target], in doc: SceneDocument) throws {
+        guard doc.part.evaluationID == part.evaluationID else { throw MCPFailure("The model changed. Reload the reference list.") }
+        let package = try proposal(replacements)
+        let owners = Set(replacements.keys.map(\.feature))
+        try doc.beginModelingReview(label: "Repair \(replacements.count) References", commands: [],
+                                    revision: part.package.manifest.revision) { history, progress in
+            let candidate = try await history.prepare(package)
+            try history.acceptModelingPlanStep(candidate)
+            var affected = owners
+            for f in package.manifest.features where f.inputs.contains(where: { $0.producer.map(affected.contains) == true }) {
+                affected.insert(f.id)
+            }
+            progress(1)
+            return [["inputCount": replacements.count, "featureIDs": owners.sorted().map(\.description),
+                     "affectedFeatures": affected.sorted().map(\.description)]]
+        }
+    }
+}
+
+extension MacCadMCP {
+    func batchReferences(_ args: Arguments, action: String, in doc: SceneDocument,
+                         offset: Int, limit: Int) throws -> Object {
+        try requireRevision(args, in: doc)
+        let audit = ReferenceAudit(doc.part)
+        let revision = audit.part.package.manifest.revision
+        func page<T>(_ rows: [T], describe: (T) -> Object) -> Object {
+            ["revision": revision, "total": rows.count, "offset": offset, "limit": limit,
+             "items": rows.dropFirst(offset).prefix(limit).map(describe)]
+        }
+        if action == "audit" {
+            let feature: CADID? = try args.optional("featureID")
+            let rows = audit.rows.filter { feature == nil || $0.id.feature == feature }
+            return page(rows) { row in
+                Self.compact(["featureID": row.id.feature.description, "name": row.name, "input": row.id.input,
+                              "kind": row.anchor.kind.rawValue, "reference": row.anchor.key,
+                              "bodyID": row.anchor.version.bodyId.description, "bodyName": row.bodyName,
+                              "producerID": row.anchor.version.featureId.description,
+                              "sharedCount": audit.shared[row.anchor]?.count, "featureIssue": row.issue])
+            }
+        }
+        let indexed = Dictionary(uniqueKeysWithValues: audit.rows.map { ($0.id, $0) })
+        func lookup(_ args: Arguments) throws -> ReferenceAudit.Row {
+            let id = ReferenceAudit.ID(feature: try args.required("featureID"), input: try args.required("input"))
+            guard let row = indexed[id] else { throw MCPFailure("Choose an enabled feature input from audit.") }
+            return row
+        }
+        if action == "targets" {
+            let row = try lookup(args)
+            let bodies = audit.bodies(row)
+            guard let bodyID: CADID = try args.optional("bodyID") else {
+                return page(bodies) { body in
+                    ["bodyID": body.id.description, "producerID": body.version.featureId.description,
+                     "name": audit.names[body.id] ?? body.id.description]
+                }
+            }
+            guard let body = bodies.first(where: { $0.id == bodyID }) else { throw MCPFailure("Choose an earlier body in the same component.") }
+            return page(audit.targets(row, on: body)) { choice in
+                Self.compact(["ordinal": Int(choice.id), "kind": row.anchor.kind.rawValue, "title": choice.title,
+                              "centerMM": vector(choice.center), "normal": choice.normal.map(vector)])
+            }
+        }
+        var changes = [ReferenceAudit.ID: ReferenceAudit.Target]()
+        let list = try args.array("changes")
+        guard (1...256).contains(list.count) else { throw MCPFailure("Supply 1–256 changes.") }
+        for item in list {
+            guard let object = item as? Object else { throw MCPFailure("Supply a reference change.") }
+            let args = Arguments(values: object)
+            let row = try lookup(args)
+            let version = BodyVersion(try args.required("bodyID"), try args.required("producerID"))
+            let target = ReferenceAudit.Target(version: version, ordinal: try args.required("ordinal"))
+            let all: Bool = try args.optional("shared") ?? false
+            for id in (all ? audit.shared[row.anchor] ?? [] : [row.id]) {
+                guard changes.updateValue(target, forKey: id) == nil else { throw MCPFailure("A reference appears in more than one change.") }
+            }
+        }
+        try audit.preview(changes, in: doc)
+        return planStatus(in: doc, compact: true)
+    }
+}

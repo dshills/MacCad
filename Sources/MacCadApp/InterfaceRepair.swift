@@ -430,6 +430,9 @@ extension InterfaceRepair {
     /// pass the exact B-rep check below before changing any dependent feature input.
     func planes(on source: CADID) -> [Plane] {
         guard let mesh = sourceBodies[source]?.scene.mesh else { return [] }
+        return Self.planes(in: mesh)
+    }
+    private static func planes(in mesh: DisplayMesh) -> [Plane] {
         var planes: [UInt32: (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)] = [:]
         for (i, face) in mesh.faceKeys.enumerated() where mesh.planarFaceKeys.contains(face) && mesh.faceReferences[face] != nil {
             for j in 0..<3 {
@@ -448,11 +451,15 @@ extension InterfaceRepair {
 
     func choices(_ kind: Support.Kind, on source: CADID) -> [Choice] {
         guard let mesh = sourceBodies[source]?.scene.mesh else { return [] }
+        return Self.choices(kind, in: mesh)
+    }
+
+    static func choices(_ kind: Support.Kind, in mesh: DisplayMesh) -> [Choice] {
         func point(_ p: SIMD3<Double>) -> String {
             [p.x, p.y, p.z].map { Dimensions.formatMeasurement($0, fractionDigits: 3) }.joined(separator: ", ")
         }
         switch kind {
-        case .face: return planes(on: source).map { Choice(id: $0.id, title: $0.title, center: $0.center, normal: $0.normal) }
+        case .face: return planes(in: mesh).map { Choice(id: $0.id, title: $0.title, center: $0.center, normal: $0.normal) }
         case .vertex:
             return mesh.vertexReferences.keys.sorted().compactMap { id in
                 guard mesh.corners.indices.contains(Int(id) - 1) else { return nil }

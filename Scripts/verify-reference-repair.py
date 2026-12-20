@@ -115,8 +115,31 @@ def resize_set(client, root):
         print("Bracket kit · 1 → 2 → 1 solids · original ID held through additions, explicit retirement and reopen")
 
 
+def native_batch(client, root):
+    with DocSession.open_copy(client, EXAMPLES / "02 Counterbored Mounting Plate.maccad", root) as plate:
+        tool = "reference_repair"
+        row, = plate.edit(tool, action="audit")["items"]
+        args = dict(featureID=row["featureID"], input=row["input"])
+        blank, = plate.edit(tool, action="targets", **args)["items"]
+        faces = plate.edit(tool, action="targets", bodyID=blank["bodyID"], **args)["items"]
+        bottom = next(face for face in faces if face["normal"][2] < -0.999)
+        change = dict(**args, bodyID=blank["bodyID"], producerID=blank["producerID"],
+                      ordinal=bottom["ordinal"], shared=True)
+        before = plate.revision
+        plan = plate.preview(tool, action="batch", changes=[change])
+        check(plate.revision == before, "Preview changed source")
+        plate.apply(plan)
+        plate.save()
+        plate.reopen(save=False)
+        updated, = plate.edit(tool, action="audit")["items"]
+        check(updated["featureID"] == row["featureID"] and updated["reference"] != row["reference"]
+              and "featureIssue" not in updated, updated)
+        print("Four counterbores · moved the shared seat to the underside and reopened the native model")
+
+
 if __name__ == "__main__":
     with temp_client(Path(sys.argv[1]), name="reference-repair", isolate_home=True) as (client, root):
         exercise(client, root)
         confirm_support(client, root)
         resize_set(client, root)
+        native_batch(client, root)

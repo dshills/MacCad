@@ -80,12 +80,19 @@ struct DependencyInspector: View {
     @ObservedObject var browser: DependencyInspectorBrowser
     @ObservedObject var document: SceneDocument
     let reveal: (DependencyNode.ID) -> Void
+    @State private var reviewingReferences = false
     @CurrentWorkspaceStyle private var style
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             header
-            directionPicker
+            HStack {
+                directionPicker
+                Button("Repair References…", systemImage: "link.badge.plus") { reviewingReferences = true }
+            }
+            .sheet(isPresented: $reviewingReferences) {
+                ReferenceRepairBatch(document: document, audit: ReferenceAudit(document.part), root: browser.root)
+            }
             if browser.trace?.returnsToRoot == true {
                 Label("This path leads back to the selected item.", systemImage: "arrow.trianglehead.clockwise")
                     .font(.caption).foregroundStyle(style.count)
@@ -228,6 +235,133 @@ struct DependencyInspector: View {
         case .parameter: "function"; case .sketch, .sketchEntity: "pencil.and.outline"
         case .feature: "square.stack.3d.up"; case .body: "cube"; case .drawing: "doc.richtext"
         case .joint, .screwDrive: "link"; case .configuration: "slider.horizontal.3"
+        }
+    }
+}
+
+struct ReferenceRepairBatch: View {
+    @ObservedObject var document: SceneDocument
+    @State private var audit: ReferenceAudit
+    @State private var active: ReferenceAudit.ID?
+    @State private var bodyID: CADID?
+    @State private var targets = [InterfaceRepair.Choice]()
+    @State private var solids = [EvaluatedBody]()
+    @State private var changes = [ReferenceAudit.ID: ReferenceAudit.Target]()
+    @State private var filter = ""
+    @State private var error: String?
+    @Environment(\.dismiss) private var dismiss
+    @CurrentWorkspaceStyle private var style
+
+    init(document: SceneDocument, audit: ReferenceAudit, root: DependencyNode.ID) {
+        self.document = document
+        _audit = State(initialValue: audit)
+        let selected = audit.rows.first { .feature($0.id.feature) == root || .body($0.anchor.version.bodyId) == root }
+        _active = State(initialValue: (selected ?? audit.rows.first { $0.issue != nil } ?? audit.rows.first)?.id)
+    }
+
+    private var selection: ReferenceAudit.Row? { audit.rows.first { $0.id == active } }
+    private var current: EvaluatedBody? { solids.first { $0.id == bodyID } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("Repair References", systemImage: "link.badge.plus").font(.title2.weight(.semibold))
+                Spacer()
+                Text("\(changes.count) of \(audit.rows.count) staged").foregroundStyle(style.linear).monospacedDigit()
+            }
+            Text("Choose an input and its replacement. Preview rebuilds all enabled features before applying one undoable change.")
+                .font(.callout).foregroundStyle(.secondary)
+            HStack(spacing: 14) {
+                inputs.frame(width: 288)
+                if let row = selection {
+                    replacements(row)
+                } else {
+                    ContentUnavailableView("No references", systemImage: "link", description: Text("Enabled features using faces, edges or vertices appear here."))
+                }
+            }.frame(height: 360)
+            Divider()
+            if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(style.invalid) }
+            HStack {
+                Button("Clear All") { changes.removeAll(); error = nil }.disabled(changes.isEmpty)
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Preview Repair") {
+                    do { try audit.preview(changes, in: document); dismiss() }
+                    catch { self.error = error.localizedDescription }
+                }.keyboardShortcut(.defaultAction).disabled(changes.isEmpty || document.part.evaluationID != audit.part.evaluationID)
+            }
+        }.padding(20).frame(width: 810).background(style.window)
+            .onChange(of: active, initial: true) { _, _ in
+                solids = selection.map(audit.bodies) ?? []
+                let chosen = selection.flatMap { changes[$0.id]?.version.bodyId ?? $0.anchor.version.bodyId }
+                bodyID = solids.first { $0.id == chosen }?.id ?? solids.first?.id
+                refresh()
+            }.onChange(of: bodyID) { _, _ in refresh() }
+            .onChange(of: document.part.evaluationID) { _, _ in error = "The design changed. Close this sheet and reopen Repair References." }
+    }
+
+    private func refresh() {
+        filter = ""
+        if let selection, let current { targets = audit.targets(selection, on: current) }
+        else { targets = [] }
+    }
+
+    private var inputs: some View {
+        VStack(alignment: .leading) {
+            Text("Feature inputs").font(.headline)
+            List(audit.rows, selection: $active) { row in
+                HStack {
+                    if let change = changes[row.id] {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(style.valid)
+                        Text("#\(change.ordinal)").font(.caption.monospacedDigit())
+                    } else if row.issue != nil {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(style.count)
+                    }
+                    VStack(alignment: .leading) {
+                        Text(row.title).lineLimit(1)
+                        Text(row.bodyName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }.padding(.vertical, 4).tag(row.id)
+            }.listStyle(.inset)
+        }
+    }
+
+    private func replacements(_ row: ReferenceAudit.Row) -> some View {
+        let shared = audit.shared[row.anchor] ?? []
+        return VStack(alignment: .leading, spacing: 8) {
+            if let issue = row.issue { Text(issue).foregroundStyle(style.count).lineLimit(2).help(issue) }
+            Picker("Earlier solid", selection: $bodyID) {
+                ForEach(solids) { body in
+                    Text("\(audit.names[body.id] ?? "Solid") · \(body.id.description.prefix(8))").tag(Optional(body.id))
+                }
+            }
+            TextField("Filter \(row.anchor.kind.rawValue) by number or coordinates", text: $filter)
+            List(targets.filter { filter.isEmpty || $0.title.localizedCaseInsensitiveContains(filter) }) { choice in
+                if let current {
+                    let target = ReferenceAudit.Target(version: current.version, ordinal: choice.id)
+                    let selected = changes[row.id] == target
+                    Button {
+                        changes[row.id] = selected ? nil : target
+                        error = nil
+                    } label: {
+                        HStack {
+                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(selected ? style.valid : style.secondary)
+                            Text(choice.title).font(.callout.monospacedDigit())
+                            Spacer()
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).padding(.vertical, 3)
+                }
+            }.listStyle(.inset)
+            HStack {
+                if shared.count > 1 {
+                    Button("Use for All \(shared.count) Inputs") {
+                        for id in shared { changes[id] = changes[row.id] }
+                    }.disabled(changes[row.id] == nil)
+                }
+                Spacer()
+                Button("Clear Input") { changes[row.id] = nil }.disabled(changes[row.id] == nil)
+            }
         }
     }
 }

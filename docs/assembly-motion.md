@@ -702,6 +702,21 @@ Use [Spindle Cartridge](../Examples/16%20Spindle%20Cartridge.maccad) to simulate
 
 MacCad ranks candidates by dimensions, volume, bounding-box center and name. **Match Suggested** takes only close, reciprocal first choices with a clear lead in both directions. It leaves ties for you. The batch suggestion pass is limited to 250,000 pairs of unmatched solids. You can still rank one solid at a time. Surviving source identities stay locked. Compare the machining details before applying, since the same bounding box and volume can describe different shapes.
 
+### Repair several native references together
+
+Try [02 Counterbored Mounting Plate](../Examples/02%20Counterbored%20Mounting%20Plate.maccad) on a copy. Select **Four Counterbored Holes** in History. Choose **Model → Dependency Inspector… → Repair References…**. Select the entry face for this feature and choose the blank’s **−Z** face at Z = **0 mm**. Click **Preview Repair** and compare the two sides. The four seats move to the underside. Apply, save and reopen. The original feature and the named diameter are still editable.
+
+![Dependency Inspector listing two features with an unavailable support](screenshots/reference-batch.png)
+
+When several enabled features share a reference, **Use for All Inputs** stages the same replacement on every identical body version, reference and topology kind. You can also choose different replacements one by one. For example, if you suppress a plate that supported two face sketches, choose a spare plate that precedes both sketches in the same component. Select its top face and stage it for both. Preview rebuilds all enabled features. If either sketch cannot use the new support, nothing is applied. Undo restores the whole batch.
+
+Through `maccad_reference_repair`, include the document handle and current revision for each of these actions.
+
+1. `audit` lists enabled feature inputs, their saved keys, the source bodies, shared counts and any feature issue. An issue flags the feature for review and can have causes other than that specific input. Filter with `featureID`.
+2. `targets` with the consuming `featureID` and zero-based `input` lists earlier solids. Add `bodyID` to inspect their planar faces, edges or vertices, depending on the input. Both queries support `offset` and `limit` up to 100.
+3. `batch` takes `changes` entries with the same `featureID` and `input`, the replacement solid’s `bodyID` and `producerID`, and the chosen `ordinal`. Add `"shared": true` to use one choice for every identical input. List each affected input once, up to 256 in total. A batch cannot change a feature’s role or create missing source solids.
+4. Use `maccad_plan_status` to check the preview, then `maccad_apply_plan` or `maccad_cancel_plan` with its plan ID. The [verification script](../Scripts/verify-reference-repair.py) includes the plate exercise.
+
 ### Repair a changed set of solids
 
 Try a supplier upgrade on a copy. Make a 60 × 40 × 4 mm bracket in a new document. Save the design, insert it as a link into a blank assembly, and leave both documents open.
@@ -715,7 +730,7 @@ For linked machining, open **Linked references** on a matched body. MacCad keeps
 
 #### Automate the repair
 
-[Run all three exercises](../Scripts/verify-reference-repair.py) through `maccad_edit_assembly_link`. Include the receiving document handle, current revision, occurrence `featureID` and the open `source` with its document handle and revision.
+[Run the linked exercises](../Scripts/verify-reference-repair.py) through `maccad_edit_assembly_link`. Include the receiving document handle, current revision, occurrence `featureID` and the open `source` with its document handle and revision.
 
 - Use `action: "repairCandidates"` to read `addedCount`, `retireCount`, and one row per accepted solid. Check `dependencies` and `supports`. For preserved rows retain `priorSourceBodyID`. Otherwise review `suggestedSourceBodyID` if present. Add `bodyID` to rank one local solid's replacements. Page with `offset` and `limit` up to 100.
 - Use `repairCandidates` with `sourceBodyID` and `topology` of `face`, `edge` or `vertex` to see numbered candidates. The default is planar faces.

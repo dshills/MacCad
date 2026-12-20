@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import MacCadSketch
 import simd
 import XCTest
@@ -262,5 +263,65 @@ final class ReferenceRepairPreviewTests: XCTestCase {
         let image = try await renderer.captureViewport(width: 1100, height: 680, camera: camera, framing: nil,
                                                        blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1)
         try writePNG(image, toPath: path)
+    }
+}
+
+extension ReferenceRepairPreviewTests {
+    @MainActor func testBatchRecoversBothSketchesWithOneSharedPickAndOneUndo() async throws {
+        let fixture = try await faceFixture()
+        let draft = try SketchDraft.rectangle(Point2(4, 4), Point2(10, 9), dimensioned: true)
+        let second = Feature(.sketch(.init(frame: SketchFrame(.xy).offsetAlongNormal(by: 5), draft: draft)),
+                             inputs: fixture.sketch.inputs, name: "Baseplate Drill Guide")
+        try await append([second], to: fixture.history)
+        let document = try await openDocument(copyOf: fixture.history.current.package)
+        defer { document.cancelOperations() }
+        await suppress(fixture.original, in: document)
+        let baseline = document.part.package.manifest
+        let server = MacCadMCP(application: Application())
+        typealias Object = MacCadMCP.Object
+        func invoke(_ action: String, _ data: Object = [:]) throws -> Object {
+            var request = data
+            request["revision"] = baseline.revision
+            return try server.batchReferences(.init(values: request), action: action, in: document, offset: 0, limit: 100)
+        }
+        let rows = try XCTUnwrap(try invoke("audit")["items"] as? [Object])
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertTrue(rows.allSatisfy { $0["sharedCount"] as? Int == 2 && $0["featureIssue"] != nil })
+        var request: Object = ["featureID": fixture.sketch.id.description, "input": 0]
+        let bodies = try XCTUnwrap(try invoke("targets", request)["items"] as? [Object])
+        XCTAssertEqual(bodies.count, 1)
+        request["bodyID"] = fixture.spare.id.description
+        let faces = try XCTUnwrap(try invoke("targets", request)["items"] as? [Object])
+        let top = try XCTUnwrap(faces.first { ($0["normal"] as? [Double])?.last == 1 })
+        request["producerID"] = fixture.spare.version.featureId.description
+        request["ordinal"] = top["ordinal"]
+        request["shared"] = true
+        let audit = ReferenceAudit(document.part)
+        if let path = ProcessInfo.processInfo.environment["MACCAD_BATCH_REFERENCE_SCREENSHOT"] {
+            let panel = ReferenceRepairBatch(document: document, audit: audit, root: .feature(fixture.sketch.id))
+            let view = NSHostingView(rootView: panel)
+            let window = hostView(view, size: view.fittingSize, styleMask: [.borderless], hidden: true)
+            defer { window.contentView = nil; window.close() }
+            try await Task.sleep(for: .milliseconds(400))
+            try view.capturePNGData().write(to: URL(fileURLWithPath: path))
+        }
+        XCTAssertThrowsError(try invoke("batch", ["changes": [request, request]]))
+        var invalid = request
+        invalid["ordinal"] = 9999
+        XCTAssertThrowsError(try invoke("batch", ["changes": [invalid]]))
+        _ = try invoke("batch", ["changes": [request]])
+        try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
+        let plan = try XCTUnwrap(document.modelingPlan)
+        XCTAssertEqual(plan.phase, .ready, plan.issue ?? "")
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        try document.applyModelingPlan(id: plan.id)
+        assertValid(document.part, fixture.sketch.id, fixture.result.id, second.id)
+        XCTAssertThrowsError(try invoke("audit"))
+        XCTAssertThrowsError(try audit.preview([:], in: document))
+        for id in [fixture.sketch.id, second.id] {
+            XCTAssertEqual(document.part.feature(id: id)?.inputs.first?.bodyVersion, fixture.spare.version)
+        }
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
     }
 }
