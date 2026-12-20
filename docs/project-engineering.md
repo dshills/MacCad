@@ -66,3 +66,13 @@ Open the folder in Finder. **Workshop** contains the parts list and both PDF and
 Change `plate_thickness` from **8 mm** to **12 mm**, then choose **Compare…** and select Rev A. The preview shows the proposed return to 8 mm, its volume and quantity changes and sheets to review. Close without applying to retain 12 mm. Issue **Rev B** to a fresh folder. Both revisions remain independently reopenable. MacCad leaves the earlier folder untouched.
 
 The operation verifies current links, rebuilds, saved design requirements and drawing issues before the folder becomes available. A missing reference, incomplete parts list, unsupported drawing or concurrent model change can block the entire issue. Only saved drawing layouts are included. A changed body or layout flags drawings for review. The review does not monitor previously exported files or certify manufacturing compliance.
+
+## Optimize linked parameters
+
+Open copies of **245 Imperial Turret** and **246 Imperial Cartridge**. In the turret’s **Engineering Project**, select the cartridge and expand **Optimize linked parameters**.
+
+1. Select `stop_gap`, enter **0.45 mm | 0.5 mm**, then choose **Add Choices**.
+2. Select `cap_height`, enter **7.6 mm | 8.6 mm**, then add that row too.
+3. Minimize **Bodies changed** and click **Optimize**. Inspect the four trials and the winning preview. Each trial starts from the same accepted design, checks the saved requirements and optionally checks root clearance. An unchanged trial cannot win. **Done** discards the proposed changes. **Apply Project** changes all affected documents together.
+
+Choose **Volume** for the sum of root solid volumes, or **Mass** if every root body has a saved density. **Bodies changed** counts changed root occurrences, including metadata and pose changes. Ties retain input order. A search can include six parameters, twelve choices per parameter and 64 combinations in total. It explores discrete choices. It cannot infer conditions you did not specify, such as acceptable stress or interference between motion samples.

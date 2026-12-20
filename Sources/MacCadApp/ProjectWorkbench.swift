@@ -12,6 +12,8 @@ import SwiftUI
     @State private var selected: CADID?
     @State private var parameter = ""
     @State private var expressions = ""
+    @State private var axes: [MacCadMCP.ProjectAxis] = []
+    @State private var objective = "volume"
     @State private var shared = false
     @State private var minimum = ""
     @State private var targets = Set<CADID>()
@@ -94,6 +96,7 @@ import SwiftUI
                                 Text("Use | to compare alternatives by assembled volume. Only proposals that pass saved checks qualify.")
                                     .font(.callout).foregroundStyle(.secondary)
                             }
+                            optimization
                             HStack {
                                 TextField("Optional clearance (mm)", text: $minimum).frame(maxWidth: 186)
                                 Spacer()
@@ -163,6 +166,44 @@ import SwiftUI
             .onChange(of: parameter) { _, _ in clear() }
             .onChange(of: minimum) { _, _ in clear() }
             .onChange(of: shared) { _, _ in clear() }
+    }
+
+    private var optimization: some View {
+        DisclosureGroup("Optimize linked parameters") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Enter choices above separated by |. Add one row per parameter, then test all combinations against the saved checks.").foregroundStyle(.secondary)
+                HStack {
+                    Button("Add Choices") {
+                        do {
+                            let formulas = try expressions.components(separatedBy: "|").map {
+                                try ParameterFormula($0.trimmingCharacters(in: .whitespaces), unit: .mm)
+                            }
+                            let next = axes + [.init(designID: shared ? nil : selected, parameter: parameter, formulas: formulas)]
+                            let count = try MacCadMCP.expandGrid(next).count
+                            clear()
+                            axes = next
+                            message = "\(count) combinations. Add more choices or choose Optimize."
+                        } catch { message = error.localizedDescription }
+                    }.disabled(parameter.isEmpty || expressions.isEmpty)
+                    Picker("Minimize", selection: $objective) {
+                        Text("Volume").tag("volume")
+                        Text("Mass").tag("mass")
+                        Text("Bodies changed").tag("fewestChanges")
+                    }.onChange(of: objective) { _, _ in clear() }
+                    Button("Optimize") { review("optimize") }.disabled(axes.isEmpty)
+                }
+                ForEach(axes.indices, id: \.self) { i in
+                    let axis = axes[i]
+                    HStack {
+                        Text(nodes.first(where: { $0.id == axis.designID })?.name ?? "All").foregroundStyle(.secondary)
+                        Text(axis.parameter).bold()
+                        Text(axis.formulas.map(\.text).joined(separator: " | ")).lineLimit(2)
+                        Spacer()
+                        Button("Remove", systemImage: "minus.circle") { clear(); axes.remove(at: i) }.labelStyle(.iconOnly)
+                    }
+                }
+            }.padding(.top, 6)
+        }
     }
 
     private var displayOptions: some View {
@@ -251,6 +292,7 @@ import SwiftUI
 
     private func reload() {
         clear()
+        axes = []
         updateDisplay()
         deferred = service.archives[document.projectHistory.sessionId]?.missing(in: client.application) ?? []
         do {
@@ -309,7 +351,18 @@ import SwiftUI
             var restoring: [CADID: PartPackage]?
             var changes = edits
             var drilling = [CADID: PartPackage]()
-            if action == "drill" { drilling = try await drilledPackages() }
+            if action == "optimize" {
+                let variants = try MacCadMCP.expandGrid(axes)
+                let scores = try await client.rankProject(variants, nodes: nodes, minimum: gap, objective: objective)
+                ranking = scores.rows.map { row in
+                    let suffix = objective == "volume" ? " mm³" : objective == "mass" ? " kg" : " bodies"
+                    let value = (row["score"] as? Double).map { $0.formatted() + suffix }
+                    let reason = (row["issues"] as? [String])?.first ?? "No result"
+                    return (row["name"] as? String ?? "") + " · " + (value ?? reason)
+                }
+                guard let best = scores.best else { throw MCPFailure("No combination passed.") }
+                changes = best.changes
+            } else if action == "drill" { drilling = try await drilledPackages() }
             else if action == "rollback" { restoring = try service.prior(nodes) }
             else if let path {
                 let (archive, packages) = try await ProjectArchive.read(path)

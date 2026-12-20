@@ -40,6 +40,19 @@ final class EngineeringProjectTests: XCTestCase {
         XCTAssertEqual(try EngineeringProject.graph(doc, in: app).map(\.id), graph.map(\.id))
     }
 
+    @MainActor func testProjectSearchGridLimitsAndIdentity() throws {
+        let values = try (1...8).map { try ParameterFormula("\($0) mm", unit: .mm) }
+        let first = MacCadMCP.ProjectAxis(designID: CADID(), parameter: "bore", formulas: values)
+        let second = MacCadMCP.ProjectAxis(designID: CADID(), parameter: "bore", formulas: values)
+        let shared = MacCadMCP.ProjectAxis(designID: nil, parameter: "bore", formulas: values)
+        let third = MacCadMCP.ProjectAxis(designID: nil, parameter: "length", formulas: values)
+        let grid = try MacCadMCP.expandGrid([first, second])
+        XCTAssertEqual(grid.count, 64)
+        XCTAssertEqual(grid[7].changes.map { $0.formula?.text }, ["1 mm", "8 mm"])
+        XCTAssertThrowsError(try MacCadMCP.expandGrid([first, shared]))
+        XCTAssertThrowsError(try MacCadMCP.expandGrid([first, second, third]))
+    }
+
     @MainActor func testAllHistoriesValidateBeforeFirstCommit() async throws {
         let a = makeHistory(), b = makeHistory()
         func set(_ history: PartHistory, _ text: String) async throws -> PartHistory.Candidate {

@@ -52,6 +52,15 @@ def verify(client, root):
                 assert result["applied"]
                 assert all(item["status"] == "current" for item in turret.call("list_assembly_links")["items"])
 
+            axes = [dict(designID=nodes[0]["designID"],parameter=name,formulas=list(map(formula,values)))
+                    for name,values in [("stop_gap",["0.45 mm","0.5 mm"]),("cap_height",["7.6 mm","8.6 mm"])]]
+            grid = project("optimize",axes=axes,objective="fewestChanges")
+            assert len(grid["ranking"]) == 4 and grid["ready"] and len(grid["changes"]) == 2, grid.get("ranking")
+            assert grid["ranking"][0]["score"] == grid["ranking"][0]["changedRootBodies"]
+            assert caps() == original
+            project("cancel",proposalID=grid["proposalID"])
+            expect_error(lambda: project("optimize",axes=axes+axes), "just one axis")
+            print("Ranked four independent parameter combinations, rejected duplicate axes.",flush=True)
             choices = [dict(name=text, changes=[edit(text)]) for text in ("8.6 mm", "7.6 mm", "unknown_height")]
             plan = project("rank", alternatives=choices, images=True)
             assert plan["selected"] == "7.6 mm" and not plan["ranking"][-1]["ready"], plan["ranking"]

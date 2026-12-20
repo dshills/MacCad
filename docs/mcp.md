@@ -73,6 +73,21 @@ Use the full catalog, or `studies` for project review. [Open Imperial and its ca
 
 **Issue a complete local checkpoint.** Use `maccad_project` with `action: "issue"`, a `branch` label, the root handle and revision, and a fresh absolute `path` ending in `.maccadproject`. The result’s `issue.files` lists the Workshop files, design IDs, revisions and byte counts. Use `inspect` for direct `whereUsed` and transitive `allConsumers`. Previews include `delta.parts` with quantity and volume differences, `delta.complete` for parts-list coverage, and `delta.reviewSheets` for affected saved drawing layouts. [Issue the drawings with the model](project-engineering.md#issue-the-drawings-with-the-model).
 
+**Optimize a parameter grid.** Send the root handle and revision with this `maccad_project` request. It [evaluates four independent designs](project-engineering.md#optimize-linked-parameters). Add `designID` to an axis to restrict it to one source. Otherwise the axis applies to matching parameters throughout the graph.
+
+```json
+{
+  "action": "optimize",
+  "objective": "fewestChanges",
+  "axes": [
+    {"parameter":"stop_gap","formulas":[{"text":"0.45 mm","lengthUnit":"mm"},{"text":"0.5 mm","lengthUnit":"mm"}]},
+    {"parameter":"cap_height","formulas":[{"text":"7.6 mm","lengthUnit":"mm"},{"text":"8.6 mm","lengthUnit":"mm"}]}
+  ]
+}
+```
+
+Choose `volume` (default, mm³), `mass` (kg, complete densities required) or `fewestChanges`. Review `ranking`, `changes`, `members` and `issues`. Request `images: true` for the winning preview. Only apply the returned `proposalID` after reviewing the result. Use `cancel` to discard it.
+
 **Divide a gear.** Open [283 Universal Dividing Head](project-engineering.md). Call `maccad_drive_engineering` with `{"action":"index","divisions":37,"circles":[27,33,37,39],"step":0,"image":true}`. Expect one turn and three spaces. Send `{"action":"index","divisions":37,"station":1,"detail":true}` to `maccad_compound_motion` with the document handle and revision. The stationary plate stays fixed while the spindle advances 9.72973°. Use `station: 37` to complete the revolution. Close the preview with `action: "close"`. Inspect the project's configurations, preview **Long drawbar** and confirm a 20 mm extension before applying.
 
 | Task | Tool and example |

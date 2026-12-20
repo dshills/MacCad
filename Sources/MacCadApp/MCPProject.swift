@@ -8,15 +8,18 @@ extension MacCadMCP {
                                      "configurationID": string], requiring: [])
         let changes = array(change, min: 1, max: 64)
         let variant = modelingObject(["name": string, "changes": changes], requiring: ["name", "changes"])
+        let variable = modelingObject(["designID": string, "parameter": string, "formulas": array(formulaSchema, min: 1, max: 12)],
+                                      requiring: ["parameter", "formulas"])
         let options: Object = [
-            "action": choice(["inspect", "resolve", "performance", "simplify", "fullDetail", "preview", "drill", "rank", "apply", "cancel", "rollback", "checkpoint", "issue", "restore"]),
+            "axes": array(variable, min: 1, max: 6), "objective": choice(["volume", "fewestChanges", "mass"]),
+            "action": choice(["inspect", "resolve", "performance", "simplify", "fullDetail", "preview", "drill", "rank", "optimize", "apply", "cancel", "rollback", "checkpoint", "issue", "restore"]),
             "designID": string, "minimumSizeMM": number, "revision": integer, "stack": stackSchema, "changes": changes, "alternatives": array(variant, min: 1, max: 12),
             "proposalID": string, "minimumMM": number, "images": boolean, "branch": string, "path": string
         ]
         return [
             Tool("maccad_open_project", "Open a .maccadproject. mode all (default) opens sources first. lightweight rebuilds the root only. catalog reads only the checkpoint index. Use project resolve for deferred designs.",
                  ["path": string, "mode": choice(["all", "lightweight", "catalog"])], requiring: ["path"]),
-            tool("project", "Inspect a root and all open linked sources. Resolve one deferred designID or all. Performance reports largest meshes and estimates the effect of minimumSizeMM on visible bodies (longest bounding-box side). Simplify isolates those retained bodies. fullDetail exits isolation. Preview shared parameter formulas (omit designID), targeted formulas or configurations. Drill uses stack with root body IDs, pointMM on the drill line, axis toward tool and diameterMM. Checks saved requirements and optional root minimumMM. Rank alternatives by passing checks then least assembled root volume. Preview, rank, restore and rollback only stage proposals. Review the graph and optional images, then apply by proposalID before any member changes. Cancel discards a proposal. Checkpoint writes a new absolute .maccadproject directory. Issue writes a new checkpoint and a Workshop folder with revision-indexed parts lists and saved assembly PDF and shop PDF/DXF drawings. Restore compares that checkpoint. See delta for affected sheets and parts-list differences. Save separately after applying.",
+            tool("project", "Inspect a root and all open linked sources. Resolve one deferred designID or all. Performance reports largest meshes and estimates the effect of minimumSizeMM on visible bodies (longest bounding-box side). Simplify isolates those retained bodies. fullDetail exits isolation. Preview shared parameter formulas (omit designID), targeted formulas or configurations. Drill uses stack with root body IDs, pointMM on the drill line, axis toward tool and diameterMM. Checks saved requirements and optional root minimumMM. Rank alternatives by passing checks then least assembled root volume. Optimize evaluates a grid of axes (parameter, optional designID, formulas) up to 64 combinations. Objectives volume (default), fewestChanges (root bodies), or mass (requires complete saved densities). Review ranking and selected changes before applying. Preview, rank, restore and rollback only stage proposals. Review the graph and optional images, then apply by proposalID before any member changes. Cancel discards a proposal. Checkpoint writes a new absolute .maccadproject directory. Issue writes a new checkpoint and a Workshop folder with revision-indexed parts lists and saved assembly PDF and shop PDF/DXF drawings. Restore compares that checkpoint. See delta for affected sheets and parts-list differences. Save separately after applying.",
                  options, requiring: ["action", "revision"])
         ]
     }
@@ -64,17 +67,59 @@ extension MacCadMCP {
         let changes: [EngineeringProject.Edit]
     }
 
-    func rankProject(_ variants: [ProjectVariant], nodes: [EngineeringProject.Member], minimum: Double?) async throws
+    struct ProjectAxis: Codable {
+        let designID: CADID?
+        let parameter: String
+        let formulas: [ParameterFormula]
+    }
+
+    static func expandGrid(_ axes: [ProjectAxis]) throws -> [ProjectVariant] {
+        guard (1...6).contains(axes.count) else { throw MCPFailure("Choose one to six parameter axes.") }
+        var grid = [ProjectVariant(name: "", changes: [])]
+        for (i, axis) in axes.enumerated() {
+            guard !axis.parameter.isEmpty, (1...12).contains(axis.formulas.count), axis.formulas.count * grid.count <= 64 else {
+                throw MCPFailure("Use 1–12 formulas per axis with up to 64 combinations.")
+            }
+            guard !axes.prefix(i).contains(where: {
+                $0.parameter == axis.parameter && ($0.designID == nil || axis.designID == nil || $0.designID == axis.designID)
+            }) else { throw MCPFailure("Set each target parameter on just one axis.") }
+            grid = grid.flatMap { prefix in
+                axis.formulas.map { formula in
+                    let name = [prefix.name, "\(axis.parameter) = \(formula.text)"].filter { !$0.isEmpty }.joined(separator: " · ")
+                    return ProjectVariant(name: name, changes: prefix.changes + [
+                        .init(designID: axis.designID, parameter: axis.parameter, formula: formula)])
+                }
+            }
+        }
+        return grid
+    }
+
+    func rankProject(_ variants: [ProjectVariant], nodes: [EngineeringProject.Member], minimum: Double?,
+                     objective: String = "volume") async throws
         -> (rows: [Object], best: ProjectVariant?) {
+        guard ["volume", "fewestChanges", "mass"].contains(objective) else { throw MCPFailure("Unknown project objective.") }
         var scores = [(Double, Int, Object)]()
         for (index, variant) in variants.enumerated() {
             try Task.checkCancellation()
             do {
                 let plan = try await application.engineeringProject.preview(nodes, in: application, changes: variant.changes, minimumMM: minimum)
-                scores.append((plan.ready ? plan.volume : .infinity, index, [
-                    "name": variant.name, "index": index, "ready": plan.ready, "volumeMM3": plan.volume,
-                    "issues": plan.issues, "changedDesigns": plan.updates.count
-                ]))
+                let changed = plan.impacts.last?.comparison.report.changes.count ?? 0
+                var issues = plan.issues
+                var score = objective == "fewestChanges" ? Double(changed) : plan.volume
+                if objective == "mass", let root = nodes.last {
+                    var result = root.original
+                    if let candidate = plan.updates[root.id] { result = try root.window.sceneDocument.projectHistory.projectResult(candidate) }
+                    let bom = PartsList.build(from: result)
+                    if let mass = bom.totalMassKg, bom.isComplete { score = mass }
+                    else { issues.append("Assign a density to every root body to optimize mass.") }
+                }
+                if plan.updates.isEmpty { issues.append("No change from the current project.") }
+                let ready = plan.ready && issues.isEmpty && score.isFinite
+                var row: Object = ["name": variant.name, "index": index, "ready": ready, "volumeMM3": plan.volume,
+                                   "issues": issues, "changedDesigns": plan.updates.count, "changedRootBodies": changed,
+                                   "reviewSheetCount": plan.impacts.reduce(0) { $0 + $1.delta.reviewSheets.count }]
+                if ready { row["score"] = score }
+                scores.append((ready ? score : .infinity, index, row))
             } catch {
                 try Task.checkCancellation()
                 scores.append((.infinity, index, ["name": variant.name, "index": index, "ready": false,
@@ -95,9 +140,10 @@ extension MacCadMCP {
         switch action {
         case "apply", "cancel": allowed.insert("proposalID")
         case "checkpoint", "issue": allowed.formUnion(["branch", "path"])
-        case "preview", "drill", "rank", "rollback", "restore":
+        case "preview", "drill", "rank", "optimize", "rollback", "restore":
             allowed.formUnion(["images", "minimumMM"])
             if action == "drill" { allowed.insert("stack") }
+            if action == "optimize" { allowed.formUnion(["axes","objective"]) }
             if action == "rank" { allowed.insert("alternatives") }
             if action == "preview" { allowed.insert("changes") }
             if action == "restore" { allowed.insert("path") }
@@ -158,12 +204,16 @@ extension MacCadMCP {
             restoring = parts
         }
         if action == "rollback" { restoring = try service.prior(nodes) }
-        if action == "rank" {
-            let ranking = try await rankProject(args.required("alternatives"), nodes: nodes, minimum: minimum)
+        if action == "rank" || action == "optimize" {
+            let variants: [ProjectVariant] = try action == "rank" ? args.required("alternatives") : Self.expandGrid(args.required("axes"))
+            let objective: String = try args.optional("objective") ?? "volume"
+            response["objective"] = objective
+            let ranking = try await rankProject(variants, nodes: nodes, minimum: minimum, objective: objective)
             response["ranking"] = ranking.rows
             guard let winner = ranking.best else { response["ready"] = false; return response }
             changes = winner.changes
             response["selected"] = winner.name
+            response["changes"] = try json(winner.changes)
         }
         let drilling = action == "drill" ? try await stackPackages(args.sub("stack"), in: doc) : [:]
         let plan = try await service.preview(nodes, in: application, changes: changes, restoring: restoring, drilling: drilling,
