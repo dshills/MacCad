@@ -435,7 +435,15 @@ struct SolidViewportWorkspace: View {
             .allowsHitTesting(false).accessibilityIdentifier("component-placement-viewport-shortcuts")
     }
 
-    private func selectedPartControls(_ target: SceneDocument.CanvasPartTarget) -> some View {
+    @ViewBuilder private func selectedPartControls(_ target: SceneDocument.CanvasPartTarget) -> some View {
+        if let tools = document.canvasFaceTools(for: target) {
+            FaceToolShelf(document: document, tools: tools, style: style)
+        } else {
+            partControls(target)
+        }
+    }
+
+    private func partControls(_ target: SceneDocument.CanvasPartTarget) -> some View {
         let actions = target.actions.filter { $0 != .deleteBaseFeature }
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {

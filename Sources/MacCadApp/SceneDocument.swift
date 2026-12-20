@@ -2361,6 +2361,7 @@ final class SceneDocument: ObservableObject {
     }
     private func changeInlineSolidDimension(_ draft: InlineSolidDimensionDraft) {
         if isPreviewing { cancelLoad(keepingPreview: true) }
+        if !draft.hasChanges && settledPreview != nil { settledPreview = nil; viewportGeneration = UUID() }
         previewMatchesInputs = false; error = nil; editingMode = .inlineSolidDimension(draft)
     }
 
@@ -2447,6 +2448,63 @@ final class SceneDocument: ObservableObject {
               captured.evaluation == part.evaluationID, captured.selection == canvasPartSelectionRevision,
               captured.split == blueprintSplit, captured.section == viewportSection else { return nil }
         return canvasPartTarget(for: captured.version, face: captured.face, generation: captured.generation)
+    }
+
+    struct CanvasFaceTools {
+        enum Action: Hashable { case dimension, sketch, hole, move, diameter, thread, wrap, engrave, editFaces }
+        let target: CanvasPartTarget
+        let surface: String
+        let dimension: InlineSolidDimension?
+        let actions: [Action]
+    }
+
+    func canvasFaceTools(for target: CanvasPartTarget) -> CanvasFaceTools? {
+        guard viewportSection == nil, blueprintSplit == nil, !isShowingExplodedView,
+              picks.count == 1, let pick = picks.first, pick.kind == .face, pick.version == target.version,
+              !pick.key.isEmpty, let mesh = part.versions[pick.version]?.scene.mesh,
+              let ordinal = mesh.faceOrdinal(for: pick.key, hint: pick.meshOrdinal),
+              let key = mesh.faceReferences[ordinal], mesh.preferredFaceReference(key) == pick.key else { return nil }
+        let dimension = selectedFaceEdit?.dimension
+        var actions: [CanvasFaceTools.Action] = dimension == nil ? [] : [.dimension]
+        let surface: String
+        if target.face != nil && canSketchOnFace {
+            surface = "Planar face"
+            actions.append(.sketch)
+            if belongsToActiveComponent(body: pick.version.bodyId) { actions.append(.hole) }
+            actions += [.move, .engrave]
+        } else if mesh.cylindricalFaceKeys.contains(ordinal) {
+            surface = "Cylindrical face"
+            actions.append(.diameter)
+            if key.isProvenanceKey, key == pick.key, selectedBody == pick.version.bodyId,
+               belongsToActiveComponent(body: pick.version.bodyId) { actions.append(.thread) }
+            if wrapSelection?.version == pick.version { actions.append(.wrap) }
+        } else {
+            surface = mesh.conicalFaceKeys.contains(ordinal) ? "Conical face" : "Face"
+            if mesh.conicalFaceKeys.contains(ordinal), wrapSelection?.version == pick.version { actions.append(.wrap) }
+            actions.append(.editFaces)
+        }
+        return CanvasFaceTools(target: target, surface: surface, dimension: dimension, actions: actions)
+    }
+
+    // A delayed menu action must never operate on the next selection, even on the same body.
+    @discardableResult
+    func runCanvasFaceTool(_ action: CanvasFaceTools.Action, from tools: CanvasFaceTools) -> Bool {
+        guard tools.actions.contains(action), let target = currentCanvasPartTarget(tools.target),
+              canvasFaceTools(for: target)?.actions.contains(action) == true else { return false }
+        switch action {
+        case .dimension:
+            guard let dimension = tools.dimension else { return false }
+            return beginInlineSolidDimension(dimension)
+        case .sketch: return runCanvasPartAction(.sketchOnFace, on: target)
+        case .hole: beginCommand(.hole)
+        case .thread: beginCommand(.thread)
+        case .engrave: beginEngraving()
+        case .wrap: wrapEditor = wrapSelection
+        case .diameter, .move, .editFaces:
+            guard let edit = localFaceSelection else { return false }
+            localFaceEditor = edit
+        }
+        return true
     }
 
     func canRunCanvasPartAction(_ action: CanvasPartAction, on target: CanvasPartTarget) -> Bool {

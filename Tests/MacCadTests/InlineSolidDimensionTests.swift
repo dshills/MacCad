@@ -523,6 +523,7 @@ final class InlineSolidDimensionPartBTests: XCTestCase {
         XCTAssertFalse(document.canApplyInlineSolidDimension)
 
         document.setInlineDimensionTarget(.parameter("stock_thickness"))
+        XCTAssertNil(document.inlineSolidDimensionDraft?.nudgedLength(increasing: true))
         document.setInlineDimensionText("8 mm")
         await (try XCTUnwrap(document.previewInlineSolidDimension())).value
         XCTAssertTrue(document.canApplyInlineSolidDimension, document.error ?? "")
@@ -769,16 +770,37 @@ extension InlineSolidDimensionPartBTests {
         let body = try XCTUnwrap(document.part.assembledBody(BodyVersion(plate.id, second.id)))
         let mesh = body.scene.mesh
         XCTAssertEqual(mesh.cylindricalFaceKeys.count, 2)
+        func faceTools() throws -> SceneDocument.CanvasFaceTools {
+            let target = try XCTUnwrap(document.selectedCanvasPartTarget)
+            return try XCTUnwrap(document.canvasFaceTools(for: target))
+        }
         for ordinal in mesh.cylindricalFaceKeys {
             let edit = try await faceEdit(ordinal, of: body, in: document)
             XCTAssertEqual(edit.dimension.featureID, edit.anchor.x < 15 ? first.id : second.id)
             XCTAssertEqual(edit.dimension.field, .diameter)
+            let cylinder = try faceTools()
+            XCTAssertEqual(cylinder.dimension?.featureID, edit.dimension.featureID)
+            XCTAssertTrue(cylinder.actions.contains(.diameter))
+            XCTAssertFalse(cylinder.actions.contains(.hole))
+            XCTAssertFalse(cylinder.actions.contains(.sketch))
         }
+        let previous = try faceTools()
         let top = try await body.topFace(at: 10, geometry: service)
         let depth = try await faceEdit(try XCTUnwrap(mesh.faceOrdinal(for: top.key)), of: body, in: document)
         XCTAssertEqual(depth.dimension.featureID, stock.id)
         XCTAssertEqual(try XCTUnwrap(depth.axis).z, 1, accuracy: 1e-7)
-        XCTAssertTrue(document.beginInlineSolidDimension(depth.dimension))
+        XCTAssertFalse(document.runCanvasFaceTool(.diameter, from: previous))
+        XCTAssertNil(document.localFaceEditor)
+        let plane = try faceTools()
+        XCTAssertTrue(plane.actions.contains(.hole))
+        XCTAssertTrue(plane.actions.contains(.sketch))
+        XCTAssertFalse(plane.actions.contains(.thread))
+        XCTAssertTrue(document.runCanvasFaceTool(.dimension, from: plane))
+        XCTAssertFalse(document.runCanvasFaceTool(.move, from: plane))
+        let draft = try XCTUnwrap(document.inlineSolidDimensionDraft)
+        XCTAssertEqual(draft.nudgedLength(increasing: true), document.unit.formatEditableLength(11))
+        document.setInlineDimensionText("10 mm + 3 mm")
+        XCTAssertNil(document.inlineSolidDimensionDraft?.nudgedLength(increasing: false))
         document.setInlineDimensionText("13 mm")
         await document.previewInlineSolidDimension()?.value
         XCTAssertTrue(document.canApplyInlineSolidDimension, document.error ?? "")
@@ -786,6 +808,10 @@ extension InlineSolidDimensionPartBTests {
         XCTAssertEqual(try volume(plate.id, in: document.displayPart), 7800 - 64 * .pi, accuracy: 1e-6)
         document.comparesInlineGeometry = false
         XCTAssertTrue(document.inlineComparisonMeshes(in: document.visibleGeometry).isEmpty)
+        document.setInlineDimensionText(draft.initialText)
+        XCTAssertNil(document.preview)
+        XCTAssertFalse(document.canApplyInlineSolidDimension)
+        XCTAssertEqual(document.displayPart.evaluationID, document.part.evaluationID)
         document.cancelEditing()
         XCTAssertEqual(try volume(plate.id, in: document.part), 6000 - 52 * .pi, accuracy: 1e-6)
     }

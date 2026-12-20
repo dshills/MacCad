@@ -150,14 +150,14 @@ Decide which aspect of the shape stays constant. A shaft has a profile that turn
 
 Open **02 Counterbored Mounting Plate**. Each hole has a narrow through bore and a wider seat for a screw head. In **Model**, turn off Section and Blueprint.
 
-1. Click the top face away from the holes. Click **Depth · 10 mm**, enter **17 mm** and choose **Preview**. You can also drag the selected face upward and release to preview.
+1. Click the top face away from the holes. Choose **Edit Depth** in the face tools at the bottom of the viewport and enter **17 mm**. Pause for the live preview. You can also drag the selected face upward and release to preview.
 2. Turn on **Overlay original**. The amber plate marks the original thickness. Expand **Rebuilt with this edit** and check that all four seats follow the top.
-3. Choose **Cancel**. Double-click the cylindrical wall of a wide seat. Set **Counterbore Diameter** to **14 mm** and preview. The four seats widen together. Look through the plate to confirm the smaller bores stayed the same size.
+3. Choose **Cancel**, click the cylindrical wall of a wide seat and choose **Edit Counterbore Diameter**. Enter **14 mm**. The four seats widen together. Look through the plate to confirm the smaller bores stayed the same size.
 4. Choose **Apply** to keep the change. Press **⌘Z** to undo it in one step.
 
 ![The proposed 17 mm plate with its original thickness overlaid in amber](screenshots/direct-preview.png)
 
-**Why did four seats change?** One feature controls the pattern. If you expected one change, inspect the owning feature in **History** before applying. A face without an identifiable driver may have no direct dimension. [Supported face edits](solid-modeling.md#edit-a-face-on-the-model)
+**Why did four seats change?** One feature controls the pattern. If you expected one change, inspect the owning feature in **History** before applying. When MacCad cannot identify a driving feature, try **Move Face** on a plane or **Resize Face** on a cylinder. The face editor compares the original and proposed outlines. [Supported face edits](solid-modeling.md#edit-a-face-on-the-model)
 
 ## Reshape a racing wing
 

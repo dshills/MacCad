@@ -308,30 +308,47 @@ struct LocalFaceEditor: View {
     @State private var distance = ""
     @State private var revision: UInt64 = 0
     @State private var task: Task<Void, Never>?
+    @State private var applying = false
+    @State private var live = true
+    @State private var pending: UUID?
     @State private var report = ""
     @State private var preview: DisplayMesh?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label("Edit Faces", systemImage: "cube.transparent").font(.title2.bold())
+            HStack {
+                Label("Edit Faces", systemImage: "cube.transparent").font(.title2.bold())
+                Spacer()
+                Toggle("Live preview", isOn: $live).toggleStyle(.switch).controlSize(.small)
+                    .disabled(applying).onChange(of: live) { _, on in
+                        if !on { pending = nil }
+                        else if preview == nil { invalidate() }
+                    }
+            }
             if item.options.count > 1 {
                 Picker("Operation", selection: Binding(get: { operation }, set: { selected = $0; invalidate() })) {
                     ForEach(item.options, id: \.rawValue) { Text($0 == .diameter ? "Diameter" : $0.title).tag($0) }
-                }.pickerStyle(.menu).disabled(task != nil)
+                }.pickerStyle(.menu).disabled(applying)
             } else {
                 Text(item.operation.title).font(.headline)
             }
             if let source = document.part.versions[item.version]?.scene.mesh {
-                ReferencePlot(lines: InspectionLine.outline(source), overlay: preview.map(InspectionLine.outline) ?? [])
-                    .frame(height: 232)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 12) {
+                        Label("Original", systemImage: "minus").foregroundStyle(.cyan)
+                        if preview != nil { Label("Proposed", systemImage: "minus").foregroundStyle(.yellow) }
+                    }.font(.caption.weight(.medium)).padding(.horizontal, 12).frame(height: 26)
+                    ReferencePlot(lines: InspectionLine.outline(source), overlay: preview.map(InspectionLine.outline) ?? [])
+                        .frame(height: 206)
+                }.background(Color(red: 0.10, green: 0.16, blue: 0.24), in: RoundedRectangle(cornerRadius: 12))
             }
             if operation == .diameter {
                 HStack {
                     Picker("Size", selection: $radius) {
                         Text("Diameter").tag(false)
                         Text("Radius").tag(true)
-                    }.labelsHidden().pickerStyle(.segmented).disabled(task != nil)
+                    }.labelsHidden().pickerStyle(.segmented).disabled(applying)
                         .onChange(of: radius) { _, new in
                             if let value = number(size) { size = formatted(new ? value / 2 : value * 2) }
                             invalidate()
@@ -352,7 +369,7 @@ struct LocalFaceEditor: View {
                 field("Rise along wall (mm)", $rise)
                 field("Thickness (mm)", $web)
                 Stepper("Ribs · \(ribCount)", value: $ribCount, in: 1...64)
-                    .disabled(task != nil).onChange(of: ribCount) { _, _ in invalidate() }
+                    .disabled(applying).onChange(of: ribCount) { _, _ in invalidate() }
                 Text("Pick the base first, then the wall. Ribs remain centered in equal divisions of the straight inside corner.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if operation == .curvatureBlend {
@@ -371,7 +388,7 @@ struct LocalFaceEditor: View {
             } else if operation == .remove {
                 if item.operation == .diameter {
                     Toggle("Include bore steps, countersink and bottom", isOn: $connectedBore)
-                        .disabled(task != nil).onChange(of: connectedBore) { _, _ in invalidate() }
+                        .disabled(applying).onChange(of: connectedBore) { _, _ in invalidate() }
                 }
                 Text("Extend neighboring faces to close the gap. For a pocket, select the walls and floor together.").foregroundStyle(.secondary)
             } else if operation == .move || operation == .replace {
@@ -381,15 +398,19 @@ struct LocalFaceEditor: View {
                     Text("Match the second cylinder on a shared axis. A positive radial offset adds to an outside radius or subtracts from a bore radius.")
                         .foregroundStyle(.secondary)
                 } else {
-                    Text(item.operation == .move ? "Positive extends the face. Negative trims it. Shift-click a second plane before opening Edit Faces to replace the first."
+                    Text(item.operation == .move ? "A positive offset extends the face. A negative offset trims it."
                          : "Match the second plane in authored coordinates. A crossing plane can tilt the face up to 60°. Positive offsets follow the second face’s outward normal.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 Text("Fill the selected through-hole and merge both planar rims.").foregroundStyle(.secondary)
             }
+            if !report.isEmpty {
+                Label(report, systemImage: preview == nil ? "info.circle" : "checkmark.circle")
+                    .font(.callout).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            }
             EditorStatusFooter(busy: task != nil,
-                               status: report.isEmpty ? "Preview to compare the original outline with the proposed solid." : report,
+                               status: pending != nil || (task != nil && !applying) ? "Checking geometry…" : "",
                                confirmDisabled: preview == nil,
                                onCancel: { task?.cancel(); dismiss() }, onPreview: { run(true) }, onConfirm: { run(false) })
         }.padding(22).frame(width: 480)
@@ -423,6 +444,12 @@ struct LocalFaceEditor: View {
             initialDiameter = value
             if size.isEmpty { size = formatted(radius ? value / 2 : value) }
         }
+        .task(id: pending) {
+            guard let request = pending else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, pending == request, live, !applying else { return }
+            run(true)
+        }
         .onDisappear { task?.cancel() }
     }
 
@@ -444,7 +471,7 @@ struct LocalFaceEditor: View {
                  ? "Offset the first bore, then rotate around the axis through the pivot. A full circle spaces all positions evenly. Partial arcs include both ends."
                  : "Move all steps, countersink and flat or pointed bottom together. Enter authored XYZ distances in mm perpendicular to the bore. Keep all positions on the original surface.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }.disabled(task != nil)
+        }.disabled(applying)
     }
 
     private func xyz(_ label: String, _ values: Binding<[String]>) -> some View {
@@ -469,15 +496,24 @@ struct LocalFaceEditor: View {
 
     private func formatted(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...8))) }
     private func number(_ text: String) -> Double? { try? Double(text, format: .number) }
-    private func invalidate() { preview = nil; report = "" }
+    private func invalidate() {
+        guard !applying else { return }
+        task?.cancel()
+        task = nil
+        preview = nil
+        report = ""
+        pending = live ? UUID() : nil
+    }
     private func field(_ title: String, _ value: Binding<String>) -> some View {
         LabeledContent(title) {
-            TextField(title, text: value).frame(width: 122).disabled(task != nil)
+            TextField(title, text: value).frame(width: 122).disabled(applying)
                 .onChange(of: value.wrappedValue) { _, _ in invalidate() }
         }
     }
 
     private func run(_ checking: Bool) {
+        guard task == nil, checking || preview != nil else { return }
+        pending = nil
         var edit = item
         edit.operation = operation
         edit.distance = nil
@@ -486,6 +522,10 @@ struct LocalFaceEditor: View {
         case .diameter:
             guard let value = number(size) else { report = "Enter a size in millimeters."; return }
             edit.diameter = radius ? value * 2 : value
+            if !item.editing, let initialDiameter, size == formatted(radius ? initialDiameter / 2 : initialDiameter) {
+                report = "Enter a different size to compare."
+                return
+            }
         case .tilt:
             guard let degrees = number(angle), let direction = number(heading), let pivot = number(offset) else {
                 report = "Enter the tilt, heading and pivot offset."; return
@@ -521,18 +561,24 @@ struct LocalFaceEditor: View {
                               pitch: step, pivot: center, sweep: arc * .pi / 180)
         case .heal, .wrap, .fullRound: break
         }
+        applying = !checking
         task = Task { @MainActor in
-            defer { task = nil }
+            defer { if !Task.isCancelled { task = nil; applying = false } }
             do {
                 if !item.editing && (edit.operation == .boreLayout || (edit.operation == .remove && connectedBore)) {
                     edit = try await edit.includingConnectedBore(in: document)
                 }
                 let result = try await edit.run(in: document, revision: revision, preview: checking)
+                try Task.checkCancellation()
                 if !checking { dismiss(); return }
                 preview = result.body.scene.mesh
-                let summary = edit.operation == .remove ? "Faces removed: \(edit.additional.count + 1)." : "Gold shows the proposed solid."
-                report = "\(summary) Volume change \(result.change.formatted(.number.precision(.fractionLength(0...3)))) mm³."
-            } catch { preview = nil; report = error.localizedDescription }
+                let summary = edit.operation == .remove ? "Faces removed: \(edit.additional.count + 1) · " : ""
+                report = "\(summary)Volume change \(result.change.formatted(.number.precision(.fractionLength(0...3)).sign(strategy: .always()))) mm³"
+            } catch {
+                guard !Task.isCancelled else { return }
+                preview = nil
+                report = error.localizedDescription
+            }
         }
     }
 }

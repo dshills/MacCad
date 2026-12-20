@@ -158,6 +158,18 @@ struct InlineSolidDimensionDraft {
         target != nil && text != initialText && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    // Nudge literals only. Never replace a formula or a shared parameter with its evaluated value.
+    var lengthStep: Double { displayUnit == .inch ? 1.0 / 16 * displayUnit.multiplier : 1 }
+
+    func nudgedLength(increasing: Bool) -> String? {
+        let unit = dimension.formula?.lengthUnit ?? displayUnit
+        guard target == .featureFormula, dimension.kind == .length,
+              Dimensions.isDimensionLiteral(text, kind: .length, unit: unit),
+              let current = try? Dimensions.length(text, unit: unit) else { return nil }
+        let next = current + (increasing ? lengthStep : -lengthStep)
+        return displayUnit.formatEditableLength(next)
+    }
+
     mutating func setTarget(_ target: InlineSolidDimension.Target?) {
         if case .parameter(let name) = target, !editableParameters.contains(where: { $0.name == name }) { return }
         self.target = target
@@ -295,6 +307,8 @@ struct InlineSolidDimensionEditor: View {
     let style: WorkspaceStyle
     @FocusState private var expressionFocused: Bool
     @State private var showsUses = false
+    @State private var live = true
+    @State private var pendingText: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -311,7 +325,20 @@ struct InlineSolidDimensionEditor: View {
                     Text("Edit locked or derived inputs in Parameters.").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if draft.target != nil { expressionInput }
+            if draft.target != nil {
+                HStack {
+                    expressionInput
+                    if let less = draft.nudgedLength(increasing: false), let more = draft.nudgedLength(increasing: true) {
+                        let step = draft.displayUnit.formatEditableLength(draft.lengthStep)
+                        Button { update(less) } label: { Image(systemName: "minus").frame(width: 16, height: 18) }
+                            .accessibilityLabel("Decrease by " + step).help("Decrease by " + step)
+                        Button { update(more) } label: { Image(systemName: "plus").frame(width: 16, height: 18) }
+                            .accessibilityLabel("Increase by " + step).help("Increase by " + step)
+                    }
+                }
+                Toggle("Live preview", isOn: $live).toggleStyle(.switch)
+                    .onChange(of: live) { _, on in pendingText = on ? draft.text : nil }
+            }
             if let parameter = draft.parameter, let usage = draft.usage[parameter.name] { affectedItems(usage) }
             if let message = !document.inlineSolidDimensionIsCurrent
                 ? "The selection changed. Close this editor to choose another dimension." : document.error {
@@ -331,7 +358,7 @@ struct InlineSolidDimensionEditor: View {
             HStack(spacing: 8) {
                 Button("Cancel", action: document.cancelEditing).keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Preview") { document.previewInlineSolidDimension() }.disabled(!document.canPreviewInlineSolidDimension)
+                Button("Preview", action: previewNow).disabled(!document.canPreviewInlineSolidDimension)
                 Button("Apply", action: document.applyInlineSolidDimension).buttonStyle(.borderedProminent)
                     .disabled(!document.canApplyInlineSolidDimension)
             }
@@ -341,7 +368,24 @@ struct InlineSolidDimensionEditor: View {
         .controlSize(.small).padding(12).frame(width: 306)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
         .defaultFocus($expressionFocused, draft.target != nil)
-        .onChange(of: draft.target) { _, target in expressionFocused = target != nil }
+        .onChange(of: draft.target) { _, target in pendingText = nil; expressionFocused = target != nil }
+        .task(id: pendingText) {
+            guard let pendingText else { return }
+            try? await Task.sleep(for: .milliseconds(280))
+            guard !Task.isCancelled, live, document.inlineSolidDimensionDraft?.id == draft.id,
+                  document.inlineSolidDimensionDraft?.text == pendingText, !document.canApplyInlineSolidDimension else { return }
+            previewNow()
+        }
+    }
+
+    private func update(_ text: String) {
+        document.setInlineDimensionText(text)
+        pendingText = live ? text : nil
+    }
+
+    private func previewNow() {
+        pendingText = nil
+        document.previewInlineSolidDimension()
     }
 
     private var targetPicker: some View {
@@ -358,9 +402,9 @@ struct InlineSolidDimensionEditor: View {
         let kind = draft.parameter?.kind ?? draft.dimension.kind
         let unit = draft.parameter?.formula.lengthUnit ?? draft.dimension.formula?.lengthUnit ?? draft.displayUnit
         let title = switch kind { case .length: "Expression (\(unit.rawValue))"; case .angle: "Expression (degrees)"; case .number: "Expression" }
-        return TextField(title, text: Binding(get: { draft.text }, set: { @MainActor in document.setInlineDimensionText($0) }))
+        return TextField(title, text: Binding(get: { draft.text }, set: { @MainActor in update($0) }))
             .textFieldStyle(.roundedBorder).focused($expressionFocused).accessibilityLabel(title)
-            .onSubmit { document.previewInlineSolidDimension() }
+            .onSubmit(previewNow)
     }
 
     private func affectedItems(_ usage: ParameterUsage) -> some View {

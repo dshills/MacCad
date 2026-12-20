@@ -196,3 +196,76 @@ struct DirectDimensionLabel: View {
         }
     }
 }
+
+struct FaceToolShelf: View {
+    typealias Action = SceneDocument.CanvasFaceTools.Action
+    @ObservedObject var document: SceneDocument
+    let tools: SceneDocument.CanvasFaceTools
+    let style: WorkspaceStyle
+
+    private func description(_ action: Action) -> (name: String, icon: String, tip: String) {
+        switch action {
+        case .dimension:
+            ("Edit " + (tools.dimension?.title ?? "Dimension"), "ruler", "Change the driving feature and preview everything that depends on it.")
+        case .sketch: ("Sketch", "square.and.pencil", "Start a sketch on this plane.")
+        case .hole: ("Hole", "circle.circle", "Place a hole at the point you picked.")
+        case .move: ("Move Face", "arrow.up.and.down", "Offset or tilt this face without changing its original feature.")
+        case .diameter: ("Resize Face", "arrow.left.and.right.circle", "Change this cylinder locally, lay out bores or heal the opening.")
+        case .thread: ("Thread", "hexagon", "Set up a thread on this cylindrical wall.")
+        case .wrap: ("Wrap", "cylinder", "Wrap text or a sketch around this surface.")
+        case .engrave: ("Engrave", "textformat", "Add text to this plane.")
+        case .editFaces: ("Edit Face", "cube.transparent", "Preview deleting the face and extending its neighbors.")
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 7) {
+                Image(systemName: "scope").foregroundStyle(style.linear)
+                Text(tools.surface).fontWeight(.semibold)
+                Text(tools.target.bodyName).lineLimit(1).foregroundStyle(style.secondary)
+                    .frame(maxWidth: 148, alignment: .leading)
+            }.font(.callout)
+            ViewThatFits(in: .horizontal) {
+                row(visible: 4)
+                row(visible: 2)
+                row(visible: 1)
+                more(after: 0)
+            }
+        }
+        .controlSize(.small).padding(10)
+        .cardBox(radius: 12, fill: .regularMaterial, stroke: style.linear.opacity(0.35))
+        .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
+    }
+
+    private func row(visible: Int) -> some View {
+        HStack(spacing: 6) {
+            ForEach(tools.actions.prefix(visible), id: \.self) { action in
+                let info = description(action)
+                let primary = action == tools.actions.first
+                Button { document.runCanvasFaceTool(action, from: tools) } label: {
+                    Label(info.name, systemImage: info.icon)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(primary ? style.linear : style.ink)
+                        .padding(.horizontal, 9).frame(height: 27)
+                        .background(primary ? style.linear.opacity(0.16) : style.ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).help(info.tip)
+            }
+            more(after: visible)
+        }.fixedSize()
+    }
+
+    private func more(after count: Int) -> some View {
+        Menu("More") {
+            ForEach(tools.actions.dropFirst(count), id: \.self) { action in
+                let info = description(action)
+                Button(info.name, systemImage: info.icon) { document.runCanvasFaceTool(action, from: tools) }
+            }
+            if count < tools.actions.count { Divider() }
+            ForEach(tools.target.actions.filter { $0 != .deleteBaseFeature && $0 != .sketchOnFace }, id: \.self) { action in
+                Button(action.title, systemImage: action.icon) { document.runCanvasPartAction(action, on: tools.target) }
+            }
+        }.fixedSize().accessibilityLabel("More face and part tools")
+    }
+}

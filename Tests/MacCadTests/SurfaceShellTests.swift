@@ -881,8 +881,17 @@ extension SurfaceShellPartBTests {
             walls[Int(size.rounded())] = key
         }
         let rev = doc.part.package.manifest.revision
-        var outer = LocalFaceEdit(id: CADID(), version: source.version, key: try XCTUnwrap(walls[40]),
-                                  operation: .diameter, editing: false, diameter: 44)
+        let wall = try XCTUnwrap(walls[40])
+        doc.select(.init(kind: .face, version: source.version, key: wall), additive: false, generation: doc.viewportGeneration)
+        await doc.resolveFaceEdit()?.value
+        let tools = try XCTUnwrap(doc.canvasFaceTools(for: XCTUnwrap(doc.selectedCanvasPartTarget)))
+        XCTAssertFalse(tools.actions.contains(.dimension), "An imported wall has no driving feature")
+        XCTAssertTrue(doc.runCanvasFaceTool(.diameter, from: tools))
+        var outer = try XCTUnwrap(doc.localFaceEditor)
+        doc.localFaceEditor = nil
+        XCTAssertEqual(outer.key, mesh.preferredFaceReference(wall))
+        XCTAssertEqual(outer.operation, .diameter)
+        outer.diameter = 44
         let preview = try await outer.run(in: doc, revision: rev, preview: true)
         XCTAssertEqual(preview.change, 84 * 12 * .pi, accuracy: 1e-5)
         XCTAssertEqual(try doc.firstBody().version, source.version)

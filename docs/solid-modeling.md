@@ -96,8 +96,10 @@ Select a part to show its available actions. Right-click the part for the full m
 
 Open a copy of the [Counterbored Mounting Plate](../Examples/02%20Counterbored%20Mounting%20Plate.maccad). Work in **Model** with Section and Blueprint off.
 
-1. Click the top of the plate away from the holes. A leader connects the selected face to **Depth · 10 mm**. Drag the same face upward, or click the value and enter **17 mm**.
-2. Release the drag to preview. For a typed value, choose **Preview**. The four counterbores follow the new top surface. Expand **Rebuilt with this edit** to inspect the dependent features.
+Select one face to see its tools along the bottom of the viewport. **More** holds additional tools and part actions, including **Hide Part** and **Isolate Part**. In a narrow window, look there first if a button is missing.
+
+1. Click the top of the plate away from the holes. A leader connects the selected face to **Depth · 10 mm**. Choose **Edit Depth** and type **17 mm**, or drag the same face upward.
+2. Pause after typing. **Live preview** rebuilds the solid and all four counterbores follow the new top surface. Expand **Rebuilt with this edit** to inspect dependent features. For a slower model, turn off **Live preview** and press Return or choose **Preview** when ready.
 3. Toggle **Overlay original** to compare the amber original with the proposed solid. Switch between **Current** and **Proposed** for a separate look at each version.
 4. Choose **Apply** to keep the edit in one undo step. Choose **Cancel** to return to the original plate.
 
@@ -105,7 +107,11 @@ Open a copy of the [Counterbored Mounting Plate](../Examples/02%20Counterbored%2
 
 [![A 17 mm preview with the original 10 mm plate overlaid in amber](screenshots/direct-preview.png)](screenshots/direct-preview.png)
 
-To change the seats instead, cancel the depth preview. Double-click the cylindrical wall of one counterbore, change **Counterbore Diameter** from **10 to 14 mm** and preview. [All four seats widen](screenshots/direct-diameter.png) while the through holes retain their linked diameter.
+To change the seats instead, cancel the depth preview. Click the cylindrical wall of one counterbore, choose **Edit Counterbore Diameter** and change **10 mm** to **14 mm**. [All four seats widen](screenshots/direct-diameter.png) while the through holes retain their linked diameter.
+
+**Choose the scope of an edit.** The dimension button edits the feature that drives the face. The **−** and **+** buttons step a numeric length by 1 mm or 1/16 inch. For formulas, edit the expression or choose the parameter you want to change. MacCad only offers a driving dimension when it can trace the face to its source.
+
+For a local change, choose **Move Face** on a plane or **Resize Face** on a cylinder. These add a separate feature and also work on supported imported solids. The face editor shows the original outline in cyan and the proposed outline in gold. Check the volume change before choosing **Apply**. To replace a plane, Shift-click a second plane and choose **Model → Replace Face**. **Sketch**, **Hole** and **Engrave** use the picked plane. **Thread** and **Wrap** appear on eligible walls.
 
 | Select a face | What you can change |
 | --- | --- |
