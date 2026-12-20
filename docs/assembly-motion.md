@@ -802,7 +802,7 @@ Recall **Regent**, then export a **Motor drive** animation. Recall **Section lig
 
 ## Drive a five-axis machining center
 
-Open [294 Galvani](../Examples/294%20Galvani%20Five-Axis%20Machining%20Center.maccad) and recall **Work zone**. Start **Run Compound Motion**, then pause. Choose **Cycle stops → 221°**. The spindle sits above the impeller with A tilted 16° and C indexed 85°. Step back to **193°** for the upright approach. A complete turn runs the Stradivari exchange and return, traverses to the fixture, tilts and indexes the work, retracts and parks.
+Open [294 Galvani](../Examples/294%20Galvani%20Five-Axis%20Machining%20Center.maccad) and recall **Work zone**. Choose **Jog Axes** to open the controls at rest, or choose **Run Compound Motion** and pause. Choose **Cycle stops → 221°**. The spindle sits above the impeller with A tilted 16° and C indexed 85°. Step back to **193°** for the upright approach. A complete turn runs the Stradivari exchange and return, traverses to the fixture, tilts and indexes the work, retracts and parks.
 
 ![Galvani's inclined table under the face mill](../Examples/screenshots/294-work.webp)
 

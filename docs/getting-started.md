@@ -16,6 +16,14 @@ Open **Help → Welcome to MacCad**. A new installation offers this window once 
 
 [![MacCad welcome window offering a tour, a first part or an example alongside the Maranello formula car](screenshots/learning-welcome.png)](screenshots/learning-welcome.png)
 
+### Start a new design
+
+Choose **File → New**. Select **Top (XY)** for a plate, **Front (XZ)** for a side profile or **Side (YZ)** for an end profile. Choose **Rectangle** and drag between opposite corners. Once you have geometry, the toolbar offers editing tools. Choose **Finish Sketch**, then **Extrude** to give the plate thickness.
+
+To explore an existing design, choose **Denebola → Open Copy**. Select the center wheel and choose **Edit Gear**. Change the number of spokes to 8 and inspect the preview. Cancel to leave the wheel as it was. **Browse All** opens the example gallery.
+
+Choose **Blank Workspace** to go straight to the navigator and set the document units. **Find Command** (⌘K) searches tools, while the field below it searches your design. Use the arrow keys to browse commands, Return to run one and Esc to close.
+
 ### Try a detour
 
 1. Choose **Help → Guided Tours** and start **Make your first part**. Start a sketch, then try drawing a circle instead of a rectangle. A closed circle can become a disk.
@@ -171,7 +179,7 @@ Use **File → Design History…** to keep a version you can return to after sav
 
 ## Start a named part
 
-On a blank model, choose **Start Named Part…** in the inspector. You can also use the workspace **Model** menu or Command Search. Enter a name, choose **Choose Plane**, then pick **Top (XY)**, **Front (XZ)**, **Side (YZ)**, or a supported planar face in the viewport. The plane choice creates the component and opens its **Sketch 1**. Cancel at the plane picker to leave the project as it was. After leaving the sketch, one document **Undo** removes the initial component and empty sketch together when that creation is the most recent edit.
+On a new document, choose **Start Named Part…** on the start page or in the blank workspace inspector. You can also use the workspace **Model** menu or Command Search. Enter a name, choose **Choose Plane**, then pick **Top (XY)**, **Front (XZ)**, **Side (YZ)**, or a supported planar face in the viewport. The plane choice creates the component and opens its **Sketch 1**. Cancel at the plane picker to leave the project as it was. After leaving the sketch, one document **Undo** removes the initial component and empty sketch together when that creation is the most recent edit.
 
 Draw a closed outline and choose **Finish Sketch**. Check the extrusion preview, enter its depth, and choose **Apply**. The solid belongs to the named component. Starting on another component's face keeps the face link and makes a separate solid. The link follows edits to the support face and its component's saved placement. For a body posed by an assembly relationship, choose a datum or pick a face at its authored position.
 
@@ -201,7 +209,7 @@ Choose **Help → Start MacCad Tutorial**. MacCad opens a new practice document 
 
 ![Illustration of a bracket passing from a pencil sketch to an editable CAD model](illustrations/bracket-handoff.png)
 
-1. Open the **Sketch** menu and choose **New Sketch on XY**. In 0.7.0, select XY beside **New Sketch** and click that button. In **Precision tools**, add a 60 × 40 mm dimensioned rectangle and a 10 mm **Centered Circle**. This creates a construction diagonal and constrains the hole center to its midpoint. Finish the sketch.
+1. Choose **Top (XY)** on the start page or **Sketch → New Sketch on XY** in the workspace. In **Precision tools**, add a 60 × 40 mm dimensioned rectangle and a 10 mm **Centered Circle**. This creates a construction diagonal and constrains the hole center to its midpoint. Finish the sketch.
 2. Choose **Extrude**, preview 8 mm, and apply. The inspector should show one solid and approximately 18,571.681 mm³.
 3. Select the sketch in **History** and choose **Edit Feature**. Click the width dimension on the sketch or edit it under **Driving dimensions**. Set it to 65 mm and apply the dimension. Finish the sketch. The viewport updates and the volume becomes approximately 20,171.681 mm³. Undo and redo switch between the committed widths.
 4. Use **File → Save** and reopen the `.maccad` package. The reopened file still has an editable, dimensioned sketch and the original body identity. If an upstream change removes a selected fillet edge, the inspector offers **Keep Edit** or **Cancel Change** and lets you replace the reference explicitly.

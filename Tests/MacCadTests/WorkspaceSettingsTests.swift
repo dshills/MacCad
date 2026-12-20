@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+import MacCadCore
 @testable import MacCad
 
 final class WorkspaceSettingsTests: XCTestCase {
@@ -52,6 +53,26 @@ final class WorkspaceSettingsTests: XCTestCase {
             window.setContentSize(NSSize(width: width, height: 550))
             try await capture(String(width))
         }
+    }
+
+    @MainActor func testStartPageYieldsToSketchAndProtectsEmptyDesignHistory() async throws {
+        let document = try makeDocument()
+        defer { document.cancelOperations() }
+        XCTAssertTrue(document.canOfferDesignStart)
+        for plane in DatumPlane.allCases {
+            document.beginSketch(plane: plane)
+            XCTAssertEqual(document.sketch?.support, .datum(plane))
+            XCTAssertFalse(document.canOfferDesignStart)
+            document.cancelSketchEditing()
+            XCTAssertTrue(document.canOfferDesignStart)
+        }
+        document.setUnits(.inch)
+        await document.waitUntilIdle()
+        XCTAssertFalse(document.canOfferDesignStart)
+        document.undo()
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canRedo)
+        XCTAssertFalse(document.canOfferDesignStart, "An example must never replace a redoable design")
     }
 
     @MainActor func testCompactNavigation() async throws {

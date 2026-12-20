@@ -51,7 +51,7 @@ Open **209 Monarch Open Drive**. Click **Three jaw chuck** under **Assembly**. F
 
 Open a new document with **File → New**. Use millimeters. You will make a 60 × 40 mm plate with a 10 mm through hole. For prompts inside the app, choose **Help → Start MacCad Tutorial**.
 
-1. Choose **Sketch → New Sketch on XY**. Open **Precision tools → Dimensioned Rectangle**. Choose **Lower left** and enter **0** for both X and Y.
+1. Choose **Top (XY)** on the start page or **Sketch → New Sketch on XY** in the workspace. In the inspector, find **Precision tools → Dimensioned Rectangle**. Choose **Lower left** and enter **0** for both X and Y.
 2. Enter **60 mm** for width and **40 mm** for height. Click **Add Dimensioned Rectangle**. Leave the rectangle as the only profile on screen.
 3. Enter **10 mm** in the diameter field beside **Centered Circle**, then click **Centered Circle**. The command uses the opposite corners of the rectangle to locate the center. Finish the sketch.
 
@@ -220,7 +220,7 @@ Open **20 Solstice R9**. A cut through the cylinders shows the pistons. A second
 A **body** is a solid. A **component** groups features and bodies under a name. An **occurrence** is a placement of a part in an assembly. Choose the relationship that should survive your next edit.
 
 - For a new part in this document, choose **Model → Add Component…**. Activate the component before creating its features.
-- To repeat a solid from this document, select it and choose **Create Linked Instance…**. Preview the rotation and offset.
+- To repeat a solid from this document, select it and choose **More Body Tools → Create Linked Instance…**. Preview the rotation and offset.
 - For an independent copy of another design, use **File → Insert Reusable Part…**. For a part that should receive changes from another file, use **Linked Assemblies**.
 
 ![Imperial with six lifted cartridges around the slotted wheel](../Examples/screenshots/245-imperial-exploded.webp)

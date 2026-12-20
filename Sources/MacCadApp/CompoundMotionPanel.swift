@@ -16,7 +16,15 @@ struct CompoundControls {
         angle = 360 * Double(station) / Double(divisions)
     }
 
-    var channels: SIMD3<Double> { .init(angle, steering, pitch) }
+    func jogging(_ position: FiveAxisMachine.Position) -> Self {
+        var next = self
+        next.axes = position
+        next.playing = false
+        return next
+    }
+
+    // Park auxiliary motion during manual travel, retaining the program position for Play.
+    var channels: SIMD3<Double> { axes == nil ? .init(angle, steering, pitch) : .zero }
 }
 
 extension SceneDocument {
@@ -114,7 +122,7 @@ struct CompoundMotionPanel: View {
                     let value = Binding<Double>(get: { position.values[i] }, set: { v in
                         var p = position
                         p[keyPath: FiveAxisMachine.Position.keys[i]] = v
-                        document.showCompound(.init(axes:p))
+                        document.showCompound(current.jogging(p))
                     })
                     VStack(spacing: 0) {
                         Text(String(format:"%@ %.2f%@",letter, value.wrappedValue, i < 3 ? " mm" : "°")).monospacedDigit()
@@ -135,6 +143,7 @@ struct CompoundMotionPanel: View {
 
     var body: some View {
         let isClock = document.part.package.manifest.compoundMotion?.hasAlmanac == true
+        let machine = document.part.package.manifest.compoundMotion?.machine
         if let current = document.compoundState {
             VStack(spacing: 7) {
                 HStack {
@@ -173,15 +182,17 @@ struct CompoundMotionPanel: View {
                                     }
                                 }
                             }
-                        } else {
+                        } else if let rig = document.part.package.manifest.compoundMotion,
+                                  rig.joints.enumerated().contains(where: { i, joint in
+                                      machine?.axes.contains(i) != true && joint.ratios.y != 0
+                                  }) {
                             control("Steer", \.steering, -180...180)
                         }
-                        if document.part.package.manifest.compoundMotion?.machine == nil { control("Pitch", \.pitch, -65...45) }
+                        if machine == nil { control("Pitch", \.pitch, -65...45) }
                     }
                 }
                 if !isClock && !current.playing {
                     HStack {
-                        let machine = document.part.package.manifest.compoundMotion?.machine
                         let stops = document.part.package.manifest.compoundMotion?.joints
                             .filter { $0.ratios == SIMD3(1,0,0) }.flatMap { $0.track?.map(\.phase) ?? [] } ?? []
                         let phases = stops + (machine?.path.map(\.phase) ?? [])
@@ -214,7 +225,16 @@ struct CompoundMotionPanel: View {
                 Button { document.showCompound(.init(playing: true)) } label: {
                     Label("Run Compound Motion", systemImage: "play.circle.fill")
                 }.buttonStyle(.borderedProminent)
-                Text(isClock ? "Play the movement or advance the calendar" : "Drive, steer and adjust pitch").foregroundStyle(.secondary)
+                if machine != nil {
+                    Button("Jog Axes", systemImage: "slider.horizontal.3") { document.showCompound(.init()) }
+                        .help("Open the axis controls with playback stopped.")
+                }
+                ViewThatFits(in: .horizontal) {
+                    Text(machine != nil ? "Move X, Y, Z, A and C or check machine travel."
+                         : isClock ? "Play the movement or advance the calendar."
+                         : "Pause to adjust the motion controls.").fixedSize()
+                    EmptyView()
+                }.font(.callout).foregroundStyle(style.secondary)
                 Spacer()
             }.padding(.horizontal, 14).padding(.vertical, 6).background(style.ledger).tint(style.controlTint)
             Divider()

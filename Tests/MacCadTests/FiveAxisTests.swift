@@ -21,6 +21,17 @@ final class FiveAxisTests: XCTestCase {
         return rig
     }
 
+    func testManualJogParksAuxiliaryMotionWithoutLosingTheProgram() {
+        var controls = CompoundControls(angle: 221, steering: 30, rpm: -9, playing: true)
+        controls = controls.jogging(.init(x: 12, a: 16, c: 85))
+        XCTAssertFalse(controls.playing)
+        XCTAssertEqual(controls.axes?.a, 16)
+        XCTAssertEqual(controls.channels, .zero)
+        controls.axes = nil
+        XCTAssertEqual(controls.channels, SIMD3(221, 30, 0))
+        XCTAssertEqual(controls.rpm, -9)
+    }
+
     func testNestedTableInverseAndValidation() throws {
         let tool = CADID(), part = CADID()
         var rig = try fixture(tool,part)

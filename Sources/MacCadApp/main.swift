@@ -167,6 +167,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
          openModelingWorkflows: @escaping () -> Void = {},
          dropLibraryPart: @escaping (UUID, SIMD3<Double>) -> Bool = { _, _ in false },
          openDroppedProject: ((URL) -> Bool)? = nil,
+         openDesign: @escaping () -> Void = {}, showGallery: @escaping () -> Void = {},
          save: @escaping () -> Task<Bool, Never>?, saveCopy: @escaping () -> Void = {},
          startsTutorial: Bool = false, templateName: String? = nil, untitledName: String = "Untitled",
          attachWorkspace: Bool = !Application.backgroundTests) {
@@ -204,7 +205,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
                           openPartLibrary: openPartLibrary, dropLibraryPart: dropLibraryPart,
                           chooseConfigurationSTLArchive: { [weak self] in self?.chooseConfigurationSTLArchive($0) },
                           chooseConfigurationFabricationPackage: { [weak self] in self?.chooseConfigurationFabricationPackage($0) },
-                          startsTutorial: startsTutorial)
+                          openDesign: openDesign, showGallery: showGallery, startsTutorial: startsTutorial)
                 .overlay(alignment: .top) { ProjectDropBadge(feedback: window.projectDropFeedback) })
         window.setContentSize(startingSize)
         window.center()
@@ -718,7 +719,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   let target = self.windows.first(where: { $0.sceneDocument === document }) else { return false }
             self.openPart(at: url, beside: target.window)
             return true
-        }, save: { [weak self, weak document] in
+        }, openDesign: { [weak self] in self?.chooseDesign() },
+           showGallery: { [weak self] in self?.learning.show(.gallery) },
+           save: { [weak self, weak document] in
             document.flatMap { self?.save($0) }
         }, saveCopy: { [weak self, weak document] in
             if let document { _ = self?.save(document, asCopy: true) }
@@ -889,6 +892,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func application(_ application: NSApplication, open urls: [URL]) { if !quitting { urls.forEach(openFile) } }
 
     private var stepFileTypes: [UTType] { Self.stepExtensions.compactMap { UTType(filenameExtension: $0) } }
+
+    private func chooseDesign() {
+        guard !quitting, let url = chooseOpenURL(types: [.macCadPart] + stepFileTypes, treatsPackagesAsDirectories: false) else { return }
+        openFile(at: url)
+    }
 
     private func openFile(at url: URL) {
         guard !quitting else { return }
@@ -1428,11 +1436,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 catch { NSAlert(error: error).runModal() }
             }
         }
-        cmd("Open…", key: "o", to: file) { [weak self] in
-            guard let self, !self.quitting,
-                  let url = self.chooseOpenURL(types: [.macCadPart] + self.stepFileTypes, treatsPackagesAsDirectories: false) else { return }
-            self.openFile(at: url)
-        }
+        cmd("Open…", key: "o", to: file) { [weak self] in self?.chooseDesign() }
         docCmd("Save", key: "s", to: file, noSheet: true, when: \.canSave) { [weak self] doc in _ = self?.save(doc) }
         docCmd("Save a Copy…", to: file, noSheet: true, when: \.canSave) { [weak self] doc in _ = self?.save(doc, asCopy: true) }
         cmd("Save or Export…", to: file, when: { [weak self] _ in self?.current?.canShowSaveOrExport == true }) { [weak self] in

@@ -448,8 +448,13 @@ struct CommandSearch: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     if results.rows.isEmpty {
-                        Text("No matching commands").foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                        VStack(spacing: 10) {
+                            Image(systemName: "magnifyingglass").font(.largeTitle).foregroundStyle(style.linear)
+                            Text("No matching commands").font(.headline)
+                            Text(document.showsSketchCanvas ? "Try Line, Circle or Rectangle." : "Try Sketch, Extrude or Measure.")
+                                .foregroundStyle(style.secondary)
+                            Button("Show All Commands") { query = ""; searchFocused = true }
+                        }.frame(maxWidth: .infinity).padding(.top, 66)
                     } else {
                         VStack(spacing: 3) {
                             ForEach(results.rows, id: \.command) { row in
@@ -478,6 +483,13 @@ struct CommandSearch: View {
                 }
                 .onChange(of: selected) { _, command in if let command { scroll.scrollTo(command) } }
             }
+            Divider()
+            HStack {
+                Text("↑ ↓  Navigate")
+                Text("↩  Run").foregroundStyle(selected == nil ? style.secondary : style.linear)
+                Spacer()
+                Text("Esc  Close")
+            }.font(.callout).foregroundStyle(style.secondary).padding(.horizontal, 14).padding(.vertical, 8)
         }
         .frame(width: 520, height: 390)
         .drawingWindowBackground(style)

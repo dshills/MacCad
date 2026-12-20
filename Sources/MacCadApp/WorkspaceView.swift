@@ -586,7 +586,15 @@ struct WorkspaceView: View {
     let dropLibraryPart: (UUID, SIMD3<Double>) -> Bool
     let chooseConfigurationSTLArchive: (UUID) -> Void
     let chooseConfigurationFabricationPackage: (SceneDocument.ConfigurationFabricationSelection) -> Void
+    var openDesign: () -> Void = {}
+    var showGallery: () -> Void = {}
     var startsTutorial = false
+    @State private var dismissedStart = false
+
+    private var showsStart: Bool {
+        !dismissedStart && !startsTutorial && document.canOfferDesignStart && !dedicatedInspector &&
+            tours.content(in: document) == nil
+    }
     @State private var sectionTools = SectionInspectorState()
 
     private var dockSection: Bool {
@@ -625,7 +633,7 @@ struct WorkspaceView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if document.playbackDrive == nil {
+            if document.playbackDrive == nil && !showsStart {
                 actions
                 Divider()
             }
@@ -653,12 +661,15 @@ struct WorkspaceView: View {
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { contentWidth = $0 }
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                Button("Toggle Navigator", systemImage: "sidebar.left") { navigatorHidden.toggle() }
+                Button("Toggle Navigator", systemImage: "sidebar.left") {
+                    if showsStart { dismissedStart = true; navigatorHidden = false }
+                    else { navigatorHidden.toggle() }
+                }
                     .keyboardShortcut("s", modifiers: [.control, .command])
                     .help("Toggle Navigator (⌃⌘S)")
                     .disabled(document.playbackDrive != nil || document.focusMode)
             }
-            ToolbarItem(placement: .principal) { workspaceModes }
+            ToolbarItem(placement: .principal) { if !showsStart { workspaceModes } }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("Find Command", systemImage: "magnifyingglass", action: document.showCommandSearch)
                     .help("Find Command (⌘K)").disabled(!document.canFindCommand)
@@ -865,8 +876,9 @@ struct WorkspaceView: View {
         let focused = playing || (document.focusMode && document.canFocusViewport)
         let wide = document.isEditingParameters || document.productConfigurationEditorID != nil
             || document.manufacturingChecksEditorID != nil
-        let right = !focused && needsInspector
-        let navigator = !focused && !navigatorHidden && !document.showsSketchCanvas &&
+        let start = showsStart
+        let right = !start && !focused && needsInspector
+        let navigator = !start && !focused && !navigatorHidden && !document.showsSketchCanvas &&
             document.effectiveStudioSettings == nil && document.motorEditorID == nil &&
             (!right || width >= (wide ? 1070 : 950) || !dedicatedInspector)
         let compact = navigator && width < 950
@@ -878,14 +890,23 @@ struct WorkspaceView: View {
                     navigation.frame(minWidth: 228, idealWidth: 242, maxWidth: 260)
                 }
             }
-            viewport.frame(minWidth: 365, maxWidth: .infinity, maxHeight: .infinity)
-                .onGeometryChange(for: CGSize.self, of: { $0.size }, action: document.resizeModelCanvas)
-                .overlay(alignment: .bottom) {
-                    if let motion = document.playbackDrive { DriveTransport(document: document, motion: motion).overlay { spotlight("Motion") } }
+            // Adding the inspector should only resize the canvas. Keep the navigator split stable.
+            HSplitView {
+                viewport.frame(minWidth: 365, maxWidth: .infinity, maxHeight: .infinity)
+                    .onGeometryChange(for: CGSize.self, of: { $0.size }, action: document.resizeModelCanvas)
+                    .overlay {
+                        if start {
+                            NewDesignView(document: document, openDesign: openDesign, showGallery: showGallery,
+                                          startNamedPart: openStartNamedPart, dismiss: { dismissedStart = true })
+                        }
+                    }
+                    .overlay(alignment: .bottom) {
+                        if let motion = document.playbackDrive { DriveTransport(document: document, motion: motion).overlay { spotlight("Motion") } }
+                    }
+                if right && !compact {
+                    ledger.frame(minWidth: 300, idealWidth: wide ? 420 : 320, maxWidth: wide ? 460 : 360)
                 }
-            if right && !compact {
-                ledger.frame(minWidth: 300, idealWidth: wide ? 420 : 320, maxWidth: wide ? 460 : 360)
-            }
+            }.frame(minWidth: right && !compact ? 666 : 365, maxWidth: .infinity)
         }
     }
 
@@ -933,6 +954,17 @@ struct WorkspaceView: View {
                 }.disabled(dedicatedInspector).help("Document properties and units")
             }
             .labelStyle(.iconOnly).buttonStyle(.plain).padding(.horizontal, 14).padding(.top, 14)
+            Button(action: document.showCommandSearch) {
+                HStack {
+                    Label("Find Command", systemImage: "magnifyingglass")
+                    Spacer()
+                    Text("⌘K").font(.callout).foregroundStyle(style.secondary)
+                }.padding(.horizontal, 9).frame(height: 30)
+                    .background(style.linear.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(style.linear)
+                .disabled(!document.canFindCommand).help("Search the tools available for this selection (⌘K)")
+                .padding(.horizontal, 12).padding(.top, 10)
             NavigatorSidebarView(document: document, style: style, query: $navigatorQuery, scope: $navigatorScope,
                                  clearFocusToken: navigatorFocusClear, focusRequested: $focusNavigatorSearch,
                                  showInspector: { compactInspector = true },
@@ -1187,9 +1219,17 @@ struct WorkspaceView: View {
                     Spacer()
                     solidViewControls
                 } else if document.showsSketchCanvas {
-                    Button("Project Edge", systemImage: "link") { document.beginSketchProjection() }.disabled(!document.canProjectSketchEdge)
-                    Button("Project Face Boundary", systemImage: "square.dashed") { document.beginSketchProjection(faceBoundary: true) }
-                        .disabled(!document.canProjectSketchFaceBoundary)
+                    if document.part.active.isEmpty && !document.canProjectSketchEdge && !document.canProjectSketchFaceBoundary {
+                        ViewThatFits(in: .horizontal) {
+                            Label("Draw a closed shape, then choose Finish Sketch.", systemImage: "pencil.tip")
+                            Text("Draw a closed shape")
+                            EmptyView()
+                        }.font(.callout).foregroundStyle(style.secondary).lineLimit(1)
+                    } else {
+                        Button("Project Edge", systemImage: "link") { document.beginSketchProjection() }.disabled(!document.canProjectSketchEdge)
+                        Button("Project Face Boundary", systemImage: "square.dashed") { document.beginSketchProjection(faceBoundary: true) }
+                            .disabled(!document.canProjectSketchFaceBoundary)
+                    }
                     Spacer(); historyControls(sketch: true); Button("Fit", action: document.fit)
                 } else if document.inspectingSolidDuringSketch && document.confirmation == nil {
                     let prompt = document.sketchEdgeProjection.map { $0.faceBoundary ? "Pick a parallel face" : "Pick an edge to project" } ?? "Sketch draft open"
@@ -1473,6 +1513,7 @@ struct WorkspaceView: View {
                         let part = document.authoringPart
                         if let id = document.selectedBody, let version = part.active[id], let body = part.versions[version] {
                             bodyInspector(body)
+                            Divider()
                         }
                         properties
                         if let error = document.error { commandErrorBanner(error) }
@@ -1498,9 +1539,9 @@ struct WorkspaceView: View {
                         let rgb = datum.tint * (style.light ? 0.72 : 1)
                         HStack(spacing: 4) {
                             Image(systemName: "square.fill").foregroundStyle(Color(red: Double(rgb.x), green: Double(rgb.y), blue: Double(rgb.z)))
-                            Text(namedPart == nil ? datum.plane.rawValue : namedPartPlaneLabel(datum.plane))
+                            Text(namedPartPlaneLabel(datum.plane))
                         }
-                    }.accessibilityLabel("\(datum.plane.rawValue) datum plane").disabled(document.isWorking)
+                    }.controlSize(.small).accessibilityLabel(namedPartPlaneLabel(datum.plane) + " datum plane").disabled(document.isWorking)
                 }
             }
             if namedPart == nil {
@@ -2592,7 +2633,9 @@ struct WorkspaceView: View {
     }
 
     private func bodyInspector(_ body: EvaluatedBody) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Selected body", systemImage: "cube.fill").font(.headline).foregroundStyle(style.linear)
+                .accessibilityAddTraits(.isHeader)
             if let target = bodyRenameTarget, target.id == body.id {
                 let name = Binding(get: { bodyRename.text(for: target) }, set: { if target == bodyRenameTarget { bodyRename.update(target, text: $0) } })
                 HStack {
@@ -2601,9 +2644,6 @@ struct WorkspaceView: View {
                 }.id(body.id).disabled(document.editing)
             }
             if document.canStartFeature {
-                if !document.editing, let authored = document.part.versions[body.version] {
-                    RecognitionPanel(document: document, solid: authored)
-                }
                 if !document.editing, let gear = document.part.package.manifest.features.first(where: {
                     if case .spurGear = $0.parameters { return $0.outputs.contains { $0.bodyId == body.id } }
                     return false
@@ -2611,11 +2651,11 @@ struct WorkspaceView: View {
                     Button("Edit Gear", systemImage: "gearshape") {
                         document.selectFeature(gear.id)
                         document.editSelected()
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(WorkspaceActionStyle(style: style))
                 }
                 let links = FeatureReferences.links(in: document.authoringPart)
                 if let feature = links[body.version.featureId] {
-                    VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
                         Text("Latest feature").foregroundStyle(.secondary)
                         featureLink(feature)
                     }.font(.caption)
@@ -2627,7 +2667,9 @@ struct WorkspaceView: View {
                     }.font(.caption)
                 }
             }
+            Divider()
             BodyFinishInspector(document: document, bodyID: body.id).id(body.id)
+            Divider()
             subshapeSelection(body, kind: subshape)
             HStack {
                 Button("Measure", action: document.measure).disabled(document.editing)
@@ -2635,14 +2677,19 @@ struct WorkspaceView: View {
             }
             Button("Shop Drawing…", systemImage: "doc.richtext", action: openShopDrawing)
                 .disabled(!document.canShowShopDrawing)
-            Button("Trace Dependencies…", systemImage: "point.3.connected.trianglepath.dotted") {
-                document.requestDependencyInspector(.body(body.id))
+            if document.canStartFeature, !document.editing, let authored = document.part.versions[body.version] {
+                RecognitionPanel(document: document, solid: authored)
             }
+            Menu("More Body Tools", systemImage: "ellipsis.circle") {
+                Button("Trace Dependencies…", systemImage: "point.3.connected.trianglepath.dotted") {
+                    document.requestDependencyInspector(.body(body.id))
+                }
+                Button("Create Linked Instance…", systemImage: "link") { document.beginCommand(.bodyInstance) }
+                    .disabled(!document.canBegin(.bodyInstance))
+                Button("Build Fitted Part…", systemImage: "shippingbox") { document.beginCommand(.fittedPart) }
+                    .disabled(!document.canBegin(.fittedPart))
+            }.fixedSize()
             if let instance = document.linkedInstanceFeatureID(for: body.id) { makeIndependentButton(for: instance) }
-            Button("Create Linked Instance…", systemImage: "link") { document.beginCommand(.bodyInstance) }
-                .disabled(!document.canBegin(.bodyInstance))
-            Button("Build Fitted Part…", systemImage: "shippingbox") { document.beginCommand(.fittedPart) }
-                .disabled(!document.canBegin(.fittedPart))
             if document.leadScrewParameters(for: body.version) != nil { matchingNutButton(for: body.id) }
             screwDriveButton(for: body.id)
             if document.canEditSourceBeforeInstances(body.id) {
@@ -2959,7 +3006,6 @@ struct WorkspaceView: View {
                 Button("STL or 3MF…") { document.chooseExport(.stl) }
             }.disabled(!document.canChooseExport)
         }
-        Text("OCCT \(document.geometry.version)").font(.caption).foregroundStyle(.secondary)
     }
 
     private var unitPicker: some View {
@@ -7571,5 +7617,194 @@ private struct RecognitionPanel: View {
                     } catch { if !Task.isCancelled { message = error.localizedDescription } }
                 }
             }
+    }
+}
+
+extension SceneDocument {
+    // This page can load an example in place. Never cover a file, an undo history or a pending edit.
+    var canOfferDesignStart: Bool {
+        url == nil && !dirty && canStartFeature && canManageComponents && !canRedo && !canUndo && !hasNavigatorEntries &&
+            legacyViewportScene == nil && !showsStudio && measurementMode == nil && error == nil &&
+            recoveryStatus == nil && workflowRecording == nil && workflowDraft.isEmpty
+    }
+}
+
+/// Overlay the live viewport so the same document and camera carry through to modeling.
+private struct NewDesignView: View {
+    @ObservedObject var document: SceneDocument
+    let openDesign: () -> Void
+    let showGallery: () -> Void
+    let startNamedPart: () -> Void
+    let dismiss: () -> Void
+    @CurrentWorkspaceStyle private var style
+    @State private var selected = 213
+
+    private static let projects = [
+        (id: 213, name: "Denebola", file: "213-denebola-spoked-drive.webp", tip: "Select the center wheel and choose Edit Gear to change the spokes."),
+        (id: 278, name: "Portofino", file: "278-portofino.png", tip: "Run Compound Motion to turn the wheel and watch the rudder follow."),
+        (id: 294, name: "Galvani", file: "294-galvani.webp", tip: "Choose Jog Axes to move the spindle and tilt the table.")
+    ]
+
+    var body: some View {
+        GeometryReader { proxy in
+            let compact = proxy.size.height < 580 || proxy.size.width < 940
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    Button("Open…", systemImage: "folder", action: openDesign).help("Open MacCad, STEP or IGES (⌘O)")
+                    Button("Find Command", systemImage: "magnifyingglass", action: document.showCommandSearch)
+                        .disabled(!document.canFindCommand).help("Find Command (⌘K)")
+                    Spacer()
+                    Text("Units · " + document.unit.rawValue).foregroundStyle(style.secondary)
+                        .help("Choose Blank Workspace to change document units.")
+                    Divider().frame(height: 16)
+                    Button("Blank Workspace", systemImage: "rectangle.expand.vertical", action: dismiss)
+                        .help("Show the modeling tools, navigator and document units")
+                }.buttonStyle(.borderless).padding(.horizontal, 20).frame(height: 44)
+                Divider()
+                ScrollView {
+                    HStack(alignment: .center, spacing: compact ? 30 : 62) {
+                        creation(compact).frame(width: compact ? 268 : 330, alignment: .leading)
+                        examples(compact)
+                    }
+                    .frame(maxWidth: 1070)
+                    .padding(.horizontal, compact ? 28 : 50)
+                    .padding(.vertical, compact ? 16 : 40)
+                    .frame(maxWidth: .infinity, minHeight: max(0, proxy.size.height - 46))
+                }
+            }
+        }
+        .foregroundStyle(style.ink)
+        .background(RadialGradient(colors: [style.linear.opacity(style.light ? 0.09 : 0.12), .clear],
+                                   center: UnitPoint(x: 0.77, y: 0.43), startRadius: 10, endRadius: 650))
+        .background(style.paper)
+    }
+
+    private func creation(_ compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 12 : 18) {
+            Label("NEW DESIGN", systemImage: "square.and.pencil")
+                .font(.caption.bold()).tracking(1.6).foregroundStyle(style.linear)
+            Text("Start a sketch").font(.system(size: compact ? 28 : 36, weight: .bold, design: .rounded))
+                .accessibilityAddTraits(.isHeader)
+            Text("Choose a plane to draw on.").foregroundStyle(style.secondary)
+            HStack(spacing: 9) {
+                plane(.xy, "Top", style.linear)
+                plane(.xz, "Front", style.valid)
+                plane(.yz, "Side", style.count)
+            }
+            Divider()
+            Button("Start Named Part…", systemImage: "cube", action: startNamedPart)
+                .disabled(!document.canStartNamedPart).accessibilityIdentifier("start-named-part")
+            Button("Add Component…", systemImage: "plus.square.on.square", action: document.requestComponentCreation)
+                .disabled(!document.canManageComponents)
+            Button("Create Your First Part", systemImage: "play.circle") {
+                LearningTours.shared.start(.firstPart, in: document)
+            }.help("Follow the guided tour in this document")
+        }
+        .font(.body.weight(.medium)).buttonStyle(.plain)
+    }
+
+    private func plane(_ plane: DatumPlane, _ name: String, _ tint: Color) -> some View {
+        Button { document.beginSketch(plane: plane) } label: {
+            VStack(spacing: 5) {
+                PlaneDiagram(plane: plane, tint: tint).frame(width: 38, height: 38)
+                Text(name).font(.headline)
+                Text(plane.rawValue).font(.caption.monospaced()).foregroundStyle(style.secondary)
+            }.frame(maxWidth: .infinity).padding(.vertical, 12).contentShape(Rectangle())
+        }
+        .buttonStyle(StartTileStyle(tint: tint, style: style))
+        .accessibilityLabel("Start sketch on \(name) (\(plane.rawValue))")
+        .accessibilityIdentifier("start-sketch-" + plane.rawValue)
+    }
+
+    private func openCopy(_ item: LearningExample) {
+        guard document.canOfferDesignStart else { return }
+        _ = document.openLearningExample(item)
+    }
+
+    @ViewBuilder private func examples(_ compact: Bool) -> some View {
+        if let project = Self.projects.first(where: { $0.id == selected }),
+           let item = LearningGallery.shared.example(project.id) {
+            VStack(alignment: .leading, spacing: compact ? 10 : 15) {
+                HStack {
+                    Text("EXAMPLE MODELS").font(.caption.bold()).tracking(1.3).foregroundStyle(style.secondary)
+                    Spacer()
+                    Button("Browse All", systemImage: "square.grid.2x2", action: showGallery)
+                        .buttonStyle(.link).help("Open the Example Gallery")
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    Button { openCopy(item) } label: {
+                        LearningMedia(file: project.file, animates: false).id(project.id)
+                            .aspectRatio(16/9, contentMode: .fit).frame(maxWidth: .infinity)
+                            .background(Color(red: 0.055, green: 0.071, blue: 0.093)).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("Open a copy of " + item.title)
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(item.title).font(.headline)
+                            Text(project.tip).font(.callout).foregroundStyle(style.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                        Button("Open Copy") { openCopy(item) }
+                            .buttonStyle(WorkspaceActionStyle(style: style))
+                            .help("Open an editable copy of " + item.title)
+                    }.padding(compact ? 12 : 18)
+                }
+                .background(style.ledger)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(style.ink.opacity(0.12)))
+                Picker("Featured model", selection: $selected) {
+                    ForEach(Self.projects, id: \.id) { project in Text(project.name).tag(project.id) }
+                }.pickerStyle(.segmented).labelsHidden()
+            }.frame(maxWidth: .infinity)
+        }
+    }
+}
+
+private struct PlaneDiagram: View {
+    let plane: DatumPlane
+    let tint: Color
+
+    var body: some View {
+        Canvas { context, _ in
+            let top = CGPoint(x: 19, y: 1), left = CGPoint(x: 3, y: 10), right = CGPoint(x: 35, y: 10)
+            let center = CGPoint(x: 19, y: 19), bottom = CGPoint(x: 19, y: 37)
+            func face(_ datum: DatumPlane, _ points: [CGPoint]) {
+                var outline = Path()
+                outline.addLines(points)
+                outline.closeSubpath()
+                context.fill(outline, with: .color(plane == datum ? tint.opacity(0.65) : .secondary.opacity(0.08)))
+                context.stroke(outline, with: .color(plane == datum ? tint : .secondary), lineWidth: 1.2)
+            }
+            face(.xy, [left, top, right, center])
+            face(.xz, [left, center, bottom, CGPoint(x: 3, y: 28)])
+            face(.yz, [right, center, bottom, CGPoint(x: 35, y: 28)])
+        }.accessibilityHidden(true)
+    }
+}
+
+private struct WorkspaceActionStyle: ButtonStyle {
+    let style: WorkspaceStyle
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.body.weight(.semibold)).lineLimit(1)
+            .padding(.horizontal, 12).frame(height: 30)
+            .foregroundStyle(style.linear)
+            .background(style.linear.opacity(configuration.isPressed ? 0.26 : 0.14), in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(style.linear.opacity(0.38)))
+            .opacity(enabled ? 1 : 0.5)
+    }
+}
+
+private struct StartTileStyle: ButtonStyle {
+    let tint: Color
+    let style: WorkspaceStyle
+    @State private var hovering = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.background(style.ledger)
+            .overlay(tint.opacity(configuration.isPressed ? 0.22 : hovering ? 0.09 : 0).allowsHitTesting(false))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(hovering ? tint : style.ink.opacity(0.16)))
+            .onHover { hovering = $0 }
     }
 }

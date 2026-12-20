@@ -759,6 +759,13 @@ final class SketchTools: ObservableObject {
         case slot = "Slot"
         case arc = "Arc", spline = "Spline", trim = "Trim", extend = "Extend", translate = "Translate", deform = "Deform"
 
+        var needsGeometry: Bool {
+            switch self {
+            case .trim, .extend, .translate, .deform: true
+            default: false
+            }
+        }
+
         var icon: String {
             switch self {
             case .select: "cursorarrow"; case .point: "diamond"; case .line: "line.diagonal"; case .rectangle: "rectangle"; case .circle: "circle"
@@ -1703,6 +1710,7 @@ struct SketchCanvas: View {
             .overlay(alignment: .bottom) {
                 ViewThatFits(in: .horizontal) {
                     toolPill(showsLabels: true).fixedSize(horizontal: true, vertical: false)
+                    toolPill(showsLabels: true, wraps: true).fixedSize(horizontal: true, vertical: false)
                     toolPill(showsLabels: false).fixedSize(horizontal: true, vertical: false)
                     toolPill(showsLabels: false, wraps: true)
                 }
@@ -2188,10 +2196,12 @@ struct SketchCanvas: View {
     }
 
     private func toolPill(showsLabels: Bool, wraps: Bool = false) -> some View {
+        let drawingOnly = session.draft.entities.isEmpty && !tools.tool.needsGeometry
         let layout = wraps ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout(spacing: 3))
         return layout {
             HStack(spacing: 3) {
-                ForEach(SketchTools.Tool.allCases, id: \.self) { tool in
+                let choices = SketchTools.Tool.allCases.filter { !drawingOnly || !$0.needsGeometry }
+                ForEach(choices, id: \.self) { tool in
                     let selected = tools.tool == tool
                     Button { tools.choose(tool) } label: {
                         HStack(spacing: 5) {
@@ -2205,36 +2215,40 @@ struct SketchCanvas: View {
                     .buttonStyle(.plain).disabled(!document.canChooseSketchTool)
                     .help(tool == .select
                           ? "Drag a point to move it. Drag empty space left to right to select enclosed geometry, or right to left to include touched curves. Hold Command to toggle."
-                          : tool.directTransform == nil ? tool.rawValue : tool.prompts[0])
+                          : tool.rawValue + " · " + tool.prompts[0])
                     .accessibilityLabel(tool.rawValue).accessibilityAddTraits(selected ? [.isSelected] : [])
                 }
             }
-            HStack(spacing: 3) {
-                actionToolButton("Move", icon: "arrow.up.and.down.and.arrow.left.and.right", alwaysShowLabel: true,
-                                 showsLabels: showsLabels, enabled: document.canBeginSketchMove,
-                                 help: "Move selected sketch curves by exact distances", accessibility: "Move Sketch Curves", action: document.beginSketchMove)
-                actionToolButton("Rotate", icon: "rotate.right", showsLabels: showsLabels, enabled: document.canBeginSketchMove,
-                                 help: "Rotate selected sketch curves around a pivot", accessibility: "Rotate Sketch Curves",
-                                 action: document.beginSketchRotation)
-                actionToolButton("Scale", icon: "arrow.up.left.and.arrow.down.right", showsLabels: showsLabels, enabled: document.canBeginSketchMove,
-                                 help: "Scale selected sketch curves around a pivot", accessibility: "Scale Sketch Curves",
-                                 action: document.beginSketchScale)
-                actionToolButton("Mirror", icon: "arrow.left.and.right", showsLabels: showsLabels, enabled: document.canBeginSketchMirror,
-                                 help: "Mirror selected sketch curves across a line", accessibility: "Mirror Sketch", action: document.beginSketchMirror)
-                actionToolButton("Pattern", icon: "square.grid.2x2", showsLabels: showsLabels, enabled: document.canBeginSketchPattern,
-                                 help: "Repeat selected curves in rows and columns at a grid angle", accessibility: "Rectangular Sketch Pattern", action: document.beginSketchPattern)
-                actionToolButton("Offset", icon: "square.inset.filled", showsLabels: showsLabels, enabled: document.canBeginSketchOutline,
-                                 help: "Offset a closed sketch boundary", accessibility: "Offset Outline", action: document.beginSketchOutline)
-                actionToolButton("Fillet", icon: "point.topleft.down.to.point.bottomright.curvepath", showsLabels: showsLabels, enabled: document.canBeginSketchFillet,
-                                 help: "Round the corner where two sketch lines meet", accessibility: "Sketch Fillet", action: document.beginSketchFillet)
-                actionToolButton("Chamfer", icon: "angle", showsLabels: showsLabels, enabled: document.canBeginSketchChamfer,
-                                 help: "Bevel the corner between two sketch lines", accessibility: "Sketch Chamfer", action: document.beginSketchChamfer)
-                Divider().frame(height: 18).padding(.horizontal, 3)
-                SketchConstraintMenu(document: document, tools: tools, session: session).controlSize(.small).padding(.leading, 3)
-            }
+            if !drawingOnly { modificationTools(showsLabels: showsLabels) }
         }
         .padding(5).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(style.ink.opacity(0.08)))
+    }
+
+    private func modificationTools(showsLabels: Bool) -> some View {
+        HStack(spacing: 3) {
+            actionToolButton("Move", icon: "arrow.up.and.down.and.arrow.left.and.right", alwaysShowLabel: true,
+                             showsLabels: showsLabels, enabled: document.canBeginSketchMove,
+                             help: "Move selected sketch curves by exact distances", accessibility: "Move Sketch Curves", action: document.beginSketchMove)
+            actionToolButton("Rotate", icon: "rotate.right", showsLabels: showsLabels, enabled: document.canBeginSketchMove,
+                             help: "Rotate selected sketch curves around a pivot", accessibility: "Rotate Sketch Curves",
+                             action: document.beginSketchRotation)
+            actionToolButton("Scale", icon: "arrow.up.left.and.arrow.down.right", showsLabels: showsLabels, enabled: document.canBeginSketchMove,
+                             help: "Scale selected sketch curves around a pivot", accessibility: "Scale Sketch Curves",
+                             action: document.beginSketchScale)
+            actionToolButton("Mirror", icon: "arrow.left.and.right", showsLabels: showsLabels, enabled: document.canBeginSketchMirror,
+                             help: "Mirror selected sketch curves across a line", accessibility: "Mirror Sketch", action: document.beginSketchMirror)
+            actionToolButton("Pattern", icon: "square.grid.2x2", showsLabels: showsLabels, enabled: document.canBeginSketchPattern,
+                             help: "Repeat selected curves in rows and columns at a grid angle", accessibility: "Rectangular Sketch Pattern", action: document.beginSketchPattern)
+            actionToolButton("Offset", icon: "square.inset.filled", showsLabels: showsLabels, enabled: document.canBeginSketchOutline,
+                             help: "Offset a closed sketch boundary", accessibility: "Offset Outline", action: document.beginSketchOutline)
+            actionToolButton("Fillet", icon: "point.topleft.down.to.point.bottomright.curvepath", showsLabels: showsLabels, enabled: document.canBeginSketchFillet,
+                             help: "Round the corner where two sketch lines meet", accessibility: "Sketch Fillet", action: document.beginSketchFillet)
+            actionToolButton("Chamfer", icon: "angle", showsLabels: showsLabels, enabled: document.canBeginSketchChamfer,
+                             help: "Bevel the corner between two sketch lines", accessibility: "Sketch Chamfer", action: document.beginSketchChamfer)
+            Divider().frame(height: 18).padding(.horizontal, 3)
+            SketchConstraintMenu(document: document, tools: tools, session: session).controlSize(.small).padding(.leading, 3)
+        }
     }
 
     private func actionToolButton(_ title: String, icon: String, alwaysShowLabel: Bool = false, showsLabels: Bool,
@@ -4011,7 +4025,9 @@ struct SketchInspector: View {
 
     private var precision: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("Precision tools").font(.subheadline.weight(.semibold))
+            Text("Precision tools").font(.headline).accessibilityAddTraits(.isHeader)
+            Label("Dimensioned Rectangle", systemImage: "rectangle")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(style.linear)
             VStack(alignment: .leading, spacing: 7) {
                 rectangleDirectionPicker("Rectangle", angled: $inputs.rectangleAngled)
                 rectangleAnchorPicker("Rectangle", selection: $inputs.rectanglePlacement)
