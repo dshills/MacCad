@@ -139,6 +139,20 @@ struct ReferenceAudit {
         InterfaceRepair.choices(row.anchor.kind, in: body.scene.mesh)
     }
 
+    func suggestion(_ row: Row, on body: EvaluatedBody, previous: PartEvaluation?) -> InterfaceRepair.Proposal? {
+        let version = row.anchor.version, kind = row.anchor.kind
+        let destination = InterfaceRepair.Footprints(kind, body.scene)
+        for candidate in [part.versions[version], previous?.versions[version]] {
+            guard let candidate else { continue }
+            let origin = InterfaceRepair.Footprints(kind, candidate.scene)
+            if let fit = origin.propose(row.anchor.key, to: destination) {
+                if body.version == version && fit.confidence == 1 { return nil }
+                return fit
+            }
+        }
+        return nil
+    }
+
     func proposal(_ replacements: [ID: Target]) throws -> PartPackage {
         guard (1...256).contains(replacements.count) else { throw MCPFailure("Choose between one and 256 inputs for review.") }
         var result = part.package
@@ -232,10 +246,17 @@ extension MacCadMCP {
                 }
             }
             guard let body = bodies.first(where: { $0.id == bodyID }) else { throw MCPFailure("Choose an earlier body in the same component.") }
-            return page(audit.targets(row, on: body)) { choice in
+            let fit = audit.suggestion(row, on: body, previous: doc.previousEvaluation)
+            var response = page(audit.targets(row, on: body)) { choice in
                 Self.compact(["ordinal": Int(choice.id), "kind": row.anchor.kind.rawValue, "title": choice.title,
                               "centerMM": vector(choice.center), "normal": choice.normal.map(vector)])
             }
+            if let fit {
+                response["suggestedOrdinal"] = Int(fit.ordinal)
+                response["confidence"] = fit.confidence
+                response["reason"] = fit.reason
+            }
+            return response
         }
         var changes = [ReferenceAudit.ID: ReferenceAudit.Target]()
         let list = try args.array("changes")

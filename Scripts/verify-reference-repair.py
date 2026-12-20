@@ -4,7 +4,7 @@ import math
 import sys
 from pathlib import Path
 
-from maccad_mcp import DocSession, EXAMPLES, check, expect_error, temp_client
+from maccad_mcp import DocSession, EXAMPLES, check, expect_error, formula, temp_client
 
 
 def exercise(client, root):
@@ -44,6 +44,38 @@ def exercise(client, root):
         check(dict(zip(updated["bodies"], updated["sourceBodies"])) ==
               {row["localBodyID"]: row["sourceBodyID"] for row in mapping}, updated)
         print("Spindle Cartridge · two new STEP source identities · incomplete map rejected · assembly IDs preserved on reopen")
+
+
+def resized_support(client, root):
+    with (DocSession.open_copy(client, EXAMPLES / "01 First Plate.maccad", root) as stock,
+          DocSession.new(client) as assembly):
+        tool = "edit_assembly_link"
+        assembly.run(tool, action="insert", source=dict(document=stock.id, revision=stock.revision), name="Plate")
+        link, = assembly.call("list_assembly_links")["items"]
+        local, = link["bodies"]
+        face = assembly.call("get_topology", body=local, kind="face", space="authored", expectedCount=1,
+                             filter=dict(surface="plane", nearPointMM=[30, 20, 8], withinMM=.001))["items"][0]["selector"]
+        assembly.run("hole", diameter=6, placement=dict(type="face", face=face, origin="faceCentroid", center=[0, 0]),
+                     depth=dict(type="throughAll"))
+        for height in (14, 10):
+            stock.run("edit_parameter", action="set", name="plate_thickness", formula=formula(f"{height} mm"))
+            stock.save()
+            args = dict(featureID=link["featureID"], source=dict(document=stock.id, revision=stock.revision))
+            slot, = assembly.edit(tool, action="repairCandidates", **args)["items"]
+            support, = slot["supports"]
+            check(.8 <= support["confidence"] <= 1 and support["kind"] == "face", support)
+            planes = assembly.edit(tool, action="repairCandidates", sourceBodyID=slot["priorSourceBodyID"], **args)["items"]
+            top, = [plane for plane in planes if plane["normal"][2] > .999]
+            check(support["suggestedOrdinal"] == top["face"], support)
+            before = assembly.revision
+            plan = assembly.preview(tool, action="repair", autoMatch=True, **args)
+            check(assembly.revision == before, "Preview changed assembly")
+            assembly.apply(plan)
+            assembly.save(root / "Drilled.maccad")
+            assembly.reopen(save=False)
+            body, = assembly.model()["document"]["bodies"]
+            check(body["id"] == local and math.isclose(body["volumeMM3"], (2400 - math.pi * 9) * height), body)
+        print("First Plate · Ø6 through-hole on +Z accepted at 8 → 14 → 10 mm through two automatic repair previews and reopens")
 
 
 def confirm_support(client, root):
@@ -140,6 +172,7 @@ def native_batch(client, root):
 if __name__ == "__main__":
     with temp_client(Path(sys.argv[1]), name="reference-repair", isolate_home=True) as (client, root):
         exercise(client, root)
+        resized_support(client, root)
         confirm_support(client, root)
         resize_set(client, root)
         native_batch(client, root)

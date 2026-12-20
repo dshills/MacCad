@@ -215,6 +215,17 @@ extension LinkedAssemblyTests {
         let support = try XCTUnwrap(review.supports.first)
         XCTAssertEqual(support.owner, drill.id)
         let plane = try XCTUnwrap(review.planes(on: body.id).first { $0.normal.z > 0.99 })
+        XCTAssertEqual(review.suggestions[imported.id], body.id)
+        let fit = try XCTUnwrap(review.proposals(mapping: review.suggestions)[support])
+        XCTAssertEqual(fit.ordinal, plane.id)
+        XCTAssertEqual(fit.confidence, 0.98, accuracy: 1e-5)
+        for kind in [InterfaceRepair.Support.Kind.edge, .vertex] {
+            let a = InterfaceRepair.Footprints(kind, imported.scene)
+            let b = InterfaceRepair.Footprints(kind, new.current.versions[body.version]!.scene)
+            XCTAssertNil(a.propose("missing", to: b))
+            let choices = a.keys.values.compactMap { a.propose($0, to: b)?.ordinal }
+            XCTAssertEqual(Set(choices), Set(b.keys.keys))
+        }
         let proposed = try await parent.current.package.updatingAssembly(.replace(feature: link.id, sourceByLocal: [imported.id: body.id]),
                                                                        source: new.current, using: geometry)
         let source = try XCTUnwrap(review.sourceBodies[body.id])

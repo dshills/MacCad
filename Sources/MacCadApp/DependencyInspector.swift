@@ -245,6 +245,7 @@ struct ReferenceRepairBatch: View {
     @State private var active: ReferenceAudit.ID?
     @State private var bodyID: CADID?
     @State private var targets = [InterfaceRepair.Choice]()
+    @State private var suggestion: InterfaceRepair.Proposal?
     @State private var solids = [EvaluatedBody]()
     @State private var changes = [ReferenceAudit.ID: ReferenceAudit.Target]()
     @State private var filter = ""
@@ -302,7 +303,11 @@ struct ReferenceRepairBatch: View {
 
     private func refresh() {
         filter = ""
-        if let selection, let current { targets = audit.targets(selection, on: current) }
+        suggestion = nil
+        if let selection, let current {
+            suggestion = audit.suggestion(selection, on: current, previous: document.previousEvaluation)
+            targets = audit.targets(selection, on: current)
+        }
         else { targets = [] }
     }
 
@@ -336,6 +341,12 @@ struct ReferenceRepairBatch: View {
                 }
             }
             TextField("Filter \(row.anchor.kind.rawValue) by number or coordinates", text: $filter)
+            if let suggestion, let current {
+                Button("Use #\(suggestion.ordinal) · \(suggestion.label)", systemImage: "wand.and.stars") {
+                    changes[row.id] = .init(version: current.version, ordinal: suggestion.ordinal)
+                    error = nil; filter = ""
+                }
+            }
             List(targets.filter { filter.isEmpty || $0.title.localizedCaseInsensitiveContains(filter) }) { choice in
                 if let current {
                     let target = ReferenceAudit.Target(version: current.version, ordinal: choice.id)

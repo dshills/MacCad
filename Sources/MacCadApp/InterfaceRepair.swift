@@ -11,7 +11,8 @@ struct InterfaceRepair: Identifiable {
         let id: CADID
         let name: String
         let size, center: SIMD3<Double>
-        let volume: Double
+        let volume, fill: Double
+        let topology: SIMD3<Int>
 
         init(_ body: EvaluatedBody, name: String) {
             self.id = body.id; self.name = name
@@ -19,6 +20,9 @@ struct InterfaceRepair: Identifiable {
             size = p.maximum - p.minimum
             center = (p.minimum + p.maximum) * 0.5
             volume = p.volume
+            fill = volume / max(1e-12, size.x * size.y * size.z)
+            let mesh = body.scene.mesh
+            topology = SIMD3(mesh.faceReferences.count, mesh.edgeReferences.count, mesh.vertexReferences.count)
         }
 
         var label: String {
@@ -52,7 +56,11 @@ struct InterfaceRepair: Identifiable {
             let sizeError = (dimension.x + dimension.y + dimension.z) / 3
             let volumeError = abs(body.volume - old.volume) / max(1e-12, old.volume, body.volume)
             let offset = distance / max(1e-9, simd_length(old.size), simd_length(body.size))
-            score = 0.45 * sizeError + 0.3 * volumeError + 0.2 * min(1, offset) + (sameName ? 0 : 0.05)
+            // A resized block keeps its material fraction and incidence counts even when its volume doubles.
+            let shape = abs(body.fill - old.fill) / max(1e-12, body.fill, old.fill)
+            let topologyPenalty = body.topology == old.topology ? 0.0 : 0.09
+            score = 0.39 * sizeError + 0.12 * volumeError + 0.15 * shape
+                + 0.20 * min(1, offset) + topologyPenalty + (sameName ? 0 : 0.05)
         }
     }
 
@@ -61,6 +69,7 @@ struct InterfaceRepair: Identifiable {
     let sourceRevision, revision: UInt64
     let sourceBodies: [CADID: EvaluatedBody]
     let supports: [Support]
+    let anchors: [Support: String]
     let acceptedBodies: [CADID: EvaluatedBody]
     let parentEvaluation, sourceEvaluation: UUID
     let suggestions: [CADID: CADID]
@@ -83,25 +92,27 @@ struct InterfaceRepair: Identifiable {
         parentEvaluation = parent.evaluationID; sourceEvaluation = source.evaluationID
         id = featureID; revision = manifest.revision; sourceRevision = incoming.revision
         sourceBodies = Dictionary(uniqueKeysWithValues: bodies.map { ($0.id, $0) })
-        var direct: [Support] = []
+        var direct: [Support] = [], saved = [Support: String]()
         var dependencies: [CADID: [String]] = [:]
         for user in manifest.features {
             var used = Set<CADID>()
             for (i, input) in user.inputs.enumerated() {
                 guard let version = input.bodyVersion, version.featureId == featureID else { continue }
                 if used.insert(version.bodyId).inserted { dependencies[version.bodyId, default: []].append(user.name) }
-                let kind: Support.Kind
+                let kind: Support.Kind, key: String
                 switch input {
-                case .face: kind = .face
-                case .edge, .projectedEdge: kind = .edge
-                case .vertex: kind = .vertex
+                case .face(_, let ref): kind = .face; key = ref
+                case .edge(_, let ref), .projectedEdge(_, let ref, _): kind = .edge; key = ref
+                case .vertex(_, let ref): kind = .vertex; key = ref
                 default: continue
                 }
-                direct.append(Support(owner: user.id, local: version.bodyId, input: i, title: user.name, kind: kind))
+                let support = Support(owner: user.id, local: version.bodyId, input: i, title: user.name, kind: kind)
+                direct.append(support)
+                saved[support] = key
             }
         }
         for drawing in manifest.shopDrawings { dependencies[drawing.bodyID, default: []].append("Shop drawing") }
-        supports = direct
+        supports = direct; anchors = saved
         let names = Dictionary(uniqueKeysWithValues: incoming.bodies.map { ($0.id, $0.name) })
         candidates = bodies.map { Solid($0, name: names[$0.id] ?? $0.id.description) }
         let ids = Set(bodies.map(\.id))
@@ -211,11 +222,15 @@ extension MacCadMCP {
                 row["preserved"] = match.sameIdentity
                 row["nameMatches"] = match.sameName
                 row["score"] = match.score
+                row["confidence"] = match.sameIdentity ? 1 : max(0, 1 - match.score)
+                row["matchingTopologyCounts"] = match.candidate.topology == slot.solid.topology
                 row["centerDistanceMM"] = match.distance
                 row["volumeChangePercent"] = 100 * match.volumeChange
                 return row
             }
         } else {
+            let mapping = review.preserved.merging(review.suggestions) { kept, _ in kept }
+            let proposals = review.proposals(mapping: mapping)
             rows = review.slots.map { slot in
                 var row = solid(slot.solid)
                 row["localBodyID"] = slot.id.description
@@ -226,7 +241,9 @@ extension MacCadMCP {
                 row["dependencies"] = slot.dependencies
                 row["suggestedSourceBodyID"] = review.suggestions[slot.id]?.description
                 row["supports"] = review.supports.filter { $0.local == slot.id }.map {
-                    ["featureID": $0.owner.description, "name": $0.title, "input": $0.input, "kind": $0.kind.rawValue] as Object
+                    Self.compact(["featureID": $0.owner.description, "name": $0.title, "input": $0.input, "kind": $0.kind.rawValue,
+                                  "suggestedOrdinal": proposals[$0].map { Int($0.ordinal) }, "confidence": proposals[$0]?.confidence,
+                                  "reason": proposals[$0]?.reason])
                 }
                 row["edgeInputs"] = slot.edgeUsers
                 return row
@@ -266,7 +283,10 @@ struct InterfaceRepairSheet: View {
                     for (local, source) in review.suggestions where mapping[local] == nil && !taken.contains(source) && !retiring.contains(local) {
                         mapping[local] = source
                     }
-                }.disabled(review.suggestions.isEmpty)
+                    for (input, fit) in review.proposals(mapping: mapping) where faces[input] == nil && fit.confidence < 1 {
+                        faces[input] = fit.ordinal
+                    }
+                }.disabled(review.suggestions.isEmpty && review.supports.isEmpty)
                 Text("\(mapping.count) of \(review.slots.count - review.removals) matched").monospacedDigit().foregroundStyle(style.linear)
             }
             if review.removals > 0 {
@@ -339,10 +359,14 @@ struct InterfaceRepairSheet: View {
                 Label(names, systemImage: "arrow.triangle.branch").lineLimit(1).help(names).font(.callout)
             }
             if let source = mapping[slot.id], review.supports.contains(where: { $0.local == slot.id }) {
+                let fits = review.proposals(mapping: [slot.id: source])
                 Menu("Linked references · \(faces.keys.filter { $0.local == slot.id }.count) changed") {
                     ForEach(review.supports.filter { $0.local == slot.id }) { support in
                         Menu("\(support.title) · \(support.kind.rawValue.capitalized) · Input \(support.input + 1)") {
-                            Button("Recover automatically") { faces[support] = nil }
+                            if let fit = fits[support] {
+                                Button("Use #\(fit.ordinal) · \(fit.label)") { faces[support] = fit.ordinal }
+                            } else { Text("No clear match. Choose a reference.") }
+                            Button("Require exact recovery") { faces[support] = nil }
                             ForEach(review.choices(support.kind, on: source)) { plane in
                                 Button((faces[support] == plane.id ? "✓  " : "") + plane.title) { faces[support] = plane.id }
                             }
@@ -365,7 +389,7 @@ struct InterfaceRepairSheet: View {
                                     Text(match.candidate.name).fontWeight(.medium)
                                     Text(match.candidate.label + "  ·  " + volume(match.candidate))
                                     Text("Center Δ \(number(match.distance)) mm  ·  Volume Δ \(number(100 * match.volumeChange))%")
-                                    Text(String(match.id.description.prefix(8)) + (match.sameIdentity ? "  ·  Original ID" : used.contains(match.id) && !picked ? "  ·  Already used" : review.suggestions[slot.id] == match.id ? "  ·  Suggested" : ""))
+                                    Text(String(match.id.description.prefix(8)) + (match.sameIdentity ? "  ·  Original ID" : used.contains(match.id) && !picked ? "  ·  Already used" : review.suggestions[slot.id] == match.id ? "  ·  Suggested \(Int(((1 - match.score) * 100).rounded()))%" : ""))
                                         .font(.caption.monospaced()).foregroundStyle(.secondary)
                                 }.font(.callout.monospacedDigit())
                                 Spacer()
@@ -416,7 +440,7 @@ extension InterfaceRepair {
     }
     struct Plane: Identifiable {
         let id: UInt32
-        let center, normal: SIMD3<Double>
+        let center, normal, extent: SIMD3<Double>
         var title: String {
             let axes = ["X", "Y", "Z"]
             let axis = (0..<3).max { abs(normal[$0]) < abs(normal[$1]) } ?? 2
@@ -441,12 +465,14 @@ extension InterfaceRepair {
                 planes[face] = (simd_min(lower, p), simd_max(upper, p), n)
             }
         }
-        return planes.map { Plane(id: $0.key, center: ($0.value.0 + $0.value.1) / 2, normal: $0.value.2) }.sorted { $0.id < $1.id }
+        return planes.map { Plane(id: $0.key, center: ($0.value.0 + $0.value.1) / 2, normal: $0.value.2, extent: $0.value.1 - $0.value.0) }.sorted { $0.id < $1.id }
     }
 
     struct Choice: Identifiable {
         let id: UInt32, title: String, center: SIMD3<Double>
         var normal: SIMD3<Double>?
+        var extent: SIMD3<Double> = .zero
+        var curve: String?
     }
 
     func choices(_ kind: Support.Kind, on source: CADID) -> [Choice] {
@@ -459,7 +485,7 @@ extension InterfaceRepair {
             [p.x, p.y, p.z].map { Dimensions.formatMeasurement($0, fractionDigits: 3) }.joined(separator: ", ")
         }
         switch kind {
-        case .face: return planes(in: mesh).map { Choice(id: $0.id, title: $0.title, center: $0.center, normal: $0.normal) }
+        case .face: return planes(in: mesh).map { Choice(id: $0.id, title: $0.title, center: $0.center, normal: $0.normal, extent: $0.extent) }
         case .vertex:
             return mesh.vertexReferences.keys.sorted().compactMap { id in
                 guard mesh.corners.indices.contains(Int(id) - 1) else { return nil }
@@ -473,9 +499,95 @@ extension InterfaceRepair {
                 for i in edge.points { lower = simd_min(lower, mesh.edgePoints[i]); upper = simd_max(upper, mesh.edgePoints[i]) }
                 let center = mesh.worldPoint((lower + upper) * 0.5)
                 let type = edge.isStraight ? "Line" : edge.isCircular ? "Arc" : "Curve"
-                return Choice(id: edge.key, title: "#\(edge.key)   \(type)   [\(point(center))] mm", center: center)
+                return Choice(id: edge.key, title: "#\(edge.key)   \(type)   [\(point(center))] mm", center: center, extent: upper - lower, curve: type)
             }.sorted { $0.id < $1.id }
         }
+    }
+
+    /// The footprint is normalized in the authored solid frame. Ordinals never carry
+    /// meaning between revisions. A proposal has to win on both sides of the match.
+    struct Proposal {
+        let ordinal: UInt32
+        let confidence: Double
+        let reason: String
+        var label: String { "\(Int((100 * confidence).rounded()))% · \(reason)" }
+    }
+
+    struct Footprints {
+        let scene: SolidScene
+        let rows: [Choice]
+        let keys: [UInt32: String]
+        let kind: Support.Kind
+
+        init(_ kind: Support.Kind, _ scene: SolidScene) {
+            self.kind = kind; self.scene = scene
+            let mesh = scene.mesh
+            keys = switch kind {
+            case .face: mesh.faceReferences
+            case .edge: mesh.edgeReferences
+            case .vertex: mesh.vertexReferences
+            }
+            rows = keys.count <= 2048 ? choices(kind, in: mesh) : []
+        }
+
+        func reference(_ key: String) -> String {
+            switch kind {
+            case .face: scene.mesh.preferredFaceReference(key)
+            case .edge: scene.mesh.preferredEdgeReference(key)
+            case .vertex: key
+            }
+        }
+
+        private func best(_ source: Choice, from old: Footprints) -> (Choice, Double)? {
+            let bounds = scene.properties, prior = old.scene.properties
+            let size = bounds.maximum - bounds.minimum, previous = prior.maximum - prior.minimum
+            guard size.min() > 1e-8, previous.min() > 1e-8 else { return nil }
+            let relative = (source.center - prior.minimum) / previous
+            var best: Choice?, distance = Double.infinity, next = Double.infinity
+            for row in rows where source.curve == row.curve && row.curve != "Curve" {
+                if let a = source.normal, let b = row.normal, simd_dot(a, b) < 0.99999 { continue }
+                let dc = simd_distance(relative, (row.center - bounds.minimum) / size)
+                let ds = simd_distance(source.extent / previous, row.extent / size)
+                let cost = dc + 0.5 * ds
+                if cost < distance { next = distance; distance = cost; best = row }
+                else { next = min(cost, next) }
+            }
+            guard let best, distance <= 0.06, next - distance >= 0.025 else { return nil }
+            return (best, distance)
+        }
+
+        func propose(_ key: String, to target: Footprints) -> Proposal? {
+            let ref = reference(key)
+            let matches = rows.filter { keys[$0.id] == ref }
+            guard matches.count == 1, let source = matches.first, kind == target.kind else { return nil }
+            if let hit = target.rows.first(where: { target.keys[$0.id] == target.reference(key) }) {
+                return Proposal(ordinal: hit.id, confidence: 1, reason: "Saved reference")
+            }
+            guard let (winner, distance) = target.best(source, from: self),
+                  best(winner, from: target)?.0.id == source.id else { return nil }
+            let reason = switch kind {
+            case .face: "Normal and relative bounds"
+            case .edge: "Curve and relative bounds"
+            case .vertex: "Relative position"
+            }
+            return Proposal(ordinal: winner.id, confidence: 0.98 - 3 * distance, reason: reason)
+        }
+    }
+
+    func proposals(mapping: [CADID: CADID]) -> [Support: Proposal] {
+        var result = [Support: Proposal]()
+        let grouped = Dictionary(grouping: supports, by: \.local)
+        for (local, group) in grouped {
+            guard let original = acceptedBodies[local], let target = mapping[local].flatMap({ sourceBodies[$0] }) else { continue }
+            for (kind, inputs) in Dictionary(grouping: group, by: \.kind) {
+                let old = Footprints(kind, original.scene), new = Footprints(kind, target.scene)
+                for (key, shared) in Dictionary(grouping: inputs, by: { anchors[$0] }) {
+                    guard let key, let match = old.propose(key, to: new) else { continue }
+                    for input in shared { result[input] = match }
+                }
+            }
+        }
+        return result
     }
 
     struct SupportEdit: Sendable {

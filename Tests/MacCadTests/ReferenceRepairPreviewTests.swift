@@ -291,8 +291,11 @@ extension ReferenceRepairPreviewTests {
         let bodies = try XCTUnwrap(try invoke("targets", request)["items"] as? [Object])
         XCTAssertEqual(bodies.count, 1)
         request["bodyID"] = fixture.spare.id.description
-        let faces = try XCTUnwrap(try invoke("targets", request)["items"] as? [Object])
+        let ranked = try invoke("targets", request)
+        let faces = try XCTUnwrap(ranked["items"] as? [Object])
         let top = try XCTUnwrap(faces.first { ($0["normal"] as? [Double])?.last == 1 })
+        XCTAssertEqual(ranked["suggestedOrdinal"] as? Int, top["ordinal"] as? Int)
+        XCTAssertGreaterThan(try XCTUnwrap(ranked["confidence"] as? Double), 0.90)
         request["producerID"] = fixture.spare.version.featureId.description
         request["ordinal"] = top["ordinal"]
         request["shared"] = true

@@ -713,7 +713,7 @@ When several enabled features share a reference, **Use for All Inputs** stages t
 Through `maccad_reference_repair`, include the document handle and current revision for each of these actions.
 
 1. `audit` lists enabled feature inputs, their saved keys, the source bodies, shared counts and any feature issue. An issue flags the feature for review and can have causes other than that specific input. Filter with `featureID`.
-2. `targets` with the consuming `featureID` and zero-based `input` lists earlier solids. Add `bodyID` to inspect their planar faces, edges or vertices, depending on the input. Both queries support `offset` and `limit` up to 100.
+2. `targets` with the consuming `featureID` and zero-based `input` lists earlier solids. Add `bodyID` to inspect their planar faces, edges or vertices, depending on the input. Both queries support `offset` and `limit` up to 100. If MacCad can recover the original shape from this evaluation or the previous one, check `suggestedOrdinal`, `confidence` and `reason`. Confirm the target before staging the batch.
 3. `batch` takes `changes` entries with the same `featureID` and `input`, the replacement solid’s `bodyID` and `producerID`, and the chosen `ordinal`. Add `"shared": true` to use one choice for every identical input. List each affected input once, up to 256 in total. A batch cannot change a feature’s role or create missing source solids.
 4. Use `maccad_plan_status` to check the preview, then `maccad_apply_plan` or `maccad_cancel_plan` with its plan ID. The [verification script](../Scripts/verify-reference-repair.py) includes the plate exercise.
 
@@ -727,6 +727,16 @@ Try a supplier upgrade on a copy. Make a 60 × 40 × 4 mm bracket in a new docum
 4. Try retiring a block after drilling it in the receiving assembly. The hole appears among the dependencies. Reassign or remove the dependent feature first. MacCad also rejects retirement if a saved drawing, suppressed operation or other saved reference still needs the solid.
 
 For linked machining, open **Linked references** on a matched body. MacCad keeps surviving references and attempts a unique geometric match for lost direct inputs. Override any number of them before preview. Select a planar face by outward direction and center, an edge by curve type and bounding-box center, or a vertex by coordinates. Positions are in the source frame. The exact check uses planar trims, supported curves or vertex positions after importing the replacement. A change in a face boundary can require a manual choice. Review the resulting cut, sketch or edge treatment and clearance in the rebuilt assembly.
+
+### Recover a support after resizing
+
+Try [01 First Plate](../Examples/01%20First%20Plate.maccad) on a copy. Insert the plate as a linked assembly in a new document. Drill a Ø6 through-hole at the center of its top face in the receiving assembly. Back in the source, change `plate_thickness` from **8 mm** to **14 mm** and save.
+
+1. In the receiving assembly open **Linked Assemblies → Repair References** with the revised source. Click **Match Suggested** and review **Linked references** on the matched plate. The new +Z plane at 14 mm should be the suggested seat, even if its original reference changed.
+2. Preview the cut. Check the entry face and confirm the hole passes all the way through the plate. Apply, save and reopen. Try **10 mm** next.
+3. For automated reviews, use `repairCandidates` and inspect each support’s `suggestedOrdinal`, `confidence` and `reason`. Add `"autoMatch": true` to `repair` to fill unassigned matches, keeping any explicit picks. Check the inferred supports in `proposedReferences` before applying. Retirement always requires explicit IDs.
+
+A confidence of 1 indicates a saved reference. For a lost reference MacCad compares relative position and extent within the solid, including planar facing or line and arc type where relevant. Both shapes must select each other with a clear margin. The score measures geometric similarity. Always review the design intent, especially for repeated features. The shape comparison covers up to 2,048 references per kind on each body. Where no clear suggestion exists, keep the exact check or pick the replacement manually.
 
 #### Automate the repair
 
