@@ -2920,7 +2920,9 @@ Recall **Pitch circles**. In **Model → Parameters…**, change `output_teeth` 
 
 ### 217 Capella Bearing Carrier
 
-Under **Drawing → Assembly Drawing…**, choose [Exact](../docs/shop-drawings.md#resolve-hidden-edges-across-components), show hidden edges and switch to first-angle projection. The top view moves below the front. Add a **Face spacing** dimension between the top planes of Carrier and Index ring, save the layout and lift the ring 2 mm. The new D1 sheet follows the movement.
+Under **Drawing → Assembly Drawing…**, choose [Exact](../docs/shop-drawings.md#resolve-hidden-edges-across-components), show hidden edges and switch to first-angle projection. The top view moves below the front. Add a **Face spacing** dimension between the top planes of Carrier and Index ring, save the layout and lift the ring 2 mm. The new D1 sheet follows the movement. [Compare the revised sheet](drawings/217-capella-revised.pdf).
+
+On a fresh copy, [align section A–A through the bolt circle](../docs/shop-drawings.md#align-a-radial-section-through-a-bolt-circle). A 30° turn replaces the east screw with an empty hole in the cut. Compare the [aligned](drawings/217-capella-aligned.pdf) and [broken sections](drawings/217-capella-broken.pdf).
 
 [Light Capella in Cinema](../docs/inspection-and-exchange.md#shoot-capella-in-cinema). Recall **Capella • North light**, choose **Preset → Cinema** and change **Face Decal → Ink finish** to **Foil**. Lower **Opacity** to 40% to see cobalt behind the lettering, then rotate the Atelier dome from 25° to −35°.
 
@@ -3842,7 +3844,7 @@ Recall **Seam** in Saved Views. Change `skin_sweep` from **275°** to **360°** 
 
 ### 289 Leonardo Precision Tool Grinder
 
-[Editable grinder](289%20Leonardo%20Precision%20Tool%20Grinder.maccad) · [Wheel spindle](#291-leonardo-wheel-spindle) · [86-sheet assembly PDF](drawings/289-leonardo-grinder.pdf) · [Workshop exercise](../docs/project-engineering.md#run-the-leonardo-grinder)
+[Editable grinder](289%20Leonardo%20Precision%20Tool%20Grinder.maccad) · [Wheel spindle](#291-leonardo-wheel-spindle) · [86-sheet assembly PDF](drawings/289-leonardo-grinder.pdf) · [Revised bearing sizes on sheet 86](drawings/289-leonardo-revised.pdf#page=86) · [Workshop exercise](../docs/project-engineering.md#run-the-leonardo-grinder)
 
 ![The grinding wheel, tailstock and motor separated from the bed](screenshots/289-service.webp)
 
@@ -3871,6 +3873,7 @@ Recall **Race stack**. Increase `bearing_width` from **18 mm** to **22 mm**. Bot
 Start each exercise with a fresh copy of [01 First Plate](01%20First%20Plate.maccad).
 
 - [Fully define a sketch](../docs/sketching.md#fully-define-a-sketch). Remove both Length constraints in **Dimensioned Rectangle**. Use **Constrain → Fully Define… → Apply Dimensions** and set the width to 72 mm. [View the freedom preview](../docs/screenshots/sketch-definition.png).
+- [Draft both sides](../docs/solid-modeling.md#draft-both-sides-of-a-parting-line) at 12° using `plate_thickness / 2`. Change the plate thickness from 8 mm to 12 mm. The ridge climbs from 4 mm to 6 mm.
 - [Round the whole end](../docs/solid-modeling.md#round-a-complete-end). Increase thickness from 8 to 12 mm. The nose radius follows from 4 to 6 mm.
 - [Build a design table](../docs/solid-modeling.md#edit-a-design-table). Compare 8 mm aluminum and 12 mm brass versions of the same plate. Apply Heavy and reopen to see the thicker brass variant.
 - [Heat two bonded layers](../docs/inspection-and-exchange.md#bend-a-bonded-plate-with-heat). Fix X Min, clear the forces and use equal aluminum and steel layers along Z. With tetrahedra and 16 divisions, a 20 °C increase gives about 0.066 mm peak travel. A 20 °C decrease reverses the bend.

@@ -1,6 +1,19 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.27.0
+
+**In development** · [Open the Leonardo Precision Tool Grinder](../Examples/README.md#289-leonardo-precision-tool-grinder) · [Follow the bearing change](project-engineering.md#run-the-leonardo-grinder)
+
+[![The helical cutter, workhead and shielded wheel on Leonardo](../Examples/screenshots/289-leonardo-grinder.webp)](../Examples/drawings/289-leonardo-grinder.pdf)
+
+- **Repair a design.** [Review a changed set of solids](assembly-motion.md#repair-a-changed-set-of-solids) when a supplier splits or combines parts. [Repair several features together](assembly-motion.md#repair-several-native-references-together) and undo the change in one step.
+- **Navigate a large machine.** [Open just the assembly](project-engineering.md#open-only-the-assembly), load a source when you need it and hide fine detail temporarily. On Leonardo a 15 mm cutoff leaves 382 of 1,631 bodies on screen. [See the Metal benchmarks](development.md#assembly-viewport-performance).
+- **Draw what matters.** Resolve [hidden edges across parts](shop-drawings.md#resolve-hidden-edges-across-components), [dimension two faces](shop-drawings.md#dimension-parallel-faces-across-components), [step a cut](shop-drawings.md#step-a-section-through-two-stations), [align a radial section](shop-drawings.md#align-a-radial-section-through-a-bolt-circle), [shorten or revolve a section](shop-drawings.md#shorten-a-section-or-revolve-it-in-place) and [mark revisions](shop-drawings.md#compare-revisions-and-share-a-drawing-style).
+- **Build a family of parts.** Give Lucca a [thicker floor](solid-modeling.md#give-each-wall-its-own-thickness) and [ribs](solid-modeling.md#reinforce-a-corner-with-ribs). Try a [curvature blend](solid-modeling.md#ease-a-blend-into-two-flat-walls), [draft around a parting line](solid-modeling.md#draft-both-sides-of-a-parting-line) or [reuse a feature group](solid-modeling.md#save-a-reusable-feature-group).
+- **Track a change.** [Find which saved assemblies use a source](project-engineering.md#find-and-adopt-a-saved-revision), preview a revision and [issue the model and drawings together](project-engineering.md#issue-the-drawings-with-the-model).
+- **Give an AI measurable choices.** [Search up to 64 combinations](project-engineering.md#optimize-linked-parameters), reject trials that fail saved requirements and [inspect the material added or removed](mcp.md#review-a-project-with-mcp) before applying the proposal.
 
 ## MacCad 0.26.0
 

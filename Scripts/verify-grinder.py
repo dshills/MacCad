@@ -100,4 +100,3 @@ with temp_client(args.executable, name="grinder", isolate_home=True) as (client,
             child.save()
             s.save()
             print("Bearing edit refreshed the cartridge",flush=True)
-

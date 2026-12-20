@@ -361,4 +361,3 @@ if __name__ == "__main__":
                 doc.edit("assembly_drawing", action="save", layout=layout)
                 doc.save()
                 print("Linked spindle",doc.revision,flush=True)
-

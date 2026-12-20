@@ -92,6 +92,17 @@ Choose `volume` (default, mm³), `mass` (kg, complete densities required) or `fe
 
 **Inspect a proposed material change.** While a proposal is ready, call `maccad_project` on its root with `action: "material"`, the current `revision`, `proposalID`, changed member’s `designID` and a `body` ID that exists in both states. Set `images: true` for a Studio comparison sheet. The response includes added, removed and retained volumes in mm³. The two directional differences must reconcile with the common volume. Translations count as changes in assembled coordinates. A change in any open member invalidates the comparison.
 
+**Commission the grinder.** Follow [the two-document exercise](project-engineering.md#run-the-leonardo-grinder) or run [verify-grinder.py](../Scripts/verify-grinder.py) with the MacCad executable and `--drawings` followed by a destination directory. It opens disposable copies, tests the drives, widens the bearings, checks the assembled machine again and issues the revised drawing.
+
+| Task | MCP commands |
+| --- | --- |
+| [Repair shared inputs](assembly-motion.md#repair-several-native-references-together) | Use `audit`, `targets` and `batch` on `maccad_reference_repair` before applying the reviewed proposal. |
+| [Reuse a branch of a model](solid-modeling.md#save-a-reusable-feature-group) | Pass `featureIDs` to `maccad_save_library_part`. |
+| [Set local wall thickness](solid-modeling.md#give-each-wall-its-own-thickness) | Set `walls` in `maccad_shell` or `maccad_edit_shell`. |
+| [Blend or reinforce a corner](solid-modeling.md#reinforce-a-corner-with-ribs) | Preview `faceBlend`, `curvatureBlend` or `ribs` in `maccad_edit_face`. |
+| [Draft a split wall](solid-modeling.md#draft-both-sides-of-a-parting-line) | Pass `partingDepth` and optional `partingDepthFormula` to `maccad_draft_faces`. |
+| [Revise the drawing](shop-drawings.md#resolve-hidden-edges-across-components) | Read the existing layout with `maccad_assembly_drawing` before previewing changes to projection, sections, dimensions or revision clouds. |
+
 **Divide a gear.** Open [283 Universal Dividing Head](project-engineering.md). Call `maccad_drive_engineering` with `{"action":"index","divisions":37,"circles":[27,33,37,39],"step":0,"image":true}`. Expect one turn and three spaces. Send `{"action":"index","divisions":37,"station":1,"detail":true}` to `maccad_compound_motion` with the document handle and revision. The stationary plate stays fixed while the spindle advances 9.72973°. Use `station: 37` to complete the revolution. Close the preview with `action: "close"`. Inspect the project's configurations, preview **Long drawbar** and confirm a 20 mm extension before applying.
 
 | Task | Tool and example |

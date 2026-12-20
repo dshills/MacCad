@@ -17,17 +17,19 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad&nbsp;0.26.0</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">288&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">291&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0260">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
 
-## From a copper channel to a cutting pattern
+## Change one bearing size. Follow it through 1,631 parts.
 
-[![Volta nozzle in MacCad, showing the exposed throat and copper cooling lines](Examples/screenshots/288-volta.webp)](Examples/README.md#288-volta-nozzle)
+[![Leonardo Precision Tool Grinder in MacCad with a helical cutter and an amber wheel guard](Examples/screenshots/289-leonardo-grinder.webp)](Examples/README.md#289-leonardo-precision-tool-grinder)
 
-**[New in 0.26.0](docs/whats-new.md#maccad-0260)** · Open the 497-body Volta nozzle, close the liner around the throat and [unroll it into a DXF](docs/solid-modeling.md#develop-a-rolled-cylinder-or-cone). Try the opposite direction on [Sonora](Examples/README.md#284-sonora-monitor-baffle). Cut a window while one wall is flat and watch it wrap around the bend.
+**[In development · 0.27.0](docs/whats-new.md#maccad-0270)** · [Run the grinder](docs/project-engineering.md#run-the-leonardo-grinder), widen its bearings and watch the bushes shorten to fit. Compare sheet 86 of the [original](Examples/drawings/289-leonardo-grinder.pdf#page=86) and [revised drawings](Examples/drawings/289-leonardo-revised.pdf#page=86).
+
+**[New in 0.26.0](docs/whats-new.md#maccad-0260)** · Open the [497-body Volta nozzle](Examples/README.md#288-volta-nozzle), close the liner around the throat and [unroll it into a DXF](docs/solid-modeling.md#develop-a-rolled-cylinder-or-cone). Try the opposite direction on [Sonora](Examples/README.md#284-sonora-monitor-baffle). Cut a window while one wall is flat and watch it wrap around the bend.
 
 | [Galileo · Cut the truss](Examples/README.md#286-galileo-reflector) | [Rivoli · Fit the cover](Examples/README.md#285-rivoli-tachometer) |
 | --- | --- |
@@ -81,7 +83,7 @@ Change the stock from **32 to 40 mm** on the [Toolroom Lathe](Examples/README.md
 
 The same model drives [associative shop drawings](docs/shop-drawings.md), [section views](docs/inspection-and-exchange.md#blueprint-and-section) and [Photo Studio](docs/inspection-and-exchange.md#photo-studio) renders with ray-traced reflections. Send a supplier the [assembly tree in STEP](docs/inspection-and-exchange.md#keep-components-in-one-step-file) or [arrange parts on a 3MF build plate](docs/inspection-and-exchange.md#arrange-parts-on-one-build-plate).
 
-[Run the shop crane](Examples/README.md#287-brunel-shop-crane) · [Index a gear](docs/project-engineering.md) · [Open the regulator](docs/astronomical-regulator.md) · [Fair a mahogany hull](docs/portofino.md) · [Explore 288 examples](Examples/README.md)
+[Run the shop crane](Examples/README.md#287-brunel-shop-crane) · [Index a gear](docs/project-engineering.md) · [Open the regulator](docs/astronomical-regulator.md) · [Fair a mahogany hull](docs/portofino.md) · [Explore 291 examples](Examples/README.md)
 
 ## Make your first part
 
