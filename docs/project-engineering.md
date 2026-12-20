@@ -42,7 +42,7 @@ Open copies of **233 Chertan Fixture Plate** and **234 Kraz Adapter**. In the ad
 
 ## Keep a local branch
 
-- **Checkpoint…** writes the current state to a new `.maccadproject` directory. Give the branch a name and keep the directory together. It contains a project index and a native `.maccad` package for each member. All sources must be open, rebuilt and current.
+- **Save… → Checkpoint…** writes the current state to a new `.maccadproject` directory. Give the branch a name and keep the directory together. It contains a project index and a native `.maccad` package for each member. All sources must be open, rebuilt and current.
 - Save **baseline** before a change and **tall caps** after it. **Compare…** reads a checkpoint of the same project, previews the differences and offers a checked restore. A changed membership or incompatible dependency order requires opening that project separately.
 - **File → Open Project…** loads clean working copies from the directory. Close other copies of its members first. Checkpoints are independent snapshots. They do not track subsequent edits or merge branches automatically.
 - Applying a proposal only changes open documents. Save them individually or make another checkpoint. Closing a project without saving loses unsaved work. A checkpoint preserves the original document IDs and revisions. It supports up to 128 documents.
@@ -85,10 +85,10 @@ Open disposable copies of the [grinder](../Examples/289%20Leonardo%20Precision%2
 
 1. Recall **Tool point**. Choose **Run Compound Motion**. Turn the drive through 30°. Set **Steer** to 90° to advance the table by 18 mm, rotating the cutter about 12.1°. **Pitch** at 40° turns the cross-feed dial and advances the saddle by 2 mm. Reset and exit. This is a prescribed kinematic demonstration with clearance at the cutter, not a grinding or safety simulation.
 2. In **Model → Engineering Project…**, select the spindle, choose `bearing_width` and enter **22 mm**. Preview the change in both documents. The two bearing packs gain 4 mm each, taking up the same amount in their companion bushes. The spindle envelope stays fixed. Choose **Apply Project**. Save both documents together as a new checkpoint.
-3. In the assembly drawing, compare **A–A** through the work arbor, **C–C** through the wheel spindle and **E–E** across the workhead. The [original package](../Examples/drawings/289-leonardo-grinder.pdf) uses sampled general views and solid sections. The component register lists 18 mm race widths and 16 mm bushes. Reissue the sheets and look for 22 and 12 mm respectively.
+3. In the assembly drawing, compare **A–A** through the work arbor, **C–C** through the wheel spindle and **E–E** across the workhead. The [original package](../Examples/drawings/289-leonardo-grinder.pdf) uses sampled general views and solid sections. The component register lists 18 mm race widths and 16 mm bushes. Choose **Save… → Issue Workshop Package…** and compare the last page with [the revised register](../Examples/drawings/289-leonardo-revised.pdf#page=86). Look for 22 and 12 mm in the **Size Y** column of rows 1622 and 1623.
 4. Return to **Engineering Project** and expand **Assembly detail and display cost**. Set **15 mm** and choose **Simplify**. The canvas keeps 382 of the 1,631 bodies in the original design. The parts list still includes every visible and hidden component.
 
-For automation use [the native MCP exercise](../Scripts/verify-grinder.py). It checks the assembled rest pose, three input changes, the linked race and bush lengths and the edited cartridge. It does not certify clearance throughout the machine’s travel.
+For automation use [the native MCP exercise](../Scripts/verify-grinder.py). It checks all 1,329,265 pairs at rest before and after the bearing change, three input changes, the linked race and bush lengths and the edited cartridge. Add `--drawings` followed by a destination folder to export both PDFs and check the revised parts lists. It does not certify clearance throughout the machine’s travel.
 
 ## Find and adopt a saved revision
 

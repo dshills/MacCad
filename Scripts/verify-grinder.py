@@ -47,7 +47,7 @@ with temp_client(args.executable, name="grinder", isolate_home=True) as (client,
             pdf = folder/"grinder.pdf"
             report = s.edit("assembly_drawing",action="export",path=str(pdf))
             print("Sheets",report["sheets"],report["issues"],flush=True)
-            assert pdf.read_bytes().startswith(b"%PDF-") and not report["issues"]
+            assert pdf.read_bytes().startswith(b"%PDF-") and report["sheets"] == 86 and not report["issues"]
             shutil.copy2(pdf,args.drawings/pdf.name)
         def pose(angle,travel,cross):
             response=s.edit("compound_motion",action="show",angleDegrees=angle,
@@ -84,6 +84,19 @@ with temp_client(args.executable, name="grinder", isolate_home=True) as (client,
                 assert abs(span(design,"Rear bush")-12)<.0001
             check = child.edit("check_assembly")
             assert check["complete"] and check["passed"],check
+            revised = s.edit("check_assembly",limit=5)
+            assert revised["complete"] and revised["passed"] and revised["scopePairCount"] == len(model["bodies"])*(len(model["bodies"])-1)//2, revised
+            print("Rechecked",revised["scopePairCount"],"pairs with the wider bearings",flush=True)
+            if args.drawings:
+                issue = folder/"Revised.maccadproject"
+                package = s.edit("project",action="issue",branch="Wider bearings",path=str(issue))["issue"]
+                assert package == json.loads((issue/"Workshop"/"index.json").read_bytes())
+                outputs = [issue/"Workshop"/x["name"] for x in package["files"]]
+                assert len([f for f in outputs if f.name.endswith("parts.csv")]) == 2
+                revised_pdf, = [f for f in outputs if f.name.endswith("assembly.pdf")]
+                assert revised_pdf.read_bytes().startswith(b"%PDF-")
+                shutil.copy2(revised_pdf,args.drawings/"grinder-revised.pdf")
+                print("Issued revised drawing and two parts lists",flush=True)
             child.save()
             s.save()
             print("Bearing edit refreshed the cartridge",flush=True)
