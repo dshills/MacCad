@@ -43,7 +43,7 @@ private extension ModelInputError.Field {
     var isCommandDimension: Bool {
         switch self {
         case .amount, .filletEndRadius, .filletMiddleRadius, .filletStationRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .reverseAngle, .extrudeDraftAngle, .otherChamferDistance,
-             .chamferAngle, .floorThickness, .outwardThickness, .rimWidth, .rimHeight, .rimClearance, .rimEndClearance, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
+             .chamferAngle, .floorThickness, .shellWall, .outwardThickness, .rimWidth, .rimHeight, .rimClearance, .rimEndClearance, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .gridAngle, .patternCenterX, .patternCenterY, .sweep, .axialStep, .pathDistance, .pathEndPitch,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
              .gearModule, .gearBore, .gearRim, .gearThinning, .gearPhase, .gearPressure, .gearHelix,
@@ -1404,6 +1404,23 @@ struct ModelCommand: Equatable {
     var usesTransformPivot: Bool { kind == .bodyScale || (kind.usesRigidPlacement && !alignsReferences) }
     var alignmentNormalRelation = RigidTransform.FaceAlignment.NormalRelation.opposed
     var extraShellOpenings: [String] = []
+    private(set) var shellWalls: [String] = []
+    mutating func addShellWall(_ key: String, thickness: Double? = nil, unit: LengthUnit) {
+        guard shellWalls.count < ShellParameters.maxWalls, !shellWalls.contains(key) else { return }
+        let field = ModelInputError.Field.shellWall(shellWalls.count)
+        if let thickness { fields.setLoaded(thickness, for: field, unit: unit) }
+        else { fields.copy(.amount, to: field) }
+        shellWalls.append(key)
+    }
+    mutating func removeShellWall(_ key: String) {
+        guard let index = shellWalls.firstIndex(of: key) else { return }
+        shellWalls.remove(at: index)
+        for i in index..<shellWalls.count { fields.copy(.shellWall(i + 1), to: .shellWall(i)) }
+        fields.clear([.shellWall(shellWalls.count)])
+    }
+    mutating func clearShellWalls() {
+        for key in shellWalls.reversed() { removeShellWall(key) }
+    }
     var thickenFace = false, roundedShell = false
     enum ShellMode: String, CaseIterable {
         case enclosure = "Enclosure", general = "General Offset", surface = "Thicken Face"
@@ -2594,6 +2611,9 @@ struct ModelCommand: Equatable {
             guard !mountsEnabled || !offsetShell else {
                 throw ModelInputError("Turn off mounting bosses before switching shell methods.", fields: .support)
             }
+            guard shellWalls.isEmpty || shellMethod == .offset || shellMethod == .outward else {
+                throw ModelInputError("Remove independent walls before changing the shell method.", fields: .support)
+            }
             if shellMethod?.isSealed == true {
                 return .shell(try .init(thickness: dimensionValue(.amount, unit: unit), method: shellMethod))
             }
@@ -2606,7 +2626,10 @@ struct ModelCommand: Equatable {
                       !extraShellOpenings.contains(where: { $0 == shellOpening }) else {
                     throw ModelInputError("Choose up to 16 distinct opening faces.", fields: .support)
                 }
-                inputs += extraShellOpenings.map { .face(target, $0) }
+                guard !shellWalls.contains(where: { $0 == shellOpening || extraShellOpenings.contains($0) }) else {
+                    throw ModelInputError("Choose different faces for walls and openings.", fields: .support)
+                }
+                inputs += (extraShellOpenings + shellWalls).map { .face(target, $0) }
             }
             let floor = hasIndependentShellFloor ? try dimensionValue(.floorThickness, unit: unit) : nil
             let outward = shellMethod == .thickenTwoSided ? try dimensionValue(.outwardThickness, unit: unit) : nil
@@ -2620,7 +2643,8 @@ struct ModelCommand: Equatable {
                 clearance: rimKind == .groove ? dimensionValue(.rimClearance, unit: unit) : 0,
                 endClearance: rimKind == .groove ? dimensionValue(.rimEndClearance, unit: unit) : 0) : nil
             return .shell(try .init(thickness: dimensionValue(.amount, unit: unit), floorThickness: floor,
-                                    method: shellMethod, outwardThickness: outward, mounts: mountsEnabled ? layout : nil, rim: rim))
+                                    method: shellMethod, outwardThickness: outward, mounts: mountsEnabled ? layout : nil, rim: rim,
+                                    wallThicknesses: shellWalls.isEmpty ? nil : shellWalls.indices.map { try dimensionValue(.shellWall($0), unit: unit) }))
         case .draft:
             guard let target, let support = modelFaceSupport else { throw ModelInputError("Choose the planar face that stays fixed.", fields: .support) }
             guard !draftWalls.isEmpty else { throw ModelInputError("Choose at least one wall to taper.", fields: .faces) }
@@ -3464,6 +3488,8 @@ struct ModelNumericInput {
         case .nutClearance where command.kind == .matchingNut: self.init(field, .length, MatchingNutParameters.clearanceRange)
         case .otherChamferDistance where command.kind == .chamfer && command.chamferMethod == .twoDistances: self.init(field, .length, length)
         case .chamferAngle where command.kind == .chamfer && command.chamferMethod == .distanceAngle: self.init(field, .angle, DistanceAngleChamferParameters.angleRange)
+        case .shellWall(let i) where command.kind == .shell && command.shellWalls.indices.contains(i):
+            self.init(field, .length, ShellParameters.thicknessRange)
         case .floorThickness where command.kind == .shell && command.hasIndependentShellFloor: self.init(field, .length, ShellParameters.thicknessRange)
         case .rimWidth, .rimHeight:
             guard command.kind == .shell && command.rimEnabled else { return nil }

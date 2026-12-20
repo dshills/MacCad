@@ -2141,6 +2141,46 @@ final class SolidEditingPartBTests: XCTestCase {
         XCTAssertEqual(max(first, second.scene.properties.volume), 1808 * .pi, accuracy: 1e-5)
     }
 
+    @MainActor func testIndependentShellWallsFollowEditsAndReplay() async throws {
+        let history = makeHistory(), sketch = Feature.sketch(try SketchDraft.rectangle(.zero, Point2(40, 26)))
+        try await append([sketch, .extrude(sketch.id, distance: 20)], to: history)
+        let stock = try firstBody(in: history)
+        let top = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
+        let base = try await stock.planarFace(normal: SIMD3(0, 0, -1), geometry: geometry)
+        let side = try await stock.planarFace(normal: SIMD3(1, 0, 0), geometry: geometry)
+        var command = ModelCommand(kind: .shell, target: stock.version, amount: "2")
+        command.offsetShell = true
+        command.shellOpening = top
+        command.addShellWall(top, thickness: 6, unit: .mm)
+        command.addShellWall(side, thickness: 4, unit: .mm)
+        command.addShellWall(base, thickness: 5, unit: .mm)
+        XCTAssertThrowsError(try command.feature(unit: .mm))
+        command.removeShellWall(top)
+        let shell = try command.feature(unit: .mm)
+        XCTAssertEqual(try shell.validatedShellInputs().walls, [side, base])
+        var invalid = shell
+        invalid.inputs.removeLast()
+        XCTAssertThrowsError(try invalid.validatedShellInputs())
+        try await append([shell], to: history)
+        let original = 40.0 * 26 * 20
+        let hollow = try firstBody(in: history)
+        assertSolid(hollow.scene.properties, volume: original - 34 * 22 * 15, volumeAccuracy: 1e-5)
+        let section = try await geometry.section(of: hollow.scene.solid, origin: SIMD3(0, 0, 4), normal: SIMD3(0, 0, 1))
+        XCTAssertEqual(try XCTUnwrap(section).area, 40 * 26, accuracy: 1e-6)
+        let reopened = try await roundTrip(history, named: "Independent walls.maccad")
+        let doc = try await openDocument(copyOf: reopened.package)
+        defer { doc.cancelOperations() }
+        doc.editFeature(shell.id)
+        XCTAssertEqual(doc.command?.shellWalls.count, 2)
+        doc.changeCommand { $0.outwardShell = true }
+        await doc.applyCommand { _ in }
+        let body = try doc.firstBody()
+        XCTAssertEqual(body.id, stock.id)
+        assertSolid(body.scene.properties, volume: 46 * 30 * 25 - original, volumeAccuracy: 1e-5)
+        doc.undo()
+        XCTAssertEqual(try doc.firstBody().scene.properties.volume, hollow.scene.properties.volume, accuracy: 1e-5)
+    }
+
     @MainActor func testGeneralOffsetShellThroughTwoCapsKeepsBothReferencesAndReopens() async throws {
         let history = makeHistory()
         var polygon = SketchDraft()

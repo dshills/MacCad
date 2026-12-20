@@ -68,7 +68,7 @@ struct DesignDiagnostics: Encodable, Sendable {
         for feature in manifest.features where feature.enabled && part.states[feature.id] == .valid {
             guard case .shell(let shell) = feature.parameters else { continue }
             let wall = shell.thickness + (shell.outwardThickness ?? 0)
-            let thinnest = min(wall, shell.floorThickness ?? wall)
+            let thinnest = min(wall, shell.floorThickness ?? wall, shell.wallThicknesses?.min() ?? wall)
             let ids = feature.outputs.map(\.bodyId).filter { part.active[$0] != nil }
             if thinnest < minimumWall && !ids.isEmpty {
                 result.findings.append(.init(kind: "shell", message:

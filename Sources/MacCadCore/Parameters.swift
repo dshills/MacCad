@@ -686,6 +686,9 @@ extension Feature.Parameters {
         case .twoDistanceChamfer: return [(.amount, .length), (.otherChamferDistance, .length)]
         case .distanceAngleChamfer: return [(.amount, .length), (.chamferAngle, .angle)]
         case .shell(let p):
+            if let walls = p.wallThicknesses {
+                return [(.amount, .length)] + walls.indices.map { (.shellWall($0), .length) }
+            }
             if p.outwardThickness != nil { return [(.amount, .length), (.outwardThickness, .length)] }
             return [(.amount, .length)] + optionals([(p.floorThickness != nil, .floorThickness, .length),
                                                      ((p.mounts?.columns ?? 0) > 1, .columnSpacing, .length),
@@ -896,7 +899,8 @@ extension Feature.Parameters {
                 mounts?.pitchX = value(.columnSpacing, source.pitchX); mounts?.pitchY = value(.rowSpacing, source.pitchY)
             }
             return .shell(try ShellParameters(thickness: value(.amount, p.thickness), floorThickness: opt(p.floorThickness, .floorThickness),
-                method: p.method, outwardThickness: opt(p.outwardThickness, .outwardThickness), mounts: mounts, rim: rim))
+                method: p.method, outwardThickness: opt(p.outwardThickness, .outwardThickness), mounts: mounts, rim: rim,
+                wallThicknesses: p.wallThicknesses?.enumerated().map { value(.shellWall($0.offset), $0.element) }))
         case .draft(let p): return .draft(try DraftParameters(angle: value(.amount, p.angle)))
         case .thread(let p):
             return .thread(try ThreadParameters(nominalDiameter: value(.threadDiameter, p.nominalDiameter),

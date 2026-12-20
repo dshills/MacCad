@@ -1804,7 +1804,8 @@ public struct PartEvaluator: Sendable {
                 try await geometry.shell(target.scene.solid, opening: input.openings.first, frame: frame,
                                          additionalOpenings: Array(input.openings.dropFirst()),
                                          thickness: parameters.thickness, floorThickness: parameters.floorThickness,
-                                         method: parameters.method, outwardThickness: parameters.outwardThickness, id: feature.id)
+                                         method: parameters.method, outwardThickness: parameters.outwardThickness,
+                                         walls: input.walls, wallThicknesses: parameters.wallThicknesses ?? [], id: feature.id)
             }
             if let rim = parameters.rim {
                 guard let stock, let frame, let opening = input.openings.first,

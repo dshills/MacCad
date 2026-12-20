@@ -2335,13 +2335,16 @@ public final class GeometryService: Sendable {
 
     func shell(_ solid: Solid, opening: String?, frame: SketchFrame?, additionalOpenings: [String] = [], thickness: Double,
                floorThickness: Double? = nil, method: ShellParameters.Method? = nil,
-               outwardThickness: Double? = nil, id: CADID) async throws -> Solid {
+               outwardThickness: Double? = nil, walls: [String] = [], wallThicknesses: [Double] = [], id: CADID) async throws -> Solid {
+        guard walls.count == wallThicknesses.count, walls.isEmpty || method == .offset || method == .outward else {
+            throw GeometryFailure(.invalidInput, "Choose a thickness for each retained wall of an open shell.", fields: .support)
+        }
         guard (method == .thickenTwoSided) == (outwardThickness != nil) else {
             throw GeometryFailure(.invalidInput, "Two Sides requires an independent outward thickness.", fields: .outwardThickness)
         }
         if let method {
             guard floorThickness == nil else {
-                throw GeometryFailure(.invalidInput, "General Offset uses one thickness on all faces.", fields: .floorThickness)
+                throw GeometryFailure(.invalidInput, "Use an independent wall instead of a floor dimension in General Offset.", fields: .floorThickness)
             }
             let openings = [opening].compactMap { $0 } + additionalOpenings
             if method.isThickening {
@@ -2361,10 +2364,13 @@ public final class GeometryService: Sendable {
             }
             return try await run {
                 try Self.withCStringBuffer(openings) { buffer in
-                    try id.description.withCString { seed in
-                        try self.makeSolid {
-                            mcg_shell_with_join(solid.pointer, buffer.baseAddress, buffer.count, thickness,
-                                                method.isOutward ? 1 : 0, method == .roundedOutward ? 1 : 0, seed, $0)
+                    try Self.withCStringBuffer(walls) { keys in
+                        try id.description.withCString { seed in
+                            try self.makeSolid {
+                                mcg_shell_with_walls(solid.pointer, buffer.baseAddress, buffer.count, thickness,
+                                    method.isOutward ? 1 : 0, method == .roundedOutward ? 1 : 0,
+                                    keys.baseAddress, wallThicknesses, keys.count, seed, $0)
+                            }
                         }
                     }
                 }
@@ -2708,8 +2714,8 @@ public final class GeometryService: Sendable {
 
     func localFace(_ solid: Solid, key: String, parameters: LocalFaceParameters,
                    additional: [String] = [], reference source: Solid? = nil, id: CADID) async throws -> Solid {
-        if parameters.operation == .fullRound && additional.count != 1 {
-            throw GeometryFailure(.invalidInput, "Select one tangent side of the rectangular end.")
+        if (parameters.operation == .fullRound || parameters.operation == .faceBlend) && additional.count != 1 {
+            throw GeometryFailure(.invalidInput, "Select a pair of adjacent faces.")
         }
         return try await runWithTwoCStrings(key, id.description) { reference, seed in
             try self.makeSolid {
@@ -2726,6 +2732,10 @@ public final class GeometryService: Sendable {
                                                 pitchDegrees: layout.pitchDegrees, omitted: (mask[0], mask[1]))
                     return mcg_wrap(solid.pointer, reference, points, points.count, lengths, lengths.count,
                                     relief.angle, relief.offset, relief.rotation, relief.depth, options, seed, $0)
+                }
+                if parameters.operation == .faceBlend, let radius = parameters.distance {
+                    let output = $0
+                    return additional[0].withCString { mcg_face_blend(solid.pointer, reference, $0, radius, output) }
                 }
                 if parameters.operation == .fullRound {
                     let output = $0

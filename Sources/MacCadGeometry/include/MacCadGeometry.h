@@ -397,6 +397,10 @@ MCGStatus mcg_shell_face_options(const MCGShape *target, MCGShellOpening *openin
 // Zero openings explicitly requests a sealed shell with one interior cavity.
 MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *openingKeys, size_t count,
                                  double thickness, int32_t outward, const char *seed, MCGShape **out);
+// Wall keys select retained planar faces with independent normal offsets.
+MCGStatus mcg_shell_with_walls(const MCGShape *target, const char *const *openingKeys, size_t count,
+                               double thickness, int32_t outward, int32_t rounded, const char *const *walls,
+                               const double *wallThicknesses, size_t wallCount, const char *seed, MCGShape **out);
 // With rounded joins, convex outer corners follow an arc of radius thickness.
 MCGStatus mcg_shell_with_join(const MCGShape *target, const char *const *openingKeys, size_t count,
                               double thickness, int32_t outward, int32_t rounded, const char *seed, MCGShape **out);
@@ -411,6 +415,7 @@ MCGStatus mcg_shell_from_face(const MCGShape *target, const char *openingKey, do
 MCGStatus mcg_draft_wall_faces(const MCGShape *target, const char *neutralKey,
                                uint32_t *ordinals, size_t capacity, size_t *count);
 MCGStatus mcg_size_cylinder(const MCGShape *target, const char *key, double diameter, const char *seed, MCGShape **out);
+MCGStatus mcg_face_blend(const MCGShape *target, const char *first, const char *second, double radius, MCGShape **out);
 MCGStatus mcg_full_round(const MCGShape *target, const char *cap, const char *side, const char *seed, MCGShape **out);
 MCGStatus mcg_tilt_face(const MCGShape *target, const char *key, double angle, double heading, double pivotOffset,
                         const char *seed, MCGShape **out);

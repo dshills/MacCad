@@ -15,13 +15,14 @@ struct LocalFaceEdit: Identifiable {
     var diameter: Double?
     var tilt: LocalFaceParameters.Tilt?
     var bore: LocalFaceParameters.BoreLayout?
-    var editable: Bool { [.move, .replace, .diameter, .tilt, .boreLayout].contains(operation) }
+    var editable: Bool { [.move, .replace, .diameter, .tilt, .boreLayout, .faceBlend].contains(operation) }
     var options: [LocalFaceParameters.Operation] {
         guard !editing else { return [operation] }
         switch operation {
         case .diameter: return [.diameter, .boreLayout, .heal, .remove]
         case .move: return [.move, .tilt, .remove]
-        case .replace where reference == version: return [.replace, .fullRound, .remove]
+        case .replace where reference == version: return [.replace, .faceBlend, .fullRound, .remove]
+        case .remove where additional.count == 1: return [.remove, .faceBlend]
         default: return [operation]
         }
     }
@@ -29,7 +30,8 @@ struct LocalFaceEdit: Identifiable {
         switch operation {
         case .diameter: "Change Diameter, Lay Out Bores or Heal…"
         case .move: "Move, Tilt or Delete Face…"
-        case .replace where reference == version: "Replace Face, Full Round or Delete and Heal…"
+        case .replace where reference == version: "Replace Face, Blend, Full Round or Heal…"
+        case .remove where additional.count == 1: "Delete and Heal or Face Blend…"
         default: options.count > 1 ? operation.title + " or Delete and Heal…" : operation.title + "…"
         }
     }
@@ -119,10 +121,11 @@ extension SceneDocument {
 extension MacCadMCP {
     private static let boreXYZ: Object = ["type": "array", "items": number, "minItems": 3, "maxItems": 3]
     static let localFaceTool = tool("edit_face", """
+        For faceBlend select adjacent support and tangentFace on the same solid. Enter a positive radius in mm. To revise the radius, pass featureID and radius alone.
         For fullRound select the rectangular end as support and an adjacent perpendicular plane of the same body as tangentFace. Radius equals half the distance to its opposite wall. Omit distance and radius.
         Edit authored get_topology face selectors on STEP or native solids. Move a plane by signed distance, replace it up to another plane with optional distance, heal a through-hole or remove faces by extending neighbors. With remove, connectedBore true follows a single bore wall to its coaxial steps and flat bottom. With boreLayout, pick one cylinder to move or pattern its entire connected bore. Set offsetMM in authored XYZ perpendicular to the axis. For 2–32 copies including the first, use pitchMM for a row or sweepDegrees and pivotMM for a circular array (right hand about the bore axis with dominant coordinate positive, ties X then Y). Full circles omit the duplicate endpoint. A partial sweep includes both ends. Size one complete cylindrical wall with operation diameter and either diameter or radius in mm. Tilt a plane with angleDegrees (±60). Positive angles lower the face along headingDegrees from projected +X (+Y near X normals), right-handed around its outward normal. pivotOffset shifts the hinge from the area centroid along that heading in mm. Supply featureID and changed dimensions to revise an edit. Preview without committing.
         """,
-        ["revision": integer, "support": faceSelector, "operation": choice(["move", "heal", "remove", "replace", "diameter", "tilt", "boreLayout", "fullRound"]),
+        ["revision": integer, "support": faceSelector, "operation": choice(["move", "heal", "remove", "replace", "diameter", "tilt", "boreLayout", "fullRound", "faceBlend"]),
          "distance": number, "diameter": number, "radius": number, "angleDegrees": number, "headingDegrees": number, "pivotOffset": number,
          "connectedBore": boolean, "offsetMM": boreXYZ, "copies": integer,
          "pitchMM": boreXYZ, "pivotMM": boreXYZ, "sweepDegrees": number,
@@ -154,16 +157,17 @@ extension MacCadMCP {
         } else {
             let operation: LocalFaceParameters.Operation = try args.required("operation")
             guard operation != .wrap, (operation == .replace) == (args.values["replacement"] != nil),
-                  (operation == .fullRound) == (args.values["tangentFace"] != nil),
+                  (operation == .fullRound || operation == .faceBlend) == (args.values["tangentFace"] != nil),
                   operation == .remove || args.values["additionalFaces"] == nil else {
-                throw MCPFailure("Supply tangentFace for fullRound, replacement for replace and additionalFaces only for remove.")
+                throw MCPFailure("Supply tangentFace for fullRound or faceBlend, replacement for replace and additionalFaces only for remove.")
             }
             let support = Arguments(values: try args.object("support"))
-            let face = try supportFace(support, in: doc.part, shellMethod: operation == .remove ? .thickenInward : [.diameter, .heal, .boreLayout].contains(operation) ? .offset : nil)
+            let face = try supportFace(support, in: doc.part, shellMethod: (operation == .remove || operation == .faceBlend) ? .thickenInward : [.diameter, .heal, .boreLayout].contains(operation) ? .offset : nil)
             var edit = LocalFaceEdit(id: CADID(), version: face.body.version, key: face.key, operation: operation, editing: false, distance: distance)
-            if operation == .replace || operation == .fullRound {
-                let other = try planarFace(Arguments(values: args.object(operation == .replace ? "replacement" : "tangentFace")), in: doc.part)
-                guard operation != .fullRound || other.body.version == face.body.version else {
+            if operation == .replace || operation == .fullRound || operation == .faceBlend {
+                let selector = try args.sub(operation == .replace ? "replacement" : "tangentFace")
+                let other = try supportFace(selector, in: doc.part, shellMethod: operation == .faceBlend ? .thickenInward : nil)
+                guard operation == .replace || other.body.version == face.body.version else {
                     throw MCPFailure("Choose the end and tangent side on the same body.")
                 }
                 edit.reference = other.body.version
@@ -183,7 +187,7 @@ extension MacCadMCP {
         let diameter: Double? = try args.optional("diameter"), radius: Double? = try args.optional("radius")
         let angle: Double? = try args.optional("angleDegrees"), heading: Double? = try args.optional("headingDegrees")
         let offset: Double? = try args.optional("pivotOffset")
-        guard (diameter == nil || radius == nil), item.operation == .diameter || (diameter == nil && radius == nil),
+        guard (diameter == nil || radius == nil), item.operation == .diameter || (diameter == nil && (radius == nil || item.operation == .faceBlend)),
               item.operation == .tilt || (angle == nil && heading == nil && offset == nil) else {
             throw MCPFailure("Supply either diameter or radius for a cylinder. Only Tilt Face takes angle, heading and pivot offset.")
         }
@@ -217,6 +221,9 @@ extension MacCadMCP {
             }
             item.bore = layout
             if !item.editing { item = try await item.includingConnectedBore(in: doc) }
+        } else if item.operation == .faceBlend {
+            guard let radius, distance == nil else { throw MCPFailure("Supply radius in mm for a Face Blend.") }
+            item.distance = radius
         } else if item.operation == .diameter {
             item.diameter = diameter ?? radius.map { $0 * 2 }
         } else if item.operation == .tilt {
@@ -231,6 +238,7 @@ extension MacCadMCP {
                 "featureID": item.id.description, "bodyID": item.version.bodyId.description,
                 "volumeChangeMM3": result.change, "volumeMM3": result.body.scene.properties.volume]
         if item.operation == .remove { receipt["facesRemoved"] = 1 + item.additional.count }
+        if item.operation == .faceBlend { receipt["radiusMM"] = item.distance }
         if let diameter = item.diameter { receipt["diameterMM"] = diameter }
         if let bore = item.bore {
             receipt["layout"] = boreReceipt(bore, faces: item.additional.count + 1)
@@ -305,6 +313,10 @@ struct LocalFaceEditor: View {
                 field("Pivot offset (mm)", $offset)
                 Text("Positive tilt lowers the face along the heading. Measure heading from projected +X (+Y near X normals) around the outward normal. Offset the hinge from the face center along this heading.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if operation == .faceBlend {
+                field("Radius (mm)", $size)
+                Text("Round every sharp edge shared by these faces. The blend follows their boundary when the model changes.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if operation == .fullRound {
                 Text("Replace the first rectangular end with a half cylinder tangent to the second face and its opposite wall. The radius follows half the wall spacing.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -331,6 +343,7 @@ struct LocalFaceEditor: View {
             revision = document.part.package.manifest.revision
             distance = formatted(item.distance ?? 0)
             if let diameter = item.diameter { size = formatted(diameter) }
+            else if item.options.contains(.faceBlend) { size = formatted(item.operation == .faceBlend ? item.distance ?? 2 : 2) }
             if let bore = item.bore {
                 displacement = strings(bore.offset)
                 if bore.copies > 1 {
@@ -418,6 +431,9 @@ struct LocalFaceEditor: View {
                 report = "Enter the tilt, heading and pivot offset."; return
             }
             edit.tilt = .init(angle: degrees * .pi / 180, heading: direction * .pi / 180, pivotOffset: pivot)
+        case .faceBlend:
+            guard let value = number(size), value > 0 else { report = "Enter a positive radius."; return }
+            edit.distance = value; edit.reference = item.version
         case .move, .replace:
             guard let value = number(distance) else { report = "Enter an offset in millimeters."; return }
             edit.distance = value

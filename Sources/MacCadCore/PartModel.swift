@@ -1237,6 +1237,9 @@ public struct BodySplitParameters: Codable, Equatable, Sendable {
 
 public struct ShellParameters: Codable, Equatable, Sendable {
     public static let maxOpenings = 16
+    public static let maxWalls = 16
+    /// One distance per retained face following the opening inputs.
+    public let wallThicknesses: [Double]?
     public static let thicknessRange = ModelLimits.positiveLength
     /// Wall thickness in millimeters.
     public let thickness: Double
@@ -1264,7 +1267,17 @@ public struct ShellParameters: Codable, Equatable, Sendable {
     public let method: Method?
 
     public init(thickness: Double, floorThickness: Double? = nil, method: Method? = nil,
-                outwardThickness: Double? = nil, mounts: Mounts? = nil, rim: Rim? = nil) throws {
+                outwardThickness: Double? = nil, mounts: Mounts? = nil, rim: Rim? = nil,
+                wallThicknesses: [Double]? = nil) throws {
+        if let walls = wallThicknesses {
+            guard method == .offset || method == .outward, (1...Self.maxWalls).contains(walls.count) else {
+                throw ModelInputError("Use up to 16 independent walls on an open General Offset shell with sharp corners.", fields: .support)
+            }
+            for (index, wall) in walls.enumerated() {
+                try requireInRange(wall, Self.thicknessRange, "Enter a wall thickness from 0.001 to 100,000 mm.", fields: .shellWall(index))
+            }
+        }
+        self.wallThicknesses = wallThicknesses
         guard method == nil || rim == nil else {
             throw ModelInputError("Lip and groove require an Enclosure shell.", fields: .support)
         }
@@ -1274,7 +1287,7 @@ public struct ShellParameters: Codable, Equatable, Sendable {
         }
         self.mounts = mounts
         guard method == nil || floorThickness == nil else {
-            throw ModelInputError("General Offset uses one thickness on all faces.", fields: .floorThickness)
+            throw ModelInputError("Use an independent wall instead of a floor dimension in General Offset.", fields: .floorThickness)
         }
         self.method = method
         guard (method == .thickenTwoSided) == (outwardThickness != nil) else {
@@ -1292,13 +1305,13 @@ public struct ShellParameters: Codable, Equatable, Sendable {
         try rim?.validate(wall: thickness)
     }
 
-    private static let allowedKeys: Set<String> = ["thickness", "floorThickness", "method", "outwardThickness", "mounts", "rim"]
+    private static let allowedKeys: Set<String> = ["thickness", "floorThickness", "method", "outwardThickness", "mounts", "rim", "wallThicknesses"]
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: Self.allowedKeys)
         try self.init(thickness: object.get("thickness"), floorThickness: object.getIfPresent("floorThickness"),
                       method: object.getPresent("method"), outwardThickness: object.getPresent("outwardThickness"),
-                      mounts: object.getPresent("mounts"), rim: object.getPresent("rim"))
+                      mounts: object.getPresent("mounts"), rim: object.getPresent("rim"), wallThicknesses: object.getPresent("wallThicknesses"))
     }
 }
 
@@ -1391,13 +1404,13 @@ extension ShellParameters {
 
 public struct LocalFaceParameters: Codable, Equatable, Sendable {
     public enum Operation: String, Codable, Sendable {
-        case move, heal, remove, replace, wrap, diameter, tilt, boreLayout, fullRound
+        case move, heal, remove, replace, wrap, diameter, tilt, boreLayout, fullRound, faceBlend
         public var title: String {
             switch self {
             case .move: "Move Face"; case .heal: "Heal Hole"; case .remove: "Delete and Heal"
             case .replace: "Replace Face"; case .wrap: "Wrap"; case .diameter: "Change Diameter"
             case .tilt: "Tilt Face"; case .boreLayout: "Bore Layout"
-            case .fullRound: "Full Round"
+            case .fullRound: "Full Round"; case .faceBlend: "Face Blend"
             }
         }
     }
@@ -1466,6 +1479,10 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
         case .move:
             guard let distance, (0.001...100_000).contains(abs(distance)) else {
                 throw ModelInputError("Enter a signed move of 0.001 to 100,000 mm.", fields: .amount)
+            }
+        case .faceBlend:
+            guard let distance, VariableFilletParameters.radiusRange.contains(distance) else {
+                throw ModelInputError("Enter a blend radius from 0.001 to 100,000 mm.", fields: .amount)
             }
         case .heal, .remove, .fullRound:
             guard distance == nil else { throw ModelInputError("\(operation.title) takes no distance.", fields: .amount) }
@@ -3433,7 +3450,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         return (profiles, target, rail)
     }
 
-    public func validatedShellInputs() throws -> (target: BodyVersion, openings: [String]) {
+    public func validatedShellInputs() throws -> (target: BodyVersion, openings: [String], walls: [String]) {
         guard case .shell(let shell) = parameters, case .target(let target)? = inputs.first else {
             throw GeometryFailure(.invalidInput, "Select a body to shell.", fields: .target)
         }
@@ -3441,24 +3458,25 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             guard inputs.count == 1 else {
                 throw GeometryFailure(.invalidInput, "A sealed shell cannot remove faces.", fields: .support)
             }
-            return (target, [])
+            return (target, [], [])
         }
         if shell.method?.isThickening == true, inputs.count != 2 {
             throw GeometryFailure(.invalidInput, "Choose one face to thicken.", fields: .support)
         }
         let limit = shell.method != nil ? ShellParameters.maxOpenings : 1
-        guard (1...limit).contains(inputs.count - 1) else {
+        let wallCount = shell.wallThicknesses?.count ?? 0
+        guard (1...limit).contains(inputs.count - 1 - wallCount) else {
             throw GeometryFailure(.invalidInput, "Choose one opening for Enclosure or up to 16 for General Offset.", fields: .support)
         }
         var seen = Set<String>()
         let openings = try inputs.dropFirst().map { input in
             guard case .face(let owner, let key) = input, owner == target, key.isProvenanceKey,
                   seen.insert(key).inserted else {
-                throw GeometryFailure(.invalidInput, "Use distinct opening faces on the same body.", fields: .support)
+                throw GeometryFailure(.invalidInput, "Choose distinct openings and retained walls on the same body.", fields: .support)
             }
             return key
         }
-        return (target, openings)
+        return (target, Array(openings.dropLast(wallCount)), Array(openings.suffix(wallCount)))
     }
 
     public func validatedLocalFaceInputs() throws -> (target: BodyVersion, key: String, additional: [String], reference: BodyVersion?) {
@@ -3470,10 +3488,10 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         if p.operation == .wrap, inputs.count == 3, case .profile = inputs[2], p.relief?.label == nil {
             return (version, key, [], nil)
         }
-        if p.operation == .fullRound {
+        if p.operation == .fullRound || p.operation == .faceBlend {
             guard inputs.count == 3, case .face(let other, let side) = inputs[2],
                   owner == other, key != side, side.isProvenanceKey else {
-                throw GeometryFailure(.invalidInput, "Choose the end and one adjacent side on a single solid.", fields: .support)
+                throw GeometryFailure(.invalidInput, "Choose two distinct adjacent faces on a single solid.", fields: .support)
             }
             return (version, key, [side], owner)
         }

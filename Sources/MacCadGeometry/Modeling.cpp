@@ -10359,6 +10359,17 @@ MCGStatus mcg_shell_with_join(const MCGShape *target, const char *const *opening
                               double thickness, int32_t outward, int32_t rounded, const char *seed, MCGShape **out) {
     if (!out || !seed || !*seed) { return status(MCG_INVALID_INPUT, "Shell requires an output and feature ID."); }
     *out = nullptr;
+    return mcg_shell_with_walls(target, openingKeys, count, thickness, outward, rounded, nullptr, nullptr, 0, seed, out);
+}
+
+MCGStatus mcg_shell_with_walls(const MCGShape *target, const char *const *openingKeys, size_t count,
+                               double thickness, int32_t outward, int32_t rounded, const char *const *walls,
+                               const double *wallThicknesses, size_t wallCount, const char *seed, MCGShape **out) {
+    if (!out || !seed || !*seed) { return status(MCG_INVALID_INPUT, "Shell requires an output and feature ID."); }
+    *out = nullptr;
+    if (wallCount && (!walls || !wallThicknesses || wallCount > 16 || rounded || !count)) {
+        return status(MCG_INVALID_INPUT, "Use up to sixteen independent walls on an open shell with sharp joins.", MCG_INPUT_SUPPORT);
+    }
     if (rounded && (!outward || !count)) {
         return status(MCG_INVALID_INPUT, "Round joins require an outward shell with openings.", MCG_INPUT_SUPPORT);
     }
@@ -10398,12 +10409,30 @@ MCGStatus mcg_shell_with_join(const MCGShape *target, const char *const *opening
         if (count >= size_t(mapShapes(stock.solid, TopAbs_FACE).Extent())) {
             return status(MCG_INVALID_INPUT, "Leave at least one wall on the shell.", MCG_INPUT_SUPPORT);
         }
-        BRepOffsetAPI_MakeThickSolid operation;
+        // Keep MakeThickSolid's normal history mapping for the independently
+        // offset faces. Its public convenience API accepts only one distance.
+        struct WallOffset : BRepOffsetAPI_MakeThickSolid {
+            void build(const TopoDS_Shape &shape, const NCollection_List<TopoDS_Shape> &openings,
+                       double distance, const std::vector<TopoDS_Face> &faces, const double *amounts) {
+                NotDone();
+                myLastUsedAlgo = OffsetAlgo_JOIN;
+                myOffsetShape.Initialize(shape, distance, tolerance, BRepOffset_Skin, false, false,
+                                         GeomAbs_Intersection, false, true);
+                for (const auto &face : openings) { myOffsetShape.AddFace(TopoDS::Face(face)); }
+                for (size_t i = 0; i < faces.size(); ++i) {
+                    myOffsetShape.SetOffsetOnFace(faces[i], std::copysign(amounts[i], distance));
+                }
+                myOffsetShape.MakeThickSolid();
+                if (!myOffsetShape.IsDone()) { return; }
+                myShape = myOffsetShape.Shape();
+                Done();
+            }
+        } operation;
         const auto invalid = status(MCG_INVALID_SHAPE, "The offset could not form one closed shell. Reduce the thickness or choose another face.", MCG_INPUT_AMOUNT);
         // With no openings, offset the complete boundary and subtract the
         // smaller volume. A valid sealed part has exactly two disjoint skins.
         const auto distance = outward ? thickness : -thickness;
-        if (!rounded && (count == 1 || count == 2)) {
+        if (!rounded && !wallCount && (count == 1 || count == 2)) {
             MCGShape *analytic = nullptr;
             if (const auto built = analyticOpenShell(stock, remove, distance, seed, &analytic)) {
                 if (built->code != MCG_OK) { return *built; }
@@ -10419,6 +10448,35 @@ MCGStatus mcg_shell_with_join(const MCGShape *target, const char *const *opening
                 return status(MCG_INVALID_INPUT, "Choose a solid without existing sealed cavities.", MCG_INPUT_TARGET);
             }
             operation.PerformByJoin(stock.solid, distance, tolerance, BRepOffset_Skin, false, false, GeomAbs_Intersection, true);
+        } else if (wallCount) {
+            std::vector<TopoDS_Face> chosen;
+            for (size_t i = 0; i < wallCount; ++i) {
+                const auto *face = walls[i] && *walls[i] ? resolve(&stock, TopAbs_FACE, walls[i]) : nullptr;
+                gp_Pln plane;
+                if (!face || !supportPlane(TopoDS::Face(*face), plane)) {
+                    return status(MCG_REFERENCE_ERROR, "Select a persistent planar face for each independent wall.", MCG_INPUT_SUPPORT);
+                }
+                if (!dimension(wallThicknesses[i]) || remove.Contains(*face)
+                    || std::any_of(chosen.begin(), chosen.end(), [&](const auto &other){ return other.IsSame(*face); })) {
+                    return status(MCG_INVALID_INPUT, "Use distinct retained walls and positive thicknesses.", MCG_INPUT_SUPPORT);
+                }
+                chosen.push_back(TopoDS::Face(*face));
+            }
+            operation.build(stock.solid, remove, distance, chosen, wallThicknesses);
+            if (!operation.IsDone()) { return invalid; }
+            // The offset algorithm may drop a face when a narrow wall collapses.
+            // Never return a successful preview with a missing or shifted override.
+            for (size_t i = 0; i < chosen.size(); ++i) {
+                const auto &images = operation.Generated(chosen[i]);
+                gp_Pln from, to;
+                supportPlane(chosen[i], from);
+                if (images.IsEmpty()) { return invalid; }
+                for (const auto &image : images) {
+                    if (image.ShapeType() != TopAbs_FACE || !supportPlane(TopoDS::Face(image), to)
+                        || !from.Axis().Direction().IsParallel(to.Axis().Direction(), Precision::Angular())
+                        || std::abs(from.Distance(to.Location()) - wallThicknesses[i]) > tolerance) { return invalid; }
+                }
+            }
         } else {
             operation.MakeThickSolidByJoin(stock.solid, remove, distance, tolerance, BRepOffset_Skin,
                                            false, false, rounded ? GeomAbs_Arc : GeomAbs_Intersection, true);
@@ -12947,6 +13005,40 @@ MCGStatus mcg_fillet(const MCGShape *target, const char *const *edges, size_t co
                      int32_t explicitTangentEdges, MCGShape **out, MCGBytes **missingKeys) {
     return finishEdges<BRepFilletAPI_MakeFillet>(target, edges, count, radius, explicitTangentEdges != 0, out, missingKeys);
 }
+MCGStatus mcg_face_blend(const MCGShape *target, const char *first, const char *second, double radius, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A face blend requires an output."); }
+    *out = nullptr;
+    if (!target || !first || !second || !dimension(radius)) {
+        return status(MCG_INVALID_INPUT, "Choose two adjacent faces and a positive radius.", MCG_INPUT_AMOUNT);
+    }
+    return guarded([&] {
+        const auto *a = resolve(target, TopAbs_FACE, first), *b = resolve(target, TopAbs_FACE, second);
+        if (!a || !b || a->IsSame(*b)) {
+            return status(MCG_REFERENCE_ERROR, "Choose two distinct persistent faces.", MCG_INPUT_SUPPORT);
+        }
+        // Rediscover the whole shared boundary at rebuild, even after an upstream
+        // pocket splits it. A tangent continuation onto an unrelated face needs
+        // explicit edge selection and should never become part of this blend.
+        const auto left = mapShapes(*a, TopAbs_EDGE), right = mapShapes(*b, TopAbs_EDGE);
+        BRepFilletAPI_MakeFillet blend(target->solid);
+        for (int i = 1; i <= left.Extent(); ++i) {
+            if (!right.Contains(left(i))) { continue; }
+            const auto &edge = TopoDS::Edge(left(i));
+            if (!blend.Contour(edge)) { blend.Add(radius, edge); }
+            const int contour = blend.Contour(edge);
+            if (!contour) { return status(MCG_UNSUPPORTED_TOPOLOGY, "These faces have no sharp corner to blend.", MCG_INPUT_SUPPORT); }
+            for (int j = 1; j <= blend.NbEdges(contour); ++j) {
+                const auto &member = blend.Edge(contour, j);
+                if (!left.Contains(member) || !right.Contains(member)) {
+                    return status(MCG_UNSUPPORTED_TOPOLOGY, "The blend continues beyond this face pair. Use Fillet for the whole tangent chain.", MCG_INPUT_SUPPORT);
+                }
+            }
+        }
+        if (!blend.NbContours()) { return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose two faces sharing an edge.", MCG_INPUT_SUPPORT); }
+        return buildEdgeFinish(target, blend, "Reduce the radius or choose a different pair of faces.", out);
+    });
+}
+
 MCGStatus mcg_variable_fillet_contour(const MCGShape *target, const char *edge,
                                      MCGFilletEndpoint *start, MCGFilletEndpoint *end, size_t *edgeCount) {
     if (edgeCount) { *edgeCount = 0; }

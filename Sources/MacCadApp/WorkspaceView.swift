@@ -2398,14 +2398,22 @@ struct WorkspaceView: View {
             return [t("Result", result), t("Plane", feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable plane"), len("Plane offset", offset, .amount)]
         case .shell(let p):
             if let method = p.method {
-                let openings = feature.inputs.dropFirst().compactMap { input -> String? in
+                let openings = feature.inputs.dropFirst().dropLast(p.wallThicknesses?.count ?? 0).compactMap { input -> String? in
                     guard case .face(let owner, let key) = input else { return nil }; return document.shellOpeningLabel(key, on: owner)
                 }
                 let name = method.isThickening ? "Thicken Face" : method == .roundedOutward ? "General Offset · Round" : "General Offset"
                 let dir = ModelCommand.ShellDirection(method)
                 let base = [t("Method", name), t("Direction", dir.rawValue), t(method.isThickening ? "Surface" : "Openings", method.isSealed ? "Sealed" : openings.joined(separator: ", "))]
                 if let out = p.outwardThickness { return base + [len("Inward Thickness", p.thickness, .amount), len("Outward Thickness", out, .outwardThickness), len("Total Thickness", p.thickness + out)] }
-                return base + [len(dir == .symmetric ? "Total Thickness" : "Wall Thickness", p.thickness, .amount)]
+                var values = base + [len(dir == .symmetric ? "Total Thickness" : "Wall Thickness", p.thickness, .amount)]
+                if let walls = p.wallThicknesses {
+                    for (i, input) in feature.inputs.suffix(walls.count).enumerated() {
+                        if case .face(let v, let key) = input {
+                            values.append(len(document.shellOpeningLabel(key, on: v), walls[i], .shellWall(i)))
+                        }
+                    }
+                }
+                return values
             }
             let opening = if case .face(let v, let k)? = feature.inputs.dropFirst().first { document.shellOpeningLabel(k, on: v) } else { "Unavailable opening" }
             var v = [t("Opening", opening), len(p.floorThickness == nil ? "Wall & Floor Thickness" : "Wall Thickness", p.thickness, .amount)]
@@ -6522,7 +6530,7 @@ private struct ModelingInspectorView: View {
     private var shellFields: some View {
         let unit = document.unit, centered = command.shellMethod == .thickenSymmetric, twoSided = command.shellMethod == .thickenTwoSided
         return VStack(alignment: .leading, spacing: 8) {
-            enumPicker("Method", selection: binding(command.shellMode, document.setShellMode)).disabled(command.mountsEnabled || command.rimEnabled)
+            enumPicker("Method", selection: binding(command.shellMode, document.setShellMode)).disabled(command.mountsEnabled || command.rimEnabled || !command.shellWalls.isEmpty)
             if command.offsetShell {
                 if command.thickenFace {
                     enumPicker("Direction", selection: bound(command.shellDirection) { dir in
@@ -6540,11 +6548,11 @@ private struct ModelingInspectorView: View {
                     }.pickerStyle(.segmented).labelsHidden()
                     note(command.outwardShell ? "Keep the inside fit. Walls grow outside the original solid."
                          : "Keep the outside size. Walls grow into the original solid.", wraps: false)
-                    Toggle("Sealed cavity", isOn: field(\.sealedShell))
+                    Toggle("Sealed cavity", isOn: field(\.sealedShell)).disabled(!command.shellWalls.isEmpty)
                     note(command.sealedShell ? "Keep every face. Use Section to inspect the enclosed space."
                          : "Choose planes, cylinders or cones, or one torus on a hollow elbow. Shift-click to pick more faces.", wraps: false)
                     if command.outwardShell && !command.sealedShell {
-                        Toggle("Round outside corners", isOn: field(\.roundedShell))
+                        Toggle("Round outside corners", isOn: field(\.roundedShell)).disabled(!command.shellWalls.isEmpty)
                             .help("Blend convex corners with a radius equal to the wall thickness.")
                     }
                 }
@@ -6560,6 +6568,7 @@ private struct ModelingInspectorView: View {
                     .help(centered ? "Enter the full wall thickness. A 4 mm wall extends 2 mm on either side."
                           : "Measure perpendicular to the outside wall, including on tapered faces.")
             }
+            if command.shellMethod == .offset || command.shellMethod == .outward { independentShellWallFields }
             if !command.offsetShell {
                 Toggle("Independent Floor Thickness", isOn: bound(command.hasIndependentShellFloor) { enabled in
                     document.changeCommand { $0.setIndependentShellFloor(enabled, unit: unit) }
@@ -6568,6 +6577,28 @@ private struct ModelingInspectorView: View {
                 else { note("The floor uses the wall thickness.", wraps: false) }
                 rimFields
                 mountingFields
+            }
+        }
+    }
+
+    @ViewBuilder private var independentShellWallFields: some View {
+        if let target = command.target {
+            let choices = document.independentShellWallChoices
+            ForEach(Array(command.shellWalls.enumerated()), id: \.element) { i, key in
+                HStack {
+                    unitDim(document.shellOpeningLabel(key, on: target), label: "Wall \(i + 1) thickness", input: .shellWall(i))
+                    Button("Use default thickness", systemImage: "minus.circle") {
+                        document.changeCommand { $0.removeShellWall(key) }
+                    }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                }
+            }
+            Menu("Add Independent Wall…") {
+                ForEach(choices, id: \.key) { choice in
+                    Button(choice.label) { document.changeCommand { $0.addShellWall(choice.key, unit: document.unit) } }
+                }
+            }.disabled(command.shellOpening == nil || choices.isEmpty || command.shellWalls.count >= ShellParameters.maxWalls)
+            if !command.shellWalls.isEmpty {
+                note("Other walls use Wall Thickness. Remove independent walls to seal the cavity or round the corners.", wraps: false)
             }
         }
     }
@@ -6664,7 +6695,7 @@ private struct ModelingInspectorView: View {
                     .disabled(!canChooseOpening && !document.isPickingModelPlaneFace)
             }.modelInput(.support, issue: document.inputIssue, tint: style.invalid)
             if command.shellMode == .general, let target = command.target {
-                let available = openings.filter { $0.key != command.shellOpening && !command.extraShellOpenings.contains($0.key) }
+                let available = openings.filter { $0.key != command.shellOpening && !command.extraShellOpenings.contains($0.key) && !command.shellWalls.contains($0.key) }
                 ForEach(command.extraShellOpenings, id: \.self) { key in
                     HStack {
                         Text(document.shellOpeningLabel(key, on: target))

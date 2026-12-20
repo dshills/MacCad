@@ -620,6 +620,26 @@ extension SurfaceShellPartBTests {
 }
 
 extension SurfaceShellPartBTests {
+    @MainActor func testFaceBlendTracksSharedBoundaryAndRejectsSeparatedPlanes() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let end = try await stock.planarFace(normal: [1, 0, 0], geometry: geometry)
+        let side = try await stock.planarFace(normal: [0, 1, 0], geometry: geometry)
+        let opposite = try await stock.planarFace(normal: [-1, 0, 0], geometry: geometry)
+        let p = try LocalFaceParameters(operation: .faceBlend, distance: 3)
+        do {
+            _ = try await geometry.localFace(stock.scene.solid, key: end, parameters: p, additional: [opposite], id: CADID())
+            XCTFail("Disjoint faces cannot be blended.")
+        } catch let error as GeometryFailure { XCTAssertEqual(error.kind, .unsupportedTopology) }
+        let feature = Feature(.localFace(p), inputs: [.target(stock.version), .face(stock.version, end), .face(stock.version, side)])
+        try await append([feature], to: history)
+        let area = 60.0 * 40 - (1 - Double.pi / 4) * 9
+        XCTAssertEqual(try firstBody(in: history).scene.properties.volume, area * 8, accuracy: 1e-5)
+        try await editFeature(stock.version.featureId, in: history, checkDownstream: true) { $0.parameters = .extrude(.init(distance: 12)) }
+        let reopened = try await roundTrip(history)
+        XCTAssertEqual(try firstBody(in: reopened).scene.properties.volume, area * 12, accuracy: 1e-5)
+        XCTAssertThrowsError(try LocalFaceParameters(operation: .faceBlend, distance: -1))
+    }
+
     @MainActor func testFullRoundTracksThicknessAndRejectsNonAdjacentOrConsumedWalls() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
         let end = try await stock.planarFace(normal:[1,0,0], geometry:geometry)
