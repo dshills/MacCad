@@ -1,3 +1,4 @@
+import simd
 import Foundation
 import MacCadCore
 import MacCadPersistence
@@ -145,7 +146,7 @@ extension LinkedAssemblyTests {
             mapping[slot.id] = ranked[0].id
         }
         if let path = ProcessInfo.processInfo.environment["MACCAD_REPAIR_SCREENSHOT"] {
-            let panel = InterfaceRepairSheet(review: review) { _, _ in }
+            let panel = InterfaceRepairSheet(review: review) { _, _, _ in }
             let view = NSHostingView(rootView: panel)
             let window = hostView(view, size: view.fittingSize, styleMask: [.borderless], hidden: true)
             defer { window.contentView = nil; window.close() }
@@ -217,15 +218,79 @@ extension LinkedAssemblyTests {
         let proposed = try await parent.current.package.updatingAssembly(.replace(feature: link.id, sourceByLocal: [imported.id: body.id]),
                                                                        source: new.current, using: geometry)
         let source = try XCTUnwrap(review.sourceBodies[body.id])
-        let repaired = try await InterfaceRepair.repairingFaces([.init(support: support, source: source, ordinal: plane.id)],
+        let repaired = try await InterfaceRepair.repairingSupports([.init(support: support, source: source, ordinal: plane.id)],
                                                               on: link.id, in: proposed, using: geometry)
         let result = try await parent.prepare(repaired)
         XCTAssertTrue(result.result.rebuildIssues.isEmpty)
         XCTAssertEqual(try firstBody(in: result.result).scene.properties.volume, (60 * 40 - .pi * 9) * 7, accuracy: 1e-3)
         do {
-            _ = try await InterfaceRepair.repairingFaces([.init(support: support, source: source, ordinal: .max)],
+            _ = try await InterfaceRepair.repairingSupports([.init(support: support, source: source, ordinal: .max)],
                                                         on: link.id, in: proposed, using: geometry)
             XCTFail("Accepted nonexistent replacement face")
         } catch { XCTAssertTrue(error.localizedDescription.contains("planar support")) }
+    }
+}
+
+extension LinkedAssemblyTests {
+    @MainActor func testRepairAddsAndRetiresOnlyUnusedSolidsWithExplicitReview() async throws {
+        let (one, original, _) = try await makeStockHistory(thickness: 5)
+        let (two, first, _) = try await makeStockHistory(thickness: 5)
+        try await makeStock(in: two, origin: Point2(80, 0), thickness: 11)
+        let machine = makeHistory()
+        try await apply(.insert(name: "Slide", placement: .identity), one, to: machine)
+        let prior = machine.current
+        let local = try firstBody(in: prior).id
+        let id = try XCTUnwrap(prior.package.manifest.linkedAssemblies.first?.id)
+        let grow = try InterfaceRepair(parent: prior, featureID: id, source: two.current)
+        XCTAssertEqual(grow.suggestions, [local: first.id])
+        XCTAssertEqual(grow.additions, 1)
+        try grow.validate(grow.suggestions)
+        try await apply(.replace(feature: id, sourceByLocal: grow.suggestions), two, to: machine)
+        let expanded = machine.current
+        let extra = try XCTUnwrap(expanded.bodies.first { $0.id != local })
+        let shrink = try InterfaceRepair(parent: expanded, featureID: id, source: one.current)
+        XCTAssertEqual(shrink.suggestions, [local: original.id])
+        XCTAssertEqual(shrink.removals, 1)
+        XCTAssertThrowsError(try shrink.validate(shrink.suggestions))
+        XCTAssertThrowsError(try shrink.validate(shrink.suggestions, retiring: [local]))
+        try shrink.validate(shrink.suggestions, retiring: [extra.id])
+        let change = AssemblyLinkEdit.replace(feature: id, sourceByLocal: shrink.suggestions, retiring: [extra.id])
+        try await apply(change, one, to: machine)
+        let restored = try await roundTrip(machine)
+        XCTAssertEqual(restored.active, prior.active)
+        XCTAssertEqual(restored.package.manifest.bodies.map(\.id), [local])
+        XCTAssertEqual(restored.package.manifest.payloads.filter { $0.purpose == .importedBRep }.count, 1)
+        machine.undo()
+        XCTAssertEqual(machine.current.active, expanded.active)
+        let drill = try await addHole(on: extra, at: SIMD3(95, 12, 11), diameter: 4, in: machine)
+        let blocked = try InterfaceRepair(parent: machine.current, featureID: id, source: one.current)
+        XCTAssertTrue(blocked.slots.contains { $0.id == extra.id && $0.dependencies.contains(drill.name) })
+        XCTAssertThrowsError(try blocked.validate(shrink.suggestions, retiring: [extra.id]))
+        do {
+            _ = try await machine.current.package.updatingAssembly(change, source: one.current, using: geometry)
+            XCTFail("Retired a drilled body")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("still referenced")) }
+    }
+
+    @MainActor func testRepairRebindsProjectedEdgeAndVertexFromConfirmedGeometry() async throws {
+        let (stock, source, _) = try await makeStockHistory(thickness: 4)
+        let machine = makeHistory()
+        try await apply(.insert(name: "Fixture", placement: .identity), stock, to: machine)
+        let imported = try firstBody(in: machine)
+        let review = try InterfaceRepair(parent: machine.current, featureID: imported.version.featureId, source: stock.current)
+        let edge = try XCTUnwrap(review.choices(.edge, on: source.id).first)
+        let vertex = try XCTUnwrap(review.choices(.vertex, on: source.id).first)
+        let entity = CADID()
+        let projected = FeatureInput.projectedEdge(imported.version, "lost-edge", entity)
+        let rebound = try await projected.transferredReference(from: source.scene, to: imported.scene, ordinal: edge.id, using: geometry)
+        guard case .projectedEdge(let version, let key, let owner) = rebound else { return XCTFail() }
+        XCTAssertEqual(version, imported.version)
+        XCTAssertEqual(owner, entity)
+        XCTAssertTrue(imported.scene.mesh.edgeReferences.values.contains(key))
+        let choice = FeatureInput.vertex(imported.version, "lost-point")
+        let resolved = try await choice.transferredReference(from: source.scene, to: imported.scene, ordinal: vertex.id, using: geometry)
+        guard case .vertex(_, let point) = resolved else { return XCTFail() }
+        let position = try await geometry.measure(imported.scene.solid, key: point, kind: .vertex).1
+        XCTAssertLessThan(simd_distance(position, vertex.center), 1e-6)
     }
 }

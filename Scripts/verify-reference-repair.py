@@ -30,7 +30,8 @@ def exercise(client, root):
             best, other = options["items"]
             check(best["score"] < other["score"] and best["centerDistanceMM"] < 1e-4, options)
             check(abs(best["volumeChangePercent"]) < 0.01, best)
-            mapping.append(dict(localBodyID=slot["localBodyID"], sourceBodyID=best["sourceBodyID"]))
+            check(slot["suggestedSourceBodyID"] == best["sourceBodyID"], slot)
+            mapping.append(dict(localBodyID=slot["localBodyID"], sourceBodyID=slot["suggestedSourceBodyID"]))
         expect_error(lambda: assembly.edit(tool, action="repair", mapping=mapping[:1], **args), "Match every")
         plan = assembly.preview(tool, action="repair", mapping=mapping, **args)
         check(assembly.call("list_assembly_links")["items"] == [link], "Preview modified the accepted link")
@@ -63,6 +64,10 @@ def confirm_support(client, root):
         slot, = assembly.edit(tool, action="repairCandidates", **args)["items"]
         support, = slot["supports"]
         body, = assembly.edit(tool, action="repairCandidates", bodyID=local, **args)["items"]
+        check(support["kind"] == "face" and slot["dependencies"], slot)
+        for kind, count in (("edge", 12), ("vertex", 8)):
+            choices = assembly.edit(tool, action="repairCandidates", sourceBodyID=body["sourceBodyID"], topology=kind, **args)
+            check(choices["total"] == count and all(kind in candidate for candidate in choices["items"]), choices)
         planes = assembly.edit(tool, action="repairCandidates", sourceBodyID=body["sourceBodyID"], **args)["items"]
         top = next(plane for plane in planes if plane["normal"][2] > .999)
         _, updated = assembly.run(tool, action="repair", mapping=[dict(localBodyID=local, sourceBodyID=body["sourceBodyID"])],
@@ -72,7 +77,46 @@ def confirm_support(client, root):
         print("Planar face · transferred a Ø6 through-hole from a 4 mm to a 7 mm plate")
 
 
+def resize_set(client, root):
+    with DocSession.new(client) as block, DocSession.new(client) as kit, DocSession.new(client) as machine:
+        def add(doc, x, thickness):
+            profile = doc.edit("create_sketch", shape="rectangle", width=60, height=40, origin=[x, 0], plane="XY")
+            doc.edit("extrude", sketch=profile["feature"]["id"], distance=thickness)
+
+        def ref(doc):
+            return dict(document=doc.id, revision=doc.revision)
+
+        add(block, 0, 4)
+        add(kit, 0, 4)
+        add(kit, 80, 9)
+        block.save(root / "Bracket.maccad")
+        kit.save(root / "Kit.maccad")
+        tool = "edit_assembly_link"
+        machine.run(tool, action="insert", source=ref(block), name="Bracket")
+        link, = machine.call("list_assembly_links")["items"]
+        body, = link["bodies"]
+        for source in (kit, block):
+            args = dict(featureID=link["featureID"], source=ref(source))
+            review = machine.edit(tool, action="repairCandidates", **args)
+            grow = source is kit
+            check((review["addedCount"], review["retireCount"]) == ((1, 0) if grow else (0, 1)), review)
+            args["mapping"] = [dict(localBodyID=item["localBodyID"], sourceBodyID=item["suggestedSourceBodyID"])
+                               for item in review["items"] if "suggestedSourceBodyID" in item]
+            check(len(args["mapping"]) == 1 and args["mapping"][0]["localBodyID"] == body, args)
+            if not grow:
+                expect_error(lambda: machine.edit(tool, action="repair", **args), "Match every")
+                args["retire"] = [item["localBodyID"] for item in review["items"] if item["localBodyID"] != body]
+            plan, accepted = machine.run(tool, action="repair", **args)
+            check(len(accepted["bodies"]) == (2 if grow else 1), plan)
+        machine.save(root / "Bracket-assembly.maccad")
+        machine.reopen(save=False)
+        result, = machine.call("list_assembly_links")["items"]
+        check(result["bodies"] == [body] and result["sourceID"] == link["sourceID"], result)
+        print("Bracket kit · 1 → 2 → 1 solids · original ID held through additions, explicit retirement and reopen")
+
+
 if __name__ == "__main__":
     with temp_client(Path(sys.argv[1]), name="reference-repair", isolate_home=True) as (client, root):
         exercise(client, root)
         confirm_support(client, root)
+        resize_set(client, root)

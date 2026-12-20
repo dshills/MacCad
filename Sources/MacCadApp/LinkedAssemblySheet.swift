@@ -129,14 +129,16 @@ import UniformTypeIdentifiers
             }.padding(14)
         }.disabled(writing).frame(minWidth: 700, minHeight: 490).onAppear { choose(links.first) }
         .sheet(item: $repair) { review in
-            InterfaceRepairSheet(review: review) { mapping, faces in
+            InterfaceRepairSheet(review: review) { mapping, faces, retiring in
                 repair = nil
                 guard review.revision == manifest.revision, selected == review.id, let peer,
+                      review.parentEvaluation == document.part.evaluationID,
+                      review.sourceEvaluation == peer.sceneDocument.part.evaluationID,
                       review.sourceRevision == peer.sceneDocument.part.package.manifest.revision else {
                     error = "The source or assembly changed. Inspect references again."
                     return
                 }
-                preview("repair", mapping: mapping, faces: faces)
+                preview("repair", mapping: mapping, faces: faces, retiring: retiring)
             }
         }
     }
@@ -163,13 +165,14 @@ import UniformTypeIdentifiers
         }
     }
 
-    private func preview(_ action: String, mapping: [CADID: CADID]? = nil, faces: [InterfaceRepair.Support: UInt32] = [:]) {
+    private func preview(_ action: String, mapping: [CADID: CADID]? = nil, faces: [InterfaceRepair.Support: UInt32] = [:], retiring: Set<CADID> = []) {
         var args: MacCadMCP.Object = ["action": action, "revision": manifest.revision, "minimumMM": gap]
         if let mapping {
             args["mapping"] = mapping.map { ["localBodyID": $0.key.description, "sourceBodyID": $0.value.description] }
         }
+        if !retiring.isEmpty { args["retire"] = retiring.sorted().map(\.description) }
         if !faces.isEmpty {
-            args["supports"] = faces.map { ["featureID": $0.key.owner.description, "input": $0.key.input, "face": Int($0.value)] as MacCadMCP.Object }
+            args["supports"] = faces.map { ["featureID": $0.key.owner.description, "input": $0.key.input, $0.key.kind.rawValue: Int($0.value)] as MacCadMCP.Object }
         }
         if action != "refreshParents" {
             if let selected, action != "refresh" || !all { args["featureID"] = selected.description }
@@ -211,6 +214,12 @@ struct LinkedAssemblyImpact: View {
                 .foregroundStyle(clear ? Color.green : .orange)
             if !clear { Text("\(overlaps) overlaps · \(gaps) short gaps") }
             Text("Review machining on \(bodies) solids and \(sheets) part sheets.")
+            let added = (report["addedBodies"] as? [String])?.count ?? 0
+            let removed = (report["retiredBodies"] as? [String])?.count ?? 0
+            if added + removed > 0 { Text("\(added) added · \(removed) retired").foregroundStyle(.orange) }
+            if let count = report["checkedReferences"] as? Int, count > 0 {
+                Text("\(count) linked references checked")
+            }
             if report["reviewAssemblyDrawing"] as? Bool == true { Text("Review the assembly drawing.") }
         }.font(.callout)
     }

@@ -30,7 +30,7 @@ extension PartManifest {
 }
 
 public enum AssemblyLinkEdit: Sendable {
-    case insert(name: String, placement: ComponentPlacement), refresh(feature: CADID?), replace(feature: CADID, sourceByLocal: [CADID: CADID]? = nil), detach(feature: CADID)
+    case insert(name: String, placement: ComponentPlacement), refresh(feature: CADID?), replace(feature: CADID, sourceByLocal: [CADID: CADID]? = nil, retiring: Set<CADID> = []), detach(feature: CADID)
 }
 
 extension PartPackage {
@@ -63,6 +63,7 @@ extension PartPackage {
         let originalRecords = Dictionary(uniqueKeysWithValues: manifest.bodies.enumerated().map { ($1.id, $0) })
         let targets: [Int]
         var replacing = false, sourceByLocal: [CADID: CADID]?
+        var retired = Set<CADID>()
         switch edit {
         case .detach: return result
         case .insert(let name, let placement):
@@ -80,23 +81,30 @@ extension PartPackage {
             guard !targets.isEmpty, targets.allSatisfy({ manifest.features[$0].assemblySource?.documentID == upstream.documentId }) else {
                 throw SketchError.invalid("Refresh needs the original source. Choose Replace to change documents.")
             }
-        case .replace(let feature, let mapping):
+        case .replace(let feature, let mapping, let retire):
             let i = try index(feature)
             targets = [i]
             replacing = true
+            guard let link = manifest.features[i].assemblySource, case .importSTEP(_, let old) = manifest.features[i].parameters else {
+                throw SketchError.invalid("Missing linked solids.")
+            }
+            let incomingIDs = Set(incoming.map(\.id))
             if let mapping {
-                guard case .importSTEP(_, let old) = manifest.features[i].parameters,
-                      mapping.count == old.count, old.count == incoming.count,
-                      Set(mapping.keys) == Set(old.map(\.bodyId)), Set(mapping.values) == Set(incoming.map(\.id)) else {
+                guard mapping.count == min(old.count, incoming.count),
+                      Set(mapping.keys).isDisjoint(with: retire),
+                      Set(mapping.keys).union(retire) == Set(old.map(\.bodyId)),
+                      Set(mapping.values).count == mapping.count, Set(mapping.values).isSubset(of: incomingIDs) else {
                     throw SketchError.invalid("Choose exactly one distinct replacement for each accepted solid.")
                 }
-                if let link = manifest.features[i].assemblySource, link.documentID == upstream.documentId {
-                    let surviving = Set(incoming.map(\.id))
-                    guard zip(old, link.bodyIDs).allSatisfy({ !surviving.contains($1) || mapping[$0.bodyId] == $1 }) else {
+                if link.documentID == upstream.documentId {
+                    guard zip(old, link.bodyIDs).allSatisfy({ !incomingIDs.contains($1) || mapping[$0.bodyId] == $1 }) else {
                         throw SketchError.invalid("Repair cannot redirect an existing source identity.")
                     }
                 }
                 sourceByLocal = mapping
+                retired = retire
+            } else if !retire.isEmpty || (link.documentID == upstream.documentId && Set(link.bodyIDs) != incomingIDs) {
+                throw SketchError.invalid("Use Repair References to review changed source identities.")
             }
         }
 
@@ -129,13 +137,13 @@ extension PartPackage {
             if replacing {
                 // A single solid is unambiguous. For multi-solid replacements
                 // use only a complete one-to-one match, never array position.
-                guard incoming.count == old.count else { throw SketchError.invalid("Replacement needs the same number of solids.") }
                 if let sourceByLocal {
                     localBySource = [:]
                     for part in old {
-                        guard let sourceID = sourceByLocal[part.bodyId] else { throw SketchError.invalid("Missing solid correspondence.") }
-                        localBySource[sourceID] = part
+                        if let sourceID = sourceByLocal[part.bodyId] { localBySource[sourceID] = part }
                     }
+                } else if incoming.count != old.count {
+                    throw SketchError.invalid("Use Repair References to review added or retired solids.")
                 } else if old.count == 1 {
                     localBySource = [incoming[0].id: old[0]]
                 } else if Set(prior) != Set(incoming.map(\.id)) || upstream.documentId != feature.assemblySource?.documentID {
@@ -182,6 +190,20 @@ extension PartPackage {
                                                          bodyIDs: incoming.map(\.id), upstream: upstream.upstreamDocuments)
             result.manifest.features[i] = feature
         }
+        if !retired.isEmpty {
+            result.manifest.bodies.removeAll { retired.contains($0.id) }
+            // The manifest deliberately permits stale drawings and dormant references.
+            // Even those must never be orphaned by a supplier update. Check all saved
+            // roles, including suppressed features and configuration overrides.
+            let encoded = try JSONEncoder().encode(result.manifest)
+            for id in retired {
+                try Task.checkCancellation()
+                if encoded.range(of: Data(id.description.utf8)) != nil {
+                    let title = originalRecords[id].map { manifest.bodies[$0].name } ?? id.description
+                    throw SketchError.invalid("‘\(title)’ is still referenced. Reassign its uses before retiring this solid.")
+                }
+            }
+        }
         let used = Set(result.manifest.features.flatMap { feature -> [String] in
             if case .importSTEP(_, let solids) = feature.parameters { return solids.map(\.payloadPath) }
             return []
@@ -190,5 +212,47 @@ extension PartPackage {
         result.geometry = result.geometry.filter { used.contains($0.key) }
         try Task.checkCancellation()
         return result
+    }
+}
+
+extension FeatureInput {
+    /// Repair one direct assembly input without changing its local body version or sketch entity.
+    /// Ordinals are only for the explicitly selected source. They never cross the B-rep round trip.
+    public func transferredReference(from source: SolidScene, to target: SolidScene,
+                                     ordinal: UInt32? = nil, using geometry: GeometryService) async throws -> FeatureInput {
+        guard let (kind, saved) = reference, let version = bodyVersion else {
+            throw SketchError.invalid("Choose a face, edge or vertex input.")
+        }
+        let old: String?
+        switch kind {
+        case .face:
+            if let ordinal {
+                old = source.mesh.planarFaceKeys.contains(ordinal) ? source.mesh.faceReferences[ordinal] : nil
+            } else {
+                if target.mesh.faceReferences.values.contains(target.mesh.preferredFaceReference(saved)) { return self }
+                old = saved
+            }
+        case .edge:
+            if let ordinal { old = source.mesh.edgeReferences[ordinal] }
+            else {
+                if target.mesh.edgeReferences.values.contains(target.mesh.preferredEdgeReference(saved)) { return self }
+                old = saved
+            }
+        case .vertex:
+            if let ordinal { old = source.mesh.vertexReferences[ordinal] }
+            else {
+                if target.mesh.vertexReferences.values.contains(saved) { return self }
+                old = saved
+            }
+        }
+        guard let old else { throw SketchError.invalid("Choose an available planar support, edge or vertex on the mapped solid.") }
+        let key = try await IndependentReference.matching(kind, key: old, from: source, to: target, using: geometry)
+        switch self {
+        case .face: return .face(version, key)
+        case .edge: return .edge(version, key)
+        case .vertex: return .vertex(version, key)
+        case .projectedEdge(_, _, let entity): return .projectedEdge(version, key, entity)
+        default: return self
+        }
     }
 }

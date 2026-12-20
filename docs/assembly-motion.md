@@ -695,16 +695,33 @@ Use [Spindle Cartridge](../Examples/16%20Spindle%20Cartridge.maccad) to simulate
 1. Open the cartridge. In a blank design choose **Model → Linked Assemblies… → Insert Link**, choose the cartridge, name it **Spindle** and set X to **100 mm**. Preview and apply.
 2. Export the original cartridge as STEP. Import it into a second blank design and save that design. Leave both designs open.
 3. Back in the assembly, select **Spindle** under **Linked Assemblies…**. Choose the imported design as the source and click **Repair References…**.
-4. Select each accepted solid on the left and click the corresponding candidate on the right. Look for nearly zero center and volume changes. The dashed outline and filled shape compare the XY bounds in source coordinates. Placement in the receiving assembly does not affect the match.
+4. Click **Match Suggested** and review each accepted solid on the left. Click a selected candidate to clear it, or choose another on the right. Look for nearly zero center and volume changes. The dashed outline and filled shape compare the XY bounds in source coordinates. Placement in the receiving assembly does not affect the match.
 5. Choose **Preview Repair**. Check the part placement, affected features and clearance before applying. The occurrence should stay at X = 100 mm. **Undo** restores the old link.
 
 ![MacCad comparing replacement solids for Spindle Cartridge](screenshots/reference-repair.png)
 
-The ranking uses dimensions, volume, bounding-box center and name. It cannot prove that two solids are interchangeable. Where the original source still has an accepted body ID, MacCad keeps that match locked. Every remaining body needs a distinct replacement. Repair requires the same number of solids on both sides.
+MacCad ranks candidates by dimensions, volume, bounding-box center and name. **Match Suggested** takes only close, reciprocal first choices with a clear lead in both directions. It leaves ties for you. The batch suggestion pass is limited to 250,000 pairs of unmatched solids. You can still rank one solid at a time. Surviving source identities stay locked. Compare the machining details before applying, since the same bounding box and volume can describe different shapes.
 
-For a hole or face sketch that directly references a linked body, choose the body match, then open **Planar supports**. Select the feature and input and choose a planar face by number, outward direction and center in the source frame. Leave the existing reference in place if it still resolves. Before preview, MacCad checks that the chosen face’s centroid and outward normal survive import. Review the cut or sketch position in the rebuilt model. Edge inputs are counted for review and retain their references.
+### Repair a changed set of solids
 
-To automate the [STEP exercise](../Scripts/verify-reference-repair.py), use `maccad_edit_assembly_link` with `action: "repairCandidates"`, the occurrence’s `featureID` and the open `source`. Add `bodyID` for one accepted solid’s ranked candidates. Stage `action: "repair"` with a complete `mapping` array of `localBodyID` and `sourceBodyID` pairs. For each direct support, read its feature ID and zero-based input from the accepted body’s `supports`. Use `repairCandidates` with `sourceBodyID` to see the replacement’s planar faces. Add `supports` entries containing `featureID`, `input` and `face` to the repair request. Review the resulting plan before applying.
+Try a supplier upgrade on a copy. Make a 60 × 40 × 4 mm bracket in a new document. Save the design, insert it as a link into a blank assembly, and leave both documents open.
+
+1. In a third document make the same bracket and add a separate 60 × 40 × 9 mm block starting at X = 80 mm. Save this two-body kit.
+2. In the assembly, choose the kit under **Linked Assemblies → Repair References**. Click **Match Suggested**. The thin bracket keeps its local ID. Preview and apply. The second block gets its own ID.
+3. Select the original single bracket as the replacement. Match the thin bracket again. Select the extra block, choose **Retire Solid**, and preview. Review the retirement count. Apply, save and reopen. Only the original bracket remains.
+4. Try retiring a block after drilling it in the receiving assembly. The hole appears among the dependencies. Reassign or remove the dependent feature first. MacCad also rejects retirement if a saved drawing, suppressed operation or other saved reference still needs the solid.
+
+For linked machining, open **Linked references** on a matched body. MacCad keeps surviving references and attempts a unique geometric match for lost direct inputs. Override any number of them before preview. Select a planar face by outward direction and center, an edge by curve type and bounding-box center, or a vertex by coordinates. Positions are in the source frame. The exact check uses planar trims, supported curves or vertex positions after importing the replacement. A change in a face boundary can require a manual choice. Review the resulting cut, sketch or edge treatment and clearance in the rebuilt assembly.
+
+#### Automate the repair
+
+[Run all three exercises](../Scripts/verify-reference-repair.py) through `maccad_edit_assembly_link`. Include the receiving document handle, current revision, occurrence `featureID` and the open `source` with its document handle and revision.
+
+- Use `action: "repairCandidates"` to read `addedCount`, `retireCount`, and one row per accepted solid. Check `dependencies` and `supports`. For preserved rows retain `priorSourceBodyID`. Otherwise review `suggestedSourceBodyID` if present. Add `bodyID` to rank one local solid's replacements. Page with `offset` and `limit` up to 100.
+- Use `repairCandidates` with `sourceBodyID` and `topology` of `face`, `edge` or `vertex` to see numbered candidates. The default is planar faces.
+- Stage `action: "repair"` with a `mapping` array of distinct `localBodyID` and `sourceBodyID` pairs for every retained solid. If the source shrank, provide exactly `retireCount` unused local IDs in `retire`. Additional source solids join automatically.
+- Override references with `supports` entries containing the feature ID in `featureID`, zero-based `input` and exactly one ordinal field matching the reported `kind`. For example, use `"edge": 7` for an edge. Omit a support to try automatic recovery.
+- Review `addedBodies`, `retiredBodies`, `checkedReferences`, affected features, sheets and clearance in the plan. Apply or cancel the entire operation. Reopen the review if either design changes.
 
 ## Run Regent
 
