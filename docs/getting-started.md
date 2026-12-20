@@ -8,7 +8,7 @@
 2. Double-click the ZIP in Finder and drag **MacCad.app** to **Applications**. Open it from there. To keep it in the Dock, Control-click its running icon and choose **Options → Keep in Dock**.
 3. For a guided first part, choose **Help → Start MacCad Tutorial**. For a ready-made design, follow the example below. You can also start with a [plate or box template](#start-from-a-part-template).
 
-**Upgrading to 0.29.0?** Save your work, quit MacCad and replace the app in **Applications**. Open that copy and check **MacCad → About MacCad** for **0.29.0** (build 32). If the Dock opens another copy, remove that icon and keep the running one. Choose **Help → Example Gallery**, search for **294** and open [Galvani](assembly-motion.md#drive-a-five-axis-machining-center). Recall **Work zone**, choose **Run Compound Motion**, pause and compare the 193° and 221° stops.
+**Upgrading to 0.30.0?** Save your work, quit MacCad and replace the app in **Applications**. Open that copy and check **MacCad → About MacCad** for **0.30.0** (build 33). If the Dock opens another copy, remove that icon and keep the running one. Choose **Help → Example Gallery**, search for **294** and open [Galvani](assembly-motion.md#drive-a-five-axis-machining-center). Recall **Work zone**, choose **Jog Axes** and compare the 193° and 221° stops.
 
 ## Explore at your own pace
 
@@ -23,6 +23,8 @@ Choose **File → New**. Select **Top (XY)** for a plate, **Front (XZ)** for a s
 To explore an existing design, choose **Denebola → Open Copy**. Select the center wheel and choose **Edit Gear**. Change the number of spokes to 8 and inspect the preview. Cancel to leave the wheel as it was. **Browse All** opens the example gallery.
 
 Choose **Blank Workspace** to go straight to the navigator and set the document units. **Find Command** (⌘K) searches tools, while the field below it searches your design. Use the arrow keys to browse commands, Return to run one and Esc to close.
+
+[![MacCad start page with three sketch planes and an editable Denebola gear train](screenshots/design-start.png)](screenshots/design-start.png)
 
 ### Try a detour
 

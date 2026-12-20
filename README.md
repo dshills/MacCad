@@ -14,20 +14,22 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad&nbsp;0.29.0</a></strong> &nbsp; · &nbsp;
+  <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad&nbsp;0.30.0</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">294&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0290">What’s&nbsp;new</a>
+  <a href="docs/whats-new.md#maccad-0300">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
+
+**[New in 0.30.0](docs/whats-new.md#maccad-0300)** · Click a face and MacCad shows what you can change. [Thicken a plate](docs/solid-modeling.md#edit-a-face-on-the-model) and watch four counterbores follow it. Compare the new shape against the original before you apply the edit.
 
 ## Five axes. One moving machine.
 
 [![Galvani hands off a tool, crosses the bed and tilts an impeller under the spindle](Examples/screenshots/294-galvani.gif)](Examples/README.md#294-galvani-five-axis-machining-center)
 
-**[New in 0.29.0](docs/whats-new.md#maccad-0290)** · Take the controls of [Galvani](docs/assembly-motion.md#drive-a-five-axis-machining-center). Jog the spindle, tilt the table and see where 1,566 bodies fit together in the [exploded view](Examples/drawings/294-exploded.pdf) or the [83-sheet drawing set](Examples/drawings/294-assembly.pdf).
+Take the controls of [Galvani](docs/assembly-motion.md#drive-a-five-axis-machining-center). Jog the spindle, tilt the table and see where 1,566 bodies fit together in the [exploded view](Examples/drawings/294-exploded.pdf) or the [83-sheet drawing set](Examples/drawings/294-assembly.pdf).
 
 Ask your AI to [find another way to reach the same point](docs/mcp.md#solve-and-check-five-axis-travel). MacCad finds four ways to orient the table at the 221° stop. Check the cutter against the vise, inspect the [travel map](Examples/screenshots/294-travel.png) and preview the move before changing the design.
 

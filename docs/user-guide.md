@@ -1,12 +1,13 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.29.0 · [Printable guide (PDF, 64 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.30.0 · [Printable guide (PDF, 64 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 [![Galvani’s tilted impeller and low-profile vise under the face mill](../Examples/screenshots/294-work.webp)](assembly-motion.md#drive-a-five-axis-machining-center)
 
 Start with a plate and one hole. Widen the plate and the hole follows its center. On a larger scale, change the tool gauge in Galvani and see which machines inherit it. If you prefer to start at the controls, go straight to [the five-axis workshop on page 61](../output/pdf/MacCad-Users-Guide.pdf#page=61).
 
-- **New in 0.29.0** · [Run Galvani](assembly-motion.md#drive-a-five-axis-machining-center) · [Derive a family](solid-modeling.md#derive-a-family-of-assemblies) · [Measure endplay](precision-inspection.md#predict-endplay-from-actual-faces) · [See all six updates](whats-new.md#maccad-0290)
+- **New in 0.30.0** · [Start a design](getting-started.md#start-a-new-design) · [Edit a face](#edit-a-face) · [Preview a change](solid-modeling.md#edit-a-face-on-the-model) · [Jog a machine](assembly-motion.md#drive-a-five-axis-machining-center)
+- **Five-axis workshop** · [Run Galvani](assembly-motion.md#drive-a-five-axis-machining-center) · [Derive a family](solid-modeling.md#derive-a-family-of-assemblies) · [Measure endplay](precision-inspection.md#predict-endplay-from-actual-faces) · [See all six updates](whats-new.md#maccad-0290)
 - **First project** · [Set up](#set-up-your-workbench) · [Navigate](#find-your-way-around) · [Sketch](#sketch-a-centered-hole) · [Make a solid](#turn-the-sketch-into-a-part) · [Draw it](#make-a-shop-drawing)
 - **Workshop** · [Gussets](skeleton-frames.md#add-a-gusset-plate) · [Tube wraps](skeleton-frames.md#print-a-full-size-tube-wrap) · [Rolled sheet](solid-modeling.md#develop-a-rolled-cylinder-or-cone) · [Hole inspection](shop-drawings.md#check-a-first-article-against-the-hole-table) · [STEP assemblies](inspection-and-exchange.md#keep-components-in-one-step-file) · [All changes](whats-new.md#maccad-0260)
 - **Tool changing** · [Run Stradivari](project-engineering.md#run-the-stradivari-tool-changer) · [Build an array](project-engineering.md#build-a-shared-component-array) · [Check a fit](precision-inspection.md#check-a-spindle-fit) · [See all six updates](whats-new.md#maccad-0280)
@@ -21,6 +22,8 @@ Start with a plate and one hole. Widen the plate and the hole follows its center
 ## Set up your workbench
 
 On an Apple Silicon Mac running macOS 15 or later, [download MacCad.zip](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip), unzip it and move **MacCad.app** to **Applications**. If you’re updating, quit the previous version first. Open the copy in Applications.
+
+Choose **File → New**. Pick **Top**, **Front** or **Side** to start sketching, or choose **Blank Workspace** to set the units first. For a quick tour, select **Denebola → Open Copy**, click the center wheel and choose **Edit Gear**. Change the spoke count to 8, inspect the preview and cancel.
 
 Choose **Help → Example Gallery**, search for a design and choose **Open a Copy**. The gallery includes the models you need. If you prefer Finder, [download the source ZIP for your version](https://github.com/dshills/MacCad/releases) and duplicate a complete `.maccad` package from **Examples** before editing it.
 
@@ -42,7 +45,7 @@ Open **209 Monarch Open Drive**. Click **Three jaw chuck** under **Assembly**. F
 
 1. Click **Zoom To** to frame the chuck. Use **Isolate** to work on it alone. Choose **Exit Isolation** and press **⌘0** to fit the visible machine.
 2. Drag in Solid to orbit, Shift-drag to pan and scroll or pinch to zoom at the pointer. Click a face of the orientation cube for a square-on view. **⇧⌘0** fits the selection.
-3. Use **Assembly** for groups, **Bodies** for individual solids and **History** for the operations that built them. **⌘F** searches the navigator. **⌘K** finds a command.
+3. Use **Assembly** for groups, **Bodies** for individual solids and **History** for the operations that built them. **⌘F** searches the navigator. **Find Command** (⌘K) searches tools. Use the arrow keys to choose a command, Return to run it and Esc to close the search.
 4. Use **Model** to edit, **Inspect** to measure or section, **Studio** to light the model and **Drawing** for sheets and parts lists. Look in **Motion** for joints and playback.
 
 **In a narrow window**, select a part and look below the navigator for its inspector. **⌃⌘S** toggles the sidebar. [More navigation controls](inspection-and-exchange.md#navigate-the-viewport)

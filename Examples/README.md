@@ -4,6 +4,10 @@
 
 Choose **Help → Example Gallery** to open an editable copy of any of the 294 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
 
+## Hands-on modeling · 0.30.0
+
+Open **File → New** and choose **Denebola → Open Copy**. Select the center wheel and choose **Edit Gear** to try eight spokes. For a face edit, open **02 Counterbored Mounting Plate** from the gallery. [Change the depth to 17 mm](../docs/solid-modeling.md#edit-a-face-on-the-model) and compare the original plate in amber with the new one.
+
 ## Five-axis workshop · 0.29.0
 
 [![Galvani in motion, from tool exchange to trunnion tilt](screenshots/294-galvani.gif)](#294-galvani-five-axis-machining-center)
