@@ -293,7 +293,7 @@ struct MacCadMCP {
     }
 
     static let tools: [Tool] = [
-        driveEngineeringTool, precisionTool, manufacturingDefinitionTool, cutterAccessTool, compoundMotionTool,
+        driveEngineeringTool, precisionTool, manufacturingDefinitionTool, cutterAccessTool, compoundMotionTool, fiveAxisTool,
         gearDriveTool, helpTool, examplesTool, tourTool,
         sketch3DTool, spatialLoftTool, mechanismTool, flexibleTool, frameTool, frameStockTool, rolledSheetTool, gussetTool, tubePatternTool, linkageTool, synthesisTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry.", ["compact": boolean], readOnly: true),
@@ -362,7 +362,7 @@ struct MacCadMCP {
              ["revision": integer, "featureID": string, "sections": array(string, min: 2, max: 8, unique: true),
               "guideRail": string, "removeGuide": boolean, "wallThickness": modelDimension, "solid": boolean],
              requiring: ["revision", "featureID"]),
-        tool("edit_shell", "Preview changes to an enabled Shell by featureID. For offset, outward, sealedInward or sealedOutward, replace walls with up to 16 retained planar faces and thicknesses in mm or by length formula. Omit walls to preserve them or pass [] to remove them. Omit rim to keep it, replace the full rim or use removeRim. Edit rimWidth, rimHeight, rimClearance or rimEndClearance independently with numbers or expressions. Omit mounts to preserve a centered boss array, replace the full mounts object, or use removeMounts. Change pitchX or pitchY separately with a number or formula. Replacing mounts clears pitch bindings. Set thickness, enclosure floorThickness or two-sided outwardThickness in mm or by length formula. linkFloor restores a shared thickness. Supply openings as a complete replacement using get_topology beforeFeatureID. To thicken a spherical face, supply its sphere selector alone in openings. thickenSymmetric uses a total thickness. For thickenTwoSided, thickness measures inward and outwardThickness measures outward. Supply outwardThickness when switching to this method. Omitted active dimensions retain their formulas. Sealed methods clear openings and General Offset clears an independent floor.",
+        tool("edit_shell", "Preview changes to an enabled Shell by featureID. For offset, outward, sealedInward or sealedOutward, replace walls with up to 16 retained planes, cylinders, cones or tori and thicknesses in mm or by length formula. Omit walls to preserve them or pass [] to remove them. Omit rim to keep it, replace the full rim or use removeRim. Edit rimWidth, rimHeight, rimClearance or rimEndClearance independently with numbers or expressions. Omit mounts to preserve a centered boss array, replace the full mounts object, or use removeMounts. Change pitchX or pitchY separately with a number or formula. Replacing mounts clears pitch bindings. Set thickness, enclosure floorThickness or two-sided outwardThickness in mm or by length formula. linkFloor restores a shared thickness. Supply openings as a complete replacement using get_topology beforeFeatureID. To thicken a spherical face, supply its sphere selector alone in openings. thickenSymmetric uses a total thickness. For thickenTwoSided, thickness measures inward and outwardThickness measures outward. Supply outwardThickness when switching to this method. Omitted active dimensions retain their formulas. Sealed methods clear openings and General Offset clears an independent floor.",
              ["revision": integer, "featureID": string, "thickness": modelDimension, "floorThickness": modelDimension,
               "walls": independentWalls, "outwardThickness": modelDimension, "linkFloor": boolean, "method": shellMethods,
               "rim": shellRim, "removeRim": boolean, "rimWidth": modelDimension, "rimHeight": modelDimension,
@@ -370,7 +370,7 @@ struct MacCadMCP {
               "mounts": shellMounts, "removeMounts": boolean, "pitchX": modelDimension, "pitchY": modelDimension,
               "openings": array(faceSelector, min: 1, max: ShellParameters.maxOpenings)],
              requiring: ["revision", "featureID"]),
-        tool("shell", "Hollow a solid or thicken one face into a replacement solid. For a straight extrusion cap, enclosure accepts rim with kind lip or groove, nominal lip width and height in mm. On grooves add clearance per side and endClearance at the tip, both default zero. Bind them via rimWidth, rimHeight, rimClearance and rimEndClearance in formulas. Enclosure accepts mounts for 1–16 centered bosses. Supply columns, rows, pitchX, pitchY, diameter, height, ribLength, pilotDiameter and pilotDepth in mm. Set ribLength to zero for no ribs or both pilot values to zero for solid bosses. Pilot depth starts at the boss top and must leave at least 0.01 mm above the exterior floor. For thickenInward, thickenOutward, thickenSymmetric or thickenTwoSided, supply one plane, cylinder, cone, torus, sphere or freeform face as opening. thickenSymmetric places half the total thickness on each side. Only thickenTwoSided uses two positive distances, thickness inward and outwardThickness outward. Find B-spline and Bézier faces with the freeform surface filter in get_topology. roundedOutward blends convex corners with the wall radius. Supply body without openings for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. A hollow circular elbow under 180 degrees also accepts one torus opening without additionalOpenings. Choose enclosure for a planar opening in analytic stock, including straight or uniformly drafted convex polygons with 3 to 16 sides, with optional floorThickness or use offset (inward) or outward (preserve the cavity) with up to 15 additionalOpenings on the same body. For offset, outward, sealedInward and sealedOutward, walls overrides thickness on up to 16 distinct retained planar faces. Give each a face selector and a thickness in mm or by length formula. Lengths in mm. Bind enabled dimensions through formulas.",
+        tool("shell", "Hollow a solid or thicken one face into a replacement solid. For a straight extrusion cap, enclosure accepts rim with kind lip or groove, nominal lip width and height in mm. On grooves add clearance per side and endClearance at the tip, both default zero. Bind them via rimWidth, rimHeight, rimClearance and rimEndClearance in formulas. Enclosure accepts mounts for 1–16 centered bosses. Supply columns, rows, pitchX, pitchY, diameter, height, ribLength, pilotDiameter and pilotDepth in mm. Set ribLength to zero for no ribs or both pilot values to zero for solid bosses. Pilot depth starts at the boss top and must leave at least 0.01 mm above the exterior floor. For thickenInward, thickenOutward, thickenSymmetric or thickenTwoSided, supply one plane, cylinder, cone, torus, sphere or freeform face as opening. thickenSymmetric places half the total thickness on each side. Only thickenTwoSided uses two positive distances, thickness inward and outwardThickness outward. Find B-spline and Bézier faces with the freeform surface filter in get_topology. roundedOutward blends convex corners with the wall radius. Supply body without openings for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. A hollow circular elbow under 180 degrees also accepts one torus opening without additionalOpenings. Choose enclosure for a planar opening in analytic stock, including straight or uniformly drafted convex polygons with 3 to 16 sides, with optional floorThickness or use offset (inward) or outward (preserve the cavity) with up to 15 additionalOpenings on the same body. For offset, outward, sealedInward and sealedOutward, walls overrides thickness on up to 16 distinct retained planes, cylinders, cones or tori. Give each a face selector and a thickness in mm or by length formula. Lengths in mm. Bind enabled dimensions through formulas.",
              ["revision": integer, "body": string, "opening": faceSelector, "thickness": number, "floorThickness": number,
               "walls": independentWalls, "outwardThickness": number, "mounts": shellMounts, "rim": shellRim,
               "formulas": formulaObject(["thickness", "floorThickness", "outwardThickness", "pitchX", "pitchY", "rimWidth", "rimHeight", "rimClearance", "rimEndClearance"]),
@@ -640,6 +640,7 @@ struct MacCadMCP {
         switch name {
         case "maccad_manufacturing_definition": return try await manufacturingDefinition(args, in: doc, pngs: &pngs)
         case "maccad_precision", "maccad_cutter_access": return try await precisionCall(name, args: args, in: doc, pngs: &pngs)
+        case "maccad_five_axis": return try await fiveAxis(args, in: doc)
         case "maccad_compound_motion": return try await compoundMotion(args, in: doc)
         case "maccad_focus_document":
             guard !Application.backgroundTests else { throw MCPFailure("Window focus is unavailable in background tests.") }
@@ -1384,7 +1385,7 @@ struct MacCadMCP {
         guard args.has("walls") else { return ([], nil) }
         let rows = try args.array("walls")
         guard rows.count <= ShellParameters.maxWalls, let stock = part.versions[version] else {
-            throw MCPFailure("Choose up to 16 retained planar faces on the shell stock.")
+            throw MCPFailure("Choose up to 16 retained planes, cylinders, cones or tori on the shell stock.")
         }
         expressions.removeAll { if case .shellWall = $0.field { true } else { false } }
         let manifest = part.package.manifest, values = try manifest.parameterResolution().values
@@ -1392,7 +1393,7 @@ struct MacCadMCP {
         for (i, row) in rows.enumerated() {
             guard let data = row as? Object else { throw MCPFailure("Supply a face selector and wall thickness.") }
             let item = Arguments(values: data)
-            let pick = try supportFace(item.sub("face"), in: part, shellMethod: nil, stock: stock)
+            let pick = try supportFace(item.sub("face"), in: part, shellMethod: .offset, stock: stock)
             faces.append(pick.input)
             thicknesses.append(try modelDimensionValue(data["thickness"], .shellWall(i), .length, values: values,
                 names: manifest.parameterNamesByID, expressions: &expressions))

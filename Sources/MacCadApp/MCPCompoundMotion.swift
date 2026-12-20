@@ -46,7 +46,8 @@ extension MacCadMCP {
             try requireRevision(args, in: doc)
             var package = doc.part.package
             let preview: Bool = try args.optional("preview") ?? false
-            let rig: CompoundMotion? = action == "clear" ? nil : CompoundMotion(joints: try args.required("joints"))
+            var rig: CompoundMotion? = action == "clear" ? nil : CompoundMotion(joints: try args.required("joints"))
+            rig?.machine = package.manifest.compoundMotion?.machine
             try rig?.validate(members: Set(doc.part.assembledBodies.map(\.id)))
             if rig != package.manifest.compoundMotion {
                 package.manifest.compoundMotion = rig
@@ -68,6 +69,7 @@ extension MacCadMCP {
             guard abs(state.angle) <= 1e9, (-65...45).contains(state.pitch), abs(state.steering) <= 180, abs(state.rpm) <= 30 else {
                 throw MCPFailure("Use ±180° steering, −65° to +45° pitch, ±30 rpm and up to one billion degrees of drive travel.")
             }
+            if action != "pause" { state.axes = nil }
             state.playing = action == "play"; doc.showCompound(state)
         case "close": doc.closeCompound()
         case "inspect": break

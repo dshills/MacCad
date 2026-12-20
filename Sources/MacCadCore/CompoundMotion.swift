@@ -82,6 +82,7 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
         }
     }
     public var joints: [Joint]
+    public var machine: FiveAxisMachine?
     public init(joints: [Joint]) { self.joints = joints }
 
     public func validate(members: Set<CADID>) throws {
@@ -130,19 +131,23 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
                 }
             }
         }
+        try machine?.validate(joints)
         guard !assigned.isEmpty else { throw ModelInputError("Attach a body to the motion study.") }
     }
 
     /// Compose each child with its parent's full rigid transform. Input in degrees,
     /// joint gains in degrees/degree or millimeters/degree for a slide.
-    public func pose(_ input: SIMD3<Double>) -> [CADID: MotorDrive.Motion] {
+    public func pose(_ input: SIMD3<Double>, axes: FiveAxisMachine.Position? = nil) -> [CADID: MotorDrive.Motion] {
         var frames: [(rotation: simd_quatd, translation: SIMD3<Double>)] = []
         var result: [CADID: MotorDrive.Motion] = [:]
         let calendar = hasAlmanac ? Almanac(input) : nil
-        for joint in joints {
+        let position = axes ?? machine?.programmed(input.x)
+        let payload = Set(machine?.payload ?? [])
+        for (index,joint) in joints.enumerated() {
             let phase = simd_dot(joint.ratios, input)
             let value: Double
-            if let indicator = joint.indicator, let calendar { value = calendar.angle(indicator) }
+            if let channel = machine?.axes.firstIndex(of: index), let position { value = position.values[channel] }
+            else if let indicator = joint.indicator, let calendar { value = calendar.angle(indicator) }
             else if let swing = joint.swing { value = swing * sin(phase.remainder(dividingBy: 360) * .pi / 180) }
             else if let step = joint.stepDegrees { value = (phase / step).rounded() * step }
             else { value = joint.displacement(at: phase) ?? phase }
@@ -169,7 +174,12 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
             let rotates = simd_length_squared(q.imag) > 1e-28
             let motion = MotorDrive.Motion(pivot: .zero, axis: rotates ? q.axis : .init(1,0,0),
                                            angle: rotates ? q.angle : 0, translation: t, carrierPivot: nil)
-            for id in joint.bodies { result[id] = motion }
+            for id in joint.bodies {
+                if let position, payload.contains(id) {
+                    result[id] = .init(pivot: .zero, axis: motion.axis, angle: motion.angle,
+                                       translation: t + position.translation, carrierPivot: nil)
+                } else { result[id] = motion }
+            }
         }
         return result
     }

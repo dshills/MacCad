@@ -26,6 +26,7 @@
 		F0BF851544416F2557ACD56E /* SpatialSketchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9C520F3BDFF071DB256C913 /* SpatialSketchTests.swift */; };
 		FF01389DF2714F054486A9EB /* AssemblyBufferTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12E51A68D3B3D963F61DFED /* AssemblyBufferTests.swift */; };
 		A0F36D46048F78341F1CE37D /* MotorDriveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7526FE00D2762564AA5596 /* MotorDriveTests.swift */; };
+		3AA445BF77B940149E356492 /* FiveAxisTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C4B3FD6F6E441D88CE47F25 /* FiveAxisTests.swift */; };
 		3F299EBDD8630E0FF7505EA6 /* MachineSimulationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00DE66BB84B603C08737D2C2 /* MachineSimulationTests.swift */; };
 		68012561491707C5DB6E095B /* MechanismCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A32D3FC9BC7871E26C8934A /* MechanismCatalogTests.swift */; };
 		F2C76ED9E30A80B044A032B6 /* LinkedAssemblyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F8D6A7D80839AAA9C4BCF16 /* LinkedAssemblyTests.swift */; };
@@ -176,6 +177,7 @@
 		5C4E0D410000000000000002 /* ScrewDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4E0D410000000000000001 /* ScrewDrive.swift */; };
 		58428627DEE7CBD567C93DFB /* GearDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0434CB27F45DE787B6F6A8CB /* GearDrive.swift */; };
 		37502AE1910596C742D9F042 /* CompoundMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA96067BD28D6066834B36C0 /* CompoundMotion.swift */; };
+		EFF3F5302F584F319D1B2BA5 /* FiveAxisMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74C0CC862E4B4D258B434FD1 /* FiveAxisMachine.swift */; };
 		DE17A1610200000000000002 /* SpurGear.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610200000000000001 /* SpurGear.swift */; };
 		DE17A1610300000000000002 /* GearRack.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610300000000000001 /* GearRack.swift */; };
 		DE17A1610700000000000002 /* HelicalCoil.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610700000000000001 /* HelicalCoil.swift */; };
@@ -254,6 +256,7 @@
 		47793774B874D9AA5479032C /* PrecisionInspection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A223F33590306097EA97DE9 /* PrecisionInspection.swift */; };
 		C067BD3944C69C488B92F05D /* CompoundMotionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 931F01DFA00BBB18E967D12F /* CompoundMotionPanel.swift */; };
 		98AC2E30C384B7C27BF09B03 /* MCPCompoundMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36A9EAA815AA89B449EA2FC4 /* MCPCompoundMotion.swift */; };
+		72ADC86AC6E0468ABE1CD2AE /* MCPFiveAxis.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22D284651CB64304B289DCBB /* MCPFiveAxis.swift */; };
 		8D0895E06A969DA72FA645AE /* RightAngleDriveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C93983524B9ADDE217549F3 /* RightAngleDriveView.swift */; };
 		69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */; };
 		6AE1D7E9F3727167EBC9F20F /* SketchAnnotations.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE0E560956063CCB285C03C /* SketchAnnotations.swift */; };
@@ -569,6 +572,7 @@
 		D9C520F3BDFF071DB256C913 /* SpatialSketchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpatialSketchTests.swift; sourceTree = "<group>"; };
 		C12E51A68D3B3D963F61DFED /* AssemblyBufferTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyBufferTests.swift; sourceTree = "<group>"; };
 		7D7526FE00D2762564AA5596 /* MotorDriveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotorDriveTests.swift; sourceTree = "<group>"; };
+		4C4B3FD6F6E441D88CE47F25 /* FiveAxisTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FiveAxisTests.swift; sourceTree = "<group>"; };
 		00DE66BB84B603C08737D2C2 /* MachineSimulationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachineSimulationTests.swift; sourceTree = "<group>"; };
 		6A32D3FC9BC7871E26C8934A /* MechanismCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MechanismCatalogTests.swift; sourceTree = "<group>"; };
 		4F8D6A7D80839AAA9C4BCF16 /* LinkedAssemblyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedAssemblyTests.swift; sourceTree = "<group>"; };
@@ -719,6 +723,7 @@
 		5C4E0D410000000000000001 /* ScrewDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrewDrive.swift; sourceTree = "<group>"; };
 		0434CB27F45DE787B6F6A8CB /* GearDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GearDrive.swift; sourceTree = "<group>"; };
 		EA96067BD28D6066834B36C0 /* CompoundMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompoundMotion.swift; sourceTree = "<group>"; };
+		74C0CC862E4B4D258B434FD1 /* FiveAxisMachine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FiveAxisMachine.swift; sourceTree = "<group>"; };
 		DE17A1610200000000000001 /* SpurGear.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpurGear.swift; sourceTree = "<group>"; };
 		DE17A1610300000000000001 /* GearRack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GearRack.swift; sourceTree = "<group>"; };
 		DE17A1610700000000000001 /* HelicalCoil.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelicalCoil.swift; sourceTree = "<group>"; };
@@ -769,6 +774,7 @@
 		9A223F33590306097EA97DE9 /* PrecisionInspection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrecisionInspection.swift; sourceTree = "<group>"; };
 		931F01DFA00BBB18E967D12F /* CompoundMotionPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompoundMotionPanel.swift; sourceTree = "<group>"; };
 		36A9EAA815AA89B449EA2FC4 /* MCPCompoundMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPCompoundMotion.swift; sourceTree = "<group>"; };
+		22D284651CB64304B289DCBB /* MCPFiveAxis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPFiveAxis.swift; sourceTree = "<group>"; };
 		1C93983524B9ADDE217549F3 /* RightAngleDriveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightAngleDriveView.swift; sourceTree = "<group>"; };
 		176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDocument.swift; sourceTree = "<group>"; };
 		19EEC064F8C7C909971E87EB /* SketchRectangularPattern.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchRectangularPattern.swift; sourceTree = "<group>"; };
@@ -1167,6 +1173,7 @@
 				D9C520F3BDFF071DB256C913 /* SpatialSketchTests.swift */,
 				C12E51A68D3B3D963F61DFED /* AssemblyBufferTests.swift */,
 				7D7526FE00D2762564AA5596 /* MotorDriveTests.swift */,
+				4C4B3FD6F6E441D88CE47F25 /* FiveAxisTests.swift */,
 				00DE66BB84B603C08737D2C2 /* MachineSimulationTests.swift */,
 				6A32D3FC9BC7871E26C8934A /* MechanismCatalogTests.swift */,
 				4F8D6A7D80839AAA9C4BCF16 /* LinkedAssemblyTests.swift */,
@@ -1329,6 +1336,7 @@
 				5C4E0D410000000000000001 /* ScrewDrive.swift */,
 				0434CB27F45DE787B6F6A8CB /* GearDrive.swift */,
 				EA96067BD28D6066834B36C0 /* CompoundMotion.swift */,
+				74C0CC862E4B4D258B434FD1 /* FiveAxisMachine.swift */,
 				DE17A1610200000000000001 /* SpurGear.swift */,
 				DE17A1610300000000000001 /* GearRack.swift */,
 				DE17A1610700000000000001 /* HelicalCoil.swift */,
@@ -1591,6 +1599,7 @@
 				9A223F33590306097EA97DE9 /* PrecisionInspection.swift */,
 				931F01DFA00BBB18E967D12F /* CompoundMotionPanel.swift */,
 				36A9EAA815AA89B449EA2FC4 /* MCPCompoundMotion.swift */,
+				22D284651CB64304B289DCBB /* MCPFiveAxis.swift */,
 				1C93983524B9ADDE217549F3 /* RightAngleDriveView.swift */,
 				176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */,
 				84C1AF1B05C5E2B308542333 /* SectionControls.swift */,
@@ -2100,6 +2109,7 @@
 				47793774B874D9AA5479032C /* PrecisionInspection.swift in Sources */,
 				C067BD3944C69C488B92F05D /* CompoundMotionPanel.swift in Sources */,
 				98AC2E30C384B7C27BF09B03 /* MCPCompoundMotion.swift in Sources */,
+				72ADC86AC6E0468ABE1CD2AE /* MCPFiveAxis.swift in Sources */,
 				8D0895E06A969DA72FA645AE /* RightAngleDriveView.swift in Sources */,
 				69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */,
 				ED51A3481F77A6B8080E7576 /* SectionControls.swift in Sources */,
@@ -2233,6 +2243,7 @@
 				5C4E0D410000000000000002 /* ScrewDrive.swift in Sources */,
 				58428627DEE7CBD567C93DFB /* GearDrive.swift in Sources */,
 				37502AE1910596C742D9F042 /* CompoundMotion.swift in Sources */,
+				EFF3F5302F584F319D1B2BA5 /* FiveAxisMachine.swift in Sources */,
 				DE17A1610200000000000002 /* SpurGear.swift in Sources */,
 				DE17A1610300000000000002 /* GearRack.swift in Sources */,
 				DE17A1610700000000000002 /* HelicalCoil.swift in Sources */,
@@ -2327,6 +2338,7 @@
 				F0BF851544416F2557ACD56E /* SpatialSketchTests.swift in Sources */,
 				FF01389DF2714F054486A9EB /* AssemblyBufferTests.swift in Sources */,
 				A0F36D46048F78341F1CE37D /* MotorDriveTests.swift in Sources */,
+				3AA445BF77B940149E356492 /* FiveAxisTests.swift in Sources */,
 				3F299EBDD8630E0FF7505EA6 /* MachineSimulationTests.swift in Sources */,
 				68012561491707C5DB6E095B /* MechanismCatalogTests.swift in Sources */,
 				F2C76ED9E30A80B044A032B6 /* LinkedAssemblyTests.swift in Sources */,
@@ -2522,12 +2534,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 31;
+				CURRENT_PROJECT_VERSION = 32;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.28.0;
+				MARKETING_VERSION = 0.29.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -2652,13 +2664,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 31;
+				CURRENT_PROJECT_VERSION = 32;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.28.0;
+				MARKETING_VERSION = 0.29.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",

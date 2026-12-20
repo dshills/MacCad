@@ -6,10 +6,12 @@ import simd
 struct CompoundControls {
     var angle = 0.0, steering = 0.0, pitch = 0.0, rpm = 6.0
     var playing = false
+    var axes: FiveAxisMachine.Position?
     mutating func index(to station: Int, divisions: Int) throws {
         guard (2...3600).contains(divisions), (0...divisions).contains(station) else {
             throw MCPFailure("Choose 2–3600 divisions and a station from zero through that count.")
         }
+        axes = nil
         playing = false
         angle = 360 * Double(station) / Double(divisions)
     }
@@ -26,7 +28,7 @@ extension SceneDocument {
 
     func showCompound(_ controls: CompoundControls) {
         guard let rig = part.package.manifest.compoundMotion, compoundState != nil || canOpenCompound else { return }
-        compoundPose = rig.pose(controls.channels)
+        compoundPose = rig.pose(controls.channels, axes: controls.axes)
         compoundState = controls
         if !controls.playing {
             compoundTask?.cancel()
@@ -82,6 +84,7 @@ struct CompoundMotionPanel: View {
             guard var state = document.compoundState else { return }
             if key == \.angle {
                 state.playing = false
+                state.axes = nil
                 state.angle += new - state.angle.remainder(dividingBy: 360)
             } else if (key == \.pitch || key == \.steering) && document.part.package.manifest.compoundMotion?.hasAlmanac == true {
                 state[keyPath: key] = new.rounded()
@@ -100,6 +103,33 @@ struct CompoundMotionPanel: View {
         }
     }
 
+    private func machineRow(_ machine: FiveAxisMachine, _ rig: CompoundMotion, _ current: CompoundControls) -> some View {
+        let position = current.axes ?? machine.programmed(current.angle)
+        let tcp = machine.forward(position, rig: rig)
+        return VStack(spacing: 4) {
+            HStack {
+                ForEach(0..<5, id: \.self) { i in
+                    let letter = FiveAxisMachine.letters[i]
+                    let value = Binding<Double>(get: { position.values[i] }, set: { v in
+                        var p = position
+                        p[keyPath: FiveAxisMachine.Position.keys[i]] = v
+                        document.showCompound(.init(axes:p))
+                    })
+                    VStack(spacing: 0) {
+                        Text(String(format:"%@ %.2f%@",letter, value.wrappedValue, i < 3 ? " mm" : "°")).monospacedDigit()
+                        Slider(value:value, in:machine.lower.values[i]...machine.upper.values[i])
+                            .accessibilityLabel("Jog \(letter)")
+                    }
+                }
+            }
+            HStack {
+                Text(String(format:"Tool center in work coordinates    %.3f   %.3f   %.3f mm", tcp.workPoint.x,tcp.workPoint.y,tcp.workPoint.z))
+                    .monospacedDigit()
+                if tcp.singular { Label("C singularity",systemImage:"exclamationmark.triangle").foregroundStyle(.orange) }
+            }.font(.caption)
+        }
+    }
+
     var body: some View {
         let isClock = document.part.package.manifest.compoundMotion?.hasAlmanac == true
         if let current = document.compoundState {
@@ -107,6 +137,7 @@ struct CompoundMotionPanel: View {
                 HStack {
                     Button {
                         var next = current
+                        next.axes = nil
                         next.playing.toggle()
                         document.showCompound(next)
                     } label: {
@@ -131,6 +162,7 @@ struct CompoundMotionPanel: View {
                                 ForEach(0..<divisions, id: \.self) { i in
                                     Button("Station \(i + 1)") {
                                         var state = current
+                                        state.axes = nil
                                         state.angle = 0
                                         state.steering = (-Double(i) * step).remainder(dividingBy: 360)
                                         state.playing = false
@@ -141,25 +173,30 @@ struct CompoundMotionPanel: View {
                         } else {
                             control("Steer", \.steering, -180...180)
                         }
-                        control("Pitch", \.pitch, -65...45)
+                        if document.part.package.manifest.compoundMotion?.machine == nil { control("Pitch", \.pitch, -65...45) }
                     }
                 }
                 if !isClock && !current.playing {
                     HStack {
+                        let machine = document.part.package.manifest.compoundMotion?.machine
                         let stops = document.part.package.manifest.compoundMotion?.joints
                             .filter { $0.ratios == SIMD3(1,0,0) }.flatMap { $0.track?.map(\.phase) ?? [] } ?? []
-                        if !stops.isEmpty {
+                        let phases = stops + (machine?.path.map(\.phase) ?? [])
+                        if !phases.isEmpty {
                             Menu("Cycle stops") {
-                                ForEach(Set(stops).sorted(), id: \.self) { phase in
+                                ForEach(Set(phases).sorted(), id: \.self) { phase in
                                     Button("\(phase.formatted())°") {
                                         var state = current
+                                        state.axes = nil
                                         state.angle = phase
                                         document.showCompound(state)
                                     }
                                 }
                             }.fixedSize()
                         }
-                        indexRow(current)
+                        if let rig = document.part.package.manifest.compoundMotion, let machine {
+                            machineRow(machine, rig, current)
+                        } else { indexRow(current) }
                     }
                 }
                 if isClock {
