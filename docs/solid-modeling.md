@@ -1774,6 +1774,16 @@ In **Extrude**, **Cut** or **Revolve**, choose **Cross Section → Thin Wall**. 
 
 Try [Elara Heat Exchanger](../Examples/README.md#140-elara-heat-exchanger) to compare an open line in Revolve with a closed circle in Extrude.
 
+## Match a crossing guide plane
+
+Use a guide to shape a sloped seat across a block. **Replace Face** can raise one side and trim the other in a single feature. Where the two planes cross, the intersection acts as the hinge. The guide can tilt the face up to **60°** if the surrounding faces stay intact.
+
+1. Open a copy of [First Plate](../Examples/01%20First%20Plate.maccad). Beside the 60 × 40 mm plate create a second solid, a 10 × 40 mm rectangle centered at (75, 20) on XY and extruded **8 mm**.
+2. Tilt the second top face by **5.710593°** at a heading of **90°**, hinged through its center. This makes a 1 in 10 slope.
+3. Select the plate top, then Shift-click the tilted guide. Choose **Model → Replace Face**. Preview with an offset of **0 mm**. The two ends now measure **10 and 6 mm** and the total volume stays the same.
+
+In MCP, use `maccad_edit_face` with `operation: "replace"`, the plate's top selector as `support`, the tilted face selector as `replacement`, and `distance: 0`. A positive offset follows the outward normal of the guide.
+
 ## Ease a blend into two flat walls
 
 On one solid, select two planes sharing a straight edge with square ends. Open the face editing command under **Model** and choose **Curvature Blend**. Each setback measures the distance along one face from the corner to the start of the blend. The quintic profile meets both planes with the same tangent and zero curvature (G2). Leave clear space along the entire edge. Inside corners gain material and outside corners lose it.

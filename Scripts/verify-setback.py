@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check edited wall transitions on disposable MacCad examples over MCP."""
 import argparse
+from math import atan, cos, degrees
 from pathlib import Path
 
 from maccad_mcp import DocSession, EXAMPLES, formula, near, temp_client
@@ -62,6 +63,29 @@ def sealed(s):
     print("Sealed cavity, independent wall formula, direction, reopen, resize and reset passed.")
 
 
+def crossing_guide(s):
+    body = s.manifest()["bodies"][0]["id"]
+    plan, _ = s.run("create_sketch_geometry", name="Guide", plane="XY", entities=[],
+                    profiles=[dict(id="outline", shape="rectangle", anchor="center", x=75, y=20,
+                                   width=10, height=40)])
+    guide = s.edit("extrude", sketch=plan["results"][0]["featureID"], distance=8)["bodies"][-1]["id"]
+    angle = atan(.1)
+    s.edit("edit_face", operation="tilt", support=dict(body=guide, cap="end"),
+           angleDegrees=degrees(angle), headingDegrees=90)
+    plane = s.call("get_topology", body=guide, kind="face", space="authored", expectedCount=1,
+                   filter=dict(surface="plane", nearPointMM=[75, 20, 8], withinMM=.05))["items"][0]["selector"]
+    result = s.edit("edit_face", operation="replace", support=dict(body=body, cap="end"),
+                    replacement=plane, distance=cos(angle))
+    near(result["volumeChangeMM3"], 2400, .001)
+    assert not s.reopen(compact=True)["rebuildIssues"]
+    level = s.edit("edit_face", featureID=result["featureID"], distance=0)
+    near(level["volumeChangeMM3"], 0, .001)
+    new = next(b for b in s.model()["document"]["bodies"] if b["id"] == body)
+    near(new["maximumMM"][2], 10, .001)
+    s.save()
+    print("Crossing guide, replacement offset, reopen and equal-volume edit passed.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable")
@@ -72,3 +96,5 @@ if __name__ == "__main__":
             lucca(session, args.image)
         with DocSession.open_copy(client, EXAMPLES / "01 First Plate.maccad", root) as session:
             sealed(session)
+        with DocSession.open_copy(client, EXAMPLES / "01 First Plate.maccad", root, "Guide.maccad") as session:
+            crossing_guide(session)

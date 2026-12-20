@@ -10802,7 +10802,10 @@ MCGStatus taperExtrudedSolid(MCGShape &prism, const TaperedProfile &profile, dou
     return status();
 }
 
-struct TiltHinge { double heading, offset; };
+struct TiltHinge {
+    double heading, offset;
+    std::optional<gp_Pln> replacement = std::nullopt;
+};
 
 MCGStatus draftBody(const MCGShape &target, const char *neutralKey, const char *const *wallKeys,
                     size_t count, double angle, const std::string &feature, MCGShape **out,
@@ -10826,9 +10829,22 @@ MCGStatus draftBody(const MCGShape &target, const char *neutralKey, const char *
         GProp_GProps area;
         BRepGProp::SurfaceProperties(face, area, 1e-12);
         const gp_Ax2 basis(area.CentreOfMass(), normal, zero);
-        const auto heading = gp_Vec(basis.XDirection()) * std::cos(tilt->heading)
-                           + gp_Vec(basis.YDirection()) * std::sin(tilt->heading);
-        plane = gp_Pln(basis.Location().Translated(heading * tilt->offset), gp_Dir(-heading));
+        if (tilt->replacement) {
+            // The intersection line is the neutral hinge. Derive its transverse
+            // direction and signed distance directly in the localized stock.
+            tilt->replacement->Transform(local.toLocal.Transformation());
+            auto destination = tilt->replacement->Axis().Direction();
+            if (normal.Dot(destination) < 0) { destination.Reverse(); }
+            const auto transverse = gp_Vec(destination) - gp_Vec(normal) * normal.Dot(destination);
+            const auto heading = transverse.Normalized();
+            const auto offset = gp_Vec(basis.Location(), tilt->replacement->Location()).Dot(gp_Vec(destination))
+                              / transverse.Magnitude();
+            plane = gp_Pln(basis.Location().Translated(heading * offset), gp_Dir(-heading));
+        } else {
+            const auto heading = gp_Vec(basis.XDirection()) * std::cos(tilt->heading)
+                               + gp_Vec(basis.YDirection()) * std::sin(tilt->heading);
+            plane = gp_Pln(basis.Location().Translated(heading * tilt->offset), gp_Dir(-heading));
+        }
         candidates.push_back(static_cast<uint32_t>(faces.FindIndex(face)));
     } else {
         if (const auto support = draftNeutral(&stock, neutralKey, faces, neutral, plane); support.code != MCG_OK) { return support; }
@@ -10903,6 +10919,7 @@ MCGStatus draftBody(const MCGShape &target, const char *neutralKey, const char *
         if (tilt && selected.Contains(source)) {
             gp_Pln end;
             if (!supportPlane(face, end) || end.Distance(plane.Location()) > tolerance) { return invalid; }
+            if (tilt->replacement && !end.Contains(tilt->replacement->Location(), tolerance)) { return invalid; }
         }
         if (selected.Contains(source) && !matchesDraftWall(TopoDS::Face(source), face, pull, angle)) {
             return status(MCG_INVALID_SHAPE, "A selected wall collapsed or could not retain this angle.", MCG_INPUT_AMOUNT);
@@ -10914,8 +10931,13 @@ MCGStatus draftBody(const MCGShape &target, const char *neutralKey, const char *
         const char *source = mcg_subshape_key(&stock, MCG_FACE, static_cast<uint32_t>(i));
         if (!source) { continue; }
         const auto &face = descendants(i);
-        publishSemanticFaceKey(*result, face,
-            selected.Contains(faces(i)) ? subshapeKey("history", tilt ? "tilted-face" : "draft-wall", {feature, source}) : std::string(source));
+        if (tilt && tilt->replacement && selected.Contains(faces(i))) {
+            publishTagKey(*result, face, static_cast<uint32_t>(finished.FindIndex(face)),
+                          subshapeKey("history", "local-plane", feature), false, true);
+        } else {
+            publishSemanticFaceKey(*result, face,
+                selected.Contains(faces(i)) ? subshapeKey("history", tilt ? "tilted-face" : "draft-wall", {feature, source}) : std::string(source));
+        }
         result->referenceAliases.push_back({face, source, static_cast<uint32_t>(finished.FindIndex(face))});
     }
 
@@ -16186,7 +16208,7 @@ namespace {
 // or addition must fit in full, so an interrupted move cannot silently cut a
 // second pocket or absorb another feature partway along its travel.
 MCGStatus pushPlanarFace(const MCGShape *target, const TopoDS_Face &face, const gp_Pln &start,
-                         const gp_Pln &stop, const char *seed, MCGShape **out) {
+                         const gp_Pln &stop, const char *seed, MCGShape **out, const char *replacementKey = nullptr) {
     const gp_Dir normal = start.Axis().Direction();
     const double slope = normal.Dot(stop.Axis().Direction());
     if (std::abs(slope) < 1e-5) {
@@ -16200,7 +16222,12 @@ MCGStatus pushPlanarFace(const MCGShape *target, const TopoDS_Face &face, const 
     if (bounds.IsVoid() || bounds.IsOpen()) { return failure; }
     const double a = -bounds.CornerMin().Z() / slope, b = -bounds.CornerMax().Z() / slope;
     if (a * b <= 0 || std::min(std::abs(a), std::abs(b)) < tolerance) {
-        return status(MCG_INVALID_INPUT, "The entire replacement plane must lie on one side of the selected face.", MCG_INPUT_SUPPORT);
+        const auto angle = normal.Angle(stop.Axis().Direction());
+        const auto acute = std::min(angle, kPi - angle);
+        if (replacementKey && acute >= 1e-6 && acute <= kPi / 3 + 1e-12) {
+            return draftBody(*target, nullptr, &replacementKey, 1, acute, seed, out, TiltHinge{0, 0, stop});
+        }
+        return status(MCG_INVALID_INPUT, "Use distinct planes. A replacement that crosses the face can tilt it up to 60°.", MCG_INPUT_SUPPORT);
     }
     const bool tilted = !normal.IsParallel(stop.Axis().Direction(), 1e-9);
     const double travel = tilted ? std::copysign(std::max(std::abs(a), std::abs(b)) + 1, a) : (a + b) / 2;
@@ -16242,7 +16269,7 @@ MCGStatus mcg_replace_face(const MCGShape *target, const char *key, const MCGSha
         if (auto check = resolvePlanarFace(reference, planeKey, guide, stop, true); check.code != MCG_OK) { return check; }
         if (face.IsSame(guide)) { return status(MCG_INVALID_INPUT, "Select a different replacement face.", MCG_INPUT_SUPPORT); }
         stop.Translate(gp_Vec(stop.Axis().Direction()) * offset);
-        return pushPlanarFace(target, face, start, stop, seed, out);
+        return pushPlanarFace(target, face, start, stop, seed, out, key);
     });
 }
 

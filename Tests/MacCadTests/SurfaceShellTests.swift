@@ -590,6 +590,39 @@ extension SurfaceShellPartBTests {
         XCTAssertTrue(try reopened.firstBody().scene.mesh.cylindricalFaceKeys.isEmpty)
     }
 
+    @MainActor func testCrossingReplaceFaceFollowsOffsetGuideAndBlendsAtAcuteCorner() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let top = try await stock.topFace(at: 8, geometry: geometry).key
+        let plan = try Feature.rectSketch(Point2(70, 0), Point2(80, 40))
+        let other = Feature.extrude(plan.id, distance: 8)
+        try await append([plan, other], to: history)
+        let guide = try bodyFor(other.id, in: history)
+        let cap = try await guide.topFace(at: 8, geometry: geometry).key
+        let angle = atan(0.1)
+        let tilt = Feature(.localFace(try .init(operation: .tilt, tilt: .init(angle: angle, heading: .pi / 2))),
+                           inputs: [.target(guide.version), .face(guide.version, cap)])
+        try await append([tilt], to: history)
+        let tilted = try bodyFor(tilt.id, in: history)
+        let normal = SIMD3<Double>(0, sin(angle), cos(angle))
+        let key = try await tilted.planarFace(normal: normal, geometry: geometry)
+        let replace = Feature(.localFace(try .init(operation: .replace, distance: cos(angle))),
+                              inputs: [.target(stock.version), .face(stock.version, top), .face(tilted.version, key)])
+        try await append([replace], to: history)
+        let reshaped = try bodyFor(replace.id, in: history)
+        XCTAssertEqual(reshaped.scene.properties.maximum.z, 11, accuracy: 1e-5)
+        XCTAssertEqual(reshaped.scene.properties.volume, 2400 * 9, accuracy: 1e-5)
+        let newTop = try await reshaped.planarFace(normal: normal, geometry: geometry)
+        let side = try await reshaped.planarFace(normal: [0, -1, 0], geometry: geometry)
+        let blend = Feature(.localFace(try .init(operation: .curvatureBlend, distance: 2, secondSetback: 3, endScale: 1.5)),
+                            inputs: [.target(reshaped.version), .face(reshaped.version, newTop), .face(reshaped.version, side)])
+        try await append([blend], to: history)
+        try await editFeature(other.id, in: history, checkDownstream: true) { $0.parameters = .extrude(.init(distance: 7)) }
+        let reopened = try await roundTrip(history)
+        let edited = try bodyFor(blend.id, in: reopened)
+        let loss = 151.0 / 720 * 360 * cos(angle) * (4.75 / 3)
+        XCTAssertEqual(edited.scene.properties.volume, 19_200 - loss, accuracy: 1e-4)
+    }
+
     @MainActor func testMoveStepAndReplaceWithLinkedPlane() async throws {
         let (history, blank, _) = try await makeStockHistory(thickness: 8)
         let step = try Feature.rectSketch(Point2(10, 10), Point2(30, 20))
@@ -732,7 +765,7 @@ extension SurfaceShellPartBTests {
         XCTAssertThrowsError(try LocalFaceParameters(operation:.fullRound, distance:1))
     }
 
-    @MainActor func testInclinedFaceReplacementRejectsAnIntersectingPlane() async throws {
+    @MainActor func testInclinedFaceReplacementSpansBothSidesAndRejectsExcessTilt() async throws {
         let (_, stock, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 10)
         let top = try await stock.topFace(at: 10, geometry: geometry).key
         let guide = try await geometry.rotate(stock.scene.solid, origin: SIMD3(10, 0, 10), normal: SIMD3(0, 1, 0), angle: atan(0.2))
@@ -743,11 +776,16 @@ extension SurfaceShellPartBTests {
         let properties = try await geometry.properties(of: result)
         XCTAssertEqual(properties.maximum.z, 15, accuracy: 1e-5)
         XCTAssertEqual(properties.volume, 20 * 10 * 13, accuracy: 1e-5)
+        let crossing = try await geometry.localFace(stock.scene.solid, key: top, parameters: .init(operation: .replace),
+                                                    additional: [top], reference: guide, id: CADID())
+        let bothSides = try await geometry.properties(of: crossing)
+        XCTAssertEqual(bothSides.maximum.z, 12, accuracy: 1e-5)
+        XCTAssertEqual(bothSides.volume, 20 * 10 * 10, accuracy: 1e-5)
+        let steep = try await geometry.rotate(stock.scene.solid, origin: [10, 0, 10], normal: [0, 1, 0], angle: .pi * 0.4)
         do {
-            _ = try await geometry.localFace(stock.scene.solid, key: top,
-                                             parameters: .init(operation: .replace),
-                                             additional: [top], reference: guide, id: CADID())
-            XCTFail("A plane crossing the target must not produce a partial replacement.")
+            _ = try await geometry.localFace(stock.scene.solid, key: top, parameters: .init(operation: .replace),
+                                             additional: [top], reference: steep, id: CADID())
+            XCTFail("A crossing plane above 60° must not produce a partial replacement.")
         } catch let error as GeometryFailure { XCTAssertEqual(error.kind, .invalidInput) }
     }
 }
