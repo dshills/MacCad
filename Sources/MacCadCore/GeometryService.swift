@@ -2742,7 +2742,8 @@ public final class GeometryService: Sendable {
                 }
                 if parameters.operation == .curvatureBlend, let setback = parameters.distance {
                     let output = $0
-                    return additional[0].withCString { mcg_curvature_blend(solid.pointer, reference, $0, setback, seed, output) }
+                    return additional[0].withCString { mcg_curvature_blend(solid.pointer, reference, $0, setback,
+                        parameters.secondSetback ?? setback, parameters.endScale ?? 1, seed, output) }
                 }
                 if parameters.operation == .faceBlend, let radius = parameters.distance {
                     let output = $0

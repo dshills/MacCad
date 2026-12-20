@@ -1772,11 +1772,15 @@ Try [Elara Heat Exchanger](../Examples/README.md#140-elara-heat-exchanger) to co
 
 ## Ease a blend into two flat walls
 
-Select two perpendicular planes on the same solid with one straight shared edge. Choose the face editing command under **Model**, then **Curvature Blend**. Set **Setback (mm)** and preview the transition. The setback measures from the original corner to the start of the blend along either face. A quintic profile meets each plane with the same tangent and zero curvature (G2). A **Face Blend** instead uses a rolling radius.
+On one solid, select two planes sharing a straight edge with square ends. Open the face editing command under **Model** and choose **Curvature Blend**. Each setback measures the distance along one face from the corner to the start of the blend. The quintic profile meets both planes with the same tangent and zero curvature (G2). Leave clear space along the entire edge. Inside corners gain material and outside corners lose it.
 
-Try the inside floor and left wall of [Lucca](../Examples/290%20Lucca%20Oil%20Sump.maccad) before adding ribs. Set the setback to **3 mm**, then **4 mm**. Recall **Lift out** to expose the smooth inside corner. Use a straight edge with square ends. Leave clear space on both supports for the full length of the blend. Inside corners gain material and outside corners lose it.
+Try a tapered fillet on [Lucca](../Examples/290%20Lucca%20Oil%20Sump.maccad) before adding ribs.
 
-Use `maccad_edit_face` with `operation: "curvatureBlend"`, the two selectors as `support` and `tangentFace`, and a positive `setback` in mm. To change an existing blend, provide its `featureID` and new `setback` with the current document and revision.
+1. Recall **Lift out**. Pick the inside floor first and the left wall second.
+2. Enter **3 mm** for the first setback and **4 mm** for the second. Set **End scale** to **50%** and preview. The setbacks narrow to 1.5 and 2 mm at the far end. Their direction follows the cross product of the first and second outward normals.
+3. Apply the blend. Edit the first setback to **4 mm**. The second stays at 4 mm. Clear the second field to have it follow the first automatically. A scale of **100%** keeps the section constant.
+
+Use `maccad_edit_face` with `operation: "curvatureBlend"`, face selectors `support` and `tangentFace`, and `setback: 3, secondSetback: 4, endScale: 0.5`. MCP takes the scale as a ratio. To edit a blend, send its `featureID` and `setback` with the current document and revision. Omitted options keep their previous values. Set `secondSetback: 0` to link the two distances again.
 
 ## Reinforce a corner with ribs
 

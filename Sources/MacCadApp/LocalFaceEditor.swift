@@ -16,6 +16,7 @@ struct LocalFaceEdit: Identifiable {
     var tilt: LocalFaceParameters.Tilt?
     var bore: LocalFaceParameters.BoreLayout?
     var ribs: LocalFaceParameters.Ribs?
+    var secondSetback, endScale: Double?
     var editable: Bool { [.move, .replace, .diameter, .tilt, .boreLayout, .faceBlend, .curvatureBlend, .ribs].contains(operation) }
     var options: [LocalFaceParameters.Operation] {
         guard !editing else { return [operation] }
@@ -41,7 +42,8 @@ struct LocalFaceEdit: Identifiable {
         guard let feature = part.package.manifest.features.first(where: { $0.id == id && $0.enabled }),
               case .localFace(let p) = feature.parameters, p.operation != .wrap, let input = try? feature.validatedLocalFaceInputs() else { return nil }
         return Self(id: id, version: input.target, key: input.key, operation: p.operation, editing: true, distance: p.distance,
-                    additional: input.additional, reference: input.reference, diameter: p.diameter, tilt: p.tilt, bore: p.bore, ribs: p.ribs)
+                    additional: input.additional, reference: input.reference, diameter: p.diameter, tilt: p.tilt, bore: p.bore, ribs: p.ribs,
+                    secondSetback: p.secondSetback, endScale: p.endScale)
     }
 
     /// Freeze the exact repair set in history so later topology changes cannot
@@ -69,7 +71,8 @@ struct LocalFaceEdit: Identifiable {
         guard document.canStartFeature, !document.isExporting, let stock = part.versions[version] else {
             throw MCPFailure("Finish the current operation and select the face again.")
         }
-        let params = Feature.Parameters.localFace(try .init(operation: operation, distance: distance, diameter: diameter, tilt: tilt, bore: bore, ribs: ribs))
+        let params = Feature.Parameters.localFace(try .init(operation: operation, distance: distance, diameter: diameter, tilt: tilt, bore: bore, ribs: ribs,
+                                                          secondSetback: secondSetback, endScale: endScale))
         var package = part.package
         if editing {
             guard let index = package.manifest.features.firstIndex(where: { $0.id == id }),
@@ -123,13 +126,13 @@ extension MacCadMCP {
     private static let boreXYZ: Object = ["type": "array", "items": number, "minItems": 3, "maxItems": 3]
     static let localFaceTool = tool("edit_face", """
         For ribs select an inside corner between perpendicular planes. Use support for the base and tangentFace for the wall. Supply ribs with reach along the base, rise along the wall, thickness in mm and count 1–64. The common edge sets the pitch. Revise with featureID and a replacement ribs object.
-        For curvatureBlend use two adjacent perpendicular planes and a positive setback in mm. The quintic profile matches zero curvature on both supports. Edit with featureID and setback.
+        For curvatureBlend use two planes sharing one straight edge. Supply setback in mm on support, optional secondSetback on tangentFace (defaults to setback) and endScale (defaults to 1) scaling both at the far end. Direction follows first normal cross second. Edits with featureID and setback preserve optional values unless replaced. Set secondSetback to 0 to link it to setback again.
         For faceBlend select adjacent support and tangentFace on the same solid. Enter a positive radius in mm. To revise the radius, pass featureID and radius alone.
         For fullRound select the rectangular end as support and an adjacent perpendicular plane of the same body as tangentFace. Radius equals half the distance to its opposite wall. Omit distance and radius.
         Edit authored get_topology face selectors on STEP or native solids. Move a plane by signed distance, replace it up to another plane with optional distance, heal a through-hole or remove faces by extending neighbors. With remove, connectedBore true follows a single bore wall to its coaxial steps and flat bottom. With boreLayout, pick one cylinder to move or pattern its entire connected bore. Set offsetMM in authored XYZ perpendicular to the axis. For 2–32 copies including the first, use pitchMM for a row or sweepDegrees and pivotMM for a circular array (right hand about the bore axis with dominant coordinate positive, ties X then Y). Full circles omit the duplicate endpoint. A partial sweep includes both ends. Size one complete cylindrical wall with operation diameter and either diameter or radius in mm. Tilt a plane with angleDegrees (±60). Positive angles lower the face along headingDegrees from projected +X (+Y near X normals), right-handed around its outward normal. pivotOffset shifts the hinge from the area centroid along that heading in mm. Supply featureID and changed dimensions to revise an edit. Preview without committing.
         """,
         ["revision": integer, "support": faceSelector, "operation": choice(["move", "heal", "remove", "replace", "diameter", "tilt", "boreLayout", "fullRound", "faceBlend", "curvatureBlend", "ribs"]),
-         "setback": number,
+         "setback": number, "secondSetback": number, "endScale": number,
          "ribs": modelingObject(["reach": number, "rise": number, "thickness": number, "count": integer], requiring: ["reach", "rise", "thickness", "count"]),
          "distance": number, "diameter": number, "radius": number, "angleDegrees": number, "headingDegrees": number, "pivotOffset": number,
          "connectedBore": boolean, "offsetMM": boreXYZ, "copies": integer,
@@ -204,13 +207,16 @@ extension MacCadMCP {
         guard (item.operation == .ribs) == args.has("ribs") else {
             throw MCPFailure("Supply the ribs object only for a Corner Ribs feature.")
         }
-        guard (item.operation == .curvatureBlend) == args.has("setback") else {
+        guard (item.operation == .curvatureBlend) == args.has("setback"),
+              item.operation == .curvatureBlend || !args.hasAny(["secondSetback", "endScale"]) else {
             throw MCPFailure("Supply setback only for a Curvature Blend.")
         }
         item.distance = distance
         if item.operation == .curvatureBlend {
             guard distance == nil else { throw MCPFailure("Use setback for Curvature Blend.") }
             item.distance = try args.required("setback")
+            if let second: Double = try args.optional("secondSetback") { item.secondSetback = second == 0 ? nil : second }
+            if let scale: Double = try args.optional("endScale") { item.endScale = scale == 1 ? nil : scale }
         } else if item.operation == .ribs {
             item.ribs = try args.required("ribs")
         } else if item.operation == .boreLayout {
@@ -255,7 +261,11 @@ extension MacCadMCP {
                 "volumeChangeMM3": result.change, "volumeMM3": result.body.scene.properties.volume]
         if item.operation == .remove { receipt["facesRemoved"] = 1 + item.additional.count }
         if let ribs = item.ribs { receipt["ribs"] = try json(ribs) }
-        if item.operation == .curvatureBlend { receipt["setbackMM"] = item.distance }
+        if item.operation == .curvatureBlend {
+            receipt["setbackMM"] = item.distance
+            receipt["secondSetbackMM"] = item.secondSetback ?? item.distance
+            receipt["endScale"] = item.endScale ?? 1
+        }
         if item.operation == .faceBlend { receipt["radiusMM"] = item.distance }
         if let diameter = item.diameter { receipt["diameterMM"] = diameter }
         if let bore = item.bore {
@@ -275,6 +285,8 @@ struct LocalFaceEditor: View {
     let item: LocalFaceEdit
     @State private var selected: LocalFaceParameters.Operation?
     @State private var size = ""
+    @State private var secondSize = ""
+    @State private var scalePercent = "100"
     @State private var initialDiameter: Double?
     @State private var radius = false
     @State private var connectedBore = false
@@ -344,8 +356,10 @@ struct LocalFaceEditor: View {
                 Text("Pick the base first, then the wall. Ribs remain centered in equal divisions of the straight inside corner.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if operation == .curvatureBlend {
-                field("Setback (mm)", $size)
-                Text("A quintic blend eases into both perpendicular planes with zero curvature. The setback measures from the shared edge along each plane.")
+                field("First setback (mm)", $size)
+                field("Second setback (mm)", $secondSize)
+                field("End scale (%)", $scalePercent)
+                Text("Leave the second setback blank to follow the first. Both taper toward the end along the cross product of the two outward normals. The blend meets both planes with zero curvature.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if operation == .faceBlend {
                 field("Radius (mm)", $size)
@@ -378,6 +392,8 @@ struct LocalFaceEditor: View {
             distance = formatted(item.distance ?? 0)
             if let diameter = item.diameter { size = formatted(diameter) }
             else if item.options.contains(.faceBlend) || item.operation == .curvatureBlend { size = formatted(item.editing ? item.distance ?? 2 : 2) }
+            if let second = item.secondSetback { secondSize = formatted(second) }
+            if let scale = item.endScale { scalePercent = formatted(scale * 100) }
             if let ribs = item.ribs {
                 reach = formatted(ribs.reach); rise = formatted(ribs.rise)
                 web = formatted(ribs.thickness); ribCount = ribs.count
@@ -477,6 +493,13 @@ struct LocalFaceEditor: View {
             edit.reference = item.version
         case .faceBlend, .curvatureBlend:
             guard let value = number(size), value > 0 else { report = "Enter a positive blend size."; return }
+            if operation == .curvatureBlend {
+                guard let scale = number(scalePercent), scale > 0, secondSize.isEmpty || number(secondSize) != nil else {
+                    report = "Enter a positive end scale and an optional second setback."; return
+                }
+                edit.secondSetback = number(secondSize)
+                edit.endScale = scale == 100 ? nil : scale / 100
+            }
             edit.distance = value; edit.reference = item.version
         case .move, .replace:
             guard let value = number(distance) else { report = "Enter an offset in millimeters."; return }

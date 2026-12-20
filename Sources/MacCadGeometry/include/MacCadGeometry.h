@@ -416,7 +416,7 @@ MCGStatus mcg_draft_wall_faces(const MCGShape *target, const char *neutralKey,
                                uint32_t *ordinals, size_t capacity, size_t *count);
 MCGStatus mcg_size_cylinder(const MCGShape *target, const char *key, double diameter, const char *seed, MCGShape **out);
 MCGStatus mcg_curvature_blend(const MCGShape *target, const char *first, const char *second,
-                              double setback, const char *seed, MCGShape **out);
+                              double setback, double secondSetback, double endScale, const char *seed, MCGShape **out);
 MCGStatus mcg_corner_ribs(const MCGShape *target, const char *baseKey, const char *wallKey, double reach,
                           double rise, double thickness, uint32_t count, const char *seed, MCGShape **out);
 MCGStatus mcg_face_blend(const MCGShape *target, const char *first, const char *second, double radius, MCGShape **out);

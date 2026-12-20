@@ -620,6 +620,20 @@ extension SurfaceShellPartBTests {
 }
 
 extension SurfaceShellPartBTests {
+    @MainActor func testUnequalCurvatureSetbacksTaperAndRoundTrip() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let end = try await stock.planarFace(normal: [1, 0, 0], geometry: geometry)
+        let side = try await stock.planarFace(normal: [0, 1, 0], geometry: geometry)
+        let p = try LocalFaceParameters(operation: .curvatureBlend, distance: 6, secondSetback: 3, endScale: 0.5)
+        let feature = Feature(.localFace(p), inputs: [.target(stock.version), .face(stock.version, end), .face(stock.version, side)])
+        try await append([feature], to: history)
+        let reopened = try await roundTrip(history)
+        let expected = 2400.0 * 8 - (151.0 / 720) * 18 * 8 * (7.0 / 12)
+        XCTAssertEqual(try firstBody(in: reopened).scene.properties.volume, expected, accuracy: 1e-4)
+        XCTAssertThrowsError(try LocalFaceParameters(operation: .curvatureBlend, distance: 6, endScale: -1))
+        XCTAssertThrowsError(try LocalFaceParameters(operation: .faceBlend, distance: 6, secondSetback: 1))
+    }
+
     @MainActor func testCurvatureBlendTracksSetbackAndRejectsOverreach() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
         let end = try await stock.planarFace(normal: [1, 0, 0], geometry: geometry)

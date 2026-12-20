@@ -1443,10 +1443,17 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
         }
     }
     public let ribs: Ribs?
+    public let secondSetback, endScale: Double?
     public let operation: Operation
     public let distance: Double?
     public init(operation: Operation, distance: Double? = nil, relief: WrappedRelief? = nil,
-                diameter: Double? = nil, tilt: Tilt? = nil, bore: BoreLayout? = nil, ribs: Ribs? = nil) throws {
+                diameter: Double? = nil, tilt: Tilt? = nil, bore: BoreLayout? = nil, ribs: Ribs? = nil,
+                secondSetback: Double? = nil, endScale: Double? = nil) throws {
+        guard operation == .curvatureBlend || (secondSetback == nil && endScale == nil) else {
+            throw SketchError.invalid("Only Curvature Blend takes a second setback or end scale.")
+        }
+        self.secondSetback = secondSetback
+        self.endScale = endScale
         guard (operation == .ribs) == (ribs != nil) else { throw SketchError.invalid("Only Corner Ribs takes a rib layout.") }
         self.ribs = ribs
         guard (operation == .boreLayout) == (bore != nil) else { throw SketchError.invalid("Only Bore Layout takes a bore pattern.") }
@@ -1496,7 +1503,9 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
                 throw ModelInputError("Use 1–64 ribs with positive reach, rise and thickness.", fields: .amount)
             }
         case .faceBlend, .curvatureBlend:
-            guard let distance, VariableFilletParameters.radiusRange.contains(distance) else {
+            guard let distance, [distance, secondSetback ?? distance].allSatisfy({
+                VariableFilletParameters.radiusRange.contains($0) && VariableFilletParameters.radiusRange.contains($0 * (endScale ?? 1))
+            }) else {
                 throw ModelInputError("Enter a blend size from 0.001 to 100,000 mm.", fields: .amount)
             }
         case .heal, .remove, .fullRound:
@@ -1509,11 +1518,12 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
         self.operation = operation
         self.distance = distance
     }
-    private static let allowedKeys: Set<String> = ["operation", "distance", "relief", "diameter", "tilt", "bore", "ribs"]
+    private static let allowedKeys: Set<String> = ["operation", "distance", "relief", "diameter", "tilt", "bore", "ribs", "secondSetback", "endScale"]
     public init(from decoder: Decoder) throws {
         let input = try decoder.wireContainer(requiring: Self.allowedKeys)
         try self.init(operation: input.get("operation"), distance: input.getPresent("distance"), relief: input.getPresent("relief"),
-                      diameter: input.getPresent("diameter"), tilt: input.getPresent("tilt"), bore: input.getPresent("bore"), ribs: input.getPresent("ribs"))
+                      diameter: input.getPresent("diameter"), tilt: input.getPresent("tilt"), bore: input.getPresent("bore"), ribs: input.getPresent("ribs"),
+                      secondSetback: input.getPresent("secondSetback"), endScale: input.getPresent("endScale"))
     }
 }
 

@@ -37,6 +37,7 @@
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
+#include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
@@ -15606,7 +15607,7 @@ struct PlanarCorner {
     double length;
 };
 
-std::optional<PlanarCorner> planarCorner(const MCGShape &target, const char *baseKey, const char *wallKey) {
+std::optional<PlanarCorner> planarCorner(const MCGShape &target, const char *baseKey, const char *wallKey, bool square = true) {
     const auto faces = mapShapes(target.solid, TopAbs_FACE);
     const auto *base = resolve(&target, TopAbs_FACE, baseKey), *wall = resolve(&target, TopAbs_FACE, wallKey);
     if (!base || !wall || !faces.Contains(*base) || !faces.Contains(*wall)) { return std::nullopt; }
@@ -15615,7 +15616,7 @@ std::optional<PlanarCorner> planarCorner(const MCGShape &target, const char *bas
     gp_Pln floor, side;
     if (!supportPlane(first, floor) || !supportPlane(second, side)) { return std::nullopt; }
     const gp_Dir up = floor.Axis().Direction(), across = side.Axis().Direction();
-    if (!up.IsNormal(across, 1e-10)) { return std::nullopt; }
+    if (square ? !up.IsNormal(across, 1e-10) : std::abs(up.Dot(across)) > 0.999) { return std::nullopt; }
     const auto wallEdges = mapShapes(second, TopAbs_EDGE);
     TopoDS_Edge common;
     for (const auto &edge : mapShapes(first, TopAbs_EDGE)) {
@@ -15634,44 +15635,62 @@ std::optional<PlanarCorner> planarCorner(const MCGShape &target, const char *bas
 }
 
 MCGStatus mcg_curvature_blend(const MCGShape *target, const char *first, const char *second,
-                              double setback, const char *seed, MCGShape **out) {
-    if (!out || !target || !first || !second || !seed || !dimension(setback)) {
+                              double setback, double secondSetback, double endScale, const char *seed, MCGShape **out) {
+    if (!out || !target || !first || !second || !seed || !dimension(setback) || !dimension(secondSetback)
+        || !dimension(setback * endScale) || !dimension(secondSetback * endScale)) {
         return status(MCG_INVALID_INPUT, "Choose two faces and a positive blend setback.", MCG_INPUT_AMOUNT);
     }
     *out = nullptr;
     return guarded([&] {
-        const auto corner = planarCorner(*target, first, second);
-        if (!corner) { return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose two perpendicular planes meeting along one straight edge.", MCG_INPUT_SUPPORT); }
+        const auto corner = planarCorner(*target, first, second, false);
+        if (!corner) { return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose two non-parallel planes meeting along one straight edge.", MCG_INPUT_SUPPORT); }
         const auto &c = *corner;
         const auto failure = status(MCG_UNSUPPORTED_TOPOLOGY, "Leave room for the entire blend on both faces, with square end cuts.", MCG_INPUT_AMOUNT);
         const auto mid = c.a.Translated(c.axis * (c.length / 2));
-        const double sign = pointOnPlanarFace(c.floor, mid.Translated(gp_Vec(c.across) * (setback / 2))) ? 1 : -1;
-        const gp_Vec x = gp_Vec(c.across) * (sign * setback), y = gp_Vec(c.up) * (sign * setback);
-        if (!pointOnPlanarFace(c.floor, mid.Translated(x)) || !pointOnPlanarFace(c.wall, mid.Translated(y))) { return failure; }
-        // The first and last three quintic poles are collinear in each support
-        // plane. The tangent is nonzero, and normal curvature vanishes at
-        // both joins. The second principal direction is a straight extrusion.
-        NCollection_Array1<gp_Pnt> poles(1,6);
-        const double scale[] = {1, 0.7, 0.5};
-        for (int i = 0; i < 3; ++i) {
-            poles.SetValue(i + 1, c.a.Translated(x * scale[i]));
-            poles.SetValue(6 - i, c.a.Translated(y * scale[i]));
+        const auto xDir = c.axis.Crossed(gp_Vec(c.up)), yDir = gp_Vec(c.across).Crossed(c.axis);
+        const double midScale = (1 + endScale) / 2;
+        const double sign = pointOnPlanarFace(c.floor, mid.Translated(xDir * (setback * midScale / 2))) ? 1 : -1;
+        const gp_Vec x = xDir * (sign * setback), y = yDir * (sign * secondSetback);
+        if (!pointOnPlanarFace(c.floor, mid.Translated(x * midScale))
+            || !pointOnPlanarFace(c.wall, mid.Translated(y * midScale))) { return failure; }
+        // The first and last three poles are collinear in each support.
+        // Ruled interpolation keeps the curvature zero along both joins.
+        const auto section = [&](const gp_Pnt &origin, double scale) {
+            NCollection_Array1<gp_Pnt> poles(1,6);
+            constexpr double weight[] = {1, 0.7, 0.5};
+            for (int i = 0; i < 3; ++i) {
+                poles.SetValue(i + 1, origin.Translated(x * (weight[i] * scale)));
+                poles.SetValue(6 - i, origin.Translated(y * (weight[i] * scale)));
+            }
+            const occ::handle<Geom_BezierCurve> arc = new Geom_BezierCurve(poles);
+            BRepBuilderAPI_MakeWire boundary;
+            boundary.Add(BRepBuilderAPI_MakeEdge(origin, poles(1)).Edge());
+            boundary.Add(BRepBuilderAPI_MakeEdge(arc).Edge());
+            boundary.Add(BRepBuilderAPI_MakeEdge(poles(6), origin).Edge());
+            return boundary.Wire();
+        };
+        const auto start = section(c.a, 1);
+        TopoDS_Shape tool;
+        if (endScale == 1) {
+            BRepBuilderAPI_MakeFace profile(gp_Pln(c.a, gp_Dir(c.axis)), start, true);
+            if (!profile.IsDone()) { return failure; }
+            tool = BRepPrimAPI_MakePrism(profile.Face(), c.axis * c.length).Shape();
+        } else {
+            BRepOffsetAPI_ThruSections loft(true, true, tolerance);
+            loft.CheckCompatibility(false);
+            loft.AddWire(start);
+            loft.AddWire(section(c.a.Translated(c.axis * c.length), endScale));
+            loft.Build();
+            if (!loft.IsDone()) { return failure; }
+            tool = loft.Shape();
         }
-        const occ::handle<Geom_BezierCurve> arc = new Geom_BezierCurve(poles);
-        BRepBuilderAPI_MakeWire boundary;
-        boundary.Add(BRepBuilderAPI_MakeEdge(c.a, poles(1)).Edge());
-        boundary.Add(BRepBuilderAPI_MakeEdge(arc).Edge());
-        boundary.Add(BRepBuilderAPI_MakeEdge(poles(6), c.a).Edge());
-        if (!boundary.IsDone()) { return failure; }
-        BRepBuilderAPI_MakeFace profile(gp_Pln(c.a, gp_Dir(c.axis)), boundary.Wire(), true);
-        if (!profile.IsDone()) { return failure; }
-        BRepPrimAPI_MakePrism tool(profile.Face(), c.axis * c.length);
-        if (!tool.IsDone()) { return failure; }
         MCGProperties before{};
         if (const auto check = oneValidSolid(*target, before); check.code != MCG_OK) { return check; }
-        // Integral x(t)y'(t) on the normalized quintic from t=0 to t=1.
-        const double delta = sign * (151.0/720) * setback * setback * c.length;
-        return applyDirectEditBoolean(sign > 0, target, tool.Shape(), before.volume, delta, 1e-6, 1e-7, true, false, failure,
+        // Integral of the normalized quintic profile times the integral
+        // of the squared linear scale law, accounting for dihedral angle.
+        const double delta = sign * (151.0/720) * x.Crossed(y).Magnitude() * c.length
+                             * (1 + endScale + endScale * endScale) / 3;
+        return applyDirectEditBoolean(sign > 0, target, tool, before.volume, delta, 1e-6, 1e-7, true, false, failure,
             [&](MCGShape &result, auto &op, const MCGProperties &after) {
                 if ((after.volume - before.volume)*sign <= 0) { return false; }
                 const auto faces = mapShapes(target->solid, TopAbs_FACE), output = mapShapes(result.solid, TopAbs_FACE);
