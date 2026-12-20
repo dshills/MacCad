@@ -620,6 +620,25 @@ extension SurfaceShellPartBTests {
 }
 
 extension SurfaceShellPartBTests {
+    @MainActor func testCurvatureBlendTracksSetbackAndRejectsOverreach() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let end = try await stock.planarFace(normal: [1, 0, 0], geometry: geometry)
+        let side = try await stock.planarFace(normal: [0, 1, 0], geometry: geometry)
+        let p = try LocalFaceParameters(operation: .curvatureBlend, distance: 6)
+        let feature = Feature(.localFace(p), inputs: [.target(stock.version), .face(stock.version, end), .face(stock.version, side)])
+        try await append([feature], to: history)
+        let area = 2400.0 - (151.0 / 720) * 36
+        XCTAssertEqual(try firstBody(in: history).scene.properties.volume, area * 8, accuracy: 1e-4)
+        try await editFeature(stock.version.featureId, in: history, checkDownstream: true) { $0.parameters = .extrude(.init(distance: 12)) }
+        let reopened = try await roundTrip(history)
+        XCTAssertEqual(try firstBody(in: reopened).scene.properties.volume, area * 12, accuracy: 1e-4)
+        let large = try LocalFaceParameters(operation: .curvatureBlend, distance: 45)
+        do {
+            _ = try await geometry.localFace(stock.scene.solid, key: end, parameters: large, additional: [side], id: CADID())
+            XCTFail("The setback exceeds the shorter support.")
+        } catch is GeometryFailure {}
+    }
+
     @MainActor func testFaceBlendTracksSharedBoundaryAndRejectsSeparatedPlanes() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
         let end = try await stock.planarFace(normal: [1, 0, 0], geometry: geometry)

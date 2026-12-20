@@ -145,6 +145,42 @@ def verify(s, output):
     near(adjusted["volumeMM3"] - before, 118 * 4 * 36 + 11 * 42 * (1-pi/4), .001)
     assert not s.reopen(compact=True)["rebuildIssues"]
     near(volume(), adjusted["volumeMM3"], .001)
+    # The new rear wall and the floor now have a straight common edge of 118 mm.
+    def support(point):
+        faces = s.call("get_topology", body=case, kind="face", space="authored", expectedCount=1,
+                       filter=dict(surface="plane", nearPointMM=point, withinMM=.05))
+        return faces["items"][0]["selector"]
+
+    corner = dict(operation="curvatureBlend", support=support([3, -6, 6]), tangentFace=support([-56, -6, 24]))
+    revision = s.revision
+    trial = s.edit("edit_face", preview=True, setback=3, **corner)
+    assert s.revision == revision
+    near(trial["volumeChangeMM3"], 66*9*151/720, .001)
+    blend = s.edit("edit_face", setback=3, **corner)
+    changed = s.edit("edit_face", featureID=blend["featureID"], setback=4)
+    near(changed["volumeChangeMM3"], 66*16*151/720, .001)
+    assert s.edit("check_assembly")["passed"]
+    s.undo()
+    s.undo()
+    near(volume(), adjusted["volumeMM3"], .001)
+    print("Curvature blend 3 → 4 mm, checked volume and clearance.")
+
+    supports = dict(operation="ribs", support=support([3, -6, 6]), tangentFace=support([3, 27, 24]))
+    layout = dict(reach=5, rise=22, thickness=3, count=6)
+    revision = s.revision
+    trial = s.edit("edit_face", preview=True, ribs=layout, **supports)
+    assert s.revision == revision
+    near(trial["volumeChangeMM3"], 990, .001)
+    formed = s.edit("edit_face", ribs=layout, **supports)
+    assert formed["ribs"] == layout and s.edit("check_assembly")["passed"]
+    if output:
+        s.call("saved_view", action="recall", viewID=manifest["savedCameraViews"][2]["id"])
+        s.call("export_image", subject="studio", resolution="hd", path=str(output / "290-ribs.png"), overwrite=True)
+    altered = s.edit("edit_face", featureID=formed["featureID"], ribs=dict(layout, count=4))
+    near(altered["volumeChangeMM3"], 660, .001)
+    assert not s.reopen(compact=True)["rebuildIssues"]
+    near(volume(), adjusted["volumeMM3"] + 660, .001)
+    print("Corner ribs 6 → 4, 990 → 660 mm³ of reinforcement.")
     print("Lucca 12 → 16 mm, 16992 mm³ added. Reopen, interference and Face Blend R6 → R5 passed.")
 
 

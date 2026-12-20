@@ -1404,13 +1404,13 @@ extension ShellParameters {
 
 public struct LocalFaceParameters: Codable, Equatable, Sendable {
     public enum Operation: String, Codable, Sendable {
-        case move, heal, remove, replace, wrap, diameter, tilt, boreLayout, fullRound, faceBlend
+        case move, heal, remove, replace, wrap, diameter, tilt, boreLayout, fullRound, faceBlend, curvatureBlend, ribs
         public var title: String {
             switch self {
             case .move: "Move Face"; case .heal: "Heal Hole"; case .remove: "Delete and Heal"
             case .replace: "Replace Face"; case .wrap: "Wrap"; case .diameter: "Change Diameter"
             case .tilt: "Tilt Face"; case .boreLayout: "Bore Layout"
-            case .fullRound: "Full Round"; case .faceBlend: "Face Blend"
+            case .fullRound: "Full Round"; case .faceBlend: "Face Blend"; case .ribs: "Corner Ribs"; case .curvatureBlend: "Curvature Blend"
             }
         }
     }
@@ -1435,10 +1435,20 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
     public let tilt: Tilt?
     public let diameter: Double?
     public let relief: WrappedRelief?
+    public struct Ribs: Codable, Equatable, Sendable {
+        public var reach, rise, thickness: Double
+        public var count: Int
+        public init(reach: Double, rise: Double, thickness: Double, count: Int = 1) {
+            self.reach = reach; self.rise = rise; self.thickness = thickness; self.count = count
+        }
+    }
+    public let ribs: Ribs?
     public let operation: Operation
     public let distance: Double?
     public init(operation: Operation, distance: Double? = nil, relief: WrappedRelief? = nil,
-                diameter: Double? = nil, tilt: Tilt? = nil, bore: BoreLayout? = nil) throws {
+                diameter: Double? = nil, tilt: Tilt? = nil, bore: BoreLayout? = nil, ribs: Ribs? = nil) throws {
+        guard (operation == .ribs) == (ribs != nil) else { throw SketchError.invalid("Only Corner Ribs takes a rib layout.") }
+        self.ribs = ribs
         guard (operation == .boreLayout) == (bore != nil) else { throw SketchError.invalid("Only Bore Layout takes a bore pattern.") }
         self.bore = bore
         guard (operation == .diameter) == (diameter != nil), (operation == .tilt) == (tilt != nil) else {
@@ -1480,9 +1490,14 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
             guard let distance, (0.001...100_000).contains(abs(distance)) else {
                 throw ModelInputError("Enter a signed move of 0.001 to 100,000 mm.", fields: .amount)
             }
-        case .faceBlend:
+        case .ribs:
+            guard let ribs, distance == nil, (1...64).contains(ribs.count),
+                  [ribs.reach, ribs.rise, ribs.thickness].allSatisfy(ModelLimits.positiveLength.contains) else {
+                throw ModelInputError("Use 1–64 ribs with positive reach, rise and thickness.", fields: .amount)
+            }
+        case .faceBlend, .curvatureBlend:
             guard let distance, VariableFilletParameters.radiusRange.contains(distance) else {
-                throw ModelInputError("Enter a blend radius from 0.001 to 100,000 mm.", fields: .amount)
+                throw ModelInputError("Enter a blend size from 0.001 to 100,000 mm.", fields: .amount)
             }
         case .heal, .remove, .fullRound:
             guard distance == nil else { throw ModelInputError("\(operation.title) takes no distance.", fields: .amount) }
@@ -1494,11 +1509,11 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
         self.operation = operation
         self.distance = distance
     }
-    private static let allowedKeys: Set<String> = ["operation", "distance", "relief", "diameter", "tilt", "bore"]
+    private static let allowedKeys: Set<String> = ["operation", "distance", "relief", "diameter", "tilt", "bore", "ribs"]
     public init(from decoder: Decoder) throws {
         let input = try decoder.wireContainer(requiring: Self.allowedKeys)
         try self.init(operation: input.get("operation"), distance: input.getPresent("distance"), relief: input.getPresent("relief"),
-                      diameter: input.getPresent("diameter"), tilt: input.getPresent("tilt"), bore: input.getPresent("bore"))
+                      diameter: input.getPresent("diameter"), tilt: input.getPresent("tilt"), bore: input.getPresent("bore"), ribs: input.getPresent("ribs"))
     }
 }
 
@@ -3488,7 +3503,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         if p.operation == .wrap, inputs.count == 3, case .profile = inputs[2], p.relief?.label == nil {
             return (version, key, [], nil)
         }
-        if p.operation == .fullRound || p.operation == .faceBlend {
+        if p.operation == .fullRound || p.operation == .faceBlend || p.operation == .curvatureBlend || p.operation == .ribs {
             guard inputs.count == 3, case .face(let other, let side) = inputs[2],
                   owner == other, key != side, side.isProvenanceKey else {
                 throw GeometryFailure(.invalidInput, "Choose two distinct adjacent faces on a single solid.", fields: .support)

@@ -2714,7 +2714,7 @@ public final class GeometryService: Sendable {
 
     func localFace(_ solid: Solid, key: String, parameters: LocalFaceParameters,
                    additional: [String] = [], reference source: Solid? = nil, id: CADID) async throws -> Solid {
-        if (parameters.operation == .fullRound || parameters.operation == .faceBlend) && additional.count != 1 {
+        if (parameters.operation == .fullRound || parameters.operation == .faceBlend || parameters.operation == .curvatureBlend || parameters.operation == .ribs) && additional.count != 1 {
             throw GeometryFailure(.invalidInput, "Select a pair of adjacent faces.")
         }
         return try await runWithTwoCStrings(key, id.description) { reference, seed in
@@ -2732,6 +2732,17 @@ public final class GeometryService: Sendable {
                                                 pitchDegrees: layout.pitchDegrees, omitted: (mask[0], mask[1]))
                     return mcg_wrap(solid.pointer, reference, points, points.count, lengths, lengths.count,
                                     relief.angle, relief.offset, relief.rotation, relief.depth, options, seed, $0)
+                }
+                if let ribs = parameters.ribs {
+                    let output = $0
+                    return additional[0].withCString {
+                        mcg_corner_ribs(solid.pointer, reference, $0, ribs.reach, ribs.rise,
+                                        ribs.thickness, UInt32(ribs.count), seed, output)
+                    }
+                }
+                if parameters.operation == .curvatureBlend, let setback = parameters.distance {
+                    let output = $0
+                    return additional[0].withCString { mcg_curvature_blend(solid.pointer, reference, $0, setback, seed, output) }
                 }
                 if parameters.operation == .faceBlend, let radius = parameters.distance {
                     let output = $0

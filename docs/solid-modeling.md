@@ -1758,6 +1758,28 @@ In **Extrude**, **Cut** or **Revolve**, choose **Cross Section → Thin Wall**. 
 
 Try [Elara Heat Exchanger](../Examples/README.md#140-elara-heat-exchanger) to compare an open line in Revolve with a closed circle in Extrude.
 
+## Ease a blend into two flat walls
+
+Select two perpendicular planes on the same solid with one straight shared edge. Choose the face editing command under **Model**, then **Curvature Blend**. Set **Setback (mm)** and preview the transition. The setback measures from the original corner to the start of the blend along either face. A quintic profile meets each plane with the same tangent and zero curvature (G2). A **Face Blend** instead uses a rolling radius.
+
+Try the inside floor and left wall of [Lucca](../Examples/290%20Lucca%20Oil%20Sump.maccad) before adding ribs. Set the setback to **3 mm**, then **4 mm**. Recall **Lift out** to expose the smooth inside corner. Use a straight edge with square ends. Leave clear space on both supports for the full length of the blend. Inside corners gain material and outside corners lose it.
+
+Use `maccad_edit_face` with `operation: "curvatureBlend"`, the two selectors as `support` and `tangentFace`, and a positive `setback` in mm. To change an existing blend, provide its `featureID` and new `setback` with the current document and revision.
+
+## Reinforce a corner with ribs
+
+![Six triangular ribs support the sump’s rear wall between the raised strainers](../Examples/screenshots/290-ribs.webp)
+
+Open [Lucca](../Examples/290%20Lucca%20Oil%20Sump.maccad), set `port_wall` to **16 mm**, and recall **Lift out**. Click the inside floor and Shift-click the rear inside wall.
+
+1. Choose **Model → Replace Face, Blend, Full Round, Ribs or Heal…** and select **Corner Ribs**.
+2. Enter **5 mm** for **Reach along base**, **22 mm** for **Rise along wall** and **3 mm** for **Thickness**. Set **Ribs** to **6**.
+3. Preview the 990 mm³ of reinforcement and apply. Edit the feature and reduce the count to **4**. Each rib still uses the same cross section, and the spacing grows from 19.67 to 29.5 mm.
+
+The two support planes must share one straight, perpendicular inside corner. Each triangular rib sits at the center of an equal division of that edge. When the edge changes length, the pitch follows. Use 1–64 ribs. Leave room for the full footprint of each rib and check neighboring parts separately with **Check Assembly**.
+
+Through MCP call `maccad_edit_face` with `operation: "ribs"`, the floor selector in `support`, the wall in `tangentFace`, and `ribs: {"reach":5,"rise":22,"thickness":3,"count":6}`. Supply `preview: true` to see the volume change first. Edit an existing layout with its `featureID` and a replacement `ribs` object.
+
 ## Blend two adjacent faces
 
 Select two adjacent faces on one solid with Shift-click. Choose the face editing command under **Model**, then **Face Blend**. Set **Radius (mm)**, inspect **Preview** and **Apply**. The feature stores the two faces. Every subsequent rebuild finds the boundary they share and rounds it, including multiple shared edges. To change the radius, select the saved **Face Blend** in History and edit it.
@@ -1773,7 +1795,7 @@ Faces must touch along a sharp edge. If the tangent chain extends beyond the pai
 Turn a rectangular end into a semicylinder tangent to the two opposing walls. The radius automatically tracks half their spacing.
 
 1. Open a copy of [01 First Plate](../Examples/01%20First%20Plate.maccad). Select the **40 × 8 mm** end at X = 60. Shift-click the **top** face to choose the thickness direction.
-2. Choose **Model → Replace Face, Blend, Full Round or Heal…**, select **Full Round**, then **Preview** and **Apply**. Look along Y for the **4 mm** radius.
+2. Choose **Model → Replace Face, Blend, Full Round, Ribs or Heal…**, select **Full Round**, then **Preview** and **Apply**. Look along Y for the **4 mm** radius.
 3. Change `plate_thickness` from **8 mm** to **12 mm**. The nose now has a **6 mm** radius. The overall length stays **60 mm**.
 
 Use a rectangular planar end with four straight edges and perpendicular planar neighbors on the same solid. Leave enough solid behind the end for the radius. Do the round before cutting nearby details that interrupt it.

@@ -15534,6 +15534,172 @@ bool collectUniqueRetainedFaces(const ShapeMap &sourceFaces, const ShapeMap &res
 }
 }
 
+namespace {
+struct PlanarCorner {
+    TopoDS_Face floor, wall;
+    gp_Dir up, across;
+    gp_Pnt a;
+    gp_Vec axis;
+    double length;
+};
+
+std::optional<PlanarCorner> planarCorner(const MCGShape &target, const char *baseKey, const char *wallKey) {
+    const auto faces = mapShapes(target.solid, TopAbs_FACE);
+    const auto *base = resolve(&target, TopAbs_FACE, baseKey), *wall = resolve(&target, TopAbs_FACE, wallKey);
+    if (!base || !wall || !faces.Contains(*base) || !faces.Contains(*wall)) { return std::nullopt; }
+    const auto first = TopoDS::Face(faces(faces.FindIndex(*base)));
+    const auto second = TopoDS::Face(faces(faces.FindIndex(*wall)));
+    gp_Pln floor, side;
+    if (!supportPlane(first, floor) || !supportPlane(second, side)) { return std::nullopt; }
+    const gp_Dir up = floor.Axis().Direction(), across = side.Axis().Direction();
+    if (!up.IsNormal(across, 1e-10)) { return std::nullopt; }
+    const auto wallEdges = mapShapes(second, TopAbs_EDGE);
+    TopoDS_Edge common;
+    for (const auto &edge : mapShapes(first, TopAbs_EDGE)) {
+        if (!wallEdges.Contains(edge)) { continue; }
+        if (!common.IsNull()) { return std::nullopt; }
+        common = TopoDS::Edge(edge);
+    }
+    if (common.IsNull()) { return std::nullopt; }
+    const BRepAdaptor_Curve line(common);
+    if (line.GetType() != GeomAbs_Line) { return std::nullopt; }
+    const gp_Vec axis(up.Crossed(across));
+    auto a = line.Value(line.FirstParameter()), b = line.Value(line.LastParameter());
+    if (gp_Vec(a, b).Dot(axis) < 0) { std::swap(a, b); }
+    return PlanarCorner{first, second, up, across, a, axis, a.Distance(b)};
+}
+}
+
+MCGStatus mcg_curvature_blend(const MCGShape *target, const char *first, const char *second,
+                              double setback, const char *seed, MCGShape **out) {
+    if (!out || !target || !first || !second || !seed || !dimension(setback)) {
+        return status(MCG_INVALID_INPUT, "Choose two faces and a positive blend setback.", MCG_INPUT_AMOUNT);
+    }
+    *out = nullptr;
+    return guarded([&] {
+        const auto corner = planarCorner(*target, first, second);
+        if (!corner) { return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose two perpendicular planes meeting along one straight edge.", MCG_INPUT_SUPPORT); }
+        const auto &c = *corner;
+        const auto failure = status(MCG_UNSUPPORTED_TOPOLOGY, "Leave room for the entire blend on both faces, with square end cuts.", MCG_INPUT_AMOUNT);
+        const auto mid = c.a.Translated(c.axis * (c.length / 2));
+        const double sign = pointOnPlanarFace(c.floor, mid.Translated(gp_Vec(c.across) * (setback / 2))) ? 1 : -1;
+        const gp_Vec x = gp_Vec(c.across) * (sign * setback), y = gp_Vec(c.up) * (sign * setback);
+        if (!pointOnPlanarFace(c.floor, mid.Translated(x)) || !pointOnPlanarFace(c.wall, mid.Translated(y))) { return failure; }
+        // The first and last three quintic poles are collinear in each support
+        // plane. The tangent is nonzero, and normal curvature vanishes at
+        // both joins. The second principal direction is a straight extrusion.
+        NCollection_Array1<gp_Pnt> poles(1,6);
+        const double scale[] = {1, 0.7, 0.5};
+        for (int i = 0; i < 3; ++i) {
+            poles.SetValue(i + 1, c.a.Translated(x * scale[i]));
+            poles.SetValue(6 - i, c.a.Translated(y * scale[i]));
+        }
+        const occ::handle<Geom_BezierCurve> arc = new Geom_BezierCurve(poles);
+        BRepBuilderAPI_MakeWire boundary;
+        boundary.Add(BRepBuilderAPI_MakeEdge(c.a, poles(1)).Edge());
+        boundary.Add(BRepBuilderAPI_MakeEdge(arc).Edge());
+        boundary.Add(BRepBuilderAPI_MakeEdge(poles(6), c.a).Edge());
+        if (!boundary.IsDone()) { return failure; }
+        BRepBuilderAPI_MakeFace profile(gp_Pln(c.a, gp_Dir(c.axis)), boundary.Wire(), true);
+        if (!profile.IsDone()) { return failure; }
+        BRepPrimAPI_MakePrism tool(profile.Face(), c.axis * c.length);
+        if (!tool.IsDone()) { return failure; }
+        MCGProperties before{};
+        if (const auto check = oneValidSolid(*target, before); check.code != MCG_OK) { return check; }
+        // Integral x(t)y'(t) on the normalized quintic from t=0 to t=1.
+        const double delta = sign * (151.0/720) * setback * setback * c.length;
+        return applyDirectEditBoolean(sign > 0, target, tool.Shape(), before.volume, delta, 1e-6, 1e-7, true, false, failure,
+            [&](MCGShape &result, auto &op, const MCGProperties &after) {
+                if ((after.volume - before.volume)*sign <= 0) { return false; }
+                const auto faces = mapShapes(target->solid, TopAbs_FACE), output = mapShapes(result.solid, TopAbs_FACE);
+                if (output.Extent() != faces.Extent() + 1) { return false; }
+                ShapeMap retained;
+                mapHistory(result, op, {target});
+                if (!collectUniqueRetainedFaces(faces, output, {}, op, retained, [&](int i, const TopoDS_Shape &image) {
+                    if (const char *name = mcg_subshape_key(target, MCG_FACE, static_cast<uint32_t>(i))) {
+                        publishSemanticFaceKey(result, image, name);
+                    }
+                })) { return false; }
+                for (const auto &face : output) {
+                    if (retained.Contains(face)) { continue; }
+                    tagSplitCap(result, output, face, subshapeKey("history", "curvature-blend", {seed, first, second}));
+                    return true;
+                }
+                return false;
+            }, out);
+    });
+}
+
+MCGStatus mcg_corner_ribs(const MCGShape *target, const char *baseKey, const char *wallKey, double reach,
+                          double rise, double thickness, uint32_t count, const char *seed, MCGShape **out) {
+    if (!out || !target || !baseKey || !wallKey || !seed) { return status(MCG_INVALID_INPUT, "Choose two rib supports."); }
+    *out = nullptr;
+    if (!dimension(reach) || !dimension(rise) || !dimension(thickness) || !count || count > 64) {
+        return status(MCG_INVALID_INPUT, "Use 1–64 ribs with positive thickness, reach and rise.", MCG_INPUT_AMOUNT);
+    }
+    return guarded([&] {
+        const auto faces = mapShapes(target->solid, TopAbs_FACE);
+        const auto corner = planarCorner(*target, baseKey, wallKey);
+        if (!corner) { return status(MCG_UNSUPPORTED_TOPOLOGY, "Pick two perpendicular planes along one straight inside corner, base first.", MCG_INPUT_SUPPORT); }
+        const auto &c = *corner;
+        const double pitch = c.length / count;
+        if (pitch - thickness < 0.001) {
+            return status(MCG_INVALID_INPUT, "Reduce rib thickness or count to leave space between the ribs.", MCG_INPUT_AMOUNT);
+        }
+        const auto failure = status(MCG_INVALID_SHAPE, "Ribs need full contact on both faces. Check the inside corner, openings and rib size.", MCG_INPUT_SUPPORT);
+        ShapeMap tools;
+        for (uint32_t i = 0; i < count; ++i) {
+            const auto p = c.a.Translated(c.axis * ((i + 0.5) * pitch - thickness / 2));
+            BRepBuilderAPI_MakePolygon triangle(p, p.Translated(gp_Vec(c.across) * reach), p.Translated(gp_Vec(c.up) * rise), true);
+            if (!triangle.IsDone()) { return failure; }
+            BRepBuilderAPI_MakeFace profile(triangle.Wire(), true);
+            if (!profile.IsDone()) { return failure; }
+            BRepPrimAPI_MakePrism tool(profile.Face(), c.axis * thickness);
+            if (!tool.IsDone()) { return failure; }
+            tools.Add(tool.Shape());
+        }
+        MCGProperties before{};
+        if (const auto check = oneValidSolid(*target, before); check.code != MCG_OK) { return check; }
+        const double delta = 0.5 * reach * rise * thickness * count;
+        return applyDirectEditBoolean(true, target, makeCompound(tools), before.volume, delta, 1e-7, 1e-7, false, true, failure,
+            [&](MCGShape &result, auto &op, const MCGProperties &after) {
+                const auto output = mapShapes(result.solid, TopAbs_FACE);
+                if (after.volume <= before.volume || output.Extent() != faces.Extent() + 3 * int(count)) { return false; }
+                ShapeMap retained;
+                mapHistory(result, op, {target});
+                const auto area = [](const TopoDS_Shape &face) {
+                    GProp_GProps props;
+                    BRepGProp::SurfaceProperties(face, props, 1e-12);
+                    return props.Mass();
+                };
+                bool seated = true;
+                if (!collectUniqueRetainedFaces(faces, output, {}, op, retained, [&](int i, const TopoDS_Shape &image) {
+                    if (faces(i).IsSame(c.floor) || faces(i).IsSame(c.wall)) {
+                        const double contact = (faces(i).IsSame(c.floor) ? reach : rise) * thickness * count;
+                        if (std::abs(area(faces(i)) - area(image) - contact) > std::max(1e-7, contact*1e-7)) { seated = false; }
+                    }
+                    if (const char *name = mcg_subshape_key(target, MCG_FACE, static_cast<uint32_t>(i))) {
+                        publishSemanticFaceKey(result, image, name);
+                    }
+                }) || !seated) { return false; }
+                // Identify each new side by position along the oriented corner,
+                // independent of the order returned by the Boolean operation.
+                std::set<std::pair<int,int>> seen;
+                for (const auto &face : output) {
+                    if (retained.Contains(face)) { continue; }
+                    GProp_GProps props;
+                    BRepGProp::SurfaceProperties(face, props, 1e-12);
+                    const double d = gp_Vec(c.a, props.CentreOfMass()).Dot(c.axis);
+                    const int index = int(std::floor(d / pitch));
+                    const int slot = int(std::round((d - (index + 0.5) * pitch) * 2 / thickness));
+                    if (index < 0 || index >= int(count) || std::abs(slot) > 1 || !seen.emplace(index, slot).second) { return false; }
+                    tagSplitCap(result, output, face, subshapeKey("history", "rib", {seed, std::to_string(index), std::to_string(slot)}));
+                }
+                return true;
+            }, out);
+    });
+}
+
 // A single semicircular cutter replaces the end. Two edge fillets would
 // terminate at a zero-width sliver and commonly fail at exactly half-width.
 MCGStatus mcg_full_round(const MCGShape *target, const char *cap, const char *side, const char *seed, MCGShape **out) {

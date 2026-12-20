@@ -2141,6 +2141,38 @@ final class SolidEditingPartBTests: XCTestCase {
         XCTAssertEqual(max(first, second.scene.properties.volume), 1808 * .pi, accuracy: 1e-5)
     }
 
+    @MainActor func testCornerRibsTrackSharedEdgeAcrossShellEdits() async throws {
+        let history = makeHistory(), sketch = Feature.sketch(try SketchDraft.rectangle(.zero, Point2(60, 40)))
+        try await append([sketch, .extrude(sketch.id, distance: 24)], to: history)
+        let stock = try firstBody(in: history)
+        let top = try await stock.planarFace(normal: [0, 0, 1], geometry: geometry)
+        let shell = Feature(.shell(try .init(thickness: 2, method: .offset)),
+                            inputs: [.target(stock.version), .face(stock.version, top)])
+        try await append([shell], to: history)
+        let open = try firstBody(in: history)
+        let base = try await open.planarFace(normal: [0, 0, 1], offset: 2, geometry: geometry)
+        let wall = try await open.planarFace(normal: [0, 1, 0], offset: 2, geometry: geometry)
+        let bad = try LocalFaceParameters(operation: .ribs, ribs: .init(reach: 8, rise: 23, thickness: 3, count: 4))
+        do {
+            _ = try await geometry.localFace(open.scene.solid, key: base, parameters: bad, additional: [wall], id: CADID())
+            XCTFail("A rib above the wall has incomplete contact.")
+        } catch is GeometryFailure {}
+        let p = try LocalFaceParameters(operation: .ribs, ribs: .init(reach: 8, rise: 12, thickness: 3, count: 4))
+        let ribs = Feature(.localFace(p), inputs: [.target(open.version), .face(open.version, base), .face(open.version, wall)])
+        try await append([ribs], to: history)
+        let result = try firstBody(in: history)
+        let delta = 4.0 * 8 * 12 * 3 / 2
+        assertSolid(result.scene.properties, volume: open.scene.properties.volume + delta, volumeAccuracy: 1e-5)
+        try await editFeature(shell.id, in: history, checkDownstream: true) {
+            $0.parameters = .shell(try .init(thickness: 4, method: .offset))
+        }
+        let reopened = try await roundTrip(history)
+        let final = try firstBody(in: reopened)
+        assertSolid(final.scene.properties, volume: 60*40*24 - 52*32*20 + delta, volumeAccuracy: 1e-5)
+        let section = try await geometry.section(of: final.scene.solid, origin: SIMD3(10.5, 0, 0), normal: SIMD3(1, 0, 0))
+        XCTAssertEqual(try XCTUnwrap(section).area, 368.0, accuracy: 1e-5)
+    }
+
     @MainActor func testIndependentShellWallsFollowEditsAndReplay() async throws {
         let history = makeHistory(), sketch = Feature.sketch(try SketchDraft.rectangle(.zero, Point2(40, 26)))
         try await append([sketch, .extrude(sketch.id, distance: 20)], to: history)
