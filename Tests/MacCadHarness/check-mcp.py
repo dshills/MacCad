@@ -5647,7 +5647,9 @@ def check_component_placement(client, scratch):
         reopened = s.reopen(scratch / "MCP Placement.maccad")
         assert_body_bounds(reopened["bodies"][0], [30, 0, 8], [50, 6, 12])
         components = s.call("list_components")["components"]
-        assert components[1] == {**arm, "name": "Index arm", "rotationDegrees": [0, 0, 0]}
+        assert arm["localTranslationMM"] == [30, 0, 8] and arm["localRotationDegrees"] == arm["rotationDegrees"]
+        assert components[1] == {**arm, "name": "Index arm", "rotationDegrees": [0, 0, 0],
+                                 "localRotationDegrees": [0, 0, 0]}, components[1]
 
 
 def check_configurations(client, scratch):
