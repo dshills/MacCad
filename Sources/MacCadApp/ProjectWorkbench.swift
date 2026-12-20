@@ -18,6 +18,9 @@ import SwiftUI
     @State private var point = "0, 0, 0"
     @State private var axis = "0, 0, 1"
     @State private var diameter = "5"
+    @State private var deferred = [ProjectArchive.Entry]()
+    @State private var sizeLimit = "10"
+    @State private var display: ProjectDisplay?
     @State private var branch = "main"
     @State private var busy = false
     @State private var message = ""
@@ -34,7 +37,7 @@ import SwiftUI
                 Image(systemName: "point.3.connected.trianglepath.dotted").font(.title).foregroundStyle(.tint)
                 VStack(alignment: .leading) {
                     Text("Engineering Project").font(.title2.bold())
-                    Text("Review every open source and its dependents together.").foregroundStyle(.secondary)
+                    Text(deferred.isEmpty ? "Review sources and dependents together." : "Lightweight assembly · \(deferred.count) deferred").foregroundStyle(.secondary)
                 }
                 Spacer()
                 TextField("Branch", text: $branch).frame(width: 104)
@@ -53,11 +56,21 @@ import SwiftUI
                                 .font(.caption).monospacedDigit()
                         }.tag(item.id).padding(.vertical, 4)
                     }
+                    if !deferred.isEmpty {
+                        Menu("Resolve Source") {
+                            Button("All Sources") { resolve(nil) }
+                            Divider()
+                            ForEach(deferred, id: \.designID) { entry in
+                                Button(entry.name) { resolve(entry.designID) }
+                            }
+                        }.padding(.horizontal)
+                    }
                     Button("Reload Dependencies", systemImage: "arrow.clockwise", action: reload).padding(.horizontal)
                 }.padding(.vertical).frame(width: 218)
                 Divider()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
+                        displayOptions
                         if let node {
                             Text(node.name).font(.title3.bold())
                             let parents = nodes.filter { $0.sources.contains(node.id) }
@@ -140,6 +153,46 @@ import SwiftUI
             .onChange(of: shared) { _, _ in clear() }
     }
 
+    private var displayOptions: some View {
+        DisclosureGroup("Assembly detail and display cost") {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    Text("Minimum size (mm)")
+                    TextField("mm", text: $sizeLimit).frame(width: 70)
+                    Button("Simplify") {
+                        do { try display?.simplify(document); clear(); close() }
+                        catch { message = error.localizedDescription }
+                    }.disabled(display?.retained.isEmpty != false)
+                    Button("Full Detail") { document.exitBodyIsolation(); clear(); close() }
+                }
+                if let display {
+                    Text("\(display.bodies) bodies  →  \(display.retained.count)  ·  \(display.triangles) triangles  →  \(display.retainedTriangles)")
+                        .fontWeight(.medium).monospacedDigit()
+                    Text("Keep bodies by longest bounding-box side. Only the canvas changes.").foregroundStyle(.secondary)
+                    ForEach(display.mostDetailed) { item in
+                        HStack {
+                            Text(item.name).lineLimit(1)
+                            Spacer()
+                            Text("\(item.triangles) triangles").monospacedDigit().foregroundStyle(.secondary)
+                        }.font(.callout)
+                    }
+                } else { Text("Enter a nonnegative size.").foregroundStyle(.orange) }
+            }.padding(.vertical, 6)
+        }.onChange(of: sizeLimit) { _, _ in updateDisplay() }
+    }
+
+    private func updateDisplay() {
+        display = Double(sizeLimit).flatMap { try? ProjectDisplay(document.part, minimumSizeMM: $0) }
+    }
+
+    private func resolve(_ id: CADID?) {
+        guard let archive = service.archives[document.projectHistory.sessionId] else { return }
+        run {
+            _ = try await archive.load(id.map { Set([$0]) } ?? Set(deferred.map(\.designID)), in: client.application)
+            reload()
+        }
+    }
+
     private var stackEditor: some View {
         DisclosureGroup("Drill through the assembled stack") {
             VStack(alignment: .leading) {
@@ -186,13 +239,18 @@ import SwiftUI
 
     private func reload() {
         clear()
+        updateDisplay()
+        deferred = service.archives[document.projectHistory.sessionId]?.missing(in: client.application) ?? []
         do {
             nodes = try EngineeringProject.graph(document, in: client.application)
             selected = nodes.first?.id
             parameter = parameters.first?.name ?? ""
             expressions = ""
             message = "Preview without a formula to refresh stale links."
-        } catch { nodes = []; message = error.localizedDescription }
+        } catch {
+            nodes = []
+            message = deferred.isEmpty ? error.localizedDescription : "Resolve the remaining sources to edit this project."
+        }
     }
 
     private func run(_ work: @escaping @MainActor () async throws -> Void) {

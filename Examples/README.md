@@ -3396,6 +3396,8 @@ Open a copy in MacCad 0.14.0 or later. Recall **Playback** and choose **Motion �
 
 Recall **Royal** and choose **Motion → Play Drive**. Watch the throw move the slotted wheel, then pause halfway. The dial should be 29.43° clockwise with 0.4 mm of roller side clearance and the locking pin 7.6 mm below its starting position. At the end the next station is seated. The movie combines three native exports at presentation speed. The saved drive takes ten seconds.
 
+Save the turret and cartridge as a [project checkpoint](../docs/project-engineering.md#open-only-the-assembly). Close both designs and open just the turret with **File → Open Lightweight Project…**. In **Engineering Project**, simplify at **30 mm**. The smaller screws disappear from the view. Return to **Full Detail**, then resolve the cartridge to edit all six stations together.
+
 | Index · Technical illustration | Mechanism · Twelve exploded groups |
 | --- | --- |
 | [![The six indexed seats from above](screenshots/245-imperial-index.webp)](screenshots/245-imperial-index.webp) | [![Exploded brass star, crank and six toolholders](screenshots/245-imperial-exploded.webp)](screenshots/245-imperial-exploded.webp) |

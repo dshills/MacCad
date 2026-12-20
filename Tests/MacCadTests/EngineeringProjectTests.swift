@@ -5,6 +5,41 @@ import MacCadPersistence
 @testable import MacCad
 
 final class EngineeringProjectTests: XCTestCase {
+    @MainActor func testLightweightSourcesValidateOnDemandAndRecover() async throws {
+        let dir = try temporaryFolder()
+        let app = Application(documentRecoveryRoot: dir.appendingPathComponent("Recovery"))
+        let archive = dir.appendingPathComponent("Linked.maccadproject")
+        let parent = try await app.mcpOpen(copyExample("234 Kraz Adapter", to: dir))
+        let source = try await app.mcpOpen(copyExample("233 Chertan Fixture Plate", to: dir))
+        let graph = try EngineeringProject.graph(parent.sceneDocument, in: app)
+        let index = try await ProjectArchive.write(graph, to: archive, branch: "test", in: app)
+        parent.window?.close()
+        source.window?.close()
+        let file = archive.appendingPathComponent(index.members[0].filename)
+        let moved = dir.appendingPathComponent("Detached.maccad")
+        try FileManager.default.moveItem(at: file, to: moved)
+        let (_, root) = try await ProjectArchive.open(archive, in: app, lightweight: true)
+        defer { for w in app.mcpWindows { w.window?.close() } }
+        let doc = root.sceneDocument
+        XCTAssertEqual(app.mcpWindows.count, 1)
+        let display = try ProjectDisplay(doc.part, minimumSizeMM: 0)
+        XCTAssertGreaterThan(display.triangles, 0)
+        XCTAssertEqual(display.triangles, display.retainedTriangles)
+        let original = PartsList.build(from: doc.part)
+        try display.simplify(doc)
+        XCTAssertEqual(PartsList.build(from: doc.part), original)
+        doc.exitBodyIsolation()
+        let session = try XCTUnwrap(app.engineeringProject.archives[doc.projectHistory.sessionId])
+        do {
+            _ = try await session.load([graph[0].id], in: app)
+            XCTFail("Missing source accepted")
+        } catch { XCTAssertEqual(session.missing(in: app).map(\.designID), [graph[0].id]) }
+        try FileManager.default.moveItem(at: moved, to: file)
+        _ = try await session.load([graph[0].id], in: app)
+        XCTAssertTrue(session.missing(in: app).isEmpty)
+        XCTAssertEqual(try EngineeringProject.graph(doc, in: app).map(\.id), graph.map(\.id))
+    }
+
     @MainActor func testAllHistoriesValidateBeforeFirstCommit() async throws {
         let a = makeHistory(), b = makeHistory()
         func set(_ history: PartHistory, _ text: String) async throws -> PartHistory.Candidate {

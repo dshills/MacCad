@@ -46,3 +46,13 @@ Open copies of **233 Chertan Fixture Plate** and **234 Kraz Adapter**. In the ad
 - Save **baseline** before a change and **tall caps** after it. **Compare…** reads a checkpoint of the same project, previews the differences and offers a checked restore. A changed membership or incompatible dependency order requires opening that project separately.
 - **File → Open Project…** loads clean working copies from the directory. Close other copies of its members first. Checkpoints are independent snapshots. They do not track subsequent edits or merge branches automatically.
 - Applying a proposal only changes open documents. Save them individually or make another checkpoint. Closing a project without saving loses unsaved work. A checkpoint preserves the original document IDs and revisions. It supports up to 128 documents.
+
+## Open only the assembly
+
+Keep an Imperial checkpoint from the exercise above. Close the two original documents, then choose **File → Open Lightweight Project…** and select the checkpoint folder. The turret opens using its accepted cartridge solids. MacCad leaves the source packages on disk. Motion, inspection and drawing views use the complete root model.
+
+1. Open **Model → Engineering Project…**. Expand **Assembly detail and display cost**. Review the ten largest meshes by triangle count. These counts describe display geometry, not rebuild time.
+2. Enter **30 mm**. Compare the new body and triangle counts and choose **Simplify**. This temporarily isolates bodies whose longest bounding-box side is at least 30 mm. Exit isolation or choose **Full Detail** to return. The parts list and saved geometry retain the small screws.
+3. Choose **Resolve Source** and the cartridge, or **All Sources** for a deeper assembly. MacCad checks identity, revision and dependencies before rebuilding each requested source. Use **Reload Dependencies** after a manual open. Resolve the complete graph before a shared edit or export.
+
+Lightweight mode defers the source documents, not individual solids inside the root. The index describes the saved checkpoint. Opening the root alone cannot verify the contents of deferred files. Keep each checkpoint intact and close duplicate working copies before resolving a source.

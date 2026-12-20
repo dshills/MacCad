@@ -734,6 +734,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 controller.placement?.save(window)
             }
             self.libraryController?.clearTarget(controller.sceneDocument)
+            self.engineeringProject.archives[controller.sceneDocument.projectHistory.sessionId] = nil
             self.windows.removeAll { $0 === controller }
             self.opening = self.opening.filter { $0.value.window !== controller }
         }
@@ -1412,6 +1413,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         let templateMenuItem = NSMenuItem(title: templates.title, action: nil, keyEquivalent: "")
         templateMenuItem.submenu = templates; file.addItem(templateMenuItem)
+        cmd("Open Lightweight Project…", to: file) { [weak self] in
+            guard let self, !self.quitting, let url = ProjectWorkbench.choose() else { return }
+            Task {
+                do { _ = try await ProjectArchive.open(url, in: self, lightweight: true) }
+                catch { NSAlert(error: error).runModal() }
+            }
+        }
         cmd("Open Project…", to: file) { [weak self] in
             guard let self, !self.quitting, let url = ProjectWorkbench.choose() else { return }
             Task {

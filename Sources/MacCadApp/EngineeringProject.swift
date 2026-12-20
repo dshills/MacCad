@@ -52,6 +52,7 @@ final class EngineeringProject {
         let issues: [String]
         var ready: Bool { !updates.isEmpty && issues.isEmpty }
     }
+    var archives = [CADID: ProjectArchive.Session]()
     private var pending: Proposal?
     private var undo: (stamps: [Stamp], originals: [CADID: PartPackage])?
 
@@ -212,5 +213,40 @@ final class EngineeringProject {
         try Self.validate(nodes.map(\.stamp), in: app)
         return Proposal(stamps: nodes.map(\.stamp), updates: updates, impacts: impacts,
                         volume: impacts.last?.comparison.report.current.volumeMM3 ?? 0, issues: issues)
+    }
+}
+
+/// Display costs reflect the current tessellation, never a change in the solids.
+struct ProjectDisplay: Encodable {
+    struct Item: Encodable, Identifiable {
+        let id: CADID, name: String, triangles: Int, extentMM: Double
+    }
+    let bodies: Int, triangles: Int, mostDetailed: [Item]
+    let retained: [CADID], retainedTriangles: Int
+
+    init(_ part: PartEvaluation, minimumSizeMM: Double) throws {
+        guard minimumSizeMM.isFinite, minimumSizeMM >= 0 else { throw MCPFailure("Use a nonnegative display size.") }
+        let names = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0.name) })
+        let items = part.visibleAssembledBodies.map { body -> Item in
+            let bounds = body.scene.properties
+            let extent = bounds.maximum - bounds.minimum
+            return Item(id: body.id, name: names[body.id] ?? body.id.description,
+                        triangles: body.scene.mesh.indices.count / 3, extentMM: extent.max())
+        }
+        bodies = items.count
+        triangles = items.reduce(0) { $0 + $1.triangles }
+        mostDetailed = Array(items.sorted { $0.triangles == $1.triangles ? $0.id < $1.id : $0.triangles > $1.triangles }.prefix(10))
+        let kept = items.filter { $0.extentMM >= minimumSizeMM }
+        retained = kept.map(\.id)
+        retainedTriangles = kept.reduce(0) { $0 + $1.triangles }
+    }
+
+    @MainActor func simplify(_ doc: SceneDocument) throws {
+        let ids = Set(retained)
+        guard !ids.isEmpty, doc.canReviewDesign, doc.isolationCandidates(in: ids).ids == ids,
+              !doc.isShowingExplodedView else {
+            throw MCPFailure("Keep at least one visible body. Exit Exploded View and restore hidden components first.")
+        }
+        doc.isolateBodies(ids)
     }
 }

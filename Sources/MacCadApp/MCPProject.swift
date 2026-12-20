@@ -9,20 +9,29 @@ extension MacCadMCP {
         let changes = array(change, min: 1, max: 64)
         let variant = modelingObject(["name": string, "changes": changes], requiring: ["name", "changes"])
         let options: Object = [
-            "action": choice(["inspect", "preview", "drill", "rank", "apply", "cancel", "rollback", "checkpoint", "restore"]),
-            "revision": integer, "stack": stackSchema, "changes": changes, "alternatives": array(variant, min: 1, max: 12),
+            "action": choice(["inspect", "resolve", "performance", "simplify", "fullDetail", "preview", "drill", "rank", "apply", "cancel", "rollback", "checkpoint", "restore"]),
+            "designID": string, "minimumSizeMM": number, "revision": integer, "stack": stackSchema, "changes": changes, "alternatives": array(variant, min: 1, max: 12),
             "proposalID": string, "minimumMM": number, "images": boolean, "branch": string, "path": string
         ]
         return [
-            Tool("maccad_open_project", "Open all members of a local .maccadproject directory, sources first. Close duplicate designs first.",
-                 ["path": string], requiring: ["path"]),
-            tool("project", "Inspect a root and all open linked sources. Preview shared parameter formulas (omit designID), targeted formulas or configurations. Drill uses stack with root body IDs, pointMM on the drill line, axis toward tool and diameterMM. Checks saved requirements and optional root minimumMM. Rank alternatives by passing checks then least assembled root volume. Preview, rank, restore and rollback only stage proposals. Review the graph and optional images, then apply by proposalID before any member changes. Cancel discards a proposal. Checkpoint writes a new absolute .maccadproject directory. Restore compares that checkpoint. Save separately after applying.",
+            Tool("maccad_open_project", "Open a .maccadproject. mode all (default) opens sources first. lightweight rebuilds the root only. catalog reads only the checkpoint index. Use project resolve for deferred designs.",
+                 ["path": string, "mode": choice(["all", "lightweight", "catalog"])], requiring: ["path"]),
+            tool("project", "Inspect a root and all open linked sources. Resolve one deferred designID or all. Performance reports largest meshes and estimates the effect of minimumSizeMM on visible bodies (longest bounding-box side). Simplify isolates those retained bodies. fullDetail exits isolation. Preview shared parameter formulas (omit designID), targeted formulas or configurations. Drill uses stack with root body IDs, pointMM on the drill line, axis toward tool and diameterMM. Checks saved requirements and optional root minimumMM. Rank alternatives by passing checks then least assembled root volume. Preview, rank, restore and rollback only stage proposals. Review the graph and optional images, then apply by proposalID before any member changes. Cancel discards a proposal. Checkpoint writes a new absolute .maccadproject directory. Restore compares that checkpoint. Save separately after applying.",
                  options, requiring: ["action", "revision"])
         ]
     }
 
     func openProject(_ args: Arguments) async throws -> Object {
-        let (index, root) = try await ProjectArchive.open(args.path(extensions: ["maccadproject"]), in: application)
+        let path = try args.path(extensions: ["maccadproject"])
+        let mode: String = try args.optional("mode") ?? "all"
+        if mode == "catalog" { return ["project": try json(await ProjectArchive.catalog(path))] }
+        guard ["all","lightweight"].contains(mode) else { throw MCPFailure("Choose all, lightweight or catalog.") }
+        let (index, root) = try await ProjectArchive.open(path, in: application, lightweight: mode == "lightweight")
+        if mode == "lightweight" {
+            return ["project": try json(index), "document": root.automationID,
+                    "deferred": index.members.dropLast().map { $0.designID.description },
+                    "members": try graphRows([EngineeringProject.Member(root)])]
+        }
         let nodes = try EngineeringProject.graph(root.sceneDocument, in: application)
         return ["project": try json(index), "document": root.automationID, "members": try graphRows(nodes)]
     }
@@ -92,10 +101,32 @@ extension MacCadMCP {
             if action == "rank" { allowed.insert("alternatives") }
             if action == "preview" { allowed.insert("changes") }
             if action == "restore" { allowed.insert("path") }
-        case "inspect": break
+        case "resolve": allowed.insert("designID")
+        case "performance", "simplify": allowed.insert("minimumSizeMM")
+        case "inspect", "fullDetail": break
         default: throw MCPFailure("Unknown project action.")
         }
         try args.requireKeys(allowed, "Remove unrelated project arguments.")
+        if action == "resolve" {
+            guard let archive = service.archives[doc.projectHistory.sessionId],
+                  archive.index.rootID == doc.part.package.manifest.documentId else {
+                throw MCPFailure("Open a project checkpoint first.")
+            }
+            let design: CADID? = try args.optional("designID")
+            let ids = design.map { [$0] } ?? archive.missing(in: application).map(\.designID)
+            let opened = try await archive.load(Set(ids), in: application)
+            return ["resolved": try graphRows(opened.map(EngineeringProject.Member.init)),
+                    "deferred": archive.missing(in: application).map { $0.designID.description }]
+        }
+        if ["performance", "simplify", "fullDetail"].contains(action) {
+            let size: Double? = try args.optional("minimumSizeMM")
+            let display = try ProjectDisplay(doc.part, minimumSizeMM: size ?? 0)
+            if action == "simplify" {
+                guard size != nil else { throw MCPFailure("Specify minimumSizeMM.") }
+                try display.simplify(doc)
+            } else if action == "fullDetail" { doc.exitBodyIsolation() }
+            return ["display": try json(display), "isolated": doc.showsBodyIsolation]
+        }
         if action == "cancel" {
             service.cancel(try args.required("proposalID"))
             return ["cancelled": true]

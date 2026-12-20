@@ -70,6 +70,25 @@ def verify(client, root):
     contents["members"][0]["revision"] += 1
     metadata.write_text(json.dumps(contents))
     expect_error(lambda: client.call("open_project", path=str(broken)), "changed")
+    catalog = client.call("open_project", path=str(revised), mode="catalog")["project"]
+    child, assembly = catalog["members"]
+    assert assembly["sources"] == [child["designID"]] and assembly["triangles"] > 0
+    light = client.call("open_project", path=str(revised), mode="lightweight")
+    assert light["deferred"] == [child["designID"]] and len(light["members"]) == 1
+    def update(action, **kw):
+        return client.call("project", action=action, document=light["document"], revision=assembly["revision"], **kw)
+    info = update("performance", minimumSizeMM=30)["display"]
+    assert 0 < info["retainedTriangles"] < info["triangles"]
+    expect_error(lambda: update("simplify", minimumSizeMM=1e7), "visible body")
+    assert update("simplify", minimumSizeMM=30)["isolated"]
+    assert not update("fullDetail")["isolated"]
+    expect_error(lambda: update("resolve", designID=assembly["designID"]), "unresolved")
+    resolved = update("resolve", designID=child["designID"])
+    assert not resolved["deferred"] and resolved["resolved"][0]["designID"] == child["designID"]
+    assert len(update("inspect")["members"]) == 2
+    client.call("close_document", document=light["document"])
+    client.call("close_document", document=resolved["resolved"][0]["document"])
+    print("Lightweight root, detail filtering, selective load and graph verified.", flush=True)
     opened = client.call("open_project", path=str(revised))
     assert len(opened["members"]) == 2 and opened["project"]["branch"] == "tall"
     for row in reversed(opened["members"]):

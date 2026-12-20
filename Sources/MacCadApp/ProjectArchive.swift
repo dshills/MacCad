@@ -9,6 +9,10 @@ struct ProjectArchive: Codable, Sendable {
         let designID: CADID
         let name: String
         let revision: UInt64
+        var sources: [CADID]?
+        var bodyCount: Int?
+        var triangles: Int?
+        var drawingCount: Int?
         var filename: String { "\(designID).maccad" }
     }
     let format: Int
@@ -24,7 +28,10 @@ struct ProjectArchive: Codable, Sendable {
         guard let root = nodes.last, !title.isEmpty, title.count <= 100, nodes.count <= 128,
               url.pathExtension.lowercased() == "maccadproject" else { throw MCPFailure("Use a branch name and a new .maccadproject directory.") }
         let index = Self(format: 1, snapshotID: CADID(), branch: title, rootID: root.id, members: nodes.map {
-            Entry(designID: $0.id, name: $0.name, revision: $0.stamp.revision)
+            Entry(designID: $0.id, name: $0.name, revision: $0.stamp.revision,
+                  sources: $0.sources, bodyCount: $0.original.active.count,
+                  triangles: $0.original.visibleAssembledBodies.reduce(0) { $0 + $1.scene.mesh.indices.count / 3 },
+                  drawingCount: $0.manifest.shopDrawings.count + ($0.manifest.assemblyDrawing == nil ? 0 : 1))
         }, created: Date())
         let fm = FileManager.default
         guard !fm.fileExists(atPath: url.path) else { throw MCPFailure("Choose a new project path. Checkpoints are never overwritten.") }
@@ -51,7 +58,7 @@ struct ProjectArchive: Codable, Sendable {
         return index
     }
 
-    static func read(_ url: URL) async throws -> (Self, [CADID: PartPackage]) {
+    static func catalog(_ url: URL) async throws -> Self {
         let metadata = url.appendingPathComponent("project.json")
         let attributes = try metadata.resourceValues(forKeys: [.isSymbolicLinkKey, .fileSizeKey, .isRegularFileKey])
         guard attributes.isRegularFile == true, attributes.isSymbolicLink != true,
@@ -60,54 +67,124 @@ struct ProjectArchive: Codable, Sendable {
         guard index.format == 1, index.members.count <= 128, index.members.last?.designID == index.rootID else {
             throw MCPFailure("Unsupported project or missing assembly root.")
         }
+        var seen = Set<CADID>(), required = Set([index.rootID])
+        for entry in index.members {
+            guard !seen.contains(entry.designID), (entry.sources ?? []).allSatisfy(seen.contains) else {
+                throw MCPFailure("A project member is duplicated or out of dependency order.")
+            }
+            seen.insert(entry.designID)
+            required.formUnion(entry.sources ?? [])
+        }
+        if index.members.allSatisfy({ $0.sources != nil }), required != seen {
+            throw MCPFailure("Unexpected designs in the project.")
+        }
+        return index
+    }
+
+    /// The index is a hint. Check every actual package when it becomes resident.
+    func load(_ entry: Entry, from url: URL) async throws -> PartPackage {
+        let file = url.appendingPathComponent(entry.filename)
+        let attributes = try file.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard attributes.isDirectory == true, attributes.isSymbolicLink != true else {
+            throw MCPFailure("A project member redirects outside this checkpoint.")
+        }
+        let package = try await NativePackage.open(file)
+        let m = package.manifest
+        let revisions = Dictionary(uniqueKeysWithValues: members.map { ($0.designID, $0.revision) })
+        guard m.documentId == entry.designID, m.revision == entry.revision,
+              entry.sources.map({ $0 == EngineeringProject.Member.dependencies(m) }) ?? true,
+              m.linkedAssemblies.compactMap(\.assemblySource).allSatisfy({ revisions[$0.documentID] == $0.revision }),
+              m.dimensionLinks.allSatisfy({ revisions[$0.sourceDocumentID] == $0.sourceRevision }) else {
+            throw MCPFailure("The checkpoint has changed or is missing a dependency. Review \(entry.name).")
+        }
+        return package
+    }
+
+    static func read(_ url: URL) async throws -> (Self, [CADID: PartPackage]) {
+        let index = try await catalog(url)
         var packages = [CADID: PartPackage](), needed = Set([index.rootID])
         for entry in index.members {
-            let file = url.appendingPathComponent(entry.filename)
-            guard packages[entry.designID] == nil,
-                  try file.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
-                throw MCPFailure("A project member is duplicated or redirects outside this checkpoint.")
-            }
-            let package = try await NativePackage.open(file)
-            let m = package.manifest
-            guard m.documentId == entry.designID, m.revision == entry.revision,
-                  m.linkedAssemblies.compactMap(\.assemblySource).allSatisfy({ packages[$0.documentID]?.manifest.revision == $0.revision }),
-                  m.dimensionLinks.allSatisfy({ packages[$0.sourceDocumentID]?.manifest.revision == $0.sourceRevision }) else {
-                throw MCPFailure("The checkpoint has changed or is missing a dependency. Review \(entry.name).")
-            }
-            needed.formUnion(EngineeringProject.Member.dependencies(m))
+            let package = try await index.load(entry, from: url)
+            let dependencies = EngineeringProject.Member.dependencies(package.manifest)
+            guard dependencies.allSatisfy({ packages[$0] != nil }) else { throw MCPFailure("Project dependency order changed.") }
+            needed.formUnion(dependencies)
             packages[entry.designID] = package
         }
         guard needed == Set(packages.keys) else { throw MCPFailure("Unexpected designs in the project.") }
         return (index, packages)
     }
 
-    @MainActor static func open(_ url: URL, in app: Application) async throws -> (Self, DocumentWindow) {
-        let (index, packages) = try await read(url)
+    @MainActor static func open(_ url: URL, in app: Application, lightweight: Bool = false) async throws -> (Self, DocumentWindow) {
+        let index = try await catalog(url)
         let ids = Set(index.members.map(\.designID))
         guard !app.mcpWindows.contains(where: { ids.contains($0.sceneDocument.part.package.manifest.documentId) }) else {
             throw MCPFailure("Close other copies first or preview the checkpoint with Restore.")
         }
-        var opened = [DocumentWindow]()
-        do {
-            for entry in index.members {
-                try Task.checkCancellation()
-                guard let package = packages[entry.designID] else { throw MCPFailure("Missing project member.") }
-                let window = try app.mcpNewWindow()
-                opened.append(window)
-                await window.sceneDocument.openProjectMember(package).value
-                let doc = window.sceneDocument
-                guard doc.part.rebuildIssues.isEmpty, doc.part.package.manifest.documentId == entry.designID,
-                      doc.part.package.manifest.revision == entry.revision else {
-                    throw MCPFailure(doc.error ?? "Unable to rebuild the project member.")
-                }
-                window.window?.title = entry.name
+        let selected = lightweight ? [index.rootID] : ids
+        let session = Session(url: url, index: index)
+        let windows = try await session.load(selected, in: app)
+        guard let root = windows.last else { throw MCPFailure("Empty project.") }
+        app.engineeringProject.archives[root.sceneDocument.projectHistory.sessionId] = session
+        return (index, root)
+    }
+
+    @MainActor final class Session {
+        let url: URL
+        let index: ProjectArchive
+        var handles = [CADID: CADID]()
+        init(url: URL, index: ProjectArchive) { self.url = url; self.index = index }
+
+        func missing(in app: Application) -> [Entry] {
+            let live = Set(app.mcpWindows.map { $0.sceneDocument.projectHistory.sessionId })
+            return index.members.filter { entry in
+                guard let handle = handles[entry.designID] else { return true }
+                return !live.contains(handle)
             }
-            guard let root = opened.last else { throw MCPFailure("Empty project.") }
-            _ = try EngineeringProject.graph(root.sceneDocument, in: app)
-            return (index, root)
-        } catch {
-            for window in opened.reversed() where !window.sceneDocument.dirty { window.window?.close() }
-            throw error
+        }
+
+        func load(_ selected: Set<CADID>, in app: Application) async throws -> [DocumentWindow] {
+            let missingIDs = Set(missing(in: app).map(\.designID))
+            guard !selected.isEmpty, selected.isSubset(of: missingIDs) else {
+                throw MCPFailure("Choose an unresolved member of this checkpoint.")
+            }
+            let latest = try await ProjectArchive.catalog(url)
+            guard latest.snapshotID == index.snapshotID else { throw MCPFailure("The checkpoint was replaced.") }
+            var opened = [DocumentWindow]()
+            do {
+                for entry in index.members where selected.contains(entry.designID) {
+                    try Task.checkCancellation()
+                    let package = try await index.load(entry, from: url)
+                    guard !app.mcpWindows.contains(where: { $0.sceneDocument.part.package.manifest.documentId == entry.designID }) else {
+                        throw MCPFailure("Close the other copy of \(entry.name) before resolving it.")
+                    }
+                    let window = try app.mcpNewWindow()
+                    opened.append(window)
+                    await window.sceneDocument.openProjectMember(package).value
+                    let doc = window.sceneDocument
+                    guard doc.part.rebuildIssues.isEmpty, doc.part.package.manifest.documentId == entry.designID,
+                          doc.part.package.manifest.revision == entry.revision else {
+                        throw MCPFailure(doc.error ?? "Unable to rebuild the project member.")
+                    }
+                    window.window?.title = entry.name
+                }
+                try Task.checkCancellation()
+                if selected == missingIDs {
+                    guard let root = (opened + app.mcpWindows).first(where: {
+                        $0.sceneDocument.part.package.manifest.documentId == index.rootID
+                    }) else { throw MCPFailure("The project root was closed.") }
+                    let graph = try EngineeringProject.graph(root.sceneDocument, in: app)
+                    guard Set(graph.map(\.id)) == Set(index.members.map(\.designID)) else {
+                        throw MCPFailure("Project membership changed.")
+                    }
+                }
+                for window in opened {
+                    handles[window.sceneDocument.part.package.manifest.documentId] = window.sceneDocument.projectHistory.sessionId
+                }
+                return opened
+            } catch {
+                for window in opened.reversed() where !window.sceneDocument.dirty { window.window?.close() }
+                throw error
+            }
         }
     }
 }

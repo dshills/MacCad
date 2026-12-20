@@ -69,6 +69,8 @@ Use the full catalog, or `studies` for project review. [Open Imperial and its ca
 5. A single proposal uses `action: "preview"` and `changes`. Omit changes to refresh stale links. A passing proposal with edits has a `proposalID`. Only the last staged proposal is kept. Pass that ID to `apply` or `cancel` with the same root document and revision. After apply, use the returned member revisions. No member is saved automatically.
 6. Use `rollback` to preview the last transaction in reverse or `restore` with a checkpoint path to compare a branch. Both require a new apply. Use `maccad_open_project` with only the absolute directory path to start a fresh session from a checkpoint. Save new checkpoints separately.
 
+**Open selectively.** On `maccad_open_project`, pass the checkpoint `path` and `mode: "catalog"` to read only its index or `mode: "lightweight"` to open the root. The latter returns a `document` and deferred design IDs. Call `maccad_project` on that handle and revision with `action: "resolve"` and one deferred `designID`, or omit it to resolve the rest. Inspect the graph after all sources are open. On any root, use `action: "performance"` with `minimumSizeMM: 30` for counts, retained IDs and the ten most detailed meshes. `simplify` with the same size isolates the retained bodies and `fullDetail` exits isolation. [Try this with Imperial](project-engineering.md#open-only-the-assembly).
+
 **Divide a gear.** Open [283 Universal Dividing Head](project-engineering.md). Call `maccad_drive_engineering` with `{"action":"index","divisions":37,"circles":[27,33,37,39],"step":0,"image":true}`. Expect one turn and three spaces. Send `{"action":"index","divisions":37,"station":1,"detail":true}` to `maccad_compound_motion` with the document handle and revision. The stationary plate stays fixed while the spindle advances 9.72973°. Use `station: 37` to complete the revolution. Close the preview with `action: "close"`. Inspect the project's configurations, preview **Long drawbar** and confirm a 20 mm extension before applying.
 
 | Task | Tool and example |
@@ -6173,7 +6175,7 @@ Use `action: "refreshParents"` on the source to start separate plans in every ch
 | Other `maccad_edit_assembly_link` actions | Arguments in addition to the receiving document and revision |
 | --- | --- |
 | `insert` | `source`, unique `name`, optional XYZ arrays `translationMM` and `rotationDegrees`. The six Imperial seats use [0, 0, 48] and Z rotations in steps of 60°. |
-| `replace` | `featureID` and compatible `source`. Match multi-body parts by unique names. |
+| `replace` | `featureID` and compatible `source`. Match multi-body parts by unique names or [review a changed set of solids](assembly-motion.md#repair-a-changed-set-of-solids). |
 | `detach` | `featureID` only. Keep the snapshot and remove its source relationship. |
 
 Run the [verification script](../Scripts/verify-imperial.py) from the root of the unzipped repository. Adjust the app path if you installed MacCad elsewhere.
