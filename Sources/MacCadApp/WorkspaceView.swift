@@ -2433,8 +2433,9 @@ struct WorkspaceView: View {
             }
             return v
         case .draft(let p):
-            return [t("Neutral face", feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"),
+            return [t(p.partingDepth == nil ? "Neutral face" : "Depth reference", feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"),
                     cnt("Walls", max(0, feature.inputs.count - 2)), ang("Draft angle", p.angle, .amount)]
+                + (p.partingDepth.map { [len("Parting depth", $0, .startOffset)] } ?? [])
         case .thread(let p):
             return [t("Thread Size", p.size?.label ?? "Custom"), len("Nominal Diameter", p.nominalDiameter, p.size == nil ? .threadDiameter : nil),
                     len("Pitch", p.pitch, p.size == nil ? .threadPitch : nil), t("Hand", p.hand == .right ? "Right Hand" : "Left Hand"),
@@ -6791,9 +6792,9 @@ private struct ModelingInspectorView: View {
         func label(_ key: String) -> String { mesh?.faceOrdinal(for: key).map { "Face \($0)" } ?? "Unavailable face" }
         return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
-                LabeledContent("Neutral Face", value: command.draftNeutral.map(label) ?? "Choose a face")
+                LabeledContent(command.usesStartOffset ? "Depth Reference" : "Neutral Face", value: command.draftNeutral.map(label) ?? "Choose a face")
                 HStack {
-                    PickToggleButton(active: document.isPickingModelPlaneFace, title: "Pick Neutral Face",
+                    PickToggleButton(active: document.isPickingModelPlaneFace, title: command.usesStartOffset ? "Pick Reference Face" : "Pick Neutral Face",
                                      activeTitle: "Cancel Face Pick", action: document.toggleModelPlaneFacePicking)
                         .disabled(!document.isPickingModelPlaneFace && !document.canPickModelPlaneFace)
                     Menu("Choose Face") {
@@ -6841,7 +6842,14 @@ private struct ModelingInspectorView: View {
                 Text("Draft angle (°)").accessibilityHidden(true)
                 commandDimension("Draft angle (°)", input: .amount)
             }
-            Text("Positive angles narrow the body away from the neutral face. Negative angles widen it.").font(.caption).foregroundStyle(.secondary)
+            Toggle("Parting Line", isOn: binding(command.usesStartOffset, document.setUsesStartOffset))
+            if command.usesStartOffset {
+                unitDim("Parting Depth", label: "Parting depth", input: .startOffset)
+                Text("Measure inward from the selected face. The section stays fixed here. Positive angles narrow both ends.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Positive angles narrow the body away from the neutral face. Negative angles widen it.").font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 

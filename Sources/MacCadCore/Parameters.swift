@@ -627,7 +627,7 @@ extension Feature.Parameters {
             return [(.amount, .number)] + ({ if case .custom? = p.pivot { (0..<3).map { (.pivot($0), .length) } } else { [] } }())
         case .revolve(let p):
             return [(.amount, .angle)] + optionals([(p.reverseAngle != nil, .reverseAngle, .angle), (p.thinWallThickness != nil, .thinWallThickness, .length)]) + patternFields(p.pattern)
-        case .draft: return [(.amount, .angle)]
+        case .draft(let p): return [(.amount, .angle)] + optionals([(p.partingDepth != nil, .startOffset, .length)])
         case .thread(let p):
             return optionals([(p.size == nil, .threadDiameter, .length), (p.size == nil, .threadPitch, .length),
                               (true, .threadLength, .length), (p.usesAdvancedGeometry, .threadStartOffset, .length)])
@@ -901,7 +901,7 @@ extension Feature.Parameters {
             return .shell(try ShellParameters(thickness: value(.amount, p.thickness), floorThickness: opt(p.floorThickness, .floorThickness),
                 method: p.method, outwardThickness: opt(p.outwardThickness, .outwardThickness), mounts: mounts, rim: rim,
                 wallThicknesses: p.wallThicknesses?.enumerated().map { value(.shellWall($0.offset), $0.element) }))
-        case .draft(let p): return .draft(try DraftParameters(angle: value(.amount, p.angle)))
+        case .draft(let p): return .draft(try DraftParameters(angle: value(.amount, p.angle), partingDepth: opt(p.partingDepth, .startOffset)))
         case .thread(let p):
             return .thread(try ThreadParameters(nominalDiameter: value(.threadDiameter, p.nominalDiameter),
                 pitch: value(.threadPitch, p.pitch), length: value(.threadLength, p.length),

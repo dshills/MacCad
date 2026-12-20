@@ -1842,7 +1842,8 @@ public struct PartEvaluator: Sendable {
         case .draft(let parameters):
             let input = try feature.validatedDraftInputs(), target = try result.target(input.target)
             let solid = try await resolvingReference(from: input.target.featureId, role: .support) {
-                try await geometry.draft(target, neutral: input.neutral, walls: input.walls, angle: parameters.angle, id: feature.id)
+                try await geometry.draft(target, neutral: input.neutral, walls: input.walls, angle: parameters.angle,
+                                         partingDepth: parameters.partingDepth, id: feature.id)
             }
             try await publishUpdate(solid, of: input.target, feature, index, &result)
         case .thread(let parameters):

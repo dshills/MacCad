@@ -8218,6 +8218,11 @@ final class SceneDocument: ObservableObject {
                 let mesh = draft.target.flatMap { part.versions[$0]?.scene.mesh }
                 let faces = feature.inputs.compactMap { if case .face(_, let k) = $0 { mesh?.preferredFaceReference(k) ?? k } else { nil } }
                 draft.draftNeutral = faces.first; draft.draftWalls = Array(faces.dropFirst())
+                if let depth = p.partingDepth {
+                    draft.usesStartOffset = true
+                    draft.startOffset = Dimensions.format(depth, unit: unit)
+                    draft.storedStartOffset = depth
+                }
             }
         case .loft, .hollowLoft, .loftOnBody:
             let wall = feature.parameters.loftWallThickness
@@ -8847,7 +8852,7 @@ final class SceneDocument: ObservableObject {
         changeCommand { $0.setSweepDirection(direction, unit: unit) }
     }
     func setUsesStartOffset(_ enabled: Bool) {
-        if let command, command.acceptsSweepExtent, command.usesStartOffset != enabled { changeCommand { $0.setUsesStartOffset(enabled, unit: unit) } }
+        if let command, command.acceptsSweepExtent || command.kind == .draft, command.usesStartOffset != enabled { changeCommand { $0.setUsesStartOffset(enabled, unit: unit) } }
     }
     func setUsesThinWall(_ enabled: Bool) {
         if let command, command.acceptsThinWall, command.usesThinWall != enabled { changeCommand { $0.setUsesThinWall(enabled, unit: unit) } }

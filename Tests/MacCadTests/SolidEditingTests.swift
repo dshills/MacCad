@@ -2634,6 +2634,32 @@ final class SolidEditingPartBTests: XCTestCase {
         XCTAssertEqual(try firstBody(in: history).scene.properties.volume, 2_304, accuracy: 1e-7)
     }
 
+    @MainActor func testPartingDraftKeepsTheInteriorSectionAcrossStockEditsAndReopen() async throws {
+        let history = makeHistory()
+        let (source, extrusion) = try await makeStock(in: history, size: Point2(60, 40), thickness: 20)
+        let neutral = try await source.planarFace(normal: [0, 0, -1], offset: 0, geometry: geometry)
+        let wall = try await source.planarFace(normal: [1, 0, 0], offset: 60, geometry: geometry)
+        let angle = Double.pi / 36
+        XCTAssertThrowsError(try DraftParameters(angle: angle, partingDepth: 0))
+        let draft = try await add(.draft(try DraftParameters(angle: angle, partingDepth: 4)),
+                                  inputs: [.target(source.version), .face(source.version, neutral), .face(source.version, wall)], to: history)
+        func verify(_ evaluation: PartEvaluation, height: Double) async throws {
+            assertValid(evaluation, draft.id)
+            let body = try firstBody(in: evaluation)
+            XCTAssertEqual(body.id, source.id)
+            let loss = 20 * tan(angle) * (16 + (height - 4) * (height - 4))
+            assertSolid(body.scene.properties, volume: 2400 * height - loss, volumeAccuracy: 1e-5)
+            for z in [2.0, 4, height - 2] {
+                let section = try await geometry.section(of: body.scene.solid, origin: SIMD3(0, 0, z), normal: [0, 0, 1])
+                XCTAssertEqual(try XCTUnwrap(section).area, 40 * (60 - abs(z - 4) * tan(angle)), accuracy: 1e-5)
+            }
+        }
+        try await verify(history.current, height: 20)
+        try await editFeature(extrusion.id, in: history, checkDownstream: true) { $0.parameters = .extrude(.init(distance: 14)) }
+        let reopened = try await roundTrip(history)
+        try await verify(reopened, height: 14)
+    }
+
     @MainActor func testDraftFacesTapersBoxAndKeepsNeutralHoleThroughEditsAndReopen() async throws {
         let history = makeHistory(), width = 40.0, depth = 30.0
         let (source, extrusion) = try await makeStock(in: history, size: Point2(width, depth), thickness: 15)

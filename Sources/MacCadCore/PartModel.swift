@@ -1519,16 +1519,24 @@ public struct LocalFaceParameters: Codable, Equatable, Sendable {
 
 public struct DraftParameters: Codable, Equatable, Sendable {
     public static let angleMagnitude = 1e-6...(Double.pi / 6)
-    /// Signed draft angle in radians. Positive angles taper in toward the end opposite the neutral face.
+    public static let partingDepthRange = ModelLimits.positiveLength
+    /// Positive angles taper inward away from the fixed face or parting plane.
     public let angle: Double
+    /// Distance inward from the selected face to the fixed section for a two-sided draft.
+    public let partingDepth: Double?
 
-    public init(angle: Double) throws {
+    public init(angle: Double, partingDepth: Double? = nil) throws {
+        if let partingDepth {
+            try requireInRange(partingDepth, Self.partingDepthRange, "Enter a positive parting depth inside the body.", fields: .startOffset)
+        }
+        self.partingDepth = partingDepth
         try requireInRange(abs(angle), Self.angleMagnitude, "Enter a draft angle with a magnitude from 0.0000573° to 30°.", fields: .amount)
         self.angle = angle
     }
-    private static let allowedKeys: Set<String> = ["angle"]
+    private static let allowedKeys: Set<String> = ["angle", "partingDepth"]
     public init(from decoder: Decoder) throws {
-        try self.init(angle: decoder.wireContainer(requiring: Self.allowedKeys).get("angle"))
+        let input = try decoder.wireContainer(requiring: Self.allowedKeys)
+        try self.init(angle: input.get("angle"), partingDepth: input.getPresent("partingDepth"))
     }
 }
 

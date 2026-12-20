@@ -1850,6 +1850,14 @@ After Preview, **Pick Walls** shows the input solid. Escape restores the previou
 
 If an earlier edit makes a wall ineligible, choose **Replace Reference**. Keep the neutral face assigned, remove the unavailable wall, and choose an eligible replacement before previewing again.
 
+### Draft both sides of a parting line
+
+On a copy of [First Plate](../Examples/01%20First%20Plate.maccad), choose the bottom face, **Select All Walls**, and turn on **Parting Line**. Enter `plate_thickness / 2` for **Parting Depth** and `12°` for the draft angle. Preview from the front. The 60 × 40 mm section stays fixed at mid-height and both ends narrow. Apply, then change `plate_thickness` from 8 to 12 mm. The ridge moves from 4 to 6 mm above the bottom face.
+
+MacCad measures depth inward from the reference face. The plane must cut a single connected section and cross each selected wall. Both sides use the same signed angle with opposite pull directions. A negative value makes the parting line a waist. Turn off **Parting Line** to return to one-sided draft.
+
+Through MCP, use `maccad_get_draft_walls`, then preview `maccad_draft_faces` with the returned `neutral`, `allWalls: true`, `angleDegrees: 12`, `partingDepth: 4` and `partingDepthFormula: "plate_thickness / 2"`. Include the depth and formula again when replacing the feature.
+
 ## Sweep a profile along a 3D sketch
 
 In [Lira Spatial Routes](../Examples/README.md#253-lira-spatial-routes), select **Twist vane** in History and choose **Edit Feature**. Change **Twist** to **60°**. Preview the gold vane and check its volume, then apply. The tip is still 65% of the root size.

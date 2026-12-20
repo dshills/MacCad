@@ -9,9 +9,10 @@ extension MacCadMCP {
     }
 
     static var draftFacesTool: Tool {
-        tool("draft_faces", "Preview a signed taper about a neutral planar face. Supply allWalls true or a list of persistent wall references. Positive angleDegrees narrows the body. Set replace to edit an earlier draft on its saved input. Resend any angleFormula to keep it. Apply or cancel the plan.",
+        tool("draft_faces", "Preview a signed taper about a neutral planar face. Supply allWalls true or a list of persistent wall references. Positive angleDegrees narrows the body. Optional partingDepth (mm inward from neutral) fixes that section and tapers both ends away from it. Set replace to edit an earlier draft on its saved input. Resend formulas and parting depth to keep them. Apply or cancel the plan.",
              ["revision": integer, "neutral": faceSelector, "allWalls": boolean, "walls": strings,
-              "angleDegrees": number, "angleFormula": string, "replace": string, "name": string],
+              "angleDegrees": number, "angleFormula": string, "partingDepth": number, "partingDepthFormula": string,
+              "replace": string, "name": string],
              requiring: ["revision", "neutral", "angleDegrees"])
     }
 
@@ -48,7 +49,12 @@ extension MacCadMCP {
         guard !walls.isEmpty, Set(walls).count == walls.count, Set(walls).isSubset(of: Set(eligible)) else {
             throw MCPFailure("Choose distinct eligible walls from get_draft_walls.")
         }
-        let parameters = try DraftParameters(angle: args.radians("angleDegrees")), target = neutral.body.version
+        let parameters = try DraftParameters(angle: args.radians("angleDegrees"), partingDepth: args.optional("partingDepth"))
+        let target = neutral.body.version
+        let depthFormula = try optionalExpression(args, "partingDepthFormula", field: .startOffset)
+        guard parameters.partingDepth != nil || depthFormula.isEmpty else {
+            throw MCPFailure("Supply partingDepth when using partingDepthFormula.")
+        }
         var prior: Feature?
         if let replaceID {
             guard let feature = part.package.manifest.features.first(where: { $0.id == replaceID }),
@@ -58,7 +64,7 @@ extension MacCadMCP {
             prior = feature
         }
         return try updatedFeature(prior, .draft(parameters), inputs: [.target(target), neutral.input] + walls.map { .face(target, $0) },
-                                  expressions: optionalExpression(args, "angleFormula"), args: args,
+                                  expressions: optionalExpression(args, "angleFormula") + depthFormula, args: args,
                                   componentID: part.package.manifest.componentOwner(ofFeature: target.featureId))
     }
 }

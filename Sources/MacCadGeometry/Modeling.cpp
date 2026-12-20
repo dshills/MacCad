@@ -13629,6 +13629,69 @@ MCGStatus splitSolid(const MCGShape &target, const gp_Pnt &origin, const gp_Dir 
 }
 }
 
+MCGStatus mcg_parting_draft(const MCGShape *target, const char *neutralKey, const char *const *wallKeys,
+                           size_t count, double angle, double partingDepth, const char *seed, MCGShape **out) {
+    if (const auto r = initOut(out, "A shape output is required."); r.code != MCG_OK) { return r; }
+    if (!target || !seed || !*seed) { return status(MCG_MISSING_INPUT, "Choose a body to draft.", MCG_INPUT_TARGET); }
+    if (!wallKeys || !count) { return status(MCG_MISSING_INPUT, "Select one or more wall faces.", MCG_INPUT_FACES); }
+    if (!std::isfinite(angle) || std::abs(angle) < 1e-6 || std::abs(angle) > kPi / 6
+        || !std::isfinite(partingDepth) || partingDepth < 0.001 || partingDepth > kEnvelopeLimit) {
+        return status(MCG_INVALID_INPUT, "Enter a positive depth and a nonzero draft angle up to 30°.", MCG_INPUT_AMOUNT);
+    }
+    return guarded([&] {
+        const auto faces = mapShapes(target->solid, TopAbs_FACE);
+        TopoDS_Face neutral; gp_Pln plane;
+        auto check = draftNeutral(target, neutralKey, faces, neutral, plane);
+        if (check.code != MCG_OK) { return check; }
+        const auto candidates = draftCandidates(faces, neutral, plane);
+        // The splitter tags each unique trimmed descendant as modified, including
+        // when a saved input was resolved through an older name for the face.
+        std::vector<std::string> keys;
+        for (size_t i = 0; i < count; ++i) {
+            const auto *wall = wallKeys[i] ? resolve(target, TopAbs_FACE, wallKeys[i]) : nullptr;
+            const auto ordinal = wall ? static_cast<uint32_t>(faces.FindIndex(*wall)) : 0;
+            const auto key = ordinal ? mcg_subshape_key(target, MCG_FACE, ordinal) : nullptr;
+            if (!key || !std::binary_search(candidates.begin(), candidates.end(), ordinal)) {
+                return status(MCG_REFERENCE_ERROR, "Select a wall meeting the depth reference face.", MCG_INPUT_FACES, i + 1);
+            }
+            keys.push_back(subshapeKey("history", "modified", key));
+        }
+        std::vector<const char *> walls;
+        for (const auto &key : keys) { walls.push_back(key.c_str()); }
+        const auto inward = plane.Axis().Direction().Reversed();
+        const auto origin = plane.Location().Translated(gp_Vec(inward) * partingDepth);
+        MCGShape *nearPart = nullptr, *farPart = nullptr;
+        check = splitSolid(*target, origin, inward, seed, &nearPart, &farPart);
+        if (check.code != MCG_OK) { return check; }
+        const std::unique_ptr<MCGShape> halves[] = {std::unique_ptr<MCGShape>(nearPart), std::unique_ptr<MCGShape>(farPart)};
+        std::unique_ptr<MCGShape> drafts[2];
+        for (int i = 0; i < 2; ++i) {
+            const auto cap = subshapeKey("history", i ? "split-positive-cap" : "split-negative-cap", seed);
+            if (!resolve(halves[i].get(), TopAbs_FACE, cap.c_str())) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose a depth that cuts a single connected section.", MCG_INPUT_AMOUNT);
+            }
+            MCGShape *result = nullptr;
+            check = draftBody(*halves[i], cap.c_str(), walls.data(), count, angle,
+                              std::string(seed) + (i ? "-far" : "-near"), &result);
+            if (check.code != MCG_OK) { return check; }
+            drafts[i].reset(result);
+        }
+        BRepAlgoAPI_Fuse join;
+        const auto invalid = status(MCG_INVALID_SHAPE, "Both draft halves must meet at the fixed section.", MCG_INPUT_AMOUNT);
+        if (!runBoolean(join, drafts[0]->solid, drafts[1]->solid, true)) { return invalid; }
+        join.SimplifyResult();
+        MCGProperties after{};
+        check = oneValidSolid(join.Shape(), after);
+        if (check.code != MCG_OK) { return check; }
+        auto result = makeResultShape(soleSolid(join.Shape()), target->bodyKey);
+        if (!allShellsClosed(result->solid)) { return invalid; }
+        mapHistory(*result, join, {drafts[0].get(), drafts[1].get()});
+        result->remember(after);
+        *out = result.release();
+        return status();
+    });
+}
+
 MCGStatus mcg_split_body(const MCGShape *target, MCGPoint origin, MCGPoint normal, const char *seed,
                          MCGShape **negative, MCGShape **positive) {
     if (negative) { *negative = nullptr; }

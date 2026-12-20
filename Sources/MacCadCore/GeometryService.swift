@@ -2774,10 +2774,15 @@ public final class GeometryService: Sendable {
         }
     }
 
-    func draft(_ solid: Solid, neutral: String, walls: [String], angle: Double, id: CADID) async throws -> Solid {
+    func draft(_ solid: Solid, neutral: String, walls: [String], angle: Double, partingDepth: Double? = nil, id: CADID) async throws -> Solid {
         try await runWithTwoCStrings(neutral, id.description) { key, seed in
             try Self.withCStringBuffer(walls) { buffer in
-                try self.makeSolid { mcg_draft_faces(solid.pointer, key, buffer.baseAddress, buffer.count, angle, seed, $0) }
+                try self.makeSolid {
+                    if let partingDepth {
+                        return mcg_parting_draft(solid.pointer, key, buffer.baseAddress, buffer.count, angle, partingDepth, seed, $0)
+                    }
+                    return mcg_draft_faces(solid.pointer, key, buffer.baseAddress, buffer.count, angle, seed, $0)
+                }
             }
         }
     }

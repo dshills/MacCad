@@ -593,6 +593,12 @@ def check_draft_faces(client, scratch):
         check_one_wall(applied["bodies"][0], 5)
         edited = angle(10)
         check_one_wall(edited["bodies"][0], 10)
+        s.preview("draft_faces", "failed", neutral=neutral, angleDegrees=5, allWalls=True, replace=draft, partingDepth=10)
+        _, split = s.run("draft_faces", neutral=neutral, angleDegrees=5, walls=[wall], replace=draft,
+                         partingDepth=5, partingDepthFormula="3 mm")
+        expected = 4000 - 10 * (3**2 + 7**2) * math.tan(math.radians(5))
+        assert math.isclose(split["bodies"][0]["volumeMM3"], expected, abs_tol=1e-5), split
+        assert s.undo()["bodies"] == edited["bodies"]
         s.call("get_draft_walls", neutral=neutral, error=True)
         assert s.call("get_draft_walls", neutral=neutral, beforeFeatureID=draft) == support
         _, widened = s.run("draft_faces", neutral=neutral, angleDegrees=-5, allWalls=True, replace=draft)

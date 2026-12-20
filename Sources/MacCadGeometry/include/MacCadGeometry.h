@@ -469,6 +469,8 @@ typedef struct {
 MCGStatus mcg_wrap(const MCGShape *target, const char *key, const MCGPoint2 *points, size_t pointCount,
                    const uint32_t *lengths, size_t loopCount, double angle, double offset, double rotation,
                    double depth, MCGWrapLayout layout, const char *seed, MCGShape **out);
+MCGStatus mcg_parting_draft(const MCGShape *target, const char *neutralKey, const char *const *wallKeys,
+                           size_t count, double angle, double partingDepth, const char *seed, MCGShape **out);
 MCGStatus mcg_draft_faces(const MCGShape *target, const char *neutralKey, const char *const *wallKeys,
                          size_t count, double angle, const char *seed, MCGShape **out);
 MCGStatus mcg_cut(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);

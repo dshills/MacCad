@@ -2646,10 +2646,11 @@ struct ModelCommand: Equatable {
                                     method: shellMethod, outwardThickness: outward, mounts: mountsEnabled ? layout : nil, rim: rim,
                                     wallThicknesses: shellWalls.isEmpty ? nil : shellWalls.indices.map { try dimensionValue(.shellWall($0), unit: unit) }))
         case .draft:
-            guard let target, let support = modelFaceSupport else { throw ModelInputError("Choose the planar face that stays fixed.", fields: .support) }
+            guard let target, let support = modelFaceSupport else { throw ModelInputError("Choose a planar draft reference face.", fields: .support) }
             guard !draftWalls.isEmpty else { throw ModelInputError("Choose at least one wall to taper.", fields: .faces) }
             inputs.append(support); inputs += draftWalls.map { .face(target, $0) }
-            return .draft(try .init(angle: dimensionValue(.amount, unit: unit)))
+            return .draft(try .init(angle: dimensionValue(.amount, unit: unit),
+                                    partingDepth: usesStartOffset ? dimensionValue(.startOffset, unit: unit) : nil))
         case .thread:
             guard let target, let threadWall else { throw ModelInputError("Choose a cylindrical wall.", fields: .faces) }
             guard let threadRim else { throw ModelInputError("Choose a circular start rim on the wall.", fields: .edges) }
@@ -3435,6 +3436,7 @@ struct ModelNumericInput {
             else if indices.contains(where: { field == .filletRadius(at: $0) }) { self.init(field, .length, VariableFilletParameters.radiusRange) }
             else { return nil }
         case .thinWallThickness where command.acceptsThinWall && command.usesThinWall: self.init(field, .length, SketchDraft.thinWallThicknessRange)
+        case .startOffset where command.kind == .draft && command.usesStartOffset: self.init(field, .length, DraftParameters.partingDepthRange)
         case .startOffset where command.acceptsSweepExtent && command.usesStartOffset: self.init(field, .length, ExtrudeParameters.startOffsetRange)
         case .endOffset where command.isToFace: self.init(field, .length, ExtrudeParameters.endOffsetRange)
         case .reverseDistance where command.usesTwoSidedDepth: self.init(field, .length, length)
