@@ -112,6 +112,7 @@ struct InterfaceRepair: Identifiable {
             }
         }
         for drawing in manifest.shopDrawings { dependencies[drawing.bodyID, default: []].append("Shop drawing") }
+        for entry in manifest.manufacturingDefinitions { dependencies[entry.bodyID, default: []].append("3D PMI · " + entry.name) }
         supports = direct; anchors = saved
         let names = Dictionary(uniqueKeysWithValues: incoming.bodies.map { ($0.id, $0.name) })
         candidates = bodies.map { Solid($0, name: names[$0.id] ?? $0.id.description) }

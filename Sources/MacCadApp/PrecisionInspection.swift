@@ -20,7 +20,9 @@ enum PrecisionInspection {
             let p = centerMM
             let center = String(format: "(%.2f, %.2f, %.2f)", p.x, p.y, p.z)
             if let d = diameterMM { return "E\(ordinal)  Ø\(String(format: "%.3f", d))  \(center)" }
-            return "F\(ordinal)  \(center)"
+            let axis = (0..<3).first { abs(direction[$0]) > 0.999999 }
+            let facing = axis.map { (direction[$0] < 0 ? "−" : "+") + ["X","Y","Z"][$0] } ?? "Plane"
+            return "F\(ordinal)  \(facing)  \(center)"
         }
     }
 

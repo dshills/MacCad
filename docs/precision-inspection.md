@@ -2,7 +2,35 @@
 
 Use **Model → Precision Inspection…** to check a machined bore or plan how to reach the back of a twisted propeller blade. Select a circular edge or face before opening the panel to start there. For a large assembly, type part of a name in **Filter bodies**.
 
-Both studies use the selected body in its assembled position. **Export PNG…** saves the displayed report. Closing the panel discards the readings. Neither study changes the model or writes tolerances to a drawing.
+The panel uses the selected body in its assembled position. **Export PNG…** saves the displayed report. Closing the panel discards inspection readings. **3D PMI** saves design requirements on the model independently of shop drawing annotations.
+
+## Attach tolerances to a bore
+
+Open a copy of [02 Counterbored Mounting Plate](../Examples/02%20Counterbored%20Mounting%20Plate.maccad). Choose **Model → Precision Inspection… → 3D PMI** to add product manufacturing information.
+
+1. Pick the **Ø5.2** rim at **(12, 12, 0)**. Name the definition **Pilot bore**. Select **Position** with **0.03 mm** tolerance.
+2. Enable **Use datum frame**. Choose the bottom as A, left end as B and front as C. The planes face −Z, −X and −Y. The plate’s origin is where they intersect.
+3. Choose **Hole at MMC** and enter lower and upper deviations of **0** and **0.035 mm**. Set the required **Finish Ra** to **0.8 µm**. Click **Preview**. Rotate the view to identify the highlighted rim, then click **Save Definition**. Save the document.
+4. Change `bore_diameter` to **6 mm**. Reopen **3D PMI**, select **Pilot bore** and preview again. The limits move from **5.200–5.235** to **6.000–6.035 mm**. The virtual diameter is **5.970 mm**. The saved geometric tolerance, deviations and finish remain unchanged.
+5. **Use for inspection** transfers the control and datum references to **GD&T**. Supply actual readings there. **Export JSON…** writes the current nominal geometry and requirements for every saved definition. Export stops if any reference is unavailable. Reconnect the rim or datums with **Update Definition**, or remove the entry.
+
+![MacCad 3D PMI view showing a rim and datum-controlled tolerance on the counterbored plate](screenshots/pilot-bore-pmi.png)
+
+MacCad attaches the requirement to a full circular rim by body and geometry ID. The highlighted rim identifies the controlled diameter. Specify finish on its associated machined surface. The frame uses three perpendicular planes or an axis, shoulder and clocking reference. With no datums the rim orientation and assembly origin form a local study frame. Review datum choice, surface extent and drawing conventions before sending a part to manufacture.
+
+### Check a spindle fit
+
+On a copy of [291 Leonardo Wheel Spindle](../Examples/291%20Leonardo%20Wheel%20Spindle.maccad), save two definitions at **Ø28**. Use **Perpendicularity**, **0.005 mm** tolerance and **Ra 0.4 µm** for both. On **Ground spindle** choose **Shaft at MMC**, deviations −0.020 and 0 mm. On **Front inner race** choose **Hole at MMC**, deviations 0 and +0.015 mm. Select **Ground spindle** under **Compare fit** and preview the race.
+
+The minimum diametral clearance is the smallest bore minus the largest shaft. The maximum is the largest bore minus the smallest shaft. Here the size range gives **0–35 µm** clearance. Applying the two **5 µm** geometric allowances gives **−10 µm** of virtual clearance. That flags a possible fit problem even when both sizes are within limits. This worst-case comparison assumes coaxial placement. Check alignment, datum compatibility and real contact separately.
+
+### Automate the inspection handoff
+
+Use [the native MCP verification script](../Scripts/verify-manufacturing-definition.py) to reproduce both exercises on copies. Send the document handle and current revision to `maccad_manufacturing_definition`.
+
+- Look up `body`, `rim` and any three ordered `datums` using `maccad_precision`. For `action: "preview"` or `"save"`, add `name`, `control`, `toleranceMM`, `deviationsMM` as a signed pair, `raMicrometers` and optionally `condition` of `hole`, `shaft` or `regardless`. Supply an existing `definitionID` to update it. Save and remove are undoable. Save the document to persist.
+- Use `list` for authored entries and `inspect` with a `definitionID` for live geometry. Inspect, preview and save accept `image: true` with optional `angleDegrees`. Add a saved `mateID` for the MMC comparison. Use `remove` with a `definitionID` to delete one entry.
+- `export` resolves every saved reference in the current revision and returns `package`. Supply an absolute `.json` `path` to write a file. `MacCad.PMI/1` carries the document ID, revision, assembled target and datum geometry, frame axes, nominal coordinates in that frame, manufacturing controls and size limits. This JSON sidecar is independent of STEP export.
 
 ## Check the Nautilus hub
 

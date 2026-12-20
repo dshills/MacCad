@@ -1,6 +1,7 @@
 import XCTest
 import simd
 import MacCadCore
+import MacCadSketch
 @testable import MacCad
 
 final class PrecisionInspectionTests: XCTestCase {
@@ -8,8 +9,56 @@ final class PrecisionInspectionTests: XCTestCase {
     typealias V = PI.Point
     private let x = V(1,0,0), y = V(0,1,0), z = V(0,0,1)
 
+    @MainActor func testManufacturingMetadataValidatesIdentitiesAndRoundTripsWithoutGeometryChanges() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 10)
+        func definition(body: CADID, deviations: SIMD2<Double> = [-0.02, 0.04]) throws -> ManufacturingDefinition {
+            try ManufacturingDefinition(bodyID: body, name: "Pilot", rim: "unavailable", datums: ["A", "B", "C"],
+                                        control: .position, condition: .hole, toleranceMM: 0.1,
+                                        deviationsMM: deviations, raMicrometers: 1.6)
+        }
+        let d = try definition(body: stock.id)
+        XCTAssertThrowsError(try definition(body: stock.id, deviations: [0.01, 0.02]))
+        XCTAssertThrowsError(try history.saveManufacturingDefinitions([try definition(body: CADID())]))
+        XCTAssertThrowsError(try history.saveManufacturingDefinitions([d, d]))
+        XCTAssertTrue(try history.saveManufacturingDefinitions([d]))
+        XCTAssertFalse(try history.saveManufacturingDefinitions([d]))
+        let manifest = history.current.package.manifest
+        let data = try JSONEncoder().encode(manifest)
+        XCTAssertEqual(try JSONDecoder().decode(PartManifest.self, from: data), manifest)
+        XCTAssertEqual(history.current.active[stock.id], stock.version)
+        do {
+            _ = try await PI.Package.resolve(history.current, using: geometry)
+            XCTFail("Export should block an unresolvable annotation.")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("Pilot")) }
+        history.undo()
+        XCTAssertTrue(history.current.package.manifest.manufacturingDefinitions.isEmpty)
+        history.redo()
+        XCTAssertEqual(history.current.package.manifest.manufacturingDefinitions, [d])
+    }
+
     private func ref(_ id:String,_ point:V,_ normal:V,_ diameter:Double? = nil) -> PI.Reference {
         .init(id:id,ordinal:1,centerMM:point,direction:normal,diameterMM:diameter)
+    }
+
+    func testDefinitionFollowsTheDiameterAndReportsVirtualInterferenceInsideSizeLimits() throws {
+        let frame = try PI.frame([], normal: z)
+        func annotate(_ d: Double, _ condition: PI.Condition) throws -> PI.Annotation {
+            let target = ref("rim", .zero, z, d)
+            let entry = try ManufacturingDefinition(bodyID: CADID(), name: "Fit", rim: target.id, datums: [],
+                                                    control: .position, condition: condition, toleranceMM: 0.005,
+                                                    deviationsMM: condition == .hole ? [0, 0.015] : [-0.020, 0], raMicrometers: 0.4)
+            let report = try PI.compare(.init(toleranceMM: entry.toleranceMM), rim: target, frame: frame)
+            return try PI.Annotation(entry, target: target, datums: [], report: report)
+        }
+        let shaft = try annotate(28, .shaft), hole = try annotate(28, .hole)
+        let fit = try shaft.fit(with: hole)
+        XCTAssertEqual(fit.diametralClearanceMM.x, 0, accuracy: 1e-9)
+        XCTAssertEqual(fit.diametralClearanceMM.y, 0.035, accuracy: 1e-9)
+        XCTAssertEqual(fit.virtualClearanceMM, -0.010, accuracy: 1e-9)
+        XCTAssertEqual(try annotate(28.05, .hole).fit(with: shaft).virtualClearanceMM, 0.040, accuracy: 1e-9)
+        XCTAssertThrowsError(try hole.fit(with: hole))
+        XCTAssertThrowsError(try annotate(0.005, .shaft))
+        XCTAssertThrowsError(try annotate(0.004, .hole))
     }
 
     func testPlaneFrameAndBoreClockingRespectDatumOrder() throws {

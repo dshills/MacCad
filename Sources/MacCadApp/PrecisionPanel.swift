@@ -280,7 +280,10 @@ struct PrecisionPanel: View {
         if refs.rims.isEmpty {
             Text("Choose a body with a full circular edge to inspect a diameter. Tool access also works on freeform parts.").foregroundStyle(.secondary)
         } else {
-            Picker("Rim", selection: $settings.rim) { ForEach(refs.rims) { Text($0.label).tag(Optional($0.id)) } }
+            Picker("Rim", selection: $settings.rim) {
+                if settings.rim == nil { Text("Choose rim").tag(String?.none) }
+                ForEach(refs.rims) { Text($0.label).tag(Optional($0.id)) }
+            }
             CasePicker("Control", selection: $settings.control, label: \.title)
             input("Tolerance (mm)", $settings.tolerance)
             Toggle("Use datum frame", isOn: $settings.useFrame)
@@ -356,7 +359,13 @@ struct PrecisionPanel: View {
         settings.deviations = entry.deviationsMM
         settings.ra = entry.raMicrometers
         settings.useFrame = !entry.datums.isEmpty
-        if settings.useFrame { settings.datums = entry.datums }
+        if settings.useFrame {
+            settings.datums = entry.datums.enumerated().map { index, key in
+                if catalog?.planes.contains(where: { $0.id == key }) == true { return key }
+                if index != 1 && catalog?.rims.contains(where: { $0.id == key }) == true { return key }
+                return ""
+            }
+        }
         if entry.bodyID != choice || catalog?.rims.contains(where: { $0.id == entry.rim }) != true {
             settings.rim = nil
         }
@@ -408,8 +417,8 @@ struct PrecisionPanel: View {
             ForEach(saved) { Text($0.name).tag(Optional($0.id)) }
         }
         TextField("Name", text: $settings.name)
-        if selectedID != nil && settings.rim == nil {
-            Text("Reference unavailable. Select a replacement rim or remove this definition.").foregroundStyle(style.count)
+        if selectedID != nil && (settings.rim == nil || settings.useFrame && settings.datums.contains("")) {
+            Text("Reference unavailable. Pick the missing rim or datum, or remove this definition.").foregroundStyle(style.count)
         }
     }
 
