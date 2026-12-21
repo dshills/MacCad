@@ -89,6 +89,7 @@ final class ViewportPrograms {
         if depth { descriptor.depthAttachmentPixelFormat = .depth32Float }
         let color = descriptor.colorAttachments[0]!
         color.pixelFormat = format; color.isBlendingEnabled = blend != .opaque
+        if fragment == "studioDepthFragment" { color.writeMask = [] }
         switch blend {
         case .opaque: break
         case .maximum: color.rgbBlendOperation = .max
@@ -818,6 +819,27 @@ final class ViewportRenderer {
     }
 
     typealias PathPreview = @MainActor (Int, CGImage) -> Void
+    func materialSwatches(_ presets: [BodyAppearancePreset]) async throws -> [BodyAppearancePreset: CGImage] {
+        let pipeline = try programs.render("blueprintContourVertex", "studioSwatchFragment")
+        let lighting = StudioSettings.Preset.gallery.settings.lighting
+        guard let command = queue.makeCommandBuffer() else { throw Failure.allocation }
+        var targets = [BodyAppearancePreset: MTLTexture]()
+        for preset in presets {
+            guard let finish = SurfaceFinish(preset),
+                  let target = makeTexture(.bgra8Unorm, width: 128, height: 128),
+                  command.drawScreen(pipeline, into: target, bind: { encoder in
+                      let style = SurfaceStyle(tint: SIMD4(finish.color, -1), response: finish.response, optical: finish.optical)
+                      encoder.fragmentValue(style, at: 0)
+                      encoder.fragmentValue(SIMD4<Float>.zero, at: 1)
+                      encoder.fragmentValue(SIMD4<Float>(0, -1, 0, 0), at: 2)
+                      encoder.fragmentValue(lighting, at: 3)
+                  }) else { continue }
+            targets[preset] = target
+        }
+        try await submit(command, failure: .viewportImage)
+        return try targets.mapValues { try Self.rasterImage(from: $0) }
+    }
+
     // One reusable sample and linear running mean per active viewport. The drawable stays
     // framebuffer-only. The compute and display passes share the renderer's ordered queue.
     private var refinement: (sample: MTLTexture, mean: MTLTexture)?
@@ -2202,6 +2224,20 @@ final class ViewportRenderer {
         if !activeBodies.isEmpty {
             let skipFinish = usesVertexColor || faceColor.w > 0 || studio?.inspectingSurface == true
             if let trace {
+                // Reject hidden fragments before launching reflection and shadow rays.
+                // No glass enters this pass, so overlapping lenses retain their original blend.
+                let opaque = transparentStart ?? drawIndices.count
+                if opaque >= 8, let depth = try? programs.render("viewportVertex", "studioDepthFragment",
+                    samples: trace.surface === tracePipelines?.multisampled ? Self.coverageSamples : 1, depth: true) {
+                    encoder.setRenderPipelineState(depth)
+                    for index in drawIndices.prefix(opaque) {
+                        let body = activeBodies[index], mesh = body.mesh
+                        setRotation(for: index); setOriginStart(bodiesOriginBase + UInt32(body.originOffset))
+                        encoder.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
+                        encoder.drawIndexedPrimitives(type: .triangle, indexCount: mesh.indexCount,
+                            indexType: .uint32, indexBuffer: mesh.indices, indexBufferOffset: 0)
+                    }
+                }
                 encoder.setRenderPipelineState(trace.surface)
                 encoder.setFragmentAccelerationStructure(trace.geometry.scene, bufferIndex: 4)
                 encoder.setFragmentBuffer(trace.geometry.vertices, offset: 0, index: 5)

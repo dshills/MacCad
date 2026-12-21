@@ -3105,7 +3105,9 @@ enum BodyFinishPalette {
     }
 }
 
-private struct MaterialLibrary: View {
+struct MaterialLibrary: View {
+    @State private var spheres = [BodyAppearancePreset: NSImage]()
+    @MainActor private static var cached = [BodyAppearancePreset: NSImage]()
     let current: BodyAppearancePreset
     let face: Bool
     let choose: (BodyAppearancePreset?) -> Void
@@ -3134,7 +3136,7 @@ private struct MaterialLibrary: View {
                                 ForEach(items, id: \.self) { material in
                                     Button { selection = material } label: {
                                         VStack(spacing: 5) {
-                                            if let sphere = BodyFinishPalette.swatch(for: material) {
+                                            if let sphere = spheres[material] ?? BodyFinishPalette.swatch(for: material) {
                                                 Image(nsImage: sphere).resizable().interpolation(.high).frame(width: 50, height: 50)
                                             }
                                             Text(material.displayName).font(.caption).lineLimit(2).frame(height: 30)
@@ -3161,6 +3163,13 @@ private struct MaterialLibrary: View {
             }
         }.padding(20).frame(width: 628, height: 556)
             .onAppear { if !face && current != .default { selection = current } }
+            .task {
+                if Self.cached.isEmpty, let renderer = try? ViewportRenderer(),
+                   let pictures = try? await renderer.materialSwatches(BodyAppearancePreset.allCases) {
+                    Self.cached = pictures.mapValues { NSImage(cgImage: $0, size: NSSize(width: 64, height: 64)) }
+                }
+                spheres = Self.cached
+            }
     }
 }
 

@@ -330,6 +330,31 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertThrowsError(try studio.snapshot())
     }
 
+    @MainActor func testFaceCoatingFollowsReferenceAndLeavesBodyFinishIntact() async throws {
+        let history = makeHistory()
+        let sketch = try await add(Feature.sketch(.circle(center: .zero, radius: 12)), to: history)
+        let (stock, _) = try await addBody(.extrude(.init(distance: 9)), inputs: [.profile(sketch.id)], to: history)
+        let scene = stock.scene, mesh = scene.mesh
+        let top = try XCTUnwrap(mesh.faceKeys.enumerated().first {
+            mesh.vertices[Int(mesh.indices[3 * $0.offset])].normal.z > 0.99
+        }?.element)
+        let reference = try XCTUnwrap(mesh.faceReferences[top])
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        let body = CADID()
+        func render(_ finishes: [String: BodyAppearancePreset]) async throws -> SIMD4<UInt8> {
+            let snapshot = ViewportPNG.Snapshot(bodies: [.init(mesh: mesh, preset: .anodizedBlue, id: body, coatings: finishes)],
+                camera: camera, viewportSize: CGSize(width: 180, height: 120), studio: StudioSettings.Preset.gallery.settings)
+            return try await Raster(ViewportPNG.image(snapshot, resolution: .viewport)).center
+        }
+        let plain = try await render([:]), missing = try await render(["obsolete": .anodizedRed])
+        XCTAssertEqual(plain, missing)
+        let red = try await render([reference: .anodizedRed])
+        XCTAssertGreaterThan(red.x, red.z)
+        XCTAssertGreaterThan(plain.z, plain.x)
+    }
+
     @MainActor func testTransparentSurfacesRevealRearBodiesInEitherDocumentOrder() async throws {
         let scene = try await box()
         var camera = Camera()

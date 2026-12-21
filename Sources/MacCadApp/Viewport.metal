@@ -881,6 +881,12 @@ static float4 studioLightVisibility(raytracing::primitive_acceleration_structure
     return visibility;
 }
 
+// Cheap visibility pass for dense opaque assemblies. Keep the section boundary
+// identical to the shaded pass and exclude transmitting bodies.
+fragment void studioDepthFragment(Varying v [[stage_in]], constant float4 &section [[buffer(1)]]) {
+    if (dot(section, float4(v.cameraRelative, 1)) < 0) discard_fragment();
+}
+
 fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyle &style [[buffer(0)]],
                                     constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]],
                                     constant StudioLighting &lighting [[buffer(3)]],
@@ -1238,6 +1244,27 @@ fragment float4 blueprintAntialiasedContourFragment(float4 position [[position]]
                                                     depth2d_ms<float, access::read> depth [[texture(0)]],
                                                     constant float4 &ink [[buffer(0)]], constant float4 &dividerScaleAndWeight [[buffer(1)]]) {
     return blueprintContour(position, sampleIndex, depth, ink, dividerScaleAndWeight);
+}
+
+// A real shaded material sample. Use the exact lighting and texture functions
+// used for the document on a sphere of radius 14 mm.
+fragment float4 studioSwatchFragment(float4 position [[position]], constant SurfaceStyle &style [[buffer(0)]],
+                                      constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]],
+                                      constant StudioLighting &lighting [[buffer(3)]],
+                                      texture2d<half> probe [[texture(1)]], texture2d<half> logo [[texture(2)]]) {
+    float2 xy = (position.xy - 64.0) / 62.0;
+    xy.y = -xy.y;
+    float radius = length(xy);
+    if (radius >= 1.0) return 0;
+    Varying v = {};
+    v.position = position;
+    v.normal = normalize(float3(xy.x, -sqrt(max(0.0, 1.0 - dot(xy, xy))), xy.y));
+    v.cameraRelative = 14 * v.normal;
+    v.color = float4(v.cameraRelative, 1);
+    v.grainCoordinate = v.cameraRelative.z;
+    float4 value = viewportColor(v, style, section, eye, lighting, float4(1), float4(0), probe, logo);
+    value.a *= 1.0 - smoothstep(0.98, 1.0, radius);
+    return float4(value.rgb * value.a, value.a);
 }
 
 fragment float4 blueprintCompositeFragment(float4 position [[position]], texture2d<float, access::read> resolved [[texture(0)]]) {

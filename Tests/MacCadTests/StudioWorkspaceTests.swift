@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import ImageIO
 import simd
 import MacCadSketch
@@ -7,6 +8,37 @@ import XCTest
 @testable import MacCad
 
 final class StudioWorkspaceTests: XCTestCase {
+    @MainActor func testMaterialSphereLibraryUsesNativeRenderer() async throws {
+        let palette = try await ViewportRenderer().materialSwatches([.turnedBrass, .glass, .blackLeather])
+        XCTAssertEqual(palette.count, 3)
+        XCTAssertEqual(palette[.blackLeather]?.width, 128)
+        if ProcessInfo.processInfo.environment["MACCAD_ARGENTO_CAPTURE"] != nil {
+            let (doc, _) = try await openExampleDocument("296 Argento Rangefinder")
+            defer { doc.cancelOperations() }
+            let views: [(String, AnyView, CGSize)] = [
+                ("library", AnyView(MaterialLibrary(current: .brushedTitanium, face: false) { _ in }), CGSize(width: 628, height: 556)),
+                ("options", AnyView(CompareFinishesSheet(document: doc, close: {})), CGSize(width: 1060, height: 840))
+            ]
+            for (name, view, size) in views {
+                let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height).environment(\.colorScheme, .dark))
+                let panel = NSPanel(contentRect: CGRect(origin: CGPoint(x: -23000, y: -23000), size: size),
+                                    styleMask: [.titled], backing: .buffered, defer: false)
+                panel.contentView = host
+                panel.appearance = NSAppearance(named: .darkAqua)
+                panel.setFrameOrigin(NSPoint(x: -23000, y: -23000))
+                panel.orderBack(nil)
+                defer { panel.close() }
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .seconds(name == "library" ? 1 : 6))
+                host.layoutSubtreeIfNeeded()
+                let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                try data.write(to: repoRoot.appendingPathComponent(".build/v033/\(name).png"))
+            }
+        }
+    }
+
     @MainActor func testModelLightingKeepsModelEditingAndStudioIndependent() async throws {
         let doc = try makeDocument()
         defer { doc.cancelOperations() }
