@@ -277,6 +277,16 @@ Choose **File → Export Viewport PNG…** to capture the solid viewport. The PN
 
 To capture a sketch with measurements, select its feature or finish the current edit gesture and choose **File → Export Sketch PNG…**. [Sketch PNG workflow](sketching.md#export-a-sketch-image)
 
+## Light the model as you edit
+
+Open [295 Breguet](../Examples/README.md#295-breguet-astronomical-clock) and recall **Chapter** under **Saved Views**. Return to **Model**. Choose **View → Model Lighting** or use the lighting menu beside the projection control.
+
+- **Automatic** follows the workspace palette. Choose **Daylight** for a pale bench, **Midnight** for narrow highlights on dark metal or **Amber** for a warm light over wood.
+- Turn on **Show Model Edges** to see the wire boundaries. **Classic** uses the original solid shading and always draws edges. Showing tangent edges also forces edge display.
+- Orbit and pause to see contact shadows and the recesses darken. Select a face to edit it under the same lights. **Export Image → Viewport** captures the model without transient picks.
+
+The choice belongs to the window. It leaves saved cameras, part finishes and Photo Studio settings intact. Blueprint, Section, sketching and increased contrast use their own display while active.
+
 ## Photo Studio
 
 Choose **Studio** in the adaptive workspace or **Views → Photo Studio** in the Solid toolbar. For a repeatable image, choose a preset, position the camera, adjust the lights and save the view. A [custom body finish](solid-modeling.md#solid-appearance) stays with its solid.

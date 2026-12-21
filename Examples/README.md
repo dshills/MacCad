@@ -2,7 +2,11 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Published releases](https://github.com/dshills/MacCad/releases)
 
-Choose **Help → Example Gallery** to open an editable copy of any of the 294 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+Choose **Help → Example Gallery** to open an editable copy of any of the 295 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+
+## At the workbench · 0.31.0
+
+[Open Breguet](#295-breguet-astronomical-clock) and look through the glass at a working tourbillon. Change the lighting on the dial, then raise the orrery without redrawing its arms.
 
 ## Hands-on modeling · 0.30.0
 
@@ -3945,6 +3949,18 @@ Choose **Travel** while paused. Compare the long X traverse in the top view with
 Compare **Production**, **Service** and **Large taper** in **Product Configurations**. Change the Production gauge from 38 to 39 mm in the design table. Service inherits the new gauge and hides the enclosure. Large taper keeps its 40 mm gauge. [Derive a family](../docs/solid-modeling.md#derive-a-family-of-assemblies).
 
 Open **Assembly Drawing** to compare the spindle section C–C with the trunnion section E–E. [Drive the axes](../docs/assembly-motion.md#drive-a-five-axis-machining-center) or recall **Service** in Saved Views to see the exploded groups. The animation uses native Studio frames with the sliding doors hidden for visibility.
+
+### 295 Breguet Astronomical Clock
+
+[Editable clock](295%20Breguet%20Astronomical%20Clock.maccad) · [Model lighting](../docs/inspection-and-exchange.md#light-the-model-as-you-edit)
+
+![Walnut and gilt astronomical table clock with an open dial, tourbillon and planetary display](screenshots/295-breguet.webp)
+
+Open **Saved Views → Chapter**. Return to **Model** and choose **View → Model Lighting → Midnight**. The brass reflects the light and the crystal reveals the gear train. Switch to **Classic** to see the original edges.
+
+Select **Observatoire** in Product Configurations. Look for seven spokes instead of five, a mahogany base and a 22 mm rise in the planetary display. Restore **Versailles**, then choose **Model → Compound Motion…** and press **Play**. Watch the seconds pointer and the small balance at six o’clock. The lunar and planetary motions are illustrative.
+
+![Chapter in Midnight lighting in the editable viewport](screenshots/295-midnight.webp)
 
 ## Precision exercises
 
