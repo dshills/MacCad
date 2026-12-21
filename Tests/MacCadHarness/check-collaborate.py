@@ -5,7 +5,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Scripts"))
-from maccad_mcp import Client, DEFAULT_APP, decode_png, expect_error, isolated_env, resolve_executable, step
+from maccad_mcp import Client, DEFAULT_APP, DocSession, find_example, decode_png, expect_error, isolated_env, resolve_executable, step
 
 URI = "maccad://collaborate/requests"
 
@@ -102,6 +102,42 @@ def exercise(client):
     print("Paused question, unsubscription and scoped autonomous change passed")
 
 
+
+def clock(client, directory):
+    """Exercise the client-speech path on the same chapter ring as the native demo."""
+    clock = DocSession.open_copy(client, find_example("295"), directory)
+    initial = clock.manifest()["bodies"]
+    ring = next(body for body in initial if body["name"] == "Chapter ring 5")
+    clock.call("test_collaboration", action="view", view="Chapter")
+    # Locate the visible band below XII across different viewport aspect ratios.
+    for y in (0.1003, 0.12, 0.14, 0.16, 0.18, 0.20, 0.22, 0.24, 0.26, 0.28, 0.30):
+        pin = clock.call("test_collaboration", action="mark", points=[[0.505, y]])
+        if pin.get("targets") and pin["targets"][0]["name"] == ring["name"]:
+            break
+    else:
+        raise AssertionError("Chapter ring 5 was not visible at the top of the Chapter view")
+    target = pin["targets"][0]["bodyID"]
+    clock.call("test_collaboration", action="view", view="Breguet")
+    instruction = dict(pinID=pin["pinID"], operationID="dial", text="Turn this ring brass.")
+    request = clock.call("request_from_selection", **instruction)
+    assert request["frame"] == pin["frame"] and request["targets"] == pin["targets"]
+    assert len(initial) == 955
+    rid = request["requestID"]
+    clock.call("acknowledge_request", requestID=rid)
+    brass = step("set_body", body=target, appearance="turnedBrass")
+    preview = clock.call("propose_for_request", requestID=rid, revision=request["revision"],
+                         steps=[brass], operationID="ring-preview")
+    assert clock.manifest()["bodies"] == initial
+    clock.call("test_collaboration", action="accept", proposalID=preview["proposalID"])
+    changed = clock.manifest()["bodies"]
+    assert len(changed) == len(initial)
+    assert [body["name"] for old, body in zip(initial, changed) if body != old] == [ring["name"]]
+    assert next(body for body in changed if body["name"] == ring["name"])["appearance"] == "turnedBrass"
+    clock.call("test_collaboration", action="undo")
+    assert clock.manifest()["bodies"] == initial
+    print("Breguet: delayed client instruction after a camera change, isolated finish and undo passed")
+
+
 if __name__ == "__main__":
     executable = resolve_executable(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_APP)
     with tempfile.TemporaryDirectory() as home:
@@ -109,3 +145,4 @@ if __name__ == "__main__":
         env["MACCAD_TEST_COLLABORATION"] = "1"
         with Listener(executable, sys.stderr, "--mcp-mode", "collaborate", env=env, timeout=90) as peer:
             exercise(peer)
+            clock(peer, Path(home))
