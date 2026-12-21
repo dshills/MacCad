@@ -819,3 +819,22 @@ Choose **Check Clearance** for a separate geometry check. The Galvani axis progr
 The [MCP workflow](mcp.md#solve-and-check-five-axis-travel) binds a machine to a saved compound rig. Use two chains of zero-ratio joints. The head chain has three positive X → Y → Z slides and the table chain has a positive X rotation followed by a local Z rotation. Define the tool tip in assembly coordinates, axis limits including zero, and 2–256 stops. Each stop specifies all five absolute displacements. Begin at zero displacement at 0° and finish there at 360°. All axes ease together between stops. Attach the tool directly to Z or identify the payload on an independent exchange arm.
 
 For interference checks the other channels stay at their zero inputs. A check of the XYZAC program does not cover the independent door or tool-change cycle. Tool reach and clearance are geometric checks, with no material removal, feed planning, machine controller or cutting loads.
+
+## Check the Breguet gear train
+
+Open [295 Breguet Astronomical Clock](../Examples/295%20Breguet%20Astronomical%20Clock.maccad), recall **Chapter** in Saved Views, and choose **Run Compound Motion**. Set **Speed** to 6 rpm and press **Play**. The tourbillon crosses the small seconds dial once in ten seconds of playback. Its balance oscillates inside the rotating carriage. In one carriage revolution the minute hand advances 6° and the hour hand advances 0.5°.
+
+Pause and select **Check Gears**. Leave both menus at **Automatic** to see the seven nearby pairs. Choose **Fourth wheel** as Driver and **Reversing pinion** as Driven for a single check. The 36-tooth wheel drives the 12-tooth idler in the opposite direction at three times the rate. Their actual and expected spacing are both 30 mm and the faces overlap by 3.6 mm.
+
+| Driver | Driven | Center distance | Driven turns per driver turn |
+| --- | --- | ---: | ---: |
+| Centre wheel | Third pinion | 45 mm | −5 |
+| Third wheel | Fourth pinion | 50 mm | −4 |
+| Fourth wheel | Reversing pinion | 30 mm | −3 |
+| Reversing pinion | Carriage pinion | 15 mm | −1 |
+
+The idler restores clockwise rotation. The four ratios multiply to +60, so the cage completes 60 turns per minute-hand revolution. The check compares joint pivots, shaft directions, pitch spacing, face overlap, modules, pressure angles, phase and each of the three saved input rates. The phase correction turns the second wheel about its local positive axis. If an input has the wrong sign or rate, the message gives the required physical turn measured about the first gear’s axis.
+
+**Limits.** Automatic detection looks for overlapping faces within two modules of nominal center distance. Select both gears explicitly to investigate a separated pair. The calculation uses the authored dimensions of unshifted straight external spur gears on independent, continuously rotating joints at the saved assembly pose. Unsupported wheels and unpaired wheels are listed separately. Use a separate clearance check for actual solid interference. The dial train illustrates the gearing. The spring, balance and accelerated planetary and lunar displays are choreographed motion without torque or astronomical accuracy claims.
+
+At **Drive** 0°, change **Steer** to 90° to hide the moon. Adjust **Pitch** to advance the orrery while the clock hands remain still. Choose **Done**, then compare **Versailles** with **Observatoire** in Product Configurations. The second design raises all six globes by 22 mm, changes six spoked wheels from five spokes to seven and gives the case a mahogany finish.

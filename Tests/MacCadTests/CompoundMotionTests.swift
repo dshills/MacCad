@@ -93,3 +93,47 @@ extension CompoundMotionTests {
         try await capture(CompoundMotionPanel(document: doc), "controls", 780, 84)
     }
 }
+
+extension CompoundMotionTests {
+    @MainActor func testSpurMeshChecksAllChannelsAndFlagsSeparatedTeeth() async throws {
+        typealias Wheel = CompoundGearCheck.Wheel
+        func wheel(_ n: Int, _ position: SIMD3<Double>, _ rates: SIMD3<Double>, phase: Double = 0,
+                   flipped: Bool = false, offset: Double = 0) throws -> Wheel {
+            let id = CADID(), z = SIMD3<Double>(0,0,1)
+            let placement = AssemblyRigidPose(rotation:simd_quatd(angle: flipped ? .pi : 0, axis:[1,0,0]),
+                                              translation:position)
+            return Wheel(id:id,name:"Gear \(n)",gear:try .init(teeth:n,module:1,faceWidth:4,phase:phase),
+                         placement:placement,joint:.init(name:"Shaft",axis:z,pivot:position+[offset,0,0],
+                                                        ratios:rates,linear:false,bodies:[id]))
+        }
+        let a = try wheel(40,.zero,[1,2,0])
+        let b = try wheel(20,[30,0,4],[-2,-4,0],phase:.pi/20,flipped:true)
+        let mesh = try XCTUnwrap(CompoundGearCheck([a,b]).pairs.first)
+        XCTAssertEqual(mesh.issues,[])
+        XCTAssertEqual(mesh.actualRatio,-2)
+        XCTAssertEqual(mesh.faceOverlapMM,4)
+        let wrong = try wheel(20,[30.1,0,5],[-2,4,0],offset:1)
+        let automatic = try CompoundGearCheck([a,wrong])
+        XCTAssertTrue(automatic.pairs.isEmpty)
+        XCTAssertEqual(automatic.unpaired.count,2)
+        let row = try XCTUnwrap(CompoundGearCheck([a,wrong],pair:[a.id,wrong.id]).pairs.first)
+        XCTAssertEqual(row.nominalCenterMM,30)
+        XCTAssertEqual(row.faceOverlapMM,0)
+        XCTAssertEqual(abs(try XCTUnwrap(row.phaseErrorDegrees)),9,accuracy:1e-8)
+        for word in ["Steer","bore","spacing","overlap","phase"] {
+            XCTAssertTrue(row.issues.contains { $0.contains(word) },word)
+        }
+        XCTAssertThrowsError(try CompoundGearCheck([a,b],pair:[a.id,a.id]))
+        if let path = ProcessInfo.processInfo.environment["MACCAD_GEAR_CHECK_CAPTURE"] {
+            let clock = try XCTUnwrap(LearningGallery.shared.example(295))
+            let copy = try LearningGallery.shared.makeCopy(clock, in: temporaryFolder())
+            let document = try await openDocument(at:copy)
+            defer { document.cancelOperations() }
+            let wheels = CompoundGearCheck.wheels(in:document.part)
+            let report = try CompoundGearCheck(wheels)
+            XCTAssertEqual(report.pairs.count,7)
+            XCTAssertTrue(report.pairs.allSatisfy { $0.issues.isEmpty })
+            try await captureHiddenPanel(GearCheckPanel(wheels:wheels).background(Color(nsColor:.windowBackgroundColor)),toPath:path)
+        }
+    }
+}

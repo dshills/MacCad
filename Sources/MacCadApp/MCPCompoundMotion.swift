@@ -21,9 +21,12 @@ extension MacCadMCP {
             Set pickup on a child of a stepped carrier with zero-based station and transfer (another earlier joint index).
             When the carrier rotates by minus station × stepDegrees, the transfer frame moves that indexed child too.
             Index pauses and moves the drive to station × 360 / divisions. Station is zero-based.
+            checkGears compares nominal external spur meshes and the three saved joint rates at rest, without moving
+            the preview. Omit gearIDs for nearby overlapping pairs or supply [driver, driven] body IDs for a specific pair.
             Save and clear accept preview. Show and play set controls. Pause freezes the current preview. Close restores
             assembly. Inspect with detail returns world transforms for the current pose. RPM controls the drive input.
-            """, ["revision": integer, "action": choice(["inspect", "save", "clear", "show", "play", "pause", "close", "index"]),
+            """, ["revision": integer, "action": choice(["inspect", "save", "clear", "show", "play", "pause", "close", "index", "checkGears"]),
+                  "gearIDs": array(string, min: 2, max: 2, unique: true),
                   "divisions": integer, "station": integer,
                   "joints": array(joint, min: 1, max: 256), "angleDegrees": number, "steeringDegrees": range(-180...180),
                   "pitchDegrees": range(-65...45), "rpm": range(-30...30), "preview": boolean, "detail": boolean],
@@ -33,6 +36,7 @@ extension MacCadMCP {
     func compoundMotion(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         let revision: UInt64 = try args.required("revision"), action: String = try args.required("action")
         guard revision == doc.part.package.manifest.revision, !doc.saving else { throw MCPFailure("Finish saving and read the current revision.") }
+        guard action == "checkGears" || !args.has("gearIDs") else { throw MCPFailure("Use gearIDs with checkGears.") }
         guard action == "index" || !args.hasAny(["divisions", "station"]) else {
             throw MCPFailure("Use divisions and station with index.")
         }
@@ -42,6 +46,9 @@ extension MacCadMCP {
         }
         var reply: Object = [:]
         switch action {
+        case "checkGears":
+            guard doc.part.package.manifest.compoundMotion != nil else { throw MCPFailure("Save a compound drive first.") }
+            reply["gearCheck"] = try json(CompoundGearCheck(CompoundGearCheck.wheels(in: doc.part), pair: args.optional("gearIDs")))
         case "save", "clear":
             try requireRevision(args, in: doc)
             var package = doc.part.package

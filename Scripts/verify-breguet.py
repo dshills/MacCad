@@ -31,6 +31,33 @@ def verify(s, model, out, folder, views):
                 render(view["name"])
     recall(model["savedCameraViews"][0])
 
+    # Cross-check the nominal report against the solid kernel at rest and
+    # the actual playhead below. A static gap alone cannot prove a mesh.
+    def inspect(*pair):
+        previous=s.revision
+        args={"gearIDs":[bodies[name] for name in pair]} if pair else {}
+        report=s.edit("compound_motion",action="checkGears",**args)["gearCheck"]
+        assert previous==s.revision
+        return report
+
+    report=inspect()
+    assert len(report["pairs"])==7 and not report["skipped"] and not report["unpaired"], report
+    for row in report["pairs"]:
+        assert not row["issues"],row
+        fit=s.call("measure",kind="clearance",body=row["first"],otherBody=row["second"])
+        near(fit["overlapMM3"],0)
+        assert fit["distanceMM"]>0,fit
+    rate=1
+    for a,b,distance in [("Centre wheel","Third pinion",45),("Third wheel","Fourth pinion",50),
+                         ("Fourth wheel","Reversing pinion",30),("Reversing pinion","Carriage pinion",15)]:
+        row,=inspect(a,b)["pairs"]
+        near(row["centerMM"],distance)
+        near(row["faceOverlapMM"],3.6)
+        near(row["actualRatio"],row["expectedRatio"])
+        rate*=row["actualRatio"]
+    near(rate,60)
+    print("Seven gear pairs checked at rest. The carriage turns 60 times per minute-hand turn.", flush=True)
+
     # Check motion from actual composed world transforms including the
     # oscillating balance and Earth’s satellite on their moving parents.
     def pose(angle, moon=0, sky=0):
@@ -55,6 +82,15 @@ def verify(s, model, out, folder, views):
     render("Lunar eclipse")
     s.edit("compound_motion",action="close")
     print(len(rotations), "animated bodies. Hands, train, winding, balance, lunar and orbital motion verified.",flush=True)
+
+    joints=s.edit("compound_motion",action="inspect")["joints"]
+    next(j for j in joints if j["name"]=="Reverser")["ratios"][0]=1
+    s.edit("compound_motion",action="save",joints=joints)
+    broken=inspect()
+    assert sum(bool(row["issues"]) for row in broken["pairs"])==2
+    s.undo()
+    assert inspect()==report
+    print("Reversed idler diagnosed on both sides. Undo restored the train.",flush=True)
 
     def heights():
         return {b["id"]: b["maximumMM"][2] for b in s.model()["document"]["bodies"]}

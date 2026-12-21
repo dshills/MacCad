@@ -64,6 +64,8 @@ struct CompoundMotionPanel: View {
     @ObservedObject var document: SceneDocument
     @State private var divisions = 37
     @State private var showsTravel = false
+    @State private var showsGears = false
+    @State private var gearWheels: [CompoundGearCheck.Wheel] = []
 
     private func indexRow(_ current: CompoundControls) -> some View {
         let count = min(max(divisions, 2), 3600)
@@ -156,7 +158,16 @@ struct CompoundMotionPanel: View {
                         Label(current.playing ? "Pause" : "Play", systemImage: current.playing ? "pause.fill" : "play.fill")
                     }.buttonStyle(.borderedProminent)
                     control("Speed", \.rpm, -30...30, suffix: " rpm")
+                    if gearWheels.count > 1 {
+                        Button("Check Gears", systemImage:"gearshape.2") { showsGears = true }
+                            .popover(isPresented:$showsGears) {
+                                GearCheckPanel(wheels:gearWheels)
+                            }
+                    }
                     Button("Reset") { document.showCompound(.init()) }
+                        .task(id: document.part.evaluationID) {
+                            gearWheels = CompoundGearCheck.wheels(in:document.part)
+                        }
                     Button("Done") { document.closeCompound() }
                 }
                 HStack(spacing: 16) {
@@ -330,5 +341,63 @@ private struct MachineTravelPanel: View {
             }
             checking = false
         }
+    }
+}
+
+struct GearCheckPanel: View {
+    let wheels: [CompoundGearCheck.Wheel]
+    @State private var first: CADID?
+    @State private var second: CADID?
+
+    private func picker(_ name: String, selection: Binding<CADID?>) -> some View {
+        Picker(name, selection:selection) {
+            Text("Automatic").tag(nil as CADID?)
+            ForEach(wheels) { wheel in Text(wheel.name).tag(Optional(wheel.id)) }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment:.leading, spacing:10) {
+            Label("Check Gears", systemImage:"gearshape.2").font(.headline)
+            picker("Driver",selection:$first)
+            picker("Driven",selection:$second)
+            if (first == nil) != (second == nil) {
+                Text("Choose both gears to check a specific pair, including separated wheels.")
+            } else {
+                let ids = [first,second].compactMap { $0 }
+                switch Result(catching: { try CompoundGearCheck(wheels,pair:ids.isEmpty ? nil : ids) }) {
+                case .failure(let error):
+                    Text(error.localizedDescription).foregroundStyle(.orange)
+                case .success(let report):
+                    Text(report.scope).font(.caption).foregroundStyle(.secondary)
+                    ScrollView {
+                        LazyVStack(alignment:.leading,spacing:8) {
+                            if report.pairs.isEmpty { Text("No nearby pairs. Choose a driver and driven gear above.") }
+                            ForEach(report.pairs.indices, id: \.self) { i in
+                                let pair = report.pairs[i]
+                                Divider()
+                                Label("\(pair.driver) → \(pair.driven)",systemImage:pair.issues.isEmpty ? "checkmark.circle" : "exclamationmark.triangle")
+                                    .foregroundStyle(pair.issues.isEmpty ? Color.green : .orange)
+                                Text(String(format:"%d × %d teeth    %.6g / %.6g mm centers    %.5g mm overlap",
+                                            pair.driverTeeth,pair.drivenTeeth,pair.centerMM,pair.nominalCenterMM,pair.faceOverlapMM))
+                                    .monospacedDigit()
+                                if let target = pair.expectedRatio, let phase = pair.phaseErrorDegrees {
+                                    let actual = pair.actualRatio.map { String(format:"%+.4g×",$0) } ?? "—"
+                                    Text(String(format:"Drive %@    Target %+.4g×    Phase offset %.5g°",actual,target,abs(phase) < 1e-5 ? 0 : phase))
+                                        .monospacedDigit().foregroundStyle(.secondary)
+                                }
+                                ForEach(pair.issues,id:\.self) { Text($0) }
+                            }
+                            if !report.unpaired.isEmpty { Text("Unpaired · "+report.unpaired.joined(separator:", ")) }
+                            if !report.skipped.isEmpty {
+                                Text("Outside this check").bold()
+                                ForEach(report.skipped.indices,id:\.self) { Text(report.skipped[$0]) }
+                            }
+                        }.font(.callout).textSelection(.enabled)
+                    }.frame(height:284)
+                    Text(report.limitation).foregroundStyle(.secondary).font(.caption)
+                }
+            }
+        }.frame(width:406,alignment:.leading).padding()
     }
 }
