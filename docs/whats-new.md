@@ -1,10 +1,10 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
 ## MacCad 0.31.0
 
-**Local development build** · [Watch Breguet](../Examples/videos/295-breguet.mp4) · [Try the editable clock](../Examples/README.md#295-breguet-astronomical-clock) · [Follow along with MCP](mcp.md#photograph-and-test-breguet)
+**Build 34** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.31.0) · [Printable clock exercise, page 65](../output/pdf/MacCad-Users-Guide.pdf#page=65) · [Watch Breguet](../Examples/videos/295-breguet.mp4) · [Try the editable clock](../Examples/README.md#295-breguet-astronomical-clock) · [Follow along with MCP](mcp.md#photograph-and-test-breguet)
 
 [![The dial, hands and balance of the astronomical clock under Midnight light](../Examples/screenshots/295-midnight.webp)](../Examples/videos/295-breguet.mp4)
 
@@ -13,6 +13,9 @@
 3. **Try a different finish.** Compare the clock in [three palettes](project-engineering.md#compare-design-options). Preview chrome and pale oak. Apply and undo the whole change once.
 4. **Show the movement.** Make a [showreel](inspection-and-exchange.md#film-a-moving-mechanism) with a moving tourbillon or [give someone a 3D view](inspection-and-exchange.md#share-an-interactive-3d-view) to explore offline.
 5. **Check the gear train.** Inspect [seven pairs](assembly-motion.md#check-the-breguet-gear-train) for spacing, tooth alignment and relative speed. Follow the drive from the center wheel to the carriage.
+6. **Choose how your agent works.** [Start an MCP session](mcp.md#choose-how-maccad-appears) in Headless, Preview or Interactive mode. Watch the camera move from the dial to the tourbillon in Preview. The gold lock applies to the viewing panel. The agent can still edit and save.
+
+Large assemblies reuse GPU data when a single part moves. Finish comparisons share the model geometry across views, and movie export can render the next frame while encoding the last one.
 
 ## MacCad 0.30.0
 

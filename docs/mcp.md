@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Choose how MacCad appears
 
-With the 0.31 development build, set the server’s `args` before connecting. You can save three client profiles with the same executable. Pick the one you want for each task.
+In MacCad 0.31.0, set the server’s `args` before connecting. You can save three client profiles with the same executable. Pick the one you want for each task.
 
 | Mode | Server arguments | What you see |
 |---|---|---|
@@ -43,7 +43,7 @@ Save the model before disconnecting. If a Headless or Preview connection ends wi
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load the full catalog (265 tools in the 0.31.0 development build). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load the full catalog (265 tools in MacCad 0.31.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}

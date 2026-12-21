@@ -1,13 +1,14 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.30.0 · [Printable guide (PDF, 64 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.31.0 · [Printable guide (PDF, 66 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
-[![Galvani’s tilted impeller and low-profile vise under the face mill](../Examples/screenshots/294-work.webp)](assembly-motion.md#drive-a-five-axis-machining-center)
+[![Breguet’s open dial under Midnight lighting](../Examples/screenshots/295-midnight.webp)](../Examples/videos/295-breguet.mp4)
 
-Start with a plate and one hole. Widen the plate and the hole follows its center. On a larger scale, change the tool gauge in Galvani and see which machines inherit it. If you prefer to start at the controls, go straight to [the five-axis workshop on page 61](../output/pdf/MacCad-Users-Guide.pdf#page=61).
+Start with a plate and one hole. Widen the plate and the hole follows its center. For a working mechanism, [bring Breguet to life on page 65](../output/pdf/MacCad-Users-Guide.pdf#page=65). To watch an agent move the camera while you work in another app, [set up Preview on page 66](../output/pdf/MacCad-Users-Guide.pdf#page=66).
 
-- **0.31.0 development preview** · [Work through Breguet](whats-new.md#maccad-0310) · [Light the viewport](inspection-and-exchange.md#light-the-model-as-you-edit) · [Snap faces](solid-modeling.md#align-a-depth-to-a-neighboring-face) · [Record a showreel](inspection-and-exchange.md#film-a-moving-mechanism)
-- **New in 0.30.0** · [Start a design](getting-started.md#start-a-new-design) · [Edit a face](#edit-a-face) · [Preview a change](solid-modeling.md#edit-a-face-on-the-model) · [Jog a machine](assembly-motion.md#drive-a-five-axis-machining-center)
+- **New in 0.31.0** · [Work through Breguet](whats-new.md#maccad-0310) · [Light the viewport](inspection-and-exchange.md#light-the-model-as-you-edit) · [Snap faces](solid-modeling.md#align-a-depth-to-a-neighboring-face) · [Record a showreel](inspection-and-exchange.md#film-a-moving-mechanism)
+- **Agent workspace** · [Choose a mode](mcp.md#choose-how-maccad-appears) · [Identify a clock part](mcp.md#identify-three-faces-on-breguet) · [Test the movement](mcp.md#photograph-and-test-breguet)
+- **Hands-on modeling** · [Start a design](getting-started.md#start-a-new-design) · [Edit a face](#edit-a-face) · [Preview a change](solid-modeling.md#edit-a-face-on-the-model) · [Jog a machine](assembly-motion.md#drive-a-five-axis-machining-center)
 - **Five-axis workshop** · [Run Galvani](assembly-motion.md#drive-a-five-axis-machining-center) · [Derive a family](solid-modeling.md#derive-a-family-of-assemblies) · [Measure endplay](precision-inspection.md#predict-endplay-from-actual-faces) · [See all six updates](whats-new.md#maccad-0290)
 - **First project** · [Set up](#set-up-your-workbench) · [Navigate](#find-your-way-around) · [Sketch](#sketch-a-centered-hole) · [Make a solid](#turn-the-sketch-into-a-part) · [Draw it](#make-a-shop-drawing)
 - **Workshop** · [Gussets](skeleton-frames.md#add-a-gusset-plate) · [Tube wraps](skeleton-frames.md#print-a-full-size-tube-wrap) · [Rolled sheet](solid-modeling.md#develop-a-rolled-cylinder-or-cone) · [Hole inspection](shop-drawings.md#check-a-first-article-against-the-hole-table) · [STEP assemblies](inspection-and-exchange.md#keep-components-in-one-step-file) · [All changes](whats-new.md#maccad-0260)
