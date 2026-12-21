@@ -124,6 +124,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     let automationID = UUID().uuidString.lowercased()
     let sceneDocument: SceneDocument
     var agentPreview: MCPPreviewPanel?
+    var collaborationPanel: CollaboratePanel?
     let templateName: String?
     var didClose: (() -> Void)?
     var placement: DocumentWindowPlacement?
@@ -327,6 +328,8 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
             if key == .dependencyInspector { dependencyBrowser = nil }
             return
         }
+        sceneDocument.collaboration?.disconnect()
+        collaborationPanel?.close(); collaborationPanel = nil
         agentPreview?.close(); agentPreview = nil
         for panel in panels.values { panel.close() }
         panels.removeAll()
@@ -555,7 +558,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
     private var disconnectedWithRecovery = false
     fileprivate var mcpOutput: FileHandle?
-    fileprivate var mcpToolsets: Set<MacCadMCP.Toolset> = []
+    fileprivate(set) var mcpToolsets: Set<MacCadMCP.Toolset> = []
+    private weak var collaborationServer: MCPServer?
+    var legacyEditInProgress = false
     private lazy var geometry = GeometryService(
         resources: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT", isDirectory: true)
     )
@@ -572,8 +577,20 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                                name: .learningHelpRequested, object: nil)
         if let output = mcpOutput {
             let tools = MacCadMCP(application: self)
-            MCPServer(tools: MacCadMCP.catalog(mcpToolsets), invoke: tools.call).start(output: output) { [weak self] in
+            let server = MCPServer(tools: MacCadMCP.sessionTools(mcpToolsets), invoke: tools.call)
+            if Self.mcpMode == .collaborate || Self.mcpMode == .interactive {
+                collaborationServer = server
+                server.requestSnapshot = { [weak self] in self?.requestSnapshot ?? [] }
+            }
+            server.start(output: output) { [weak self] in
                 guard let self else { return }
+                self.collaborationServer = nil
+                for window in self.windows {
+                    window.sceneDocument.collaboration?.disconnect()
+                    window.collaborationPanel?.close()
+                    window.collaborationPanel = nil
+                    window.sceneDocument.collaboration = nil
+                }
                 if Self.mcpMode != .interactive {
                     Task { await self.endMonitoredSession() }
                     return
@@ -770,11 +787,14 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.libraryController?.clearTarget(controller.sceneDocument)
             self.engineeringProject.archives[controller.sceneDocument.projectHistory.sessionId] = nil
             self.windows.removeAll { $0 === controller }
+            if controller.sceneDocument.collaboration != nil { self.collaborationServer?.requestsChanged() }
             self.opening = self.opening.filter { $0.value.window !== controller }
         }
         windows.append(controller)
         if presentations != nil, QualificationOptions.background, let window = controller.window {
             QualificationOptions.showInCorner(window)
+        } else if Self.mcpMode == .collaborate {
+            presentCollaboration(controller)
         } else if Self.mcpMode == .preview {
             let panel = MCPPreviewPanel(document: document)
             controller.agentPreview = panel
@@ -872,6 +892,45 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     }
                 } catch { doc.report(error) }
             }
+        }
+    }
+
+    private var requestSnapshot: [MCPServer.Object] {
+        windows.compactMap { window in
+            guard let collaboration = window.sceneDocument.collaboration else { return nil }
+            return MacCadMCP.queueInfo(collaboration, document: window.automationID)
+        }
+    }
+
+    private func presentCollaboration(_ window: DocumentWindow) {
+        let document = window.sceneDocument
+        if let panel = window.collaborationPanel {
+            panel.orderFrontRegardless()
+            return
+        }
+        let collaboration = Collaboration(document: document)
+        document.collaboration = collaboration
+        collaboration.onChange = { [weak self] in self?.collaborationServer?.requestsChanged() }
+        let panel = CollaboratePanel(document: document, collaboration: collaboration)
+        panel.saveAs = { [weak self, weak document] in
+            if let document { _ = self?.save(document, asCopy: true) }
+        }
+        window.collaborationPanel = panel
+        if Self.backgroundTests {
+            panel.setFrameOrigin(NSPoint(x: -25000, y: -25000))
+            panel.alphaValue = 0
+        }
+        panel.orderFrontRegardless()
+        collaborationServer?.requestsChanged()
+    }
+
+    @objc private func showCollaboration(_ sender: NSMenuItem) {
+        guard let window = current, collaborationServer != nil,
+              !legacyEditInProgress, Self.mcpMode == .interactive else { return }
+        presentCollaboration(window)
+        if sender.tag == 1 {
+            do { try window.collaborationPanel?.draft.pinSelection() }
+            catch { window.sceneDocument.report(error) }
         }
     }
 
@@ -1355,6 +1414,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if libraryHasFocus { return partLibraryWindow.canClose }
             if let panel = current?.activeDocumentPanel { return panel.attachedSheet == nil }
             return closeTarget?.canRequestClose == true
+        case #selector(showCollaboration(_:)):
+            guard collaborationServer != nil, !legacyEditInProgress, let doc, hasNoSheet else { return false }
+            return doc.collaboration != nil || (doc.canStartFeature && !doc.saving)
         case #selector(showDesignChecks): return doc?.canReviewChecks == true && hasNoSheet
         case #selector(rightAngleDrive), #selector(driveEngineering): return doc?.canStartFeature == true
         case #selector(precisionInspection): return doc?.canStartFeature == true && doc?.part.active.isEmpty == false
@@ -1616,6 +1678,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         sheetCmd("Compare Finishes…", to: modeling, when: \.canReviewDesign, extra: { !$0.part.active.isEmpty },
                  min: NSSize(width: 740, height: 540), pref: NSSize(width: 1080, height: 860)) { doc, close in
             CompareFinishesSheet(document: doc) { _ = close() }
+        }
+        if mcpOutput != nil, Self.mcpMode == .interactive {
+            add("Collaborate…", #selector(showCollaboration(_:)), to: modeling)
+            add("Pin Selection for Agent", #selector(showCollaboration(_:)), tag: 1, to: modeling)
         }
         add("Design Checks…", #selector(showDesignChecks), to: modeling)
         docCmd("Manufacturing Checks…", to: modeling, when: \.canBeginManufacturingChecks) { $0.beginManufacturingChecks() }

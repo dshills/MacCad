@@ -1,0 +1,115 @@
+import AppKit
+import MacCadCore
+import MacCadSketch
+import XCTest
+@testable import MacCad
+
+/// A reproducible, offscreen walkthrough of the public example. Never edits the original.
+final class CollaborateDemoTests: XCTestCase {
+    @MainActor func testBreguetCompanion() async throws {
+        guard ProcessInfo.processInfo.environment["MACCAD_COLLABORATE_CAPTURE"] != nil else {
+            throw XCTSkip("Set TEST_RUNNER_MACCAD_COLLABORATE_CAPTURE=1 for native Collaborate captures.")
+        }
+        let output = repoRoot.appendingPathComponent(".build/v32/film", isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let (doc, _) = try await openExampleDocument("295 Breguet Astronomical Clock")
+        let server = MacCadMCP(application: Application())
+        let session = Collaboration(document: doc)
+        doc.collaboration = session
+        let panel = CollaboratePanel(document: doc, collaboration: session, useEditorSelection: false)
+        defer {
+            session.disconnect()
+            panel.close()
+            doc.cancelOperations()
+        }
+        panel.setContentSize(NSSize(width: 760, height: 820))
+        panel.setFrameOrigin(NSPoint(x: -26000, y: -26000))
+        panel.alphaValue = 0
+        panel.orderBack(nil)
+        let host = try XCTUnwrap(panel.contentView)
+        let draft = panel.draft
+        let manifest = doc.part.package.manifest
+        let ring = try XCTUnwrap(manifest.bodies.first { $0.name == "Chapter ring 5" })
+
+        @MainActor func capture(_ name: String) async throws {
+            try await Task.sleep(for: .milliseconds(620))
+            host.layoutSubtreeIfNeeded()
+            // cacheDisplay omits CAMetalLayer. Place the native raster at its exact
+            // position inside the stage, underneath all SwiftUI overlays and marks.
+            let live = draft.frame == nil
+            defer { if live { draft.still = nil } }
+            if live {
+                let view = try XCTUnwrap(doc.solidViewport)
+                let snapshot = try view.pngSnapshot()
+                XCTAssertNotNil(snapshot.studio, "Lost the light rig during " + name)
+                draft.still = try await ViewportPNG.image(snapshot, resolution: .viewport)
+            } else {
+                _ = try XCTUnwrap(draft.still)
+            }
+            try await Task.sleep(for: .milliseconds(160))
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            try data.write(to: output.appendingPathComponent(name + ".png"), options: .atomic)
+        }
+
+        @MainActor func pinRing() async throws {
+            let frame = try draft.freeze()
+            // Locate a visible surface of the named body in this particular camera.
+            // Resolve a fresh tap through the same picker as an actual designer.
+            let saved = doc.picks
+            defer { doc.picks = saved }
+            doc.picks = [.init(kind: .body, version: try XCTUnwrap(frame.part.active[ring.id]), key: "")]
+            let point = try XCTUnwrap(frame.selection(in: doc).first).point
+            try await draft.mark(.init(kind: .tap, points: [point]))
+            XCTAssertEqual(draft.pin?.targets.first?.bodyID, ring.id)
+            for _ in 0..<80 where draft.still == nil && draft.issue == nil {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            _ = try XCTUnwrap(draft.still, draft.issue ?? "Missing frozen frame")
+        }
+
+        doc.recallCameraView(try XCTUnwrap(manifest.savedCameraViews.first { $0.name == "Breguet" }).id)
+        try await capture("00-live")
+        doc.recallCameraView(try XCTUnwrap(manifest.savedCameraViews.first { $0.name == "Chapter" }).id)
+        try await capture("01-chapter")
+        try await pinRing()
+        draft.text = "Make this chapter ring turned brass. Keep the rest in ivory."
+        try await capture("02-pin")
+        let request = try draft.send()
+        try await capture("03-sent")
+        try session.acknowledge(request.id)
+        let proposal = try await session.propose(request.id, revision: request.revision, steps: [
+            ["command": "set_body", "arguments": ["body": ring.id.description, "appearance": "turnedBrass"]]
+        ], operationID: "chapter", server: server)
+        doc.setReviewView(.current)
+        try await capture("04-before")
+        doc.setReviewView(.proposed)
+        try await capture("05-after")
+        XCTAssertEqual(doc.part.package.manifest.bodies, manifest.bodies)
+        try session.accept(XCTUnwrap(proposal.proposalID))
+        XCTAssertEqual(doc.part.package.manifest.bodies.first { $0.id == ring.id }?.appearance, .turnedBrass)
+        XCTAssertEqual(doc.part.package.manifest.bodies.filter { $0.id != ring.id },
+                       manifest.bodies.filter { $0.id != ring.id })
+        try await capture("06-accepted")
+        doc.undo()
+        XCTAssertEqual(doc.part.package.manifest.bodies, manifest.bodies)
+        try await capture("07-undo")
+        // A saved Photo Studio rig and editable model lighting are distinct modes.
+        if doc.showsStudio { doc.toggleStudio() }
+        XCTAssertTrue(doc.canLightModel)
+        try await capture("07-model")
+        try await pinRing()
+        draft.text = "Try warm amber lighting across the dial."
+        let second = try draft.send()
+        try session.acknowledge(second.id)
+        let lighting = try await session.propose(second.id, revision: second.revision, steps: [],
+                                                  lighting: .amber, operationID: "amber", server: server)
+        try await capture("08-amber")
+        try session.accept(XCTUnwrap(lighting.proposalID))
+        XCTAssertEqual(doc.modelLighting, .amber)
+        XCTAssertEqual(doc.part.package.manifest.bodies, manifest.bodies)
+        try await capture("09-lighting")
+    }
+}

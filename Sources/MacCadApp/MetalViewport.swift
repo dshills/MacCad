@@ -198,6 +198,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var firstClickFace: SceneDocument.Pick?, faceDrag: DirectFaceDrag?, faceDraftID: UUID?, facePreviewTask: Task<Void, Never>?
     private var displayedRefinements: [UUID: UUID] = [:], displayedExplodedView = false
     private var displayedBodyOffsets: [CADID: SIMD3<Double>] = [:], displayedBodyTranslations: [SIMD3<Double>] = []
+    private var displayedMotion: [CADID: MotorDrive.Motion] = [:]
+    private var lastDrawnPose: (generation: UUID?, camera: Camera, offsets: [CADID: SIMD3<Double>], motions: [CADID: MotorDrive.Motion])?
     private(set) var meshUploadCount = 0
     var highlightedBodyIndices: IndexSet { renderer.bodyAppearance.selectedBodies }
     var displayedFinishes: [Int: BodyAppearancePreset] { renderer.bodyAppearance.presets }
@@ -285,7 +287,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     deinit { navigationPreparation?.cancel(); navigationSettle?.cancel(); pendingStudioOcclusion?.cancel() }
     required init(coder: NSCoder) { fatalError("Create the viewport with a document.") }
 
-    func pngSnapshot(selected body: EvaluatedBody? = nil) throws -> ViewportPNG.Snapshot {
+    /// Capture the same camera and transforms together, even if a playback tick
+    /// has advanced the document since the last frame was drawn.
+    func collaborationSnapshot() throws -> (ViewportPNG.Snapshot, [EvaluatedBody]) {
+        (try pngSnapshot(freezePose: true), displayedBodies)
+    }
+
+    func pngSnapshot(selected body: EvaluatedBody? = nil, freezePose: Bool = false) throws -> ViewportPNG.Snapshot {
         guard let document, !renderingFailed, orbit == nil, displayedGeneration == document.viewportGeneration,
               !document.isDirectBodyPlacementActive, !document.isComponentPlacementHandleActive,
               document.componentPlacementVisual == nil, pendingPlacement == nil,
@@ -295,13 +303,19 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let scale = max(1, Int(convertToBacking(NSSize(width: 1, height: 1)).width.rounded()))
         let studio = document.viewportLighting(light: outputLight, increasedContrast: increasedContrast)
         let presets = document.viewportAppearancePresets
+        // Offscreen hosts can have an old initial drawable but no presentation
+        // loop. In that case the latest uploaded pose is the frame to export.
+        let frozen = freezePose && window?.isVisible == true && lastDrawnPose?.generation == displayedGeneration
+            ? lastDrawnPose : nil
+        let motions = frozen?.motions ?? (freezePose ? displayedMotion : document.viewportMotion)
+        let offsets = frozen?.offsets ?? displayedBodyOffsets
         func imageBody(_ body: EvaluatedBody, offset: SIMD3<Double>) -> ViewportPNG.Body {
             let rgb = body.rgba.flatMap { values in
                 values.count >= 3 ? SIMD3(Float(values[0]), Float(values[1]), Float(values[2])) : nil
             }
-            return .init(mesh: body.scene.mesh, color: rgb, preset: presets[body.id] ?? .default, offset: offset, motion: document.viewportMotion[body.id], id: body.id)
+            return .init(mesh: body.scene.mesh, color: rgb, preset: presets[body.id] ?? .default, offset: offset, motion: motions[body.id], id: body.id)
         }
-        var camera = document.camera
+        var camera = frozen?.camera ?? document.camera
         if let body {
             let bounds = body.scene.properties
             camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
@@ -317,7 +331,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
               }) else {
             throw SketchError.invalid("Wait for the Blueprint or section preview before exporting.")
         }
-        var bodies = displayedBodies.map { imageBody($0, offset: displayedBodyOffsets[$0.id] ?? .zero) }
+        var bodies = displayedBodies.map { imageBody($0, offset: offsets[$0.id] ?? .zero) }
         if bodies.isEmpty, let mesh = document.legacyViewportScene?.mesh { bodies = [.init(mesh: mesh)] }
         guard !bodies.isEmpty else { throw SketchError.invalid("Show at least one solid before exporting the viewport.") }
         return .init(bodies: bodies, camera: camera, viewportSize: drawableSize, blueprintSplit: split,
@@ -632,6 +646,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             } else { self.pendingPlacement = nil }
         }
         let motionByBody = document.viewportMotion
+        displayedMotion = motionByBody
         for (id, motion) in motionByBody where motion.translation != .zero { bodyOffsets[id, default: .zero] += motion.translation }
         if rebuild || bodyOffsets != displayedBodyOffsets {
             displayedBodyTranslations = bodyOffsets.isEmpty ? [] : displayedBodies.map { bodyOffsets[$0.id] ?? .zero }
@@ -892,6 +907,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             }
             return
         }
+        lastDrawnPose = (displayedGeneration, camera, displayedBodyOffsets, displayedMotion)
         command.present(drawable); command.commit()
     }
 

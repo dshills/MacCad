@@ -587,6 +587,7 @@ final class SceneDocument: ObservableObject {
         var stepCount: Int { max(1, commands.count) }
         var isActive: Bool { phase == .preparing || phase == .ready }
     }
+    var collaboration: Collaboration?
     @Published private(set) var modelingPlan: ModelingPlanStatus?
     private var modelingPlanTask: Task<Void, Never>?
     private var modelingPlanDeadline: Task<Void, Never>?
@@ -3979,7 +3980,11 @@ final class SceneDocument: ObservableObject {
 
     var canSwitchStudio: Bool { canPresentStudio && !visibleGeometry.isEmpty }
     private var canPresentStudio: Bool { !hasCloseableDraft && !showsSketchCanvas && !isWorking && !saving && !fileFinalizing }
-    var effectiveStudioSettings: StudioSettings? { showsStudio && canPresentStudio ? studioSettings : nil }
+    var effectiveStudioSettings: StudioSettings? {
+        // Comparing a finish must keep the same rig and framing on both sides.
+        let comparingRequest = collaboration?.activeRequestID != nil && confirmation != nil
+        return showsStudio && (canPresentStudio || comparingRequest) ? studioSettings : nil
+    }
 
     func toggleStudio() {
         guard showsStudio || canSwitchStudio else { return }
@@ -11912,7 +11917,7 @@ final class SceneDocument: ObservableObject {
                 }
                 try Task.checkCancellation()
                 guard document.modelingPlan?.id == status.id, document.modelingPlan?.phase == .preparing else { return }
-                try sourceCheck?(); document.review(candidate, fitComparison: true)
+                try sourceCheck?(); document.review(candidate, fitComparison: document.collaboration?.activeRequestID == nil)
                 var ready = status; ready.phase = .ready; ready.completedSteps = status.stepCount; ready.results = results
                 document.modelingPlan = ready; document.modelingPlanTask = nil; document.cancelTask(\.modelingPlanDeadline)
             } catch is CancellationError { document.finishModelingPlan(status.id, phase: .canceled) }
@@ -11921,6 +11926,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func applyModelingPlan(id: UUID) throws {
+        try collaboration?.checkApply(id)
         guard let plan = modelingPlan, plan.id == id, plan.phase == .ready, let confirmation, isIdleForEdit else {
             throw MCPFailure("The matching modeling plan must be ready before it can be applied.")
         }

@@ -4,14 +4,14 @@ import MacCadCore
 /// The viewing mode is selected by the person starting the host. A tool call
 /// cannot make a quiet session visible or turn a monitor into an editor.
 enum MCPMode: String, CaseIterable {
-    case headless, preview, interactive
+    case headless, preview, interactive, collaborate
 
     static func parse(_ arguments: [String]) throws -> Self {
         let flags = arguments.indices.filter { arguments[$0] == "--mcp-mode" || arguments[$0].hasPrefix("--mcp-mode=") }
         guard let i = flags.first else { return .interactive }
         let value = arguments[i] == "--mcp-mode" ? arguments.dropFirst(i + 1).first : String(arguments[i].dropFirst("--mcp-mode=".count))
         guard flags.count == 1, let value, let mode = Self(rawValue: value) else {
-            throw MCPFailure("Pass --mcp-mode once with headless, preview or interactive.")
+            throw MCPFailure("Pass --mcp-mode once with headless, preview, interactive or collaborate.")
         }
         return mode
     }
@@ -20,6 +20,7 @@ enum MCPMode: String, CaseIterable {
         switch self {
         case .headless: "Headless. Work offscreen. Export images or use review_changes to share results. Window commands are unavailable."
         case .preview: "Preview. The person can watch the model in a read-only panel. The agent can edit it. Preview plans before applying and describe the proposed changes."
+        case .collaborate: "Collaborate. Start in Review. Inspect list_requests, use only designer pin IDs, acknowledge and reply or propose_for_request. The designer accepts locally. No direct edits."
         case .interactive: "Interactive. The person and agent share the MacCad workspace. Recheck the revision before editing."
         }
     }

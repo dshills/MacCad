@@ -477,7 +477,8 @@ enum ViewportPick {
                               allowedEdges: Set<ModelCommand.EdgeSlot>? = nil,
                               excludingBody: BodyVersion? = nil,
                               showsTangentEdges: Bool = false, drawableSize: CGSize? = nil, radius requestedRadius: Double = 8,
-                              featureEdgesOnly: Bool = false, motions: [CADID: MotorDrive.Motion] = [:]) -> Selection? {
+                              featureEdgesOnly: Bool = false, motions: [CADID: MotorDrive.Motion] = [:],
+                              displayedOffsets: [CADID: SIMD3<Double>] = [:]) -> Selection? {
         // Thickness is measured at the clicked point, even beside an edge at a different depth.
         let radius = analyticFilter == .wallThicknessFace ? 0 : requestedRadius
         let projectionSize = drawableSize ?? size
@@ -593,8 +594,11 @@ enum ViewportPick {
             let transform: simd_double4x4
             if let motion = motions[body.id] {
                 let rotation = simd_quatd(angle: motion.angle, axis: motion.axis)
-                let origin = motion.pivot + motion.translation + rotation.act(mesh.origin - motion.pivot)
+                let offset = displayedOffsets[body.id] ?? motion.translation
+                let origin = motion.pivot + offset + rotation.act(mesh.origin - motion.pivot)
                 transform = clipTransform(relativeTo: origin) * simd_double4x4(rotation)
+            } else if let offset = displayedOffsets[body.id] {
+                transform = clipTransform(relativeTo: mesh.origin + offset)
             } else {
                 transform = clipTransform(relativeTo: mesh.origin)
             }

@@ -551,6 +551,29 @@ struct MacCadMCP {
     private static let toolsByName = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
 
     func call(_ name: String, _ values: Object) async throws -> MCPServer.ToolResult {
+        let source = (values["document"] as? String).flatMap { try? openWindow(for: $0) }
+        let watched = source?.sceneDocument.collaboration
+        let participating = Application.mcpMode == .collaborate || watched != nil ||
+            (source == nil && application.mcpWindows.contains { $0.sceneDocument.collaboration != nil })
+        let isLegacyWrite = !participating && Self.toolsByName[name]?.readOnly != true
+        if isLegacyWrite { application.legacyEditInProgress = true }
+        defer { if isLegacyWrite { application.legacyEditInProgress = false } }
+        if let source, let watched {
+            if let receipt = try await collaborationCall(name, values, window: source, session: watched) {
+                return withQueue(receipt, in: watched)
+            }
+        }
+        if participating {
+            try authorizeInspection(name, values, readOnly: Self.toolsByName[name]?.readOnly == true, session: watched)
+        } else if Self.requestNames.contains(name) {
+            throw MCPFailure("Choose Model → Collaborate in this document, or launch with --mcp-mode collaborate.")
+        }
+        let receipt = try await ordinaryCall(name, values)
+        guard participating else { return receipt }
+        return withQueue(receipt, in: watched)
+    }
+
+    private func ordinaryCall(_ name: String, _ values: Object) async throws -> MCPServer.ToolResult {
         var pngs: [Data] = []
         guard Application.mcpMode == .preview, Self.toolsByName[name]?.readOnly == false,
               let handle = values["document"] as? String, let panel = try? openWindow(for: handle).agentPreview,
