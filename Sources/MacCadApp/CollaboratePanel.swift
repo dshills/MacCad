@@ -51,6 +51,9 @@ import MacCadSketch
     @Published var text = ""
     @Published var issue: String?
     @Published var drawing = false
+    @Published var addToSelection = false
+    @Published var showComposer = false
+    @Published var showFinishes = false
     @Published var selectedID: String?
     @Published var superseding: String?
     @Published var dimensionEnabled = false
@@ -65,6 +68,8 @@ import MacCadSketch
     @Published private(set) var resolving = false
     @Published private(set) var fitSummary: String?
     @Published private(set) var copied: String?
+    @Published private(set) var finish: BodyAppearancePreset?
+    @Published private(set) var finishReady = false
     private var imageTask: Task<Void, Never>?
     private var copyTask: Task<Void, Never>?
 
@@ -119,8 +124,19 @@ import MacCadSketch
         try publishPin()
     }
 
-    func mark(_ mark: Frame.Mark) async throws {
+    func mark(_ mark: Frame.Mark, adding: Bool = false) async throws {
         guard let source = frame, !resolving else { return }
+        session.clearPointer()
+        if !adding && !addToSelection {
+            pin = nil
+            hits = []
+            marks = []
+            if finish != nil {
+                finish = nil
+                finishReady = false
+                show(source)
+            }
+        }
         resolving = true
         defer { if frame === source { resolving = false } }
         let targets = try await source.resolve(mark)
@@ -130,6 +146,7 @@ import MacCadSketch
             throw MCPFailure("No visible part under that mark. Try a point closer to the center of the part.")
         }
         issue = nil
+        if finish != nil, let frame { finish = nil; finishReady = false; show(frame) }
         marks.append(mark)
         for hit in targets {
             if let i = hits.firstIndex(where: { $0.pick == hit.pick }) {
@@ -143,6 +160,7 @@ import MacCadSketch
 
     func toggle(_ index: Int) {
         guard hits.indices.contains(index), !resolving else { return }
+        if finish != nil, let frame { finish = nil; finishReady = false; show(frame) }
         hits[index].confirmed.toggle()
         perform { try publishPin() }
     }
@@ -150,11 +168,66 @@ import MacCadSketch
     private func publishPin() throws {
         pin = nil
         copied = nil
+        session.clearPointer()
         guard let frame, !confirmed.isEmpty else { return }
         pin = try session.pin(frame: frame, targets: confirmed, marks: marks)
     }
 
+    func previewFinish(_ preset: BodyAppearancePreset?) {
+        guard let pin, let source = frame, session.activeRequestID == nil else { return }
+        imageTask?.cancel()
+        finish = preset
+        finishReady = false
+        let ids = Set(pin.targets.map(\.bodyID))
+        imageTask = Task { [weak self] in
+            do {
+                let image: CGImage
+                if let preset { image = try await source.preview(preset, on: ids) }
+                else { image = try await source.image() }
+                try Task.checkCancellation()
+                guard self?.pin?.id == pin.id, self?.frame === source else { return }
+                self?.still = image
+                self?.finishReady = preset != nil
+            } catch {
+                guard !Task.isCancelled, self?.frame === source else { return }
+                self?.clearMarks()
+                self?.issue = error.localizedDescription
+            }
+        }
+    }
+
+    func applyFinish() throws {
+        guard let pin, let finish, finishReady, session.connected, session.activeRequestID == nil,
+              document.part.evaluationID == pin.frame.evaluation, document.part.package.manifest.revision == pin.frame.revision,
+              document.canStartFeature else { throw MCPFailure("Pin the current geometry and preview the finish again.") }
+        let ids = Set(pin.targets.map(\.bodyID))
+        guard ids.contains(where: { document.bodyAppearance(for: $0) != finish }) else {
+            throw MCPFailure("These parts already have that finish.")
+        }
+        document.setBodyAppearance(finish, for: ids)
+        guard ids.allSatisfy({ document.bodyAppearance(for: $0) == finish }) else {
+            throw MCPFailure(document.error ?? "Could not apply the finish.")
+        }
+        reset()
+    }
+
+    func setLight(_ light: LiveLight) {
+        guard document.canAdjustLiveLight, session.activeRequestID == nil else {
+            issue = "Finish the current review and use Studio or a shaded model to adjust lighting."
+            return
+        }
+        if frame != nil { clearMarks() }
+        document.liveLight = light
+        issue = nil
+    }
+
     func clearMarks() {
+        if pin?.id == session.pointerID { session.clearPointer() }
+        addToSelection = false
+        showComposer = false
+        showFinishes = false
+        finish = nil
+        finishReady = false
         drawing = false
         frame = nil
         still = nil
@@ -191,6 +264,7 @@ import MacCadSketch
         reset()
         choose(requestID: request.id)
         superseding = request.id
+        showComposer = true
         text = request.text
         show(original.frame)
         hits = original.targets
@@ -284,6 +358,7 @@ private struct CollaborateWorkspace: View {
     @State private var tool = MarkTool.pin
     @State private var tapTarget = SceneDocument.Pick.Kind.face
     @State private var permissionOpen = false
+    @State private var showLights = false
     @State private var historyOpen = false
     @State private var dictationHelp = false
     @FocusState private var inputFocused: Bool
@@ -296,6 +371,9 @@ private struct CollaborateWorkspace: View {
                 .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(mint.opacity(0.23)))
                 .frame(minHeight: 126)
             toolShelf
+            if showLights, draft.frame == nil, document.canAdjustLiveLight, session.activeRequestID == nil {
+                LiveLightStrip(document: document, draft: draft, session: session)
+            }
             if let issue = draft.issue {
                 HStack {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -306,20 +384,25 @@ private struct CollaborateWorkspace: View {
             }
             if draft.frame != nil && (!draft.drawing || !draft.hits.isEmpty) {
                 targets
-                composer
+                if draft.pin != nil {
+                    if draft.showFinishes {
+                        LiveFinishStrip(draft: draft)
+                    } else if draft.showComposer {
+                        composer
+                    } else {
+                        pointerBar
+                    }
+                }
             } else if let request = draft.current {
                 RequestCard(document: document, session: session, draft: draft, request: request)
             } else {
-                HStack(spacing: 12) {
-                    Image(systemName: "hand.point.up.left").font(.title2).foregroundStyle(mint)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(draft.useEditorSelection ? "Select a part in the editor, then pin it here." : "Point to a part to start a request.")
-                            .fontWeight(.semibold)
-                        Text("Ask a question, suggest an edit or copy the pin to your chat.")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
+                HStack(spacing: 10) {
+                    Image(systemName: "hand.point.up.left.fill").foregroundStyle(mint)
+                    Text(draft.useEditorSelection ? "Pin your selection, then ask in chat." : "Point here, then ask in chat.")
+                        .fontWeight(.semibold)
                     Spacer()
-                }.padding(13).background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+                    Text("Shift-click to add").foregroundStyle(.secondary)
+                }.font(.callout).padding(12).background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
             }
         }
         .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 14)
@@ -331,6 +414,9 @@ private struct CollaborateWorkspace: View {
         .environment(\.colorScheme, .dark)
         .onChange(of: draft.frame == nil) { _, cleared in
             if cleared { tool = .pin; dictationHelp = false }
+        }
+        .onChange(of: session.activeRequestID) { _, active in
+            if active != nil && draft.frame != nil { draft.reset() }
         }
         .onChange(of: session.requests.count) {
             guard let latest = session.requests.last, draft.superseding == nil else { return }
@@ -386,6 +472,28 @@ private struct CollaborateWorkspace: View {
         }
     }
 
+    private var pointerBar: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "scope")
+            Text(session.pointerID == draft.pin?.id ? "Ready in chat" : "Point again").fontWeight(.bold)
+            if let pin = draft.pin, let first = pin.targets.first {
+                if Set(pin.targets.map(\.bodyID)).count == 1, let d = pin.frame.dimensions(of: first) {
+                    Text(String(format: "%.2f × %.2f × %.2f mm", d.x, d.y, d.z))
+                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+                        .help("Body bounds along X, Y and Z")
+                } else {
+                    Text("\(pin.targets.count) targets")
+                }
+            }
+            Spacer(minLength: 2)
+            Button("Add", systemImage: draft.addToSelection ? "checkmark.circle.fill" : "plus.circle") {
+                draft.addToSelection.toggle()
+            }.help("Keep existing targets when marking again")
+            Button("Clear") { draft.reset() }
+        }.font(.callout).foregroundStyle(mint).padding(11)
+            .background(mint.opacity(0.07), in: RoundedRectangle(cornerRadius: 11))
+    }
+
     private var toolShelf: some View {
         HStack(spacing: 12) {
             if draft.useEditorSelection && draft.frame == nil {
@@ -426,6 +534,21 @@ private struct CollaborateWorkspace: View {
                 .disabled(session.requests.isEmpty)
                 .popover(isPresented: $historyOpen) { history }
             Menu {
+                if draft.pin != nil {
+                    Button(draft.showComposer ? "Back to pointing" : "Add a note…", systemImage: "text.bubble") {
+                        draft.showFinishes = false
+                        draft.previewFinish(nil)
+                        draft.showComposer.toggle()
+                    }
+                    Button(draft.showFinishes ? "Back to pointing" : "Preview finishes…", systemImage: "paintpalette") {
+                        draft.showComposer = false
+                        if draft.showFinishes { draft.previewFinish(nil) }
+                        draft.showFinishes.toggle()
+                    }
+                } else if document.canAdjustLiveLight {
+                    Button(showLights ? "Hide lighting" : "Adjust lighting…", systemImage: "sun.max") { showLights.toggle() }
+                }
+                Divider()
                 Button("Undo", systemImage: "arrow.uturn.backward") { document.undo() }.disabled(!document.canUndo)
                 Button("Redo", systemImage: "arrow.uturn.forward") { document.redo() }.disabled(!document.canRedo)
                 if let save = draft.saveAs {
@@ -552,10 +675,11 @@ private struct CollaborateWorkspace: View {
             HStack(alignment: .center, spacing: 10) {
                 Button("Suggest a dimension", systemImage: "ruler") { draft.dimensionEnabled.toggle() }
                     .foregroundStyle(draft.dimensionEnabled ? mint : .white)
-                    .help("Suggest a dimension with units")
-                TextField("Ask about this part or suggest a change…", text: $draft.text, axis: .vertical)
+                    .help("Suggest a dimension with units").disabled(draft.pin == nil)
+                TextField("Attach a question or instruction…", text: $draft.text)
                     .lineLimit(1...3).textFieldStyle(.plain).focused($inputFocused)
                     .accessibilityLabel("Instruction or question")
+                    .onSubmit { draft.perform { try draft.send() } }
                 Button("Dictate", systemImage: "mic", action: dictate)
                     .help("Use macOS Dictation to compose an editable message")
                 Button {
@@ -564,7 +688,7 @@ private struct CollaborateWorkspace: View {
                     Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold))
                         .frame(width: 29, height: 29).foregroundStyle(.black).background(mint, in: Circle())
                 }.accessibilityLabel("Send request")
-                    .disabled(draft.pin == nil || draft.resolving || draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !session.connected)
+                    .disabled(draft.resolving || draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !session.connected)
             }
             .buttonStyle(.plain).labelStyle(.iconOnly)
         }
@@ -749,9 +873,10 @@ private struct MarkupStage: View {
                 case .circle: mark = .init(kind: .circle, points: path + [end])
                 case .arrow: mark = .init(kind: .arrow, points: [start, end])
                 }
+                let adding = NSEvent.modifierFlags.contains(.shift)
                 Task {
                     guard draft.frame === frame else { return }
-                    do { try await draft.mark(mark) }
+                    do { try await draft.mark(mark, adding: adding) }
                     catch {
                         guard draft.frame === frame || draft.frame == nil else { return }
                         if draft.hits.isEmpty { draft.clearMarks() }
@@ -876,10 +1001,10 @@ private struct RequestCard: View {
 
     private var comparison: Binding<Bool> {
         Binding(get: {
-            if let lighting = session.lightingPreview { return document.modelLighting == lighting }
+            if session.comparingLight { return session.showingLight }
             return document.reviewView == .proposed
         }, set: { preview in
-            if session.lightingPreview != nil { session.showLighting(preview) }
+            if session.comparingLight { session.showLighting(preview) }
             else { document.setReviewView(preview ? .proposed : .current) }
         })
     }
@@ -930,7 +1055,7 @@ private struct RequestCard: View {
                         Button("Check fit") { draft.checkFit(request.id) }
                     }
                     Spacer()
-                    Button("Revise") { draft.revise(request) }
+                    if !request.targetIDs.isEmpty { Button("Revise") { draft.revise(request) } }
                     Button("Dismiss") { draft.perform { try session.dismiss(request.id) } }
                     if let id = request.proposalID, request.state == .proposed {
                         Button {
@@ -952,8 +1077,13 @@ private struct RequestCard: View {
 
     private var detail: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(request.pinID + "    ·    " + targets).font(.caption.bold()).foregroundStyle(mint)
+            Text(request.targetIDs.isEmpty ? "View lighting" : request.pinID + "    ·    " + targets).font(.caption.bold()).foregroundStyle(mint)
             Text(request.text).fontWeight(.medium)
+            if request.state == .queued {
+                Text("Waiting for your client · Copy to chat if it’s idle").font(.caption).foregroundStyle(amber)
+            } else if request.state == .seen && request.summary == nil {
+                Text("Received by your client").font(.caption).foregroundStyle(mint)
+            }
             if let value = request.dimension {
                 let source = value.current.map { "\($0) \(value.unit) → " } ?? ""
                 Text(source + "\(value.value) \(value.unit)")

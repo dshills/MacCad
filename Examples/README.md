@@ -3964,9 +3964,9 @@ Select **Observatoire** in Product Configurations. Look for seven spokes instead
 
 **[Point to one part in 955](videos/295-collaborate.mp4)** · [Collaborate walkthrough](../docs/mcp.md#collaborate-on-a-model) · Local v0.32.0 build
 
-[![A numbered pin on the ivory chapter ring in the Collaborate companion](screenshots/295-collaborate.png)](videos/295-collaborate.mp4)
+[![A numbered pin on the ivory chapter ring in the Collaborate companion](screenshots/295-collaborate-pointer.png)](videos/295-collaborate.mp4)
 
-Open a copy in Collaborate and choose **View → Chapter**. Pin the ivory band beneath XII. Check the label says **Chapter ring 5** and ask the agent to try **Turned Brass**. Compare **Before** and **After**, accept, then undo. Only the selected band changes. The hands, lettering and other ten chapter rings keep their finishes.
+Open a copy in Collaborate and choose **View → Chapter**. Pin the ivory band beneath XII. Check the label says **Chapter ring 5** and **Ready in chat** appears. Say **“Make this turned brass”** in the connected AI chat. Compare **Before** and **After**, accept, then undo. Only the selected band changes. The hands, lettering and other ten chapter rings keep their finishes.
 
 [Watch the 18-second film](videos/295-breguet.mp4) · [Compare three finishes](../docs/project-engineering.md#compare-design-options) · [Check seven gear pairs](../docs/assembly-motion.md#check-the-breguet-gear-train)
 

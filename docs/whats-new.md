@@ -6,7 +6,7 @@
 
 **Local development build 35** · [Watch Collaborate on Breguet](../Examples/videos/295-collaborate.mp4)
 
-Point to a face, circle several parts or draw an arrow between two components. A numbered pin carries the view you marked into the conversation, even if the camera moves. Ask a fit question or suggest a dimension. You can compare a proposal, revise it and undo an accepted edit.
+Point to a face, circle several parts or draw an arrow between two components. When you see **Ready in chat**, ask your AI client about the marked part. A numbered pin preserves the original view even if the camera moves. Ask a fit question or suggest a dimension. You can compare a proposal, revise it and undo an accepted edit.
 
 [Start Collaborate](mcp.md#collaborate-on-a-model) beside your client or pin a selection from the Interactive editor. Choose **Observe**, **Review** or **Autonomous** for each document. Pause edits while you decide.
 

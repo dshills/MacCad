@@ -30,6 +30,8 @@ import MacCadSketch
             let numbered = targets.enumerated().map { index, hit in
                 var target = hit.object
                 target["number"] = index + 1
+                if let size = frame.dimensions(of: hit) { target["bodySizeMM"] = [size.x, size.y, size.z] }
+                target["appearance"] = frame.part.package.manifest.bodies.first { $0.id == hit.bodyID }?.appearance.rawValue
                 return target
             }
             return ["id": id, "pinID": id, "frame": frame.object, "targets": numbered, "marks": marks.map(\.object)]
@@ -57,6 +59,21 @@ import MacCadSketch
     }
 
     @Published private(set) var pins: [Pin] = []
+    // The pointer is ephemeral. A request keeps its own immutable evidence.
+    // Never fall back to pins.last, the editor selection or an earlier mark.
+    @Published private(set) var pointerID: String?
+    var pointer: Pin? {
+        guard connected, let pointerID, let doc = document,
+              let pin = pins.first(where: { $0.id == pointerID }), valid(pin, in: doc.part) else { return nil }
+        return pin
+    }
+
+    func clearPointer() {
+        guard pointerID != nil else { return }
+        pointerID = nil
+        onChange?()
+    }
+
     @Published private(set) var requests: [Request] = []
     @Published private(set) var connected = true
     @Published var permission: Permission = .review { didSet { if oldValue != permission { revoke() } } }
@@ -74,6 +91,10 @@ import MacCadSketch
     private var subscriptions = Set<AnyCancellable>()
     private var planID: UUID?
     private var originalLighting: ModelLighting?
+    private var originalLight: LiveLight?
+    private var proposedLight: LiveLight?
+    @Published private(set) var showingLight = false
+    var comparingLight: Bool { lightingPreview != nil || proposedLight != nil }
     private var previewRevision: UInt64?
     private var previewEvaluation: UUID?
     private var permittedApply: UUID?
@@ -110,6 +131,7 @@ import MacCadSketch
         if pins.count >= 10, let i = pins.firstIndex(where: { !open.contains($0.id) }) { pins.remove(at: i) }
         guard pins.count < 16 else { throw MCPFailure("Finish a pending request before capturing another frame.") }
         pins.append(pin)
+        pointerID = pin.id
         onChange?()
         return pin
     }
@@ -135,6 +157,7 @@ import MacCadSketch
         cursor += 1; item.cursor = cursor
         if let i = requests.firstIndex(where: { $0.id == item.id }) { requests[i] = item }
         else { requests.append(item) }
+        if pointerID == item.pinID { pointerID = nil }
         if !item.state.isOpen && !requests.contains(where: { $0.state.isOpen && $0.pinID == item.pinID }) {
             pins.removeAll { $0.id == item.pinID }
         }
@@ -171,6 +194,25 @@ import MacCadSketch
         return sent
     }
 
+    // A client can request a change of light without inventing a body selection.
+    // This scope carries zero geometry authority, including for nested plan steps.
+    func viewRequest(text: String, operationID: String) throws -> Request {
+        let doc = try live()
+        let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let (key, prior) = try replay(operationID, ["view": note])
+        if let prior { return prior }
+        guard (1...4096).contains(note.utf8.count), requests.count < 512 else {
+            throw MCPFailure("Supply a short instruction in a live session.")
+        }
+        let item = Request(id: "R\(requests.count + 1)-\(namespace)", pinID: "View", text: note,
+                           revision: doc.part.package.manifest.revision, dimension: nil, supersedes: nil,
+                           targetIDs: [], evidence: ["scope": "view", "targets": [Object](), "marks": [Object](),
+                                                   "evaluationID": doc.part.evaluationID.uuidString])
+        let sent = publish(item)
+        operations[operationID] = (key, sent)
+        return sent
+    }
+
     @discardableResult
     func acknowledge(_ id: String) throws -> Request {
         _ = try live()
@@ -178,6 +220,19 @@ import MacCadSketch
         guard request.state == .queued else { return request }
         request.state = .seen
         return publish(request)
+    }
+
+    // Progress belongs to the current turn. Only a final answer closes the request.
+    func reportProgress(_ id: String, text: String) throws -> Request {
+        _ = try live()
+        var item = requests[try index(id)]
+        let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard item.state == .seen, (1...256).contains(note.utf8.count) else {
+            throw MCPFailure("Acknowledge the open request and provide a short progress message.")
+        }
+        if item.summary == note { return item }
+        item.summary = note
+        return publish(item)
     }
 
     @discardableResult
@@ -190,7 +245,7 @@ import MacCadSketch
               (1...8192).contains(text.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count) else {
             throw MCPFailure("Acknowledge an open request before replying with 1–8192 UTF-8 bytes.")
         }
-        request.state = .replied; request.reply = text
+        request.state = .replied; request.summary = nil; request.reply = text
         let result = publish(request)
         operations[operationID] = (key, result)
         return result
@@ -215,7 +270,7 @@ import MacCadSketch
         connected = false
         clearPreview()
         for i in requests.indices where requests[i].state.isOpen { close(i, as: .dismissed) }
-        pins.removeAll(); subscriptions.removeAll(); onChange = nil
+        pointerID = nil; pins.removeAll(); subscriptions.removeAll(); onChange = nil
     }
 
     // HIST-04. A mesh point is never a substitute for a producer reference.
@@ -237,9 +292,13 @@ import MacCadSketch
 
     func refreshRequests() {
         guard connected, let doc = document else { return }
+        if pointerID != nil && pointer == nil { clearPointer() }
         for i in requests.indices where requests[i].state.isOpen {
             let item = requests[i]
-            guard let pin = pins.first(where: { $0.id == item.pinID }), valid(pin, in: doc.part) else {
+            let unchanged = item.targetIDs.isEmpty
+                ? (item.evidence["evaluationID"] as? String) == doc.part.evaluationID.uuidString && item.revision == doc.part.package.manifest.revision
+                : pins.first(where: { $0.id == item.pinID }).map { valid($0, in: doc.part) } == true
+            guard unchanged else {
                 close(i, as: .stale, reason: "The pinned target changed. Pin the current geometry again.")
                 continue
             }
@@ -275,12 +334,16 @@ import MacCadSketch
         previewRevision = nil; previewEvaluation = nil
         if let previous { try? document?.cancelModelingPlan(id: previous) }
         if let originalLighting, document?.modelLighting == lightingPreview { document?.modelLighting = originalLighting }
+        if let originalLight, document?.liveLight == proposedLight { document?.liveLight = originalLight }
+        originalLight = nil; proposedLight = nil; showingLight = false
         lightingPreview = nil; originalLighting = nil
     }
 
     func showLighting(_ proposed: Bool) {
-        guard let value = proposed ? lightingPreview : originalLighting else { return }
-        document?.modelLighting = value
+        guard comparingLight else { return }
+        if let value = proposed ? lightingPreview : originalLighting { document?.modelLighting = value }
+        if let value = proposed ? proposedLight : originalLight { document?.liveLight = value }
+        showingLight = proposed
     }
 
     private func ensureAuthority() throws {
@@ -397,24 +460,51 @@ import MacCadSketch
 
     @discardableResult
     func propose(_ id: String, revision: UInt64, steps: [Object], lighting: ModelLighting? = nil,
+                 warmth: Double? = nil, exposureEV: Double? = nil,
                  operationID: String, server: MacCadMCP) async throws -> Request {
         let doc = try live()
         var payload: Object = ["propose": id, "revision": revision, "steps": steps]
         payload["lighting"] = lighting?.rawValue
+        payload["warmth"] = warmth; payload["exposureEV"] = exposureEV
         let (key, prior) = try replay(operationID, payload)
         if let prior { return prior }
         refreshRequests()
         let item = requests[try index(id)]
         guard item.state == .seen else { throw MCPFailure("Propose only for an acknowledged, current request.") }
+        if item.targetIDs.isEmpty && (!steps.isEmpty || (lighting == nil && warmth == nil && exposureEV == nil)) {
+            throw MCPFailure("A view request can only preview lighting. Point to geometry before editing a part.")
+        }
         let token = try start(doc, requestID: id, revision: revision)
         do {
             var result = item
-            if let lighting {
-                guard steps.isEmpty, doc.canLightModel else { throw MCPFailure("Preview lighting separately on the solid model.") }
-                originalLighting = doc.modelLighting; lightingPreview = lighting
+            if lighting != nil || warmth != nil || exposureEV != nil {
+                guard steps.isEmpty, doc.canLightModel || doc.effectiveStudioSettings != nil else {
+                    throw MCPFailure("Preview lighting separately on the solid model or in Photo Studio.")
+                }
+                if warmth != nil || exposureEV != nil {
+                    guard lighting == nil, doc.canAdjustLiveLight, (-100...100).contains(warmth ?? 0),
+                          (-2...2).contains(exposureEV ?? 0) else {
+                        throw MCPFailure("Use warmth from −100 to 100 and exposureEV from −2 to 2 without a preset.")
+                    }
+                    originalLight = doc.liveLight
+                    let grade = LiveLight(warmth: warmth ?? doc.liveLight.warmth, exposureEV: exposureEV ?? doc.liveLight.exposureEV)
+                    proposedLight = grade
+                    result.summary = String(format: "Warmth %+.0f · Exposure %+.2f EV", grade.warmth, grade.exposureEV)
+                } else if let lighting {
+                    originalLight = doc.liveLight
+                    if doc.effectiveStudioSettings != nil {
+                        guard lighting != .classic else { throw MCPFailure("Classic requires model lighting.") }
+                        proposedLight = LiveLight(warmth: lighting == .midnight ? -65 : lighting == .amber ? 65 : 0,
+                                                  exposureEV: lighting == .daylight ? 0.35 : 0)
+                        result.summary = "Studio tint · \(lighting.title)"
+                    } else {
+                        originalLighting = doc.modelLighting; lightingPreview = lighting
+                        proposedLight = LiveLight()
+                        result.summary = "Model lighting · \(lighting.title)"
+                    }
+                }
                 showLighting(true)
-                result.summary = "Model lighting · \(lighting.title)"
-                result.checks = [["name": "Model lighting available", "status": "pass"]]
+                result.checks = [["name": "Lighting available", "status": "pass"]]
             } else {
                 let changes = try await prepare(steps, allowed: item.targetIDs, revision: revision, in: doc, token: token, server: server)
                 let finalBodies = doc.confirmation?.result.package.manifest.bodies ?? []
@@ -466,8 +556,9 @@ import MacCadSketch
         if let planID {
             try prepared(doc, token: epoch)
             try commit(doc, id: planID)
-        } else if let lightingPreview, doc.canLightModel {
-            doc.modelLighting = lightingPreview; originalLighting = nil
+        } else if comparingLight, lightingPreview != nil ? doc.canLightModel : doc.canAdjustLiveLight {
+            showLighting(true)
+            originalLighting = nil; originalLight = nil
         } else { throw MCPFailure("This lighting proposal is no longer available.") }
         close(i, as: .accepted)
     }

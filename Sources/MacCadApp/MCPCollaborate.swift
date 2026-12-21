@@ -4,6 +4,10 @@ import MacCadCore
 extension MacCadMCP {
     // The native editor is the only authority for a pin, scope changes and Accept.
     private static let requestTools: [Tool] = [
+        tool("get_pointer", "Read the designer’s current confirmed MacCad marks when they say this or these in chat. No Send needed. Use the returned pinID with request_from_selection. Empty means ask the designer to point. Never infer from old pins.",
+             ["includeImage": boolean], readOnly: true),
+        tool("request_for_view", "Start a view-only lighting request from chat without a pin. Acknowledge, then propose warmth, exposureEV or lighting. Cannot change geometry.",
+             ["text": string, "operationID": string], requiring: ["text","operationID"]),
         tool("request_from_selection", "Send the designer's words with the exact frozen pinID copied from MacCad. Never guess from live selection. Retry with the same operationID.",
              ["pinID": string, "text": string, "operationID": string, "supersedes": string,
               "dimension": modelingObject(["value": number, "current": number, "unit": choice(["mm","cm","in","deg"])],
@@ -13,6 +17,8 @@ extension MacCadMCP {
         tool("get_request", "Inspect a request and its confirmed targets. includeImage returns the original annotated frame while retained.",
              ["requestID": string, "includeImage": boolean], requiring: ["requestID"], readOnly: true),
         tool("acknowledge_request", "Acknowledge a queued request once before answering or proposing.", ["requestID": string], requiring: ["requestID"]),
+        tool("request_progress", "Update the designer on work in progress after acknowledgment. Supply up to 256 UTF-8 bytes.",
+             ["requestID": string, "text": string], requiring: ["requestID","text"]),
         tool("reply_to_request", "Answer an acknowledged question. No edits. A missing check must be described as unavailable.",
              ["requestID": string, "text": string, "operationID": string], requiring: ["requestID","text","operationID"]),
         tool("check_request_fit", "Measure two confirmed targets without editing. Inspect overlap, clearance and the limits of the check.",
@@ -30,10 +36,11 @@ extension MacCadMCP {
             "maccad_set_extrusion_depth", "maccad_edit_feature", "maccad_edit_parameter"
         ])
         var properties: Object = ["requestID": string, "operationID": string,
-                                  "revision": integer, "lighting": choice(ModelLighting.self)]
+                                  "revision": integer, "lighting": choice(ModelLighting.self),
+                                  "warmth": range(-100...100), "exposureEV": range(-2...2)]
         if !allowed.isEmpty { properties["steps"] = previewPlanTool(allowed: allowed).properties["steps"] }
         if groups != [.inspect] {
-            result.append(tool("propose_for_request", "Preview confirmed edits as native modeling plan steps, or supply lighting alone. Only the designer may accept. Never use apply_plan for a request.",
+            result.append(tool("propose_for_request", "Preview confirmed edits as native modeling plan steps, or preview a lighting preset or warmth (−100 cool to 100 warm) and exposureEV (−2 to 2) in Studio or Model. Only the designer may accept. Never use apply_plan for a request.",
                                properties,
                                requiring: ["requestID","operationID","revision"]))
         }
@@ -49,6 +56,7 @@ extension MacCadMCP {
 
     static func queueInfo(_ session: Collaboration, document: String) -> Object {
         ["document": document, "cursor": session.cursor, "pendingRequests": session.pendingRequests,
+         "pointerIDs": session.pointerID.map { [$0] } ?? [],
          "permission": session.permission.rawValue, "paused": session.paused,
          "allowedOperations": session.allowedOperations.sorted(), "allowedBodies": session.allowedBodies.map(\.description).sorted(),
          "requests": session.requests.map { ["requestID": $0.id, "state": $0.state.rawValue, "cursor": $0.cursor] as Object }]
@@ -93,6 +101,23 @@ extension MacCadMCP {
         var data: Object
         var pngs = [Data]()
         switch name {
+        case "maccad_get_pointer":
+            let doc = window.sceneDocument
+            let pointer = session.pointer
+            data = pointer?.object ?? ["targets": [Object](), "marks": [Object]()]
+            data["state"] = pointer == nil ? "empty" : "pointing"
+            data["revision"] = doc.part.package.manifest.revision
+            data["liveLight"] = doc.liveLight.object
+            data["studio"] = doc.effectiveStudioSettings != nil
+            if try args.optional("includeImage") == true, let pointer {
+                let image = try await pointer.frame.annotatedPNG(marks: pointer.marks, hits: pointer.targets)
+                guard session.pointer?.id == pointer.id else {
+                    throw MCPFailure("The designer moved the pointer. Read it again.")
+                }
+                pngs = [image]
+            }
+        case "maccad_request_for_view":
+            data = try session.viewRequest(text: args.required("text"), operationID: operationID()).object
         case "maccad_request_from_selection":
             var dimension: Collaboration.Dimension?
             if let raw = values["dimension"] as? Object {
@@ -106,6 +131,8 @@ extension MacCadMCP {
             data = Self.queueInfo(session, document: window.automationID)
             data["requests"] = session.requests.filter { $0.cursor > after }.map(\.object)
             data["revision"] = window.sceneDocument.part.package.manifest.revision
+            data["liveLight"] = window.sceneDocument.liveLight.object
+            data["studio"] = window.sceneDocument.effectiveStudioSettings != nil
         case "maccad_get_request":
             let id = try requestID()
             guard let request = session.requests.first(where: { $0.id == id }) else { throw MCPFailure("Unknown request in this document.") }
@@ -118,6 +145,8 @@ extension MacCadMCP {
             }
         case "maccad_acknowledge_request":
             data = try session.acknowledge(requestID()).object
+        case "maccad_request_progress":
+            data = try session.reportProgress(requestID(), text: args.required("text")).object
         case "maccad_reply_to_request":
             data = try session.reply(requestID(), text: args.required("text"), operationID: operationID()).object
         case "maccad_check_request_fit":
@@ -128,6 +157,7 @@ extension MacCadMCP {
             if name == "maccad_propose_for_request" {
                 data = try await session.propose(requestID(), revision: revision, steps: steps,
                                                   lighting: args.choice("lighting", as: ModelLighting.self),
+                                                  warmth: args.optional("warmth"), exposureEV: args.optional("exposureEV"),
                                                   operationID: operationID(), server: self).object
             } else {
                 data = try await session.autonomous(steps: steps, revision: revision, server: self)

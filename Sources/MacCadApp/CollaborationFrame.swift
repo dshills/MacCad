@@ -137,6 +137,16 @@ import simd
         return data
     }
 
+    func preview(_ preset: BodyAppearancePreset, on ids: Set<CADID>) async throws -> CGImage {
+        var preview = scene.snapshot
+        for (index, body) in scene.snapshot.bodies.enumerated() {
+            guard let id = body.id, ids.contains(id) else { continue }
+            preview.bodies[index] = .init(mesh: body.mesh, color: body.color, preset: preset,
+                                          offset: body.offset, motion: body.motion, id: id)
+        }
+        return try await ViewportPNG.image(preview, resolution: .viewport)
+    }
+
     func image() async throws -> CGImage {
         if let rendered { return rendered }
         let image = try await ViewportPNG.image(scene.snapshot, resolution: .viewport)

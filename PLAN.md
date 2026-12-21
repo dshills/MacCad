@@ -16,7 +16,7 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 Let someone direct a design by pointing and speaking, without knowing feature names or CAD commands. MacCad supplies the geometry, highlighting, and engineering checks. The connected agent interprets the request. [Proposal](specs/proposals/v0.32.0-collaborate.md)
 
-Start [requests and the visual prototype](specs/proposals/v0.32.0-collaborate.md#build-order) together. Verify each step against the [release checks](specs/proposals/v0.32.0-collaborate.md#release-checks).
+Try the [pointing workflow](specs/proposals/v0.32.0-collaborate.md#point-in-maccad-talk-in-chat) with Breguet on the local build. Verify each step against the [release checks](specs/proposals/v0.32.0-collaborate.md#release-checks).
 
 - [ ] **Requests and permissions.** Pin immediately in Interactive. Test delayed speech and enforce Observe, Review and Autonomous across direct edits and plans.
 - [ ] **Early visual prototype.** Tap a part in the companion window. Keep its numbered highlight tied to the captured view as the camera moves.

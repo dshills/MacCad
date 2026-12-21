@@ -75,9 +75,9 @@ extension SceneDocument {
     }
 
     func viewportLighting(light: Bool, increasedContrast: Bool, paper: SIMD3<Float>? = nil) -> StudioSettings? {
-        if let studio = effectiveStudioSettings { return studio }
+        if let studio = effectiveStudioSettings { return liveLight.apply(to: studio) }
         guard canLightModel, !increasedContrast else { return nil }
-        return modelLighting.settings(light: light, edges: modelEdges || viewportShowsTangentEdges, paper: paper)
+        return liveLight.apply(to: modelLighting.settings(light: light, edges: modelEdges || viewportShowsTangentEdges, paper: paper))
     }
 }
 

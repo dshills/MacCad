@@ -102,6 +102,7 @@
 		45B28B5BBE840E890D561D43 /* CollaboratePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 812C3316326CABB8E63CA7BF /* CollaboratePanel.swift */; };
 		7AAA44B37568394882EC77C6 /* CollaborationFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06B0CD1EC38A9DAA72C93F49 /* CollaborationFrame.swift */; };
 		504F21F6F3EE75BC990EC22E /* MCPCollaborate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EC35A03BF3C5C0BEA5BA532 /* MCPCollaborate.swift */; };
+		5535179C47D46D6BBC1C4538 /* CollaborateLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26F1F5446CFCD722ABB7C3A2 /* CollaborateLive.swift */; };
 		B4912EE38CB61D38AC2C50A4 /* MCPPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BD770968E95AE8BA09B415A /* MCPPreview.swift */; };
 		F7C8132324D74C7A9564A80D /* MCPDesignStudy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90AB4475280F4CFB88B11E4E /* MCPDesignStudy.swift */; };
 		14F7D7FB99824A48B1C78524 /* StudySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8E4D0BA3D284B86A1B1A18C /* StudySheet.swift */; };
@@ -373,6 +374,7 @@
 		D2C934E5C863D64F91BA3D42 /* CollaborationFrameTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4648C899A8D60D12EA654998 /* CollaborationFrameTests.swift */; };
 		7FCFF88A358D35645D0CB6C4 /* CollaborationTransportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2305FA99AD40826FA748CAE3 /* CollaborationTransportTests.swift */; };
 		FE1DC59E88EA8455EBADAE52 /* CollaborateDemoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0396F0E4DADCB44A7966701 /* CollaborateDemoTests.swift */; };
+		40F733A81D5647E561296DED /* CollaborateLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21DCAFDE47742B32BF1F2470 /* CollaborateLiveTests.swift */; };
 		42C218A4747D4AC38E5C8934 /* DesignStudyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F99D2607FE434CE393EBBC82 /* DesignStudyTests.swift */; };
 		6A3C1D6E0668AE5080E3BC11 /* StructuralStudyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10A716048C72F50A480A6869 /* StructuralStudyTests.swift */; };
 		503BBDE7C7324F0CB5BDBBE1 /* AssemblyGPU.swift in Sources */ = {isa = PBXBuildFile; fileRef = 112B635824414770B5C70DA5 /* AssemblyGPU.swift */; };
@@ -662,6 +664,7 @@
 		812C3316326CABB8E63CA7BF /* CollaboratePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollaboratePanel.swift; sourceTree = "<group>"; };
 		06B0CD1EC38A9DAA72C93F49 /* CollaborationFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollaborationFrame.swift; sourceTree = "<group>"; };
 		1EC35A03BF3C5C0BEA5BA532 /* MCPCollaborate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPCollaborate.swift; sourceTree = "<group>"; };
+		26F1F5446CFCD722ABB7C3A2 /* CollaborateLive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollaborateLive.swift; sourceTree = "<group>"; };
 		9BD770968E95AE8BA09B415A /* MCPPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPPreview.swift; sourceTree = "<group>"; };
 		90AB4475280F4CFB88B11E4E /* MCPDesignStudy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPDesignStudy.swift; sourceTree = "<group>"; };
 		D8E4D0BA3D284B86A1B1A18C /* StudySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudySheet.swift; sourceTree = "<group>"; };
@@ -976,6 +979,7 @@
 		4648C899A8D60D12EA654998 /* CollaborationFrameTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollaborationFrameTests.swift; sourceTree = "<group>"; };
 		2305FA99AD40826FA748CAE3 /* CollaborationTransportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollaborationTransportTests.swift; sourceTree = "<group>"; };
 		D0396F0E4DADCB44A7966701 /* CollaborateDemoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollaborateDemoTests.swift; sourceTree = "<group>"; };
+		21DCAFDE47742B32BF1F2470 /* CollaborateLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollaborateLiveTests.swift; sourceTree = "<group>"; };
 		F99D2607FE434CE393EBBC82 /* DesignStudyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignStudyTests.swift; sourceTree = "<group>"; };
 		10A716048C72F50A480A6869 /* StructuralStudyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StructuralStudyTests.swift; sourceTree = "<group>"; };
 		112B635824414770B5C70DA5 /* AssemblyGPU.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyGPU.swift; sourceTree = "<group>"; };
@@ -1176,6 +1180,7 @@
 				4648C899A8D60D12EA654998 /* CollaborationFrameTests.swift */,
 				2305FA99AD40826FA748CAE3 /* CollaborationTransportTests.swift */,
 				D0396F0E4DADCB44A7966701 /* CollaborateDemoTests.swift */,
+				21DCAFDE47742B32BF1F2470 /* CollaborateLiveTests.swift */,
 				F99D2607FE434CE393EBBC82 /* DesignStudyTests.swift */,
 				10A716048C72F50A480A6869 /* StructuralStudyTests.swift */,
 				112B635824414770B5C70DA5 /* AssemblyGPU.swift */,
@@ -1538,6 +1543,7 @@
 				812C3316326CABB8E63CA7BF /* CollaboratePanel.swift */,
 				06B0CD1EC38A9DAA72C93F49 /* CollaborationFrame.swift */,
 				1EC35A03BF3C5C0BEA5BA532 /* MCPCollaborate.swift */,
+				26F1F5446CFCD722ABB7C3A2 /* CollaborateLive.swift */,
 				9BD770968E95AE8BA09B415A /* MCPPreview.swift */,
 				90AB4475280F4CFB88B11E4E /* MCPDesignStudy.swift */,
 				D8E4D0BA3D284B86A1B1A18C /* StudySheet.swift */,
@@ -2107,6 +2113,7 @@
 				45B28B5BBE840E890D561D43 /* CollaboratePanel.swift in Sources */,
 				7AAA44B37568394882EC77C6 /* CollaborationFrame.swift in Sources */,
 				504F21F6F3EE75BC990EC22E /* MCPCollaborate.swift in Sources */,
+				5535179C47D46D6BBC1C4538 /* CollaborateLive.swift in Sources */,
 				B4912EE38CB61D38AC2C50A4 /* MCPPreview.swift in Sources */,
 				F7C8132324D74C7A9564A80D /* MCPDesignStudy.swift in Sources */,
 				14F7D7FB99824A48B1C78524 /* StudySheet.swift in Sources */,
@@ -2365,6 +2372,7 @@
 				D2C934E5C863D64F91BA3D42 /* CollaborationFrameTests.swift in Sources */,
 				7FCFF88A358D35645D0CB6C4 /* CollaborationTransportTests.swift in Sources */,
 				FE1DC59E88EA8455EBADAE52 /* CollaborateDemoTests.swift in Sources */,
+				40F733A81D5647E561296DED /* CollaborateLiveTests.swift in Sources */,
 				42C218A4747D4AC38E5C8934 /* DesignStudyTests.swift in Sources */,
 				6A3C1D6E0668AE5080E3BC11 /* StructuralStudyTests.swift in Sources */,
 				503BBDE7C7324F0CB5BDBBE1 /* AssemblyGPU.swift in Sources */,

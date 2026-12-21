@@ -20,7 +20,7 @@ enum MCPMode: String, CaseIterable {
         switch self {
         case .headless: "Headless. Work offscreen. Export images or use review_changes to share results. Window commands are unavailable."
         case .preview: "Preview. The person can watch the model in a read-only panel. The agent can edit it. Preview plans before applying and describe the proposed changes."
-        case .collaborate: "Collaborate. Start in Review. Inspect list_requests, use only designer pin IDs, acknowledge and reply or propose_for_request. The designer accepts locally. No direct edits."
+        case .collaborate: "Collaborate. When the designer says this or these in chat, call get_pointer on the document. Use its confirmed pinID in request_from_selection. For lighting use request_for_view without a pin. Acknowledge then reply or propose_for_request. Only the designer can accept changes."
         case .interactive: "Interactive. The person and agent share the MacCad workspace. Recheck the revision before editing."
         }
     }

@@ -74,7 +74,28 @@ final class CollaborateDemoTests: XCTestCase {
         try await capture("00-live")
         doc.recallCameraView(try XCTUnwrap(manifest.savedCameraViews.first { $0.name == "Chapter" }).id)
         try await capture("01-chapter")
+        // SCOPE-03, UI-25. Reproduce the first live trial without leaving Studio.
+        let studio = doc.studioSettings
+        draft.setLight(LiveLight(warmth: -40))
+        try await capture("live-cool")
+        draft.setLight(LiveLight(warmth: -28))
+        XCTAssertEqual(doc.liveLight.warmth, -28)
+        XCTAssertEqual(doc.studioSettings, studio)
+        draft.setLight(.init())
+        try await Task.sleep(for: .milliseconds(200))
         try await pinRing()
+        try await capture("live-pointer")
+        draft.showFinishes = true
+        draft.previewFinish(.turnedBrass)
+        for _ in 0..<100 where !draft.finishReady { try await Task.sleep(for: .milliseconds(40)) }
+        XCTAssertTrue(draft.finishReady)
+        try await capture("live-brass")
+        XCTAssertTrue(session.requests.isEmpty)
+        XCTAssertEqual(doc.part.package.manifest.bodies, manifest.bodies)
+        draft.reset()
+        try await Task.sleep(for: .milliseconds(250))
+        try await pinRing()
+        draft.showComposer = true
         draft.text = "Make this chapter ring turned brass. Keep the rest in ivory."
         try await capture("02-pin")
         let request = try draft.send()

@@ -288,6 +288,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var importIssues: [String] = []
     let viewportCamera = ViewportCamera()
     @Published var adaptiveDetail = true
+    @Published var liveLight = LiveLight()
     @Published var modelLighting: ModelLighting = .automatic
     @Published var modelEdges = false
     @Published var blueprintSplit: Double? {

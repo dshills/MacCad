@@ -113,7 +113,8 @@ enum ViewportPNG {
 
     struct Snapshot: Sendable {
         let contextMeshes: [DisplayMesh]
-        let bodies: [Body], camera: Camera, viewportSize: CGSize, blueprintSplit: Double?
+        var bodies: [Body]
+        let camera: Camera, viewportSize: CGSize, blueprintSplit: Double?
         let section: ViewportSection?, sectionGeometry: ViewportSectionGeometry?
         let centroidMarker: SIMD3<Double>?, principalMarker: ViewportSectionGeometry.PrincipalMarker?
         let light: Bool, increasedContrast: Bool, showsTangentEdges: Bool, backingScale: Int

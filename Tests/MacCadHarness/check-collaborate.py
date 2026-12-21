@@ -38,9 +38,16 @@ def exercise(client):
     assert initial["permission"] == "review" and not initial["requests"]
     revision = initial["revision"]
     mark = human("mark", kind="tap", points=[[0.5, 0.5]])
+    pointer = client.call_with_content("get_pointer", document=doc, includeImage=True)
+    decode_png(pointer, strict=True)
+    reading = pointer["structuredContent"]
+    assert reading["pinID"] == mark["pinID"] and reading["targets"] == mark["targets"]
+    assert reading["state"] == "pointing" and reading["pendingRequests"] == 0
+    assert len(reading["targets"][0]["bodySizeMM"]) == 3
     body = mark["targets"][0]["bodyID"]
     send = dict(pinID=mark["pinID"], text="Turn this brass", operationID="finish")
     request = call("request_from_selection", **send)
+    assert call("get_pointer")["state"] == "empty"
     assert request["state"] == "queued" and request["pendingRequests"] == 1
     assert request == call("request_from_selection", **send)
     expect_error(lambda: call("request_from_selection", **dict(send, text="Different")))
@@ -109,6 +116,19 @@ def clock(client, directory):
     initial = clock.manifest()["bodies"]
     ring = next(body for body in initial if body["name"] == "Chapter ring 5")
     clock.call("test_collaboration", action="view", view="Chapter")
+    view = clock.call("request_for_view", text="make the lighting cooler", operationID="cool-view")
+    assert view["scope"] == "view" and not view["targets"]
+    rid = view["requestID"]
+    clock.call("acknowledge_request", requestID=rid)
+    clock.call("request_progress", requestID=rid, text="Checking the original Studio light")
+    grade = clock.call("propose_for_request", requestID=rid, revision=view["revision"],
+                       operationID="cooler", warmth=-40, exposureEV=0.1)
+    assert grade["state"] == "proposed"
+    live = clock.call("get_pointer")
+    assert live["studio"] and live["liveLight"]["warmth"] == -40
+    clock.call("test_collaboration", action="dismiss", requestID=rid)
+    assert clock.call("get_pointer")["liveLight"]["warmth"] == 0
+    print("View-only Studio proposal, progress, and reversible color adjustment passed")
     # Locate the visible band below XII across different viewport aspect ratios.
     for y in (0.1003, 0.12, 0.14, 0.16, 0.18, 0.20, 0.22, 0.24, 0.26, 0.28, 0.30):
         pin = clock.call("test_collaboration", action="mark", points=[[0.505, y]])
@@ -116,6 +136,8 @@ def clock(client, directory):
             break
     else:
         raise AssertionError("Chapter ring 5 was not visible at the top of the Chapter view")
+    pin = clock.call("get_pointer")
+    assert pin["targets"][0]["name"] == "Chapter ring 5"
     target = pin["targets"][0]["bodyID"]
     clock.call("test_collaboration", action="view", view="Breguet")
     instruction = dict(pinID=pin["pinID"], operationID="dial", text="Turn this ring brass.")
