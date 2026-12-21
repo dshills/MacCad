@@ -31,11 +31,24 @@ public struct SculptDesign: Codable, Equatable, Sendable {
     }
     public var seed: Seed; public var size, center: Point?; public var divisions: Int?
     public var sharpness: Double?; public var cage: Cage?; public var operations: [Operation]?
+    /// Fixed in the same coordinate frame as the cage. Deformations act on the
+    /// outside only, so reshaping a grip never bends its mating surfaces.
+    public struct Pocket: Codable, Equatable, Sendable {
+        public var low, high: Point
+        fileprivate func validate() throws {
+            guard low.isFiniteSculpt, high.isFiniteSculpt, (high-low).min() >= 0.001,
+                  (high-low).max() <= 100_000, simd_abs(low).max() < 1e6, simd_abs(high).max() < 1e6 else {
+                throw SketchError.invalid("Check the lower and upper corners of the cover pocket.")
+            }
+        }
+    }
+    public var pocket: Pocket?
     public init(seed: Seed = .cube) { self.seed = seed }
 
     public func validate(inputs: [FeatureInput]) throws {
+        try pocket?.validate()
         if seed == .body {
-            guard inputs.count == 1, case .target = inputs[0], cage == nil, size == nil, center == nil,
+            guard inputs.count == 1, case .target = inputs[0], cage == nil, size == nil, center == nil, pocket == nil,
                   sharpness == nil, operations?.isEmpty == false else {
                 throw SketchError.invalid("Choose one original solid and a deformation without cage settings.")
             }
@@ -47,6 +60,49 @@ public struct SculptDesign: Codable, Equatable, Sendable {
             throw SketchError.invalid("Use 0–3 subdivisions and up to 12 modifiers.")
         }
         for op in operations ?? [] { try op.validate() }
+    }
+
+    /// Snapshot a group of component-space bounding boxes. Support loops next
+    /// to each rim isolate the corner rounding from the long stretches of wall.
+    public static func cover(low: Point, high: Point, gap: Double, stock: Double) throws -> Self {
+        guard (high-low).min() > 0, (0...1000).contains(gap), (0.1...1000).contains(stock) else {
+            throw SketchError.invalid("Use a gap of 0–1000 mm and cover stock of 0.1–1000 mm.")
+        }
+        let pocket = Pocket(low: low - gap, high: high + gap)
+        try pocket.validate()
+        let lo = pocket.low - stock, hi = pocket.high + stock
+        var vertices = [Point](), faces = [[Int]](), ids = [SIMD3<Int>:Int]()
+        func index(_ ix: SIMD3<Int>) -> Int {
+            if let i = ids[ix] { return i }
+            var v = Point.zero
+            for d in 0..<3 { v[d] = [lo[d],pocket.low[d],pocket.high[d],hi[d]][ix[d]] }
+            ids[ix] = vertices.count
+            vertices.append(v)
+            return vertices.count - 1
+        }
+        for d in 0..<3 {
+            for side in [0,3] {
+                for u in 0..<3 {
+                    for v in 0..<3 {
+                        var face = [Int]()
+                        for (a,b) in [(u,v),(u+1,v),(u+1,v+1),(u,v+1)] {
+                            var p = SIMD3<Int>.zero
+                            p[d] = side; p[(d+1)%3] = a; p[(d+2)%3] = b
+                            face.append(index(p))
+                        }
+                        if side == 0 { face.reverse() }
+                        faces.append(face)
+                    }
+                }
+            }
+        }
+        var design = Self(seed: .custom)
+        design.cage = Cage(vertices: vertices, faces: faces)
+        design.pocket = pocket
+        design.divisions = 1
+        design.sharpness = 0.15
+        try design.validate(inputs: [])
+        return design
     }
 
     public func controls() throws -> Cage {
@@ -140,6 +196,50 @@ private struct Edge: Hashable {
 private func edges(_ f:[Int])->[Edge] { f.indices.map { Edge(f[$0], f[($0+1)%f.count]) } }
 
 extension SculptDesign.Cage {
+    /// Use the selected polygon's own normal for a face. For an edge or vertex,
+    /// blend neighboring unit normals with equal weight, independent of area.
+    public func direction(of selection: [Int]) throws -> SIMD3<Double> {
+        try validate()
+        let selected = Set(selection)
+        guard !selected.isEmpty, selected.count == selection.count else {
+            throw SketchError.invalid("Choose one vertex, edge or face.")
+        }
+        var direction = P.zero
+        for f in faces where selected.isSubset(of: f) {
+            if selection.count > 2 && selection.count != f.count { continue }
+            if selection.count == 2 && !edges(f).contains(Edge(selection[0],selection[1])) { continue }
+            var n = P.zero
+            for i in 1..<(f.count-1) {
+                n += simd_cross(vertices[f[i]] - vertices[f[0]], vertices[f[i+1]] - vertices[f[0]])
+            }
+            if simd_length(n) > 1e-10 { direction += simd_normalize(n) }
+        }
+        guard simd_length(direction) > 1e-8 else { throw SketchError.invalid("Select one cage element with a clear normal.") }
+        return simd_normalize(direction)
+    }
+
+    /// Maximum normal change per mm between adjacent face centers. This is a
+    /// discrete preview diagnostic, not a differential property of the B-rep.
+    public func bending() -> [Double] {
+        var owners = [Edge:Int](), normals = [P](), centers = [P]()
+        var values = [Double](repeating: 0, count: faces.count)
+        for (i,f) in faces.enumerated() {
+            guard f.count >= 3, f.allSatisfy(vertices.indices.contains) else { return [] }
+            let center = f.reduce(P.zero) { $0 + vertices[$1] } / Double(f.count)
+            var n = P.zero
+            for j in f.indices { n += simd_cross(vertices[f[j]] - center, vertices[f[(j+1)%f.count]] - center) }
+            normals.append(n / max(1e-12, simd_length(n)))
+            centers.append(center)
+            for edge in edges(f) {
+                if let j = owners[edge] {
+                    let angle = acos(max(-1,min(1,simd_dot(normals[i],normals[j]))))
+                    let rate = angle / max(1e-9,simd_distance(center,centers[j]))
+                    values[i] = max(values[i],rate); values[j] = max(values[j],rate)
+                } else { owners[edge] = i }
+            }
+        }
+        return values
+    }
     public var edgePairs:[[Int]] {
         var seen=Set<Edge>()
         return faces.flatMap(edges).filter { seen.insert($0).inserted }.map(\.pair)
@@ -436,10 +536,24 @@ extension GeometryService {
             points=try cage.bicubic(sharpness:design.sharpness ?? 0)
         }
         let buffer=points.map { MCGPoint(x:$0.x,y:$0.y,z:$0.z) }
-        return try await runSolid { result in
+        let shell = try await runSolid { result in
             buffer.withUnsafeBufferPointer { ptr in
                 mcg_sculpt(ptr.baseAddress,ptr.count,design.seed == .body ? 3 : 16,id.description,result)
             }
         }
+        guard let pocket = design.pocket else { return shell }
+        try pocket.validate()
+        let extent = pocket.high - pocket.low
+        let block = try await box(width: extent.x, depth: extent.y, height: extent.z)
+        let core = try await transform(block, by: RigidTransform(translation: pocket.low))
+        let required = extent.x * extent.y * extent.z
+        let inside = try await overlapVolume(between: shell, and: core)
+        guard abs(inside-required) <= max(1e-7,required*1e-6) else {
+            throw SketchError.invalid("The cage cuts into the protected pocket. Move the wall outward or reduce the deformation.")
+        }
+        let floor = try await properties(of: shell).minimum.z - 1
+        let tool = try await box(width: extent.x, depth: extent.y, height: pocket.high.z-floor)
+        let cutter = try await transform(tool, by: RigidTransform(translation: [pocket.low.x,pocket.low.y,floor]))
+        return try await combine(shell, tools: [cutter], operation: .cut, partition: false)
     }
 }

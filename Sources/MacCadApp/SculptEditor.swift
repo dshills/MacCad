@@ -41,6 +41,12 @@ private final class SculptMeshCache {
 }
 
 private struct SculptWorkbench: View {
+    enum Finish: String, CaseIterable { case shade = "Form", zebra = "Zebra", bend = "Bend" }
+    @State private var finish = Finish.shade
+    @State private var normalMove = false
+    @State private var targets = Set<CADID>()
+    @State private var stock = 3.0
+    @State private var gap = 0.75
     @ObservedObject var document:SceneDocument
     @State private var draft:SculptDraft
     let revision:UInt64
@@ -96,6 +102,8 @@ private struct SculptWorkbench: View {
             HStack(spacing:0) {
                 VStack(spacing:10) {
                     stage
+                    CasePicker("Inspection", selection:$finish) { $0.rawValue }
+                        .pickerStyle(.segmented).padding(.horizontal,14)
                     HStack {
                         Label("Orbit",systemImage:"rotate.3d")
                         Slider(value:$rotation,in:-180...180)
@@ -147,6 +155,39 @@ private struct SculptWorkbench: View {
 
     @ViewBuilder private var settings:some View {
         Text("Starting shape").font(.headline)
+        if !draft.editing && !document.part.bodies.isEmpty {
+            DisclosureGroup("Fit a cover") {
+                VStack(alignment:.leading, spacing:8) {
+                    Text("Build around the current bounds. Opens underneath (−Z). Refitting replaces the draft.").font(.caption)
+                    ScrollView {
+                        LazyVStack(alignment:.leading) {
+                            ForEach(document.part.package.manifest.bodies.filter { document.part.active[$0.id] != nil }) { body in
+                                Toggle(body.name, isOn:Binding(get:{targets.contains(body.id)},set:{on in
+                                    if on {targets.insert(body.id)} else {targets.remove(body.id)}
+                                }))
+                            }
+                        }
+                    }.frame(maxHeight:112)
+                    HStack {
+                        NumField("Gap · mm",value:$gap,decimals:3)
+                        NumField("Stock · mm",value:$stock,decimals:3)
+                    }
+                    Button("Fit to \(targets.count) bodies") {
+                        do {
+                            let old = draft
+                            try draft.fit(Array(targets), in:document.part, gap:gap, stock:stock)
+                            snapshots.append(old); selection=0
+                        } catch { message=error.localizedDescription }
+                    }.disabled(targets.isEmpty)
+                }
+            }
+        }
+        if let pocket = draft.design.pocket {
+            let extent = pocket.high - pocket.low
+            Text("Fixed pocket · " + [extent.x,extent.y,extent.z].map { $0.formatted(.number.precision(.fractionLength(2))) }.joined(separator:" × ") + " mm")
+                .font(.caption).foregroundStyle(.secondary)
+            Button("Remove pocket") { snapshots.append(draft); draft.design.pocket = nil }
+        }
         Picker("Cage",selection:Binding(get:{draft.design.seed},set:{kind in
             draft.design=SculptDesign(seed:kind)
             selection=0; snapshots=[]
@@ -204,7 +245,9 @@ private struct SculptWorkbench: View {
         let elements = selected
         guard elements.indices.contains(selection) else { return }
         var displacement = SIMD3<Double>.zero; displacement[axis.index] = distance
-        draft.use(try base.design.controls().moving(elements[selection], by: displacement, radius: proportional, mirror: symmetric ? mirror : nil))
+        let cage = try base.design.controls()
+        if normalMove { displacement = try cage.direction(of:elements[selection]) * distance }
+        draft.use(try cage.moving(elements[selection], by: displacement, radius: proportional, mirror: symmetric ? mirror : nil))
     }
 
     @ViewBuilder private func edit(_ cage: SculptDesign.Cage) -> some View {
@@ -213,7 +256,8 @@ private struct SculptWorkbench: View {
             .pickerStyle(.segmented).labelsHidden().onChange(of: element) { _, _ in selection = 0 }
         let count = selected.count
         Stepper("Selected   \(selection + 1) / \(count)", value: $selection, in: 0...max(0, count - 1))
-        CasePicker("Move", selection: $axis) { $0.rawValue.uppercased() }.pickerStyle(.segmented)
+        Toggle("Push or pull along normal",isOn:$normalMove)
+        if !normalMove { CasePicker("Move", selection: $axis) { $0.rawValue.uppercased() }.pickerStyle(.segmented) }
         HStack {
             TextField("mm", value: $amount, format: .number)
             Button("Move") {
@@ -309,7 +353,9 @@ private struct SculptWorkbench: View {
     private var stage:some View {
         let cached = meshCache.evaluate(draft.design, source: sourceMesh)
         let mesh = cached.resolved
-        let resolved = validatedMesh ?? (try? mesh.get())
+        let checked = finish == .shade && validatedMesh != nil
+        let resolved = checked ? validatedMesh : try? mesh.get()
+        let bends = finish == .bend ? resolved?.bending() ?? [] : []
         let controls = showHandles ? cached.controls : nil
         let groups = controls == nil ? [] : selected
         return GeometryReader { geometry in
@@ -318,7 +364,7 @@ private struct SculptWorkbench: View {
             ZStack {
                 LinearGradient(colors:[Color(red:0.12,green:0.19,blue:0.25),Color(red:0.035,green:0.055,blue:0.085)],
                                startPoint:.topLeading,endPoint:.bottomTrailing)
-                Canvas { context,_ in view.draw(&context,selection:selection,solid:validatedMesh != nil) }
+                Canvas { context,_ in view.draw(&context,selection:selection,solid:checked,finish:finish,bends:bends,pocket:checked ? nil : draft.design.pocket) }
                     .gesture(DragGesture(minimumDistance:0).onChanged { gesture in
                         if dragStart == nil {
                             guard let hit=view.hit(gesture.startLocation) else {return}
@@ -334,13 +380,17 @@ private struct SculptWorkbench: View {
                     })
                 VStack(alignment:.leading) {
                     HStack {
-                        Text(validatedMesh != nil ? "Solid check" : "Cage preview").bold()
+                        Text(checked ? "Solid check" : "Cage preview").bold()
                         Spacer()
                         if let resolved {Text("\(resolved.faces.count) faces").monospacedDigit()}
                     }
                     Spacer()
                     if case .failure(let error)=mesh {Text(error.localizedDescription).foregroundStyle(.orange)}
-                    else if controls != nil {Text("Drag a gold point vertically to move along \(axis.rawValue.uppercased()).")}
+                    else if let peak = bends.max() {
+                        Text("Blue → amber · 0–\(peak.formatted(.number.precision(.significantDigits(3)))) rad/mm · sampled")
+                    } else if controls != nil {
+                        Text(normalMove ? "Drag up to pull, down to push." : "Drag a gold point vertically to move along \(axis.rawValue.uppercased()).")
+                    }
                 }.padding(15).font(.callout).foregroundStyle(.white.opacity(0.85)).allowsHitTesting(false)
             }
         }
@@ -355,9 +405,11 @@ private struct SculptProjection {
     let groups:[[Int]]
     let scale:Double
     let offset:CGPoint
+    let orientation: simd_quatd
     init(mesh:SculptDesign.Cage?,controls:SculptDesign.Cage?,groups:[[Int]],rotation:Double,tilt:Double,size:CGSize) {
         self.mesh=mesh;self.controls=controls;self.groups=groups
         let q=simd_quatd(angle:(tilt-90)*Double.pi/180,axis:[1,0,0])*simd_quatd(angle:rotation*Double.pi/180,axis:[0,0,1])
+        orientation=q
         let rendered=(mesh?.vertices ?? []).map(q.act)
         let control=(controls?.vertices ?? []).map(q.act)
         points=rendered;cage=control
@@ -374,10 +426,11 @@ private struct SculptProjection {
         let distances=markers.map { v in hypot(screen(v).x-p.x,screen(v).y-p.y) }
         return distances.indices.filter {distances[$0]<18}.min {distances[$0]<distances[$1]}
     }
-    func draw(_ ctx:inout GraphicsContext,selection:Int,solid:Bool) {
+    func draw(_ ctx:inout GraphicsContext,selection:Int,solid:Bool,finish:SculptWorkbench.Finish,bends:[Double],pocket:SculptDesign.Pocket?) {
         if let mesh {
-            let faces=mesh.faces.map {f in (f.reduce(0.0){$0+points[$1].z}/Double(f.count),f)}
-            for (_,f) in faces.sorted(by:{$0.0<$1.0}) {
+            let peak = max(1e-8,bends.max() ?? 0)
+            let faces=mesh.faces.enumerated().map {i,f in (f.reduce(0.0){$0+points[$1].z}/Double(f.count),f,i)}
+            for (_,f,index) in faces.sorted(by:{$0.0<$1.0}) {
                 let n=simd_cross(points[f[1]]-points[f[0]],points[f[2]]-points[f[0]])
                 let light=simd_dot(n/max(simd_length(n),1e-9),[-0.42,0.64,0.64])
                 let k=0.38+0.57*abs(light)
@@ -385,10 +438,31 @@ private struct SculptProjection {
                 path.move(to:screen(points[f[0]]))
                 for i in f.dropFirst() {path.addLine(to:screen(points[i]))}
                 path.closeSubpath()
-                let color=Color(red:k*0.68,green:k*0.88,blue:k)
+                var color=Color(red:k*0.68,green:k*0.88,blue:k)
+                if finish == .zebra {
+                    let unit = n/max(1e-12,simd_length(n))
+                    let reflection = 2*unit.z*unit - P(0,0,1)
+                    color = sin(atan2(reflection.x,reflection.z)*7) > 0 ? .white : Color(red:0.04,green:0.08,blue:0.12)
+                } else if bends.indices.contains(index) {
+                    let t = sqrt(bends[index]/peak)
+                    color = Color(red:0.04+0.96*t,green:0.32+0.4*t,blue:0.88-0.8*t)
+                }
                 ctx.fill(path,with:.color(color))
-                ctx.stroke(path,with:.color(solid ? color : .black.opacity(0.28)),lineWidth:solid ? 0.8 : 0.55)
+                ctx.stroke(path,with:.color(solid || finish != .shade ? color : .black.opacity(0.28)),lineWidth:solid ? 0.8 : 0.55)
             }
+        }
+        if let pocket {
+            var path = Path()
+            for i in 0..<8 {
+                var p = pocket.low
+                for d in 0..<3 where i & (1<<d) != 0 { p[d] = pocket.high[d] }
+                for d in 0..<3 where i & (1<<d) == 0 {
+                    var end = p; end[d] = pocket.high[d]
+                    path.move(to:screen(orientation.act(p)))
+                    path.addLine(to:screen(orientation.act(end)))
+                }
+            }
+            ctx.stroke(path,with:.color(.mint),style:StrokeStyle(lineWidth:1.3,dash:[5,3]))
         }
         guard let controls else {return}
         let active=groups.indices.contains(selection) ? groups[selection] : []

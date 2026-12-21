@@ -4,6 +4,32 @@ import MacCadSketch
 @testable import MacCad
 
 final class SculptTests:XCTestCase {
+    func testCoverPreservesPocketThroughNormalPull() async throws {
+        let service = geometry
+        var cover = try SculptDesign.cover(low: [-5,0,0], high: [31,20,12], gap:1, stock:3)
+        let cage = try cover.controls()
+        let roof = try XCTUnwrap(cage.faces.first { f in f.allSatisfy { cage.vertices[$0].z == 16 } })
+        let normal = try cage.direction(of:roof)
+        XCTAssertEqual(normal, [0,0,1])
+        XCTAssertThrowsError(try cage.direction(of:[roof[0],roof[2]]))
+        let shape = try await service.sculpt(cover,id:CADID())
+        let props = try await service.properties(of:shape)
+        let block = try await service.box(width:36,depth:20,height:12)
+        let insert = try await service.transform(block,by:RigidTransform(translation:[-5,0,0]))
+        let overlap = try await service.overlapVolume(between:shape,and:insert)
+        XCTAssertEqual(overlap,0,accuracy:1e-7)
+        cover.cage = try cage.moving(roof, by:normal*1.5, radius:8)
+        let edited = try await service.sculpt(cover,id:CADID())
+        let editedVolume = try await service.properties(of:edited).volume
+        XCTAssertGreaterThan(editedVolume,props.volume)
+        let diagnostic = try cover.resolved().bending()
+        XCTAssertEqual(diagnostic.count,216)
+        XCTAssertGreaterThan(try XCTUnwrap(diagnostic.max()),0)
+        XCTAssertEqual(try JSONDecoder().decode(SculptDesign.self,from:JSONEncoder().encode(cover)),cover)
+        cover.pocket?.high.z += 15
+        do { _ = try await service.sculpt(cover,id:CADID()); XCTFail("Pocket broke through the roof") }
+        catch { XCTAssertTrue(error.localizedDescription.contains("protected pocket")) }
+    }
     func testClosedQuadSeedsAndEditedLoop() async throws {
         let service=geometry
         for seed in [SculptDesign.Seed.cube,.plane,.sphere,.cylinder] {
