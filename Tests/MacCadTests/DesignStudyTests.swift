@@ -404,7 +404,9 @@ final class DesignStudyPartBTests: XCTestCase {
             XCTAssertEqual(try MacCadMCP.Toolset.parse(args), [.studio])
         }
         XCTAssertEqual(try MCPMode.parse(["--mcp", "--mcp-mode=headless"]), .headless)
-        for flags in [[], ["hidden"], ["preview", "--mcp-mode=headless"]] {
+        XCTAssertEqual(MCPMode.allCases.count, 3)
+        XCTAssertEqual(try MCPMode.parse(["--mcp-mode", "preview", "--mcp-review"]), .preview)
+        for flags in [[], ["hidden"], ["collaborate"], ["headless", "--mcp-review"], ["preview", "--mcp-mode=headless"]] {
             XCTAssertThrowsError(try MCPMode.parse(["--mcp", "--mcp-mode"] + flags))
         }
 

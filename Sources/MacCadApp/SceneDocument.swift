@@ -589,6 +589,13 @@ final class SceneDocument: ObservableObject {
         var isActive: Bool { phase == .preparing || phase == .ready }
     }
     var collaboration: Collaboration?
+    var previewReturnCamera: Camera?
+    var previewFlash: Task<Void, Never>?
+    var previewHighlights = Set<CADID>() {
+        didSet { if previewHighlights != oldValue { viewportGeneration = UUID() } }
+    }
+    func preparePreviewCamera() { stopCameraAnimations() }
+
     @Published private(set) var modelingPlan: ModelingPlanStatus?
     private var modelingPlanTask: Task<Void, Never>?
     private var modelingPlanDeadline: Task<Void, Never>?

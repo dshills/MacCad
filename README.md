@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="docs/assets/maccad-showcase.mp4">Watch the MacCad showcase with sound</a></strong> &nbsp; · &nbsp; 40 seconds &nbsp; · &nbsp; 1080p MP4 &nbsp; · &nbsp; Includes a preview of Collaborate
+  <strong><a href="docs/assets/maccad-showcase.mp4">Watch the MacCad showcase with sound</a></strong> &nbsp; · &nbsp; 40 seconds &nbsp; · &nbsp; 1080p MP4
 </p>
 
 <p align="center">
@@ -50,7 +50,7 @@ Ask your AI to [find another way to reach the same point](docs/mcp.md#solve-and-
 
 ## Give your AI a CAD workbench
 
-**[Point to one part in 955](Examples/videos/295-collaborate.mp4)** · Watch the ivory dial turn to brass, undo the change and warm the light. [Try Collaborate in the local v0.32.0 build](docs/mcp.md#collaborate-on-a-model).
+**[Watch the build in Live Preview](docs/mcp.md#live-preview)** · Ask your AI to pick one ring from Breguet’s 955 parts, bring it closer and show it in brass. Point only when you need to. Available in the local v0.32.0 build.
 
 MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [the full tool catalog](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Ask it to [try up to 64 combinations](docs/project-engineering.md#optimize-linked-parameters) against your design requirements. Review the material it would add or remove before you apply the change.
 

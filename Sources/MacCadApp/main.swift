@@ -124,7 +124,6 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     let automationID = UUID().uuidString.lowercased()
     let sceneDocument: SceneDocument
     var agentPreview: MCPPreviewPanel?
-    var collaborationPanel: CollaboratePanel?
     let templateName: String?
     var didClose: (() -> Void)?
     var placement: DocumentWindowPlacement?
@@ -329,7 +328,6 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
             return
         }
         sceneDocument.collaboration?.disconnect()
-        collaborationPanel?.close(); collaborationPanel = nil
         agentPreview?.close(); agentPreview = nil
         for panel in panels.values { panel.close() }
         panels.removeAll()
@@ -493,6 +491,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     fileprivate(set) static var mcpMode: MCPMode = .interactive
 
+    static var reviewOnly: Bool { CommandLine.arguments.contains("--mcp-review") }
     static var workspaceHidden: Bool { mcpMode != .interactive || backgroundTests }
 
     static var backgroundTests: Bool {
@@ -578,7 +577,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let output = mcpOutput {
             let tools = MacCadMCP(application: self)
             let server = MCPServer(tools: MacCadMCP.sessionTools(mcpToolsets), invoke: tools.call)
-            if Self.mcpMode == .collaborate || Self.mcpMode == .interactive {
+            if Self.mcpMode != .headless {
                 collaborationServer = server
                 server.requestSnapshot = { [weak self] in self?.requestSnapshot ?? [] }
             }
@@ -587,8 +586,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 self.collaborationServer = nil
                 for window in self.windows {
                     window.sceneDocument.collaboration?.disconnect()
-                    window.collaborationPanel?.close()
-                    window.collaborationPanel = nil
+                    window.agentPreview?.close()
+                    window.agentPreview = nil
                     window.sceneDocument.collaboration = nil
                 }
                 if Self.mcpMode != .interactive {
@@ -793,17 +792,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         windows.append(controller)
         if presentations != nil, QualificationOptions.background, let window = controller.window {
             QualificationOptions.showInCorner(window)
-        } else if Self.mcpMode == .collaborate {
-            presentCollaboration(controller)
         } else if Self.mcpMode == .preview {
-            let panel = MCPPreviewPanel(document: document)
-            controller.agentPreview = panel
-            // Hosted verification must never bring even a nonactivating panel on screen.
-            if Self.backgroundTests {
-                panel.setFrameOrigin(NSPoint(x: -25000, y: -25000))
-                panel.alphaValue = 0
-            }
-            panel.orderFrontRegardless()
+            presentLivePreview(controller)
         } else if attachWorkspace {
             controller.present(in: mode, beside: target, identifier: documentTabIdentifier)
         }
@@ -842,8 +832,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if resume, let tour, let existing = windows.last(where: { tours.canResume(tour, in: $0.sceneDocument) }) {
             try tours.control("resume", in: existing.sceneDocument)
             if !Self.workspaceHidden { existing.focusDocument() }
-            if Self.mcpMode == .collaborate, existing.collaborationPanel?.isVisible == false {
-                presentCollaboration(existing)
+            if Self.mcpMode == .preview, existing.agentPreview?.isVisible == false {
+                presentLivePreview(existing)
             }
             return existing
         }
@@ -905,20 +895,22 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    private func presentCollaboration(_ window: DocumentWindow) {
+    private func presentLivePreview(_ window: DocumentWindow) {
         let document = window.sceneDocument
-        if let panel = window.collaborationPanel {
+        if let panel = window.agentPreview {
             panel.orderFrontRegardless()
             return
         }
-        let collaboration = Collaboration(document: document)
+        let collaboration = Collaboration(document: document, following: Self.mcpMode == .preview && !Self.reviewOnly)
         document.collaboration = collaboration
         collaboration.onChange = { [weak self] in self?.collaborationServer?.requestsChanged() }
-        let panel = CollaboratePanel(document: document, collaboration: collaboration)
+        let panel = MCPPreviewPanel(document: document, collaboration: collaboration, useEditorSelection: Self.mcpMode == .interactive)
+        panel.draft.canFollow = !Self.reviewOnly
+        panel.draft.writeInProgress = { [weak self] in self?.legacyEditInProgress == true }
         panel.saveAs = { [weak self, weak document] in
             if let document { _ = self?.save(document, asCopy: true) }
         }
-        window.collaborationPanel = panel
+        window.agentPreview = panel
         if Self.backgroundTests {
             panel.setFrameOrigin(NSPoint(x: -25000, y: -25000))
             panel.alphaValue = 0
@@ -927,12 +919,12 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         collaborationServer?.requestsChanged()
     }
 
-    @objc private func showCollaboration(_ sender: NSMenuItem) {
+    @objc private func showLivePreview(_ sender: NSMenuItem) {
         guard let window = current, collaborationServer != nil,
               !legacyEditInProgress, Self.mcpMode == .interactive else { return }
-        presentCollaboration(window)
+        presentLivePreview(window)
         if sender.tag == 1 {
-            do { try window.collaborationPanel?.draft.pinSelection() }
+            do { try window.agentPreview?.draft.pinSelection() }
             catch { window.sceneDocument.report(error) }
         }
     }
@@ -1037,8 +1029,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let existing = windowClaiming(location) {
             guard opening.values.allSatisfy({ $0.window !== existing }) else { throw MCPFailure("The document is already opening.") }
             if !Self.workspaceHidden { existing.focusDocument() }
-            if Self.mcpMode == .collaborate, existing.collaborationPanel?.isVisible == false {
-                presentCollaboration(existing)
+            if Self.mcpMode == .preview, existing.agentPreview?.isVisible == false {
+                presentLivePreview(existing)
             }
             return existing
         }
@@ -1420,7 +1412,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if libraryHasFocus { return partLibraryWindow.canClose }
             if let panel = current?.activeDocumentPanel { return panel.attachedSheet == nil }
             return closeTarget?.canRequestClose == true
-        case #selector(showCollaboration(_:)):
+        case #selector(showLivePreview(_:)):
             guard collaborationServer != nil, !legacyEditInProgress, let doc, hasNoSheet else { return false }
             return doc.collaboration != nil || (doc.canStartFeature && !doc.saving)
         case #selector(showDesignChecks): return doc?.canReviewChecks == true && hasNoSheet
@@ -1686,8 +1678,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             CompareFinishesSheet(document: doc) { _ = close() }
         }
         if mcpOutput != nil, Self.mcpMode == .interactive {
-            add("Collaborate…", #selector(showCollaboration(_:)), to: modeling)
-            add("Pin Selection for Agent", #selector(showCollaboration(_:)), tag: 1, to: modeling)
+            add("Live Preview…", #selector(showLivePreview(_:)), to: modeling)
+            add("Pin Selection for Agent", #selector(showLivePreview(_:)), tag: 1, to: modeling)
         }
         add("Design Checks…", #selector(showDesignChecks), to: modeling)
         docCmd("Manufacturing Checks…", to: modeling, when: \.canBeginManufacturingChecks) { $0.beginManufacturingChecks() }

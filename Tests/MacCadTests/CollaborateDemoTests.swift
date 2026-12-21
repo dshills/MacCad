@@ -6,17 +6,17 @@ import XCTest
 
 /// A reproducible, offscreen walkthrough of the public example. Never edits the original.
 final class CollaborateDemoTests: XCTestCase {
-    @MainActor func testBreguetCompanion() async throws {
+    @MainActor func testBreguetLivePreview() async throws {
         guard ProcessInfo.processInfo.environment["MACCAD_COLLABORATE_CAPTURE"] != nil else {
-            throw XCTSkip("Set TEST_RUNNER_MACCAD_COLLABORATE_CAPTURE=1 for native Collaborate captures.")
+            throw XCTSkip("Set TEST_RUNNER_MACCAD_COLLABORATE_CAPTURE=1 for native Live Preview captures.")
         }
-        let output = repoRoot.appendingPathComponent(".build/v32/film", isDirectory: true)
+        let output = repoRoot.appendingPathComponent(".build/live32/film", isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         let (doc, _) = try await openExampleDocument("295 Breguet Astronomical Clock")
         let server = MacCadMCP(application: Application())
-        let session = Collaboration(document: doc)
+        let session = Collaboration(document: doc, following: true)
         doc.collaboration = session
-        let panel = CollaboratePanel(document: doc, collaboration: session, useEditorSelection: false)
+        let panel = MCPPreviewPanel(document: doc, collaboration: session, useEditorSelection: false)
         defer {
             session.disconnect()
             panel.close()
@@ -42,7 +42,7 @@ final class CollaborateDemoTests: XCTestCase {
                 let view = try XCTUnwrap(doc.solidViewport)
                 let snapshot = try view.pngSnapshot()
                 XCTAssertNotNil(snapshot.studio, "Lost the light rig during " + name)
-                draft.still = try await ViewportPNG.image(snapshot, resolution: .viewport)
+                draft.still = try await ViewportPNG.image(snapshot, resolution: .viewport, highlighting: doc.previewHighlights)
             } else {
                 _ = try XCTUnwrap(draft.still)
             }
@@ -79,6 +79,10 @@ final class CollaborateDemoTests: XCTestCase {
         doc.recallCameraView(try XCTUnwrap(manifest.savedCameraViews.first { $0.name == "Chapter" }).id)
         try await capture("01-chapter")
         // SCOPE-03, UI-25. Reproduce the first live trial without leaving Studio.
+        doc.showPreviewBodies([ring.id])
+        try await capture("live-highlight")
+        try draft.startPointing()
+        XCTAssertFalse(session.following)
         let studio = doc.studioSettings
         draft.setLight(LiveLight(warmth: -40))
         try await capture("live-cool")
@@ -104,12 +108,23 @@ final class CollaborateDemoTests: XCTestCase {
         }
         try await capture("live-area")
         XCTAssertEqual(host.bounds.size, NSSize(width: 760, height: 820))
-        draft.toggle(0)
+        let area = try XCTUnwrap(session.area)
+        let candidate = area.candidates.firstIndex { $0.name.localizedCaseInsensitiveContains("Lunar") } ?? 0
+        XCTAssertThrowsError(try session.suggest(in: area.id, candidate: candidate + 1))
+        session.markRead(area.id)
+        try session.suggest(in: area.id, candidate: candidate + 1)
+        XCTAssertNil(session.pointer)
+        XCTAssertTrue(draft.confirmed.isEmpty)
+        try await capture("live-suggestion")
+        draft.toggle(candidate)
+        XCTAssertThrowsError(try session.suggest(in: area.id, candidate: candidate + 1))
         XCTAssertEqual(session.pointer?.targets.count, 1)
         XCTAssertNil(session.area)
         draft.reset()
         try await pinRing()
         try await capture("live-pointer")
+        session.markRead(draft.pin?.id)
+        try await capture("live-read")
         draft.showFinishes = true
         draft.previewFinish(.turnedBrass)
         for _ in 0..<100 where !draft.finishReady { try await Task.sleep(for: .milliseconds(40)) }
@@ -140,7 +155,8 @@ final class CollaborateDemoTests: XCTestCase {
         XCTAssertEqual(doc.part.package.manifest.bodies.filter { $0.id != ring.id },
                        manifest.bodies.filter { $0.id != ring.id })
         try await capture("06-accepted")
-        doc.undo()
+        try session.undoAccepted(request.id)
+        draft.reset()
         XCTAssertEqual(doc.part.package.manifest.bodies, manifest.bodies)
         try await capture("07-undo")
         // A saved Photo Studio rig and editable model lighting are distinct modes.
@@ -157,5 +173,8 @@ final class CollaborateDemoTests: XCTestCase {
         XCTAssertEqual(doc.modelLighting, .amber)
         XCTAssertEqual(doc.part.package.manifest.bodies, manifest.bodies)
         try await capture("09-lighting")
+        try session.undoAccepted(second.id)
+        XCTAssertEqual(doc.part.package.manifest.bodies, manifest.bodies)
+        XCTAssertNotEqual(doc.modelLighting, .amber)
     }
 }

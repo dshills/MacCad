@@ -53,13 +53,16 @@ extension CollaborationTransportTests {
         let hosted = try hostViewport(document)
         defer { hosted.window.close() }
         hosted.viewport.update(increasedContrast: false, light: false)
-        let session = Collaboration(document: document)
+        let session = Collaboration(document: document, following: true)
         document.collaboration = session
-        let panel = CollaboratePanel(document: document, collaboration: session, useEditorSelection: true)
+        let panel = MCPPreviewPanel(document: document, collaboration: session, useEditorSelection: true)
         defer { panel.close() }
         let body = try XCTUnwrap(document.part.visibleAssembledBodies.first)
         document.picks = [.init(kind: .body, version: body.version, key: "")]
+        XCTAssertTrue(session.following)
         try panel.draft.pinSelection()
+        XCTAssertFalse(session.following)
+        XCTAssertThrowsError(try session.resumeFollowing())
         let pin = try XCTUnwrap(panel.draft.pin)
         document.picks = []
         document.camera.angles.x += 0.5

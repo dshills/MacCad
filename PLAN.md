@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current release:** [MacCad 0.31.0](docs/whats-new.md#maccad-0310), build 34, December 2026. **Next:** 0.32.0 · Collaborate.
+**Current release:** [MacCad 0.31.0](docs/whats-new.md#maccad-0310), build 34, December 2026. **Next:** 0.32.0 · Live Preview.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 
@@ -12,18 +12,13 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | What shipped in each release | [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
 
-## Now · 0.32.0 Collaborate
+## Now · 0.32.0 Live Preview
 
-Let someone direct a design by pointing and speaking, without knowing feature names or CAD commands. MacCad supplies the geometry, highlighting, and engineering checks. The connected agent interprets the request. [Proposal](specs/proposals/v0.32.0-collaborate.md)
+Follow a build, ask the agent to show the part it means and point only when needed. [Breguet walkthrough](docs/mcp.md#live-preview) · [Design history](specs/proposals/v0.32.0-collaborate.md)
 
-Try the [pointing workflow](specs/proposals/v0.32.0-collaborate.md#point-in-maccad-talk-in-chat) with Breguet on the local build. Verify each step against the [release checks](specs/proposals/v0.32.0-collaborate.md#release-checks).
-
-- [ ] **Requests and permissions.** Pin immediately in Interactive. Test delayed speech and enforce Observe, Review and Autonomous across direct edits and plans.
-- [ ] **Early visual prototype.** Tap a part in the companion window. Keep its numbered highlight tied to the captured view as the camera moves.
-- [ ] **Approval and undo.** Preview Turned Brass on Breguet’s Chapter ring 5, accept and undo. Automate pause, duplicate delivery, stale targets, revalidation and disconnect checks.
-- [ ] **Mark and speak.** Verify area hints, explicit pins and arrows in MacCad with speech and text handled by the connected AI client.
-- [ ] **Engineering and presentation.** Verify dimensions, fit, gear changes and lighting. Test tools-only delivery and optional subscriptions.
-- [ ] **Rendering and demo.** Measure local feedback during rebuilds and film the verified clock workflow.
+- Verify Headless, Preview and Interactive with the local MCP harness. Preserve passive watching and protected review on the same preview surface.
+- Exercise framing, highlight, pointer receipt, before/after and undo on the 955-body clock. Check stale marks, pause and approval against the local build.
+- Try ambiguous parts and broad regions with a live AI client. Check keyboard access, VoiceOver and Reduce Motion on a visible desktop before release.
 
 ## Open items
 

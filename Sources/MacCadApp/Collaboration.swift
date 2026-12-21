@@ -28,11 +28,15 @@ import MacCadSketch
         let id = UUID().uuidString
         let frame: CollaborationFrame
         let mark: CollaborationFrame.Mark
-        let names: [String]
+        let candidates: [CollaborationFrame.Hit]
+        var suggestedIndex: Int?
+        var suggestion: CollaborationFrame.Hit? { suggestedIndex.map { candidates[$0] } }
         @MainActor var object: Object {
-            ["state": "area", "areaID": id, "frame": frame.object, "marks": [mark.object],
-             "targets": [Object](), "candidateNames": names,
+            var data: Object = ["state": "area", "areaID": id, "frame": frame.object, "marks": [mark.object],
+             "targets": [Object](), "candidateNames": candidates.map(\.name),
              "guidance": "Approximate area only. Discuss the region. Candidate names are hints, not selections. Ask the designer to pin specific parts before editing."]
+            if let suggestedIndex { data["suggestedCandidate"] = suggestedIndex + 1 }
+            return data
         }
     }
     struct Pin: Identifiable {
@@ -70,6 +74,29 @@ import MacCadSketch
         }
     }
 
+    // Only a local control can switch between normal automation and protected review.
+    @Published private(set) var following: Bool
+    @Published private(set) var readMarkID: String?
+    var markID: String? { pointer?.id ?? area?.id }
+    func markRead(_ id: String?) {
+        if let id, id == markID, readMarkID != id { readMarkID = id }
+    }
+    func beginReview() {
+        guard following else { return }
+        permission = .review
+        following = false
+        onChange?()
+    }
+    func resumeFollowing() throws {
+        guard connected, !paused, activeRequestID == nil, !requests.contains(where: { $0.state.isOpen }),
+              pointerID == nil, area == nil else { throw MCPFailure("Clear marks and finish the current review first.") }
+        permission = .review
+        allowedBodies = []
+        allowedOperations = []
+        following = true
+        onChange?()
+    }
+
     @Published private(set) var pins: [Pin] = []
     // The pointer is ephemeral. A request keeps its own immutable evidence.
     // Never fall back to pins.last, the editor selection or an earlier mark.
@@ -88,8 +115,8 @@ import MacCadSketch
         guard mark.kind == .circle, mark.points.count >= 3,
               frame.evaluation == doc.part.evaluationID, frame.revision == doc.part.package.manifest.revision
         else { throw MCPFailure("Draw a loop on the current model.") }
-        pointerID = nil
-        markedArea = Area(frame: frame, mark: mark, names: candidates.map(\.name))
+        retireMark()
+        markedArea = Area(frame: frame, mark: mark, candidates: candidates)
         onChange?()
     }
     var pointer: Pin? {
@@ -98,10 +125,34 @@ import MacCadSketch
         return pin
     }
 
-    func clearPointer() {
-        guard pointerID != nil || markedArea != nil else { return }
+    // A question mark is a visual suggestion, never a pin or an edit scope.
+    func suggest(in id: String, candidate: Int) throws {
+        guard let area, area.id == id, readMarkID == id, !paused,
+              candidate > 0, candidate <= area.candidates.count,
+              !area.candidates[candidate - 1].confirmed else {
+            throw MCPFailure("Read the current area and choose one candidate number, starting at 1.")
+        }
+        markedArea?.suggestedIndex = candidate - 1
+        onChange?()
+    }
+
+    func dismissSuggestion() {
+        markedArea?.suggestedIndex = nil
+        onChange?()
+    }
+
+    private func retireMark() {
+        if let id = pointerID, !requests.contains(where: { $0.pinID == id && $0.state.isOpen }) {
+            pins.removeAll { $0.id == id }
+        }
         markedArea = nil
         pointerID = nil
+        readMarkID = nil
+    }
+
+    func clearPointer() {
+        guard pointerID != nil || markedArea != nil else { return }
+        retireMark()
         onChange?()
     }
 
@@ -132,7 +183,8 @@ import MacCadSketch
     private var epoch = 0
     private var operations: [String: (Data, Request)] = [:]
 
-    init(document: SceneDocument) {
+    init(document: SceneDocument, following: Bool = false) {
+        self.following = following
         self.document = document
         // @Published emits on willSet. Read the committed value on the next turn.
         document.$part.dropFirst().sink { [weak self] _ in
@@ -158,8 +210,7 @@ import MacCadSketch
         else { throw MCPFailure("Confirm 1–16 visible targets on a current frame.") }
         pinSequence += 1
         let pin = Pin(id: "P\(pinSequence)-\(namespace)", frame: frame, targets: targets, marks: marks)
-        let open = Set(requests.filter { $0.state.isOpen }.map(\.pinID))
-        if pins.count >= 10, let i = pins.firstIndex(where: { !open.contains($0.id) }) { pins.remove(at: i) }
+        retireMark()
         guard pins.count < 16 else { throw MCPFailure("Finish a pending request before capturing another frame.") }
         pins.append(pin)
         markedArea = nil
@@ -189,7 +240,7 @@ import MacCadSketch
         cursor += 1; item.cursor = cursor
         if let i = requests.firstIndex(where: { $0.id == item.id }) { requests[i] = item }
         else { requests.append(item) }
-        if pointerID == item.pinID { pointerID = nil }
+        if pointerID == item.pinID { retireMark() }
         if !item.state.isOpen && !requests.contains(where: { $0.state.isOpen && $0.pinID == item.pinID }) {
             pins.removeAll { $0.id == item.pinID }
         }
@@ -215,7 +266,10 @@ import MacCadSketch
         guard area == nil else {
             throw MCPFailure("The circle marks an area only. Ask the designer to confirm specific parts first.")
         }
-        guard let pin = pins.first(where: { $0.id == pinID }), valid(pin, in: doc.part) else {
+        // Retry was handled above. Only an existing request can reuse its own
+        // captured evidence after the designer clears or replaces a mark.
+        let revising = supersedes.map { id in requests.contains { $0.id == id && $0.pinID == pinID && $0.state.isOpen } } ?? false
+        guard (pointerID == pinID || revising), let pin = pins.first(where: { $0.id == pinID }), valid(pin, in: doc.part) else {
             throw MCPFailure("This pin is missing, expired or stale. Ask the designer for a new pin.")
         }
         guard requests.count < 512 else { throw MCPFailure("Reconnect to start a fresh request history.") }
@@ -390,6 +444,7 @@ import MacCadSketch
     /// Shared by the document toolbar and MCP. A prepared plan cannot be
     /// applied by guessing the ID or taking a different path to the button.
     func checkApply(_ id: UUID) throws {
+        if following && connected && !paused { return }
         try ensureAuthority()
         guard id == planID, permittedApply == id, let document, current(in: document) else {
             throw MCPFailure("Wait for the designer to accept this exact proposal.")
@@ -580,6 +635,28 @@ import MacCadSketch
         try doc.applyModelingPlan(id: id)
     }
 
+    private var acceptedChange: (id: String, revision: UInt64, light: LiveLight?, lighting: ModelLighting?)?
+
+    func canUndoAccepted(_ id: String) -> Bool {
+        guard let change = acceptedChange, let document, id == change.id,
+              change.revision == document.part.package.manifest.revision, activeRequestID == nil else { return false }
+        return change.light != nil || document.canUndo
+    }
+
+    func undoAccepted(_ id: String) throws {
+        let doc = try live()
+        guard canUndoAccepted(id), let change = acceptedChange else {
+            throw MCPFailure("The document changed after this review.")
+        }
+        if let light = change.light {
+            if let lighting = change.lighting { doc.modelLighting = lighting }
+            doc.liveLight = light
+        } else {
+            doc.undo()
+        }
+        acceptedChange = nil
+    }
+
     func accept(_ proposalID: String) throws {
         let doc = try live()
         try ensureAuthority(); refreshRequests()
@@ -588,6 +665,7 @@ import MacCadSketch
         guard requests[i].state == .proposed, requests[i].proposalID == proposalID else {
             throw MCPFailure("Only the proposal currently displayed can be accepted.")
         }
+        let light = originalLight, lighting = originalLighting
         if let planID {
             try prepared(doc, token: epoch)
             try commit(doc, id: planID)
@@ -595,6 +673,7 @@ import MacCadSketch
             showLighting(true)
             originalLighting = nil; originalLight = nil
         } else { throw MCPFailure("This lighting proposal is no longer available.") }
+        acceptedChange = (id, doc.part.package.manifest.revision, light, lighting)
         close(i, as: .accepted)
     }
 

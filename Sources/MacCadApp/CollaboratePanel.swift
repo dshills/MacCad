@@ -3,7 +3,7 @@ import MacCadCore
 import MacCadSketch
 
 /// Point and review here. The connected MCP client owns conversation and voice input.
-@MainActor final class CollaboratePanel: NSPanel {
+@MainActor final class MCPPreviewPanel: NSPanel {
     let draft: CollaborateDraft
     var saveAs: (() -> Void)? {
         get { draft.saveAs }
@@ -11,28 +11,43 @@ import MacCadSketch
     }
     override func close() {
         // Closing the review surface must never leave an invisible autonomous editor.
-        if draft.session.connected { draft.session.paused = true }
+        if draft.session.connected && !draft.session.following { draft.session.paused = true }
+        draft.reset()
+        draft.document.showPreviewBodies([])
         super.close()
     }
 
     override var canBecomeMain: Bool { false }
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { false }
+
+    private final class Host: NSHostingView<LivePreviewWorkspace> {
+        // Keep the model itself click-through until the designer chooses Point.
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            let local = convert(point, from: superview)
+            if rootView.session.following && local.y > 46 && local.y < bounds.height - 50 { return nil }
+            return super.hitTest(point)
+        }
+    }
+
+    convenience init(document: SceneDocument) {
+        self.init(document: document, collaboration: Collaboration(document: document, following: true), useEditorSelection: false)
+    }
 
     init(document: SceneDocument, collaboration: Collaboration,
          useEditorSelection: Bool = Application.mcpMode == .interactive) {
         draft = CollaborateDraft(document: document, collaboration: collaboration, useEditorSelection: useEditorSelection)
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1350, height: 900)
-        let size = NSSize(width: min(760, max(500, screen.width * 0.47)), height: min(790, screen.height * 0.84))
+        let size = NSSize(width: min(720, max(500, screen.width * 0.46)), height: min(680, screen.height * 0.76))
         super.init(contentRect: NSRect(origin: .zero, size: size),
                    styleMask: [.titled, .closable, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
-        title = "MacCad  ·  Collaborate"
+        title = "MacCad  ·  Live Preview"
         appearance = NSAppearance(named: .darkAqua)
         tabbingMode = .disallowed
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
         becomesKeyOnlyIfNeeded = true
-        contentMinSize = NSSize(width: 500, height: 520)
-        let host = NSHostingView(rootView: CollaborateWorkspace(document: document, session: collaboration, draft: draft))
+        contentMinSize = NSSize(width: 480, height: 440)
+        let host = Host(rootView: LivePreviewWorkspace(document: document, session: collaboration, draft: draft))
         // The viewport takes the available space. Changing a hint must never resize the window.
         host.sizingOptions = []
         contentView = host
@@ -49,7 +64,21 @@ import MacCadSketch
     let session: Collaboration
     let useEditorSelection: Bool
     @Published var saveAs: (() -> Void)?
+    var writeInProgress: () -> Bool = { false }
+    var canFollow = false
+    @Published var pointing = false
+    @Published var operation = "Following agent"
     @Published var issue: String?
+
+    func startPointing() throws {
+        guard !writeInProgress(), !document.isWorking, document.modelingPlan?.isActive != true,
+              session.activeRequestID == nil else { throw MCPFailure("Wait for this step to finish before pointing.") }
+        session.beginReview()
+        document.showPreviewBodies([])
+        reset()
+        pointing = true
+    }
+
     @Published var drawing = false
     @Published var addToSelection = false
     @Published var tool = MarkTool.pin
@@ -111,7 +140,7 @@ import MacCadSketch
         let captured = try Frame(document: document)
         let selection = try captured.selection(in: document)
         guard !selection.isEmpty else { throw MCPFailure("Select a visible part in the editor first.") }
-        clearMarks()
+        try startPointing()
         show(captured)
         hits = selection
         try publishPin()
@@ -287,7 +316,7 @@ enum MarkTool: String, CaseIterable {
     }
 }
 
-private struct CollaborateWorkspace: View {
+private struct LivePreviewWorkspace: View {
     @ObservedObject var document: SceneDocument
     @ObservedObject var session: Collaboration
     @ObservedObject var draft: CollaborateDraft
@@ -295,20 +324,40 @@ private struct CollaborateWorkspace: View {
     @State private var tapTarget = SceneDocument.Pick.Kind.face
     @State private var permissionOpen = false
     @State private var showLights = false
-    @State private var historyOpen = false
-    @State private var helpOpen = false
+    @State private var chooseParts = false
+    @State private var confirmFollow = false
+
+    private var status: String {
+        if !session.connected { return "Disconnected" }
+        if session.paused { return "Agent edits paused" }
+        if document.saving { return "Saving…" }
+        if document.isWorking { return "Building geometry…" }
+        if document.compoundState?.playing == true { return "Playing motion" }
+        if let plan = document.modelingPlan {
+            switch plan.phase {
+            case .preparing: return "Preparing · " + plan.label
+            case .ready: return document.reviewView.rawValue + " · " + plan.label
+            case .failed: return "Check failed · " + plan.label
+            default: break
+            }
+        }
+        if !document.previewHighlights.isEmpty {
+            let ids = document.previewHighlights
+            if ids.count == 1, let body = document.part.package.manifest.bodies.first(where: { ids.contains($0.id) }) {
+                return "Highlight · " + body.name
+            }
+            return "Highlight · \(ids.count) parts"
+        }
+        return session.following ? draft.operation : session.permission.rawValue.capitalized + " · Ask in your AI app"
+    }
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 9) {
             header
             MarkupStage(document: document, session: session, draft: draft, tool: tool, tapTarget: tapTarget)
-                .clipShape(RoundedRectangle(cornerRadius: 13))
-                .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(mint.opacity(0.23)))
-                .frame(minHeight: 126)
-            toolShelf
-            if showLights, draft.frame == nil, document.canAdjustLiveLight, session.activeRequestID == nil {
-                LiveLightStrip(document: document, draft: draft, session: session)
-            }
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder((draft.pointing ? mint : amber).opacity(0.32)))
+                .frame(minHeight: 120)
             if let issue = draft.issue {
                 HStack {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -317,115 +366,139 @@ private struct CollaborateWorkspace: View {
                     Button("Dismiss message", systemImage: "xmark") { draft.issue = nil }.labelStyle(.iconOnly)
                 }.font(.callout).foregroundStyle(amber)
             }
-            if draft.frame != nil && (!draft.drawing || !draft.hits.isEmpty) {
-                if !draft.hits.isEmpty { targets }
-                if draft.pin != nil && draft.showFinishes {
-                    LiveFinishStrip(draft: draft)
-                } else {
-                    guidance
-                }
+            if draft.pointing {
+                toolShelf
+                if !draft.hits.isEmpty && (session.area == nil || chooseParts) { targets }
+                if let area = session.area, let index = area.suggestedIndex, let hit = area.suggestion {
+                    HStack {
+                        Image(systemName: "questionmark.circle.fill").foregroundStyle(amber)
+                        Text("Did you mean \(hit.name)?").fontWeight(.medium).lineLimit(2)
+                        Spacer()
+                        Button("No") { session.dismissSuggestion() }
+                        Button {
+                            guard session.area?.id == area.id, draft.hits.indices.contains(index),
+                                  draft.hits[index].pick == hit.pick else { return }
+                            draft.toggle(index)
+                        } label: {
+                            Text("Pin this part").fontWeight(.semibold).foregroundStyle(.black)
+                                .padding(.horizontal, 13).frame(height: 26).background(mint, in: Capsule())
+                        }.buttonStyle(.plain)
+                    }.padding(10).background(amber.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                } else if draft.pin != nil && draft.showFinishes { LiveFinishStrip(draft: draft) }
+                else { guidance }
             } else if let request = draft.current {
                 RequestCard(document: document, session: session, draft: draft, request: request)
             } else {
-                guidance
+                if showLights && !session.following && document.canAdjustLiveLight {
+                    LiveLightStrip(document: document, draft: draft, session: session)
+                }
+                footer
             }
         }
-        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 14)
+        .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(LinearGradient(colors: [Color(red: 0.081, green: 0.15, blue: 0.19),
-                                             Color(red: 0.034, green: 0.06, blue: 0.092)],
+        .background(LinearGradient(colors: [Color(red: 0.085, green: 0.13, blue: 0.19),
+                                             Color(red: 0.035, green: 0.054, blue: 0.08)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing))
         .tint(mint)
         .environment(\.colorScheme, .dark)
+        .onChange(of: session.following) {
+            if session.following { showLights = false; permissionOpen = false }
+        }
         .onChange(of: session.activeRequestID) { _, active in
             if let active {
-                if draft.frame != nil { draft.reset() }
+                draft.reset()
+                draft.pointing = false
+                document.showPreviewBodies([])
                 draft.choose(requestID: active)
             }
         }
         .onChange(of: session.requests.count) {
             guard let latest = session.requests.last else { return }
             if draft.pin?.id == latest.pinID { draft.clearMarks() }
-            if draft.frame == nil { draft.choose(requestID: latest.id) }
+            if draft.frame == nil {
+                draft.pointing = false
+                draft.choose(requestID: latest.id)
+            }
         }
+        .onChange(of: document.part.package.manifest.revision) {
+            if let item = draft.current, item.state == .accepted, !session.canUndoAccepted(item.id) {
+                draft.reset()
+            }
+        }
+        .onChange(of: session.area?.id) { chooseParts = false }
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "person.2.fill").font(.system(size: 17)).foregroundStyle(mint)
-                .frame(width: 38, height: 38)
-                .background(mint.opacity(0.10), in: RoundedRectangle(cornerRadius: 11))
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text("COLLABORATE").tracking(1.4).foregroundStyle(mint)
-                    Circle().fill(!session.connected ? Color.gray : session.paused ? amber : mint).frame(width: 6, height: 6)
-                    Text(!session.connected ? "Offline" : session.paused ? "Paused" : "Connected").foregroundStyle(.secondary)
-                }.font(.system(size: 10, weight: .bold))
+        HStack(spacing: 9) {
+            Image(systemName: "cube.transparent").foregroundStyle(amber).font(.title2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("LIVE PREVIEW").font(.system(size: 10, weight: .bold)).tracking(1.4).foregroundStyle(amber)
                 Text(document.url?.deletingPathExtension().lastPathComponent ?? "Untitled")
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    .lineLimit(1).truncationMode(.middle)
-            }.layoutPriority(1)
+                    .font(.system(size: 14, weight: .semibold, design: .rounded)).foregroundStyle(.white).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 2)
+            if session.following {
+                Label("Read only", systemImage: "lock.fill").foregroundStyle(amber)
+                    .help("You are watching. The agent can edit this document.")
+            } else {
+                Button { permissionOpen.toggle() } label: {
+                    Label(session.permission.rawValue.capitalized, systemImage: "checkmark.shield")
+                }.popover(isPresented: $permissionOpen) { AccessControls(session: session, draft: draft) }
+                Button(session.paused ? "Resume" : "Pause", systemImage: session.paused ? "play.fill" : "pause.fill") {
+                    session.paused.toggle()
+                }.foregroundStyle(amber).help("Pause agent edits and cancel pending proposals")
+            }
+            if draft.pointing {
+                Button("Done") { draft.reset(); draft.pointing = false }
+            } else {
+                Button {
+                    draft.perform { try draft.startPointing() }
+                } label: {
+                    Label("Point", systemImage: "hand.point.up.left.fill")
+                        .padding(.horizontal, 11).frame(height: 27).background(mint.opacity(0.12), in: Capsule())
+                }.help("Pin a part or circle an area. Switch to protected review until you allow direct edits again.")
+                 .disabled(!session.connected || session.activeRequestID != nil || document.modelingPlan?.isActive == true)
+            }
+        }.fixedSize(horizontal: false, vertical: true).frame(height: 34)
+            .font(.system(size: 12, weight: .semibold)).buttonStyle(.plain).foregroundStyle(mint)
+            .confirmationDialog("Allow direct agent edits again?", isPresented: $confirmFollow) {
+                Button("Allow direct edits") { draft.perform { try session.resumeFollowing() } }
+                Button("Cancel", role: .cancel) {}
+            }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            Image(systemName: document.previewHighlights.isEmpty ? "waveform" : "scope").foregroundStyle(mint)
+            Text(status).lineLimit(1).help(status)
             Spacer(minLength: 0)
-            Button { helpOpen.toggle() } label: {
-                Image(systemName: "questionmark.circle").font(.system(size: 17))
-                    .foregroundStyle(mint).frame(width: 30, height: 30)
-            }.buttonStyle(.plain)
-                .accessibilityLabel("How to use Collaborate")
-                .help("How to point, ask and review")
-                .popover(isPresented: $helpOpen) { instructions }
-            Button { permissionOpen.toggle() } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark.shield")
-                    Text(session.permission.rawValue.capitalized)
-                    Image(systemName: "chevron.down").font(.caption2)
-                }.font(.system(size: 12, weight: .medium))
-                    .padding(.horizontal, 10).frame(height: 30)
-                    .background(.white.opacity(0.08), in: Capsule())
+            if session.following && document.modelingPlan?.phase == .ready {
+                Picker("Comparison", selection: Binding(get: { document.reviewView }, set: { document.setReviewView($0) })) {
+                    Text("Before").tag(SceneDocument.ReviewView.current)
+                    Text("After").tag(SceneDocument.ReviewView.proposed)
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+            } else {
+                let count = document.displayPart.active.count
+                Text("Rev \(document.part.package.manifest.revision)  ·  \(count) \(count == 1 ? "body" : "bodies")")
+                    .monospacedDigit().foregroundStyle(.secondary).fixedSize()
             }
-            .buttonStyle(.plain).fixedSize()
-            .help("Choose what your agent may change")
-            .popover(isPresented: $permissionOpen) {
-                AccessControls(session: session, draft: draft)
+            if !session.following {
+                if draft.canFollow {
+                    Button("Follow") { confirmFollow = true }.buttonStyle(.borderless)
+                        .help("Return to watching and allow direct agent edits").disabled(session.paused)
+                }
+                Menu {
+                    if document.canAdjustLiveLight {
+                        Button(showLights ? "Hide lighting" : "Adjust lighting…") { showLights.toggle() }
+                    }
+                    if let save = draft.saveAs {
+                        Button("Save a Copy…") { save() }.disabled(!document.canSave || document.editing)
+                    }
+                } label: { Image(systemName: "ellipsis.circle").font(.title3) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Review options")
             }
-            Button {
-                session.paused.toggle()
-            } label: {
-                Image(systemName: session.paused ? "play.fill" : "pause.fill")
-                    .foregroundStyle(session.paused ? .black : amber).frame(width: 30, height: 30)
-                    .background(amber.opacity(session.paused ? 1 : 0.12), in: Circle())
-            }.buttonStyle(.plain)
-                .accessibilityLabel(session.paused ? "Resume edits" : "Pause edits")
-                .help(session.paused ? "Resume agent edits" : "Pause agent edits and keep questions available")
-                .disabled(!session.connected)
-        }
-    }
-
-    private var instructions: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            HStack {
-                Text("How to use Collaborate").font(.headline)
-                Spacer()
-                Button("Done") { helpOpen = false }
-            }
-            step("1", "Point in MacCad", draft.useEditorSelection
-                 ? "Select geometry in the editor and choose Pin selection. Check the highlighted parts."
-                 : "Click to pin a part. Shift-click to add more. Circle an area for discussion. Only names you confirm become targets.")
-            step("2", "Ask in your AI app",
-                 "Try “What could we improve here?” for a circle or “Make this brass” for a numbered part. Speak or type in your AI app.")
-            step("3", "Review in MacCad",
-                 "Switch between Before and After. Accept to apply the change or Dismiss to keep the original. Ask for revisions in your AI app.")
-        }.padding(18).frame(width: 335)
-    }
-
-    private func step(_ number: String, _ title: String, _ detail: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text(number).font(.callout.bold()).foregroundStyle(mint)
-                .frame(width: 23, height: 23).background(mint.opacity(0.12), in: Circle())
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).fontWeight(.semibold)
-                Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-        }
+        }.font(.system(size: 12, weight: .medium)).frame(height: 26).padding(.horizontal, 4)
     }
 
     private var hint: (symbol: String, title: String, detail: String) {
@@ -439,11 +512,11 @@ private struct CollaborateWorkspace: View {
             case 2: "Will these two parts fit?"
             default: "What are these parts?"
             }
-            return ("arrow.up.forward.app", "Ask in your AI app", "Say or type “\(example)”")
+            return ("arrow.up.forward.app", session.readMarkID == pin.id ? "Read by AI client" : "Marked here · Ask in your AI app", "Say or type “\(example)”")
         }
         if draft.marks.first?.kind == .circle {
             guard session.area != nil else { return ("scope", "Circle the area again", "The model has changed.") }
-            return ("lasso", "Area only · No parts selected", "Ask in your AI app, “What could we improve here?”")
+            return ("lasso", session.readMarkID == session.area?.id ? "Area read by client · No parts selected" : "Area only · No parts selected", "Ask in your AI app, “What could we improve here?”")
         }
         if !draft.hits.isEmpty { return ("checkmark.circle", "Confirm the parts above", "Click each name you want to share. Look for a number.") }
         if draft.useEditorSelection {
@@ -512,55 +585,15 @@ private struct CollaborateWorkspace: View {
                     .labelStyle(.iconOnly).help("Clear the marks and return to the live view")
             }
             Spacer(minLength: 0)
-            Button("Requests", systemImage: "clock.arrow.circlepath") { historyOpen.toggle() }
-                .disabled(session.requests.isEmpty)
-                .popover(isPresented: $historyOpen) { history }
-            Menu {
-                if draft.pin != nil {
-                    Button(draft.showFinishes ? "Back to pointing" : "Preview finishes…", systemImage: "paintpalette") {
-                        if draft.showFinishes { draft.previewFinish(nil) }
-                        draft.showFinishes.toggle()
-                    }
-                } else if document.canAdjustLiveLight {
-                    Button(showLights ? "Hide lighting" : "Adjust lighting…", systemImage: "sun.max") { showLights.toggle() }
-                }
-                Divider()
-                Button("Undo", systemImage: "arrow.uturn.backward") { document.undo() }.disabled(!document.canUndo)
-                Button("Redo", systemImage: "arrow.uturn.forward") { document.redo() }.disabled(!document.canRedo)
-                if let save = draft.saveAs {
-                    Divider()
-                    Button("Save a Copy…", systemImage: "square.and.arrow.down") { save() }
-                        .disabled(!document.canSave || document.editing)
-                }
-            } label: { Image(systemName: "ellipsis.circle").font(.title3) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("Document actions")
-                .disabled(session.activeRequestID != nil)
+            if session.area != nil && !draft.hits.isEmpty {
+                Button(chooseParts ? "Hide parts" : "Choose parts") { chooseParts.toggle() }
+            } else if draft.pin != nil {
+                Button("Finishes", systemImage: "paintpalette") {
+                    if draft.showFinishes { draft.previewFinish(nil) }
+                    draft.showFinishes.toggle()
+                }.labelStyle(.iconOnly).help("Compare finishes")
+            }
         }.buttonStyle(.borderless)
-    }
-
-    private var history: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Requests").font(.headline)
-                if draft.frame != nil || session.activeRequestID != nil {
-                    Text("Clear the marks or finish your review first.").font(.caption)
-                }
-                ForEach(session.requests.reversed()) { item in
-                    Divider()
-                    Button {
-                        draft.choose(requestID: item.id)
-                        historyOpen = false
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.id + "   ·   " + item.state.rawValue.capitalized).font(.caption.bold()).foregroundStyle(mint)
-                            Text(item.reviewTarget).lineLimit(2)
-                            if let summary = item.summary { Text(summary).font(.callout).foregroundStyle(.secondary) }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }.buttonStyle(.plain).disabled(draft.frame != nil || session.activeRequestID != nil)
-                }
-            }.padding(14)
-        }.frame(width: 335, height: 314)
     }
 
     private var targets: some View {
@@ -636,16 +669,16 @@ private struct MarkupStage: View {
                         .frame(width: rect.width, height: rect.height)
                         .allowsHitTesting(false)
                 }
-                if (!draft.useEditorSelection || draft.frame != nil) && session.connected {
+                if draft.pointing && (!draft.useEditorSelection || draft.frame != nil) && session.connected {
                     Color.clear.contentShape(Rectangle()).gesture(stroke(in: rect))
                         .accessibilityLabel("Mark the model")
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .background(.black.opacity(0.36))
-            .overlay(alignment: .topLeading) { indicator.allowsHitTesting(false) }
+            .overlay(alignment: .topLeading) { if draft.frame != nil { indicator.allowsHitTesting(false) } }
             .overlay(alignment: .topTrailing) {
-                if !draft.useEditorSelection, draft.frame == nil, session.activeRequestID == nil {
+                if !session.following, !draft.useEditorSelection, draft.frame == nil, session.activeRequestID == nil {
                     viewMenu
                 }
             }
@@ -814,7 +847,8 @@ private struct MarkupStage: View {
         if !points.isEmpty { trace(line(points, arrow: tool == .arrow, closed: false), mint) }
         var number = 0
         var badges: [CGRect] = []
-        for hit in draft.hits where hit.confirmed || draft.marks.first?.kind != .circle {
+        let suggested = session.area?.suggestion?.pick
+        for hit in draft.hits where hit.confirmed || draft.marks.first?.kind != .circle || hit.pick == suggested {
             if hit.confirmed { number += 1 }
             let color = hit.confirmed ? mint : amber
             let path = Path(hit.outline).applying(CGAffineTransform(scaleX: size.width, y: size.height))
@@ -896,7 +930,7 @@ private extension Collaboration.Request {
             let name = target["name"] as? String ?? "Part"
             return "\(index + 1)  \(name)"
         }.joined(separator: "    ·    ")
-        return pinID + "    ·    " + names
+        return targets.count == 1 ? (targets.first?["name"] as? String ?? names) : names
     }
 }
 
@@ -928,10 +962,7 @@ private struct RequestCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(request.id).font(.system(.callout, design: .monospaced, weight: .bold))
-                Text(request.state.rawValue.capitalized).font(.callout.bold())
-                    .foregroundStyle(request.state == .stale || request.state == .queued ? amber : mint)
-                if let rev = request.proposedRevision { Text("Rev \(rev)").font(.caption).foregroundStyle(.secondary) }
+                Text(request.reviewTarget).font(.headline).lineLimit(1).foregroundStyle(mint)
                 Spacer()
                 if request.state == .proposed {
                     Text("Compare before accepting").font(.caption).foregroundStyle(.secondary)
@@ -939,10 +970,11 @@ private struct RequestCard: View {
                     Button("Done") { draft.reset() }.buttonStyle(.borderless)
                 }
             }
-            ViewThatFits(in: .vertical) {
-                detail.fixedSize(horizontal: false, vertical: true)
-                ScrollView { detail }
-            }.frame(maxHeight: proposedFit == nil && draft.fitSummary == nil ? 88 : 145, alignment: .topLeading)
+            if proposedFit != nil || draft.fitSummary != nil {
+                ScrollView { detail }.frame(maxHeight: 120)
+            } else {
+                detail.lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            }
             if request.state.isOpen {
                 HStack(spacing: 10) {
                     if request.state == .proposed {
@@ -966,8 +998,10 @@ private struct RequestCard: View {
                             .disabled(session.paused || !session.connected || session.permission == .observe)
                     }
                 }
-            } else if request.state == .accepted, document.canUndo {
-                Button("Undo last change", systemImage: "arrow.uturn.backward") { document.undo() }
+            } else if request.state == .accepted, session.canUndoAccepted(request.id) {
+                Button("Undo last change", systemImage: "arrow.uturn.backward") {
+                    draft.perform { try session.undoAccepted(request.id); draft.reset() }
+                }
             }
         }
         .padding(12).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
@@ -975,7 +1009,7 @@ private struct RequestCard: View {
 
     private var detail: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(request.reviewTarget).font(.caption.bold()).foregroundStyle(mint)
+            if request.state == .dismissed { Text("Dismissed") }
             if request.state == .queued {
                 Text("Waiting for your AI app").font(.caption).foregroundStyle(amber)
             } else if request.state == .seen && request.summary == nil {
@@ -986,6 +1020,7 @@ private struct RequestCard: View {
                 Text(source + "\(value.value) \(value.unit)")
             }
             if request.state == .replied { Text("Read the answer in your AI app.").foregroundStyle(mint) }
+            if request.state == .accepted { Text("Applied").foregroundStyle(mint) }
             if let summary = request.summary { Text(summary).foregroundStyle(.secondary) }
             if !checks.isEmpty { Text(checks).font(.caption.bold()) }
             if let fit = proposedFit {

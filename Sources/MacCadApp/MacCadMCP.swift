@@ -553,12 +553,18 @@ struct MacCadMCP {
     func call(_ name: String, _ values: Object) async throws -> MCPServer.ToolResult {
         let source = (values["document"] as? String).flatMap { try? openWindow(for: $0) }
         let watched = source?.sceneDocument.collaboration
-        let participating = Application.mcpMode == .collaborate || watched != nil ||
-            (source == nil && application.mcpWindows.contains { $0.sceneDocument.collaboration != nil })
+        if name == "maccad_live_preview" {
+            guard let source else { throw MCPFailure("Open a document before directing Live Preview.") }
+            application.legacyEditInProgress = true
+            defer { application.legacyEditInProgress = false }
+            return try await livePreview(Arguments(values: values), window: source)
+        }
+        let participating = Application.reviewOnly || watched?.following == false ||
+            (source == nil && application.mcpWindows.contains { $0.sceneDocument.collaboration?.following == false })
         let isLegacyWrite = !participating && Self.toolsByName[name]?.readOnly != true
         if isLegacyWrite { application.legacyEditInProgress = true }
         defer { if isLegacyWrite { application.legacyEditInProgress = false } }
-        if let source, let watched {
+        if let source, let watched, participating || name == "maccad_get_pointer" || name == "maccad_list_requests" {
             if let receipt = try await collaborationCall(name, values, window: source, session: watched) {
                 return withQueue(receipt, in: watched)
             }
@@ -566,10 +572,10 @@ struct MacCadMCP {
         if participating {
             try authorizeInspection(name, values, readOnly: Self.toolsByName[name]?.readOnly == true, session: watched)
         } else if Self.requestNames.contains(name) {
-            throw MCPFailure("Choose Model → Collaborate in this document, or launch with --mcp-mode collaborate.")
+            throw MCPFailure("Ask the designer to choose Point in Live Preview, or Model → Live Preview in Interactive.")
         }
         let receipt = try await ordinaryCall(name, values)
-        guard participating else { return receipt }
+        guard participating || watched != nil else { return receipt }
         return withQueue(receipt, in: watched)
     }
 
@@ -581,14 +587,16 @@ struct MacCadMCP {
             return .init(value: try await dispatch(name, values, pngs: &pngs), pngs: pngs)
         }
         let label = name.dropFirst("maccad_".count).replacingOccurrences(of: "_", with: " ").capitalized
-        panel.activity.operation = label + "…"
+        let before = panel.draft.document.part
+        panel.draft.operation = label + "…"
         let value: Object
         do { value = try await dispatch(name, values, pngs: &pngs) }
         catch {
-            panel.activity.operation = label + " · Unavailable"
+            panel.draft.operation = label + " · Unavailable"
             throw error
         }
-        panel.activity.operation = label
+        panel.draft.operation = label
+        panel.draft.document.showBuiltChanges(since: before)
         return .init(value: value, pngs: pngs)
     }
 
@@ -2782,7 +2790,7 @@ struct MacCadMCP {
 
     // Headless sessions skip SwiftUI in both Debug and Release.
     // Attach the Metal viewport on demand for the normal PNG exporter.
-    private func prepareBackgroundViewport(in controller: DocumentWindow) async throws {
+    func prepareBackgroundViewport(in controller: DocumentWindow) async throws {
         guard let window = controller.window else { throw MCPFailure("The document window is closed.") }
         let doc = controller.sceneDocument, viewport = try doc.solidViewport ?? DrawableViewport(document: doc)
         if window.contentView !== viewport, viewport.window == nil {

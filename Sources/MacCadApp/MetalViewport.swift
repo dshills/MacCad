@@ -600,7 +600,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 let changed = document.changedBodyIndices(in: parts).subtracting(indices {
                     highlighted.contains($0.id) || (keepGearFinish && $0.version.featureId == document.command?.id)
                 })
-                renderer.bodyAppearance = .init(selectedBodies: selection, tools: tools, showingRoles: showingRoles,
+                let cues = document.previewHighlights
+                renderer.bodyAppearance = .init(previewHighlights: cues.isEmpty ? [] : indices { cues.contains($0.id) },
+                                                selectedBodies: selection, tools: tools, showingRoles: showingRoles,
                                                 checkingInterference: checkingInterference, changedBodies: changed,
                                                 increasedContrast: increasedContrast, light: light, presets: committedFinishes,
                                                 sources: parts.map { ($0.id, $0.scene.mesh) }, interactionColors: interactionColors)

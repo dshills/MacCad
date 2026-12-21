@@ -4,11 +4,9 @@
 
 ## MacCad 0.32.0
 
-**Local development build 35** · [Watch Collaborate on Breguet](../Examples/videos/295-collaborate.mp4)
+**Local development build 35** · [Try Live Preview on Breguet](mcp.md#live-preview)
 
-Point to a face or draw an arrow between two parts. Circle a region to discuss it without selecting anything. Speak or type in your AI app. MacCad shows the proposal, checks and approval controls. Click **?** for the three steps or follow the hint below the model.
-
-[Start Collaborate](mcp.md#collaborate-on-a-model) beside your client or pin a selection from the Interactive editor. Choose **Observe**, **Review** or **Autonomous** for each document. Pause edits while you decide.
+Watch your AI build in a read-only window. Ask it to highlight a part, move closer and compare finishes. Choose **Point** to correct a target or request local approval. A circle marks an area for discussion. Only a confirmed pin identifies an edit target. Speak or type in your AI app.
 
 ## MacCad 0.31.0
 

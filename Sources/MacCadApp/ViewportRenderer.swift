@@ -467,6 +467,7 @@ final class ViewportRenderer {
     struct InteractionColors { let accent, alternate, ink: SIMD3<Float> }
 
     struct BodyAppearance {
+        var previewHighlights = IndexSet()
         var selectedBodies = IndexSet()
         var tools = IndexSet()
         var showingRoles = false
@@ -2246,7 +2247,10 @@ final class ViewportRenderer {
                 let finish: SurfaceFinish? = (skipFinish || isChanged || checkingInterference) ? nil
                     : (style.presets[index].flatMap(SurfaceFinish.init) ?? rig.map { SurfaceFinish($0.finish, base: body.color ?? neutral) })
                 let base = finish?.color ?? body.color ?? neutral
-                let tint: SIMD4<Float> = if usesVertexColor { faceColor }
+                let tint: SIMD4<Float> = if style.previewHighlights.contains(index) {
+                        SIMD4(simd_mix(base, SIMD3(0.04, 0.98, 0.82), SIMD3(repeating: 0.88)), -1)
+                    }
+                    else if usesVertexColor { faceColor }
                     else if isChanged && !comparisonMeshes.isEmpty { SIMD4(0.24, 0.74, 0.89, -1) }
                     else if isChanged { reviewColor }
                     else if faceColor.w > 0 { faceColor }

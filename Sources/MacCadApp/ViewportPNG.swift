@@ -137,7 +137,7 @@ enum ViewportPNG {
 
     @MainActor
     static func image(_ snapshot: Snapshot, resolution: Resolution, renderer shared: ViewportRenderer? = nil,
-                      preview: ViewportRenderer.PathPreview? = nil) async throws -> CGImage {
+                      preview: ViewportRenderer.PathPreview? = nil, highlighting: Set<CADID> = []) async throws -> CGImage {
         try Task.checkCancellation()
         let camera = snapshot.camera
         guard (1...PartComponent.maximumCount).contains(snapshot.bodies.count), camera.scale.isFinite, camera.scale > 0,
@@ -171,7 +171,10 @@ enum ViewportPNG {
         renderer.setBodyTransforms(offsets: snapshot.bodies.map(\.offset), rotations: rotations)
         try renderer.setSection(snapshot.section == nil ? nil : snapshot.sectionGeometry)
         let presets = Dictionary(uniqueKeysWithValues: snapshot.bodies.enumerated().map { ($0.offset, $0.element.preset) })
-        renderer.bodyAppearance = .init(increasedContrast: snapshot.increasedContrast, light: snapshot.light,
+        let cues = highlighting.isEmpty ? IndexSet() : IndexSet(snapshot.bodies.indices.filter {
+            snapshot.bodies[$0].id.map(highlighting.contains) == true
+        })
+        renderer.bodyAppearance = .init(previewHighlights: cues, increasedContrast: snapshot.increasedContrast, light: snapshot.light,
                                         showsTangentEdges: snapshot.showsTangentEdges, presets: presets,
                                         sources: snapshot.bodies.map { ($0.id, $0.mesh) })
         let background = StudioSettings.clearColor(snapshot.studio, light: snapshot.light, increasedContrast: snapshot.increasedContrast,

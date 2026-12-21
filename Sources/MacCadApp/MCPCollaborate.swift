@@ -29,8 +29,8 @@ extension MacCadMCP {
 
     static func sessionTools(_ groups: Set<Toolset>) -> [Tool] {
         let standard = catalog(groups)
-        guard [.collaborate, .interactive].contains(Application.mcpMode) else { return standard }
-        var result = standard + requestTools
+        guard [.preview, .interactive].contains(Application.mcpMode) else { return standard }
+        var result = standard + requestTools + [livePreviewTool]
         let allowed = Set(standard.map(\.name)).intersection([
             "maccad_set_body", "maccad_move_body", "maccad_scale_body",
             "maccad_set_extrusion_depth", "maccad_edit_feature", "maccad_edit_parameter"
@@ -58,7 +58,7 @@ extension MacCadMCP {
         ["document": document, "cursor": session.cursor, "pendingRequests": session.pendingRequests,
          "pointerIDs": session.pointerID.map { [$0] } ?? [],
          "areaIDs": session.area.map { [$0.id] } ?? [],
-         "permission": session.permission.rawValue, "paused": session.paused,
+         "permission": session.following ? "follow" : session.permission.rawValue, "paused": session.paused,
          "allowedOperations": session.allowedOperations.sorted(), "allowedBodies": session.allowedBodies.map(\.description).sorted(),
          "requests": session.requests.map { ["requestID": $0.id, "state": $0.state.rawValue, "cursor": $0.cursor] as Object }]
     }
@@ -68,7 +68,7 @@ extension MacCadMCP {
         if let session {
             payload["pendingRequests"] = session.pendingRequests
             payload["paused"] = session.paused
-            payload["permission"] = session.permission.rawValue
+            payload["permission"] = session.following ? "follow" : session.permission.rawValue
         } else {
             payload["pendingRequests"] = application.mcpWindows.reduce(0) { $0 + ($1.sceneDocument.collaboration?.pendingRequests ?? 0) }
         }
@@ -113,12 +113,13 @@ extension MacCadMCP {
             data["studio"] = doc.effectiveStudioSettings != nil
             if try args.optional("includeImage") == true, let frame = area?.frame ?? pointer?.frame {
                 let marks = area.map { [$0.mark] } ?? pointer?.marks ?? []
-                let image = try await frame.annotatedPNG(marks: marks, hits: pointer?.targets ?? [])
-                guard session.pointer?.id == pointer?.id, session.area?.id == area?.id else {
+                let image = try await frame.annotatedPNG(marks: marks, hits: pointer?.targets ?? area?.suggestion.map { [$0] } ?? [])
+                guard session.pointer?.id == pointer?.id, session.area?.id == area?.id, session.area?.suggestedIndex == area?.suggestedIndex else {
                     throw MCPFailure("The designer moved the pointer. Read it again.")
                 }
                 pngs = [image]
             }
+            session.markRead(pointer?.id ?? area?.id)
         case "maccad_request_for_view":
             data = try session.viewRequest(text: args.required("text"), operationID: operationID()).object
         case "maccad_request_from_selection":
@@ -181,7 +182,7 @@ extension MacCadMCP {
 // a disposable, invisible Debug process and opts in before initialization.
 extension MacCadMCP {
     static var harnessEnabled: Bool {
-        Application.backgroundTests && Application.mcpMode == .collaborate &&
+        Application.backgroundTests && Application.mcpMode == .preview &&
         ProcessInfo.processInfo.environment["MACCAD_TEST_COLLABORATION"] == "1"
     }
 
@@ -230,7 +231,7 @@ extension MacCadMCP {
         default: break
         }
         return ["revision": doc.part.package.manifest.revision, "lighting": doc.modelLighting.rawValue,
-                "canUndo": doc.canUndo, "canBecomeKey": window.collaborationPanel?.canBecomeKey ?? false]
+                "canUndo": doc.canUndo, "canBecomeKey": window.agentPreview?.canBecomeKey ?? false]
     }
 }
 #endif

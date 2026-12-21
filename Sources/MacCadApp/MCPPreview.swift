@@ -1,134 +1,190 @@
 import SwiftUI
 import MacCadCore
+import MacCadSketch
 
 /// The viewing mode is selected by the person starting the host. A tool call
 /// cannot make a quiet session visible or turn a monitor into an editor.
 enum MCPMode: String, CaseIterable {
-    case headless, preview, interactive, collaborate
+    case headless, preview, interactive
 
     static func parse(_ arguments: [String]) throws -> Self {
         let flags = arguments.indices.filter { arguments[$0] == "--mcp-mode" || arguments[$0].hasPrefix("--mcp-mode=") }
-        guard let i = flags.first else { return .interactive }
+        let review = arguments.contains("--mcp-review")
+        guard let i = flags.first else {
+            if review { throw MCPFailure("--mcp-review requires --mcp-mode preview.") }
+            return .interactive
+        }
         let value = arguments[i] == "--mcp-mode" ? arguments.dropFirst(i + 1).first : String(arguments[i].dropFirst("--mcp-mode=".count))
         guard flags.count == 1, let value, let mode = Self(rawValue: value) else {
-            throw MCPFailure("Pass --mcp-mode once with headless, preview, interactive or collaborate.")
+            throw MCPFailure("Pass --mcp-mode once with headless, preview or interactive. For protected Live Preview use --mcp-mode preview --mcp-review.")
         }
+        if review && mode != .preview { throw MCPFailure("--mcp-review requires --mcp-mode preview.") }
         return mode
     }
 
     var guidance: String {
         switch self {
         case .headless: "Headless. Work offscreen. Export images or use review_changes to share results. Window commands are unavailable."
-        case .preview: "Preview. The person can watch the model in a read-only panel. The agent can edit it. Preview plans before applying and describe the proposed changes."
-        case .collaborate: "Collaborate. Conversation belongs in your AI client. Read get_pointer for this, these or here. An area is approximate context only. Inspect its image and ask for exact pins before editing. Use only confirmed targets with request_from_selection. For lighting use request_for_view without a pin. Acknowledge then reply or propose_for_request. Only the designer can accept proposals."
+        case .preview: "Live Preview. Use live_preview to highlight or focus a named body, restore the view or compare before/after. Keep conversation in the AI app. Follow allows ordinary tools. In protected review read get_pointer for this or here. An area is context only. Use live_preview suggest to ask which part the designer means. Use request_from_selection with the current exact pin, or request_for_view for light, then acknowledge and propose_for_request. Only the designer can approve."
         case .interactive: "Interactive. The person and agent share the MacCad workspace. Recheck the revision before editing."
         }
     }
 }
 
-@MainActor final class MCPPreviewPanel: NSPanel {
-    final class Activity: ObservableObject {
-        @Published var operation = "Following agent"
-    }
-    let activity = Activity()
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
-
-    override func close() {
-        contentView = nil
-        super.close()
-    }
-
-    // Leave the native window controls available. No click, gesture, shortcut
-    // or drop in the hosted view can turn into a CAD command.
-    private final class Monitor: NSHostingView<MCPPreviewView> {
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+extension SceneDocument {
+    // Cues belong to the window. Never change body materials, picks, exports or undo.
+    func showPreviewBodies(_ ids: Set<CADID>, briefly: Bool = false) {
+        previewFlash?.cancel()
+        previewFlash = nil
+        previewHighlights = ids
+        if briefly, !ids.isEmpty {
+            previewFlash = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(1500)) } catch { return }
+                self?.previewHighlights = []
+            }
+        }
     }
 
-    init(document: SceneDocument) {
-        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1050, height: 760)
-        let size = NSSize(width: min(680, screen.width * 0.48), height: min(530, screen.height * 0.72))
-        super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
-                   backing: .buffered, defer: false)
-        title = "MacCad  ·  Agent Preview"
-        tabbingMode = .disallowed
-        appearance = NSAppearance(named: .darkAqua)
-        isReleasedWhenClosed = false
-        hidesOnDeactivate = false
-        isMovableByWindowBackground = true
-        contentMinSize = NSSize(width: 360, height: 260)
-        contentView = Monitor(rootView: MCPPreviewView(document: document, activity: activity))
-        setContentSize(size)
-        setFrameTopLeftPoint(NSPoint(x: screen.maxX - frame.width - 18, y: screen.maxY - 18))
+    func showBuiltChanges(since previous: PartEvaluation) {
+        guard previous.evaluationID != part.evaluationID || previous.package.manifest.revision != part.package.manifest.revision else { return }
+        let old = Dictionary(uniqueKeysWithValues: previous.package.manifest.bodies.map { ($0.id, $0) })
+        let changed = part.package.manifest.bodies.compactMap { body -> CADID? in
+            guard let version = part.active[body.id] else { return nil }
+            if old[body.id] != body || previous.active[body.id] != version ||
+                previous.versions[version]?.scene.solid !== part.versions[version]?.scene.solid { return body.id }
+            return nil
+        }
+        // Never flash an entire large assembly on import or regeneration.
+        showPreviewBodies(changed.count <= 16 ? Set(changed) : [], briefly: true)
+        previewReturnCamera = nil
+    }
+
+    func movePreviewCamera(to target: Camera, animated: Bool) async throws {
+        preparePreviewCamera()
+        let start = camera
+        guard animated, start != target, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            camera = target
+            return
+        }
+        let evaluation = part.evaluationID
+        let clock = ContinuousClock(), began = clock.now
+        var last = start
+        while true {
+            try Task.checkCancellation()
+            guard part.evaluationID == evaluation, camera == last, collaboration?.paused != true else {
+                throw MCPFailure("The view changed during framing. Read the current view again.")
+            }
+            let progress = Float(began.duration(to: clock.now) / Duration.milliseconds(460))
+            last = .move(from: start, to: target, progress: progress)
+            camera = last
+            if progress >= 1 { return }
+            try await clock.sleep(for: .milliseconds(16))
+        }
     }
 }
 
-struct MCPPreviewView: View {
-    @ObservedObject var document: SceneDocument
-    @ObservedObject var activity: MCPPreviewPanel.Activity
-    private let gold = Color(red: 0.96, green: 0.76, blue: 0.46)
-    @State private var cut: ViewportSectionGeometry?
-    private struct Cut: Equatable { let section: ViewportSection?; let generation: UUID }
-    @State private var finished: Cut?
+extension MacCadMCP {
+    static let livePreviewTool = tool("live_preview",
+        "Direct the visible view without editing or selecting geometry. Use status, highlight or focus (1–16 visible body IDs), fit, restore, clear, before or after. Supply revision for highlight/focus. For an area from get_pointer, suggest one candidate using areaID and its 1-based position in candidateNames. Only a human can turn it into a pin. Optional orientation and animated for camera moves. Use includeImage for a PNG of the live model with highlights. Only the designer can point, change permissions or accept protected proposals.",
+        ["action": choice(["status","suggest","highlight","focus","fit","restore","clear","before","after"]),
+         "areaID": string, "candidate": intMin(1), "bodies": array(string, min: 1, max: 16, unique: true), "revision": integer,
+         "orientation": choice(Camera.Orientation.self), "animated": boolean, "includeImage": boolean], requiring: ["action"])
 
-    private var status: String {
-        if let plan = document.modelingPlan {
-            switch plan.phase {
-            case .preparing: return "Preparing · " + plan.label
-            case .ready: return document.reviewView.rawValue + " · " + plan.label
-            case .failed: return "Check failed · " + plan.label
-            default: break
+    func livePreview(_ args: Arguments, window: DocumentWindow) async throws -> MCPServer.ToolResult {
+        guard Application.mcpMode != .headless else { throw MCPFailure("Live Preview needs a visible session.") }
+        let doc = window.sceneDocument, session = doc.collaboration
+        let action: String = try args.required("action")
+        let animated: Bool = try args.optional("animated") ?? true
+        let orientation = try args.choice("orientation", as: Camera.Orientation.self)
+        let comparison = doc.modelingPlan?.phase == .ready || session?.comparingLight == true
+        let revision = doc.part.package.manifest.revision
+        if let supplied: UInt64 = try args.optional("revision"), supplied != revision {
+            throw MCPFailure("Refresh the revision before pointing at this model.")
+        }
+        if action == "suggest" {
+            guard let session else { throw MCPFailure("Ask the designer to circle a region first.") }
+            try session.suggest(in: args.required("areaID"), candidate: args.required("candidate"))
+            let result = try await collaborationCall("maccad_get_pointer", args.values, window: window, session: session)
+            guard let result else { throw MCPFailure("Read the current mark again.") }
+            return withQueue(result, in: session)
+        }
+        if action != "status" {
+            guard session?.paused != true, session?.connected != false,
+                  window.agentPreview?.draft.frame == nil else {
+                throw MCPFailure("Wait for the designer to resume the live view or finish pointing.")
             }
         }
-        if document.saving { return "Saving" }
-        if document.isWorking { return "Building geometry" }
-        if document.compoundState?.playing == true { return "Playing motion" }
-        if document.showsUncommittedGeometry { return "Previewing changes" }
-        return activity.operation
-    }
-
-    var body: some View {
-        let count = document.displayPart.active.count
-        let exploded = document.isShowingExplodedView || document.showsStudioExplosion
-        let section = exploded ? nil : document.viewportSection
-        let request = Cut(section: section, generation: document.viewportGeneration)
-        VStack(spacing: 0) {
-            HStack(spacing: 9) {
-                Image(systemName: "cube.transparent").foregroundStyle(gold).font(.title3)
-                Text(document.url?.deletingPathExtension().lastPathComponent ?? "Untitled")
-                    .font(.system(.headline, design: .rounded)).lineLimit(1).truncationMode(.middle)
-                Spacer()
-                Label("READ ONLY", systemImage: "lock.fill").font(.system(size: 10, weight: .bold))
-                    .tracking(0.9).foregroundStyle(gold).padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(gold.opacity(0.12), in: Capsule()).fixedSize()
-            }.padding(.horizontal, 16).frame(height: 48)
-            MetalViewport(document: document, viewportCamera: document.viewportCamera,
-                          blueprintSplit: document.effectiveStudioSettings == nil ? document.blueprintSplit : nil,
-                          section: section, sectionGeometry: finished == request ? cut : nil)
-                .allowsHitTesting(false).accessibilityHidden(true)
-                .frame(minWidth: 1, maxWidth: .infinity, minHeight: 1, maxHeight: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(gold.opacity(0.28)))
-                .padding(.horizontal, 10)
-            HStack(spacing: 8) {
-                Image(systemName: "waveform").foregroundStyle(gold)
-                Text(status).lineLimit(1)
-                Spacer()
-                Text("Rev \(document.part.package.manifest.revision)  ·  \(count) \(count == 1 ? "body" : "bodies")")
-                    .monospacedDigit().foregroundStyle(.secondary).fixedSize()
-            }.font(.system(size: 12, weight: .medium)).padding(.horizontal, 16).frame(height: 40)
+        switch action {
+        case "status": break
+        case "clear": doc.showPreviewBodies([])
+        case "before", "after":
+            guard comparison else { throw MCPFailure("Prepare a comparison first.") }
+            doc.showPreviewBodies([])
+            if session?.comparingLight == true { session?.showLighting(action == "after") }
+            else { doc.setReviewView(action == "after" ? .proposed : .current) }
+        case "restore":
+            guard let pose = doc.previewReturnCamera else { throw MCPFailure("No earlier framing to restore.") }
+            try await doc.movePreviewCamera(to: pose, animated: animated)
+            doc.previewReturnCamera = nil
+            doc.showPreviewBodies([])
+        case "focus", "highlight", "fit":
+            guard action == "fit" || !comparison else {
+                throw MCPFailure("Finish comparing the proposal before highlighting a part.")
+            }
+            guard !doc.isWorking, !doc.showsSketchCanvas, doc.viewportMotion.isEmpty,
+                  let view = doc.solidViewport, view.bounds.height > 0, view.bounds.width > 0 else {
+                throw MCPFailure("Wait for a stationary model and a ready viewport.")
+            }
+            let fitting = action == "fit"
+            let ids: [CADID] = fitting ? [] : try args.required("bodies")
+            let wanted = Set(ids)
+            let visible = doc.visibleGeometry
+            let parts = fitting ? visible : visible.filter { wanted.contains($0.id) }
+            guard fitting || (args.values["revision"] != nil && (1...16).contains(ids.count) &&
+                              ids.count == wanted.count && parts.count == wanted.count) else {
+                throw MCPFailure("Supply the current revision and 1–16 distinct visible body IDs.")
+            }
+            if action != "highlight" {
+                var pose = doc.camera.studioLens(doc.effectiveStudioSettings)
+                if let orientation { pose.angles = orientation.angles }
+                let offsets = doc.studioOffsets(doc.effectiveStudioSettings)
+                guard let target = pose.framedForPreview(parts, offsets: offsets,
+                    section: offsets.isEmpty ? doc.viewportSection : nil,
+                    aspect: view.bounds.width / view.bounds.height, fill: fitting ? 0.89 : 0.73) else {
+                    throw MCPFailure("No visible geometry to frame.")
+                }
+                if doc.previewReturnCamera == nil { doc.previewReturnCamera = doc.camera }
+                try await doc.movePreviewCamera(to: target.studioLens(nil), animated: animated)
+            }
+            doc.showPreviewBodies(wanted)
+        default: throw MCPFailure("Unknown Live Preview action.")
         }
-        .foregroundStyle(.white)
-        .background(LinearGradient(colors: [Color(red: 0.085, green: 0.13, blue: 0.19), Color(red: 0.035, green: 0.054, blue: 0.08)], startPoint: .topLeading, endPoint: .bottomTrailing))
-        .environment(\.colorScheme, .dark)
-        .task(id: request) {
-            guard let section else { finished = nil; cut = nil; return }
-            do {
-                let result = try await MacCadMCP.sectionPreview(section, in: document)
-                try Task.checkCancellation()
-                cut = result
-                finished = request
-            } catch { if !Task.isCancelled { finished = nil; cut = nil } }
+        let read = session?.readMarkID
+        let highlights = doc.previewHighlights
+        let data: Object = [
+            "document": window.automationID, "revision": revision, "mode": Application.mcpMode.rawValue,
+            "bodies": highlights.map(\.description).sorted(),
+            "names": doc.part.package.manifest.bodies.filter { highlights.contains($0.id) }.map(\.name),
+            "canRestore": doc.previewReturnCamera != nil, "canCompare": comparison,
+            "view": comparison ? ((session?.comparingLight == true ? session?.showingLight == true : doc.reviewView == .proposed) ? "after" : "before") : "live",
+            "pointer": session?.pointer != nil ? "pointing" : session?.area != nil ? "area" : "empty",
+            "markRead": read != nil && session?.markID == read
+        ]
+        var images = [Data]()
+        if try args.optional("includeImage") == true {
+            guard window.agentPreview?.draft.frame == nil else {
+                throw MCPFailure("Use get_pointer with includeImage for a frozen mark.")
+            }
+            let generation = doc.viewportGeneration, camera = doc.camera
+            try await prepareBackgroundViewport(in: window)
+            guard let viewport = doc.solidViewport else { throw MCPFailure("Wait for the live viewport.") }
+            let image = try await ViewportPNG.image(viewport.pngSnapshot(), resolution: .viewport, highlighting: highlights)
+            guard generation == doc.viewportGeneration, camera == doc.camera,
+                  let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+                throw MCPFailure("The preview changed. Read status again.")
+            }
+            images.append(png)
         }
+        return withQueue(.init(value: data, pngs: images), in: session)
     }
 }

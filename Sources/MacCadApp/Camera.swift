@@ -163,6 +163,11 @@ struct Camera: Equatable {
         framed([], offsets: [:], section: nil, fill: fill, aspect: 16.0 / 9, includeTravel: false, meshes: meshes)
     }
 
+    func framedForPreview(_ bodies: [EvaluatedBody], offsets: [CADID: SIMD3<Double>], section: ViewportSection?,
+                          aspect: Double, fill: Double) -> Camera? {
+        framed(bodies, offsets: offsets, section: section, fill: fill, aspect: aspect, includeTravel: false)
+    }
+
     private func framed(_ bodies: [EvaluatedBody], offsets: [CADID: SIMD3<Double>],
                         section: ViewportSection?, fill: Double, aspect: Double, includeTravel: Bool,
                         rotations: [CADID: MotorDrive.Motion] = [:], trackExtrema: [CADID: [MotorDrive.Motion]] = [:],

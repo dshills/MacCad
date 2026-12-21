@@ -3962,13 +3962,13 @@ Open **Saved Views → Chapter**. Return to **Model** and choose **View → Mode
 
 Select **Observatoire** in Product Configurations. Look for seven spokes instead of five, a mahogany base and a 22 mm rise in the planetary display. Restore **Versailles**, then choose **Model → Compound Motion…** and press **Play**. Watch the seconds pointer and the small balance at six o’clock. The lunar and planetary motions are illustrative.
 
-**[Point to one part in 955](videos/295-collaborate.mp4)** · [Collaborate walkthrough](../docs/mcp.md#collaborate-on-a-model) · Local v0.32.0 build
+**[Live Preview · One part in 955](../docs/mcp.md#live-preview)** · Local v0.32.0 build
 
-[![A numbered pin on the ivory chapter ring in the Collaborate companion](screenshots/295-collaborate-pointer.png)](videos/295-collaborate.mp4)
+![A numbered pin on the ivory chapter ring](screenshots/295-live-pointer.png)
 
-Open a copy in Collaborate and choose **View → Chapter**. Pin the ivory band beneath XII. Check the label says **Chapter ring 5** and **Ask in your AI app** appears. Say **“Make this turned brass”** in your connected AI app. Compare **Before** and **After**, accept, then undo. Only the selected band changes. The hands, lettering and other ten chapter rings keep their finishes.
+Ask your AI to open a copy, recall **Chapter** and highlight **Chapter ring 5**. Choose **Point**, pin the ivory band beneath XII and ask for turned brass in your AI app. Compare **Before** and **After**, accept, then undo. Only the selected band changes. The hands, lettering and other ten chapter rings keep their finishes.
 
-For a design discussion, [circle the moon dial](screenshots/295-collaborate-area.png) and ask your AI app, “How could we make this easier to read?” Look for **Area only**. No part is selected until you pin one.
+For a design discussion, [circle the moon dial](screenshots/295-live-area.png) and ask your AI app, “How could we make this easier to read?” Look for **Area only**. No part is selected until you pin one.
 
 [Watch the 18-second film](videos/295-breguet.mp4) · [Compare three finishes](../docs/project-engineering.md#compare-design-options) · [Check seven gear pairs](../docs/assembly-motion.md#check-the-breguet-gear-train)
 

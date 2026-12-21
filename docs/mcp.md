@@ -25,26 +25,25 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Choose how MacCad appears
 
-Set the server’s `args` before connecting. Save a profile for each way you want to work. Collaborate requires the local v0.32.0 build.
+Set the server’s `args` before connecting. Save a profile for each way you want to work. Live Preview and pointing below require the local v0.32.0 build.
 
 | Mode | Server arguments | What you see |
 |---|---|---|
 | Headless | `["--mcp", "--mcp-mode", "headless"]` | MacCad keeps the desktop clear. Ask for a PNG or PDF when you want a progress check. |
-| Preview | `["--mcp", "--mcp-mode", "preview"]` | Each model gets a small, resizable **Agent Preview** panel. It leaves keyboard focus with your current app. |
-| [Collaborate](#collaborate-on-a-model) | `["--mcp", "--mcp-mode", "collaborate"]` | Pin geometry in a companion window and review the agent’s proposals. |
+| [Live Preview](#live-preview) | `["--mcp", "--mcp-mode", "preview"]` | Watch the build without taking keyboard focus. Choose **Point** when you want to guide a change. |
 | Interactive | `["--mcp"]` or `["--mcp", "--mcp-mode", "interactive"]` | You and the agent can both edit in the full workspace. Refresh the revision after either of you changes the model. |
 
-![Breguet in the read-only Agent Preview with a gold lock and revision counter](screenshots/mcp-preview.png)
+![Breguet in Live Preview with the Point button and revision counter](screenshots/mcp-preview.png)
 
-Try **Preview** with a copy of [Breguet](#photograph-and-test-breguet). Ask the agent to recall **Chapter**, then **Tourbillon**. Watch the camera move from the dial to the escapement. The gold lock means the panel ignores modeling input. **The agent can still edit and save.** Close the panel to stop watching and leave the model open for the agent.
+**Read only** describes your view. The agent can still edit and save. Close a passive panel to stop watching. To require approval from the first edit, append `"--mcp-review"` to the Preview arguments. This replaces the retired `--mcp-mode collaborate` profile. The old argument fails with migration instructions so an old approval requirement cannot silently disappear.
 
 The mode stays fixed until you reconnect. Headless and Preview reject window commands such as bringing the editor to the front or opening a drawing window. Export the drawing instead. To check the session, call `maccad_list_documents` with `{"compact":true,"includePresentation":true}`. The response adds `mode` and the number of open `previews`. Append `"--mcp-tools", "studio"` to any of the argument lists to limit the catalog.
 
-Save the model before disconnecting. If a Headless, Preview or Collaborate connection ends with unsaved edits, MacCad keeps the last committed model for recovery on a normal launch. Unapplied proposals are excluded. Use separate copies when running two sessions on the same design.
+Save the model before disconnecting. If a Headless or Preview connection ends with unsaved edits, MacCad keeps the last committed model for recovery on a normal launch. Unapplied proposals are excluded. Use separate copies when running two sessions on the same design.
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load the full catalog (276 tools in the local v0.32.0 build for Interactive and Collaborate, 265 for Headless and Preview). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load the full catalog. For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -65,41 +64,54 @@ To combine the studies and Studio tools, use `["--mcp","--mcp-tools","studies,st
 
 These presets control the tools offered to the client. They do not isolate files or restrict native window controls. Some include edits, saves and exports. Use a trusted client and explicit paths.
 
-## Collaborate on a model
+## Live Preview
 
-**Local v0.32.0 build** · [Watch the 40-second Breguet walkthrough](../Examples/videos/295-collaborate.mp4)
+**Local v0.32.0** · Try [Breguet](../Examples/README.md#295-breguet-astronomical-clock) with its 955 bodies. Keep voice and conversation in your AI app.
 
-Try changing the finish on one ring of [Breguet](../Examples/README.md#295-breguet-astronomical-clock). The clock has 955 bodies. You can point at the ring without finding its feature in the tree.
+1. Connect with `["--mcp", "--mcp-mode", "preview"]`. Ask the agent to open a disposable copy of Breguet and recall **Chapter**.
+2. Ask **“Which ring carries the Roman numerals? Highlight it and bring it closer.”** The agent can frame **Chapter ring 5** and return to the previous view. The temporary color leaves the model, selection and normal exports alone.
+3. If the highlight is right, ask for a **preview** of turned brass. Compare **Before** and **After**. In ordinary automation the agent can apply or cancel the plan. Newly built or changed bodies briefly light up in small groups.
+4. To correct the agent or require approval, choose **Point** before asking for the change. Pin the ivory band beneath XII, then say **“Make this turned brass”** in your AI app. **Read by AI client** appears when the client fetches the mark. It is a receipt for the mark, not confirmation of an edit.
+5. Compare the brass with the ivory. Check the numeral contrast, then **Accept** or **Dismiss**. **Undo last change** restores the prior finish. For a lighting comparison, ask for a cooler light without a pin.
 
-1. Connect your client to the v0.32.0 executable with `["--mcp", "--mcp-mode", "collaborate"]`. For a local Debug build, use the absolute path to `.build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad` in this checkout. The 0.31.0 download predates Collaborate.
-2. Ask the client to open a **duplicate** of the clock. Place the companion beside the chat. Choose **View → Chapter**, then **Pin** and **Face**. Click the ivory band under XII. Check the badge says **Chapter ring 5**. If you hit a letter, clear the marks and tap beside it.
-3. When MacCad shows **Ask in your AI app**, say or type **“Make this turned brass”** in the connected AI app. The client reads the numbered target. MacCad handles pointing and review. The conversation, including voice input, stays in your AI app.
-4. Compare **Before** and **After** in the companion. Confirm that only Chapter ring 5 is affected. **Accept** makes one change. **Undo last change** restores the ivory. **Dismiss** leaves the part untouched.
-5. Ask the client to **“make the lighting cooler”** without pinning anything. Compare the preview in the same Studio camera. The window’s tint and exposure leave your saved light rig intact.
-
-![A confirmed pin on the ivory band of Breguet, ready for a question in the connected chat](../Examples/screenshots/295-collaborate-pointer.png)
+| The AI highlights a possible target | You confirm the part |
+| --- | --- |
+| ![Chapter ring 5 highlighted in mint](screenshots/live-preview-highlight.png) | ![A numbered pin on the ivory chapter ring](../Examples/screenshots/295-live-pointer.png) |
 
 **What the client sees.** A confirmed pointer shares the part identity, body bounds in mm, finish and frozen view with the connected client. It can also request the marked image. Only confirmed parts are eligible for a change. The pointer supplies context when you speak in chat. Pointing alone does not start a conversation or change the model.
 
 ### Mark the part you mean
 
 - **Pin** confirms a visible face, edge or body. The first mark freezes the view and pose. Click again to replace the target. Shift-click or turn on **Add** to keep several. **Clear** withdraws the current pointer. Requests from your client keep their original evidence.
-- **Circle** means **in this area**. Draw a loop around the moon dial and ask your AI app, “How could we make this area easier to read?” The amber loop shares the view and selects nothing. To target a specific part, click its name beside **Pin parts** or use **Pin** directly. Only numbered parts count. Click a selected name again to remove it. The list samples visible geometry and can miss small parts.
+- **Circle** means **in this area**. Draw a loop around the moon dial and ask your AI app, “How could we make this area easier to read?” The amber loop shares the view and selects nothing. If the client suggests a part, look for a question mark. Choose **Pin this part** or **No**. To target a specific part, open **Choose parts** and click its name or use **Pin** directly. Only numbered parts count. Click a selected name again to remove it. The list samples visible geometry and can miss small parts.
 - **Arrow** suggests parts at its ends. Confirm the names you mean. Ask for measurements or dimension changes in your AI app and include units.
 - **Check fit** on two distinct bodies. The result measures nominal clearance and interference at the pinned pose. A proposed two-body edit also reports the candidate result. Overlap fails the check. Without tolerances a noninterfering pair has an **unavailable** fit verdict. Verify limits separately with the shaft and bore tools.
-- In an **Interactive** MCP session, select geometry in the editor and choose **Model → Pin Selection for Agent**. **Model → Collaborate…** opens the companion without pinning. Compare changes in the editor.
-- **… → Preview finishes…** compares swatches locally on the pinned bodies. Click **Apply** for one undoable change. Clear the pointer for **… → Adjust lighting…** and drag Warmth or Exposure. The reset arrow restores the original rig.
-- Use **?** at the top of the companion to reopen the instructions. After review, **Done** returns to the tool hints. Previous results remain under **Requests**.
+- In an **Interactive** MCP session, select geometry in the editor and choose **Model → Pin Selection for Agent**. **Model → Live Preview…** opens the review controls without pinning. Compare changes in the editor.
+- The **Finishes** palette compares swatches locally on the pinned bodies. Click **Apply** for one undoable change. Choose **Done**, then use **… → Adjust lighting…** and drag Warmth or Exposure. The reset arrow restores the original rig.
+- **Done** clears your mark and returns to the live model. **Clear** lets you point again. Replacing or clearing a mark prevents the client from starting a fresh request with the old pin.
 
-![An amber circle around the moon dial with no selected parts](../Examples/screenshots/295-collaborate-area.png)
+| Your circle selects zero parts | The client suggests the lunar pin |
+| --- | --- |
+| ![The circle marks a region without selecting its parts](../Examples/screenshots/295-live-area.png) | ![A question mark over a candidate with No and Pin this part actions](screenshots/live-preview-suggestion.png) |
 
 ### Choose who can edit
 
-The permission menu applies to the current document. **Review** is the default. A client can inspect, reply and prepare a proposal. Only **Accept** in MacCad commits that proposal. **Observe** permits inspection and replies. **Autonomous** adds independent edits on explicitly granted parts. Pin the parts, choose **Allow confirmed pinned parts** and select individual operations. Open requests reserve their targets. To include another affected body, confirm it in a new request.
+**Point** switches this document to protected **Review**. Finishing a mark or closing the panel keeps that protection. After closing all requests, choose **Follow** and confirm to go back to ordinary automation. This option is unavailable when launched with `--mcp-review`. A client can inspect, reply and prepare a proposal. Only **Accept** in MacCad commits that proposal. **Observe** permits inspection and replies. **Autonomous** adds independent edits on explicitly granted parts. Pin the parts, choose **Allow confirmed pinned parts** and select individual operations. Open requests reserve their targets. To include another affected body, confirm it in a new request.
 
-**Pause** cancels pending proposals and stops agent edits. Reads, acknowledgments and replies still work. Resume locally and request a fresh preview. Closing the companion also pauses edits. Reopen it from the Model menu in Interactive or ask the client to open the same saved document again in Collaborate. Use **… → Save a Copy…** before disconnecting. The request history ends with the connection.
+**Pause** cancels pending proposals and stops agent edits. Reads, acknowledgments and replies still work. Resume locally and request a fresh preview. Closing a protected panel also pauses edits. Reopen it from the Model menu in Interactive or ask the client to open the same saved document again in Preview. Use **… → Save a Copy…** before disconnecting. The request history ends with the connection.
 
 ### Client workflow
+
+Use `maccad_live_preview` in Preview or Interactive. Ask for `status` first. The response reports the revision, highlighted bodies, framing, comparison, pointer status and whether the active mark was read. A highlight never creates an authorized pin. Use the body ID returned by the model, not the example name.
+
+```json
+{"document":"<document>","action":"focus","revision":1,"bodies":["<bodyID>"],"includeImage":true}
+```
+
+- `highlight` keeps the camera steady. `focus` frames 1–16 visible bodies. Both require the current revision. `fit` frames the whole model. Use `orientation` such as `"Front"` with fit or focus. `restore` returns to the original camera. `clear` removes the highlight. Motion respects Reduce Motion and `animated:false`.
+- After reading an area, call `suggest` with the exact `areaID` and the one-based `candidate` position in `candidateNames`. A question mark appears on that part. The result still has zero targets. Wait for the designer to pin it, then read the new pointer.
+- `before` and `after` show either side of a ready plan or lighting proposal. `includeImage:true` returns a PNG of the live model including highlights. Use `maccad_get_pointer` for frozen marks instead.
+- In ordinary Preview (`permission: "follow"`) use `maccad_preview_plan`, wait for ready, compare and then apply or cancel. For protected requests follow the table below. Only the designer can create a pin, change permissions or accept a protected proposal.
 
 Run these tools with the document handle returned by `maccad_open_document`. Copy IDs verbatim. A pin or request belongs to one document in one session.
 

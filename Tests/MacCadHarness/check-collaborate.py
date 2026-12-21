@@ -38,14 +38,23 @@ def exercise(client):
     assert initial["permission"] == "review" and not initial["requests"]
     revision = initial["revision"]
     area = human("mark", kind="circle", points=[[0, 0], [1, 0], [1, 1], [0, 1]])
+    assert not call("live_preview", action="status")["markRead"]
     context = client.call_with_content("get_pointer", document=doc, includeImage=True)
     decode_png(context, strict=True)
+    assert call("live_preview", action="status")["markRead"]
     region = context["structuredContent"]
     assert region["state"] == "area" and "pinID" not in region and not region["targets"]
     assert region["areaID"] == area["areaID"] and region["candidateNames"]
     assert region["marks"][0]["kind"] == "circle" and not call("list_requests")["pointerIDs"]
     expect_error(lambda: call("request_from_selection", pinID=region["areaID"], text="Change everything", operationID="no"))
+    suggest = dict(action="suggest", areaID=region["areaID"], candidate=1)
+    reply = client.call_with_content("live_preview", document=doc, includeImage=True, **suggest)
+    decode_png(reply, strict=True)
+    hint = reply["structuredContent"]
+    assert hint["suggestedCandidate"] == 1 and hint["targets"] == [] and "pinID" not in hint
+    assert not call("list_requests")["pointerIDs"]
     mark = human("mark", kind="tap", points=[[0.5, 0.5]])
+    expect_error(lambda: call("live_preview", **suggest))
     pointer = client.call_with_content("get_pointer", document=doc, includeImage=True)
     decode_png(pointer, strict=True)
     reading = pointer["structuredContent"]
@@ -87,6 +96,8 @@ def exercise(client):
     prepared = call("propose_for_request", **proposal)
     assert prepared["state"] == "proposed"
     assert call("propose_for_request", **proposal) == prepared
+    for side in ("before", "after"):
+        assert call("live_preview", action=side)["view"] == side
     expect_error(lambda: call("apply_plan", planId=prepared["proposalID"]), "designer")
     human("pause")
     assert call("list_requests")["paused"]
@@ -124,6 +135,18 @@ def clock(client, directory):
     initial = clock.manifest()["bodies"]
     ring = next(body for body in initial if body["name"] == "Chapter ring 5")
     clock.call("test_collaboration", action="view", view="Chapter")
+    revision = clock.call("get_pointer")["revision"]
+    focus = dict(bodies=[ring["id"]], revision=revision)
+    expect_error(lambda: clock.call("live_preview", action="focus", **dict(focus, revision=revision+1)))
+    tagged = clock.call_with_content("live_preview", action="highlight", includeImage=True, **focus)
+    decode_png(tagged, strict=True)
+    cue = tagged["structuredContent"]
+    assert cue["names"] == [ring["name"]] and cue["pointer"] == "empty" and not cue["canRestore"]
+    cue = clock.call("live_preview", action="focus", **focus)
+    assert cue["canRestore"] and cue["bodies"] == [ring["id"]]
+    assert not clock.call("live_preview", action="restore", animated=False)["bodies"]
+    assert clock.manifest()["bodies"] == initial
+    print("Live Preview: highlight, animated focus, restore and stale revision checks passed")
     view = clock.call("request_for_view", text="make the lighting cooler", operationID="cool-view")
     assert view["scope"] == "view" and not view["targets"]
     rid = view["requestID"]
@@ -133,6 +156,9 @@ def clock(client, directory):
                        operationID="cooler", warmth=-40, exposureEV=0.1)
     assert grade["state"] == "proposed"
     live = clock.call("get_pointer")
+    assert clock.call("live_preview", action="before")["view"] == "before"
+    assert clock.call("get_pointer")["liveLight"]["warmth"] == 0
+    assert clock.call("live_preview", action="after")["view"] == "after"
     assert live["studio"] and live["liveLight"]["warmth"] == -40
     clock.call("test_collaboration", action="dismiss", requestID=rid)
     assert clock.call("get_pointer")["liveLight"]["warmth"] == 0
@@ -168,11 +194,31 @@ def clock(client, directory):
     print("Breguet: delayed client instruction after a camera change, isolated finish and undo passed")
 
 
+def follow(client):
+    client.initialize("MacCad-Live-Preview")
+    assert "maccad_live_preview" in client.tool_names()
+    part = DocSession.new(client, template="Parametric Box")
+    body = part.opened["bodies"][0]["id"]
+    status = part.call("live_preview", action="status")
+    assert status["permission"] == "follow" and status["pointer"] == "empty"
+    assert part.call("live_preview", action="fit", orientation="Front", animated=False)["canRestore"]
+    part.call("live_preview", action="restore", animated=False)
+    plan = part.preview(steps=[step("set_body", body=body, appearance="turnedBrass")])
+    for side in ("before", "after"):
+        assert part.call("live_preview", action=side)["view"] == side
+    part.apply(plan)
+    assert part.call("live_preview", action="status")["bodies"] == [body]
+    assert part.manifest()["bodies"][0]["appearance"] == "turnedBrass"
+    print("Live Preview: passive monitoring, plan comparison, apply and automatic highlight passed")
+
+
 if __name__ == "__main__":
     executable = resolve_executable(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_APP)
     with tempfile.TemporaryDirectory() as home:
         env = isolated_env(Path(home))
+        with Client(executable, sys.stderr, "--mcp-mode", "preview", env=env, timeout=90) as peer:
+            follow(peer)
         env["MACCAD_TEST_COLLABORATION"] = "1"
-        with Listener(executable, sys.stderr, "--mcp-mode", "collaborate", env=env, timeout=90) as peer:
+        with Listener(executable, sys.stderr, "--mcp-mode", "preview", "--mcp-review", env=env, timeout=90) as peer:
             exercise(peer)
             clock(peer, Path(home))

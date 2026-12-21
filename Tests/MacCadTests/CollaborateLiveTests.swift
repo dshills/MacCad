@@ -101,9 +101,15 @@ extension CollaborateLiveTests {
         let (host, view) = try hostViewport(doc)
         defer { host.close() }
         view.update(increasedContrast: false, light: false)
-        let session = Collaboration(document: doc)
+        let session = Collaboration(document: doc, following: true)
         doc.collaboration = session
         let draft = CollaborateDraft(document: doc, collaboration: session, useEditorSelection: false)
+        draft.writeInProgress = { true }
+        XCTAssertThrowsError(try draft.startPointing())
+        XCTAssertTrue(session.following)
+        draft.writeInProgress = { false }
+        try draft.startPointing()
+        XCTAssertFalse(session.following)
         let frame = try draft.freeze()
         let tap = CollaborationFrame.Mark(kind: .tap, points: [.init(x: 0.5, y: 0.5)])
         try await draft.mark(tap)
@@ -111,6 +117,7 @@ extension CollaborateLiveTests {
         let reading = try await client.call("maccad_get_pointer", ["document": window.automationID, "includeImage": true])
         XCTAssertEqual(reading.value["pinID"] as? String, first.id)
         XCTAssertEqual(reading.pngs.count, 1)
+        XCTAssertEqual(session.readMarkID, first.id)
         XCTAssertTrue(session.requests.isEmpty)
         try await draft.mark(tap)
         XCTAssertEqual(session.pointer?.marks.count, 1)
@@ -132,6 +139,7 @@ extension CollaborateLiveTests {
         XCTAssertThrowsError(try session.send(pinID: first.id, text: "Edit this", operationID: "old-pin"))
         let areaID = try XCTUnwrap(region.value["areaID"] as? String)
         XCTAssertThrowsError(try session.send(pinID: areaID, text: "Edit this", operationID: "area"))
+        XCTAssertEqual(session.readMarkID, areaID)
         XCTAssertTrue(session.requests.isEmpty)
         draft.toggle(0)
         XCTAssertEqual(session.pointer?.targets.count, 1)
@@ -161,5 +169,7 @@ extension CollaborateLiveTests {
         XCTAssertEqual(doc.liveLight, LiveLight())
         XCTAssertThrowsError(try session.accept(XCTUnwrap(preview.proposalID)))
         XCTAssertEqual(frame.revision, doc.part.package.manifest.revision)
+        try session.resumeFollowing()
+        XCTAssertTrue(session.following)
     }
 }
