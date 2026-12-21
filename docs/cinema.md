@@ -4,6 +4,14 @@ Show the sweep of a watch train, slow down to study the tourbillon and pull back
 
 [MacCad](../README.md) · [Motion](assembly-motion.md) · [Photo Studio](inspection-and-exchange.md) · [MCP](mcp.md)
 
+## Direct the Argento camera
+
+[Watch the native 16-second loop](../Examples/videos/296-cinema.mp4) · [Download the editable timeline](../Examples/videos/296-cinema.json)
+
+Open [Argento](../Examples/296%20Argento%20Rangefinder.maccad), choose **File → Cinema Timeline** and select **Timeline → Open JSON**. Load `296-cinema.json`. The shot moves from the leather case into the exposed helicoid, follows the iris closing and rises over the release before revealing the complete assembly. The camera then retraces its path.
+
+Select **key 3** and set **Explode** from 48% to 65%. Scrub to 1.84 seconds and watch the optical cell move farther away from the housing. Save a frame or export the modified loop. The saved Helicoid view in the model keeps its original spacing.
+
 ## Film Breguet
 
 1. Open a copy of [Breguet](../Examples/README.md#295-breguet-astronomical-clock). Choose **File → Cinema Timeline**. The first shot uses the first saved Studio view. Without saved views, the editor starts with the current camera and a moving light.
