@@ -37,6 +37,14 @@ def exercise(client):
     initial = call("list_requests")
     assert initial["permission"] == "review" and not initial["requests"]
     revision = initial["revision"]
+    area = human("mark", kind="circle", points=[[0, 0], [1, 0], [1, 1], [0, 1]])
+    context = client.call_with_content("get_pointer", document=doc, includeImage=True)
+    decode_png(context, strict=True)
+    region = context["structuredContent"]
+    assert region["state"] == "area" and "pinID" not in region and not region["targets"]
+    assert region["areaID"] == area["areaID"] and region["candidateNames"]
+    assert region["marks"][0]["kind"] == "circle" and not call("list_requests")["pointerIDs"]
+    expect_error(lambda: call("request_from_selection", pinID=region["areaID"], text="Change everything", operationID="no"))
     mark = human("mark", kind="tap", points=[[0.5, 0.5]])
     pointer = client.call_with_content("get_pointer", document=doc, includeImage=True)
     decode_png(pointer, strict=True)

@@ -4,11 +4,11 @@ import MacCadCore
 extension MacCadMCP {
     // The native editor is the only authority for a pin, scope changes and Accept.
     private static let requestTools: [Tool] = [
-        tool("get_pointer", "Read the designer’s current confirmed MacCad marks when they say this or these in chat. No Send needed. Use the returned pinID with request_from_selection. Empty means ask the designer to point. Never infer from old pins.",
+        tool("get_pointer", "Read the designer’s current marks. For area, inspect the image with includeImage and discuss the region only. Never treat candidate names as selected parts. For pointing, use only numbered targets and the returned pinID with request_from_selection. For empty, ask the designer to point.",
              ["includeImage": boolean], readOnly: true),
         tool("request_for_view", "Start a view-only lighting request from chat without a pin. Acknowledge, then propose warmth, exposureEV or lighting. Cannot change geometry.",
              ["text": string, "operationID": string], requiring: ["text","operationID"]),
-        tool("request_from_selection", "Send the designer's words with the exact frozen pinID copied from MacCad. Never guess from live selection. Retry with the same operationID.",
+        tool("request_from_selection", "Send the designer's words with the exact frozen pinID from get_pointer. An area cannot authorize edits. Retry with the same operationID.",
              ["pinID": string, "text": string, "operationID": string, "supersedes": string,
               "dimension": modelingObject(["value": number, "current": number, "unit": choice(["mm","cm","in","deg"])],
                                           requiring: ["value","unit"])], requiring: ["pinID","text","operationID"]),
@@ -19,7 +19,7 @@ extension MacCadMCP {
         tool("acknowledge_request", "Acknowledge a queued request once before answering or proposing.", ["requestID": string], requiring: ["requestID"]),
         tool("request_progress", "Update the designer on work in progress after acknowledgment. Supply up to 256 UTF-8 bytes.",
              ["requestID": string, "text": string], requiring: ["requestID","text"]),
-        tool("reply_to_request", "Answer an acknowledged question. No edits. A missing check must be described as unavailable.",
+        tool("reply_to_request", "Record an answer to an acknowledged question. Give the answer to the designer in your AI client. MacCad displays status only. Describe missing checks as unavailable.",
              ["requestID": string, "text": string, "operationID": string], requiring: ["requestID","text","operationID"]),
         tool("check_request_fit", "Measure two confirmed targets without editing. Inspect overlap, clearance and the limits of the check.",
              ["requestID": string], requiring: ["requestID"], readOnly: true)
@@ -57,6 +57,7 @@ extension MacCadMCP {
     static func queueInfo(_ session: Collaboration, document: String) -> Object {
         ["document": document, "cursor": session.cursor, "pendingRequests": session.pendingRequests,
          "pointerIDs": session.pointerID.map { [$0] } ?? [],
+         "areaIDs": session.area.map { [$0.id] } ?? [],
          "permission": session.permission.rawValue, "paused": session.paused,
          "allowedOperations": session.allowedOperations.sorted(), "allowedBodies": session.allowedBodies.map(\.description).sorted(),
          "requests": session.requests.map { ["requestID": $0.id, "state": $0.state.rawValue, "cursor": $0.cursor] as Object }]
@@ -84,7 +85,7 @@ extension MacCadMCP {
         case "maccad_saved_view" where action == "list": return
         case "maccad_help" where ["read","search","context"].contains(action): return
         case "maccad_examples" where ["list","preview"].contains(action): return
-        case "maccad_close_document" where session?.pins.isEmpty == true && session?.requests.isEmpty == true: return
+        case "maccad_close_document" where session?.pins.isEmpty == true && session?.area == nil && session?.requests.isEmpty == true: return
         case "maccad_apply_plan": throw MCPFailure("Only the designer can accept a collaboration proposal.")
         default: break
         }
@@ -104,14 +105,16 @@ extension MacCadMCP {
         case "maccad_get_pointer":
             let doc = window.sceneDocument
             let pointer = session.pointer
-            data = pointer?.object ?? ["targets": [Object](), "marks": [Object]()]
-            data["state"] = pointer == nil ? "empty" : "pointing"
+            let area = session.area
+            data = area?.object ?? pointer?.object ?? ["targets": [Object](), "marks": [Object]()]
+            if area == nil { data["state"] = pointer == nil ? "empty" : "pointing" }
             data["revision"] = doc.part.package.manifest.revision
             data["liveLight"] = doc.liveLight.object
             data["studio"] = doc.effectiveStudioSettings != nil
-            if try args.optional("includeImage") == true, let pointer {
-                let image = try await pointer.frame.annotatedPNG(marks: pointer.marks, hits: pointer.targets)
-                guard session.pointer?.id == pointer.id else {
+            if try args.optional("includeImage") == true, let frame = area?.frame ?? pointer?.frame {
+                let marks = area.map { [$0.mark] } ?? pointer?.marks ?? []
+                let image = try await frame.annotatedPNG(marks: marks, hits: pointer?.targets ?? [])
+                guard session.pointer?.id == pointer?.id, session.area?.id == area?.id else {
                     throw MCPFailure("The designer moved the pointer. Read it again.")
                 }
                 pngs = [image]
@@ -198,6 +201,10 @@ extension MacCadMCP {
             let mark = CollaborationFrame.Mark(kind: kind, points: points.map { CGPoint(x: $0[0], y: $0[1]) })
             let frame = try CollaborationFrame(document: doc)
             var hits = try await frame.resolve(mark)
+            if kind == .circle, args.values["confirmed"] == nil {
+                try session.indicateArea(frame: frame, mark: mark, candidates: hits)
+                return session.area?.object ?? [:]
+            }
             if let ids: [String] = try args.optional("confirmed") {
                 hits = hits.filter { ids.contains($0.bodyID.description) }
                 for index in hits.indices { hits[index].confirmed = true }

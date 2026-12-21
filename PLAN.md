@@ -21,7 +21,7 @@ Try the [pointing workflow](specs/proposals/v0.32.0-collaborate.md#point-in-macc
 - [ ] **Requests and permissions.** Pin immediately in Interactive. Test delayed speech and enforce Observe, Review and Autonomous across direct edits and plans.
 - [ ] **Early visual prototype.** Tap a part in the companion window. Keep its numbered highlight tied to the captured view as the camera moves.
 - [ ] **Approval and undo.** Preview Turned Brass on Breguet’s Chapter ring 5, accept and undo. Automate pause, duplicate delivery, stale targets, revalidation and disconnect checks.
-- [ ] **Mark and speak.** Test circles, arrows and corrected dictation through MacCad and a connected client.
+- [ ] **Mark and speak.** Verify area hints, explicit pins and arrows in MacCad with speech and text handled by the connected AI client.
 - [ ] **Engineering and presentation.** Verify dimensions, fit, gear changes and lighting. Test tools-only delivery and optional subscriptions.
 - [ ] **Rendering and demo.** Measure local feedback during rebuilds and film the verified clock workflow.
 

@@ -73,7 +73,7 @@ Try changing the finish on one ring of [Breguet](../Examples/README.md#295-bregu
 
 1. Connect your client to the v0.32.0 executable with `["--mcp", "--mcp-mode", "collaborate"]`. For a local Debug build, use the absolute path to `.build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad` in this checkout. The 0.31.0 download predates Collaborate.
 2. Ask the client to open a **duplicate** of the clock. Place the companion beside the chat. Choose **View → Chapter**, then **Pin** and **Face**. Click the ivory band under XII. Check the badge says **Chapter ring 5**. If you hit a letter, clear the marks and tap beside it.
-3. When MacCad shows **Ready in chat**, say or type **“Make this turned brass”** in your connected AI client. The client reads the confirmed pointer and checks the body ID. There is no need to paste a token or send a second message in MacCad.
+3. When MacCad shows **Ask in your AI app**, say or type **“Make this turned brass”** in the connected AI app. The client reads the numbered target. MacCad handles pointing and review. The conversation, including voice input, stays in your AI app.
 4. Compare **Before** and **After** in the companion. Confirm that only Chapter ring 5 is affected. **Accept** makes one change. **Undo last change** restores the ivory. **Dismiss** leaves the part untouched.
 5. Ask the client to **“make the lighting cooler”** without pinning anything. Compare the preview in the same Studio camera. The window’s tint and exposure leave your saved light rig intact.
 
@@ -83,13 +83,15 @@ Try changing the finish on one ring of [Breguet](../Examples/README.md#295-bregu
 
 ### Mark the part you mean
 
-- **Pin** confirms a visible face, edge or body. The first mark freezes the view and pose. Click again to replace the target. Shift-click or turn on **Add** to keep several. **Clear** withdraws the current pointer. Sent requests keep their original evidence.
-- **Circle** suggests visible candidates. **Arrow** samples its ends. Check the numbered parts and confirm the ones you want. A circle samples the view and can miss small surfaces. Tap a missed part directly.
-- For an optional note in MacCad, choose **… → Add a note…**. You can use macOS Dictation and correct the text before sending. **Suggest a dimension** with the ruler. Enter the current value if known, type or drag the proposed value and choose mm, cm, in or degrees. The value records intent. The client must still identify the right driver.
+- **Pin** confirms a visible face, edge or body. The first mark freezes the view and pose. Click again to replace the target. Shift-click or turn on **Add** to keep several. **Clear** withdraws the current pointer. Requests from your client keep their original evidence.
+- **Circle** means **in this area**. Draw a loop around the moon dial and ask your AI app, “How could we make this area easier to read?” The amber loop shares the view and selects nothing. To target a specific part, click its name beside **Pin parts** or use **Pin** directly. Only numbered parts count. Click a selected name again to remove it. The list samples visible geometry and can miss small parts.
+- **Arrow** suggests parts at its ends. Confirm the names you mean. Ask for measurements or dimension changes in your AI app and include units.
 - **Check fit** on two distinct bodies. The result measures nominal clearance and interference at the pinned pose. A proposed two-body edit also reports the candidate result. Overlap fails the check. Without tolerances a noninterfering pair has an **unavailable** fit verdict. Verify limits separately with the shaft and bore tools.
 - In an **Interactive** MCP session, select geometry in the editor and choose **Model → Pin Selection for Agent**. **Model → Collaborate…** opens the companion without pinning. Compare changes in the editor.
 - **… → Preview finishes…** compares swatches locally on the pinned bodies. Click **Apply** for one undoable change. Clear the pointer for **… → Adjust lighting…** and drag Warmth or Exposure. The reset arrow restores the original rig.
-- If an optional note stays **Queued**, choose **Copy to chat** and paste its request ID into your client. A client that is idle may need a new message before it reads the queue.
+- Use **?** at the top of the companion to reopen the instructions. After review, **Done** returns to the tool hints. Previous results remain under **Requests**.
+
+![An amber circle around the moon dial with no selected parts](../Examples/screenshots/295-collaborate-area.png)
 
 ### Choose who can edit
 
@@ -103,15 +105,15 @@ Run these tools with the document handle returned by `maccad_open_document`. Cop
 
 | Tool | When to use it |
 |---|---|
-| `maccad_get_pointer` | For “this” or “these”, read the current pointer before answering. Use `includeImage: true` for an annotated PNG. When empty, ask the designer to point. Never substitute the last request or editor selection. |
+| `maccad_get_pointer` | Read before interpreting “here”, “this” or “these”. Use `includeImage: true` for the marked PNG. With `state: "area"`, discuss the loop only. The optional candidate names are hints. There are no targets or pin ID. Ask for explicit pins before editing. With `pointing`, use only numbered targets. With `empty`, ask the designer to point. Never infer targets from an earlier pin. |
 | `maccad_request_for_view` | Start a view-only request with `text` and `operationID`. No pin is needed. This scope cannot authorize body changes. |
 | `maccad_request_progress` | After acknowledgment, pass `requestID` and a short `text` update while working. |
 | `maccad_list_requests` | Read permissions, pause state, revision and queue. For changes, pass the last returned cursor as `after`. |
-| `maccad_request_from_selection` | For an instruction given in chat, pass the designer’s `pinID`, `text` and a unique `operationID`. Optional `dimension` takes `value`, `unit` and optional `current`. Use `supersedes` for an open request being corrected. Skip this call if MacCad already queued it. |
+| `maccad_request_from_selection` | For an instruction given in chat, pass the designer’s `pinID`, `text` and a unique `operationID`. Optional `dimension` takes `value`, `unit` and optional `current`. Use `supersedes` for an open request being corrected. |
 | `maccad_get_request` | Supply `requestID` and optionally `includeImage: true` for an annotated PNG while the frame is retained. Closed requests keep metadata. |
 | `maccad_acknowledge_request` | Mark the request Seen once the client has read it. Reading alone leaves it Queued. |
 | `maccad_check_request_fit` | Read nominal clearance and overlap on a two-body request. |
-| `maccad_reply_to_request` | Answer a question with `requestID`, `text` and `operationID`. The model revision stays unchanged. |
+| `maccad_reply_to_request` | Record the answer with `requestID`, `text` and `operationID`. Give the actual answer in your AI client. MacCad displays the status and leaves the model unchanged. |
 | `maccad_propose_for_request` | Give the current `revision`, `requestID`, `operationID` and either plan steps or a lighting preset. Wait for local approval. |
 | `maccad_run_autonomous` | Give the current `revision` and independent `steps` within the local grant. Check the resulting body IDs and revision. |
 

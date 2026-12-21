@@ -71,6 +71,10 @@ final class CollaborateDemoTests: XCTestCase {
         }
 
         doc.recallCameraView(try XCTUnwrap(manifest.savedCameraViews.first { $0.name == "Breguet" }).id)
+        panel.setContentSize(NSSize(width: 500, height: 520))
+        try await capture("compact")
+        XCTAssertEqual(host.bounds.size, NSSize(width: 500, height: 520))
+        panel.setContentSize(NSSize(width: 760, height: 820))
         try await capture("00-live")
         doc.recallCameraView(try XCTUnwrap(manifest.savedCameraViews.first { $0.name == "Chapter" }).id)
         try await capture("01-chapter")
@@ -83,6 +87,27 @@ final class CollaborateDemoTests: XCTestCase {
         XCTAssertEqual(doc.studioSettings, studio)
         draft.setLight(.init())
         try await Task.sleep(for: .milliseconds(200))
+        // SCOPE-03. A circle shares visual context without naming any edit targets.
+        draft.tool = .circle
+        try await Task.sleep(for: .milliseconds(120))
+        _ = try draft.freeze()
+        let loop = (0..<64).map { i in
+            let angle = Double(i) * .pi / 32
+            return CGPoint(x: 0.50 + 0.19 * cos(angle), y: 0.30 + 0.16 * sin(angle))
+        }
+        try await draft.mark(.init(kind: .circle, points: loop))
+        XCTAssertNotNil(session.area)
+        XCTAssertNil(session.pointer)
+        XCTAssertTrue(draft.hits.count > 1)
+        for _ in 0..<80 where draft.still == nil && draft.issue == nil {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await capture("live-area")
+        XCTAssertEqual(host.bounds.size, NSSize(width: 760, height: 820))
+        draft.toggle(0)
+        XCTAssertEqual(session.pointer?.targets.count, 1)
+        XCTAssertNil(session.area)
+        draft.reset()
         try await pinRing()
         try await capture("live-pointer")
         draft.showFinishes = true
@@ -95,10 +120,11 @@ final class CollaborateDemoTests: XCTestCase {
         draft.reset()
         try await Task.sleep(for: .milliseconds(250))
         try await pinRing()
-        draft.showComposer = true
-        draft.text = "Make this chapter ring turned brass. Keep the rest in ivory."
         try await capture("02-pin")
-        let request = try draft.send()
+        XCTAssertTrue(session.requests.isEmpty)
+        let request = try session.send(pinID: XCTUnwrap(session.pointerID),
+                                       text: "Make this chapter ring turned brass. Keep the rest in ivory.",
+                                       operationID: "client-ring")
         try await capture("03-sent")
         try session.acknowledge(request.id)
         let proposal = try await session.propose(request.id, revision: request.revision, steps: [
@@ -121,9 +147,8 @@ final class CollaborateDemoTests: XCTestCase {
         if doc.showsStudio { doc.toggleStudio() }
         XCTAssertTrue(doc.canLightModel)
         try await capture("07-model")
-        try await pinRing()
-        draft.text = "Try warm amber lighting across the dial."
-        let second = try draft.send()
+        let second = try session.viewRequest(text: "Try warm amber lighting across the dial.",
+                                             operationID: "client-light")
         try session.acknowledge(second.id)
         let lighting = try await session.propose(second.id, revision: second.revision, steps: [],
                                                   lighting: .amber, operationID: "amber", server: server)

@@ -345,7 +345,7 @@ Open a fresh copy of **217 Capella Bearing Carrier**. Compare the way ink and fo
 
 ## Check a design with your AI
 
-**Prefer to point?** In the [v0.32.0 Collaborate walkthrough](mcp.md#collaborate-on-a-model), pin the ivory dial of Breguet and ask for turned brass. Compare the finish in the same light before accepting. Choose **Review** to approve each proposal yourself or **Observe** to ask questions without edits.
+**Prefer to point?** In the [v0.32.0 Collaborate walkthrough](mcp.md#collaborate-on-a-model), pin the ivory dial of Breguet and ask for turned brass in your AI app. Circle an area for discussion without selecting any parts. Click **?** in the companion for help. Compare the finish in the same light before accepting. Choose **Review** to approve each proposal yourself or **Observe** to ask questions without edits.
 
 ### Check the spindle cartridge
 

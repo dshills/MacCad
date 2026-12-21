@@ -20,7 +20,7 @@ enum MCPMode: String, CaseIterable {
         switch self {
         case .headless: "Headless. Work offscreen. Export images or use review_changes to share results. Window commands are unavailable."
         case .preview: "Preview. The person can watch the model in a read-only panel. The agent can edit it. Preview plans before applying and describe the proposed changes."
-        case .collaborate: "Collaborate. When the designer says this or these in chat, call get_pointer on the document. Use its confirmed pinID in request_from_selection. For lighting use request_for_view without a pin. Acknowledge then reply or propose_for_request. Only the designer can accept changes."
+        case .collaborate: "Collaborate. Conversation belongs in your AI client. Read get_pointer for this, these or here. An area is approximate context only. Inspect its image and ask for exact pins before editing. Use only confirmed targets with request_from_selection. For lighting use request_for_view without a pin. Acknowledge then reply or propose_for_request. Only the designer can accept proposals."
         case .interactive: "Interactive. The person and agent share the MacCad workspace. Recheck the revision before editing."
         }
     }

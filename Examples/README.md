@@ -3966,7 +3966,9 @@ Select **Observatoire** in Product Configurations. Look for seven spokes instead
 
 [![A numbered pin on the ivory chapter ring in the Collaborate companion](screenshots/295-collaborate-pointer.png)](videos/295-collaborate.mp4)
 
-Open a copy in Collaborate and choose **View → Chapter**. Pin the ivory band beneath XII. Check the label says **Chapter ring 5** and **Ready in chat** appears. Say **“Make this turned brass”** in the connected AI chat. Compare **Before** and **After**, accept, then undo. Only the selected band changes. The hands, lettering and other ten chapter rings keep their finishes.
+Open a copy in Collaborate and choose **View → Chapter**. Pin the ivory band beneath XII. Check the label says **Chapter ring 5** and **Ask in your AI app** appears. Say **“Make this turned brass”** in your connected AI app. Compare **Before** and **After**, accept, then undo. Only the selected band changes. The hands, lettering and other ten chapter rings keep their finishes.
+
+For a design discussion, [circle the moon dial](screenshots/295-collaborate-area.png) and ask your AI app, “How could we make this easier to read?” Look for **Area only**. No part is selected until you pin one.
 
 [Watch the 18-second film](videos/295-breguet.mp4) · [Compare three finishes](../docs/project-engineering.md#compare-design-options) · [Check seven gear pairs](../docs/assembly-motion.md#check-the-breguet-gear-train)
 

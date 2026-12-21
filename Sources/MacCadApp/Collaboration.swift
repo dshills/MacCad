@@ -23,6 +23,18 @@ import MacCadSketch
             return data
         }
     }
+    // An area is visual context only. It never enters the pin store or grants authority.
+    struct Area {
+        let id = UUID().uuidString
+        let frame: CollaborationFrame
+        let mark: CollaborationFrame.Mark
+        let names: [String]
+        @MainActor var object: Object {
+            ["state": "area", "areaID": id, "frame": frame.object, "marks": [mark.object],
+             "targets": [Object](), "candidateNames": names,
+             "guidance": "Approximate area only. Discuss the region. Candidate names are hints, not selections. Ask the designer to pin specific parts before editing."]
+        }
+    }
     struct Pin: Identifiable {
         let id: String, frame: CollaborationFrame
         let targets: [CollaborationFrame.Hit], marks: [CollaborationFrame.Mark]
@@ -62,6 +74,24 @@ import MacCadSketch
     // The pointer is ephemeral. A request keeps its own immutable evidence.
     // Never fall back to pins.last, the editor selection or an earlier mark.
     @Published private(set) var pointerID: String?
+    @Published private var markedArea: Area?
+    var area: Area? {
+        guard connected, let markedArea, let part = document?.part,
+              markedArea.frame.evaluation == part.evaluationID,
+              markedArea.frame.revision == part.package.manifest.revision else { return nil }
+        return markedArea
+    }
+
+    func indicateArea(frame: CollaborationFrame, mark: CollaborationFrame.Mark,
+                      candidates: [CollaborationFrame.Hit]) throws {
+        let doc = try live()
+        guard mark.kind == .circle, mark.points.count >= 3,
+              frame.evaluation == doc.part.evaluationID, frame.revision == doc.part.package.manifest.revision
+        else { throw MCPFailure("Draw a loop on the current model.") }
+        pointerID = nil
+        markedArea = Area(frame: frame, mark: mark, names: candidates.map(\.name))
+        onChange?()
+    }
     var pointer: Pin? {
         guard connected, let pointerID, let doc = document,
               let pin = pins.first(where: { $0.id == pointerID }), valid(pin, in: doc.part) else { return nil }
@@ -69,7 +99,8 @@ import MacCadSketch
     }
 
     func clearPointer() {
-        guard pointerID != nil else { return }
+        guard pointerID != nil || markedArea != nil else { return }
+        markedArea = nil
         pointerID = nil
         onChange?()
     }
@@ -131,6 +162,7 @@ import MacCadSketch
         if pins.count >= 10, let i = pins.firstIndex(where: { !open.contains($0.id) }) { pins.remove(at: i) }
         guard pins.count < 16 else { throw MCPFailure("Finish a pending request before capturing another frame.") }
         pins.append(pin)
+        markedArea = nil
         pointerID = pin.id
         onChange?()
         return pin
@@ -180,6 +212,9 @@ import MacCadSketch
         arguments["dimension"] = dimension?.object; arguments["supersedes"] = supersedes
         let (key, prior) = try replay(operationID, arguments)
         if let prior { return prior }
+        guard area == nil else {
+            throw MCPFailure("The circle marks an area only. Ask the designer to confirm specific parts first.")
+        }
         guard let pin = pins.first(where: { $0.id == pinID }), valid(pin, in: doc.part) else {
             throw MCPFailure("This pin is missing, expired or stale. Ask the designer for a new pin.")
         }
@@ -270,7 +305,7 @@ import MacCadSketch
         connected = false
         clearPreview()
         for i in requests.indices where requests[i].state.isOpen { close(i, as: .dismissed) }
-        pointerID = nil; pins.removeAll(); subscriptions.removeAll(); onChange = nil
+        pointerID = nil; markedArea = nil; pins.removeAll(); subscriptions.removeAll(); onChange = nil
     }
 
     // HIST-04. A mesh point is never a substitute for a producer reference.
@@ -292,7 +327,7 @@ import MacCadSketch
 
     func refreshRequests() {
         guard connected, let doc = document else { return }
-        if pointerID != nil && pointer == nil { clearPointer() }
+        if (pointerID != nil && pointer == nil) || (markedArea != nil && area == nil) { clearPointer() }
         for i in requests.indices where requests[i].state.isOpen {
             let item = requests[i]
             let unchanged = item.targetIDs.isEmpty
