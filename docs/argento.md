@@ -30,6 +30,24 @@ Recall **Optics**, choose **Run Compound Motion** and set the speed to **6 rpm**
 
 The 42 mm marking gives the nominal focal length. Divide 42 by the f-number to reproduce the two target openings. The example illustrates mechanical travel with timed joints. It does not simulate film exposure, prescribe a corrected optical system or establish manufacturing tolerances.
 
+## Inspect the film transport
+
+Recall **Atelier** and look behind the front casting. The sprocket drum meets the flat film strip tangentially. The two tooth rows straddle the strip where perforated margins would run. The strip stays still. The spools, gears, lever and ratchet follow timed tracks, so the model does not simulate film tension, tooth engagement with perforations or a spring-loaded pawl.
+
+The verification command below includes `--cycle` to repeat the clearance checks. At home, MacCad checked 86,120 pairs involving 80 selected parts against the assembly. Then it checked those parts against one another and 46 nearby bodies at 27 drive positions, including intermediate shutter and winding positions. No positive overlap was detected in those checks.
+
+| Pair | Measured clearance |
+| --- | --- |
+| Adjacent iris leaves and adjacent shutter leaves at home | 0.04 mm between layers |
+| Rear iris leaf to front shutter leaf at home | 4.24 mm |
+| Release stem to liner at home | 0.20 mm |
+| Winding lever to counter hub at home | 0.233 mm |
+| Film to guide and pressure shoe at home | 0.13 mm and 0.23 mm |
+| Sprocket drum to film and spindle to gear bore | 0 mm at home, intentional contact |
+| Two winding gear meshes | 0.0376 mm minimum across sampled positions |
+
+These checks cover selected parts and positions. They cannot exclude contact between samples or elsewhere in the assembly.
+
 ## Extend the hood without moving the glass
 
 Choose **Done** and recall **Helicoid**. Trace one gold thread on the inner sleeve. Fifteen starts at a 2 mm pitch give a 30 mm lead. One fifth of a revolution therefore produces the 6 mm focus stroke.
@@ -66,5 +84,5 @@ The [verification script](../Scripts/verify-argento.py) works on a copy. It meas
 
 ```sh
 python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-argento.py \
-  .build/DerivedData/Build/Products/Debug/MacCad.app --renders .build/argento-views
+  .build/DerivedData/Build/Products/Debug/MacCad.app --cycle --renders .build/argento-views
 ```

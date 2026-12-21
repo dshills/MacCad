@@ -91,14 +91,15 @@ class Argento(Regulator):
                     else:
                         self.rod(title,u,v,y,h*.112,color)
 
-    def fastener(self,name,p,y,r,top=False,a=0):
+    def fastener(self,name,p,y,r,top=False,a=0,raised=False):
         axis=Z if top else front
         base=(p[0],p[1],0) if top else (p[0],0,p[1])
         self.ring(name+" seat",y,y+.15,r,black,axis=axis,base=base)
         self.ring(name+" head",y+.15,y+.48,r*.78,chrome,axis=axis,base=base,endScale=.9)
         u,v=[rot(a,t*r*.6,0,p) for t in (-1,1)]
         if top:
-            self.loft(name+" slot",[(*u,y+.48),(*v,y+.48)],.18*r,ink)
+            z=y+.48+(.09*r if raised else 0)
+            self.loft(name+" slot",[(*u,z),(*v,z)],.18*r,ink)
         else:
             self.rod(name+" slot",u,v,-y-.48,.18*r,ink)
 
@@ -178,24 +179,30 @@ class Argento(Regulator):
     def transport(self):
         self.fixed("Transport")
         for i,z in enumerate([18,46]):
-            self.box(f"Film guide {i}",1,10.8,z,52,2,1.4,chrome)
-            self.box(f"Gate ledge {i}",1,4,z,49,11,2,black)
+            self.box(f"Film guide {i}",0,10.8,z,48,2,1.4,chrome)
+            self.box(f"Gate ledge {i}",0,4,z,47,11,2,black)
         for sign in (-1,1):
-            self.box(f"Gate rail {sign}",2+sign*20,4,20,4,12,26,black)
-        self.box("Film plane",0,12,15,80,.14,35,ink)
-        for i,x in enumerate([-52,28,40,52]):
-            p=(x,0,0)
+            self.box(f"Gate rail {sign}",2+sign*20,4,20,2.8,12,26,black)
+        # Represent the continuous web between the two perforation margins.
+        # The sprocket barrel kisses the emulsion side at Y = 11.93. Keep
+        # the gear center distance constant and rephase for the oblique mesh.
+        self.box("Film plane",0,12,17.75,80,.14,30,ink)
+        offset=12-.14/2-6
+        axes=[(-52,0),(40-sqrt(12**2-offset**2),offset),(40,0),(52,0)]
+        for i,(x,y) in enumerate(axes):
+            p=(x,y,0)
             self.track(["Supply","Sprocket","Idler","Take-up"][i],[(250,0),(320,-360 if i in (0,2) else 360)],
                        axis=Z,pivot=p)
             if i:
-                self.gear(["","Sprocket gear","Winding idler","Take-up gear"][i],24,.5,2,4,(x,0,54),
-                          gold if i!=2 else steel,phase=pi/24 if i==2 else 0)
+                phase=[0,-2*asin(offset/12),pi/24,0][i]
+                self.gear(["","Sprocket gear","Winding idler","Take-up gear"][i],24,.5,2,4,(x,y,54),
+                          gold if i!=2 else steel,phase=phase)
                 self.features[-2]["parameters"]["toothThinning"]=.04
-            self.ring(f"Transport spindle {i}",8,61 if i==3 else 59,2,chrome,base=p)
+            self.ring(f"Transport spindle {i}",52.5 if i==2 else 8,56.2,2,chrome,base=p)
             if i==3:
                 teeth=[rot(a+phase,0,r,(x,0)) for a in angles(18)
                        for phase,r in [(0,6.2),(.03,7.6),(.08,7.6)]]
-                self.poly("Take-up ratchet",teeth,59.6,61.1,gold,True)
+                self.poly("Take-up ratchet",teeth,59,60.5,gold,True)
             if i==2: continue
             r=6 if i==1 else 12
             for k,(z,t,size,c) in enumerate([(9,13,r*.63,gold),(13,14,r+.8,chrome),(14,51,r,black),
@@ -203,15 +210,15 @@ class Argento(Regulator):
                 self.ring(f"Spool {i} · {k}",z,t,size,c,2,base=p)
             if i==1:
                 for j,a in enumerate(angles(8)):
-                    for k,z in enumerate([16,48]):
-                        self.ring(f"Drive tooth {j} · {k}",z,z+1.5,.75,steel,base=(x+6*cos(a),6*sin(a),0))
+                    for k,z in enumerate([16,48.1]):
+                        self.ring(f"Drive tooth {j} · {k}",z,z+1.5,.375,steel,base=(x+6.375*cos(a),y+6.375*sin(a),0))
         self.fixed("Transport")
-        self.poly("Return pawl",[(41,9),(48,8),(52,7.8),(52,9.2),(41,11)],59.7,61,steel,True)
-        self.ring("Pawl spring pin",57,61.4,1,gold,base=(42,9.8,0))
-        self.box("Transport bridge",40,0,56.2,36,14,1.8,titanium)
-        for i,x in enumerate([28,40,52]):
-            self.ring(f"Bearing {i}",58,59,4,gold,2,base=(x,0,0))
-            if i<2: self.fastener(f"Cap {i}",(x,0),59,2,True,a=.35*i)
+        self.poly("Return pawl",[(41,9),(48,8),(52,7.8),(52,9.2),(41,11)],59.2,60.5,steel,True)
+        self.ring("Pawl spring pin",58,59.2,.85,gold,base=(42,9.8,0))
+        self.box("Transport bridge",40,3,56.2,34,16,1.8,titanium)
+        for i,(x,y) in enumerate(axes[1:]):
+            self.ring(f"Bearing {i}",58,59,4,gold,2,base=(x,y,0))
+            if i<2: self.fastener(f"Cap {i}",(x,y),59,2,True,a=.35*i,raised=True)
 
     def controls(self):
         self.fixed("Deck")
@@ -232,10 +239,11 @@ class Argento(Regulator):
             self.ring(name+" bezel",81.3,82,r+.45,chrome,base=(x,y,0))
             if j==2:
                 self.track("Winding lever",[(240,0),(306,-97),(317,-97)],axis=Z,pivot=(x,y,0))
-                self.poly("Winding arm",[(42,2),(48,-4),(54,6),(45,13),(17,15),(16,11),(40,8)],82,84,titanium,True)
+                relief=[radial(radians(-120+5*i),7.65,p) for i in range(27)]
+                self.poly("Winding arm",[(42,2),(43,-4),*relief,(45,13),(17,15),(16,11),(40,8)],82,84,titanium,True)
                 self.rect("Thumb pad",(24,13),17,5,1.7,84,86,black,True)
                 for k in range(14):
-                    self.loft(f"Thumb flute {k}",[(18+k,11,86),(18+k,15,86)],.36,slate)
+                    self.loft(f"Thumb flute {k}",[(18+k,11,86.18),(18+k,15,86.18)],.36,slate)
                 self.joint=None
             if j==0:
                 self.track("Rewind crank",[(250,0),(320,-360)],axis=Z,pivot=(x,y,0))

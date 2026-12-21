@@ -10,7 +10,81 @@ from argento import MODEL
 from maccad_mcp import DEFAULT_APP, DocSession, EXAMPLES, check_joint_rotation, near, param, temp_client
 
 
-def verify(s,model,out):
+def check_cycle(s,model,ids,pose):
+    """Freeze MacCad's actual joint transforms into small, disposable OCCT assemblies."""
+    from uuid import uuid4
+    optics=("Iris blade","Shutter blade","Release stem","Shutter release")
+    drive=("Sprocket gear","Winding idler","Take-up gear","Transport spindle","Winding arm",
+           "Thumb pad","Take-up ratchet","Return pawl","Spool","Drive tooth","Pawl spring pin",
+           "Transport bridge","Bearing","Cap ","Gate rail","Gate ledge","Film guide","Film plane")
+    scope=tuple(n for n in ids if n.startswith(optics+drive))
+    report=s.edit("check_assembly",bodyIDs=[ids[n] for n in scope],limit=8)
+    assert report["passed"] and report["complete"],report["overlaps"]
+    print("Home pose:",report["scopePairCount"],"pairs involving",len(scope),"selected bodies passed.")
+
+    def gap(doc,a,b):
+        fit=doc.call("measure",kind="clearance",body=ids[a],otherBody=ids[b])
+        near(fit["overlapMM3"],0)
+        return fit["distanceMM"]
+
+    for a,b,distance in [("Iris blade 1","Iris blade 2",.04),("Shutter blade 1","Shutter blade 2",.04),
+                          ("Iris blade 12","Shutter blade 1",4.24),("Release stem","Release liner",.2),
+                          ("Winding arm","Counter step 0",.23272),("Transport spindle 2","Spool 3 · 3",.5),
+                          ("Film plane","Film guide 0",.13),("Film plane","Pressure shoe",.23),
+                          ("Film plane","Spool 1 · 2",0),("Transport spindle 1","Sprocket gear",0)]:
+        near(gap(s,a,b),distance,.0001)
+
+    # Only the listed neighbors enter the moving checks. Each retained solid in
+    # this example has one source feature and one producer (loft or gear mount).
+    neighbors=("Iris pivot","Shutter pivot","Iris race","Shutter race","Optical cell 0",
+               "Release liner","Release guard","Counter step 0","Counter step 1","Counter bezel",
+               "Upper black seam","Pressure shoe","Thumb flute","Shoe keeper","Shoe rail")
+    selected={ids[n] for n in scope}
+    keep=selected|{id_ for n,id_ in ids.items() if n.startswith(neighbors)}
+    base={k:model[k] for k in ("schemaVersion","writtenWithOCCT","displayLengthUnit","revision","payloads","sketchVisibility")}
+    base["bodies"]=[b for b in model["bodies"] if b["id"] in keep]
+    features={f["id"]:f for f in model["features"]}
+    owners={}
+    for f in features.values():
+        if f["outputs"] and f["outputs"][0]["bodyId"] in keep:
+            owners[f["id"]]=f["name"].removesuffix(" · mount")
+            for link in f["inputs"]:
+                owners[link["featureId"]]=owners[f["id"]]
+    assert set(owners.values())=={b["name"] for b in base["bodies"]}
+    checks=[0,35,70,110,145,157.5,170,177.5,185,192.5,200,222,233.5,245,
+            250,255,257.5,260,267.5,275,285,295,306,320,335,345,360]
+    mesh=[]
+    for a in checks:
+        transforms=pose(a)
+        root=str(uuid4())
+        groups={None:root}
+        sample=dict(base,documentId=str(uuid4()),components=[dict(id=root,name="Root")],features=[])
+        for fid,feature in features.items():
+            if fid not in owners: continue
+            name=owners[fid]
+            t=transforms.get(name)
+            placement=json.dumps(t,sort_keys=True) if t else None
+            if placement not in groups:
+                groups[placement]=str(uuid4())
+                assert (t.get("pivot") or {}).get("point",[0,0,0])==[0,0,0]
+                sample["components"].append(dict(id=groups[placement],name=name,
+                    placement={k:t[k] for k in ("translation","rotation")}))
+            sample["features"].append(dict(feature,componentId=groups[placement]))
+        path=s.path.parent/f"Argento {a}.maccad"
+        path.mkdir()
+        (path/"manifest.json").write_text(json.dumps(sample))
+        with DocSession.open(s.client,path,compact=True) as frame:
+            assert not frame.opened["rebuildIssues"],frame.opened["rebuildIssues"][:1]
+            result=frame.edit("check_assembly",bodyIDs=sorted(selected),limit=5)
+            assert result["complete"] and result["passed"],(a,result["overlaps"],result["issues"])
+            for gear in ("Sprocket gear","Take-up gear"):
+                mesh.append(gap(frame,gear,"Winding idler"))
+    s.edit("compound_motion",action="close")
+    assert min(mesh)>.035
+    print(len(checks),"sampled drive positions,",len(keep),"bodies. Minimum observed gear gap",min(mesh),"mm.")
+
+
+def verify(s,model,out,cycle):
     ids={b["name"]:b["id"] for b in model["bodies"]}
     assert len(ids)==s.opened["activeBodyCount"]==len(model["bodies"]) and not s.opened["rebuildIssues"]
     print(len(ids),"bodies,",s.opened["featureCount"],"features")
@@ -53,6 +127,7 @@ def verify(s,model,out):
         t={r["body"]:r["transform"] for r in state["transforms"]}
         assert ids["Top shell"] not in t
         return {n:t[bid] for n,bid in ids.items() if bid in t}
+    if cycle: check_cycle(s,model,ids,pose)
     recall("Optics")
     for a in [0,70,145,170,185,200,267.5,285,360]:
         p=pose(a)
@@ -109,11 +184,12 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable",nargs="?",default=DEFAULT_APP)
     parser.add_argument("--model",type=Path,default=EXAMPLES/MODEL)
+    parser.add_argument("--cycle",action="store_true",help="Measure selected critical clearances through the motion cycle")
     parser.add_argument("--renders",type=Path)
     args=parser.parse_args()
     source=args.model/"manifest.json"
     manifest=source.read_bytes()
     with temp_client(args.executable,name="Argento",isolate_home=True) as (client,folder):
         with DocSession.open_copy(client,args.model,folder) as doc:
-            verify(doc,json.loads(manifest),args.renders)
+            verify(doc,json.loads(manifest),args.renders,args.cycle)
     assert source.read_bytes()==manifest
