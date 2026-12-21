@@ -1,11 +1,12 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.33.0 · [Printable guide (PDF, 70 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.34.0 · [Printable guide through 0.33 (PDF, 70 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 [![Argento with its 42 mm lens and raised script](../Examples/screenshots/296-notte.webp)](../Examples/videos/296-cinema.mp4)
 
 Start with a plate and one hole. Widen the plate and the hole follows its center. For a working mechanism, open **Help → Example Gallery**, search for **296** and [run the Argento camera](argento.md). The [printable walkthrough starts on page 67](../output/pdf/MacCad-Users-Guide.pdf#page=67).
 
+- **Print Studio** · [Choose a bed and calibrate fits](print-studio.md) · [Make a part fit](maker-tools.md) · [Print a mechanism](printable-examples.md) · [Assemble Cascata](cascata.md)
 - **New in 0.33.0** · [Light the camera](argento-studio.md) · [Compare finishes](argento-studio.md#explore-alternatives) · [Shape a dial](industrial-design.md) · [Direct a film](cinema.md)
 - **Live Preview** · [Watch an agent work](mcp.md#live-preview) · [Point to a part](mcp.md#mark-the-part-you-mean) · [Choose who can edit](mcp.md#choose-who-can-edit)
 - **Agent workspace** · [Choose a mode](mcp.md#choose-how-maccad-appears) · [Identify a clock part](mcp.md#identify-three-faces-on-breguet) · [Test the movement](mcp.md#photograph-and-test-breguet)

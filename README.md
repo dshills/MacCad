@@ -17,11 +17,19 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;the&nbsp;public&nbsp;release</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">297&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0330">What’s&nbsp;new</a>
+  <a href="Examples/README.md">307&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0340">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. Every change lands in the same editable model with native undo.
+
+## From a hand crank to a marble race · [0.34.0](docs/whats-new.md#maccad-0340)
+
+[![Cascata, a hand-cranked planetary marble lift with twin spiral tracks](Examples/screenshots/298-cascata.png)](docs/cascata.md)
+
+Turn [Cascata’s crank](docs/cascata.md) and follow the brass gears up to the pocket wheel. Open **Print Studio** to see how 162 pieces fit across 17 small build plates. [Watch 16 seconds of motion](Examples/videos/298-cascata.mp4) · [Get the 3MF kit](Examples/prints/298/Cascata.zip) or start with a [phone stand, puzzle box or planetary gearbox](docs/printable-examples.md).
+
+[Check your printer](docs/print-studio.md) · [Split an oversized part](docs/maker-tools.md) · [Plan plates through MCP](docs/mcp.md#plan-a-print-in-print-studio)
 
 ## Inside Argento · [0.33.0](docs/whats-new.md#maccad-0330)
 

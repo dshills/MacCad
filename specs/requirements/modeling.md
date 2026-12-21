@@ -125,3 +125,5 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-66.** Sculpt shall fit an editable cover to a snapshot of selected solids, preserve the protected pocket during control-point editing, allow normal pulls and visualize surface variation.
 
 **MOD-67.** Wrap shall cut physical graduated marks or raise grip patterns on supported stock. Automatic chamfers shall capture eligible source edges. Variable fillets shall expose their radius profile. Native and MCP edits shall validate the resulting solid before committing.
+
+**MOD-68.** Maker Tools shall propose and preview supported mechanical print details and two to four axis-aligned sections with optional locating joints. Require a native geometry check before committing a single undoable change. Provide the same plan through MCP and a seam diagram for multi-part splits.

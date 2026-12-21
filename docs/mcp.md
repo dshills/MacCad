@@ -56,6 +56,7 @@ Leave `args` as `["--mcp"]` to load the full catalog. For [structural checks and
 | `inspect` | Open an existing model, pick geometry, trace dependencies, measure and check clearances |
 | `studio` | Compare finishes, set lighting and saved views, render images and export motion or interactive 3D |
 | `drawings` | Prepare shop sheets, exploded drawings, parts lists and sheet metal output |
+| `printing` | Plan multi-plate 3MF exports, inspect risks, save printer settings, generate gauges and preview maker operations |
 | `plate` | Rebuild drilled STEP stock, match a revision, fit a bolt circle or design an adapter |
 | `turning` | Import a STEP turning, reconstruct an editable shaft, check fits and export a drawing |
 | `motion` | Synthesize crank-rockers, drive linkages, inspect loads and flexible components, study suspension, design indexers and gear trains, simulate drives under load, check travel and export animation |
@@ -2094,6 +2095,30 @@ Use `maccad_export_model` with `format: "stl"`. Choose `standard` for a smaller 
 3. Check that the receipt reports `bodies: 1`, the output path and the three Fine values above. Export again to a different path without `stlQuality`. Compare the bend and round outlet in a mesh viewer. Fine uses more triangles on these curves.
 
 Omit `bodies` to export all visible bodies together. Use `overwrite: true` to replace an existing file. For STEP, omit `stlQuality`. MacCad rejects this option for STEP and rejects unknown quality names before writing. See [STL export in MacCad](inspection-and-exchange.md#choose-stl-mesh-quality) for the same settings in the app.
+
+### Plan a print in Print Studio
+
+Open a copy of **06 Modular Pin Fixture** with the full catalog or `--mcp-tools printing`. Every example below uses `maccad_print_studio`. Use the document handle and current revision returned by the client. [Printer choices, gauges and inspection limits](print-studio.md) are shared with the app.
+
+1. Ask for `action: "profiles"` with the document handle. Choose a preset by exact name, or pass both `savedPrinter` and `savedMaterial`. An optional partial `profile` overrides those defaults. Measurements are millimeters, density is g/cm³, price is dollars per kg and overhang is measured in degrees above horizontal.
+2. Run a plan. Expect 13 separate parts. A different plate, nozzle or subset of body IDs can change the result.
+
+```json
+{"document":"ID","revision":13,"action":"plan","orientation":"upright",
+ "profile":{"width":118,"depth":160,"height":80,"margin":5,"gap":3,"nozzle":0.4,"layer":0.2}}
+```
+
+3. Inspect `blocked`, `report.findings`, `report.placements` and `report.plateCount`. Resolve blocking conditions first. Page 0 holds oversize bodies. Use one-based plates for output. Request an image with `action: "render"`, the same revision, document, `reviewID` and `plate`. Set `top:true` for plan view, `focus` to a body ID on the plate and `inspect:false` for the material view.
+4. Write the reviewed geometry. Include `acknowledgeWarnings:true` only after reviewing the findings. Omit `plate` and use a .zip destination for the full kit. Use a fresh destination or explicitly request `overwrite:true`.
+
+```json
+{"document":"ID","revision":13,"action":"write","reviewID":"REVIEW_ID","plate":1,
+ "path":"/Users/you/Documents/Fixture.3mf"}
+```
+
+A new plan replaces the review. A model change invalidates it. To plan subsets, pass `bodies` as an array of unique body IDs. Use `automatic` for low support, `compact` for smaller footprints or one of `upright`, `inverted`, `right`, `left`, `front` and `back` for +Z, −Z, +X, −X, +Y and −Y up. The optional `orientations` object maps individual body IDs to those choices. Set `assembled:true` instead of individual overrides to keep a print-in-place group intact. Use `loadAxis` 0, 1 or 2 to screen a pull along model X, Y or Z.
+
+Choose `action:"calibration"` in place of plan to get a fresh gauge review for a profile. Record the trial results with `action:"saveProfile"`, `profile.name`, `profile.material` and the measured fields. The same name and material require explicit overwrite. Remove an entry with `action:"removeProfile"` and the two saved names. Reuse those two names with [maccad_maker_tools](maker-tools.md#run-through-mcp) to size connectors. A suggestion returns steps. Preview and review them before applying one undoable edit.
 
 ### Export verified STL files
 

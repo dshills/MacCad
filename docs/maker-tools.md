@@ -49,6 +49,8 @@ For a **hinge** or **bearing**, select both the fixed and moving bodies in Print
 
 ## Run through MCP
 
+Use the `printing` catalog. Supply both `savedPrinter` and `savedMaterial` from [Print Studio](print-studio.md) to use a saved bed size and measured fit defaults, or supply a single `preset` name. Explicit dimensions and `clearanceMM` take precedence. The reply includes the applied `clearanceMM`.
+
 Use the full catalog or launch with `--mcp-mode headless --mcp-tools printing`. Read the body ID and revision from the current model. Pass dimensions in millimeters to `maccad_maker_tools`.
 
 ```json

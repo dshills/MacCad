@@ -8,7 +8,7 @@
 2. Double-click the ZIP in Finder and drag **MacCad.app** to **Applications**. Open it from there. To keep it in the Dock, Control-click its running icon and choose **Options → Keep in Dock**.
 3. For a guided first part, choose **Help → Start MacCad Tutorial**. For a ready-made design, follow the example below. You can also start with a [plate or box template](#start-from-a-part-template).
 
-**Installing a local 0.33.0 release?** Use the supplied MacCad.zip in place of the public download. Save your work and quit MacCad before replacing the app in **Applications**. Open that copy and check **MacCad → About MacCad** for **0.33.0** (build 36). If the Dock opens another copy, remove that icon and keep the running one.
+**Installing a local release?** Use the supplied MacCad.zip in place of the public download. Save your work and quit MacCad before replacing the app in **Applications**. Open that copy and check **MacCad → About MacCad** for **0.33.0** (build 36). If the Dock opens another copy, remove that icon and keep the running one.
 
 Choose **Help → Example Gallery**, search for **296** and open [Argento](argento.md). Recall **Signature** in Saved Views, return to **Model** and choose **View → Model Lighting → Realism**. On supported hardware, let the image settle after you orbit. The raised strokes and stitches are individual solids. [Try the other finishes](argento-studio.md).
 

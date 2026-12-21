@@ -1,6 +1,6 @@
 # Nine projects for the print bench
 
-[Examples](../Examples/README.md) · [Model and inspect](solid-modeling.md#run-manufacturing-checks) · [3MF export](inspection-and-exchange.md#arrange-parts-on-one-build-plate) · [MCP](mcp.md#export-verified-stl-files)
+[Examples](../Examples/README.md) · [Model and inspect](solid-modeling.md#run-manufacturing-checks) · [Print Studio](print-studio.md) · [MCP](mcp.md#export-verified-stl-files)
 
 Build a desktop organizer in four colors, try a mechanical puzzle or watch the planets orbit inside a herringbone ring. Each project has editable solids, named dimensions and a saved motion study.
 
@@ -66,7 +66,7 @@ Place the pot upright and the six leaves flat. The scoop in each leaf serves as 
 
 [![Coral sun, gold planets and cyan carrier](../Examples/screenshots/303-orbita.png)](../Examples/303%20Orbita%20Planetary%20Gearbox.maccad)
 
-**Keep Ring, Sun, Planet 1, Planet 2 and Planet 3 together.** Use one **As assembled** 3MF for these five bodies. Translate the group as a unit to center it on the bed. Keep the common lower face down. Disable individual auto-arrangement. Inspect the first layer and tooth gaps before printing. Internal support or a shared brim can trap the teeth.
+**Keep Ring, Sun, Planet 1, Planet 2 and Planet 3 together.** Use **Print in place** and **As modeled (+Z)** in Print Studio for these five bodies. Translate the group as a unit to center it on the bed. Keep the common lower face down. Disable individual auto-arrangement. Inspect the first layer and tooth gaps before printing. Internal support or a shared brim can trap the teeth.
 
 Print **Carrier** separately, upside down with the three pins pointing up. Free the gears and place the pins in the planet bores. The carrier lifts off for inspection. Test horizontally on a flat surface, holding the ring still. Turn the sun four revolutions for one turn of the carrier. The opposing 20° chevrons on the sun and planets are intended to resist axial separation.
 
