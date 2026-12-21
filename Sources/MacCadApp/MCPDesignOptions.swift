@@ -6,9 +6,9 @@ import MacCadSketch
 /// option that passed against the live revision can enter the native preview.
 @MainActor final class DesignOptionReview {
     typealias Object = MacCadMCP.Object
-    struct Option: Decodable {
-        struct Dimension: Decodable { let name: String; let value: Double }
-        struct Finish: Decodable {
+    struct Option: Codable {
+        struct Dimension: Codable { let name: String; let value: Double }
+        struct Finish: Codable {
             let from: BodyAppearancePreset?
             let bodies: [CADID]?
             let appearance: BodyAppearancePreset
@@ -108,15 +108,86 @@ import MacCadSketch
     let checks: DesignRequirements?
     private var eligible = [String: Option]()
 
+    // Store recipes, never rebuilt geometry. A branch can inherit either half of any
+    // passing alternative. Each half still resolves against the exact same original.
+    struct Branch: Decodable {
+        let name: String
+        let dimensionsFrom, finishesFrom: String?
+        let dimensions: [Option.Dimension]?
+        let finishes: [Option.Finish]?
+        let onlyBodies: [CADID]?
+    }
+
+    private var recipes: [Option] = []
+    private var gallery: [StudySheet.Panel] = []
+    private var originalCamera = Camera()
+
+    func redraw(yaw: Double, pitch: Double, preset: StudioSettings.Preset) async throws -> Data {
+        var camera = originalCamera
+        camera.angles += SIMD2<Float>(Float(yaw), Float(pitch)) * (.pi / 180)
+        camera.angles.y = max(-.pi / 2, min(.pi / 2, camera.angles.y))
+        return try await StudySheet.render(gallery, view: camera, preset: preset)
+    }
+    private let additional: [Object]
+
+    func branch(_ request: Branch, in part: PartEvaluation) throws -> Option {
+        guard part.evaluationID == evaluation, part.package.manifest.revision == revision else {
+            throw MCPFailure("The design changed. Compare the current document again.")
+        }
+        func source(_ key: String?) throws -> Option? {
+            guard let key else { return nil }
+            guard let selected = eligible[key] else { throw MCPFailure("Only a passing option can supply a branch.") }
+            return selected
+        }
+        var dims = try source(request.dimensionsFrom)?.dimensions ?? []
+        let overrides = request.dimensions ?? []
+        guard Set(overrides.map(\.name)).count == overrides.count else { throw MCPFailure("Use each dimension once.") }
+        dims.removeAll { old in overrides.contains { $0.name == old.name } }
+        dims.append(contentsOf: overrides)
+        var finishes = try source(request.finishesFrom)?.finishes ?? []
+        if let ids = request.onlyBodies {
+            let filter = Set(ids)
+            guard !ids.isEmpty, filter.count == ids.count, filter.allSatisfy({ part.active[$0] != nil }) else {
+                throw MCPFailure("Choose distinct active bodies for the finish selection.")
+            }
+            var applied = Set<CADID>()
+            finishes = finishes.compactMap { rule in
+                let targets = part.package.manifest.bodies.compactMap { record -> CADID? in
+                    guard filter.contains(record.id),
+                          rule.from == record.appearance || rule.bodies?.contains(record.id) == true else { return nil }
+                    return record.id
+                }
+                guard !targets.isEmpty else { return nil }
+                applied.formUnion(targets)
+                return .init(from: nil, bodies: targets, appearance: rule.appearance)
+            }
+            guard applied == filter else { throw MCPFailure("Each selected body must have a finish in the source option.") }
+        }
+        finishes.append(contentsOf: request.finishes ?? [])
+        guard dims.count <= 8, finishes.count <= 16 else { throw MCPFailure("Limit the combined branch to 8 dimensions and 16 finishes.") }
+        return Option(name: request.name, dimensions: dims.isEmpty ? nil : dims, finishes: finishes.isEmpty ? nil : finishes)
+    }
+
+    func next(_ part: PartEvaluation, branches: [Branch]?) throws -> (DesignOptionReview, [Option]) {
+        let options = try branches?.map { try branch($0, in: part) } ?? recipes
+        return (try DesignOptionReview(part, additional: additional), options)
+    }
+
     init(_ part: PartEvaluation, additional: [Object]) throws {
+        self.additional = additional
         evaluation = part.evaluationID
         revision = part.package.manifest.revision
         let list = try MacCadMCP.storedChecks(part.package.manifest) + additional
         checks = list.isEmpty ? nil : try DesignRequirements(.init(values: ["requirements": list]))
     }
 
-    func compare(_ options: [Option], in doc: SceneDocument, preset: StudioSettings.Preset, image: Bool) async throws -> (Object, [Data]) {
-        let base = doc.part, camera = doc.camera
+    func compare(_ options: [Option], in doc: SceneDocument, preset: StudioSettings.Preset, image: Bool, orbit: SIMD2<Double> = .zero, retainPanels: Bool = false) async throws -> (Object, [Data]) {
+        let base = doc.part
+        var camera = doc.camera
+        guard (-360...360).contains(orbit.x), (-180...180).contains(orbit.y) else { throw MCPFailure("Orbit outside allowed range.") }
+        camera.angles += SIMD2<Float>(orbit) * (.pi / 180)
+        camera.angles.y = max(-.pi/2, min(.pi/2, camera.angles.y))
+        var passing: [String: Option] = [:]
         let names = options.map(\.name)
         guard (1...3).contains(options.count), Set(names.map { $0.lowercased() }).count == names.count,
               names.allSatisfy({ !$0.isEmpty && $0.count <= 28 && !$0.contains(where: \.isNewline) &&
@@ -187,7 +258,7 @@ import MacCadSketch
                     let verdict = failed.isEmpty ? (checks == nil ? "REBUILT" : "CHECKS PASS") : "CHECKS FAILED"
                     panels.append(.init(bodies: meshes, label: name, dimensions: label, measurement: verdict, flagged: !failed.isEmpty))
                 }
-                if let option, failed.isEmpty { eligible[name] = option }
+                if let option, failed.isEmpty { passing[name] = option }
             } catch {
                 try current()
                 guard option != nil else { throw error }
@@ -199,13 +270,23 @@ import MacCadSketch
         if panels.count == 1 { baseline.removeValue(forKey: "panel") }
         let pictures = panels.count > 1 ? [try await StudySheet.render(panels, view: camera, preset: preset)] : []
         try current()
-        return (["reviewID": id.uuidString, "revision": revision, "preset": preset.rawValue, "original": baseline,
+        if retainPanels { gallery = panels; originalCamera = doc.camera }
+        eligible = passing
+        recipes = options
+        let serialized = try JSONSerialization.jsonObject(with: JSONEncoder().encode(options))
+        return (["recipes": serialized, "yawDegrees": orbit.x, "pitchDegrees": orbit.y,
+                 "reviewID": id.uuidString, "revision": revision, "preset": preset.rawValue, "original": baseline,
                  "alternatives": results, "checks": checks?.names ?? [], "panelCount": pictures.isEmpty ? 0 : panels.count], pictures)
     }
 
     func preview(_ name: String, in doc: SceneDocument) throws {
         guard doc.part.evaluationID == evaluation, doc.part.package.manifest.revision == revision,
               let selected = eligible[name] else { throw MCPFailure("Choose an eligible option from a comparison of this revision.") }
+        try stage(selected, in: doc)
+    }
+
+    fileprivate func stage(_ selected: Option, in doc: SceneDocument) throws {
+        let name = selected.name
         let geometry = doc.geometry
         var commands = [MacCadModelingPlan.Command]()
         if selected.dimensions != nil { commands.append(.setParameters) }
@@ -233,15 +314,20 @@ extension MacCadMCP {
                                      "appearance": preset], requiring: ["appearance"])
         let option = modelingObject(["name": string, "dimensions": array(dimension, min: 1, max: 8),
                                      "finishes": array(finish, min: 1, max: 16)], requiring: ["name"])
-        return tool("design_options", "Compare up to three named alternatives and the original on one matched Studio PNG. Omit alternatives for three curated palettes. Each option can change unlocked driving dimensions (mm, degrees or scalar) and finishes (from preset or explicit bodies, including hidden active bodies, evaluated simultaneously). No density changes. Metrics cover visible assembled bodies. Saved checks always run, extra named requirements are additive. With only revision, reviewID and an eligible name, recheck and stage the option as one undoable native preview. Poll plan_status, review_changes, then apply_plan or cancel_plan.",
+        let branch = modelingObject(["name": string, "dimensionsFrom": string, "finishesFrom": string,
+            "onlyBodies": array(string, min: 1, max: 256, unique: true),
+            "dimensions": array(dimension, min: 1, max: 8), "finishes": array(finish, min: 1, max: 16)], requiring: ["name"])
+        return tool("design_options", "Use yawDegrees and pitchDegrees to orbit the matched views relative to the model. Reuse reviewID alone to redraw the same options or add branches to inherit passing dimensionsFrom and finishesFrom by name, optionally limiting finishes to onlyBodies. Dimensions override inherited values. Additional finish rules must be disjoint. The returned recipes can be compared again as alternatives. Keep the latest reviewID. Compare up to three named alternatives and the original on one matched Studio PNG. Omit alternatives for three curated palettes. Each option can change unlocked driving dimensions (mm, degrees or scalar) and finishes (from preset or explicit bodies, including hidden active bodies, evaluated simultaneously). No density changes. Metrics cover visible assembled bodies. Saved checks always run, extra named requirements are additive. With only revision, reviewID and an eligible name, recheck and stage the option as one undoable native preview. Poll plan_status, review_changes, then apply_plan or cancel_plan.",
                     ["revision": integer, "alternatives": array(option, min: 1, max: 3), "preset": choice(StudioSettings.Preset.self),
+                     "yawDegrees": range(-360...360), "pitchDegrees": range(-180...180),
+                     "branches": array(branch, min: 1, max: 3),
                      "includeImage": boolean, "requirements": requirementList, "reviewID": string, "name": string], requiring: ["revision"])
     }
 
     func designOptions(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
         try requireRevision(args, in: doc)
-        if args.hasAny(["reviewID", "name"]) {
-            guard !args.hasAny(["alternatives", "requirements", "preset", "includeImage"]),
+        if args.has("name") {
+            guard !args.hasAny(["alternatives", "requirements", "preset", "includeImage", "branches", "yawDegrees", "pitchDegrees"]),
                   let review = optionReviews.object(forKey: doc), review.id == (try args.required("reviewID") as UUID) else {
                 throw MCPFailure("Choose the latest reviewID and name without changing the options.")
             }
@@ -253,11 +339,22 @@ extension MacCadMCP {
             guard let row = item as? Object else { throw MCPFailure("Supply a named requirement.") }
             return row
         } : []
-        let review = try DesignOptionReview(doc.part, additional: additional)
-        let options: [DesignOptionReview.Option] = try args.optional("alternatives") ?? DesignOptionReview.Option.palettes(doc.part)
+        let review: DesignOptionReview
+        let options: [DesignOptionReview.Option]
+        if args.hasAny(["reviewID", "branches"]) {
+            guard !args.hasAny(["alternatives", "requirements"]), let previous = optionReviews.object(forKey: doc),
+                  previous.id == (try args.required("reviewID") as UUID) else {
+                throw MCPFailure("Use the latest reviewID without replacing its requirements or alternatives.")
+            }
+            (review, options) = try previous.next(doc.part, branches: args.optional("branches"))
+        } else {
+            review = try DesignOptionReview(doc.part, additional: additional)
+            options = try args.optional("alternatives") ?? DesignOptionReview.Option.palettes(doc.part)
+        }
         let preset = try args.choice("preset", as: StudioSettings.Preset.self) ?? .gallery
         let result = try await review.compare(options, in: doc, preset: preset,
-                                              image: args.optional("includeImage") ?? true)
+                                              image: args.optional("includeImage") ?? true,
+                                              orbit: SIMD2(try args.optional("yawDegrees") ?? 0, try args.optional("pitchDegrees") ?? 0))
         optionReviews.setObject(review, forKey: doc)
         return result
     }
@@ -274,13 +371,89 @@ struct CompareFinishesSheet: View {
     @State private var image: NSImage?
     @State private var rows: [MacCadMCP.Object] = []
     @State private var issue: String?
+    @State private var orbit = SIMD2<Double>.zero
+    @State private var redraw: Task<Void, Never>?
+    @State private var axis = ""
+    @State private var values = ["", "", ""]
+    @State private var comparisonID = UUID()
+    @State private var comparedAxis = ""
+    @State private var mixes = [0, 1, 2]
+    @State private var pairCheck = false
+
+    private var drivers: [String] {
+        let model = document.part.package.manifest
+        return (model.parameters ?? []).compactMap { parameter in
+            guard !model.isParameterLocked(parameter.name),
+                  (try? parameter.formula.references().isEmpty) == true else { return nil }
+            return parameter.name
+        }
+    }
+
+    private var validValues: Bool {
+        axis.isEmpty || values.allSatisfy { StudySheet.parseDecimal($0) != nil }
+    }
+
+    private func orbitBy(_ movement: SIMD2<Double>) {
+        guard let review, image != nil else { return }
+        orbit += movement
+        orbit.x = orbit.x.truncatingRemainder(dividingBy: 360)
+        orbit.y = min(90, max(-90, orbit.y))
+        redraw?.cancel()
+        redraw = Task {
+            do {
+                try await Task.sleep(for: .milliseconds(70))
+                let data = try await review.redraw(yaw: orbit.x, pitch: orbit.y, preset: preset)
+                try Task.checkCancellation()
+                image = NSImage(data: data)
+            } catch { if !Task.isCancelled { issue = error.localizedDescription } }
+        }
+    }
+
+    @ViewBuilder private var controls: some View {
+        HStack {
+            if !drivers.isEmpty {
+                Picker("Vary", selection: $axis) {
+                    Text("Finishes only").tag("")
+                    ForEach(drivers, id: \.self) { Text($0).tag($0) }
+                }.fixedSize().onChange(of: axis) {
+                    let model = document.part.package.manifest
+                    guard let parameter = model.parameters?.first(where: { $0.name == axis }),
+                          let value = try? model.parameterValues()[axis]?.value else { return }
+                    let display = parameter.kind == .angle ? value * 180 / .pi : value
+                    values = [0.85, 1.0, 1.15].map { StudySheet.number($0 * display) }
+                    comparisonID = UUID()
+                }
+            }
+            if document.part.visibleAssembledBodies.count == 2 {
+                Toggle("Check pair", isOn: $pairCheck).onChange(of: pairCheck) { comparisonID = UUID() }
+                    .help("Require positive separation between the two visible bodies in every candidate.")
+            }
+            Spacer()
+            Button("Turn left", systemImage: "rotate.left") { orbitBy(SIMD2(-30, 0)) }
+            Button("Turn right", systemImage: "rotate.right") { orbitBy(SIMD2(30, 0)) }
+            Button("Look down", systemImage: "arrow.up") { orbitBy(SIMD2(0, 15)) }
+            Button("Look up", systemImage: "arrow.down") { orbitBy(SIMD2(0, -15)) }
+            Button("Reset camera", systemImage: "viewfinder") { orbitBy(-orbit) }
+        }.labelStyle(.titleAndIcon).controlSize(.small)
+        if !axis.isEmpty {
+            HStack {
+                Text("mm, degrees or scalar").font(.caption).foregroundStyle(.secondary)
+                ForEach(0..<3, id: \.self) { i in
+                    Text(["Midnight", "Glacier", "Ember"][i])
+                    TextField("Value", text: $values[i]).frame(maxWidth: 90)
+                        .onSubmit { if validValues { comparisonID = UUID() } }
+                }
+                Button("Compare") { comparisonID = UUID() }.disabled(!validValues)
+            }.controlSize(.small)
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Image(systemName: "swatchpalette").font(.title2).foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Compare Finishes").font(.title2.weight(.semibold))
+                    Text("Design Alternatives").font(.title2.weight(.semibold))
                     Text("The same camera and lighting across all options. Densities stay fixed.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
@@ -293,6 +466,7 @@ struct CompareFinishesSheet: View {
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
             }.padding(16)
             Divider()
+            VStack(spacing: 8) { controls }.padding(.horizontal, 14).padding(.vertical, 6)
             Group {
                 if let issue {
                     ContentUnavailableView("Unable to compare finishes", systemImage: "exclamationmark.triangle",
@@ -300,6 +474,10 @@ struct CompareFinishesSheet: View {
                 } else if let image {
                     Image(nsImage: image).resizable().scaledToFit()
                         .accessibilityLabel("Original and proposed finishes in matching Studio views")
+                        .gesture(DragGesture(minimumDistance: 5).onEnded { drag in
+                            orbitBy(SIMD2(Double(drag.translation.width) * 0.33, -Double(drag.translation.height) * 0.33))
+                        })
+                        .help("Drag to rotate every design together.")
                 } else {
                     ProgressView("Preparing matching Studio views…")
                 }
@@ -314,10 +492,27 @@ struct CompareFinishesSheet: View {
                             ? "\(row["recoloredBodies"] as? Int ?? 0) finishes change"
                             : "Failed " + failures.joined(separator: ", "))
                         VStack(spacing: 5) {
+                            if !comparedAxis.isEmpty {
+                                Picker("Finish", selection: $mixes[index]) {
+                                    ForEach(rows.indices, id: \.self) { n in
+                                        if rows[n]["eligible"] as? Bool == true {
+                                            Text(rows[n]["name"] as? String ?? "").tag(n)
+                                        }
+                                    }
+                                    Text("Original").tag(-1)
+                                }.controlSize(.small)
+                            }
                             Button("Preview \(name)") {
                                 guard let review else { return }
                                 do {
-                                    try review.preview(name, in: document)
+                                    if !comparedAxis.isEmpty, mixes[index] != index {
+                                        let other = mixes[index]
+                                        let branch = DesignOptionReview.Branch(name: "Combined", dimensionsFrom: name,
+                                            finishesFrom: other < 0 ? nil : rows[other]["name"] as? String,
+                                            dimensions: nil, finishes: nil, onlyBodies: nil)
+                                        let combined = try review.branch(branch, in: document.part)
+                                        try review.stage(combined, in: document)
+                                    } else { try review.preview(name, in: document) }
                                     close()
                                 } catch { issue = error.localizedDescription }
                             }.disabled(row["eligible"] as? Bool != true || review == nil)
@@ -328,15 +523,31 @@ struct CompareFinishesSheet: View {
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .task(id: preset) { await compare() }
+        .task(id: comparisonID) { await compare() }
+        .onChange(of: preset) { if image != nil { orbitBy(.zero) } else { comparisonID = UUID() } }
+        .onDisappear { redraw?.cancel() }
     }
 
     private func compare() async {
-        review = nil; image = nil; issue = nil; rows = []
+        redraw?.cancel()
+        review = nil; image = nil; issue = nil; rows = []; mixes = [0, 1, 2]
+        comparedAxis = axis
         do {
-            let next = try DesignOptionReview(document.part, additional: [])
-            let (result, images) = try await next.compare(DesignOptionReview.Option.palettes(document.part),
-                                                          in: document, preset: preset, image: true)
+            let pair = document.part.visibleAssembledBodies.map { $0.id.description }
+            let extra: [MacCadMCP.Object] = pairCheck && pair.count == 2 ? [
+                ["name": "Pair clearance", "clearancePair": pair,
+                 "constraints": [["metric": "gapMM", "minimum": 0.0] as MacCadMCP.Object]]
+            ] : []
+            let next = try DesignOptionReview(document.part, additional: extra)
+            var options = DesignOptionReview.Option.palettes(document.part)
+            if !axis.isEmpty {
+                for i in options.indices {
+                    guard let number = StudySheet.parseDecimal(values[i]) else { throw MCPFailure("Enter a finite value for each option.") }
+                    options[i] = .init(name: options[i].name, dimensions: [.init(name: axis, value: number)], finishes: options[i].finishes)
+                }
+            }
+            let (result, images) = try await next.compare(options, in: document, preset: preset, image: true,
+                                                          orbit: orbit, retainPanels: true)
             try Task.checkCancellation()
             guard let data = images.first, let picture = NSImage(data: data) else {
                 throw MCPFailure("No alternate finishes could be shown. Choose a visible part with a standard metal, wood or enamel finish.")

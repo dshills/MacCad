@@ -520,6 +520,27 @@ final class DesignStudyPartBTests: XCTestCase {
         XCTAssertEqual(h.current.evaluationID, part.evaluationID)
     }
 
+    // HIST-01 · combinations inherit checks and the exact live evaluation.
+    @MainActor func testBranchUsesOnlySelectedMaterialsAndPreservesRevision() async throws {
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        await doc.openTemplate(.parametricBox).value
+        let part = doc.part, body = try XCTUnwrap(part.visibleAssembledBodies.first?.id)
+        let review = try DesignOptionReview(part, additional: [])
+        let candidate = DesignOptionReview.Option(name: "Workshop", dimensions: nil,
+            finishes: [.init(from: nil, bodies: [body], appearance: .blackLeather)])
+        _ = try await review.compare([candidate], in: doc, preset: .gallery, image: false)
+        func selection(_ id: CADID) -> DesignOptionReview.Branch {
+            .init(name: "Detail", dimensionsFrom: nil, finishesFrom: "Workshop",
+                  dimensions: nil, finishes: nil, onlyBodies: [id])
+        }
+        let mixed = try review.branch(selection(body), in: part)
+        XCTAssertEqual(try mixed.edit(part).manifest.bodies.first?.appearance, .blackLeather)
+        XCTAssertThrowsError(try review.branch(selection(CADID()), in: part))
+        doc.setBodyAppearance(.turnedSteel, for: body)
+        XCTAssertThrowsError(try review.branch(selection(body), in: doc.part))
+    }
+
     @MainActor func testDesignOptionsCompareAndRecheckDimensionsAndFinishesAsOneUndo() async throws {
         typealias Object = MacCadMCP.Object
         let h = makeHistory()
