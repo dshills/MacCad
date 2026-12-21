@@ -113,9 +113,10 @@ struct StudySheet {
         context.setFillColor(CGColor(gray: 0.035, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: w, height: h))
         context.interpolationQuality = .high
+        let renderer = try ViewportRenderer()
         for (i, panel) in panels.enumerated() {
             let frame = ViewportPNG.comparisonFrame(panel.bodies, camera: camera, preset: preset)
-            let image = try await ViewportPNG.image(frame, resolution: .viewport)
+            let image = try await ViewportPNG.image(frame, resolution: .viewport, renderer: renderer)
             try Task.checkCancellation()
             let x = gutter + i % columns * (width + gutter)
             let y = h - (1 + i / columns) * (height + gutter)
@@ -303,11 +304,12 @@ extension StudySheet {
               let camera = view.framedForHD(meshes: frames.flatMap { $0 }.map({ ($0.mesh, $0.offset) }), fill: 0.89) else {
             throw MCPFailure("The report template and visible geometry are required for export.")
         }
+        let renderer = try ViewportRenderer()
         var payload = summary, images = entries
         for (i, bodies) in frames.enumerated() {
             try Task.checkCancellation()
             let frame = ViewportPNG.comparisonFrame(bodies, camera: camera, preset: preset)
-            let image = try await ViewportPNG.image(frame, resolution: .viewport)
+            let image = try await ViewportPNG.image(frame, resolution: .viewport, renderer: renderer)
             guard let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.94]) else {
                 throw ViewportPNG.Failure.encode
             }

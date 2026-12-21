@@ -58,7 +58,7 @@ import MacCadSketch
                     changed += 1
                 }
             }
-            guard manifest != base.package.manifest else { throw MCPFailure("This option leaves the design unchanged.") }
+            guard changed > 0 || manifest != base.package.manifest else { throw MCPFailure("This option leaves the design unchanged.") }
             details["finishes"] = changes
             details["recoloredBodies"] = changed
             return (manifest, details)
@@ -138,17 +138,26 @@ import MacCadSketch
             var row: Object = ["name": name]
             do {
                 let part: PartEvaluation
+                var paletteRecords: [BodyRecord]?
                 if let option {
                     let edit = try option.edit(base)
                     row.merge(edit.details) { _, new in new }
-                    let candidate = try await doc.prepareParameterCandidate(edit.manifest)
-                    if let issue = candidate.downstreamProblems.first(where: \.isFailure) {
-                        throw MCPFailure("\(issue.name) — \(issue.message)")
+                    // A finish-only comparison can use the evaluated solids directly.
+                    // Checked options and all previews still run the complete candidate path.
+                    if option.dimensions == nil, checks == nil {
+                        part = base
+                        paletteRecords = edit.manifest.bodies
+                    } else {
+                        let candidate = try await doc.prepareParameterCandidate(edit.manifest)
+                        if let issue = candidate.downstreamProblems.first(where: \.isFailure) {
+                            throw MCPFailure("\(issue.name) — \(issue.message)")
+                        }
+                        part = candidate.result
                     }
-                    part = candidate.result
                 } else { part = base }
                 if let issue = part.rebuildIssues.first { throw MCPFailure(issue) }
-                let bodies = part.visibleAssembledBodies, records = MacCadMCP.bodyRecords(in: part)
+                let bodies = part.visibleAssembledBodies
+                let records = Dictionary(uniqueKeysWithValues: (paletteRecords ?? part.package.manifest.bodies).map { ($0.id, $0) })
                 guard let metrics = DesignMetrics(bodies, records: records) else { throw MCPFailure("Show at least one body.") }
                 let source = MacCadMCP.InspectionSource(part: part, details: [:], validate: current)
                 let report = try await checks?.evaluate(source, geometry: doc.geometry, requirePass: false, detail: .study)

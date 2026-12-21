@@ -54,6 +54,11 @@ struct ReviewExport: Sendable {
             opacity = part.opacity
             func linear(_ x: Float) -> Float { x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
             color = SIMD3(linear(part.color.x), linear(part.color.y), linear(part.color.z))
+            if part.decal == nil {
+                positions.reserveCapacity(mesh.vertices.count * 3)
+                normals.reserveCapacity(mesh.vertices.count * 3)
+                indices.reserveCapacity(mesh.indices.count)
+            }
             var remap = [UInt32](repeating: .max, count: mesh.vertices.count)
             let marked = part.decal.flatMap { mesh.faceOrdinal(for: mesh.preferredFaceReference($0.reference)) }
             for (tri, key) in mesh.faceKeys.enumerated() where (marked == key) == (placement != nil) {
@@ -71,8 +76,8 @@ struct ReviewExport: Sendable {
                         }
                         low = simd_min(low, p)
                         high = simd_max(high, p)
-                        positions.append(contentsOf: [p.x, p.y, p.z])
-                        normals.append(contentsOf: [n.x, n.z, -n.y])
+                        positions.append(p.x); positions.append(p.y); positions.append(p.z)
+                        normals.append(n.x); normals.append(n.z); normals.append(-n.y)
                         if let placement, let mark = part.decal {
                             let local = SIMD4(SIMD3<Float>(vertex.position), 1)
                             let pad = Float(ReviewExport.margin)

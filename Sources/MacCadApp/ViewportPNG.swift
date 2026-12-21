@@ -135,7 +135,7 @@ enum ViewportPNG {
     }
 
     @MainActor
-    static func image(_ snapshot: Snapshot, resolution: Resolution,
+    static func image(_ snapshot: Snapshot, resolution: Resolution, renderer shared: ViewportRenderer? = nil,
                       preview: ViewportRenderer.PathPreview? = nil) async throws -> CGImage {
         try Task.checkCancellation()
         let camera = snapshot.camera
@@ -160,7 +160,7 @@ enum ViewportPNG {
             framing = nil
         }
 
-        let renderer = try ViewportRenderer()
+        let renderer = try shared ?? ViewportRenderer()
         try renderer.setMeshes(snapshot.bodies.map(\.mesh), colors: snapshot.bodies.map(\.color), light: snapshot.light)
         renderer.setDirectComparison([], context: snapshot.contextMeshes)
         let rotations: [Int: ViewportRenderer.BodyRotation] = Dictionary(uniqueKeysWithValues: snapshot.bodies.enumerated().compactMap { i, b in
@@ -168,7 +168,7 @@ enum ViewportPNG {
         })
         renderer.flexibleScene = snapshot.flexibleScene
         renderer.setBodyTransforms(offsets: snapshot.bodies.map(\.offset), rotations: rotations)
-        if snapshot.section != nil { try renderer.setSection(snapshot.sectionGeometry) }
+        try renderer.setSection(snapshot.section == nil ? nil : snapshot.sectionGeometry)
         let presets = Dictionary(uniqueKeysWithValues: snapshot.bodies.enumerated().map { ($0.offset, $0.element.preset) })
         renderer.bodyAppearance = .init(increasedContrast: snapshot.increasedContrast, light: snapshot.light,
                                         showsTangentEdges: snapshot.showsTangentEdges, presets: presets,

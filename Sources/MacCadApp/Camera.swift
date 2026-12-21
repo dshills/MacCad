@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import MacCadCore
 import MacCadSketch
 import simd
@@ -220,7 +221,16 @@ struct Camera: Equatable {
             for vertex in mesh.vertices { include(base + vertex.position) }
             for point in mesh.edgePoints { include(base + point) }
         }
-        for (mesh, offset) in meshes { includeMesh(mesh, at: mesh.origin + offset) }
+        // Material studies reuse vertex buffers across panels. Bound each distinct
+        // placement once, retaining first-seen order and the original projection.
+        struct Placement: Hashable { let buffer: UUID; let origin: SIMD3<Double> }
+        var covered = Set<Placement>()
+        for (mesh, offset) in meshes {
+            let base = mesh.origin + offset
+            if covered.insert(Placement(buffer: mesh.bufferID, origin: base)).inserted {
+                includeMesh(mesh, at: base)
+            }
+        }
         for body in bodies {
             let mesh = body.scene.mesh
             if includeTravel {
