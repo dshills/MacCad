@@ -1347,6 +1347,9 @@ struct WorkspaceView: View {
     private var solidViewControls: some View {
         Group {
             viewsMenu
+            if document.canLightModel {
+                ModelLightingMenu(document: document).labelStyle(.iconOnly)
+            }
             ProjectionPicker(viewportCamera: document.viewportCamera) { document.setProjection($0, animated: !reduceMotion) }
             Button("Fit", action: document.fit)
         }
@@ -1365,6 +1368,7 @@ struct WorkspaceView: View {
             ForEach(Camera.Projection.allCases, id: \.self) { projection in
                 Button(projection.rawValue) { document.setProjection(projection, animated: !reduceMotion) }
             }
+            ModelLightingMenu(document: document)
             Toggle("Adaptive Detail", isOn: $document.adaptiveDetail)
                 .help("Use lighter meshes during camera moves and refine close-ups when you stop.")
             if document.hasMovableJoint {

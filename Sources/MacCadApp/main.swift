@@ -1600,6 +1600,23 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         docCmd("Exit Isolation", to: view, when: \.showsBodyIsolation) { $0.exitBodyIsolation() }
         docCmd("Show All Bodies", to: view, when: { $0.canSetAllBodiesVisible(true) }) { $0.setAllBodiesVisible(true) }
         docCmd("Hide All Bodies", to: view, when: { $0.canSetAllBodiesVisible(false) }) { $0.setAllBodiesVisible(false) }
+        let lighting = NSMenu(title: "Model Lighting")
+        for look in ModelLighting.allCases {
+            cmd(look.title, to: lighting, when: { [weak self] item in
+                guard let doc = self?.current?.sceneDocument else { return false }
+                item.state = doc.modelLighting == look ? .on : .off
+                return doc.canLightModel
+            }) { [weak self] in self?.current?.sceneDocument.modelLighting = look }
+        }
+        lighting.addItem(.separator())
+        cmd("Show Model Edges", to: lighting, when: { [weak self] item in
+            guard let doc = self?.current?.sceneDocument else { return false }
+            let forced = doc.modelLighting == .classic || doc.viewportShowsTangentEdges
+            item.state = forced || doc.modelEdges ? .on : .off
+            return doc.canLightModel && !forced
+        }) { [weak self] in self?.current?.sceneDocument.modelEdges.toggle() }
+        let lightItem = NSMenuItem(title: lighting.title, action: nil, keyEquivalent: "")
+        lightItem.submenu = lighting; view.addItem(lightItem)
         cmd("Show Tangent Edges", to: view, when: { [weak self] item in
             guard let doc = self?.current?.sceneDocument else { return false }
             item.state = doc.showsTangentEdges ? .on : .off

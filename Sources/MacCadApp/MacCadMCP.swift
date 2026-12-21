@@ -492,10 +492,11 @@ struct MacCadMCP {
         tool("navigator", "Search bodies by name, component, finish, exploded group or saved visibility. Use byAssembly to include STEP branches. Isolate visible matches with the current revision and a query or activeComponentOnly. Restore exits isolation and restores the camera.",
              ["action": choice(["search", "isolate", "restore"]), "query": string, "activeComponentOnly": boolean,
               "byAssembly": boolean, "revision": integer], requiring: ["action"]),
-        tool("set_view", "Set view, projection, Blueprint divider, fit or section. adaptiveDetail controls temporary model tessellation during camera moves and close-ups for this window. Use orientation or cameraAngles with azimuth from +X toward +Y and elevation above XY in degrees. Front is −90 and 0. Supply section.offset in mm and exactly one axis or planar face. A face offset runs inward in the assembled pose. Set lookAtSection to view the cut head-on instead of specifying orientation. Enable markSectionCentroid for a target and markSectionAxes for principal directions on the cut and viewport PNG. Equal moments omit axes. Optional sectionBody focuses one visible cut body, null resets it. Use null to clear divider or section.",
+        tool("set_view", "Set view, projection, Blueprint divider, fit or section. modelLighting and modelEdges style the editable solid and its viewport PNG. Classic always shows edges. Studio, Blueprint, Section and increased contrast take precedence. adaptiveDetail controls temporary model tessellation during camera moves and close-ups for this window. Use orientation or cameraAngles with azimuth from +X toward +Y and elevation above XY in degrees. Front is −90 and 0. Supply section.offset in mm and exactly one axis or planar face. A face offset runs inward in the assembled pose. Set lookAtSection to view the cut head-on instead of specifying orientation. Enable markSectionCentroid for a target and markSectionAxes for principal directions on the cut and viewport PNG. Equal moments omit axes. Optional sectionBody focuses one visible cut body, null resets it. Use null to clear divider or section.",
              ["orientation": choice(Camera.Orientation.self), "cameraAngles": cameraAngles,
               "projection": choice(Camera.Projection.self), "fit": choice(["all", "selection"]),
               "blueprintSplit": ["type": ["number", "null"], "minimum": 0.05, "maximum": 0.95],
+              "modelLighting": choice(ModelLighting.self), "modelEdges": boolean,
               "adaptiveDetail": boolean, "lookAtSection": boolean, "markSectionCentroid": boolean, "markSectionAxes": boolean, "sectionBody": ["type": ["string", "null"]],
               "section": sectionSelector.merging(["type": ["object", "null"]]) { _, nullable in nullable }]),
         studioTool, shotTool, shotJobTool, surfaceTool, shapeStudyTool, sculptTool, scanTool, engravingTool, wrapTool, localFaceTool, meshTool,
@@ -908,6 +909,7 @@ struct MacCadMCP {
             try await setView(args, in: doc)
             var result = summary(window).merging([
                 "cameraAngles": orbitSummary(doc.camera), "adaptiveDetail": doc.adaptiveDetail,
+                "modelLighting": doc.modelLighting.rawValue, "modelEdges": doc.modelEdges,
                 "markSectionCentroid": doc.marksSectionCentroid, "markSectionAxes": doc.marksSectionAxes,
                 "section": doc.viewportSection.map(sectionSummary) ?? NSNull()
             ]) { _, new in new }
@@ -2574,6 +2576,8 @@ struct MacCadMCP {
         let orientation: String? = try args.optional("orientation"), projection: String? = try args.optional("projection"), fit: String? = try args.optional("fit")
         let split: Double? = try args.nullable("blueprintSplit")
         if let split, !(0.05...0.95).contains(split) { throw MCPFailure("The Blueprint divider must be between 0.05 and 0.95.") }
+        let lighting = try args.choice("modelLighting", as: ModelLighting.self)
+        let edges: Bool? = try args.optional("modelEdges")
         let detail: Bool? = try args.optional("adaptiveDetail"), lookAtSection = try args.optional("lookAtSection") ?? false, angles = try orbitAngles(args)
         guard !lookAtSection || (orientation == nil && angles == nil) else { throw MCPFailure("Choose lookAtSection, orientation or cameraAngles.") }
         var section = !args.has("section") ? doc.viewportSection : nil
@@ -2596,6 +2600,8 @@ struct MacCadMCP {
         }
         if (split != nil || section != nil) && !doc.canInspectViewport { throw MCPFailure("Return to the solid workspace before using Blueprint or Section.") }
         if let detail { doc.adaptiveDetail = detail }
+        if let lighting { doc.modelLighting = lighting }
+        if let edges { doc.modelEdges = edges }
         if let orientation = orientation.flatMap(Camera.Orientation.init(rawValue:)) { doc.orient(orientation, animated: false) }
         if let angles { doc.orient(to: angles, animated: false) }
         if let projection = projection.flatMap(Camera.Projection.init(rawValue:)) { doc.setProjection(projection, animated: false) }

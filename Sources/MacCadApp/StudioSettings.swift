@@ -219,6 +219,7 @@ struct StudioSettings: Equatable, Sendable {
     var backdrop: Backdrop
     var transparentPNG: Bool
     var framesForHD = false
+    var forModel = false
     var inspection = SurfaceInspection.off
     var inspectingSurface: Bool { inspection != .off }
     var zebraStripes: Bool {
@@ -257,6 +258,12 @@ struct StudioSettings: Equatable, Sendable {
     // During orbit keep direct ray shadows and mirror reflections. Full shading
     // returns on the idle redraw. Never downgrade saved views or image exports.
     var movingPreview: StudioSettings {
+        if forModel {
+            var quick = self
+            quick.showsGroundShadow = false
+            quick.showsAmbientOcclusion = false
+            return quick
+        }
         guard rayTracing, !inspectingSurface else { return self }
         var quick = self
         quick.reflectionQuality = .mirror; quick.shadowSoftness = 0

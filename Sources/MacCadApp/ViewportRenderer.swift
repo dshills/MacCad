@@ -1735,7 +1735,7 @@ final class ViewportRenderer {
                 contourWidth: Int = 1, framing: CaptureFraming? = nil, allowsBlueprintMultisampling: Bool = true,
                 studio: StudioSettings? = nil, allowsStudioAmbientOcclusion: Bool = true,
                 navigating: Bool = false) -> Bool {
-        let reduce = navigating && hasNavigationMeshes && studio == nil && blueprintSplit == nil && section == nil
+        let reduce = navigating && hasNavigationMeshes && (studio == nil || studio?.forModel == true) && blueprintSplit == nil && section == nil
             && selectedFaces.isEmpty && selection.isEmpty && comparisonMeshes.isEmpty && bodyOffsets.isEmpty && bodyRotations.isEmpty
         if reduce { swapNavigationBuffers() }
         defer { if reduce { swapNavigationBuffers() } }
@@ -1832,6 +1832,7 @@ final class ViewportRenderer {
         var surfaces = geometryPipelines, backdrop = studioBackdropPipeline, receiverPipeline: MTLRenderPipelineState?
         let encoder: MTLRenderCommandEncoder
         if studio != nil, !inspecting, divider == nil, hasSurfaces,
+           studio?.forModel != true || allowsStudioAmbientOcclusion,
            let blueprintPipelines, let studioBackdropMSAA,
            trace == nil || tracePipelines?.multisampled != nil,
            shadow == nil || studioGroundShadow?.multisampledReceiver != nil,
@@ -1974,8 +1975,11 @@ final class ViewportRenderer {
 
     private func draw(with encoder: MTLRenderCommandEncoder, originStarts: [UInt32], pipelines: GeometryPipelines,
                       faceColor: SIMD4<Float> = .zero, edgeColor: SIMD4<Float> = .zero,
-                      section: SIMD4<Float>? = nil, stroke: BlueprintStroke? = nil, studio: StudioSettings? = nil,
+                      section: SIMD4<Float>? = nil, stroke: BlueprintStroke? = nil, studio rig: StudioSettings? = nil,
                       trace: TraceFrame? = nil, allowBatch: Bool = false) {
+        // Model lighting uses the same surface pipeline as a photograph. Keep all modeling
+        // overlays and hit feedback, including reference ghosts, face picks and dragged dimensions.
+        let studio = rig?.forModel == true ? nil : rig
         let style = bodyAppearance, neutral = Self.neutralBodyColor(light: style.light)
         let targetTint = style.interactionColors?.accent ?? (style.light ? SIMD3(0.15, 0.39, 0.92) : SIMD3(0.22, 0.74, 0.97))
         let toolTint = style.interactionColors?.alternate ?? (style.light ? SIMD3(0.67, 0.32, 0.02) : SIMD3(0.96, 0.62, 0.10))
@@ -2104,7 +2108,7 @@ final class ViewportRenderer {
                     let count = mesh.isInstanced ? drawIndices.count : activeBodies.count
                     let poseBytes = count * MemoryLayout<AssemblyTransform>.stride
                     let styleBytes = count * MemoryLayout<SurfaceStyle>.stride
-                    let stable = allowsStationaryReuse && studio == nil && comparisonMeshes.isEmpty && drawIndices.count == activeBodies.count
+                    let stable = allowsStationaryReuse && rig == nil && comparisonMeshes.isEmpty && drawIndices.count == activeBodies.count
                     if stable, let saved = stationary.saved, saved.base == bodiesOriginBase {
                         packed = (mesh, saved.poses, saved.styles, pipeline)
                         reuse = true
@@ -2128,13 +2132,13 @@ final class ViewportRenderer {
             var blending = false
             for (slot, index) in drawIndices.prefix(reuse ? 0 : drawIndices.count).enumerated() {
                 let body = activeBodies[index]
-                if !blending, !skipFinish, studio != nil, style.presets[index]?.translucent == true {
+                if !blending, !skipFinish, rig != nil, style.presets[index]?.translucent == true {
                     blending = true; encoder.setRenderPipelineState(pipelines.datum)
                 }
                 let mesh = body.mesh, isChanged = studio == nil && style.changedBodies.contains(index)
                 let checkingInterference = studio == nil && style.checkingInterference
                 let finish: SurfaceFinish? = (skipFinish || isChanged || checkingInterference) ? nil
-                    : (style.presets[index].flatMap(SurfaceFinish.init) ?? studio.map { SurfaceFinish($0.finish, base: body.color ?? neutral) })
+                    : (style.presets[index].flatMap(SurfaceFinish.init) ?? rig.map { SurfaceFinish($0.finish, base: body.color ?? neutral) })
                 let base = finish?.color ?? body.color ?? neutral
                 let tint: SIMD4<Float> = if usesVertexColor { faceColor }
                     else if isChanged && !comparisonMeshes.isEmpty { SIMD4(0.24, 0.74, 0.89, -1) }
@@ -2217,7 +2221,7 @@ final class ViewportRenderer {
                 gpuMembraneCount = membranePatches.count
                 encoder.setRenderPipelineState(pipelines.surface)
             }
-            if studio?.showsModelEdges ?? true {
+            if rig?.showsModelEdges ?? true {
                 if style.showsTangentEdges {
                     let tangentColor: SIMD4<Float> = edgeColor.w > 0
                         ? (style.light ? SIMD4(0.38, 0.52, 0.66, 1) : SIMD4(0.29, 0.46, 0.57, 1))

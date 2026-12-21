@@ -293,7 +293,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             throw SketchError.invalid("Wait for the current viewport to finish updating before exporting.")
         }
         let scale = max(1, Int(convertToBacking(NSSize(width: 1, height: 1)).width.rounded()))
-        let studio = document.effectiveStudioSettings
+        let studio = document.viewportLighting(light: outputLight, increasedContrast: increasedContrast)
         let presets = document.viewportAppearancePresets
         func imageBody(_ body: EvaluatedBody, offset: SIMD3<Double>) -> ViewportPNG.Body {
             let rgb = body.rgba.flatMap { values in
@@ -862,7 +862,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 setAccessibilityValue(error.localizedDescription)
             }
         }
-        let studio = orbit == nil && !renderingFailed ? document.effectiveStudioSettings : nil
+        let paper = renderer.bodyAppearance.interactionColors == nil ? nil : WorkspaceStyle(theme: displayedTheme, light: light).paperRGB
+        let studio = orbit == nil && !renderingFailed
+            ? document.viewportLighting(light: light, increasedContrast: increasedContrast, paper: paper) : nil
         if renderingFailed { pass.colorAttachments[0].clearColor = MTLClearColorMake(0.19, 0.08, 0.09, 1) }
         else if studio != nil {
             pass.colorAttachments[0].clearColor = StudioSettings.clearColor(studio, light: light, increasedContrast: increasedContrast)

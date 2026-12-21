@@ -288,6 +288,8 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var importIssues: [String] = []
     let viewportCamera = ViewportCamera()
     @Published var adaptiveDetail = true
+    @Published var modelLighting: ModelLighting = .automatic
+    @Published var modelEdges = false
     @Published var blueprintSplit: Double? {
         didSet {
             if blueprintSplit != nil { cancelExtrusionDepthDrag(); cancelComponentPlacementHandle() }
@@ -3747,6 +3749,7 @@ final class SceneDocument: ObservableObject {
         let title, filename: String, content: Content
         fileprivate let sourceID: CADID?, documentID: CADID, evaluationID: UUID, revision: UInt64, generation: UUID
         fileprivate let section: ViewportSection?, split: Double?, studio: StudioSettings?
+        fileprivate let modelLighting: ModelLighting, modelEdges: Bool
     }
 
     private struct ExportTicket: Sendable {
@@ -3791,7 +3794,8 @@ final class SceneDocument: ObservableObject {
         let stem = String(name.components(separatedBy: CharacterSet.controlCharacters.union(.init(charactersIn: "/:"))).joined(separator: "-").prefix(96))
         return .init(title: subject.menuTitle, filename: stem + ".png", content: content, sourceID: sourceID,
                      documentID: manifest.documentId, evaluationID: part.evaluationID, revision: manifest.revision,
-                     generation: viewportGeneration, section: viewportSection, split: blueprintSplit, studio: effectiveStudioSettings)
+                     generation: viewportGeneration, section: viewportSection, split: blueprintSplit, studio: effectiveStudioSettings,
+                     modelLighting: modelLighting, modelEdges: modelEdges)
     }
 
     private func sketchImageSource(_ sourceID: CADID?) -> (name: String, source: SketchPNG.Source)? {
@@ -3817,12 +3821,13 @@ final class SceneDocument: ObservableObject {
         if case .sketch(let source) = request.content, sketchImageSource(request.sourceID)?.source != source {
             report(SketchError.invalid("The sketch changed. Export the current sketch again.")); return nil
         }
-        if case .solid = request.content, request.studio != effectiveStudioSettings {
-            report(SketchError.invalid("The Studio settings changed. Export the current image again.")); return nil
+        if case .solid = request.content, request.studio != effectiveStudioSettings || request.modelLighting != modelLighting || request.modelEdges != modelEdges {
+            report(SketchError.invalid("The lighting settings changed. Export the current image again.")); return nil
         }
         let ticket = ExportTicket(staleMessage: "The model or view changed. Export the current image again.")
         let extra: [AnyPublisher<Void, Never>] = switch request.content {
-        case .solid: [voidChanges($viewportSection), voidChanges($blueprintSplit), voidChanges($showsStudio), voidChanges($studioSettings)]
+        case .solid: [voidChanges($viewportSection), voidChanges($blueprintSplit), voidChanges($showsStudio), voidChanges($studioSettings),
+                      voidChanges($modelLighting), voidChanges($modelEdges)]
         case .sketch: [voidChanges($editingMode)]
         }
         fileExportObservation = Publishers.MergeMany([voidChanges($part), voidChanges($viewportGeneration)] + extra).sink { ticket.invalidate() }

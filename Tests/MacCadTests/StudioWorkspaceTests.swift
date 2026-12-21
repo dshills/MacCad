@@ -7,6 +7,40 @@ import XCTest
 @testable import MacCad
 
 final class StudioWorkspaceTests: XCTestCase {
+    @MainActor func testModelLightingKeepsModelEditingAndStudioIndependent() async throws {
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        await doc.openTemplate(.parametricBox).value
+        let viewport = try DrawableViewport(document: doc)
+        viewport.frame.size = CGSize(width: 320, height: 180)
+        viewport.drawableSize = viewport.frame.size
+        let camera = doc.camera, original = doc.studioSettings, revision = doc.part.package.manifest.revision
+        let dark = try XCTUnwrap(doc.viewportLighting(light: false, increasedContrast: false))
+        XCTAssertEqual(dark, ModelLighting.midnight.settings(light: true, edges: false))
+        XCTAssertNil(doc.viewportLighting(light: false, increasedContrast: true))
+        XCTAssertTrue(dark.showsAmbientOcclusion && dark.showsGroundShadow)
+        XCTAssertFalse(dark.movingPreview.showsAmbientOcclusion || dark.movingPreview.showsGroundShadow)
+        XCTAssertFalse(dark.rayTracing)
+        XCTAssertEqual(camera.studioLens(dark), camera)
+        doc.modelLighting = .amber
+        doc.modelEdges = true
+        viewport.update(increasedContrast: false, light: false)
+        let snapshot = try viewport.pngSnapshot()
+        XCTAssertTrue(snapshot.studio?.forModel == true && snapshot.studio?.showsModelEdges == true)
+        XCTAssertNil(doc.effectiveStudioSettings)
+        _ = try await ViewportPNG.image(snapshot, resolution: .viewport)
+        doc.blueprintSplit = 0.42
+        XCTAssertNil(doc.viewportLighting(light: false, increasedContrast: false))
+        doc.blueprintSplit = nil
+        doc.toggleStudio()
+        XCTAssertEqual(doc.viewportLighting(light: true, increasedContrast: false), original)
+        doc.toggleStudio()
+        XCTAssertEqual(doc.modelLighting, .amber)
+        doc.modelLighting = .classic
+        XCTAssertNil(doc.viewportLighting(light: true, increasedContrast: false))
+        XCTAssertEqual(doc.part.package.manifest.revision, revision)
+    }
+
     @MainActor func testInspectionCommandsRetainStudioSetupAcrossCaptureAndRecall() async throws {
         let (history, _, _) = try await makeStockHistory(thickness: 7)
         let document = try await openDocument(copyOf: history.current.package)
