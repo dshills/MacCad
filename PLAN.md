@@ -16,9 +16,10 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 Let someone direct a design by pointing and speaking, without knowing feature names or CAD commands. MacCad supplies the geometry, highlighting, and engineering checks. The connected agent interprets the request. [Proposal](specs/proposals/v0.32.0-collaborate.md)
 
-- [ ] **First slice: one pin, one spoken request, one visible change.** On Breguet, point at the ivory chapter ring and ask for brushed brass. Confirm the exact face, show the finish on the intended body, accept, and undo. Repeat with client-side speech and MacCad dictation.
-- [ ] **Extend** to groups, dimensions, fit checks (“Will this fit?”), gear changes, and lighting.
-- [ ] **Release checks** from the proposal: tools-only and notification-capable clients, stale or duplicate requests, camera moves after marking, input latency during a rebuild, and the Headless, Preview, and Interactive workspace rules.
+- [ ] **Request model in Interactive.** Add the request aggregate, its lifecycle and MCP tools, using the editor's existing selection. On Breguet, select the ivory chapter ring, say "make this brushed brass" in the client, then accept and undo the proposal.
+- [ ] **Request-bound proposals.** Only the designer's Accept applies them. Detect stale requests when the revision moves and report `pendingRequests` in every tool result.
+- [ ] **Automated request checks.** Inject marks in the MCP harness to cover duplicate delivery, stale and superseded requests, disconnect and Pause edits.
+- [ ] **Collaborate window**, then **extend** to dimensions, fit checks, gear changes, lighting and live updates. Finish with the [release checks](specs/proposals/v0.32.0-collaborate.md#release-checks).
 
 ## Open items
 
