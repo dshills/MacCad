@@ -22,7 +22,7 @@ SolidCraft's [introduction](https://docs.solidcraft.io/) describes drawings and 
 
 ## 1. Modeling and design intent
 
-Evidence: [SolidCraft features](https://solidcraft.io/features/), [command catalog](https://docs.solidcraft.io/dev/features.html), [MitCad sketches](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#sketches), [surfaces](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#surface-modeling), [parameters](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#configurations), MacCad [sketching](../docs/sketching.md) and [solid modeling](../docs/solid-modeling.md).
+Evidence: [SolidCraft features](https://solidcraft.io/features/), [command catalog](https://docs.solidcraft.io/dev/features.html), [MitCad sketches](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#sketches), [surfaces](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#surface-modeling), [parameters](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#configurations), MacCad [sketching](../../docs/sketching.md) and [solid modeling](../../docs/solid-modeling.md).
 
 | Workflow | SolidCraft | MitCad | MacCad and verdict |
 |---|---|---|---|
@@ -40,7 +40,7 @@ Evidence: [SolidCraft features](https://solidcraft.io/features/), [command catal
 
 ## 2. Mechanisms, motion and drawings
 
-Evidence: [SolidCraft joints](https://docs.solidcraft.io/guide/assemblies.html) and [drawing claims](https://solidcraft.io/features/), MitCad [assembly tools](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#components-and-assemblies), [contact sets](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#motion-studies-and-contact-sets) and [drawings](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#drawings), MacCad [motion](../docs/assembly-motion.md) and [drawings](../docs/shop-drawings.md).
+Evidence: [SolidCraft joints](https://docs.solidcraft.io/guide/assemblies.html) and [drawing claims](https://solidcraft.io/features/), MitCad [assembly tools](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#components-and-assemblies), [contact sets](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#motion-studies-and-contact-sets) and [drawings](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#drawings), MacCad [motion](../../docs/assembly-motion.md) and [drawings](../../docs/shop-drawings.md).
 
 | Workflow | SolidCraft | MitCad | MacCad and verdict |
 |---|---|---|---|
@@ -57,7 +57,7 @@ Evidence: [SolidCraft joints](https://docs.solidcraft.io/guide/assemblies.html) 
 
 ## 3. Fabrication and exchange
 
-Evidence: [SolidCraft formats](https://solidcraft.io/features/), [sheet metal](https://docs.solidcraft.io/guide/sheet-metal.html) and [plastic tools](https://docs.solidcraft.io/guide/plastic.html), MitCad [formats](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#file-formats), [import behavior](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#f3d-import), [CNC](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#cnc-machining) and [sheet metal](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#sheet-metal), MacCad [exports](../docs/inspection-and-exchange.md) and [sheet development](../docs/solid-modeling.md#fold-and-unfold-sheet-metal).
+Evidence: [SolidCraft formats](https://solidcraft.io/features/), [sheet metal](https://docs.solidcraft.io/guide/sheet-metal.html) and [plastic tools](https://docs.solidcraft.io/guide/plastic.html), MitCad [formats](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#file-formats), [import behavior](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#f3d-import), [CNC](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#cnc-machining) and [sheet metal](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#sheet-metal), MacCad [exports](../../docs/inspection-and-exchange.md) and [sheet development](../../docs/solid-modeling.md#fold-and-unfold-sheet-metal).
 
 | Workflow | SolidCraft | MitCad | MacCad and verdict |
 |---|---|---|---|
@@ -76,7 +76,7 @@ Evidence: [SolidCraft formats](https://solidcraft.io/features/), [sheet metal](h
 
 ## 4. Presentation, product workflow and automation
 
-Evidence: [SolidCraft catalog](https://docs.solidcraft.io/dev/features.html), [automation](https://docs.solidcraft.io/), [platforms](https://solidcraft.io/), [MitCad rendering](https://github.com/mitcad/Mitcad/blob/main/docs/rendering.md), [projects](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#files-and-projects), [scripting](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#scripts-and-macros), MacCad [Studio](../docs/inspection-and-exchange.md#photo-studio) and [MCP](../docs/mcp.md).
+Evidence: [SolidCraft catalog](https://docs.solidcraft.io/dev/features.html), [automation](https://docs.solidcraft.io/), [platforms](https://solidcraft.io/), [MitCad rendering](https://github.com/mitcad/Mitcad/blob/main/docs/rendering.md), [projects](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#files-and-projects), [scripting](https://github.com/mitcad/Mitcad/blob/main/docs/user-guide.md#scripts-and-macros), MacCad [Studio](../../docs/inspection-and-exchange.md#photo-studio) and [MCP](../../docs/mcp.md).
 
 | Workflow | SolidCraft | MitCad | MacCad and verdict |
 |---|---|---|---|
@@ -119,6 +119,6 @@ Use the same geometry and revision in each product. Record completion, manual wo
 
 ### Local evidence index
 
-[Release notes](../docs/whats-new.md) · [Examples and exercises](../Examples/README.md) · [Interactive motion tests](../Tests/MacCadTests/InteractiveMotionTests.swift) · [Assembly drawing tests](../Tests/MacCadTests/AssemblyDrawingTests.swift) · [STEP checks](../Tests/MacCadTests/VerifiedSTEPExchangeTests.swift) · [Studio checks](../Tests/MacCadTests/StudioRenderTests.swift) · [MCP workflow harness](../Tests/MacCadHarness/check-mcp.py)
+[Release notes](../../docs/whats-new.md) · [Examples and exercises](../../Examples/README.md) · [Interactive motion tests](../../Tests/MacCadTests/InteractiveMotionTests.swift) · [Assembly drawing tests](../../Tests/MacCadTests/AssemblyDrawingTests.swift) · [STEP checks](../../Tests/MacCadTests/VerifiedSTEPExchangeTests.swift) · [Studio checks](../../Tests/MacCadTests/StudioRenderTests.swift) · [MCP workflow harness](../../Tests/MacCadHarness/check-mcp.py)
 
 The local links open the working checkout, which may advance beyond the reviewed revision. Test sources document intended behavior and coverage. The proposed gates above are future comparative tests.

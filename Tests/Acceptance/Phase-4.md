@@ -1,6 +1,6 @@
 # Phase 4 release qualification
 
-These are internal Release checks on an Apple M4 Pro Mac16,11 with 64 GB of RAM, macOS 27.2.1 build 26B131, Xcode 27.2 build 27B52, AC power, and an external display. The reference configuration in SPEC.md is an Apple M2 with 16 GB, macOS 15.x, and the built-in display. Measurements on this host are development evidence.
+These are internal Release checks on an Apple M4 Pro Mac16,11 with 64 GB of RAM, macOS 27.2.1 build 26B131, Xcode 27.2 build 27B52, AC power, and an external display. The reference configuration in [the acceptance requirements](../../specs/requirements/acceptance.md) is an Apple M2 with 16 GB, macOS 15.x, and the built-in display. Measurements on this host are development evidence.
 
 ## Native accessibility and Close
 
