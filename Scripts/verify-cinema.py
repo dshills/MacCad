@@ -13,7 +13,7 @@ def recipe(model, long_take):
     if "Argento" in views:
         # Hold the helicoid at partial separation, close the iris, then expose the drive.
         keys = [
-            (0, "Argento", 0, 28, 0),
+            (0, "Cinema" if "Cinema" in views else "Argento", 0, -15, 0),
             (.16, "Helicoid", 60, -8, 48),
             (.23, "Helicoid", 72, 24, 48),
             (.36, "Optics", 92, -12, 0),

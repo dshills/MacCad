@@ -10,7 +10,7 @@ Show the sweep of a watch train, slow down to study the tourbillon and pull back
 
 [Watch the native 16-second loop](../Examples/videos/296-cinema.mp4) · [Download the editable timeline](../Examples/videos/296-cinema.json)
 
-Open [Argento](../Examples/296%20Argento%20Rangefinder.maccad), choose **File → Cinema Timeline** and select **Timeline → Open JSON**. Load `296-cinema.json`. The shot moves from the leather case into the exposed helicoid, follows the iris closing and rises over the release before revealing the complete assembly. The camera then retraces its path.
+Open [Argento](../Examples/296%20Argento%20Rangefinder.maccad), choose **File → Cinema Timeline** and select **Timeline → Open JSON**. Load `296-cinema.json`. The first key uses **Cinema**, a separate lighting setup for animation. Recall **Argento** for the ray-traced still. The shot moves from the leather case into the exposed helicoid, follows the iris closing and rises over the release before revealing the complete assembly. The camera then retraces its path.
 
 Select **key 3** and set **Explode** from 48% to 65%. Scrub to 1.84 seconds and watch the optical cell move farther away from the housing. Save a frame or export the modified loop. The saved Helicoid view in the model keeps its original spacing.
 

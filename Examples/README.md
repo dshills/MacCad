@@ -3986,7 +3986,7 @@ Choose **File → Export Animation… → Showreel**. Set **Two turns** and **Lo
 
 ![Argento mechanical rangefinder with a titanium top plate, black leather and a knurled focus ring](screenshots/296-argento.png)
 
-Recall **Helicoid** in Studio to inspect the 15-start focus thread. Return to Model and set **hood_depth** to **9.5 mm** in **Model → Parameters…**. The front lip extends by 5 mm while the glass stays put. Undo and choose **Run Compound Motion** to see the twelve-leaf iris.
+Recall **Signature** to inspect the raised lettering and compass rose, then **Helicoid** for the 15-start focus thread. Return to Model and set **hood_depth** to **9.5 mm** in **Model → Parameters…**. The front lip extends by 5 mm while the glass stays put. Undo and choose **Run Compound Motion** to see the twelve-leaf iris.
 
 ### 297 Sestante Tuning Dial
 

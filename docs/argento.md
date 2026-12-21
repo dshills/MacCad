@@ -4,7 +4,15 @@
 
 ![Argento with a brushed titanium shell, black leather and a black lens barrel](../Examples/screenshots/296-argento.png)
 
-Open **296 Argento Rangefinder** in **Help → Example Gallery**. Recall **Argento** in **Saved Views** for the photograph above. Try **Release** to inspect the engraved-style markings around the dials, then **Atelier** to separate the optical cell from the camera.
+Open **296 Argento Rangefinder** in **Help → Example Gallery**. Recall **Argento** in **Saved Views** for the photograph above. Choose **Couture** for a warmer light from the opposite side. **Portrait** places you on the optical axis. **Atelier** separates the lens and film transport.
+
+| Signature | Calibre |
+| --- | --- |
+| ![Raised script, compass rose and saddle stitches](../Examples/screenshots/296-signature.webp) | ![Graduated brass scale, ruby index and fluted focus collar](../Examples/screenshots/296-calibre.webp) |
+
+Recall **Signature** to see how the maker’s mark is built. Return to Model, find **Maker flourish** in the navigator and hide it. The curved underline disappears while the script stays put. Show it again. The lettering, compass rose and dial marks are individual solids.
+
+Switch to **Calibre**, open **Run Compound Motion** and scrub from **0°** to **70°**. Follow the red index as it rotates past the fixed scale. The front optical cell moves forward while the camera body stays still.
 
 ![The camera separated along its optical axis with the winding mechanism lifted above the shell](../Examples/screenshots/296-atelier.webp)
 
@@ -28,13 +36,13 @@ Recall **Optics**, choose **Run Compound Motion** and set the speed to **6 rpm**
 | --- | --- |
 | ![Wide aperture viewed along the lens axis](../Examples/screenshots/296-optics.webp) | ![Twelve leaves narrowing the aperture around the center](../Examples/screenshots/296-stopped-down.webp) |
 
-The 42 mm marking gives the nominal focal length. Divide 42 by the f-number to reproduce the two target openings. The example illustrates mechanical travel with timed joints. It does not simulate film exposure, prescribe a corrected optical system or establish manufacturing tolerances.
+The three plano-convex elements have measured gaps of 0.0267, 0.0343 and 0.0366 mm to their seats in the model. The 42 mm marking gives the nominal focal length. Divide 42 by the f-number to reproduce the two target openings. The example illustrates mechanical travel with timed joints. It does not simulate film exposure, prescribe a corrected optical system or establish manufacturing tolerances.
 
 ## Inspect the film transport
 
 Recall **Atelier** and look behind the front casting. The sprocket drum meets the flat film strip tangentially. The two tooth rows straddle the strip where perforated margins would run. The strip stays still. The spools, gears, lever and ratchet follow timed tracks, so the model does not simulate film tension, tooth engagement with perforations or a spring-loaded pawl.
 
-The verification command below includes `--cycle` to repeat the clearance checks. At home, MacCad checked 86,120 pairs involving 80 selected parts against the assembly. Then it checked those parts against one another and 46 nearby bodies at 27 drive positions, including intermediate shutter and winding positions. No positive overlap was detected in those checks.
+The verification command below includes `--cycle` to repeat the clearance checks. At home, MacCad checked 93,560 pairs involving 80 selected parts against the assembly. Then it checked those parts against one another and 47 nearby bodies at 27 drive positions, including intermediate shutter and winding positions. No positive overlap was detected in those checks.
 
 | Pair | Measured clearance |
 | --- | --- |
@@ -56,7 +64,7 @@ Choose **Done** and recall **Helicoid**. Trace one gold thread on the inner slee
 
 1. Recall **Argento** to bring the assembly back together. Return to Model.
 2. Choose **Model → Parameters…** and change `hood_depth` from **4.5 mm** to **9.5 mm**. Preview and apply.
-3. Inspect the front of the lens from the side. The hood grows by 5 mm and its chrome lip moves with it. The glass and the lettered name ring stay put.
+3. Inspect the front of the lens from the side. The hood grows by 5 mm and the dark lip and all three concentric inlays move with it. The glass and the lettered name ring stay put.
 4. Press **⌘Z** to restore the original length.
 
 ## Pick a finish
@@ -80,7 +88,7 @@ Open a disposable copy in [Live Preview](mcp.md#live-preview). Try asking your a
 
 Start with the [ten camera cues](../Examples/videos/296-cinema.json). Supply the JSON fields to `maccad_export_animation` along with the open camera's `document`, current `revision`, `mode: "timeline"` and a new absolute MP4 path. To see more of the gold threads, change `explodedPercent` in the third cue from **48** to **65**. Preview the effect with `proofFrame` and a PNG path before exporting the movie.
 
-The [verification script](../Scripts/verify-argento.py) works on a copy. It measures the iris edges using the actual blade profiles and their reported transforms, checks the shutter and gear clearances, reopens each configuration, and tests the hood edit and undo. Use the [generator](../Scripts/argento.py) with a new output directory to recreate all 1,117 bodies and 2,234 features.
+The [verification script](../Scripts/verify-argento.py) works on a copy. It measures the iris edges using the actual blade profiles and their reported transforms, checks the shutter and gear clearances, reopens each configuration, and tests the hood edit and undo. Use the [generator](../Scripts/argento.py) with a new output directory to recreate all 1,210 bodies and 2,420 features.
 
 ```sh
 python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-argento.py \

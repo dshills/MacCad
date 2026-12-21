@@ -94,7 +94,7 @@ def verify(s,model,out,cycle):
     def render(name):
         if out:
             f=s.path.parent/(name+".png")
-            s.call("export_image",subject="studio",resolution="hd",path=str(f))
+            s.call("export_image",subject="studio",resolution="uhd" if name=="Argento" else "hd",path=str(f))
             shutil.copy2(f,out/f.name)
     if out:
         out.mkdir(exist_ok=True,parents=True)
@@ -127,6 +127,11 @@ def verify(s,model,out,cycle):
         t={r["body"]:r["transform"] for r in state["transforms"]}
         assert ids["Top shell"] not in t
         return {n:t[bid] for n,bid in ids.items() if bid in t}
+    for i in range(1,4):
+        fit=s.call("measure",kind="clearance",body=ids[f"Element {i}"],otherBody=ids[f"Cell seat {i}"])
+        print(f"Element {i}: {fit['distanceMM']:.4f} mm seat gap, {fit['overlapMM3']:.6f} mm³ overlap")
+        near(fit["overlapMM3"],0)
+        assert .02 < fit["distanceMM"] < .05, fit
     if cycle: check_cycle(s,model,ids,pose)
     recall("Optics")
     for a in [0,70,145,170,185,200,267.5,285,360]:
@@ -170,10 +175,10 @@ def verify(s,model,out,cycle):
     before=extents()
     s.edit("set_parameters",parameters=[param("hood_depth",9.5)])
     after=extents()
-    for name in ("Hood lip","Hood","Element 1","Name ring 0"):
+    for name in ("Hood lip","Hood","Hood pinstripe 0","Hood pinstripe 1","Hood pinstripe 2","Element 1","Name ring 0"):
         bid=ids[name]
         near(after[bid][0]-before[bid][0],-5 if name.startswith("Hood") else 0)
-        near(after[bid][1]-before[bid][1],-5 if name=="Hood lip" else 0)
+        near(after[bid][1]-before[bid][1],-5 if name.startswith("Hood ") else 0)
     s.undo()
     assert extents()==before
     s.save()
