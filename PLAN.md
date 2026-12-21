@@ -16,9 +16,14 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 Let someone direct a design by pointing and speaking, without knowing feature names or CAD commands. MacCad supplies the geometry, highlighting, and engineering checks. The connected agent interprets the request. [Proposal](specs/proposals/v0.32.0-collaborate.md)
 
-- [ ] **First slice: one pin, one spoken request, one visible change.** On Breguet, point at the ivory chapter ring and ask for brushed brass. Confirm the exact face, show the finish on the intended body, accept, and undo. Repeat with client-side speech and MacCad dictation.
-- [ ] **Extend** to groups, dimensions, fit checks (“Will this fit?”), gear changes, and lighting.
-- [ ] **Release checks** from the proposal: tools-only and notification-capable clients, stale or duplicate requests, camera moves after marking, input latency during a rebuild, and the Headless, Preview, and Interactive workspace rules.
+Start [requests and the visual prototype](specs/proposals/v0.32.0-collaborate.md#build-order) together. Verify each step against the [release checks](specs/proposals/v0.32.0-collaborate.md#release-checks).
+
+- [ ] **Requests and permissions.** Pin immediately in Interactive. Test delayed speech and enforce Observe, Review and Autonomous across direct edits and plans.
+- [ ] **Early visual prototype.** Tap a part in the companion window. Keep its numbered highlight tied to the captured view as the camera moves.
+- [ ] **Approval and undo.** Preview Turned Brass on Breguet’s Chapter ring 5, accept and undo. Automate pause, duplicate delivery, stale targets, revalidation and disconnect checks.
+- [ ] **Mark and speak.** Test circles, arrows and corrected dictation through MacCad and a connected client.
+- [ ] **Engineering and presentation.** Verify dimensions, fit, gear changes and lighting. Test tools-only delivery and optional subscriptions.
+- [ ] **Rendering and demo.** Measure local feedback during rebuilds and film the verified clock workflow.
 
 ## Open items
 
