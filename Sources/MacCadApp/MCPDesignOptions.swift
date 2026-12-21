@@ -108,7 +108,7 @@ import MacCadSketch
     let checks: DesignRequirements?
     private var eligible = [String: Option]()
 
-    // Store recipes, never rebuilt geometry. A branch can inherit either half of any
+    // Store only recipes for agents. Native windows also retain render panels for orbit. A branch can inherit either half of any
     // passing alternative. Each half still resolves against the exact same original.
     struct Branch: Decodable {
         let name: String
@@ -169,6 +169,9 @@ import MacCadSketch
     }
 
     func next(_ part: PartEvaluation, branches: [Branch]?) throws -> (DesignOptionReview, [Option]) {
+        guard part.evaluationID == evaluation, part.package.manifest.revision == revision else {
+            throw MCPFailure("The document changed. Compare the options again.")
+        }
         let options = try branches?.map { try branch($0, in: part) } ?? recipes
         return (try DesignOptionReview(part, additional: additional), options)
     }
@@ -377,6 +380,7 @@ struct CompareFinishesSheet: View {
     @State private var values = ["", "", ""]
     @State private var comparisonID = UUID()
     @State private var comparedAxis = ""
+    @State private var comparedValues: [String] = []
     @State private var mixes = [0, 1, 2]
     @State private var pairCheck = false
 
@@ -415,7 +419,8 @@ struct CompareFinishesSheet: View {
                 Picker("Vary", selection: $axis) {
                     Text("Finishes only").tag("")
                     ForEach(drivers, id: \.self) { Text($0).tag($0) }
-                }.fixedSize().onChange(of: axis) {
+                }.labelStyle(.titleOnly).fixedSize().onChange(of: axis) {
+                    if axis.isEmpty { comparisonID = UUID(); return }
                     let model = document.part.package.manifest
                     guard let parameter = model.parameters?.first(where: { $0.name == axis }),
                           let value = try? model.parameterValues()[axis]?.value else { return }
@@ -434,7 +439,7 @@ struct CompareFinishesSheet: View {
             Button("Look down", systemImage: "arrow.up") { orbitBy(SIMD2(0, 15)) }
             Button("Look up", systemImage: "arrow.down") { orbitBy(SIMD2(0, -15)) }
             Button("Reset camera", systemImage: "viewfinder") { orbitBy(-orbit) }
-        }.labelStyle(.titleAndIcon).controlSize(.small)
+        }.labelStyle(.iconOnly).controlSize(.small)
         if !axis.isEmpty {
             HStack {
                 Text("mm, degrees or scalar").font(.caption).foregroundStyle(.secondary)
@@ -515,7 +520,8 @@ struct CompareFinishesSheet: View {
                                     } else { try review.preview(name, in: document) }
                                     close()
                                 } catch { issue = error.localizedDescription }
-                            }.disabled(row["eligible"] as? Bool != true || review == nil)
+                            }.disabled(row["eligible"] as? Bool != true || review == nil ||
+                                comparedAxis != axis || (!axis.isEmpty && comparedValues != values))
                             Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2).help(note)
                         }.frame(maxWidth: .infinity)
                     }
@@ -532,6 +538,7 @@ struct CompareFinishesSheet: View {
         redraw?.cancel()
         review = nil; image = nil; issue = nil; rows = []; mixes = [0, 1, 2]
         comparedAxis = axis
+        comparedValues = values
         do {
             let pair = document.part.visibleAssembledBodies.map { $0.id.description }
             let extra: [MacCadMCP.Object] = pairCheck && pair.count == 2 ? [

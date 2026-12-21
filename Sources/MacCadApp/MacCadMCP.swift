@@ -276,8 +276,9 @@ struct MacCadMCP {
             "reflectionQuality": choice(StudioSettings.ReflectionQuality.self), "shadowQuality": choice(StudioSettings.ShadowQuality.self),
             "pathSamples": intRange(0...64), "reflectionDepth": intRange(1...2)
         ]
-        return tool("studio", "Read Photo Studio status, show it, or return to the model. In a visible session present opens current plus saved Studio views full screen. Use nextSlide, previousSlide and endPresentation to control the show. Show accepts a preset, partial settings overrides, projection and an orientation or cameraAngles to fit. Place a decal using a PNG path, body, planar face reference and widthMM, or adjust an existing decal with offsets in mm, angle in degrees, finish and opacity in percent. Choose cinema for a contrasty Atelier dome or set filmStrength from 0 to 100 percent. Import a local 2:1 Radiance .hdr with environmentPath or choose a built-in environment. Lens length applies in Perspective. Positive focusOffsetMM shifts focus toward the camera. Use explodedPercent with a saved assembly layout. Give azimuth in degrees from +X toward +Y and elevation above XY. Front is −90 and 0. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. Enable zebraStripes to inspect reflected bands across all finishes. Set zebraAngle from −180 to 180 degrees (0 horizontal) and zebraCount to 4–64. Enable draftAnalysis to inspect surface draft relative to a world-axis draftDirection (default +Z). Set draftAngle from 0.1 to 30 degrees (default 3). Teal and coral meet the positive and negative thresholds. Amber is below the required magnitude. Enabling either inspection disables the other. Set both false for normal lighting. Choose pathTrace for progressive multi-bounce lighting in a stationary viewport and still exports. With rayTracing enabled, pathSamples selects 1–64 passes or 0 for preview lighting. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
-                    ["action": choice(["status", "show", "model", "present", "nextSlide", "previousSlide", "endPresentation"]),
+        return tool("studio", "Read Photo Studio status, show it, or return to the model. Use materials to browse preset identifiers, optical properties and families. Filter by materialQuery and request a labeled Studio swatch image with includeImage. Use maccad_set_body to apply the result. In a visible session present opens current plus saved Studio views full screen. Use nextSlide, previousSlide and endPresentation to control the show. Show accepts a preset, partial settings overrides, projection and an orientation or cameraAngles to fit. Place a decal using a PNG path, body, planar face reference and widthMM, or adjust an existing decal with offsets in mm, angle in degrees, finish and opacity in percent. Choose cinema for a contrasty Atelier dome or set filmStrength from 0 to 100 percent. Import a local 2:1 Radiance .hdr with environmentPath or choose a built-in environment. Lens length applies in Perspective. Positive focusOffsetMM shifts focus toward the camera. Use explodedPercent with a saved assembly layout. Give azimuth in degrees from +X toward +Y and elevation above XY. Front is −90 and 0. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. Enable zebraStripes to inspect reflected bands across all finishes. Set zebraAngle from −180 to 180 degrees (0 horizontal) and zebraCount to 4–64. Enable draftAnalysis to inspect surface draft relative to a world-axis draftDirection (default +Z). Set draftAngle from 0.1 to 30 degrees (default 3). Teal and coral meet the positive and negative thresholds. Amber is below the required magnitude. Enabling either inspection disables the other. Set both false for normal lighting. Choose pathTrace for progressive multi-bounce lighting in a stationary viewport and still exports. With rayTracing enabled, pathSamples selects 1–64 passes or 0 for preview lighting. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
+                    ["action": choice(["status", "show", "model", "present", "nextSlide", "previousSlide", "endPresentation", "materials"]),
+                     "materialQuery": string, "includeImage": boolean,
                      "preset": choice(StudioSettings.Preset.self), "settings": modelingObject(settings, requiring: []),
                      "frameFill": range(0.50...0.96), "environmentPath": string, "removeDecal": boolean,
                      "decal": modelingObject(["body": string, "reference": string, "path": string,
@@ -993,7 +994,12 @@ struct MacCadMCP {
         case "maccad_engrave": return try await engrave(args, in: doc)
         case "maccad_studio_batch_job": return try studioBatchJob(args, in: doc)
         case "maccad_studio_batch": return try await studioBatch(args, in: window)
-        case "maccad_studio": return try await studio(args, in: doc)
+        case "maccad_studio":
+            if try args.required("action") as String == "materials" {
+                return withPNGs(try await materialLibrary(args), into: &pngs)
+            }
+            guard !args.hasAny(["materialQuery", "includeImage"]) else { throw MCPFailure("Use materials to browse finishes.") }
+            return try await studio(args, in: doc)
         case "maccad_saved_view": return try savedView(args, in: doc)
         case "maccad_export_image":
             if Application.workspaceHidden, args.values["subject"] as? String != "sketch" {
@@ -2683,6 +2689,41 @@ struct MacCadMCP {
         if fit == "all" { doc.fit() }; if fit == "selection" { doc.fitSelection() }
     }
 
+    private func materialLibrary(_ args: Arguments) async throws -> (Object, [Data]) {
+        try args.requireKeys(["document", "action", "materialQuery", "includeImage"], "Material browsing is read-only.")
+        let search: String = try args.optional("materialQuery") ?? ""
+        var items = [Object](), samples = [BodyAppearancePreset]()
+        for family in BodyFinishPalette.families {
+            for preset in family.presets {
+                guard search.isEmpty || family.id.localizedCaseInsensitiveContains(search)
+                        || preset.displayName.localizedCaseInsensitiveContains(search)
+                        || preset.rawValue.localizedCaseInsensitiveContains(search),
+                      let material = preset.studioMaterial else { continue }
+                items.append(["appearance": preset.rawValue, "family": family.id, "label": preset.displayName,
+                              "metallic": material.metallic, "roughness": material.roughness,
+                              "opacity": preset.studioOpacity, "canCoatFace": !preset.translucent])
+                samples.append(preset)
+            }
+        }
+        let result: Object = ["materials": items, "count": items.count]
+        guard !samples.isEmpty, try args.optional("includeImage") ?? false else { return (result, []) }
+        let photos = try await ViewportRenderer().materialSwatches(samples)
+        let columns = min(6, samples.count), height = 162 * ((samples.count + columns - 1) / columns)
+        let context = try StudySheet.makeBitmapContext(width: columns * 166, height: height)
+        context.setFillColor(CGColor(gray: 0.10, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: columns * 166, height: height))
+        for (i, material) in samples.enumerated() {
+            guard let photo = photos[material] else { throw MCPFailure("Cannot render a material sample.") }
+            let x = i % columns * 166, y = height - 162 * (1 + i / columns)
+            context.draw(photo, in: CGRect(x: x + 19, y: y + 28, width: 128, height: 128))
+            StudySheet.withNSGraphics(context) {
+                StudySheet.drawLabel(material.displayName, in: CGRect(x: x, y: y + 4, width: 166, height: 20),
+                                     size: 12, color: .white, alignment: .center)
+            }
+        }
+        return (result, [try StudySheet.encodePNG(context)])
+    }
+
     private func studio(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         let action: String = try args.required("action")
         if action != "show" { try args.requireKeys(["document", "action"], "Use show to set Photo Studio options.") }
@@ -2763,6 +2804,7 @@ struct MacCadMCP {
         values.removeValue(forKey: "environmentMap")
         var mark = values.removeValue(forKey: "decal") as? Object; mark?.removeValue(forKey: "pixels")
         return ["active": doc.effectiveStudioSettings != nil, "preset": preset, "settings": values,
+                "viewportSamples": doc.solidViewport?.completedSamples ?? 0,
                 "hasImportedEnvironment": settings.environmentMap != nil, "decal": mark ?? [:],
                 "environmentGain": settings.matchEnvironment && settings.environment == .imported ? settings.exposureGain : 1,
                 "rayTracingSupported": StudioSettings.rayTracingSupported, "presentation": StudioPresentation.status(doc),

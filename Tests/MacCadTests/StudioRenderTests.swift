@@ -11,6 +11,38 @@ import XCTest
 private typealias Raster = TestRaster
 
 final class StudioRenderTests: XCTestCase {
+    // UI-34. Exercise the actual live drawable pipeline, including a new first pass after an orbit.
+    @MainActor func testLiveRefinementAveragesLinearLightAndRestartsOnPassOne() throws {
+        try XCTSkipUnless(StudioSettings.rayTracingSupported)
+        let renderer = try ViewportRenderer()
+        let spec = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 9, height: 7, mipmapped: false)
+        spec.storageMode = .shared
+        spec.usage = .renderTarget
+        let drawable = try XCTUnwrap(renderer.device.makeTexture(descriptor: spec))
+        func sample(_ index: Int, _ color: MTLClearColor) throws -> [UInt8] {
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = drawable
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].clearColor = color
+            pass.colorAttachments[0].storeAction = .store
+            let target = try XCTUnwrap(renderer.beginRefining(pass))
+            let command = try XCTUnwrap(renderer.queue.makeCommandBuffer())
+            let encoder = try XCTUnwrap(command.makeRenderCommandEncoder(descriptor: pass))
+            encoder.endEncoding()
+            XCTAssertTrue(renderer.refine(index, on: command, into: target))
+            command.commit()
+            command.waitUntilCompleted()
+            XCTAssertEqual(command.status, .completed)
+            var pixel = [UInt8](repeating: 0, count: 4)
+            drawable.getBytes(&pixel, bytesPerRow: 4, from: MTLRegionMake2D(8, 6, 1, 1), mipmapLevel: 0)
+            return pixel
+        }
+        XCTAssertEqual(try sample(1, MTLClearColorMake(1, 0, 0, 1)), [0, 0, 255, 255])
+        let mixed = try sample(2, MTLClearColorMake(0, 0, 1, 1))
+        for channel in [0, 2] { XCTAssertEqual(Int(mixed[channel]), 188, accuracy: 1) }
+        XCTAssertEqual(try sample(1, MTLClearColorMake(0, 1, 0, 1)), [0, 255, 0, 255])
+    }
+
     @MainActor func testInteractivePreviewKeepsDirectRaysWithoutChangingSavedQuality() throws {
         var studio = StudioSettings.Preset.interactive.settings
         XCTAssertEqual(studio.rayTracing, StudioSettings.rayTracingSupported)

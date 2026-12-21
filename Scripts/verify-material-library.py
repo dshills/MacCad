@@ -1,9 +1,13 @@
 """Verify face finishes with a real editor document, stdio and a fresh reopen."""
 import sys
-from maccad_mcp import DEFAULT_APP, DocSession, expect_error, temp_client
+from maccad_mcp import DEFAULT_APP, DocSession, decode_png, expect_error, temp_client
 
 with temp_client(sys.argv[1] if len(sys.argv)>1 else DEFAULT_APP, name="Material Library", isolate_home=True) as (client, folder):
     with DocSession.new(client, template="Parametric Box") as doc:
+        result = doc.call_with_content("studio", action="materials", materialQuery="leather", includeImage=True)
+        decode_png(result, strict=True)
+        materials = result["structuredContent"]["materials"]
+        assert {"leather", "blackLeather", "stitchedLeather"} <= {entry["appearance"] for entry in materials}
         body = doc.opened["bodies"][0]["id"]
         faces = doc.call("get_topology", body=body, kind="face")["items"]
         face = next(f["reference"] for f in faces if f.get("reference"))

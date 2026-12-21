@@ -3162,6 +3162,7 @@ struct MaterialLibrary: View {
                     .keyboardShortcut(.defaultAction).disabled(selection == nil)
             }
         }.padding(20).frame(width: 628, height: 556)
+            .background(Color(nsColor: .windowBackgroundColor))
             .onAppear { if !face && current != .default { selection = current } }
             .task {
                 if Self.cached.isEmpty, let renderer = try? ViewportRenderer(),
