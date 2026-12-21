@@ -346,9 +346,21 @@ Open a duplicate of [210 Spica Bearing Showcase](../Examples/210%20Spica%20Beari
 - **Illustration** gives each solid a colored wash, ink contours and diagonal hatching on shaded faces. Rotate the key light to move the bands. The illustration uses opaque fills even on glass. Use Interactive to see through the race.
 - Choose **Present Full Screen** for a slide show on the document’s display. It starts with an HD still of the current view, then cycles through saved Studio shots. Press **←** or **→** to browse, **Space** to advance and **Esc** to close. Slides are snapshots of the model at presentation time. The presentation leaves your camera and model untouched.
 
+### Film a moving mechanism
+
+[Watch Breguet in motion](../Examples/videos/295-breguet.mp4). The camera rests on the tourbillon as the balance swings. Each shot uses the actual bodies, joints and saved views in [example 295](../Examples/README.md#295-breguet-astronomical-clock).
+
+1. Open a copy of **Breguet**. Leave Section and Blueprint off. Choose **File → Export Animation…**.
+2. Choose **Showreel · cameras and motion**, **Automatic duration**, **Brief holds** and **Two turns**. Save the MP4. MacCad renders at 1920 × 1080 and 24 frames per second.
+3. Repeat with **Compound motion** to keep the current camera fixed. Choose **Reverse** to run the mechanism backward or **Paused** to study a stationary mechanism during a showreel.
+
+On your own model, save at least two camera views in **Photo Studio**. Showreel visits the Studio views in saved order. Automatic timing allows three seconds per transition with a six-second minimum. Choose **Long holds** for more time on each detail. The primary compound drive runs continuously, with auxiliary controls at zero. Without a compound rig the saved motor runs, if present. With neither drive, only the camera and Studio settings animate.
+
+Use [MCP](mcp.md#photograph-and-test-breguet) to repeat a view or time each stop individually. The [film script](../Scripts/film-breguet.py) revisits Chapter between the winding mechanism and the planetary display. To reproduce it from the repository with the Debug app, run `python3 Scripts/with-maccad-scratch.py python3 Scripts/film-breguet.py ~/Movies/Breguet.mp4` using a new output name.
+
 ### Animate the camera and exploded groups
 
-Use **Motion → Export Animation…** with a saved exploded layout or two or more views saved in Photo Studio. Leave Blueprint and Section off. Try these moves in Spica.
+Use **File → Export Animation…** with a saved exploded layout or two or more views saved in Photo Studio. Leave Blueprint and Section off. Try these moves in Spica.
 
 1. Choose **Travel saved Studio views**. The camera moves through **Unpacked**, **Cutaway** and **Focus** in saved order. The movie uses the first view’s lighting rig, backdrop, decal, ray settings and depth-of-field switch throughout. It interpolates camera position, angle, projection, zoom, focal length, aperture, focus, exposure, light and dome rotation, and exploded percentage. Frame each stop before saving it. Review the path for clipping between stops.
 2. Choose **Explode by group and assemble**. Visible groups start separating in layout order, hold at full spread and return in reverse. Group moves can overlap. The clip illustrates the layout and does not verify an installation sequence.

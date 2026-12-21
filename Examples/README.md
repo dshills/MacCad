@@ -8,6 +8,8 @@ Choose **Help → Example Gallery** to open an editable copy of any of the 295 m
 
 [Open Breguet](#295-breguet-astronomical-clock) and look through the glass at a working tourbillon. Change the lighting on the dial, then raise the orrery without redrawing its arms.
 
+For a shorter exercise, open [06 Modular Pin Fixture](06%20Modular%20Pin%20Fixture.maccad). Select the base’s top face and [align its depth](../docs/solid-modeling.md#align-a-depth-to-a-neighboring-face) from **10 to 22 mm**. The top should sit flush with all twelve pins.
+
 ## Hands-on modeling · 0.30.0
 
 Open **File → New** and choose **Denebola → Open Copy**. Select the center wheel and choose **Edit Gear** to try eight spokes. For a face edit, open **02 Counterbored Mounting Plate** from the gallery. [Change the depth to 17 mm](../docs/solid-modeling.md#edit-a-face-on-the-model) and compare the original plate in amber with the new one.
@@ -3959,6 +3961,10 @@ Open **Assembly Drawing** to compare the spindle section C–C with the trunnion
 Open **Saved Views → Chapter**. Return to **Model** and choose **View → Model Lighting → Midnight**. The brass reflects the light and the crystal reveals the gear train. Switch to **Classic** to see the original edges.
 
 Select **Observatoire** in Product Configurations. Look for seven spokes instead of five, a mahogany base and a 22 mm rise in the planetary display. Restore **Versailles**, then choose **Model → Compound Motion…** and press **Play**. Watch the seconds pointer and the small balance at six o’clock. The lunar and planetary motions are illustrative.
+
+[Watch the 18-second film](videos/295-breguet.mp4) · [Compare three finishes](../docs/project-engineering.md#compare-design-options) · [Check seven gear pairs](../docs/assembly-motion.md#check-the-breguet-gear-train)
+
+Choose **File → Export Animation… → Showreel**. Set **Two turns** and **Long holds**. Watch the hands continue to advance while the camera lingers on a detail. To inspect the movement one part at a time, [export an interactive 3D view](../docs/inspection-and-exchange.md#share-an-interactive-3d-view).
 
 ![Chapter in Midnight lighting in the editable viewport](screenshots/295-midnight.webp)
 

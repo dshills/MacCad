@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load the full catalog (264 tools in 0.30.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load the full catalog (265 tools in the 0.31.0 development build). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -36,7 +36,7 @@ Leave `args` as `["--mcp"]` to load the full catalog (264 tools in 0.30.0). For 
 | `spatial` | Drive master sketches and frames, route flexible components, sweep, loft, sculpt and analyze surfaces, edit faces, wrap lettering and render the result |
 | `studies` | Open and review projects, find a driving dimension, run experiments, measure fit, preview edits, review changes, save and export results |
 | `inspect` | Open an existing model, pick geometry, trace dependencies, measure and check clearances |
-| `studio` | Set materials, lighting and saved views, render images and export motion |
+| `studio` | Compare finishes, set lighting and saved views, render images and export motion or interactive 3D |
 | `drawings` | Prepare shop sheets, exploded drawings, parts lists and sheet metal output |
 | `plate` | Rebuild drilled STEP stock, match a revision, fit a bolt circle or design an adapter |
 | `turning` | Import a STEP turning, reconstruct an editable shaft, check fits and export a drawing |
@@ -45,6 +45,18 @@ Leave `args` as `["--mcp"]` to load the full catalog (264 tools in 0.30.0). For 
 To combine the studies and Studio tools, use `["--mcp","--mcp-tools","studies,studio"]`. Each command appears once. A focused session accepts only listed tools and limits the commands inside `maccad_preview_plan` to that same catalog. Misspelled or empty names stop startup. To use the full range of CAD operations, reconnect with `["--mcp"]`.
 
 These presets control the tools offered to the client. They do not isolate files or restrict native window controls. Some include edits, saves and exports. Use a trusted client and explicit paths.
+
+## Photograph and test Breguet
+
+Open a copy of [295 Breguet](../Examples/README.md#295-breguet-astronomical-clock) with the full catalog or `studio`. Pass the open `document` and its current `revision` for edits, reviews and exports. Refresh the revision after applying or undoing an edit.
+
+1. **Light the dial.** List `maccad_saved_view` entries, recall **Chapter** by `viewID`, then call `maccad_studio` with `action: "model"`. Set `modelLighting: "midnight"` and `modelEdges: false` with `maccad_set_view`. Capture `maccad_export_image` with `subject: "viewport"`. Compare [automatic, daylight, midnight, amber and classic lighting](inspection-and-exchange.md#light-the-model-as-you-edit).
+2. **Compare alternatives.** Call `maccad_design_options` with `includeImage: true`. Compare the PNG and the checks. A second call with the returned `reviewID` and `name: "Glacier"` previews that finish. Poll `maccad_plan_status`, then apply or cancel the plan. [Change spoke count and finish together](project-engineering.md#compare-design-options).
+3. **Check the movement.** Call `maccad_compound_motion` with `action: "checkGears"`. Inspect the seven `gearCheck.pairs`, their issues and any skipped or unpaired gears. To inspect the sky without advancing the hands, use `action: "show"`, `angleDegrees: 0`, `steeringDegrees: 90` and `pitchDegrees: 20`. Finish with `action: "close"`. [Read the limits of the gear check](assembly-motion.md#check-the-breguet-gear-train).
+4. **Film the clock.** Give `maccad_export_animation` a new absolute MP4 `path`, `mode: "showreel"`, `seconds: 18`, `fps: 24`, `holdPercent: 26` and `driveTurns: 2`. For the [example film](../Examples/videos/295-breguet.mp4), [the script](../Scripts/film-breguet.py) orders seven `viewIDs` and sets `viewFractions: [0, 0.17, 0.34, 0.48, 0.62, 0.83, 1]`. Use one increasing fraction per view, at least one frame apart. Omit both arrays for the saved Studio views in order. Holds span 0–80% of each leg. Use `mode: "compound"` to hold the current camera. Both modes accept −20 to 20 turns with a compound rig.
+5. **Share a model.** Use `maccad_export_model` with `format: "html"` and a new absolute HTML `path`. Open the [self-contained 3D view](inspection-and-exchange.md#share-an-interactive-3d-view) locally.
+
+For a face edit, use the full or `spatial` catalog with [06 Modular Pin Fixture](solid-modeling.md#align-a-depth-to-a-neighboring-face). List `maccad_edit_face` targets with `operation: "alignDepth"`, preview the 22 mm `alignmentFace`, then apply at the same revision.
 
 ## Verify a tool change
 

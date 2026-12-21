@@ -6,6 +6,7 @@
 
 Start with a plate and one hole. Widen the plate and the hole follows its center. On a larger scale, change the tool gauge in Galvani and see which machines inherit it. If you prefer to start at the controls, go straight to [the five-axis workshop on page 61](../output/pdf/MacCad-Users-Guide.pdf#page=61).
 
+- **0.31.0 development preview** · [Work through Breguet](whats-new.md#maccad-0310) · [Light the viewport](inspection-and-exchange.md#light-the-model-as-you-edit) · [Snap faces](solid-modeling.md#align-a-depth-to-a-neighboring-face) · [Record a showreel](inspection-and-exchange.md#film-a-moving-mechanism)
 - **New in 0.30.0** · [Start a design](getting-started.md#start-a-new-design) · [Edit a face](#edit-a-face) · [Preview a change](solid-modeling.md#edit-a-face-on-the-model) · [Jog a machine](assembly-motion.md#drive-a-five-axis-machining-center)
 - **Five-axis workshop** · [Run Galvani](assembly-motion.md#drive-a-five-axis-machining-center) · [Derive a family](solid-modeling.md#derive-a-family-of-assemblies) · [Measure endplay](precision-inspection.md#predict-endplay-from-actual-faces) · [See all six updates](whats-new.md#maccad-0290)
 - **First project** · [Set up](#set-up-your-workbench) · [Navigate](#find-your-way-around) · [Sketch](#sketch-a-centered-hole) · [Make a solid](#turn-the-sketch-into-a-part) · [Draw it](#make-a-shop-drawing)

@@ -17,13 +17,19 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad&nbsp;0.30.0</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">294&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">295&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0300">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
 
 **[New in 0.30.0](docs/whats-new.md#maccad-0300)** · Click a face and MacCad shows what you can change. [Thicken a plate](docs/solid-modeling.md#edit-a-face-on-the-model) and watch four counterbores follow it. Compare the new shape against the original before you apply the edit.
+
+## Inside Breguet
+
+[![A walnut and brass table clock with a planetary display above the dial. Play the 18-second film.](Examples/screenshots/295-breguet.webp)](Examples/videos/295-breguet.mp4)
+
+**[Watch the tourbillon turn](Examples/videos/295-breguet.mp4)** · The [0.31.0 development preview](docs/whats-new.md#maccad-0310) puts [955 editable clock parts](Examples/README.md#295-breguet-astronomical-clock) on your workbench. Follow the gear train through the glass, try a different finish and [direct your own film with MCP](docs/mcp.md#photograph-and-test-breguet).
 
 ## Five axes. One moving machine.
 
@@ -44,7 +50,7 @@ Ask your AI to [find another way to reach the same point](docs/mcp.md#solve-and-
 
 ## Give your AI a CAD workbench
 
-MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [264 tools](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Ask it to [try up to 64 combinations](docs/project-engineering.md#optimize-linked-parameters) against your design requirements. Review the material it would add or remove before you apply the change.
+MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [265 tools](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Ask it to [try up to 64 combinations](docs/project-engineering.md#optimize-linked-parameters) against your design requirements. Review the material it would add or remove before you apply the change.
 
 Through [MCP](docs/mcp.md#run-regent-through-mcp), your AI can also [compare designs under load](docs/mechanical-design.md#rank-designs-across-operating-conditions), [simulate stock removal](docs/solid-modeling.md#simulate-stock-removal) and [direct a Studio movie](docs/inspection-and-exchange.md#animate-the-camera-and-exploded-groups).
 
