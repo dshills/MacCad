@@ -3980,6 +3980,22 @@ Choose **File → Export Animation… → Showreel**. Set **Two turns** and **Lo
 
 ![Chapter in Midnight lighting in the editable viewport](screenshots/295-midnight.webp)
 
+### 296 Argento Rangefinder
+
+[Editable camera](296%20Argento%20Rangefinder.maccad) · [Try Argento](../docs/argento.md)
+
+![Argento mechanical rangefinder with a titanium top plate, black leather and a knurled focus ring](screenshots/296-argento.png)
+
+Recall **Helicoid** in Studio to inspect the 15-start focus thread. Return to Model and set **hood_depth** to **9.5 mm** in **Model → Parameters…**. The front lip extends by 5 mm while the glass stays put. Undo and choose **Run Compound Motion** to see the twelve-leaf iris.
+
+### 297 Sestante Tuning Dial
+
+[Editable dial](297%20Sestante%20Tuning%20Dial.maccad) · [Shape the housing and cut the scale](../docs/industrial-design.md)
+
+![Sestante tuning dial with a sculpted housing and graduated scale](screenshots/297-sestante.png)
+
+Select the final **Wrap** and choose **Edit Feature**. Change **Major every** from **5** to **10**, then preview and apply. The dial keeps all sixty cuts, with six full-length graduations.
+
 ## Precision exercises
 
 Start each exercise with a fresh copy of [01 First Plate](01%20First%20Plate.maccad).
