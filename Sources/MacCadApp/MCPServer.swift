@@ -149,23 +149,61 @@ final class MCPServer {
         return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     }
 
+    // Both unsolicited updates and RPC replies are complete newline-delimited
+    // messages. Never block the editor on a client that has stopped reading.
+    private actor Writer {
+        let output: FileHandle
+        init(_ output: FileHandle) { self.output = output }
+        func write(_ message: Data) throws {
+            var line = message
+            line.append(10)
+            try output.write(contentsOf: line)
+        }
+    }
+
+    private var writer: Writer?
+    private static let requestsURI = "maccad://collaborate/requests"
+    private var subscribed = false
+    var requestSnapshot: (() -> [Object])?
+    private var notifying = false
+    private var changed = false
+
+    func requestsChanged() {
+        guard subscribed, let writer else { return }
+        changed = true
+        guard !notifying else { return }
+        notifying = true
+        Task {
+            defer { notifying = false }
+            while changed && subscribed {
+                changed = false
+                do {
+                    let message: Object = ["jsonrpc": "2.0", "method": "notifications/resources/updated",
+                                           "params": ["uri": Self.requestsURI]]
+                    try await writer.write(JSONSerialization.data(withJSONObject: message))
+                } catch { subscribed = false }
+            }
+        }
+    }
+
     func start(output: FileHandle, onEOF: @escaping @MainActor @Sendable () -> Void) {
-        // The parent client may close stdout while the last tool is running.
         signal(SIGPIPE, SIG_IGN)
+        let sink = Writer(output)
+        writer = sink
         Task.detached(priority: .userInitiated) {
             await Self.readLines { line in
                 guard let response = await self.respond(to: line) else { return true }
-                do {
-                    var frame = response
-                    frame.append(10)
-                    try output.write(contentsOf: frame)
-                    return true
-                } catch {
-                    return false
-                }
+                do { try await sink.write(response); return true }
+                catch { return false }
             }
-            await onEOF()
+            await self.finish(onEOF)
         }
+    }
+
+    private func finish(_ onEOF: @MainActor () -> Void) {
+        subscribed = false
+        writer = nil
+        onEOF()
     }
 
     nonisolated private static func readLines(consume: (Data?) async -> Bool) async {
@@ -221,7 +259,9 @@ final class MCPServer {
             phase = .initializing
             let version = Self.versions.contains(proposed) ? proposed : Self.versions[0]
             structuredOutput = version >= "2025-06-18"
-            return result(["protocolVersion": version, "capabilities": ["tools": ["listChanged": false]],
+            var capabilities: Object = ["tools": ["listChanged": false]]
+            if requestSnapshot != nil { capabilities["resources"] = ["subscribe": true, "listChanged": false] }
+            return result(["protocolVersion": version, "capabilities": capabilities,
                            "serverInfo": ["name": "MacCad", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"],
                            "instructions": instructions], id: id)
         case "ping":
@@ -230,6 +270,21 @@ final class MCPServer {
             guard phase == .ready else { return failure(-32002, "Initialize the MCP session first.", id: id) }
         }
         switch method {
+        case "resources/list" where requestSnapshot != nil:
+            return result(["resources": [["uri": Self.requestsURI, "name": "MacCad collaboration requests",
+                                          "mimeType": "application/json"]]], id: id)
+        case "resources/subscribe", "resources/unsubscribe", "resources/read":
+            guard let requestSnapshot else { return failure(-32601, "Resources unavailable.", id: id) }
+            guard params["uri"] as? String == Self.requestsURI else { return failure(-32002, "Unknown resource.", id: id) }
+            if method == "resources/read" {
+                guard let json = try? JSONSerialization.data(withJSONObject: ["documents": requestSnapshot()]) else {
+                    return failure(-32603, "Could not read the request queue.", id: id)
+                }
+                return result(["contents": [["uri": Self.requestsURI, "mimeType": "application/json",
+                                               "text": String(decoding: json, as: UTF8.self)]]], id: id)
+            }
+            subscribed = method == "resources/subscribe"
+            return result([:], id: id)
         case "tools/list":
             return result(["tools": schemas], id: id)
         case "tools/call":
