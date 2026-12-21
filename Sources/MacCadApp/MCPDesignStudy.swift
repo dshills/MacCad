@@ -194,7 +194,7 @@ extension ParameterValue {
         }
     }
 
-    fileprivate static func combinations(_ axes: [Axis], in m: PartManifest, maxAxes: Int) throws -> [[Double]] {
+    static func combinations(_ axes: [Axis], in m: PartManifest, maxAxes: Int) throws -> [[Double]] {
         guard (1...maxAxes).contains(axes.count), Set(axes.map(\.name)).count == axes.count else {
             throw MCPFailure("Choose 1–\(maxAxes) distinct named parameters.")
         }
@@ -1084,6 +1084,7 @@ extension MacCadMCP {
         let pair = array(string, min: 2, max: 2), limits = array(interval, max: 6)
         let deviations = array(deviationSchema, min: 1, max: 5), preset = choice(StudioSettings.Preset.self)
         return [
+            designOptionsTool,
             tool("repair_design", "Find up to maxSolutions verified edits (1–3, default 1) for saved or supplied requirements. Inspect solutions even when search limits stop the study early. Try the current design then 1–3 independent unlocked drivers in order of total steps, fewer changed inputs, earlier drivers and decreases first. Give positive step in mm, degrees or numbers and permitted decrease/increase counts (each 0–16, default 1). Up to maxTrials including baseline (default 16, capped by study budgets). Poll study_status for termination and edits. Optional allowedBodyIDs and materialLimits as in review_changes restrict nominal edits and preview. Supply configurationID to search one saved size and preview only its captured overrides. Active values stay unchanged. No document changes. Use preview_study before applying.",
                  ["revision": integer, "requirements": requirementSource, "configurationID": string, "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema,
                   "maxSolutions": intRange(1...3), "drivers": array(change, min: 1, max: 3), "maxTrials": intRange(2...32)],

@@ -1571,6 +1571,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         sheetCmd("Linked Dimensions…", to: modeling, when: \.canLinkDimensions, min: NSSize(width: 710, height: 500), pref: NSSize(width: 900, height: 590)) { [weak self] doc, close in
             LinkedDimensionsSheet(document: doc, client: MacCadMCP(application: self ?? Application())) { _ = close() }
         }
+        sheetCmd("Compare Finishes…", to: modeling, when: \.canReviewDesign, extra: { !$0.part.active.isEmpty },
+                 min: NSSize(width: 740, height: 540), pref: NSSize(width: 1080, height: 860)) { doc, close in
+            CompareFinishesSheet(document: doc) { _ = close() }
+        }
         add("Design Checks…", #selector(showDesignChecks), to: modeling)
         docCmd("Manufacturing Checks…", to: modeling, when: \.canBeginManufacturingChecks) { $0.beginManufacturingChecks() }
         docCmd("Measure", to: modeling, when: { !$0.editing }) { $0.measure() }

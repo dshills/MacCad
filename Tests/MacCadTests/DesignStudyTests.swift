@@ -474,6 +474,105 @@ final class DesignStudyPartBTests: XCTestCase {
         XCTAssertEqual(h.current.evaluationID, part.evaluationID)
     }
 
+    @MainActor func testDesignOptionsCompareAndRecheckDimensionsAndFinishesAsOneUndo() async throws {
+        typealias Object = MacCadMCP.Object
+        let h = makeHistory()
+        try await setParameters([
+            .init(name: "depth", kind: .length, formula: try .init("4 mm", unit: .mm)),
+            .init(name: "twice", kind: .length, formula: try .init("2 * depth", unit: .mm))
+        ], in: h)
+        let profile = try await add(Feature.rectSketch(.zero, Point2(10, 6)), to: h)
+        var extrusion = Feature.extrude(profile.id, distance: 4)
+        extrusion.expressions = [.init(field: .amount, formula: try .init("depth", unit: .mm))]
+        try await append(extrusion, to: h)
+        try await edit(h) { package in
+            let json = Data(#"[{"name":"Max height","constraints":[{"metric":"heightMM","maximum":7}]}]"#.utf8)
+            package.manifest.designRequirements = try SavedDesignChecks(json: json, in: package.manifest)
+            package.manifest.bodies[0].appearance = .brass
+            package.manifest.bodies[0].densityKgM3 = 8400
+        }
+        let doc = try await openDocument(copyOf: h.current.package)
+        defer { doc.cancelOperations() }
+        let before = doc.part.package.manifest, client = MacCadMCP(application: Application())
+        let appearance = ["from": "brass", "appearance": "polishedChrome"]
+        func variant(_ title: String, _ parameter: String, _ value: Int) -> Object {
+            ["name": title, "dimensions": [["name": parameter, "value": value] as Object], "finishes": [appearance]]
+        }
+        let request: Object = [
+            "revision": before.revision, "includeImage": false,
+            "requirements": [["name": "Stock", "constraints": [["metric": "heightMM", "minimum": 3] as Object]] as Object],
+            "alternatives": [variant("Slim", "depth", 6), variant("Tall", "depth", 9), variant("Linked", "twice", 11)]
+        ]
+        let schema = try XCTUnwrap(MacCadMCP.tools.first { $0.name == "maccad_design_options" })
+        XCTAssertTrue(schema.accepts(request, excluding: ["document"]))
+        let (reply, images) = try await client.designOptions(.init(values: request), in: doc)
+        let rows = try XCTUnwrap(reply["alternatives"] as? [Object])
+        XCTAssertEqual(rows.compactMap { $0["eligible"] as? Bool }, [true, false, false])
+        XCTAssertEqual(rows[1]["failed"] as? [String], ["Max height"])
+        XCTAssertTrue((rows[2]["error"] as? String)?.contains("locked or linked") == true)
+        let metrics = try XCTUnwrap(rows[0]["metrics"] as? Object)
+        XCTAssertEqual(try XCTUnwrap(metrics["volumeDeltaMM3"] as? Double), 120, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(metrics["massGrams"] as? Double), 3.024, accuracy: 1e-6)
+        XCTAssertTrue(images.isEmpty)
+        XCTAssertEqual(doc.part.package.manifest, before)
+        XCTAssertFalse(doc.canUndo)
+        let token = try XCTUnwrap(reply["reviewID"] as? String)
+        func choose(_ name: String) async throws {
+            _ = try await client.designOptions(.init(values: ["revision": before.revision, "name": name, "reviewID": token]), in: doc)
+        }
+        do { try await choose("Tall"); XCTFail("Rejected option must not stage.") } catch is MCPFailure { }
+        try await choose("Slim")
+        try await waitUntil(iterations: 600) { doc.modelingPlan?.phase != .preparing }
+        let plan = try XCTUnwrap(doc.modelingPlan)
+        XCTAssertEqual(plan.phase, .ready, plan.issue ?? "")
+        XCTAssertEqual(doc.part.package.manifest, before)
+        XCTAssertEqual((plan.results.first?["checks"] as? [Object])?.count, 2)
+        try doc.applyModelingPlan(id: plan.id)
+        XCTAssertEqual(try doc.part.package.manifest.parameterValues()["twice"]?.value, 12)
+        XCTAssertEqual(doc.part.package.manifest.bodies.first?.appearance, .polishedChrome)
+        doc.undo()
+        XCTAssertEqual(doc.part.package.manifest.parameters, before.parameters)
+        XCTAssertEqual(doc.part.package.manifest.bodies, before.bodies)
+        XCTAssertFalse(doc.canUndo)
+        do { try await choose("Slim"); XCTFail("Reviewed choice was already used.") } catch is MCPFailure { }
+        _ = await doc.discardRecovery()
+    }
+
+    @MainActor func testDesignPaletteUsesOriginalBodyGroupsAndRejectsStaleReviews() async throws {
+        typealias Object = MacCadMCP.Object
+        let h = makeHistory()
+        _ = try await addImportedBody(geometry.box(width: 2, depth: 3, height: 4), name: "Base", to: h)
+        _ = try await addImportedBody(geometry.box(width: 4, depth: 2, height: 1), name: "Dial", to: h)
+        try await edit(h) { package in
+            package.manifest.bodies[0].appearance = .brass
+            package.manifest.bodies[1].appearance = .steel
+        }
+        let doc = try await openDocument(copyOf: h.current.package)
+        defer { doc.cancelOperations() }
+        let before = doc.part.package.manifest, client = MacCadMCP(application: Application())
+        let swap = DesignOptionReview.Option(name: "Swap", dimensions: nil, finishes: [
+            .init(from: .brass, bodies: nil, appearance: .steel),
+            .init(from: .steel, bodies: nil, appearance: .brass)
+        ])
+        XCTAssertEqual(try swap.edit(doc.part).manifest.bodies.map(\.appearance), [.steel, .brass])
+        let ambiguous = DesignOptionReview.Option(name: "Twice", dimensions: nil, finishes: [
+            .init(from: .brass, bodies: nil, appearance: .steel),
+            .init(from: nil, bodies: [before.bodies[0].id], appearance: .copper)
+        ])
+        XCTAssertThrowsError(try ambiguous.edit(doc.part))
+        let request = MacCadMCP.Arguments(values: ["revision": before.revision, "includeImage": false])
+        let (first, _) = try await client.designOptions(request, in: doc)
+        let (second, _) = try await client.designOptions(request, in: doc)
+        XCTAssertEqual((second["alternatives"] as? [Object])?.compactMap { $0["eligible"] as? Bool }, [true, true, true])
+        let token = try XCTUnwrap(first["reviewID"] as? String)
+        do {
+            _ = try await client.designOptions(.init(values: ["revision": before.revision, "reviewID": token, "name": "Glacier"]), in: doc)
+            XCTFail("A newer comparison invalidates an older one.")
+        } catch is MCPFailure { }
+        XCTAssertNil(doc.modelingPlan)
+        XCTAssertEqual(doc.part.package.manifest, before)
+    }
+
     @MainActor func testStudyRejectsInvalidRowsRanksClearanceAndPreviewsOneUndo() async throws {
         let h = makeHistory()
         let thickness = DocumentParameter(name: "thickness", kind: .length, formula: try .init("4 mm", unit: .mm))

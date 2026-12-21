@@ -140,3 +140,32 @@ Repeat with the [Chertan and Kraz pitch exercise](#test-a-change-against-physica
 Open [293 Murano](../Examples/293%20Murano%20Contact%20Array.maccad) to try a 100 × 100 field at 4 mm pitch. **Assembly detail and display cost** reports 10,000 components and one solid definition. Set **Minimum size** to **0** and **Show repeated components** to **1 in 10**. Choose **Simplify** to display the seed plus 1,000 repeated pins. **Full Detail** restores all occurrences. The display filter preserves the document and leaves unrelated parts above the size threshold visible.
 
 The component ceiling is 10,000 including the root. Each array uses active bodies from a single component. A rotary seed must be untilted about world Z. Studio PNG can capture up to 10,000 solids. Assembly drawings and exchange formats have [separate budgets](inspection-and-exchange.md#share-a-large-assembly-as-a-step-set). See [MCP controls and examples](mcp.md#verify-a-tool-change).
+
+## Compare design options
+
+Open **295 Breguet Astronomical Clock** on a disposable copy. Compare a mahogany case and copper trim with lighter oak and polished chrome before committing to a finish.
+
+![Breguet in its original brass and ivory alongside Midnight, Glacier and Ember with the same Studio lighting](screenshots/breguet-finishes.png)
+
+1. Choose **Model → Compare Finishes…**. The sheet places the original alongside **Midnight**, **Glacier** and **Ember**. Each view shares the same camera, framing and lighting. Switch from **Gallery** to **Cinema** to check reflections on the dial and columns.
+2. Choose **Preview Glacier**. Look for pale oak on the plinth and polished chrome where the clock had turned brass. Review the change in the workspace. **Cancel** restores the original. **Apply Plan** keeps the entire palette as one edit. Press **⌘Z** to undo it.
+3. To change geometry and finishes together, ask an MCP client to compare a seven-spoke wheel and mahogany case with the original. Send the following to `maccad_design_options`, adding the active `document` and numeric `revision`.
+
+```json
+{
+  "alternatives": [{
+    "name": "Seven spokes",
+    "dimensions": [{"name": "wheel_spokes", "value": 7}],
+    "finishes": [
+      {"from": "walnut", "appearance": "mahogany"},
+      {"from": "turnedBrass", "appearance": "polishedChrome"}
+    ]
+  }]
+}
+```
+
+Use the returned `reviewID`, the same document and revision, and `name: "Seven spokes"` in a second call. MacCad rebuilds the eligible choice and repeats the checks. Poll `maccad_plan_status` until ready. Review the changes, then use `maccad_apply_plan` or `maccad_cancel_plan`. To preview another option after canceling, compare again. A new comparison replaces the old review, and editing the design invalidates its results.
+
+Each option can set up to eight independent, unlocked drivers in millimeters, degrees or unitless values. Finish selectors use the **original** active bodies, including hidden bodies. Give a source preset in `from` or an array of explicit body IDs in `bodies`. A body can match only once per option. The automatic palettes also group repeated polished custom finishes by color and metallic response. They leave transparent covers, rubber and one-off custom accents alone. Finishes control appearance, so changing brass to chrome leaves the assigned density unchanged.
+
+The report measures visible assembled bodies. A missing density prevents a mass total. Saved requirements run on the original and every rebuilt option. Extra `requirements` add to them. Failed options remain available for comparison but cannot be previewed. **Rebuilt** means geometry rebuilt without a saved or supplied check. It gives no assurance of clearance or strength.

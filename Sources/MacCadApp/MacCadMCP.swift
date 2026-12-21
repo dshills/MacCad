@@ -64,6 +64,9 @@ struct MacCadMCP {
         }
     }
 
+    let optionReviews = NSMapTable<SceneDocument, DesignOptionReview>(
+        keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
+
     let visualFrames = NSMapTable<SceneDocument, MCPVisualFrame>(
         keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
 
@@ -671,6 +674,7 @@ struct MacCadMCP {
         case "maccad_repair_design", "maccad_design_study", "maccad_goal_seek", "maccad_tolerance_study", "maccad_probe_drivers", "maccad_solve_pair",
              "maccad_study_status", "maccad_cancel_study", "maccad_preview_study":
             return try studyCall(name, args, in: doc)
+        case "maccad_design_options": return withPNGs(try await designOptions(args, in: doc), into: &pngs)
         case "maccad_render_study", "maccad_export_study":
             try requireRevision(args, in: doc)
             let id: UUID = try args.required("studyID")
