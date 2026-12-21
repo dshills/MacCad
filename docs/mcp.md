@@ -25,12 +25,13 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Choose how MacCad appears
 
-In MacCad 0.31.0, set the server’s `args` before connecting. You can save three client profiles with the same executable. Pick the one you want for each task.
+Set the server’s `args` before connecting. Save a profile for each way you want to work. Collaborate requires the local v0.32.0 build.
 
 | Mode | Server arguments | What you see |
 |---|---|---|
 | Headless | `["--mcp", "--mcp-mode", "headless"]` | MacCad keeps the desktop clear. Ask for a PNG or PDF when you want a progress check. |
 | Preview | `["--mcp", "--mcp-mode", "preview"]` | Each model gets a small, resizable **Agent Preview** panel. It leaves keyboard focus with your current app. |
+| [Collaborate](#collaborate-on-a-model) | `["--mcp", "--mcp-mode", "collaborate"]` | Pin geometry in a companion window and review the agent’s proposals. |
 | Interactive | `["--mcp"]` or `["--mcp", "--mcp-mode", "interactive"]` | You and the agent can both edit in the full workspace. Refresh the revision after either of you changes the model. |
 
 ![Breguet in the read-only Agent Preview with a gold lock and revision counter](screenshots/mcp-preview.png)
@@ -39,11 +40,11 @@ Try **Preview** with a copy of [Breguet](#photograph-and-test-breguet). Ask the 
 
 The mode stays fixed until you reconnect. Headless and Preview reject window commands such as bringing the editor to the front or opening a drawing window. Export the drawing instead. To check the session, call `maccad_list_documents` with `{"compact":true,"includePresentation":true}`. The response adds `mode` and the number of open `previews`. Append `"--mcp-tools", "studio"` to any of the argument lists to limit the catalog.
 
-Save the model before disconnecting. If a Headless or Preview connection ends with unsaved edits, MacCad keeps the last committed model for recovery on a normal launch. Unapplied proposals are excluded. Use separate copies when running two sessions on the same design.
+Save the model before disconnecting. If a Headless, Preview or Collaborate connection ends with unsaved edits, MacCad keeps the last committed model for recovery on a normal launch. Unapplied proposals are excluded. Use separate copies when running two sessions on the same design.
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load the full catalog (265 tools in MacCad 0.31.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load the full catalog (273 tools in the local v0.32.0 build for Interactive and Collaborate, 265 for Headless and Preview). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -63,6 +64,69 @@ Leave `args` as `["--mcp"]` to load the full catalog (265 tools in MacCad 0.31.0
 To combine the studies and Studio tools, use `["--mcp","--mcp-tools","studies,studio"]`. Each command appears once. A focused session accepts only listed tools and limits the commands inside `maccad_preview_plan` to that same catalog. Misspelled or empty names stop startup. To use the full range of CAD operations, reconnect with `["--mcp"]`.
 
 These presets control the tools offered to the client. They do not isolate files or restrict native window controls. Some include edits, saves and exports. Use a trusted client and explicit paths.
+
+## Collaborate on a model
+
+**Local v0.32.0 build** · [Watch the 40-second Breguet walkthrough](../Examples/videos/295-collaborate.mp4)
+
+Try changing the finish on one ring of [Breguet](../Examples/README.md#295-breguet-astronomical-clock). The clock has 955 bodies. You can point at the ring without finding its feature in the tree.
+
+1. Connect your client to the v0.32.0 executable with `["--mcp", "--mcp-mode", "collaborate"]`. For a local Debug build, use the absolute path to `.build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad` in this checkout. The 0.31.0 download predates Collaborate.
+2. Ask the client to open a **duplicate** of the clock. Place the companion beside the chat. Choose **View → Chapter**, then **Pin** and **Face**. Click the ivory band under XII. Check the badge says **Chapter ring 5**. If you hit a letter, clear the marks and tap beside it.
+3. Type “Make this chapter ring turned brass. Keep the rest in ivory.” Or click the mic, use macOS Dictation and correct the words before sending. Use your Mac’s Dictation shortcut if prompted. MacCad hands the client text. Speech in your client follows its own settings.
+4. Send the request. **Queued** means it is waiting. If the client is idle, choose **Copy to chat** and paste the request ID into your conversation. Ask it to acknowledge the request and propose the finish.
+5. Toggle **Before** and **After**. Check the single affected part and the rebuild result. **Accept** changes one ring. **Undo last change** restores the ivory. **Revise** creates a successor. **Dismiss** leaves the part alone.
+6. Choose **View → Return to model lighting**. Pin the dial again and ask to try **Amber**. Compare the light, then accept or dismiss it. Model lighting belongs to the window and leaves the saved Studio rig intact.
+
+![A numbered pin on Breguet’s ivory dial with the designer’s instruction ready to send](../Examples/screenshots/295-collaborate.png)
+
+### Mark the part you mean
+
+- **Pin** confirms a visible face, edge or body. The first mark freezes the view and pose. Additional marks use that same frame.
+- **Circle** suggests visible candidates. **Arrow** samples its ends. Check the numbered parts and confirm the ones you want. A circle samples the view and can miss small surfaces. Tap a missed part directly.
+- **Suggest a dimension** with the ruler. Enter the current value if known, type or drag the proposed value and choose mm, cm, in or degrees. The value records intent. The client must still identify the right driver.
+- **Check fit** on two distinct bodies. The result measures nominal clearance and interference at the pinned pose. A proposed two-body edit also reports the candidate result. Overlap fails the check. Without tolerances a noninterfering pair has an **unavailable** fit verdict. Verify limits separately with the shaft and bore tools.
+- In an **Interactive** MCP session, select geometry in the editor and choose **Model → Pin Selection for Agent**. **Model → Collaborate…** opens the companion without pinning. Compare changes in the editor.
+- To speak in the client instead, copy the pin token to chat before sending. Include the full token with your instruction. Changing the live selection cannot redirect a pin. If the target has changed, make a fresh pin.
+
+### Choose who can edit
+
+The permission menu applies to the current document. **Review** is the default. A client can inspect, reply and prepare a proposal. Only **Accept** in MacCad commits that proposal. **Observe** permits inspection and replies. **Autonomous** adds independent edits on explicitly granted parts. Pin the parts, choose **Allow confirmed pinned parts** and select individual operations. Open requests reserve their targets. To include another affected body, confirm it in a new request.
+
+**Pause** cancels pending proposals and stops agent edits. Reads, acknowledgments and replies still work. Resume locally and request a fresh preview. Closing the companion also pauses edits. Reopen it from the Model menu in Interactive or ask the client to open the same saved document again in Collaborate. Use **… → Save a Copy…** before disconnecting. The request history ends with the connection.
+
+### Client workflow
+
+Run these tools with the document handle returned by `maccad_open_document`. Copy IDs verbatim. A pin or request belongs to one document in one session.
+
+| Tool | When to use it |
+|---|---|
+| `maccad_list_requests` | Read permissions, pause state, revision and queue. For changes, pass the last returned cursor as `after`. |
+| `maccad_request_from_selection` | For an instruction given in chat, pass the designer’s `pinID`, `text` and a unique `operationID`. Optional `dimension` takes `value`, `unit` and optional `current`. Use `supersedes` for an open request being corrected. Skip this call if MacCad already queued it. |
+| `maccad_get_request` | Supply `requestID` and optionally `includeImage: true` for an annotated PNG while the frame is retained. Closed requests keep metadata. |
+| `maccad_acknowledge_request` | Mark the request Seen once the client has read it. Reading alone leaves it Queued. |
+| `maccad_check_request_fit` | Read nominal clearance and overlap on a two-body request. |
+| `maccad_reply_to_request` | Answer a question with `requestID`, `text` and `operationID`. The model revision stays unchanged. |
+| `maccad_propose_for_request` | Give the current `revision`, `requestID`, `operationID` and either plan steps or a lighting preset. Wait for local approval. |
+| `maccad_run_autonomous` | Give the current `revision` and independent `steps` within the local grant. Check the resulting body IDs and revision. |
+
+For the dial, pass this argument shape to `maccad_propose_for_request`. Replace the placeholders and revision with the values from the queue and confirmed target. Use a new operation ID for a new proposal. Reuse the same ID and payload to retry delivery.
+
+```json
+{
+  "document": "<document>",
+  "requestID": "<requestID>",
+  "operationID": "dial-finish-1",
+  "revision": 1,
+  "steps": [
+    {"command": "maccad_set_body", "arguments": {"body": "<bodyID>", "appearance": "turnedBrass"}}
+  ]
+}
+```
+
+In the full catalog, steps support `maccad_set_body`, `maccad_move_body`, `maccad_scale_body`, `maccad_set_extrusion_depth`, `maccad_edit_parameter` (set) and `maccad_edit_feature` (replace). For a gear, replace the gear feature with the desired face width and check the mating parts before accepting. For lighting, send `"lighting": "amber"` in place of `steps`. Submit one proposal at a time. After a revision change, read the queue again and rebuild the preview if the request is still valid. Direct writes, saved workflows and `maccad_apply_plan` cannot approve a request.
+
+Tools-only clients can check `pendingRequests` after a call. Clients with resource subscriptions can subscribe to `maccad://collaborate/requests` and refresh on `notifications/resources/updated`. The resource reports queue summaries. Read the request for details. A notification does not guarantee that an idle agent will wake up.
 
 ## Photograph and test Breguet
 

@@ -345,6 +345,10 @@ Open a fresh copy of **217 Capella Bearing Carrier**. Compare the way ink and fo
 
 ## Check a design with your AI
 
+**Prefer to point?** In the [v0.32.0 Collaborate walkthrough](mcp.md#collaborate-on-a-model), pin the ivory dial of Breguet and ask for turned brass. Compare the finish in the same light before accepting. Choose **Review** to approve each proposal yourself or **Observe** to ask questions without edits.
+
+### Check the spindle cartridge
+
 Use **16 Spindle Cartridge** to answer a specific question. Will enlarging the mounting bolt circle affect the clearance between the housing and the spindle?
 
 1. Duplicate the package in Finder. Keep the original closed. Copy the absolute path of the duplicate and choose a fresh PDF destination.

@@ -50,7 +50,9 @@ Ask your AI to [find another way to reach the same point](docs/mcp.md#solve-and-
 
 ## Give your AI a CAD workbench
 
-MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [265 tools](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Ask it to [try up to 64 combinations](docs/project-engineering.md#optimize-linked-parameters) against your design requirements. Review the material it would add or remove before you apply the change.
+**[Point to one part in 955](Examples/videos/295-collaborate.mp4)** · Watch the ivory dial turn to brass, undo the change and warm the light. [Try Collaborate in the local v0.32.0 build](docs/mcp.md#collaborate-on-a-model).
+
+MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [the full tool catalog](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Ask it to [try up to 64 combinations](docs/project-engineering.md#optimize-linked-parameters) against your design requirements. Review the material it would add or remove before you apply the change.
 
 [Choose how you work together](docs/mcp.md#choose-how-maccad-appears). Have your agent run a [design study](docs/mechanical-design.md#rank-designs-across-operating-conditions) offscreen, watch it [photograph Breguet](docs/mcp.md#photograph-and-test-breguet) in a read-only preview, or share the full editor and take the controls yourself.
 

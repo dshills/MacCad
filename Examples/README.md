@@ -3962,6 +3962,12 @@ Open **Saved Views → Chapter**. Return to **Model** and choose **View → Mode
 
 Select **Observatoire** in Product Configurations. Look for seven spokes instead of five, a mahogany base and a 22 mm rise in the planetary display. Restore **Versailles**, then choose **Model → Compound Motion…** and press **Play**. Watch the seconds pointer and the small balance at six o’clock. The lunar and planetary motions are illustrative.
 
+**[Point to one part in 955](videos/295-collaborate.mp4)** · [Collaborate walkthrough](../docs/mcp.md#collaborate-on-a-model) · Local v0.32.0 build
+
+[![A numbered pin on the ivory chapter ring in the Collaborate companion](screenshots/295-collaborate.png)](videos/295-collaborate.mp4)
+
+Open a copy in Collaborate and choose **View → Chapter**. Pin the ivory band beneath XII. Check the label says **Chapter ring 5** and ask the agent to try **Turned Brass**. Compare **Before** and **After**, accept, then undo. Only the selected band changes. The hands, lettering and other ten chapter rings keep their finishes.
+
 [Watch the 18-second film](videos/295-breguet.mp4) · [Compare three finishes](../docs/project-engineering.md#compare-design-options) · [Check seven gear pairs](../docs/assembly-motion.md#check-the-breguet-gear-train)
 
 Choose **File → Export Animation… → Showreel**. Set **Two turns** and **Long holds**. Watch the hands continue to advance while the camera lingers on a detail. To inspect the movement one part at a time, [export an interactive 3D view](../docs/inspection-and-exchange.md#share-an-interactive-3d-view).
