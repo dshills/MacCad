@@ -156,7 +156,7 @@ struct CommandSearch: View {
             case .moveJoint: Spec("Move Joint", "interactive motion cycle drag hinge slider screw crank", { $0.hasMovableJoint ? needNoSplit($0) : "Save a movable joint or screw drive in Assembly Motion" }) { $0.beginMovingJoint() }
             case .playDrive: Spec("Play Drive", "motion animate animation motor run start playback", { $0.part.package.manifest.motorDrive != nil ? needNoSplit($0) : "Set up and save a Motor Drive first" }) { $0.playSavedDrive() }
             case .playExplosion: Spec("Play Exploded View", "motion animate animation explosion playback", { $0.part.package.manifest.explodedView == nil ? "Save an exploded layout first" : nil }) { $0.playSavedExplosion() }
-            case .exportAnimation: Spec("Export Animation", "video mp4 movie turntable motion", { $0.canExportMovie ? nil : "Show a solid without Section or Blueprint" }) { d in Task { @MainActor in d.chooseMovie() } }
+            case .exportAnimation: Spec("Export Animation", "video mp4 movie turntable motion showreel storyboard", { $0.canExportMovie ? nil : "Show a solid without Section or Blueprint" }) { d in Task { @MainActor in d.chooseMovie() } }
             case .motorDrive: Spec("Motor Drive", "motion animate animation rpm gear mate pulley belt rack pinion playback", { $0.part.bodies.isEmpty ? "Create or import a solid first" : needNoSplit($0) }) { $0.beginMotor() }
             case .rolledSheet: Spec("Rolled Sheet", "cone cylinder duct frustum hopper develop sector sheet metal flat pattern") { $0.startRolledSheet() }
             case .gussetPlate: Spec("Gusset Plate", "truss brace frame weld reinforcement corner triangular plate dxf") { $0.startGussetPlate() }

@@ -933,7 +933,7 @@ private struct MotionChoices: View {
             row(hasLayout ? "Edit Exploded Layout" : "Set Up Exploded View", "square.3.layers.3d",
                 "Group parts and choose how far each group moves.", document.canEditExplodedView, document.beginExplodedView)
             Divider().padding(.vertical, 3)
-            row("Export Animation…", "film", "Save a turntable, saved drive or exploded layout as a 1080p MP4.",
+            row("Export Animation…", "film", "Film a showreel, drive, turntable or exploded layout as a 1080p MP4.",
                 document.canExportMovie) {
                 // Let the popover dismiss before entering the modal save panel.
                 Task { @MainActor in document.chooseMovie() }

@@ -10,10 +10,12 @@ import UniformTypeIdentifiers
 @MainActor
 struct MotionMovie {
     enum Mode: String, CaseIterable, Codable {
-        case motor, turntable, cinematic, storyboard, cutaway, cinematicCutaway, exploded, stagedExplosion, removal
+        case showreel, compound, motor, turntable, cinematic, storyboard, cutaway, cinematicCutaway, exploded, stagedExplosion, removal
         var sections: Bool { self == .cutaway || self == .cinematicCutaway }
         var title: String {
             switch self {
+            case .showreel: "Showreel · cameras and motion"
+            case .compound: "Compound motion"
             case .motor: "Motor drive"
             case .turntable: "Turntable"
             case .cinematic: "Cinematic orbit"
@@ -42,8 +44,39 @@ struct MotionMovie {
     let path: [SavedCameraView.Pose]
     let stages: [CADID: Int]
     let stageCount: Int
+    let compound: CompoundMotion?
+    let driveTurns: Double
+    let timing: ShotTiming?
 
-    init(document: SceneDocument, mode: Mode, seconds: Double?, fps: Int, removal: RemovalMovie? = nil, ghostBodyIDs: [CADID] = [], viewIDs: [CADID]? = nil) throws {
+    /// Fractions mark the centers of the holds. Interpolate only between holds, so
+    /// the mechanism keeps moving even when the viewer is studying a detail.
+    struct ShotTiming {
+        let fractions: [Double]
+        let hold: Double
+
+        init(count: Int, frames: Int, fractions: [Double]?, hold: Double) throws {
+            guard count >= 2, frames >= count, (0...80).contains(hold) else {
+                throw SketchError.invalid("Use two or more camera positions and a hold from 0 to 80 percent.")
+            }
+            let times = fractions ?? (0..<count).map { Double($0) / Double(count - 1) }
+            guard times.count == count, times.first == 0, times.last == 1,
+                  zip(times, times.dropFirst()).allSatisfy({ ($1 - $0) * Double(frames - 1) >= 1 - 1e-8 }) else {
+                throw SketchError.invalid("Use one increasing time fraction per view from 0 to 1, at least one frame apart.")
+            }
+            self.fractions = times
+            self.hold = hold / 100
+        }
+
+        func phase(_ t: Double) -> Double {
+            let end = fractions.firstIndex { $0 > t } ?? (fractions.count - 1)
+            guard end > 0 else { return 0 }
+            let local = (t - fractions[end - 1]) / (fractions[end] - fractions[end - 1])
+            return Double(end - 1) + min(1, max(0, (local - hold / 2) / (1 - hold)))
+        }
+    }
+
+    init(document: SceneDocument, mode: Mode, seconds: Double?, fps: Int, removal: RemovalMovie? = nil, ghostBodyIDs: [CADID] = [],
+         viewIDs: [CADID]? = nil, viewFractions: [Double]? = nil, holdPercent: Double? = nil, driveTurns: Double? = nil) throws {
         guard (mode == .removal) == (removal != nil), removal?.steps.isEmpty != true else {
             throw SketchError.invalid("Provide a verified removal sequence.")
         }
@@ -52,7 +85,18 @@ struct MotionMovie {
         geometry = document.geometry
         self.mode = mode
         let manifest = document.part.package.manifest
-        if mode == .storyboard {
+        let program = mode == .compound || mode == .showreel ? manifest.compoundMotion : nil
+        guard mode != .compound || program != nil else { throw SketchError.invalid("Save a compound motion rig first.") }
+        if let program {
+            try program.validate(members: Set(document.part.assembledBodies.map(\.id)))
+        }
+        guard driveTurns == nil || (program != nil && (-20...20).contains(driveTurns ?? 0)),
+              mode == .showreel || (viewFractions == nil && holdPercent == nil) else {
+            throw SketchError.invalid("Choose Showreel for camera timing and a compound rig for drive turns (−20 to 20).")
+        }
+        compound = program
+        self.driveTurns = driveTurns ?? 1
+        if mode == .storyboard || mode == .showreel {
             let saved = manifest.savedCameraViews.filter { $0.pose.studio != nil }
             let ids = viewIDs ?? saved.map(\.id)
             guard (2...SavedCameraView.maximumCount).contains(ids.count) else {
@@ -65,13 +109,16 @@ struct MotionMovie {
                 return view.pose
             }
         } else {
-            guard viewIDs == nil else { throw SketchError.invalid("Only a storyboard accepts viewIDs.") }
+            guard viewIDs == nil else { throw SketchError.invalid("Choose Storyboard or Showreel for saved cameras.") }
             path = []
         }
-        let motor = (mode == .motor || mode.sections) ? try manifest.motorDrive?.resolve(in: document.part) : nil
+        let motor = (mode == .motor || mode.sections || (mode == .showreel && program == nil)) ? try manifest.motorDrive?.resolve(in: document.part) : nil
         if mode == .motor, motor == nil { throw SketchError.invalid("Save a motor drive first.") }
         drive = motor
-        let duration = seconds ?? motor?.duration ?? removal.map { Double($0.segmentCount) * 2 } ?? 6
+        let automatic: Double? = mode == .showreel ? max(6, Double(path.count - 1) * 3) : nil
+        let removalSeconds = removal.map { Double($0.segmentCount) * 2 } ?? 6.0
+        let defaultSeconds = automatic ?? motor?.duration ?? removalSeconds
+        let duration = seconds ?? defaultSeconds
         if let removal, duration < 0.5 * Double(removal.segmentCount) {
             throw SketchError.invalid("Allow at least half a second for each pull or installation.")
         }
@@ -80,6 +127,8 @@ struct MotionMovie {
         }
         self.fps = fps
         frameCount = Int((duration * Double(fps)).rounded())
+        timing = mode == .showreel ? try ShotTiming(count: path.count, frames: frameCount,
+            fractions: viewFractions, hold: holdPercent ?? 24) : nil
         guard frameCount >= path.count else { throw SketchError.invalid("Allow a frame for each Studio view.") }
         bodies = removal == nil ? document.visibleGeometry : document.part.assembledBodies
         guard (1...GeometryService.maximumAssemblyBodyCount).contains(bodies.count) else { throw ViewportPNG.Failure.invalidScene }
@@ -101,13 +150,13 @@ struct MotionMovie {
         }
         stages = schedule; stageCount = count
         var settings = document.effectiveStudioSettings
-        if !ghosts.isEmpty || removal != nil || mode == .cinematic || mode.sections, settings == nil { settings = StudioSettings.Preset.gallery.settings }
+        if !ghosts.isEmpty || removal != nil || mode == .cinematic || mode == .compound || mode.sections, settings == nil { settings = StudioSettings.Preset.gallery.settings }
         settings?.transparentPNG = false
         studio = settings
         let lens = document.camera.studioLens(settings)
         if let removal {
             offsets = [:]; camera = try removal.fitted(lens, bodies: bodies)
-        } else if mode == .storyboard {
+        } else if mode == .storyboard || mode == .showreel {
             offsets = manifest.explodedView?.offsets ?? [:]; camera = Camera(savedPose: path[0])
         } else if mode == .exploded || mode == .stagedExplosion {
             guard let layout = manifest.explodedView else { throw SketchError.invalid("Save an exploded layout first.") }
@@ -165,7 +214,7 @@ struct MotionMovie {
     // saved lens, exposure, focus plane, light direction and exploded layout.
     func pathPose(_ position: Double) -> (Camera, StudioSettings)? {
         guard path.count >= 2 else { return nil }
-        let phase = min(1, max(0, position)) * Double(path.count - 1)
+        let phase = timing?.phase(position) ?? (min(1, max(0, position)) * Double(path.count - 1))
         let index = min(path.count - 2, Int(phase))
         let a = path[index], b = path[index + 1]
         guard let left = a.studio, let right = b.studio, let first = path[0].studio else { return nil }
@@ -229,6 +278,11 @@ struct MotionMovie {
         return ViewportSectionGeometry(surfaces: slices)
     }
 
+    func motions(at position: Double) -> [CADID: MotorDrive.Motion] {
+        if let compound { return compound.pose(SIMD3(360 * driveTurns * position, 0, 0)) }
+        return drive?.pose(at: position) ?? [:]
+    }
+
     func image(at frame: Int) async throws -> CGImage {
         let position = Double(frame) / Double(frameCount - 1)
         let step = removal?.frame(at: position)
@@ -236,7 +290,7 @@ struct MotionMovie {
         if let removal, renderer.bodyAppearance.sources.count != visible.count {
             try load(visible, presets: removal.records.mapValues(\.appearance), tangents: false)
         }
-        let motions = drive?.pose(at: position) ?? [:]
+        let motions = motions(at: position)
         let poseOnPath = pathPose(position)
         let spread = mode == .exploded ? 0.5 - 0.5 * cos(position * 2 * .pi)
             : (poseOnPath?.1.explodedPercent ?? 100) / 100
@@ -332,6 +386,12 @@ struct MotionMovie {
     }
 }
 
+/// Only enable controls used by the selected export.
+private final class MovieOptions: NSStackView {
+    var modeChanged: (() -> Void)?
+    @objc func updateMode() { modeChanged?() }
+}
+
 extension SceneDocument {
     var canExportMovie: Bool {
         !editing && !saving && !isExporting && !showsSketchCanvas && !visibleGeometry.isEmpty &&
@@ -354,10 +414,11 @@ extension SceneDocument {
         let modes = MotionMovie.Mode.allCases.filter { mode in
             if !installation.isEmpty { return mode == .removal }
             return switch mode {
+            case .compound: manifest.compoundMotion != nil
             case .motor: manifest.motorDrive != nil
             case .turntable, .cinematic, .cutaway, .cinematicCutaway: true
             case .removal: false
-            case .storyboard: manifest.savedCameraViews.filter { $0.pose.studio != nil }.count >= 2
+            case .storyboard, .showreel: manifest.savedCameraViews.filter { $0.pose.studio != nil }.count >= 2
             case .exploded, .stagedExplosion: manifest.explodedView != nil
             }
         }
@@ -365,12 +426,41 @@ extension SceneDocument {
         picker.addItems(withTitles: modes.map(\.title))
         let ghostID = selectedBody.flatMap { id in visibleGeometry.contains(where: { $0.id == id }) ? id : nil }
         let ghost = NSButton(checkboxWithTitle: "Ghost selected body", target: nil, action: nil)
-        let accessory: NSView? = if !installation.isEmpty { nil }
-        else if ghostID != nil {
-            { let s = NSStackView(views: [picker, ghost]); s.orientation = .vertical; s.frame.size = NSSize(width: 255, height: 62); return s }()
-        } else { picker }
+        let duration = NSPopUpButton()
+        let seconds: [Double?] = [nil, 3, 6, 12, 20, 30, 45, 60]
+        duration.addItems(withTitles: seconds.map { value in value.map { "\(Int($0)) seconds" } ?? "Automatic duration" })
+        let hold = NSPopUpButton()
+        hold.addItems(withTitles: ["Brief holds", "No holds", "Long holds"])
+        let turns = NSPopUpButton()
+        turns.addItems(withTitles: ["One turn", "Two turns", "Four turns", "Reverse", "Paused"])
+        let stack = MovieOptions()
+        stack.addArrangedSubview(picker)
+        stack.addArrangedSubview(duration)
+        hold.setAccessibilityLabel("Camera holds")
+        turns.setAccessibilityLabel("Compound drive turns")
+        duration.setAccessibilityLabel("Movie duration")
+        picker.setAccessibilityLabel("Animation mode")
+        stack.modeChanged = { [weak picker, weak hold, weak turns] in
+            guard let picker, modes.indices.contains(picker.indexOfSelectedItem) else { return }
+            let mode = modes[picker.indexOfSelectedItem]
+            hold?.isEnabled = mode == .showreel
+            turns?.isEnabled = mode == .compound || mode == .showreel
+        }
+        picker.target = stack
+        picker.action = #selector(MovieOptions.updateMode)
+        stack.updateMode()
+        stack.orientation = .vertical
+        if modes.contains(.showreel) || modes.contains(.compound) {
+            let timing = NSStackView()
+            if modes.contains(.showreel) { timing.addArrangedSubview(hold) }
+            if modes.contains(.compound) { timing.addArrangedSubview(turns) }
+            stack.addArrangedSubview(timing)
+        }
+        if ghostID != nil { stack.addArrangedSubview(ghost) }
+        stack.frame.size = NSSize(width: 320, height: CGFloat(stack.arrangedSubviews.count * 34))
+        let accessory: NSView? = installation.isEmpty ? stack : nil
         let name = installation.isEmpty ? "MacCad Animation.mp4" : "Installation.mp4"
-        let message = installation.isEmpty ? "Full HD · 24 fps · Motor speed or six seconds for camera and layout moves"
+        let message = installation.isEmpty ? "Full HD · 24 fps · Holds apply to Showreel. Turns apply to compound motion."
             : "Verified installation · 1080p · 24 fps · Two seconds per step"
         let startExport: (URL) -> Void = { [weak self] url in
             guard let self else { return }
@@ -382,8 +472,11 @@ extension SceneDocument {
                     guard self.part.evaluationID == evaluation else { throw SketchError.invalid("The model changed. Review the route again.") }
                     let route = installation.isEmpty ? nil : RemovalMovie(steps: installation, sequence: .install,
                         records: Dictionary(uniqueKeysWithValues: manifest.bodies.map { ($0.id, $0) }))
-                    let movie = try MotionMovie(document: self, mode: mode, seconds: nil, fps: 24, removal: route,
-                                                ghostBodyIDs: ghost.state == .on ? [ghostID].compactMap { $0 } : [])
+                    let drivesRig = (mode == .compound || mode == .showreel) && manifest.compoundMotion != nil
+                    let movie = try MotionMovie(document: self, mode: mode, seconds: seconds[duration.indexOfSelectedItem],
+                        fps: 24, removal: route, ghostBodyIDs: ghost.state == .on ? [ghostID].compactMap { $0 } : [],
+                        holdPercent: mode == .showreel ? [24, 0, 55][hold.indexOfSelectedItem] : nil,
+                        driveTurns: drivesRig ? [1, 2, 4, -1, 0][turns.indexOfSelectedItem] : nil)
                     try await self.writeMovie(movie, to: url, overwrite: true, ticket: ShopDrawingExportTicket())
                 } catch is CancellationError {} catch { self.report(error) }
             }

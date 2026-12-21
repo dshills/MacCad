@@ -61,6 +61,41 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(progressive.center.w, 255); XCTAssertEqual(renderer.traceBuildCount, 1)
     }
 
+    @MainActor func testShowreelRunsCompoundDriveThroughCameraHoldsWithoutChangingDocument() async throws {
+        let (history, _, _) = try await makeStockHistory(thickness: 7)
+        var package = history.current.package
+        let id = try XCTUnwrap(history.current.assembledBodies.first?.id)
+        package.manifest.compoundMotion = CompoundMotion(joints: [
+            .init(name: "Wheel", axis: [0,0,1], pivot: .zero, ratios: [1,0,0], linear: false, bodies: [id])
+        ])
+        let doc = try await openDocument(copyOf: package)
+        defer { doc.cancelOperations() }
+        doc.toggleStudio()
+        for (index, angle) in [0, 1, 2].enumerated() {
+            doc.orient(to: .init(Float(angle), 0), animated: false)
+            try doc.saveCameraView(named: "Shot \(index)")
+        }
+        let saved = doc.part.package.manifest, camera = doc.camera
+        let movie = try MotionMovie(document: doc, mode: .showreel, seconds: 3, fps: 24,
+                                    viewFractions: [0, 0.25, 1], holdPercent: 40, driveTurns: -1)
+        XCTAssertEqual(movie.frameCount, 72)
+        XCTAssertEqual(movie.pathPose(0.23)?.0, movie.pathPose(0.30)?.0)
+        XCTAssertEqual(movie.pathPose(1)?.0, camera)
+        let motion = try XCTUnwrap(movie.motions(at: 0.25)[id])
+        XCTAssertEqual(motion.angle * motion.axis.z, -.pi / 2, accuracy: 1e-8)
+        XCTAssertNotEqual(movie.motions(at: 0.23)[id]?.angle, movie.motions(at: 0.30)[id]?.angle)
+        let image = try await movie.image(at: 18)
+        XCTAssertEqual(image.width, 1920)
+        XCTAssertNil(doc.compoundState)
+        XCTAssertEqual(doc.camera, camera)
+        XCTAssertEqual(doc.part.package.manifest.revision, saved.revision)
+        for fractions in [[0, 0.25], [0, 0, 1], [0, 0.001, 1], [0, 0.8, 0.1]] {
+            XCTAssertThrowsError(try MotionMovie(document: doc, mode: .showreel, seconds: 1, fps: 12, viewFractions: fractions))
+        }
+        XCTAssertThrowsError(try MotionMovie(document: doc, mode: .compound, seconds: 1, fps: 12, holdPercent: 15))
+        XCTAssertThrowsError(try MotionMovie(document: doc, mode: .storyboard, seconds: 1, fps: 12, driveTurns: 1))
+    }
+
     @MainActor func testStudioPathInterpolatesCameraLensAndExplosionWithoutChangingDocument() async throws {
         let doc = try makeDocument()
         defer { doc.cancelOperations() }
@@ -169,6 +204,24 @@ final class StudioRenderTests: XCTestCase {
         let bounds = try XCTUnwrap(accessors.first?["max"] as? [Double])
         XCTAssertEqual(bounds[0], 0.012, accuracy: 0.0001); XCTAssertEqual(bounds[1], 0.009, accuracy: 0.0001)
         XCTAssertEqual((root["images"] as? [Any])?.count, 1)
+        let html = folder.appendingPathComponent("Review.html")
+        let title = "Café </script><script>bad()</script>"
+        try export.write(to: html, format: "html", title: title)
+        let page = try String(contentsOf: html, encoding: .utf8)
+        XCTAssertFalse(page.contains(title))
+        XCTAssertTrue(page.contains("default-src 'none'"))
+        XCTAssertFalse(page.contains("__NONCE__"))
+        let start = try XCTUnwrap(page.range(of: #"id="model">"#)).upperBound
+        let end = try XCTUnwrap(page[start...].range(of: "</script>")).lowerBound
+        let embedded = try XCTUnwrap(Data(base64Encoded: String(page[start..<end])))
+        let length = embedded.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset: 12, as: UInt32.self)) }
+        let sceneData = try XCTUnwrap(JSONSerialization.jsonObject(with: embedded[20..<(20+length)]) as? [String: Any])
+        XCTAssertEqual((sceneData["extras"] as? [String: String])?["title"], title)
+        let nodes = try XCTUnwrap(sceneData["nodes"] as? [[String: Any]])
+        XCTAssertEqual(nodes.count, 2)
+        XCTAssertEqual(nodes.compactMap { ($0["extras"] as? [String: Any])?["part"] as? Int }, [0, 0])
+        XCTAssertEqual(embedded[(20+length)...], file[(20+count)...], "Geometry, material UVs and decal bytes must match GLB.")
+        XCTAssertThrowsError(try export.write(to: html, format: "html"))
         let usdz = folder.appendingPathComponent("Shot.usdz")
         try export.write(to: usdz, format: "usdz")
         let archive = try Data(contentsOf: usdz)
