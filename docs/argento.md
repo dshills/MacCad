@@ -1,6 +1,6 @@
 # Argento · a mechanical rangefinder
 
-[MacCad](../README.md) · [Editable camera](../Examples/296%20Argento%20Rangefinder.maccad) · [Example gallery](../Examples/README.md#296-argento-rangefinder) · [MCP](mcp.md)
+[MacCad](../README.md) · [Watch the 16-second film](../Examples/videos/296-cinema.mp4) · [Editable camera](../Examples/296%20Argento%20Rangefinder.maccad) · [Example gallery](../Examples/README.md#296-argento-rangefinder) · [MCP](mcp.md)
 
 ![Argento with a brushed titanium shell, black leather and a black lens barrel](../Examples/screenshots/296-argento.png)
 
@@ -57,6 +57,10 @@ Open a disposable copy in [Live Preview](mcp.md#live-preview). Try asking your a
 2. Call `maccad_compound_motion` with the current `document`, `revision`, `action: "show"`, `angleDegrees: 170` and `detail: true`. Repeat at 185°. Compare **Shutter blade 1** and **Iris blade 1**. Only the shutter should turn between these two stops.
 3. At each stop call `maccad_export_image` with `subject: "studio"`, `resolution: "hd"` and a new absolute PNG path. Finish with `maccad_compound_motion` and `action: "close"`.
 4. To change finishes, use `maccad_list_configurations`, then `maccad_preview_configuration` with the chosen `configurationID`. Review before applying.
+
+## Reshoot the film
+
+Start with the [ten camera cues](../Examples/videos/296-cinema.json). Supply the JSON fields to `maccad_export_animation` along with the open camera's `document`, current `revision`, `mode: "timeline"` and a new absolute MP4 path. To see more of the gold threads, change `explodedPercent` in the third cue from **48** to **65**. Preview the effect with `proofFrame` and a PNG path before exporting the movie.
 
 The [verification script](../Scripts/verify-argento.py) works on a copy. It measures the iris edges using the actual blade profiles and their reported transforms, checks the shutter and gear clearances, reopens each configuration, and tests the hood edit and undo. Use the [generator](../Scripts/argento.py) with a new output directory to recreate all 1,117 bodies and 2,234 features.
 
