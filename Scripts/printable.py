@@ -214,11 +214,11 @@ class Build(Nautilus):
         self.gear("Sun",18,2,11,10,(0,0,0),CORAL)
         self.finish()
         self.joint = None
-        # Use an above-plane carrier with downward open pivot tubes. The
+        # Use an above-plane carrier with downward pivot pins. The
         # spider is printed separately, inverted. The gear pack stays together.
         spider = self.disc("Carrier",0,0,11.55,16.55,13,CYAN,6)
         self.resize("hub_height",5)
-        self.cut(spider,[self.disc(None,8*cos(a),8*sin(a),10,23,1.4)
+        self.cut(spider,[self.disc(None,9.5*cos(a),9.5*sin(a),10,23,1.4)
                          for a in angles(3,pi/3)],"Index holes")
         arms=[]
         for a in angles(3):
@@ -259,7 +259,7 @@ class Build(Nautilus):
         for i,a in enumerate(angles(6)):
             p=xy(36,15,a)
             mounts.append(self.disc(None,*p,24,41,1.35))
-            profile=[xy(1,0,a)] + [xy(45*cos(t)+1,45*sin(t),a) for t in
+            profile=[xy(3,1.15,a),xy(3,-1.15,a)] + [xy(45*cos(t)+1,45*sin(t),a) for t in
                                      [radians(-30+n*3) for n in range(21)]]
             petal=self.poly(f"Petal {i+1}",profile,39.5,43,(CYAN,JADE,PEARL)[i%3])
             self.cut(petal,[self.disc(None,*p,38,44,1.75),
@@ -368,7 +368,7 @@ class Build(Nautilus):
                 ("Minute",radians(30),64,11,1.9,PEARL,12)]:
             center=(length-12)/2
             hand=self.pad(label,*xy(center,0,a),z,z+1.2,length+12,9,4.4,color,a=a)
-            self.join(hand,[self.disc(None,0,0,z+.7,z+2.1,5.1)],"Thicken hub")
+            self.join(hand,[self.disc(None,0,0,z+.7,z+2.1,4.3)],"Thicken hub")
             arbor=self.disc(label+" arbor",0,0,z-1,z+3,bore)
             self.diameter(label.lower()+"_bore",2*bore)
             self.cut(hand,[arbor,
