@@ -486,7 +486,7 @@ final class StudioPresentation: NSWindow, NSWindowDelegate {
     }
 
     static func perform(_ action: String, in document: SceneDocument) async throws {
-        guard !Application.backgroundTests else {
+        guard !Application.workspaceHidden else {
             throw MCPFailure("Full-screen presentations require a visible MacCad session. Use studio_batch for offscreen images.")
         }
         if action == "present" {

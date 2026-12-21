@@ -4594,6 +4594,22 @@ final class SceneDocument: ObservableObject {
     }
 
     func beginCloseFinalization() -> Bool { guard !editing, !saving else { return false }; fileFinalizing = true; return true }
+    // A disconnected monitor has no editor to answer a save sheet. Preserve the
+    // last committed model without writing to the caller's file or applying drafts.
+    func preserveMCPWork() async throws {
+        guard !saving else { throw CocoaError(.fileWriteUnknown) }
+        cancelOperations()
+        let epoch = fenceRecovery()
+        defer { recoveryBlocked = false }
+        await retrySaveRecovery(epoch: epoch)
+        guard dirty else { return }
+        let package = part.package
+        try await recovery.snapshot(package, source: url, generation: fileGeneration, epoch: epoch)
+        guard let entry = await recovery.currentSnapshot, entry.documentId == manifest.documentId,
+              entry.revision == manifest.revision else { throw CocoaError(.fileWriteUnknown) }
+        recoveredRevision = entry.revision
+    }
+
     func prepareRecoveryForQuit() async throws -> [RecoveryStore.QuitDiscard] {
         [try await recovery.prepareQuitDiscard(epoch: fenceRecovery()), recoveryClaim?.quitDiscard].compactMap { $0 }
     }

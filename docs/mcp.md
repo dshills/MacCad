@@ -2,11 +2,11 @@
 
 [MacCad README](../README.md) · [Visual tour](whats-new.md) · [Spindle cartridge walkthrough](#spindle-cartridge-walkthrough)
 
-An MCP client can launch a visible MacCad instance and create or open documents, build and edit solids, inspect geometry, change the viewport, and export files. Edits appear in the native window and participate in its undo history. Documents open in that client-launched instance. You can use its windows by hand while the client is connected.
+An MCP client can build and edit solids, inspect geometry, change the viewport and export files. Choose whether to work together in the editor, watch a live preview or keep the desktop clear. Each connection launches its own copy of MacCad with its own documents and undo history.
 
 ## Connect a client
 
-[Install MacCad](getting-started.md#install-maccad) in Applications. The release includes the server. In your MCP client, add a local **stdio** server named `maccad`. Set the command to the executable inside the app and pass `--mcp` as its only argument. For clients that accept an `mcpServers` configuration, use this entry.
+[Install MacCad](getting-started.md#install-maccad) in Applications. The release includes the server. In your MCP client, add a local **stdio** server named `maccad`. Set the command to the executable inside the app and pass `--mcp` for the standard editor. For clients that accept an `mcpServers` configuration, use this entry.
 
 ```json
 {
@@ -22,6 +22,24 @@ An MCP client can launch a visible MacCad instance and create or open documents,
 Reconnect the client and ask it to list the open MacCad documents using `maccad_list_documents`. An empty list is normal on first launch. If a model is open in another copy of MacCad, open a duplicate through the client. For a [development build](development.md#build-and-test), replace the command with the absolute path to `.build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad` in your checkout.
 
 MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). The server runs locally and requires no port or account. Use a client you trust with your designs. It can read model data and request edits, saves and exports. File tools take explicit absolute local paths. Save As and export require `overwrite: true` to replace an existing destination. Save to the document's own path uses MacCad's normal file conflict checks.
+
+### Choose how MacCad appears
+
+With the 0.31 development build, set the server’s `args` before connecting. You can save three client profiles with the same executable. Pick the one you want for each task.
+
+| Mode | Server arguments | What you see |
+|---|---|---|
+| Headless | `["--mcp", "--mcp-mode", "headless"]` | MacCad keeps the desktop clear. Ask for a PNG or PDF when you want a progress check. |
+| Preview | `["--mcp", "--mcp-mode", "preview"]` | Each model gets a small, resizable **Agent Preview** panel. It leaves keyboard focus with your current app. |
+| Interactive | `["--mcp"]` or `["--mcp", "--mcp-mode", "interactive"]` | You and the agent can both edit in the full workspace. Refresh the revision after either of you changes the model. |
+
+![Breguet in the read-only Agent Preview with a gold lock and revision counter](screenshots/mcp-preview.png)
+
+Try **Preview** with a copy of [Breguet](#photograph-and-test-breguet). Ask the agent to recall **Chapter**, then **Tourbillon**. Watch the camera move from the dial to the escapement. The gold lock means the panel ignores modeling input. **The agent can still edit and save.** Close the panel to stop watching and leave the model open for the agent.
+
+The mode stays fixed until you reconnect. Headless and Preview reject window commands such as bringing the editor to the front or opening a drawing window. Export the drawing instead. To check the session, call `maccad_list_documents` with `{"compact":true,"includePresentation":true}`. The response adds `mode` and the number of open `previews`. Append `"--mcp-tools", "studio"` to any of the argument lists to limit the catalog.
+
+Save the model before disconnecting. If a Headless or Preview connection ends with unsaved edits, MacCad keeps the last committed model for recovery on a normal launch. Unapplied proposals are excluded. Use separate copies when running two sessions on the same design.
 
 ### Load a smaller tool catalog
 
@@ -1044,6 +1062,18 @@ Open [Denebola](../Examples/README.md#213-denebola-spoked-drive). Ask your MCP c
 Send one to eight points. Faces are the default. Edges and vertices snap within eight pixels of the original image. A miss returns `hit: false`. A face without a reusable reference has a body ID and a reason, with no `selection`. When present, `meshPointMM` is an approximate point on the display mesh. Use the returned reference with the measurement tools for precise values.
 
 You can reuse the same frame after rotating the view. A new capture in that document replaces it. Capture again after an edit or reopen. Set `includeImage: false` with points for a data-only response.
+
+### Identify three faces on Breguet
+
+Recall **Chapter** on [Breguet](#photograph-and-test-breguet), then capture a fresh `maccad_visual_pick` frame without an orientation override. Use the frame’s own coordinates. The picker fits the entire clock, so the live preview may have a different crop. Send the following `points` with the document, revision and returned `frameID`.
+
+```json
+[{"x":0.5,"y":0.12},{"x":0.3525,"y":0.52},{"x":0.6025,"y":0.5267}]
+```
+
+![MacCad identifies the gold Sun, a column and the ivory chapter ring among 955 bodies](screenshots/breguet-visual-pick.png)
+
+Compare the numbered pins with the intended parts before proposing an edit. Ask for the material of pin 3. The result identifies **Chapter ring 5** and its **Ceramic Ivory** finish.
 
 ## Look through an assembly
 

@@ -123,6 +123,7 @@ private struct ProjectDropBadge: View {
 final class DocumentWindow: NSWindowController, NSWindowDelegate {
     let automationID = UUID().uuidString.lowercased()
     let sceneDocument: SceneDocument
+    var agentPreview: MCPPreviewPanel?
     let templateName: String?
     var didClose: (() -> Void)?
     var placement: DocumentWindowPlacement?
@@ -170,7 +171,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
          openDesign: @escaping () -> Void = {}, showGallery: @escaping () -> Void = {},
          save: @escaping () -> Task<Bool, Never>?, saveCopy: @escaping () -> Void = {},
          startsTutorial: Bool = false, templateName: String? = nil, untitledName: String = "Untitled",
-         attachWorkspace: Bool = !Application.backgroundTests) {
+         attachWorkspace: Bool = !Application.workspaceHidden) {
         self.sceneDocument = document
         self.templateName = templateName
         self.save = save
@@ -326,6 +327,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
             if key == .dependencyInspector { dependencyBrowser = nil }
             return
         }
+        agentPreview?.close(); agentPreview = nil
         for panel in panels.values { panel.close() }
         panels.removeAll()
         dependencyBrowser = nil
@@ -481,10 +483,14 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // Native tab groups and inspectors need ordered windows and a real responder chain.
     // Keep those windows invisible and let pointer events pass through during hosted tests.
     static func prepareBackgroundWindow(_ window: NSWindow?) {
-        guard backgroundTests else { return }
+        guard workspaceHidden else { return }
         window?.alphaValue = 0
         window?.ignoresMouseEvents = true
     }
+
+    fileprivate(set) static var mcpMode: MCPMode = .interactive
+
+    static var workspaceHidden: Bool { mcpMode != .interactive || backgroundTests }
 
     static var backgroundTests: Bool {
         // Signed MCP verification uses the same offscreen rendering path.
@@ -547,6 +553,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard let window = libraryController?.window else { return false }
         return NSApp.keyWindow === window
     }
+    private var disconnectedWithRecovery = false
     fileprivate var mcpOutput: FileHandle?
     fileprivate var mcpToolsets: Set<MacCadMCP.Toolset> = []
     private lazy var geometry = GeometryService(
@@ -567,6 +574,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let tools = MacCadMCP(application: self)
             MCPServer(tools: MacCadMCP.catalog(mcpToolsets), invoke: tools.call).start(output: output) { [weak self] in
                 guard let self else { return }
+                if Self.mcpMode != .interactive {
+                    Task { await self.endMonitoredSession() }
+                    return
+                }
                 for window in self.windows where window.sceneDocument.automatedMotor {
                     window.sceneDocument.closeMotor()
                 }
@@ -576,7 +587,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
         // Focused hosted tests need neither an untitled document nor recovery UI.
-        if Self.backgroundTests { return }
+        if Self.workspaceHidden { return }
         if let options = QualificationOptions.from(CommandLine.arguments) {
             let tracker = ViewportPresentations()
             let document = createWindow(presentations: tracker).sceneDocument
@@ -602,6 +613,24 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Task { await self.presentRecovery(automatically: true, welcome: firstLaunch) }
     }
 
+    private func endMonitoredSession() async {
+        var pending = windows
+        for window in pending { window.agentPreview?.close() }
+        while !pending.isEmpty {
+            var retry: [DocumentWindow] = []
+            for window in pending {
+                do { try await window.sceneDocument.preserveMCPWork() }
+                catch { retry.append(window) }
+            }
+            guard !retry.isEmpty else { break }
+            pending = retry
+            FileHandle.standardError.write(Data("MacCad will retry recovery after disconnection.\n".utf8))
+            do { try await Task.sleep(for: .seconds(10)) } catch { return }
+        }
+        disconnectedWithRecovery = true
+        NSApp.terminate(nil)
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         #if DEBUG
         // Closing a fixture window must not end the hosted XCTest process.
@@ -611,6 +640,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if disconnectedWithRecovery { return .terminateNow }
         guard !quitting else { return .terminateLater }
         // Save before a sequence of confirmation sheets changes the frontmost model.
         let front = current ?? windows.first { $0.window?.isMainWindow == true }
@@ -698,7 +728,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                               templateName: String? = nil, mode: DocumentOpeningMode = .preferred,
                               beside anchor: NSWindow? = nil) -> DocumentWindow {
         let target = mode == .tabs ? (anchor ?? tabAnchor) : nil
-        let attachWorkspace = !Self.backgroundTests || mcpOutput == nil
+        let attachWorkspace = !Self.workspaceHidden || mcpOutput == nil
         let document = SceneDocument(geometry: geometry, recoveryRoot: documentRecoveryRoot)
         document.qualificationPresentations = presentations
         let controller = DocumentWindow(document: document, openSTEP: { [weak self] in self?.openSTEP() },
@@ -727,7 +757,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if let document { _ = self?.save(document, asCopy: true) }
         }, startsTutorial: startsTutorial, templateName: templateName, untitledName: unusedDocumentName,
            attachWorkspace: attachWorkspace)
-        if presentations == nil, mcpOutput == nil, !Self.backgroundTests, NSClassFromString("XCTestCase") == nil {
+        if presentations == nil, mcpOutput == nil, !Self.workspaceHidden, NSClassFromString("XCTestCase") == nil {
             let placement = DocumentWindowPlacement()
             controller.placement = placement
             if windows.isEmpty { placement.restore(controller) }
@@ -745,6 +775,15 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         windows.append(controller)
         if presentations != nil, QualificationOptions.background, let window = controller.window {
             QualificationOptions.showInCorner(window)
+        } else if Self.mcpMode == .preview {
+            let panel = MCPPreviewPanel(document: document)
+            controller.agentPreview = panel
+            // Hosted verification must never bring even a nonactivating panel on screen.
+            if Self.backgroundTests {
+                panel.setFrameOrigin(NSPoint(x: -25000, y: -25000))
+                panel.alphaValue = 0
+            }
+            panel.orderFrontRegardless()
         } else if attachWorkspace {
             controller.present(in: mode, beside: target, identifier: documentTabIdentifier)
         }
@@ -782,7 +821,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let tour = requested ?? (teach ? LearningTour.allCases.first { $0.exampleNumber == example?.id } : nil)
         if resume, let tour, let existing = windows.last(where: { tours.canResume(tour, in: $0.sceneDocument) }) {
             try tours.control("resume", in: existing.sceneDocument)
-            if !Self.backgroundTests { existing.focusDocument() }
+            if !Self.workspaceHidden { existing.focusDocument() }
             return existing
         }
         let model = example ?? tour?.exampleNumber.flatMap { LearningGallery.shared.example($0) }
@@ -927,7 +966,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func mcpNewWindow(template: PartTemplate? = nil) throws -> DocumentWindow {
         guard !quitting else { throw MCPFailure("MacCad is closing.") }
         let window = createWindow(templateName: template?.rawValue)
-        if !Self.backgroundTests { NSApp.activate(ignoringOtherApps: true) }
+        if !Self.workspaceHidden { NSApp.activate(ignoringOtherApps: true) }
         return window
     }
 
@@ -935,7 +974,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let location = NativeDocumentLocation(url)
         if let existing = windowClaiming(location) {
             guard opening.values.allSatisfy({ $0.window !== existing }) else { throw MCPFailure("The document is already opening.") }
-            if !Self.backgroundTests { existing.focusDocument() }
+            if !Self.workspaceHidden { existing.focusDocument() }
             return existing
         }
         let controller = try mcpNewWindow()
@@ -1671,6 +1710,7 @@ private extension UTType {
 let application = Application()
 if CommandLine.arguments.contains("--mcp") {
     do {
+        Application.mcpMode = try MCPMode.parse(CommandLine.arguments)
         application.mcpToolsets = try MacCadMCP.Toolset.parse(CommandLine.arguments)
         application.mcpOutput = try MCPServer.isolateOutput()
     }
@@ -1681,5 +1721,5 @@ if CommandLine.arguments.contains("--mcp") {
 }
 let app = NSApplication.shared
 app.delegate = application
-app.setActivationPolicy(Application.backgroundTests || QualificationOptions.background ? .accessory : .regular)
+app.setActivationPolicy(Application.workspaceHidden || QualificationOptions.background ? .accessory : .regular)
 app.run()

@@ -52,7 +52,7 @@ MACCAD_BACKGROUND_TESTS=1 python3 Scripts/with-maccad-scratch.py \
 
 The background MCP harness runs independent groups in up to four isolated processes. Each gets its own scratch directory, preferences and document handles. Use `--workers 1` to reproduce a problem in a single long-lived session. The separate studies catalog and command-line checks still run. Leave the flag unset to exercise the interactive workspace in one process.
 
-Starting with MacCad 0.14.0, `MACCAD_BACKGROUND_TESTS=1` keeps MCP documents offscreen in Debug and Release. Studio and viewport images still render. Commands that require window focus or a drawing window are unavailable. The flag has no effect on a normal Release launch. The interactive observation drivers still require the normal host.
+For everyday automation, choose [Headless or Preview](mcp.md#choose-how-maccad-appears). For testing, `MACCAD_BACKGROUND_TESTS=1` keeps MCP documents offscreen in Debug and Release. Studio and viewport images still render. Commands that require window focus or a drawing window are unavailable. The flag has no effect on a normal Release launch. The interactive observation drivers still require the normal host.
 
 The [Tourbillon clearance checks](assembly-motion.md#check-the-hand-gap), [Antikythera sweeps](assembly-motion.md#repeat-the-antikythera-motion-checks) and the [MCP harness](mcp.md#verify-a-build) are distinct from the hosted suite. Run each once per candidate. To compare two runs, keep the same configuration and hardware, warm the build cache, then time the command with `/usr/bin/time -p`. Compare test names and outcomes in the Xcode result bundles, including opt-in skips. A fresh build also measures compilation.
 

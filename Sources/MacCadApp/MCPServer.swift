@@ -121,9 +121,9 @@ final class MCPServer {
     private let schemas: [Object]
     private var instructions: String {
         if toolsByName["maccad_new_document"] != nil {
-            return "Open or create a document, then use its document handle. Read model revisions and topology before editing. Document changes use MacCad's native undo history."
+            return Application.mcpMode.guidance + " Open or create a document, then use its document handle. Read model revisions and topology before editing. Document changes use MacCad's native undo history."
         }
-        var text = "This session lists a focused --mcp-tools catalog. Open or list documents with compact:true. Use design_brief to find body IDs and read the current revision."
+        var text = Application.mcpMode.guidance + " This session lists a focused --mcp-tools catalog. Open or list documents with compact:true. Use design_brief to find body IDs and read the current revision."
         if toolsByName["maccad_probe_drivers"] != nil {
             text += " Probe drivers before choosing inputs. Poll study_status, preview a feasible row and review_changes before applying."
         }

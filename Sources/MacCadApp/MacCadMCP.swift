@@ -299,7 +299,7 @@ struct MacCadMCP {
         driveEngineeringTool, precisionTool, manufacturingDefinitionTool, cutterAccessTool, compoundMotionTool, fiveAxisTool, stackAnalysisTool,
         gearDriveTool, helpTool, examplesTool, tourTool,
         sketch3DTool, spatialLoftTool, mechanismTool, flexibleTool, frameTool, frameStockTool, rolledSheetTool, gussetTool, tubePatternTool, linkageTool, synthesisTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
-        .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry.", ["compact": boolean], readOnly: true),
+        .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry. includePresentation:true reports the launch mode and preview visibility.", ["compact": boolean, "includePresentation": boolean], readOnly: true),
         .init("maccad_new_document", "Create an untitled document. Omit template for an empty part or choose an editable File → New from Template design.",
               ["template": choice(PartTemplate.self)]),
         .init("maccad_open_document", "Open a native .maccad package. Use compact:true for a short receipt and design_brief to find bodies.", ["path": string, "compact": boolean], requiring: ["path"]),
@@ -552,7 +552,20 @@ struct MacCadMCP {
 
     func call(_ name: String, _ values: Object) async throws -> MCPServer.ToolResult {
         var pngs: [Data] = []
-        let value = try await dispatch(name, values, pngs: &pngs)
+        guard Application.mcpMode == .preview, Self.toolsByName[name]?.readOnly == false,
+              let handle = values["document"] as? String, let panel = try? openWindow(for: handle).agentPreview,
+              panel.isVisible else {
+            return .init(value: try await dispatch(name, values, pngs: &pngs), pngs: pngs)
+        }
+        let label = name.dropFirst("maccad_".count).replacingOccurrences(of: "_", with: " ").capitalized
+        panel.activity.operation = label + "…"
+        let value: Object
+        do { value = try await dispatch(name, values, pngs: &pngs) }
+        catch {
+            panel.activity.operation = label + " · Unavailable"
+            throw error
+        }
+        panel.activity.operation = label
         return .init(value: value, pngs: pngs)
     }
 
@@ -606,7 +619,12 @@ struct MacCadMCP {
         case "maccad_hardware_catalog": return try hardwareCatalog(args)
         case "maccad_list_documents":
             let compact: Bool = try args.optional("compact") ?? false
-            return ["documents": application.mcpWindows.map { compact ? compactSummary($0) : summary($0) }]
+            var result: Object = ["documents": application.mcpWindows.map { compact ? compactSummary($0) : summary($0) }]
+            if try args.optional("includePresentation") == true {
+                result["mode"] = Application.mcpMode.rawValue
+                result["previews"] = application.mcpWindows.filter { $0.agentPreview?.isVisible == true }.count
+            }
+            return result
         case "maccad_new_document":
             let template: PartTemplate? = try args.optional("template")
             let window = try application.mcpNewWindow(template: template)
@@ -654,7 +672,7 @@ struct MacCadMCP {
         case "maccad_five_axis": return try await fiveAxis(args, in: doc, pngs: &pngs)
         case "maccad_compound_motion": return try await compoundMotion(args, in: doc)
         case "maccad_focus_document":
-            guard !Application.backgroundTests else { throw MCPFailure("Window focus is unavailable in background tests.") }
+            guard !Application.workspaceHidden else { throw MCPFailure("Window focus needs interactive mode.") }
             window.focusDocument(); NSApp.activate(ignoringOtherApps: true)
         case "maccad_close_document":
             guard window.canRequestClose, !window.needsCloseCheck, !doc.hasPendingSaveRecovery else {
@@ -946,7 +964,7 @@ struct MacCadMCP {
         case "maccad_studio": return try await studio(args, in: doc)
         case "maccad_saved_view": return try savedView(args, in: doc)
         case "maccad_export_image":
-            if Application.backgroundTests, args.values["subject"] as? String != "sketch" {
+            if Application.workspaceHidden, args.values["subject"] as? String != "sketch" {
                 try await prepareBackgroundViewport(in: window)
             }
             return try await exportImage(args, from: doc)
@@ -2726,26 +2744,34 @@ struct MacCadMCP {
         return try ["views": json(manifest.savedCameraViews), "revision": manifest.revision]
     }
 
-    // Background MCP sessions skip SwiftUI in both Debug and Release.
+    static func sectionPreview(_ section: ViewportSection, in doc: SceneDocument) async throws -> ViewportSectionGeometry {
+        let generation = doc.viewportGeneration
+        var slices: [ViewportSectionGeometry.Slice] = []
+        for body in doc.visibleGeometry where section.intersects(body.scene.properties) {
+            try Task.checkCancellation()
+            if let cut = try await doc.geometry.section(of: body.scene.solid, origin: section.sampleOrigin(in: body.scene.properties), normal: section.normal) {
+                slices.append(.init(body: body.version, surface: cut))
+            }
+        }
+        guard generation == doc.viewportGeneration, section == doc.viewportSection else { throw MCPFailure("The model or section changed. Request a new PNG.") }
+        return ViewportSectionGeometry(surfaces: slices)
+    }
+
+    // Headless sessions skip SwiftUI in both Debug and Release.
     // Attach the Metal viewport on demand for the normal PNG exporter.
     private func prepareBackgroundViewport(in controller: DocumentWindow) async throws {
         guard let window = controller.window else { throw MCPFailure("The document window is closed.") }
         let doc = controller.sceneDocument, viewport = try doc.solidViewport ?? DrawableViewport(document: doc)
-        if window.contentView !== viewport { window.contentView = viewport; viewport.drawableSize = viewport.bounds.size }
+        if window.contentView !== viewport, viewport.window == nil {
+            window.contentView = viewport
+            viewport.drawableSize = viewport.bounds.size
+        }
         let generation = doc.viewportGeneration
         let section = doc.isShowingExplodedView || doc.showsStudioExplosion || doc.visibleGeometry.isEmpty ? nil : doc.viewportSection
-        var geometry: ViewportSectionGeometry?
-        if let section {
-            var slices: [ViewportSectionGeometry.Slice] = []
-            for body in doc.visibleGeometry where section.intersects(body.scene.properties) {
-                try Task.checkCancellation()
-                if let cut = try await doc.geometry.section(of: body.scene.solid, origin: section.sampleOrigin(in: body.scene.properties), normal: section.normal) {
-                    slices.append(.init(body: body.version, surface: cut))
-                }
-            }
-            guard generation == doc.viewportGeneration, section == doc.viewportSection else { throw MCPFailure("The model or section changed. Request a new PNG.") }
-            geometry = ViewportSectionGeometry(surfaces: slices)
-        }
+        let geometry: ViewportSectionGeometry?
+        if let section { geometry = try await Self.sectionPreview(section, in: doc) }
+        else { geometry = nil }
+        guard generation == doc.viewportGeneration else { throw MCPFailure("The model changed. Request a new PNG.") }
         viewport.update(increasedContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast, light: WorkspaceTheme.systemIsLight,
                         blueprintSplit: doc.effectiveStudioSettings == nil ? doc.blueprintSplit : nil,
                         section: section, sectionGeometry: geometry,
@@ -2870,7 +2896,7 @@ struct MacCadMCP {
         }
         switch action {
         case "show":
-            guard !Application.backgroundTests else { throw MCPFailure("Drawing windows are unavailable in background tests. Use export.") }
+            guard !Application.workspaceHidden else { throw MCPFailure("Drawing windows need interactive mode. Use export instead.") }
             guard doc.canShowShopDrawing else { throw MCPFailure("Finish the current operation before opening the drawing.") }
             doc.selectBody(bodyID); window.showShopDrawing(body: bodyID, section: section)
             return ["body": bodyID.description, "shown": true]

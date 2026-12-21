@@ -74,6 +74,7 @@ extension MacCadMCP {
             if let value: Bool = try args.optional("showOnLaunch") { LearningCenter.preferences.set(value, forKey: LearningCenter.launchKey) }
             return ["showOnLaunch": LearningCenter.shouldWelcome(), "visible": center.window != nil]
         case "show":
+            guard Application.mcpMode == .interactive else { throw MCPFailure("Help windows need interactive mode. Use read or search.") }
             let page: String = try args.optional("page") ?? "help", pages: [String: LearningCenter.Page] = ["welcome": .welcome, "tours": .tours, "gallery": .gallery, "help": .help]
             guard let section = pages[page] else { throw MCPFailure("Choose welcome, tours, gallery or help.") }
             let id: String? = try args.optional("article")
@@ -110,7 +111,9 @@ extension MacCadMCP {
             }
             let dir = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath()
             return ["path": try await Task.detached { try gallery.makeCopy(item, in: dir) }.value.path]
-        case "show": application.learning.show(.gallery, example: item.id); return ["example": item.id, "visible": true]
+        case "show":
+            guard Application.mcpMode == .interactive else { throw MCPFailure("The gallery window needs interactive mode. Use list or preview.") }
+            application.learning.show(.gallery, example: item.id); return ["example": item.id, "visible": true]
         case "open", "teach": return learningReceipt(try await application.openLearning(example: item, teach: action == "teach"))
         default: throw MCPFailure("Unknown gallery action.")
         }

@@ -10126,12 +10126,41 @@ def check(client, scratch):
         group(client, scratch)
 
 
+def check_presentation(client, scratch, mode):
+    def state():
+        return client.call("list_documents", compact=True, includePresentation=True)
+
+    assert state() == {"mode": mode, "documents": [], "previews": 0}
+    model = client.call("new_document", template="Parametric Box")
+    assert state()["previews"] == int(mode == "preview")
+    assert "interactive" in client.call("focus_document", document=model["id"], error=True)
+    assert "interactive" in client.call("help", action="show", error=True)
+    path = scratch / "viewport.png"
+    client.call("export_image", document=model["id"], subject="viewport", resolution="hd", path=str(path))
+    assert path.read_bytes().startswith(PNG_SIGNATURE)
+    # Disconnect with the unsaved template open. The host must exit without a sheet.
+
+
+def check_headless(client, scratch):
+    check_presentation(client, scratch, "headless")
+
+
+def check_preview(client, scratch):
+    check_presentation(client, scratch, "preview")
+
+
 def run_group(executable, root, group):
     scratch = root / group.__name__
     scratch.mkdir()
     env = dict(os.environ, HOME=str(scratch), CFFIXED_USER_HOME=str(scratch), TMPDIR=str(scratch))
     log_path = scratch / "mcp-app.log"
     options = ["--mcp-tools", "studies"] if group is check_study_catalog else []
+    if group is check_headless:
+        env.pop("MACCAD_BACKGROUND_TESTS", None)
+        options = ["--mcp-mode", "headless"]
+    elif group is check_preview:
+        env["MACCAD_BACKGROUND_TESTS"] = "1"
+        options = ["--mcp-mode", "preview"]
     start = time.monotonic()
     try:
         with log_path.open("wb") as log, Client(executable, log, *options, env=env) as client:
@@ -10168,6 +10197,7 @@ if __name__ == "__main__":
             heavy = (check_assemblies, check_family_recovery, check_plate_recovery, check_recovery,
                      check_coils, check_mechanical_parts, check_links_and_lens)
             check_groups = (*heavy, *(group for group in groups if group not in heavy), check_study_catalog)
+        check_groups += (check_headless, check_preview)
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             futures = [pool.submit(run_group, executable, scratch, group) for group in check_groups]
             for future in futures:

@@ -1,5 +1,7 @@
+import AppKit
 import Foundation
 import MacCadSketch
+import MacCadPersistence
 import XCTest
 @testable import MacCad
 @testable import MacCadCore
@@ -392,6 +394,48 @@ final class DesignStudyPartBTests: XCTestCase {
             return .init(values: [.widthMM: 3 * v[0], .depthMM: 3 * v[1]])
         }
         XCTAssertEqual(stopped, "trialLimit")
+    }
+
+    @MainActor func testMCPPresentationIsFixedAtLaunchAndPreviewCannotTakeInput() async throws {
+        XCTAssertEqual(try MCPMode.parse(["--mcp"]), .interactive)
+        for mode in MCPMode.allCases {
+            let args = ["--mcp", "--mcp-mode", mode.rawValue, "--mcp-tools", "studio"]
+            XCTAssertEqual(try MCPMode.parse(args), mode)
+            XCTAssertEqual(try MacCadMCP.Toolset.parse(args), [.studio])
+        }
+        XCTAssertEqual(try MCPMode.parse(["--mcp", "--mcp-mode=headless"]), .headless)
+        for flags in [[], ["hidden"], ["preview", "--mcp-mode=headless"]] {
+            XCTAssertThrowsError(try MCPMode.parse(["--mcp", "--mcp-mode"] + flags))
+        }
+
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        await doc.openTemplate(.parametricBox).value
+        let panel = MCPPreviewPanel(document: doc)
+        defer { panel.close() }
+        XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
+        XCTAssertFalse(panel.canBecomeKey)
+        XCTAssertFalse(panel.canBecomeMain)
+        let host = try XCTUnwrap(panel.contentView)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertNil(host.hitTest(NSPoint(x: host.bounds.midX, y: host.bounds.midY)))
+    }
+
+    @MainActor func testMCPDisconnectKeepsUnsavedWorkInRecovery() async throws {
+        let root = try temporaryFolder()
+        func disconnect() async throws -> UInt64 {
+            let doc = try makeDocument(recoveryRoot: root)
+            await doc.openTemplate(.parametricBox).value
+            try await doc.preserveMCPWork()
+            XCTAssertTrue(doc.dirty)
+            XCTAssertNil(doc.url)
+            return doc.part.package.manifest.revision
+        }
+        let revision = try await disconnect()
+        let offers = await RecoveryStore.offers(in: root)
+        let claim = try RecoveryStore.claim(XCTUnwrap(offers.first), in: root)
+        let restored = try await claim.load()
+        XCTAssertEqual(restored.manifest.revision, revision)
     }
 
     @MainActor func testFocusedCatalogsRetainSchemasAndLimitPlanCommands() throws {

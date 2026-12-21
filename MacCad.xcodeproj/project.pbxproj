@@ -98,6 +98,7 @@
 		6237A372B7DF434AC204D482 /* MCPDesignOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BBF0B67BC15809EE5040901 /* MCPDesignOptions.swift */; };
 		EABB44617D00871EC9EE5951 /* ModelLighting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61835C01FFCA054D7F804AE2 /* ModelLighting.swift */; };
 		B1647B33E4A7AC70B6462710 /* CompoundGearCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F94844EC02B4D6968F3678F /* CompoundGearCheck.swift */; };
+		B4912EE38CB61D38AC2C50A4 /* MCPPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BD770968E95AE8BA09B415A /* MCPPreview.swift */; };
 		F7C8132324D74C7A9564A80D /* MCPDesignStudy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90AB4475280F4CFB88B11E4E /* MCPDesignStudy.swift */; };
 		14F7D7FB99824A48B1C78524 /* StudySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8E4D0BA3D284B86A1B1A18C /* StudySheet.swift */; };
 		AD427FB5266144B29F0815F7 /* ClearanceInspection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 463F738C83334C1C8291ECA7 /* ClearanceInspection.swift */; };
@@ -649,6 +650,7 @@
 		8BBF0B67BC15809EE5040901 /* MCPDesignOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPDesignOptions.swift; sourceTree = "<group>"; };
 		61835C01FFCA054D7F804AE2 /* ModelLighting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelLighting.swift; sourceTree = "<group>"; };
 		9F94844EC02B4D6968F3678F /* CompoundGearCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompoundGearCheck.swift; sourceTree = "<group>"; };
+		9BD770968E95AE8BA09B415A /* MCPPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPPreview.swift; sourceTree = "<group>"; };
 		90AB4475280F4CFB88B11E4E /* MCPDesignStudy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPDesignStudy.swift; sourceTree = "<group>"; };
 		D8E4D0BA3D284B86A1B1A18C /* StudySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudySheet.swift; sourceTree = "<group>"; };
 		463F738C83334C1C8291ECA7 /* ClearanceInspection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClearanceInspection.swift; sourceTree = "<group>"; };
@@ -1512,6 +1514,7 @@
 				8BBF0B67BC15809EE5040901 /* MCPDesignOptions.swift */,
 				61835C01FFCA054D7F804AE2 /* ModelLighting.swift */,
 				9F94844EC02B4D6968F3678F /* CompoundGearCheck.swift */,
+				9BD770968E95AE8BA09B415A /* MCPPreview.swift */,
 				90AB4475280F4CFB88B11E4E /* MCPDesignStudy.swift */,
 				D8E4D0BA3D284B86A1B1A18C /* StudySheet.swift */,
 				463F738C83334C1C8291ECA7 /* ClearanceInspection.swift */,
@@ -2076,6 +2079,7 @@
 				6237A372B7DF434AC204D482 /* MCPDesignOptions.swift in Sources */,
 				EABB44617D00871EC9EE5951 /* ModelLighting.swift in Sources */,
 				B1647B33E4A7AC70B6462710 /* CompoundGearCheck.swift in Sources */,
+				B4912EE38CB61D38AC2C50A4 /* MCPPreview.swift in Sources */,
 				F7C8132324D74C7A9564A80D /* MCPDesignStudy.swift in Sources */,
 				14F7D7FB99824A48B1C78524 /* StudySheet.swift in Sources */,
 				AD427FB5266144B29F0815F7 /* ClearanceInspection.swift in Sources */,
