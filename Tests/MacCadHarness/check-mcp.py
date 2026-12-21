@@ -120,7 +120,7 @@ def check_transport(client, scratch):
     assert any(tool["name"] == "maccad_edit_feature" for tool in tools)
     assert any(tool["name"] == "maccad_reference_repair" for tool in tools)
     assert {"maccad_studio", "maccad_studio_batch", "maccad_studio_batch_job", "maccad_engrave", "maccad_saved_view", "maccad_export_image", "maccad_check_travel",
-            "maccad_motor", "maccad_design_indexer", "maccad_export_animation", "maccad_iso_fit", "maccad_tolerance_stack",
+            "maccad_motor", "maccad_design_options", "maccad_design_indexer", "maccad_export_animation", "maccad_iso_fit", "maccad_tolerance_stack",
             "maccad_list_components", "maccad_create_component", "maccad_rename_component", "maccad_place_component",
             "maccad_align_component",
             "maccad_list_joints", "maccad_suggest_joints", "maccad_get_joint_edges", "maccad_create_joint", "maccad_edit_joint", "maccad_remove_joint",
@@ -178,10 +178,12 @@ def check_transport(client, scratch):
         assert s.call("measure", kind="area", body=body_id, reference=reference)["areaMM2"] > 0
         assert s.call("select", body=body_id)["selectedBody"] == body_id
         assert s.call("set_view")["adaptiveDetail"] is True
-        assert s.call("set_view", adaptiveDetail=False)["adaptiveDetail"] is False
-        s.call("set_view", adaptiveDetail=True, lookAtSection=True, error=True)
-        assert s.call("set_view")["adaptiveDetail"] is False
-        assert s.call("set_view", adaptiveDetail=True)["adaptiveDetail"] is True
+        s.call("set_view", adaptiveDetail=False, modelLighting="midnight", modelEdges=True)
+        s.call("set_view", adaptiveDetail=True, modelLighting="amber", modelEdges=False, lookAtSection=True, error=True)
+        view = s.call("set_view")
+        assert view["adaptiveDetail"] is False
+        assert view["modelLighting"] == "midnight" and view["modelEdges"] is True
+        assert s.call("set_view", adaptiveDetail=True, modelLighting="automatic", modelEdges=False)["adaptiveDetail"] is True
         s.call("set_view", orientation="Top", projection="Orthographic", blueprintSplit=.5,
                section={"axis": "z", "offset": 5}, fit="all")
         check_png_sources(client, scratch, s.id, s.revision, sketch, body_id)
