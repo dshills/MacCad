@@ -406,7 +406,7 @@ extension AssemblyGPU {
     @MainActor private func orbitReport(at path: String) async throws {
         var reports = [[String: Any]]()
         func orbit(_ title: String, _ meshes: [DisplayMesh], _ offsets: [SIMD3<Double>], _ camera: Camera,
-                   navigation: [UUID: NavigationMesh] = [:], finishes: [Int: BodyAppearancePreset] = [:]) async throws {
+                   navigation: [UUID: NavigationMesh] = [:], finishes: [Int: BodyAppearancePreset] = [:], moving: Int? = nil) async throws {
             let lighting = finishes.isEmpty ? nil : ModelLighting.midnight.settings(light: false, edges: false)
             let renderers = try [ViewportRenderer(), ViewportRenderer()]
             for (index, renderer) in renderers.enumerated() {
@@ -417,7 +417,7 @@ extension AssemblyGPU {
                 if index == 0 {
                     // Prior to 0.27 the renderer fell back to per-solid draws
                     // for reduced navigation meshes and over-limit assemblies.
-                    renderer.allowsAssemblyBatch = finishes.isEmpty && meshes.count <= GeometryService.maximumAssemblyBodyCount && !renderer.hasNavigationMeshes
+                    renderer.allowsAssemblyBatch = moving != nil || (finishes.isEmpty && meshes.count <= GeometryService.maximumAssemblyBodyCount && !renderer.hasNavigationMeshes)
                     renderer.allowsStationaryReuse = false
                 }
             }
@@ -425,10 +425,14 @@ extension AssemblyGPU {
             var times = [[Double](), [Double]()]
             let clock = ContinuousClock()
             for frame in 0..<20 {
-                camera.angles.x += 0.025
+                if moving == nil { camera.angles.x += 0.025 }
                 var reference: Data?
                 for i in frame.isMultiple(of: 2) ? [0, 1] : [1, 0] {
                     let start = clock.now
+                    if let moving {
+                        let spin = ViewportRenderer.BodyRotation(pivot: meshes[moving].origin, axis: SIMD3(0, 1, 0), angle: Double(frame) * 0.07)
+                        renderers[i].setBodyTransforms(offsets: offsets, rotations: frame % 7 == 0 ? [:] : [moving: spin])
+                    }
                     let image = try await renderers[i].captureViewport(width: 1920, height: 1080, camera: camera,
                         framing: nil, blueprintSplit: nil, section: nil, clearColor: ViewportRenderer.background,
                         contourWidth: 1, studio: lighting, navigating: true)
@@ -439,7 +443,7 @@ extension AssemblyGPU {
                 }
             }
             let fast = renderers[1]
-            if meshes.count == 10_000 {
+            if meshes.count == 10_000 && moving == nil {
                 XCTAssertEqual(fast.submittedBodyCount, 10_000)
                 XCTAssertEqual(fast.instancedDrawCount, 20)
                 XCTAssertEqual(fast.reusedFrameCount, 18)
@@ -461,6 +465,7 @@ extension AssemblyGPU {
         var camera = Camera()
         camera.fit(minimum: .zero, maximum: SIMD3(2000, 2000, 12))
         try await orbit("10,000 repeated blocks", Array(repeating: mesh, count: offsets.count), offsets, camera)
+        try await orbit("One moving block in 10,000", Array(repeating: mesh, count: offsets.count), offsets, camera, moving: 5050)
         for name in ["204 Monarch Toolroom Lathe", "218 Aurelia Chronograph", "273 Maranello Grand Prix", "295 Breguet Astronomical Clock"] {
             let doc = try await openDocument(at: copyExample(name))
             defer { doc.cancelOperations() }
@@ -476,6 +481,8 @@ extension AssemblyGPU {
                 let finishes = Dictionary(uniqueKeysWithValues: bodies.enumerated().map { ($0.offset, records[$0.element.id]?.appearance ?? .default) })
                 XCTAssertTrue(finishes.values.contains(where: \.translucent))
                 try await orbit(name, bodies.map(\.scene.mesh), [], fit, finishes: finishes)
+                let wheel = try XCTUnwrap(bodies.firstIndex { records[$0.id]?.name == "Centre wheel" })
+                try await orbit("Breguet moving wheel", bodies.map(\.scene.mesh), [], fit, finishes: finishes, moving: wheel)
                 continue
             }
             let reduced = try await NavigationMesh.prepare(bodies, using: geometry)

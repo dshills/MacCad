@@ -381,7 +381,8 @@ final class ViewportRenderer {
     // immutable buffers, which may safely outlive any number of in-flight frames.
     private struct Stationary {
         var started = false
-        var saved: (poses: MTLBuffer, styles: MTLBuffer, base: UInt32, finish: StudioSettings.Finish?, glass: [Int])?
+        var saved: (poses: MTLBuffer, styles: MTLBuffer, base: UInt32, finish: StudioSettings.Finish?,
+                    glass: [Int], rotations: [Int: BodyRotation])?
     }
     private var stationary = Stationary(), navigationStationary = Stationary()
     var allowsStationaryReuse = true
@@ -577,6 +578,7 @@ final class ViewportRenderer {
     private var transparentBodies = [(index: Int, depth: Double)]()
     var submittedBodyCount: Int { drawIndices.count }
     private var bodyOffsets: [SIMD3<Double>] = []
+    private var independentOrigins = false
     private var bodyRotations: [Int: BodyRotation] = [:]
     private var rotatedBounds: [Int: StudioGroundShadow.Bounds] = [:]
     private var usesVertexColor = false
@@ -1142,8 +1144,31 @@ final class ViewportRenderer {
     func setBodyTransforms(offsets: [SIMD3<Double>], rotations: [Int: BodyRotation]) {
         let offsets = offsets.contains { $0 != .zero } ? offsets : []
         guard offsets != bodyOffsets || rotations != bodyRotations else { return }
-        bodyRotations = rotations
-        writeBodyOrigins(using: offsets)
+        // Moving a part leaves the rest of the assembly in place. Patch only
+        // its origin cells when no other body shares them. Shared precision
+        // grids still take the general path to preserve the other instances.
+        if independentOrigins, allowsStationaryReuse {
+            traceGeometry = nil
+            for i in activeBodies.indices {
+                let old = bodyOffsets.indices.contains(i) ? bodyOffsets[i] : .zero
+                let new = offsets.indices.contains(i) ? offsets[i] : .zero
+                guard old != new || bodyRotations[i] != rotations[i] else { continue }
+                rotatedBounds[i] = nil
+                let body = activeBodies[i], turn = rotations[i]
+                let q = turn?.quaternion
+                for (cell, point) in body.mesh.origins.enumerated() {
+                    let moved: SIMD3<Double>
+                    if let q, let turn { moved = turn.pivot + q.act(point - turn.pivot) }
+                    else { moved = point }
+                    origins[OriginBatch.bodies.rawValue][body.originOffset + cell] = moved + new
+                }
+            }
+            bodyOffsets = offsets
+            bodyRotations = rotations
+        } else {
+            bodyRotations = rotations
+            writeBodyOrigins(using: offsets)
+        }
     }
 
     private func writeBodyOrigins(using offsets: [SIMD3<Double>]) {
@@ -1151,6 +1176,7 @@ final class ViewportRenderer {
         traceGeometry = nil; rotatedBounds.removeAll(keepingCapacity: true); bodyOffsets = offsets
         var bodyOrigins: [SIMD3<Double>] = []; bodyOrigins.reserveCapacity(activeBodies.count)
         var originOffsets: [BodyOriginKey: Int] = [:]
+        independentOrigins = true
         for index in activeBodies.indices {
             let body = activeBodies[index]
             let translation = offsets.indices.contains(index) ? offsets[index] : .zero
@@ -1163,6 +1189,7 @@ final class ViewportRenderer {
                 continue
             }
             let key = BodyOriginKey(meshID: body.id, translation: translation, rotation: rotation)
+            if originOffsets[key] != nil { independentOrigins = false }
             activeBodies[index].originOffset = originOffsets[key] ?? {
                 let start = bodyOrigins.count; originOffsets[key] = start
                 if let rotation {
@@ -2169,13 +2196,33 @@ final class ViewportRenderer {
                         && drawIndices.count == activeBodies.count
                     if stable, let saved = stationary.saved, saved.base == bodiesOriginBase,
                        saved.finish == rig?.finish, saved.glass.elementsEqual(glass) {
-                        packed = (mesh, saved.poses, saved.styles, pipeline)
-                        reuse = true
-                        reusedFrameCount += 1
+                        if saved.rotations == bodyRotations {
+                            packed = (mesh, saved.poses, saved.styles, pipeline)
+                        } else if let updated = poseRing.next(device: device, length: poseBytes) {
+                            // Keep in-flight buffers immutable and share the material table.
+                            // Reset parts that have stopped as well as those moving now.
+                            memcpy(updated.contents(), saved.poses.contents(), poseBytes)
+                            let entries = updated.contents().bindMemory(to: AssemblyTransform.self, capacity: count)
+                            func refresh(_ index: Int, _ slot: Int) {
+                                entries[slot] = AssemblyTransform(rotation: vertexRotations[index] ?? .zero,
+                                                                 origin: entries[slot].origin)
+                            }
+                            if glass.isEmpty {
+                                for i in saved.rotations.keys where i < count && i >= 0 { refresh(i, i) }
+                                for i in bodyRotations.keys where i < count && i >= 0 { refresh(i, i) }
+                            } else {
+                                for (slot, i) in drawIndices.enumerated() where saved.rotations[i] != bodyRotations[i] {
+                                    refresh(i, slot)
+                                }
+                            }
+                            packed = (mesh, updated, saved.styles, pipeline)
+                        }
+                        reuse = packed != nil
+                        if reuse { reusedFrameCount += 1 }
                     } else if stable, stationary.started,
                               let poses = device.makeBuffer(length: poseBytes, options: .storageModeShared),
                               let styles = device.makeBuffer(length: styleBytes, options: .storageModeShared) {
-                        stationary.saved = (poses, styles, bodiesOriginBase, rig?.finish, Array(glass))
+                        stationary.saved = (poses, styles, bodiesOriginBase, rig?.finish, Array(glass), bodyRotations)
                         packed = (mesh, poses, styles, pipeline)
                     } else if let poses = poseRing.next(device: device, length: poseBytes),
                               let styles = styleRing.next(device: device, length: styleBytes) {
