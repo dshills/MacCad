@@ -141,6 +141,22 @@ public struct SculptDesign: Codable, Equatable, Sendable {
         return Cage(vertices:scaled, faces:f)
     }
 
+    /// Primitive seeds fit the refined cage to their requested extents. Carry
+    /// that transform into editable coordinates before switching to Custom.
+    /// Otherwise the first tiny drag would also shrink every untouched side.
+    public func editableControls() throws -> Cage {
+        var raw = try controls()
+        guard seed != .custom else { return raw }
+        let levels = divisions ?? 2
+        guard (0...3).contains(levels) else { throw SketchError.invalid("Use 0–3 subdivisions.") }
+        var limit = raw
+        for _ in 0..<levels { limit = try limit.refined(sharpness: sharpness ?? 0) }
+        let fit = try SculptBounds(limit.vertices)
+        let origin = center ?? .zero, requested = size ?? [100,60,30]
+        raw.vertices = raw.vertices.map { origin + ($0 - fit.middle) * requested / fit.extent }
+        return raw
+    }
+
     /// A preview polyhedron. The B-rep interpolates its corners with shared cubic boundary curves.
     public func resolved(source: DisplayMesh? = nil) throws -> Cage {
         let n=divisions ?? (seed == .body ? 1 : 2)

@@ -4,6 +4,20 @@ import MacCadSketch
 @testable import MacCad
 
 final class SculptTests:XCTestCase {
+    func testConvertingASeedToEditableControlsKeepsItsRefinedExtents() throws {
+        for seed in [SculptDesign.Seed.cube,.sphere,.cylinder,.plane] {
+            var primitive = SculptDesign(seed:seed)
+            primitive.center = [7,-3,2]
+            primitive.size = [30,28,56]
+            var edited = SculptDesign(seed:.custom)
+            edited.cage = try primitive.editableControls()
+            let before = try primitive.resolved(), after = try edited.resolved()
+            XCTAssertEqual(before.faces,after.faces)
+            for (a,b) in zip(before.vertices,after.vertices) {
+                XCTAssertLessThan(abs(a.x-b.x)+abs(a.y-b.y)+abs(a.z-b.z),1e-9)
+            }
+        }
+    }
     func testCoverPreservesPocketThroughNormalPull() async throws {
         let service = geometry
         var cover = try SculptDesign.cover(low: [-5,0,0], high: [31,20,12], gap:1, stock:3)

@@ -111,10 +111,10 @@ extension MacCadMCP {
         struct Move: Decodable { let vertices: [Int], deltaMM: SIMD3<Double>?, normalMM: Double?, radius: Double?, mirror: SculptDesign.Axis? }
         let loop: [Int]? = try args.optional("loop"), move: Move? = try args.optional("move")
         let refine: Bool = try args.optional("refine") ?? false, preview: Bool = try args.optional("preview") ?? false
-        if let loop { guard loop.count == 2 else { throw MCPFailure("Choose two edge vertices.") }; draft.use(try draft.design.controls().loop(loop[0], loop[1])) }
-        if refine { draft.use(try draft.design.controls().refined(sharpness: draft.design.sharpness ?? 0)) }
+        if let loop { guard loop.count == 2 else { throw MCPFailure("Choose two edge vertices.") }; draft.use(try draft.design.editableControls().loop(loop[0], loop[1])) }
+        if refine { draft.use(try draft.design.editableControls().refined(sharpness: draft.design.sharpness ?? 0)) }
         if let move {
-            let cage = try draft.design.controls()
+            let cage = try draft.design.editableControls()
             let delta: SIMD3<Double>
             switch (move.deltaMM,move.normalMM) {
             case (.some(let vector),nil): delta = vector
@@ -130,7 +130,7 @@ extension MacCadMCP {
             guard let current = doc.part.versions.first(where: { $0.key.featureId == draft.id })?.value else { throw MCPFailure("Missing sculpt.") }
             body = current
         } else { body = try await draft.run(in: doc, revision: revision, preview: preview) }
-        let cage = draft.source == nil ? try draft.design.controls() : nil
+        let cage = draft.source == nil ? try draft.design.editableControls() : nil
         return Self.compact([
             "revision": doc.part.package.manifest.revision, "featureID": draft.id.description, "preview": preview,
             "bodyID": body.version.bodyId.description, "design": try json(draft.design), "volumeMM3": body.scene.properties.volume,

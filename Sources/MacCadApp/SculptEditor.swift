@@ -32,7 +32,7 @@ private final class SculptMeshCache {
             return (resolvedResult, controlsCache)
         }
         let resolved = Result { try design.resolved(source: source) }
-        let controls = try? design.controls()
+        let controls = try? design.editableControls()
         key = (design, sourceID)
         resolvedResult = resolved
         controlsCache = controls
@@ -237,7 +237,7 @@ private struct SculptWorkbench: View {
     }
 
     private func mutate(_ operation: (SculptDesign.Cage) throws -> SculptDesign.Cage) {
-        do { let result = try operation(draft.design.controls()); snapshots.append(draft); draft.use(result) }
+        do { let result = try operation(draft.design.editableControls()); snapshots.append(draft); draft.use(result) }
         catch { message = error.localizedDescription }
     }
 
@@ -245,7 +245,7 @@ private struct SculptWorkbench: View {
         let elements = selected
         guard elements.indices.contains(selection) else { return }
         var displacement = SIMD3<Double>.zero; displacement[axis.index] = distance
-        let cage = try base.design.controls()
+        let cage = try base.design.editableControls()
         if normalMove { displacement = try cage.direction(of:elements[selection]) * distance }
         draft.use(try cage.moving(elements[selection], by: displacement, radius: proportional, mirror: symmetric ? mirror : nil))
     }
