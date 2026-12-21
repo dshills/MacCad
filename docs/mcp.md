@@ -147,6 +147,15 @@ In the full catalog, steps support `maccad_set_body`, `maccad_move_body`, `macca
 
 Tools-only clients can check `pendingRequests` after a call. Clients with resource subscriptions can subscribe to `maccad://collaborate/requests` and refresh on `notifications/resources/updated`. The resource reports queue summaries. Read the request for details. A notification does not guarantee that an idle agent will wake up.
 
+## Build and photograph Argento
+
+Follow the [camera exercise](argento.md) or [combine checked design alternatives](argento-studio.md#recreate-the-comparison-through-mcp). Try [sculpted covers, graduations and knurling](industrial-design.md) on Sestante. Use [Cinema Timeline](cinema.md) to export synchronized shots from either project.
+
+- Send `maccad_set_view` with `modelLighting: "realism"` for progressive model lighting. For Studio, call `maccad_studio` with `action: "show"`, `preset: "pathTrace"` and `settings: {"pathSamples": 12}`. On a visible stationary viewport, `viewportSamples` counts encoded refinement passes. A headless client can render the same Studio settings to a PNG with `maccad_export_image`.
+- Use `maccad_studio` with `action: "materials"`, optional `materialQuery: "leather"` and `includeImage: true` for a labeled material sheet. Pass an appearance identifier such as `blackLeather` to `maccad_set_body`.
+- To coat a face, obtain the current persistent reference with `maccad_get_topology`. Add `faceReference` to the body edit with one opaque finish. To restore the body finish, provide the reference and `clearFaceFinish: true` without a finish. Read `faceFinishes` on the matching manifest body. The current revision is required.
+- Custom finishes accept `opacity` from 0.01 to 1 and `reflectivity` from 0 to 1. The additional texture names are `leather`, `rubber`, `ceramic`, `enamel` and `wood`. Wood accepts `grainAngleDegrees` from −180 to 180 and `grainScale` from 0.25 to 8.
+
 ## Photograph and test Breguet
 
 Open a copy of [295 Breguet](../Examples/README.md#295-breguet-astronomical-clock) with the full catalog or `studio`. Pass the open `document` and its current `revision` for edits, reviews and exports. Refresh the revision after applying or undoing an edit.

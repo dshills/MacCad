@@ -29,13 +29,13 @@ Each area file holds the full requirement text. Requirement IDs are stable and a
 
 | § | Area | IDs | File |
 | --- | --- | --- | --- |
-| 2 | Workspace and interaction | UI-01 … UI-32 | [workspace.md](specs/requirements/workspace.md) |
+| 2 | Workspace and interaction | UI-01 … UI-35 | [workspace.md](specs/requirements/workspace.md) |
 | 3 | Units, precision, and datum geometry | GEO-01 … GEO-05 | [units-and-geometry.md](specs/requirements/units-and-geometry.md) |
 | 4 | Sketching and constraint solving | SK-01 … SK-54 | [sketch.md](specs/requirements/sketch.md) |
-| 5 | Modeling commands | MOD-01 … MOD-65 | [modeling.md](specs/requirements/modeling.md) |
-| 6 | Document transactions and feature history | HIST-01 … HIST-24 | [feature-history.md](specs/requirements/feature-history.md) |
+| 5 | Modeling commands | MOD-01 … MOD-67 | [modeling.md](specs/requirements/modeling.md) |
+| 6 | Document transactions and feature history | HIST-01 … HIST-25 | [feature-history.md](specs/requirements/feature-history.md) |
 | 7 | Native file format, saving, and recovery | FILE-01 … FILE-11 | [file-format.md](specs/requirements/file-format.md) |
-| 8 | Import, export, and associative shop drawings | XCHG-01 … XCHG-09, DRAW-01 … DRAW-22 | [exchange-and-drawings.md](specs/requirements/exchange-and-drawings.md) |
+| 8 | Import, export, and associative shop drawings | XCHG-01 … XCHG-10, DRAW-01 … DRAW-22 | [exchange-and-drawings.md](specs/requirements/exchange-and-drawings.md) |
 | 9 | Implementation constraints, build boundaries, and ownership invariants | ARCH-01 … ARCH-06 | [architecture.md](specs/requirements/architecture.md) |
 | 10 | Failure and user feedback | — | [failures.md](specs/requirements/failures.md) |
 | 11 | Acceptance criteria, release gates, and performance fixtures | AT-01 … AT-14 | [acceptance.md](specs/requirements/acceptance.md) |

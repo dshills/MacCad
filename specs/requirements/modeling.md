@@ -122,3 +122,6 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-08.** Use the greater of 0.000001 mm³ and one part per billion of the target volume as the minimum volume change for Cut. Apply the same threshold to the common volume for Join or Union. Below or equal to this threshold, reject the command as no material effect. End-of-command bounds and validity checks shall run before a successful result enters the document.
 
 **MOD-09.** Preserve the target's uniform body color through Join, Cut, Union, fillet, chamfer, and transform. For Join or Union with differently colored inputs, use the target's color over the entire output. Use the default viewport material for newly modeled bodies and for imported bodies without an explicit color. Export a body color only when the body has an explicit imported color or inherited one from its target.
+**MOD-66.** Sculpt shall fit an editable cover to a snapshot of selected solids, preserve the protected pocket during control-point editing, allow normal pulls and visualize surface variation.
+
+**MOD-67.** Wrap shall cut physical graduated marks or raise grip patterns on supported stock. Automatic chamfers shall capture eligible source edges. Variable fillets shall expose their radius profile. Native and MCP edits shall validate the resulting solid before committing.

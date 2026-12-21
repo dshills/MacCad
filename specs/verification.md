@@ -268,3 +268,14 @@ The Lathe guide informs the Sketch and Solid workspaces within the part-modeling
 | AT-14 | P13 | Manifest, per-payload, total payload and count bounds, over-limit cache fallback, verified predecode rejection. |
 
 P16 reruns every row on the signed candidate. Begin with a local `xcodebuild` command wired in P01 and add only the scheme's available suites to that command as they land. The acceptance script and signed-candidate log record the exact invocation, fixture digests, execution dates, and results. Headless correctness and package checks run on every Mac build. Timing, hardware-specific, notarization, and VoiceOver checks run on release candidates under the conditions in SPEC.md.
+## Argento and Sestante
+
+[Local exercises and measured rendering times](../Tests/Acceptance/Argento.md)
+
+| Requirement | Exercise |
+| --- | --- |
+| UI-34, ARCH-01 | Run StudioRenderTests and StudioWorkspaceTests. Compare the same saved views with Scripts/benchmark-argento.py. Count warm 1080p exports separately from navigation frame rate. |
+| UI-35, FILE-01 | Run Scripts/verify-material-library.py on a disposable parametric box. Inspect the swatches, save and reopen a face coating, then remove it. |
+| MOD-66, MOD-67 | Follow [Sestante](../docs/industrial-design.md) and run Scripts/verify-sestante.py. Change the major tick interval, apply a normal pull and check the pocket after reopening. |
+| HIST-25 | Run Scripts/verify-design-branches.py. Recombine Argento options, reject a failed source and old ID, then apply and undo. |
+| XCHG-10 | Replay [Argento](../docs/cinema.md) with Scripts/verify-cinema.py. Compare the saved view IDs and the altered explosion cue with the original document. |

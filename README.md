@@ -17,8 +17,8 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad&nbsp;0.32.0</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">295&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0310">What’s&nbsp;new</a>
+  <a href="Examples/README.md">297&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0320">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. Every change lands in the same editable model with native undo.
@@ -111,6 +111,7 @@ The same model drives [associative shop drawings](docs/shop-drawings.md), [secti
 | --- | --- |
 | <a name="build-an-editable-bracket"></a>**Model** | [First part](docs/getting-started.md) · [Sketching](docs/sketching.md) · [Solid modeling](docs/solid-modeling.md) · [Direct editing](docs/solid-modeling.md#edit-a-face-on-the-model) · [Guided lofts](docs/solid-modeling.md#loft-between-sketches) · [Threads](docs/solid-modeling.md#model-a-thread) |
 | <a name="model-inspect-and-exchange"></a>**Engineer** | [Structural analysis](docs/inspection-and-exchange.md#solve-a-static-load) · [Mechanical design](docs/mechanical-design.md) · [Gears](docs/solid-modeling.md#build-a-spur-gear) · [Joints and motion](docs/assembly-motion.md) · [Tolerances](docs/mcp.md#size-the-tolerances) · [Inspection and exchange](docs/inspection-and-exchange.md) |
+| **Explore 0.33 locally** | [Argento rangefinder](docs/argento.md) · [Materials and alternatives](docs/argento-studio.md) · [Industrial design](docs/industrial-design.md) · [Cinema Timeline](docs/cinema.md) |
 | **Fabricate** | [Frame stock](docs/skeleton-frames.md#plan-cuts-from-stock-bars) · [Sheet metal](docs/solid-modeling.md#fold-and-unfold-sheet-metal) · [Tube wraps](docs/skeleton-frames.md#print-a-full-size-tube-wrap) · [Wall thickness](docs/inspection-and-exchange.md#find-thin-walls-across-a-face) · [First article inspection](docs/shop-drawings.md#check-a-first-article-against-the-hole-table) |
 | **Automate** | [MCP guide](docs/mcp.md) · [Design studies](docs/mcp.md#design-experiments) · [Compare revisions](docs/mcp.md#match-a-revised-step-plate) · [Check a design before applying](docs/mcp.md#require-a-design-check-before-applying-edits) |
 | **Present** | [Photo Studio](docs/inspection-and-exchange.md#photo-studio) · [Blueprint and section](docs/inspection-and-exchange.md#blueprint-and-section) · [Exploded views](docs/inspection-and-exchange.md#exploded-views) · [Shop drawings](docs/shop-drawings.md) · [Movies](docs/assembly-motion.md#export-a-movie) |
