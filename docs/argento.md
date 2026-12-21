@@ -1,0 +1,66 @@
+# Argento · a mechanical rangefinder
+
+[MacCad](../README.md) · [Editable camera](../Examples/296%20Argento%20Rangefinder.maccad) · [Example gallery](../Examples/README.md#296-argento-rangefinder) · [MCP](mcp.md)
+
+![Argento with a brushed titanium shell, black leather and a black lens barrel](../Examples/screenshots/296-argento.png)
+
+Open **296 Argento Rangefinder** in **Help → Example Gallery**. Recall **Argento** in **Saved Views** for the photograph above. Try **Release** to inspect the engraved-style markings around the dials, then **Atelier** to separate the optical cell from the camera.
+
+![The camera separated along its optical axis with the winding mechanism lifted above the shell](../Examples/screenshots/296-atelier.webp)
+
+## Take a picture in ten seconds
+
+Recall **Optics**, choose **Run Compound Motion** and set the speed to **6 rpm**. Press **Play** to watch a full cycle. Pause and use **Cycle stops** to compare the positions below. The angles are positions on the master drive.
+
+| Drive | What to look for |
+| --- | --- |
+| 0° | The 12 iris blades frame a 21 mm opening. |
+| 70° | The focus ring has turned 72° and the optical cell has advanced 6 mm. |
+| 145° | The iris has closed to 2.625 mm across the flats. |
+| 170° | The red release has dropped 1.9 mm and the six shutter leaves cover the optical axis. |
+| 185° | The shutter opens for the exposure. The aperture stays small. |
+| 200° | The shutter closes again. |
+| 306° | The winding lever reaches the end of its stroke. |
+| 320° | The three winding gears complete a turn. The idler turns opposite its neighbors. |
+| 360° | The camera is back in its starting pose. |
+
+| Wide open · f/2 | Exposure · f/16 |
+| --- | --- |
+| ![Wide aperture viewed along the lens axis](../Examples/screenshots/296-optics.webp) | ![Twelve leaves narrowing the aperture around the center](../Examples/screenshots/296-stopped-down.webp) |
+
+The 42 mm marking gives the nominal focal length. Divide 42 by the f-number to reproduce the two target openings. The example illustrates mechanical travel with timed joints. It does not simulate film exposure, prescribe a corrected optical system or establish manufacturing tolerances.
+
+## Extend the hood without moving the glass
+
+Choose **Done** and recall **Helicoid**. Trace one gold thread on the inner sleeve. Fifteen starts at a 2 mm pitch give a 30 mm lead. One fifth of a revolution therefore produces the 6 mm focus stroke.
+
+![Gold thread starts on the focus sleeve with the black collar separated](../Examples/screenshots/296-helicoid.webp)
+
+1. Recall **Argento** to bring the assembly back together. Return to Model.
+2. Choose **Model → Parameters…** and change `hood_depth` from **4.5 mm** to **9.5 mm**. Preview and apply.
+3. Inspect the front of the lens from the side. The hood grows by 5 mm and its chrome lip moves with it. The glass and the lettered name ring stay put.
+4. Press **⌘Z** to restore the original length.
+
+## Pick a finish
+
+Press **⌘K**, open **Product Configurations** and compare **Notte** and **Cognac**. Apply one and recall **Argento** for the same framing. The maker's mark changes to ivory against the dark shell. To restore the original titanium finish, apply the **Argento** configuration. The three configurations also restore the 4.5 mm hood.
+
+| Notte · black anodized metal and black leather | Cognac · brushed bronze and brown leather |
+| --- | --- |
+| ![Notte in the Argento Studio composition](../Examples/screenshots/296-notte.webp) | ![Cognac in the same Studio composition](../Examples/screenshots/296-cognac.webp) |
+
+## Direct the camera through MCP
+
+Open a disposable copy in [Live Preview](mcp.md#live-preview). Try asking your agent to “Show Argento looking straight through the lens. Pause before and during the exposure and show me which leaves move.”
+
+1. List `maccad_saved_view` entries. Recall **Optics** by `viewID`.
+2. Call `maccad_compound_motion` with the current `document`, `revision`, `action: "show"`, `angleDegrees: 170` and `detail: true`. Repeat at 185°. Compare **Shutter blade 1** and **Iris blade 1**. Only the shutter should turn between these two stops.
+3. At each stop call `maccad_export_image` with `subject: "studio"`, `resolution: "hd"` and a new absolute PNG path. Finish with `maccad_compound_motion` and `action: "close"`.
+4. To change finishes, use `maccad_list_configurations`, then `maccad_preview_configuration` with the chosen `configurationID`. Review before applying.
+
+The [verification script](../Scripts/verify-argento.py) works on a copy. It measures the iris edges using the actual blade profiles and their reported transforms, checks the shutter and gear clearances, reopens each configuration, and tests the hood edit and undo. Use the [generator](../Scripts/argento.py) with a new output directory to recreate all 1,117 bodies and 2,234 features.
+
+```sh
+python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-argento.py \
+  .build/DerivedData/Build/Products/Debug/MacCad.app --renders .build/argento-views
+```
