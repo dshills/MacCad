@@ -138,6 +138,7 @@ extension MacCadMCP {
         #endif
         default: return nil
         }
+        data["document"] = window.automationID
         return .init(value: data, pngs: pngs)
     }
 }

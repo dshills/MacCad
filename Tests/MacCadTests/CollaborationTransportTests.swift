@@ -38,3 +38,50 @@ final class CollaborationTransportTests: XCTestCase {
         }
     }
 }
+
+extension CollaborationTransportTests {
+    @MainActor func testInteractiveSelectionRemainsPinnedAndDispatchRejectsBypasses() async throws {
+        let app = Application(documentRecoveryRoot: try temporaryFolder())
+        let server = MacCadMCP(application: app)
+        let window = try app.mcpNewWindow()
+        let document = window.sceneDocument
+        defer { window.window?.close() }
+        await document.openTemplate(.parametricBox).value
+        let plain = try await server.call("maccad_list_documents", [:])
+        XCTAssertNil(plain.value["pendingRequests"])
+
+        let hosted = try hostViewport(document)
+        defer { hosted.window.close() }
+        hosted.viewport.update(increasedContrast: false, light: false)
+        let session = Collaboration(document: document)
+        document.collaboration = session
+        let panel = CollaboratePanel(document: document, collaboration: session, useEditorSelection: true)
+        defer { panel.close() }
+        let body = try XCTUnwrap(document.part.visibleAssembledBodies.first)
+        document.picks = [.init(kind: .body, version: body.version, key: "")]
+        try panel.draft.pinSelection()
+        let pin = try XCTUnwrap(panel.draft.pin)
+        document.picks = []
+        document.camera.angles.x += 0.5
+        let handle = window.automationID
+        let queued = try await server.call("maccad_request_from_selection",
+            ["document": handle, "pinID": pin.id, "text": "Will it fit?", "operationID": "chat"])
+        XCTAssertEqual(queued.value["document"] as? String, handle)
+        XCTAssertEqual(session.requests.first?.targetIDs, [body.id])
+        let all = try await server.call("maccad_list_documents", [:])
+        XCTAssertEqual(all.value["pendingRequests"] as? Int, 1)
+        for tool in ["set_body", "preview_workflow", "apply_plan", "history", "close_document"] {
+            do {
+                _ = try await server.call("maccad_" + tool, ["document": handle])
+                XCTFail("Unbound write passed through: \(tool)")
+            } catch {
+                XCTAssertTrue(error.localizedDescription.contains("designer") || error.localizedDescription.contains("Direct changes"),
+                              error.localizedDescription)
+            }
+        }
+        panel.close()
+        XCTAssertTrue(session.paused)
+        let queue = try await server.call("maccad_list_requests", ["document": handle])
+        XCTAssertEqual(queue.value["paused"] as? Bool, true)
+    }
+}

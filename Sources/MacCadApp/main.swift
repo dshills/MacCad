@@ -842,6 +842,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if resume, let tour, let existing = windows.last(where: { tours.canResume(tour, in: $0.sceneDocument) }) {
             try tours.control("resume", in: existing.sceneDocument)
             if !Self.workspaceHidden { existing.focusDocument() }
+            if Self.mcpMode == .collaborate, existing.collaborationPanel?.isVisible == false {
+                presentCollaboration(existing)
+            }
             return existing
         }
         let model = example ?? tour?.exampleNumber.flatMap { LearningGallery.shared.example($0) }
@@ -1034,6 +1037,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let existing = windowClaiming(location) {
             guard opening.values.allSatisfy({ $0.window !== existing }) else { throw MCPFailure("The document is already opening.") }
             if !Self.workspaceHidden { existing.focusDocument() }
+            if Self.mcpMode == .collaborate, existing.collaborationPanel?.isVisible == false {
+                presentCollaboration(existing)
+            }
             return existing
         }
         let controller = try mcpNewWindow()

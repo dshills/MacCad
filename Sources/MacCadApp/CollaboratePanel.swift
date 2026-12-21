@@ -9,6 +9,12 @@ import MacCadSketch
         get { draft.saveAs }
         set { draft.saveAs = newValue }
     }
+    override func close() {
+        // Closing the review surface must never leave an invisible autonomous editor.
+        if draft.session.connected { draft.session.paused = true }
+        super.close()
+    }
+
     override var canBecomeMain: Bool { false }
     override var canBecomeKey: Bool { true }
 
