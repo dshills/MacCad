@@ -2,6 +2,30 @@ import Foundation
 import MacCadCore
 import MacCadSketch
 
+/// Freeze the chosen edge set when the preview is issued. Later design edits
+/// must never add a newly created edge to an already approved chamfer.
+enum EdgeBreakScope: String, CaseIterable, Codable {
+    case allSharp, straight, circular
+    var title: String {
+        switch self {
+        case .allSharp: "All sharp edges"
+        case .straight: "Straight edges"
+        case .circular: "Round edges"
+        }
+    }
+    func references(in mesh: DisplayMesh) throws -> [String] {
+        let candidates = mesh.edges.filter {
+            $0.role == .feature && (self == .allSharp || (self == .straight ? $0.isStraight : $0.isCircular))
+        }
+        let references = candidates.compactMap { mesh.edgeReferences[$0.key] }
+        guard (1...256).contains(candidates.count), references.count == candidates.count,
+              Set(references).count == candidates.count, references.allSatisfy(\.isProvenanceKey) else {
+            throw MCPFailure("Choose 1–256 sharp edges with distinct persistent references, or select edges individually.")
+        }
+        return references
+    }
+}
+
 extension MacCadMCP {
     private static let finishTarget: Object = ["revision": integer, "target": string, "featureID": string, "name": string, "edges": uniqueStrings]
 
@@ -22,10 +46,10 @@ extension MacCadMCP {
 
     static var chamferTool: Tool {
         let length = range(TwoDistanceChamferParameters.distanceRange)
-        return tool("chamfer", "Stage a native Chamfer on persistent solid edges. For two distances or distance and angle, supply a shared planar face on the target and either otherDistance or angleDegrees. Distance is measured on that reference face. Apply or cancel the returned modeling plan.",
-                    finishTarget.merging(["distance": length, "otherDistance": length, "angleDegrees": range(0...180), "face": faceSelector,
+        return tool("chamfer", "Stage a native Chamfer on persistent solid edges. Supply edges or use automaticEdges on a symmetric edge break to capture up to 256 sharp edges, excluding seams and tangencies. Try distance 0.1 mm. For two distances or distance and angle, supply a shared planar face on the target and either otherDistance or angleDegrees. Distance is measured on that reference face. Apply or cancel the returned modeling plan.",
+                    finishTarget.merging(["automaticEdges":choice(EdgeBreakScope.self), "distance": length, "otherDistance": length, "angleDegrees": range(0...180), "face": faceSelector,
                                           "formulas": formulaObject(["distance", "otherDistance", "angleDegrees"])]) { cur, _ in cur },
-                    requiring: ["revision", "target", "edges", "distance"])
+                    requiring: ["revision", "target", "distance"])
     }
 
     func fillet(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Feature {
@@ -90,7 +114,15 @@ extension MacCadMCP {
     }
 
     func chamfer(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
-        let (target, edges) = try finishEdges(args, in: part), distance: Double = try args.required("distance")
+        var values = args.values
+        if let scope: EdgeBreakScope = try args.optional("automaticEdges") {
+            guard !["edges","otherDistance","angleDegrees","face"].contains(where: args.has) else {
+                throw MCPFailure("Automatic edge breaks need a symmetric chamfer and no explicit edges.")
+            }
+            let body = try activeBody(args.required("target"), in: part, authored:true)
+            values["edges"] = try scope.references(in:body.scene.mesh)
+        }
+        let (target, edges) = try finishEdges(Arguments(values:values), in: part), distance: Double = try args.required("distance")
         guard TwoDistanceChamferParameters.distanceRange.contains(distance) else { throw MCPFailure("Enter a chamfer distance from 0.001 to 100,000 mm.") }
         let otherDistance: Double? = try args.optional("otherDistance"), angle = try args.optionalRadians("angleDegrees")
         guard otherDistance == nil || angle == nil else { throw MCPFailure("Specify one otherDistance or angleDegrees for an asymmetric chamfer.") }

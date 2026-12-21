@@ -4975,6 +4975,22 @@ private struct ModelingInspectorView: View {
                     : "Select edges in the viewport or list."
                 Text(prompt).font(.caption).foregroundStyle(.secondary)
                 if !command.variableFillet {
+                    if command.kind == .chamfer && command.chamferMethod == .symmetric && command.edgeSlots.isEmpty {
+                        Menu("Break Sharp Edges",systemImage:"cube") {
+                            ForEach(EdgeBreakScope.allCases,id:\.self) { scope in
+                                let keys = try? scope.references(in:body.scene.mesh)
+                                Button("\(scope.title) · \(keys?.count ?? 0)") {
+                                    guard let keys else { return }
+                                    document.changeCommand(livePreview:true) { draft in
+                                        guard draft.id == command.id, draft.edgeSlots.isEmpty else { return }
+                                        draft.edgeSlots = keys.map { ModelCommand.EdgeSlot(body:body.version,key:$0) }
+                                        draft.amount = "0.1 mm"
+                                    }
+                                }.disabled(keys == nil)
+                            }
+                        }.disabled(document.isWorking || !command.hasLiteralLength(.amount, unit:document.unit) || document.part.package.manifest.features.contains(where: { $0.id == command.id }))
+                            .help("Start a 0.1 mm edge break. Excludes tangent edges and seams. Review the selected edges before Apply.")
+                    }
                     Menu("Add Face Edges", systemImage: "square.on.square") {
                         Button("Outer Perimeter") { document.beginFinishFaceEdgePicking(.outer) }
                         Button("All Boundary Loops") { document.beginFinishFaceEdgePicking(.all) }
@@ -4993,6 +5009,7 @@ private struct ModelingInspectorView: View {
     private var variableFilletFields: some View {
         let count = command.filletStationCount, limit = VariableFilletParameters.maxStations
         return VStack(alignment: .leading, spacing: 8) {
+            FilletRadiusGraph(document:document,command:command)
             unitDim("Start Radius", label: "Start Radius", input: .amount)
             ForEach(0..<count, id: \.self) { filletStationFields(at: $0) }
             HStack {
@@ -7902,5 +7919,99 @@ private struct StartTileStyle: ButtonStyle {
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(hovering ? tint : style.ink.opacity(0.16)))
             .onHover { hovering = $0 }
+    }
+}
+
+/// Edit through the normal numeric scrub path so named parameter expressions,
+/// the unit system and deferred model previews work just as they do for fields.
+private struct FilletRadiusGraph: View {
+    @ObservedObject var document: SceneDocument
+    let command: ModelCommand
+    struct Handle {
+        let x, r: Double
+        let radius: ModelNumericInput
+        let position: ModelNumericInput?
+    }
+    struct Drag {
+        let id = UUID()
+        let index: Int
+        let horizontal: Bool
+        let ceiling: Double
+        let start: Handle
+    }
+    @State private var drag: Drag?
+
+    private var handles: [Handle] {
+        let count = command.filletStationCount
+        var result: [Handle] = []
+        for i in 0...(count+1) {
+            let field: ModelInputError.Field = i == 0 ? .amount : i > count ? .filletEndRadius : .filletRadius(at:i-1)
+            guard let radius = document.numericInput(field,for:command),
+                  let r = radius.value(in:command,unit:document.unit), VariableFilletParameters.radiusRange.contains(r) else { return [] }
+            let position = (i > 0 && i <= count) ? document.numericInput(.filletPercent(at:i-1),for:command) : nil
+            let x: Double
+            if i == 0 { x = 0 }
+            else if i > count { x = 100 }
+            else if let p = position?.value(in:command,unit:document.unit), (1...99).contains(p), p > result[i-1].x { x = p }
+            else { return [] }
+            result.append(Handle(x:x,r:r,radius:radius,position:position))
+        }
+        return result
+    }
+
+    private func draw(_ context: inout GraphicsContext, points: [CGPoint]) {
+        var line = Path()
+        for (i,p) in points.enumerated() {
+            if i == 0 { line.move(to:p) } else { line.addLine(to:p) }
+        }
+        context.stroke(line,with:.color(.accentColor),lineWidth:2)
+        for (i,p) in points.enumerated() {
+            var guide = Path()
+            guide.move(to:p); guide.addLine(to:CGPoint(x:p.x,y:90))
+            context.stroke(guide,with:.color(.secondary.opacity(0.45)),style:.init(lineWidth:1,dash:[3,2]))
+            let dot = Path(ellipseIn:CGRect(x:p.x-5,y:p.y-5,width:10,height:10))
+            context.fill(dot,with:.color(i == drag?.index ? .orange : .accentColor))
+            context.stroke(dot,with:.color(.white),lineWidth:1)
+        }
+    }
+
+    private func move(_ value: DragGesture.Value, nodes: [Handle], points: [CGPoint], width: Double, ceiling: Double) {
+        if drag == nil {
+            let distances = points.map { hypot($0.x-value.startLocation.x,$0.y-value.startLocation.y) }
+            guard let i = distances.indices.min(by:{ distances[$0] < distances[$1] }), distances[i] < 14 else { return }
+            let sideways = nodes[i].position != nil && abs(value.translation.width) > abs(value.translation.height)
+            drag = Drag(index:i,horizontal:sideways,ceiling:ceiling,start:nodes[i])
+        }
+        guard let drag, nodes.indices.contains(drag.index), document.command?.id == command.id else { return }
+        if drag.horizontal, let pos = drag.start.position, drag.index > 0, drag.index+1 < nodes.count {
+            let x = (drag.start.x + 100.0*Double(value.translation.width)/width).rounded()
+            let lo = floor(nodes[drag.index-1].x)+1, hi = ceil(nodes[drag.index+1].x)-1
+            if lo <= hi { document.scrubCommand(pos,to:max(lo,min(hi,x)),gesture:drag.id) }
+        } else {
+            let r = drag.start.r - Double(value.translation.height)*drag.ceiling/76
+            document.scrubCommand(drag.start.radius,to:max(0.001,min(100_000,min(drag.ceiling,(r*1000).rounded()/1000))),gesture:drag.id)
+        }
+    }
+
+    var body: some View {
+        let nodes = handles
+        if let high = nodes.map(\.r).max() {
+            let ceiling = drag?.ceiling ?? high * 1.3
+            GeometryReader { proxy in
+                let width = max(Double(proxy.size.width) - 24, 1)
+                let points: [CGPoint] = nodes.map { node in
+                    let x = 12.0 + width * node.x / 100.0
+                    let y = 90.0 - 76.0 * node.r / ceiling
+                    return CGPoint(x:x,y:y)
+                }
+                Canvas { context, _ in draw(&context,points:points) }
+                    .background(.quaternary,in:RoundedRectangle(cornerRadius:8))
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance:2).onChanged { value in
+                        move(value,nodes:nodes,points:points,width:width,ceiling:ceiling)
+                    }.onEnded { _ in drag = nil })
+            }.frame(height:96).accessibilityHidden(true)
+            Text("Drag up for radius or sideways for station position.").font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
