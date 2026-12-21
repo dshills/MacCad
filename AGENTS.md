@@ -21,3 +21,7 @@ Keep `README.md` short with the project overview, quick start, guide links, and 
 ## CAD feature examples
 
 Include a working example with every major CAD feature. Add an editable `.maccad` package under `Examples/` or extend an existing example that clearly demonstrates the feature. In `Examples/README.md`, link the model, show a native MacCad screenshot, and give a short exercise with a specific change and the result users should see. Link to the relevant guide for details. Verify the exercise on a disposable copy in the current build before calling the feature complete.
+
+## Planning documents
+
+Start planning from `PLAN.md`, the short roadmap of what is in flight and next. `SPEC.md` is the index of the product contract and links to one file per requirement area under `specs/requirements/`; read only the areas a task touches. Keep requirement IDs stable and cite them in tests and acceptance records. Put new release proposals in `specs/proposals/` and finished plans in `specs/history/`. When work ships, remove it from `PLAN.md` and follow the upkeep rules at the end of that file.
