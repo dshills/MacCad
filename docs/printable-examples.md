@@ -21,12 +21,28 @@ These are prototype designs. MacCad verified the original meshes and tested sele
 | [299 Scalo](../Examples/299%20Scalo%20Phone%20Stand.maccad) | `foot_thickness` 6 → 8 | A deeper foot under the original pivot |
 | [300 Banco](../Examples/300%20Banco%20Tool%20Organizer.maccad) | `low_cup_height` 43.7 → 55 | The cyan liner nearly reaches the yellow rim |
 | [301 Maglia](../Examples/301%20Maglia%20Cable%20Chain.maccad) | `link_height` 30 → 34 | All six top straps rise by 4 |
-| [302 Fiore](../Examples/302%20Fiore%20Iris%20Box.maccad) | `floor_thickness` 4 → 12 | The well becomes 8 shallower |
+| [302 Fiore](../Examples/302%20Fiore%20Iris%20Box.maccad) | `floor_thickness` 4 → 12 | The depth drops from 35 to 27 |
 | [303 Orbita](../Examples/303%20Orbita%20Planetary%20Gearbox.maccad) | `hub_height` 5 → 7 | The carrier and all three arms thicken together |
 | [304 Segreto](../Examples/304%20Segreto%20Puzzle%20Box.maccad) | `cap_thickness` 6 → 9 | The indexed lid thickens above the lock |
 | [305 Fabbro](../Examples/305%20Fabbro%20Bench%20Vise.maccad) | `bed_thickness` 7 → 8 | The bench bed grows toward the slider |
 | [306 Luce](../Examples/306%20Luce%20Folding%20Lamp.maccad) | `base_thickness` 12 → 14 | A deeper ballast tray |
-| [307 Rosone](../Examples/307%20Rosone%20Clock.maccad) | `index_height` 6 → 7 | All twelve hour batons stand 1 higher |
+| [307 Rosone](../Examples/307%20Rosone%20Clock.maccad) | `index_height` 6 → 7 | All twelve hour batons rise together by 1 |
+
+## Download the plates
+
+Each link is one 3MF plate exported from Print Studio at the original dimensions, with a 5 mm margin and 3 mm between packed footprints. The screening profile used a 0.4 mm nozzle and 0.2 mm layers. Each mesh is watertight and sits on the plate. These files contain part geometry and transforms. Set material, support, speed and other printer settings in your slicer.
+
+| Model | 3MF plates | Before slicing |
+| --- | --- | --- |
+| Scalo | [Foot](../Examples/prints/299/foot.3mf) · [Cradle and right wheel](../Examples/prints/299/cradle.3mf) · [Left wheel](../Examples/prints/299/wheel.3mf) | Check the roofs of the pivot holes, cooling slots and cable recess. |
+| Banco | [Tray](../Examples/prints/300/tray.3mf) · [Cups](../Examples/prints/300/cups.3mf) | Keep the hex wells and cups facing up. |
+| Maglia | [Links](../Examples/prints/301/links.3mf) | Support the raised eyes. Leave access for support removal inside the channel. |
+| Fiore | [Pot](../Examples/prints/302/pot.3mf) · [Leaves](../Examples/prints/302/leaves.3mf) | Inspect the six truncated tips in the first layer. |
+| Orbita | [Gears together](../Examples/prints/303/gears.3mf) · [Carrier](../Examples/prints/303/carrier.3mf) | Preserve relative gear positions. Keep supports out of tooth gaps. |
+| Segreto | [Lock](../Examples/prints/304/lock.3mf) · [Plug](../Examples/prints/304/plug.3mf) | Inspect the lid recesses and support the projecting key. |
+| Fabbro | [Bed](../Examples/prints/305/bed.3mf) · [Moving jaw](../Examples/prints/305/jaw.3mf) · [Wheel](../Examples/prints/305/wheel.3mf) | Check bore ceilings on the frame and the rounded edges of the jaw. |
+| Luce | [Base](../Examples/prints/306/lamp-1.3mf) · [Arms](../Examples/prints/306/arms.3mf) · [Head](../Examples/prints/306/lamp-2.3mf) | Review the yoke bores and support the head hinge. |
+| Rosone | [Dial](../Examples/prints/307/dial.3mf) · [Hands and markers](../Examples/prints/307/hands.3mf) | Check first-layer adhesion of the twelve narrow markers. |
 
 ## Build notes
 
@@ -62,7 +78,7 @@ Print the guide and three dials upright. Put the plug on its top face and check 
 
 ### Fabbro · desktop vise
 
-Print the frame and moving jaw upright. Put the wheel flat with its hex socket up. Use two 6 mm smooth rods across the 140 mm frame, an M8 × 1.25 fully threaded screw, a standard hex nut in the moving jaw and a screw head seated in the wheel. Check the 13.5 mm hex sockets against your hardware. Fit the wheel against the thrust bridge with washers and provide axial retention inside the bridge. Secure the guide rods at the ends. The 38 mm stroke takes 30.4 turns. This is a light positioning model. Keep it away from powered machine tools and high clamping loads.
+Print the frame upright and the moving jaw with the hex pocket facing up. Put the wheel flat with its hex socket up. Use two 6 mm smooth rods across the 140 mm frame, an M8 × 1.25 fully threaded screw, a standard hex nut in the moving jaw and a screw head seated in the wheel. Check the 13.5 mm hex sockets against your hardware. Fit the wheel against the thrust bridge with washers and provide axial retention inside the bridge. Secure the guide rods at the ends. The 38 mm stroke takes 30.4 turns. This is a light positioning model. Keep it away from powered machine tools and high clamping loads.
 
 ### Luce · folding lamp
 
@@ -84,4 +100,4 @@ Measure the kit first. Choose a shaft long enough for the 3.5 mm dial, its retai
 
 Use the [MCP guide](mcp.md#connect-a-client) to open a copy. Ask the agent to recall **Details**, show Fiore at 150° through `maccad_compound_motion`, then export a Studio PNG. Close the preview and increase `floor_thickness` to 12 mm. Compare the capacity and inspect the [3MF export](mcp.md#export-a-3mf-assembly).
 
-For development, [printable.py](../Scripts/printable.py) generates the editable packages in a new directory. [printable_verify.py](../Scripts/printable_verify.py) opens disposable copies, changes a parameter and saves and reopens each project. Add `--meshes` to inspect shell contacts and export original-position 3MF files, and `--poses` to check selected poses using the solid kernel. These checks cover the geometry at the sampled positions. They do not simulate a printer.
+For development, [printable_plates.py](../Scripts/printable_plates.py) regenerates these plates with the Print Studio MCP tool. It reopens every 3MF and checks part identities, mesh edges, transformed bounds, group alignment and bed spacing. Run with `--audit` to check existing plates without launching MacCad. [printable.py](../Scripts/printable.py) generates the editable packages in a new directory. [printable_verify.py](../Scripts/printable_verify.py) opens disposable copies, changes a parameter and saves and reopens each project. Add `--meshes` to inspect shell contacts and export original-position 3MF files, and `--poses` to check selected poses using the solid kernel. These checks cover the geometry at the sampled positions. They do not simulate a printer.
