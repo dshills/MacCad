@@ -1,16 +1,16 @@
 <h1 align="center">MacCad · Make Beautiful Things</h1>
 
 <p align="center">
-  <a href="docs/assets/leonardo-film.mp4">
+  <a href="docs/assets/maccad-showcase.mp4">
     <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/leonardo-film.jpg">
-      <img width="100%" src="docs/assets/leonardo-film.webp" alt="Can your CAD do this? From Leonardo da Vinci’s sketch to a pedal-driven flying machine flapping its wings over the hills. Watch with sound.">
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/maccad-showcase.jpg">
+      <img width="100%" src="docs/assets/maccad-showcase.webp" alt="Watch MacCad change a gear’s spoke count, test a race car wing, reveal a wooden boat’s frame and set a five-axis machine in motion.">
     </picture>
   </a>
 </p>
 
 <p align="center">
-  <strong><a href="docs/assets/leonardo-film.mp4">Watch Leonardo with sound</a></strong> &nbsp; · &nbsp; 40 seconds &nbsp; · &nbsp; 1080p MP4 &nbsp; · &nbsp; <a href="docs/leonardo.md">Explore the mechanism</a>
+  <strong><a href="docs/assets/maccad-showcase.mp4">Watch the MacCad showcase with sound</a></strong> &nbsp; · &nbsp; 40 seconds &nbsp; · &nbsp; 1080p MP4 &nbsp; · &nbsp; Includes a preview of Collaborate
 </p>
 
 <p align="center">
