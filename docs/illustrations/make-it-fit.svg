@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="510" viewBox="0 0 960 510" font-family="Helvetica,Arial,sans-serif" fill="#072b45">
+<rect width="960" height="510" rx="12" fill="#f3f8fa"/>
+<rect width="960" height="102" fill="#072b45"/>
+<text x="40" y="33" font-size="14" fill="#6ee7d3" letter-spacing="3">MACCAD   /   MAKE IT FIT</text>
+<text x="40" y="77" font-size="30" font-weight="bold" fill="white">2 pieces along +X   ·   60 mm assembled</text>
+<text x="918" y="75" text-anchor="end" font-size="17" fill="#e9be7b">RECTANGULAR KEY</text><g transform="translate(40 132)">
+<path d="M0 0 H416 v24 h22 v22 h-22 v24 V70 H0  Z" fill="#276386"/>
+<text x="208" y="42" font-size="22" fill="white" text-anchor="middle" font-weight="bold">1</text>
+</g><g transform="translate(504 132)">
+<path d="M0 0 H416  V70 H0 v-22 h25 v-26 h-25 v-22 Z" fill="#08786d"/>
+<text x="208" y="42" font-size="22" fill="white" text-anchor="middle" font-weight="bold">2</text>
+</g><text x="40" y="235" font-size="17">YZ   ·   U 20   V 4 mm   ·   6 × 4 × 5 mm   ·   0.25 mm gap per side</text>
+<path d="M40 254h880" stroke="#adc4ce"/>
+<text x="40" y="285" fill="#08786d" font-weight="bold" font-size="16">ASSEMBLY ORDER</text><text x="40" y="320" font-size="18">1 → 2   Seat locator in socket at X = 27.5 mm.</text><text x="40" y="480" font-size="14">Planning diagram · Verify the preview and dry fit · Body 40c03877-3f0c-48cc-8398-60f876f84322</text>
+</svg>
