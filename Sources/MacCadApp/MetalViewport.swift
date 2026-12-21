@@ -907,7 +907,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let settled = studioSettled(studio, camera: camera)
         var preview = settled ? studio : studio?.movingPreview
         let samples = settled && blueprintSplit == nil && preview?.rayTracing == true &&
-            preview?.inspectingSurface == false && displayedMotion.isEmpty ? (preview?.pathSamples ?? 0) : 0
+            preview?.inspectingSurface == false ? (preview?.pathSamples ?? 0) : 0
         if lastDrawnPose?.camera != camera || samples == 0 { interruptRefinement() }
         if studio?.rayTracing != true || studio?.pathSamples == 0 { renderer.discardRefinement() }
         let output = samples > 0 ? renderer.beginRefining(pass) : nil
@@ -951,7 +951,10 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         guard studio?.showsAmbientOcclusion == true || studio?.rayTracing == true, studio?.inspectingSurface != true else {
             pendingStudioOcclusion?.cancel(); pendingStudioOcclusion = nil; studioOcclusionCamera = nil; return false
         }
-        if let previous = studioOcclusionCamera, previous != camera {
+        // A paused mechanism keeps its nonempty transform map. Defer expensive lighting
+        // while its pose changes, then allow the final pose to refine like an ordinary model.
+        if let previous = studioOcclusionCamera, previous != camera ||
+            lastDrawnPose?.motions != displayedMotion || lastDrawnPose?.offsets != displayedBodyOffsets {
             pendingStudioOcclusion?.cancel()
             pendingStudioOcclusion = Task { [weak self] in
                 guard (try? await Task.sleep(for: .milliseconds(120))) != nil else { return }

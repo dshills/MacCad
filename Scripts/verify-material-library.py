@@ -2,10 +2,16 @@
 import sys
 from maccad_mcp import DEFAULT_APP, DocSession, decode_png, expect_error, temp_client
 
-with temp_client(sys.argv[1] if len(sys.argv)>1 else DEFAULT_APP, name="Material Library", isolate_home=True) as (client, folder):
+with temp_client(sys.argv[1] if len(sys.argv)>1 else DEFAULT_APP, "--mcp-mode", "headless", name="Material Library", isolate_home=True) as (client, folder):
     with DocSession.new(client, template="Parametric Box") as doc:
+        # UI-34. Realism remains selectable without a window or an attached drawable.
+        assert doc.call("set_view", modelLighting="realism")["modelLighting"] == "realism"
+        assert doc.call("studio", action="status")["viewportSamples"] == 0
+        # UI-35. A material sheet is a read-only request.
+        revision = doc.revision
         result = doc.call_with_content("studio", action="materials", materialQuery="leather", includeImage=True)
         decode_png(result, strict=True)
+        assert doc.manifest()["revision"] == revision
         materials = result["structuredContent"]["materials"]
         assert {"leather", "blackLeather", "stitchedLeather"} <= {entry["appearance"] for entry in materials}
         body = doc.opened["bodies"][0]["id"]

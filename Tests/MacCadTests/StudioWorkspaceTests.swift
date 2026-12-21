@@ -3,16 +3,19 @@ import SwiftUI
 import ImageIO
 import simd
 import MacCadSketch
-import MacCadCore
+@testable import MacCadCore
 import XCTest
 @testable import MacCad
 
 final class StudioWorkspaceTests: XCTestCase {
+    // UI-35. Capture the real sheets with the example rather than a mocked catalog.
     @MainActor func testMaterialSphereLibraryUsesNativeRenderer() async throws {
         let palette = try await ViewportRenderer().materialSwatches([.turnedBrass, .glass, .blackLeather])
         XCTAssertEqual(palette.count, 3)
         XCTAssertEqual(palette[.blackLeather]?.width, 128)
         if ProcessInfo.processInfo.environment["MACCAD_ARGENTO_CAPTURE"] != nil {
+            let destination = repoRoot.appendingPathComponent(".build/v033")
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
             let (doc, _) = try await openExampleDocument("296 Argento Rangefinder")
             defer { doc.cancelOperations() }
             let views: [(String, AnyView, CGSize)] = [
@@ -34,9 +37,50 @@ final class StudioWorkspaceTests: XCTestCase {
                 let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
                 host.cacheDisplay(in: host.bounds, to: bitmap)
                 let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-                try data.write(to: repoRoot.appendingPathComponent(".build/v033/\(name).png"))
+                try data.write(to: destination.appendingPathComponent("\(name).png"))
             }
         }
+    }
+
+    // UI-34. Drive a real Metal drawable manually so this also runs on an occluded screen.
+    @MainActor func testRealismRestartsAfterOrbitAndAStoppedMotorPose() async throws {
+        try XCTSkipUnless(StudioSettings.rayTracingSupported)
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        await doc.openTemplate(.parametricBox).value
+        let view = try DrawableViewport(document: doc)
+        let rect = NSRect(x: -23000, y: -23000, width: 160, height: 100)
+        let panel = NSPanel(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.contentView = view
+        panel.setFrameOrigin(rect.origin)
+        panel.orderBack(nil)
+        defer { panel.close() }
+        view.drawableSize = rect.size
+        doc.modelLighting = .realism
+        func change() {
+            view.update(increasedContrast: false, light: false)
+            view.draw()
+        }
+        func resume() async throws {
+            try await waitUntil(iterations: 100, interval: .milliseconds(20)) {
+                if view.completedSamples < 2 { view.draw() }
+                return view.completedSamples >= 2
+            }
+            XCTAssertGreaterThanOrEqual(view.completedSamples, 2)
+        }
+        change()
+        try await resume()
+        doc.camera.orbit(horizontal: 12, vertical: 5)
+        change()
+        XCTAssertEqual(view.completedSamples, 0)
+        try await resume()
+        let id = try XCTUnwrap(doc.visibleGeometry.first?.id)
+        doc.motorPose[id] = .init(pivot: .zero, axis: SIMD3(0, 0, 1), angle: 0.4,
+                                  translation: SIMD3(2, 0, 0), carrierPivot: nil)
+        change()
+        XCTAssertEqual(view.completedSamples, 0)
+        try await resume()
     }
 
     @MainActor func testModelLightingKeepsModelEditingAndStudioIndependent() async throws {
