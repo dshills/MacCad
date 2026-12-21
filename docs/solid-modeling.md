@@ -146,6 +146,8 @@ The tool uses individual glyph outlines and straight segments for curves. Keep t
 
 ## Wrap on a cylinder
 
+For a graduated scale, a raised diamond grip or a repeating ornament, see [Sestante Tuning Dial](industrial-design.md#change-the-scale).
+
 [Verona Dial](../Examples/257%20Verona%20Dial.maccad) uses two wraps. The brass name ring carries raised letters and the green scale has recessed ticks. Each wrap changes the solid itself, so the detail travels with a STEP export.
 
 1. Select a smooth outside cylindrical face with two complete circular rims. Choose **Model → Wrap on Cylinder or Cone…**.
@@ -1890,6 +1892,8 @@ In MCP, pass the current revision to `maccad_edit_face` with `operation: "fullRo
 Run [verify-full-round.py](../Scripts/verify-full-round.py) with the path to the MacCad executable to replay the exercise on a temporary copy.
 
 ## Fillet with two endpoint radii
+
+The [interactive profile](industrial-design.md#catch-the-light-along-an-edge) lets you adjust both endpoint radii and move intermediate stations by dragging.
 
 1. Open **Fillet**, choose **Variable Radius** in **Method**, and select a straight edge or arc. The blend follows the entire open tangent chain of straight edges and arcs.
 2. Enter **Start Radius** and **End Radius**. Both accept named length parameters. The radius changes with distance along the chain. Check the **Start** and **End** labels on the input solid, then use **Swap Ends** to reverse the taper.

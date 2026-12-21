@@ -12,6 +12,8 @@ Open a copy of **280 Levante Propeller** in the Example Gallery. The bronze blad
 
 ## Make a shape from a cage
 
+To build around existing parts, try [the fitted cover on Sestante](industrial-design.md#sculpt-around-a-mechanism). You can push or pull along a normal while keeping a fixed rectangular pocket clear of the outer wall.
+
 Choose **Model → Sculpt…**. Start with a cube, sphere, cylinder or plane. Plane is a thin closed slab. Set the overall XYZ dimensions and center before editing. Larger **Sharpness** values keep a more angular shape.
 
 - Pick **Vertex**, **Edge** or **Face**. Choose the movement axis, then drag a gold handle up or down to move along it. For precise shifts, enter a signed distance and click **Move**. To reach a hidden handle, orbit or step through the selection numbers.
