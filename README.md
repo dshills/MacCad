@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad&nbsp;0.31.0</a></strong> &nbsp; · &nbsp;
+  <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad&nbsp;0.32.0</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">295&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
@@ -23,7 +23,7 @@
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. Every change lands in the same editable model with native undo.
 
-**[New in 0.31.0](docs/whats-new.md#maccad-0310)** · [Light the model as you work](docs/inspection-and-exchange.md#light-the-model-as-you-edit), [snap a face flush with its neighbor](docs/solid-modeling.md#align-a-depth-to-a-neighboring-face) and [share a 3D view](docs/inspection-and-exchange.md#share-an-interactive-3d-view) that opens offline in a browser.
+**[New in 0.32.0](docs/whats-new.md#maccad-0320)** · Watch your AI build in [Live Preview](docs/mcp.md#live-preview). Follow the camera, point to a part and compare the change before you approve it.
 
 ## Inside Breguet
 
@@ -50,7 +50,7 @@ Ask your AI to [find another way to reach the same point](docs/mcp.md#solve-and-
 
 ## Give your AI a CAD workbench
 
-**[Watch the build in Live Preview](docs/mcp.md#live-preview)** · Ask your AI to pick one ring from Breguet’s 955 parts, bring it closer and show it in brass. Point only when you need to. Available in the local v0.32.0 build.
+**[Watch the build in Live Preview](docs/mcp.md#live-preview)** · Ask your AI to pick one ring from Breguet’s 955 parts, bring it closer and show it in brass. Point only when you need to.
 
 MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [the full tool catalog](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Ask it to [try up to 64 combinations](docs/project-engineering.md#optimize-linked-parameters) against your design requirements. Review the material it would add or remove before you apply the change.
 

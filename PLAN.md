@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current release:** [MacCad 0.31.0](docs/whats-new.md#maccad-0310), build 34, December 2026. **Next:** 0.32.0 · Live Preview.
+**Current release:** [MacCad 0.32.0](docs/whats-new.md#maccad-0320) · Live Preview, build 35, December 2026.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 
@@ -12,15 +12,9 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | What shipped in each release | [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
 
-## Now · 0.32.0 Live Preview
-
-Follow a build, ask the agent to show the part it means and point only when needed. [Breguet walkthrough](docs/mcp.md#live-preview) · [Design history](specs/proposals/v0.32.0-collaborate.md)
-
-- Verify Headless, Preview and Interactive with the local MCP harness. Preserve passive watching and protected review on the same preview surface.
-- Exercise framing, highlight, pointer receipt, before/after and undo on the 955-body clock. Check stale marks, pause and approval against the local build.
-- Try ambiguous parts and broad regions with a live AI client. Check keyboard access, VoiceOver and Reduce Motion on a visible desktop before release.
-
 ## Open items
+
+- [ ] **Check [Live Preview](docs/mcp.md#live-preview) on a visible desktop.** Try ambiguous parts and broad regions with a live AI client. Check keyboard access, VoiceOver and Reduce Motion. See the [verification catalog](specs/verification.md#modeling-workspace).
 
 - [ ] **Verify Blueprint on a physical Retina display.** Repeat the countersunk flange and rounded enclosure walkthroughs at fit and close zoom. Check smooth orbiting, occlusion, divider clipping and leaders following visible geometry. The [existing checks](Tests/Acceptance/Phase-3.md#blueprint-close-up-picks-and-leaders) cover a native 1× display and offscreen 1× and 2× rendering.
 - [ ] **Reconcile native and MCP workflows.** Compare the native menus, panels, operation registry, and file formats against the public MCP schema and real stdio results. Record each missing or partial workflow and continue until its native equivalence is verified. [Earlier parity log](specs/history/parity-and-milestones.md#local-mcp-parity-backlog)

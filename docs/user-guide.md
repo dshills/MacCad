@@ -1,12 +1,12 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.31.0 · [Printable guide (PDF, 66 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.32.0 · [Printable guide (PDF, 66 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 [![Breguet’s open dial under Midnight lighting](../Examples/screenshots/295-midnight.webp)](../Examples/videos/295-breguet.mp4)
 
 Start with a plate and one hole. Widen the plate and the hole follows its center. For a working mechanism, [bring Breguet to life on page 65](../output/pdf/MacCad-Users-Guide.pdf#page=65). To watch an agent move the camera while you work in another app, [set up Preview on page 66](../output/pdf/MacCad-Users-Guide.pdf#page=66).
 
-- **New in 0.31.0** · [Work through Breguet](whats-new.md#maccad-0310) · [Light the viewport](inspection-and-exchange.md#light-the-model-as-you-edit) · [Snap faces](solid-modeling.md#align-a-depth-to-a-neighboring-face) · [Record a showreel](inspection-and-exchange.md#film-a-moving-mechanism)
+- **New in 0.32.0** · [Watch an agent work](mcp.md#live-preview) · [Point to a part](mcp.md#mark-the-part-you-mean) · [Choose who can edit](mcp.md#choose-who-can-edit)
 - **Agent workspace** · [Choose a mode](mcp.md#choose-how-maccad-appears) · [Identify a clock part](mcp.md#identify-three-faces-on-breguet) · [Test the movement](mcp.md#photograph-and-test-breguet)
 - **Hands-on modeling** · [Start a design](getting-started.md#start-a-new-design) · [Edit a face](#edit-a-face) · [Preview a change](solid-modeling.md#edit-a-face-on-the-model) · [Jog a machine](assembly-motion.md#drive-a-five-axis-machining-center)
 - **Five-axis workshop** · [Run Galvani](assembly-motion.md#drive-a-five-axis-machining-center) · [Derive a family](solid-modeling.md#derive-a-family-of-assemblies) · [Measure endplay](precision-inspection.md#predict-endplay-from-actual-faces) · [See all six updates](whats-new.md#maccad-0290)

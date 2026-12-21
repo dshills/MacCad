@@ -4,7 +4,7 @@
 
 ## MacCad 0.32.0
 
-**Local development build 35** · [Try Live Preview on Breguet](mcp.md#live-preview)
+**Build 35** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.32.0) · [Printable walkthrough, page 66](../output/pdf/MacCad-Users-Guide.pdf#page=66) · [Try Live Preview on Breguet](mcp.md#live-preview)
 
 Watch your AI build in a read-only window. Ask it to highlight a part, move closer and compare finishes. Choose **Point** to correct a target or request local approval. A circle marks an area for discussion. Only a confirmed pin identifies an edit target. Speak or type in your AI app.
 

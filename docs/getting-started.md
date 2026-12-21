@@ -8,7 +8,7 @@
 2. Double-click the ZIP in Finder and drag **MacCad.app** to **Applications**. Open it from there. To keep it in the Dock, Control-click its running icon and choose **Options → Keep in Dock**.
 3. For a guided first part, choose **Help → Start MacCad Tutorial**. For a ready-made design, follow the example below. You can also start with a [plate or box template](#start-from-a-part-template).
 
-**Upgrading to 0.31.0?** Save your work, quit MacCad and replace the app in **Applications**. Open that copy and check **MacCad → About MacCad** for **0.31.0** (build 34). If the Dock opens another copy, remove that icon and keep the running one. Choose **Help → Example Gallery**, search for **295** and open [Breguet](../Examples/README.md#295-breguet-astronomical-clock). Recall **Chapter** in Saved Views, return to **Model** and choose **View → Model Lighting → Midnight**. Look for the gear teeth through the crystal.
+**Upgrading to 0.32.0?** Save your work, quit MacCad and replace the app in **Applications**. Open that copy and check **MacCad → About MacCad** for **0.32.0** (build 35). If the Dock opens another copy, remove that icon and keep the running one. Choose **Help → Example Gallery**, search for **295** and open [Breguet](../Examples/README.md#295-breguet-astronomical-clock). Recall **Chapter** in Saved Views, return to **Model** and choose **View → Model Lighting → Midnight**. Look for the gear teeth through the crystal.
 
 ## Explore at your own pace
 

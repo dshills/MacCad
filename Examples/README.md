@@ -4,6 +4,10 @@
 
 Choose **Help → Example Gallery** to open an editable copy of any of the 295 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
 
+## Live Preview · 0.32.0
+
+[Pick one ring from 955 parts](#295-breguet-astronomical-clock). Ask your AI to highlight the dial of Breguet, then use **Point** to try a turned brass finish. [Connect your MCP client](../docs/mcp.md#live-preview).
+
 ## At the workbench · 0.31.0
 
 [Open Breguet](#295-breguet-astronomical-clock) and look through the glass at a working tourbillon. Change the lighting on the dial, then raise the orrery without redrawing its arms.
@@ -3962,7 +3966,7 @@ Open **Saved Views → Chapter**. Return to **Model** and choose **View → Mode
 
 Select **Observatoire** in Product Configurations. Look for seven spokes instead of five, a mahogany base and a 22 mm rise in the planetary display. Restore **Versailles**, then choose **Model → Compound Motion…** and press **Play**. Watch the seconds pointer and the small balance at six o’clock. The lunar and planetary motions are illustrative.
 
-**[Live Preview · One part in 955](../docs/mcp.md#live-preview)** · Local v0.32.0 build
+**[Live Preview · One part in 955](../docs/mcp.md#live-preview)** · MacCad 0.32.0
 
 ![A numbered pin on the ivory chapter ring](screenshots/295-live-pointer.png)
 

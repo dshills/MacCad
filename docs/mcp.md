@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Choose how MacCad appears
 
-Set the server’s `args` before connecting. Save a profile for each way you want to work. Live Preview and pointing below require the local v0.32.0 build.
+Set the server’s `args` before connecting. Save a profile for each way you want to work. Live Preview and pointing below require MacCad 0.32.0 or later.
 
 | Mode | Server arguments | What you see |
 |---|---|---|
@@ -66,7 +66,7 @@ These presets control the tools offered to the client. They do not isolate files
 
 ## Live Preview
 
-**Local v0.32.0** · Try [Breguet](../Examples/README.md#295-breguet-astronomical-clock) with its 955 bodies. Keep voice and conversation in your AI app.
+**MacCad 0.32.0** · Try [Breguet](../Examples/README.md#295-breguet-astronomical-clock) with its 955 bodies. Keep voice and conversation in your AI app.
 
 1. Connect with `["--mcp", "--mcp-mode", "preview"]`. Ask the agent to open a disposable copy of Breguet and recall **Chapter**.
 2. Ask **“Which ring carries the Roman numerals? Highlight it and bring it closer.”** The agent can frame **Chapter ring 5** and return to the previous view. The temporary color leaves the model, selection and normal exports alone.
@@ -1981,7 +1981,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 
 1. Call `maccad_new_document` or `maccad_open_document`. Pass the returned `id` as `document` to later tools. Use `maccad_list_documents` to find windows opened by hand in the same instance.
 2. Call `maccad_get_model` for the current revision, feature records, body versions, named parameters, and saved drawing layouts. Pass `document.revision` from that result as `revision` to model-editing tools. Refresh the model after applying a change or receiving a stale revision error.
-3. Use `maccad_create_sketch` for a dimensioned rectangle or circle, or `maccad_create_sketch_geometry` for editable curves, points, and constraints. Use `maccad_extrude` for a solid, join, or cut and `maccad_fillet` or `maccad_chamfer` to finish persistent edges. The generic `maccad_edit_feature` can edit saved [native feature records](../SPEC.md#7-native-file-format-saving-and-recovery).
+3. Use `maccad_create_sketch` for a dimensioned rectangle or circle, or `maccad_create_sketch_geometry` for editable curves, points, and constraints. Use `maccad_extrude` for a solid, join, or cut and `maccad_fillet` or `maccad_chamfer` to finish persistent edges. The generic `maccad_edit_feature` can edit saved [native feature records](../specs/requirements/file-format.md).
 4. Use `maccad_get_topology` to find persistent face, edge, and vertex references and their producing feature version. Pass those references to a feature input, measurement, or selection. Use `maccad_set_view` for orientation, projection, fit, Blueprint, and Section.
 5. Save the editable package with `maccad_save_document`. Use `maccad_import_step` and `maccad_export_model` for solids, [export verified STL files](#export-verified-stl-files) for printing, or use `maccad_shop_drawing` for PDF, SVG, DXF, and drawing layouts.
 
